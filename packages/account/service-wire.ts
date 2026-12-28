@@ -7,7 +7,7 @@ import { isWssOrigin } from "../mux/relay-offer.ts";
 import { GLOBAL_APP } from "../protocol/relay-regions.ts";
 import { ACCOUNT_PROVIDERS, type AccountLock, type AccountProvider, type AccountSession, type AccountStore, type Doorbell } from "./store.ts";
 
-/** How long a PC added to the account counts as new: its invitation lasts as long (myPcs.ts invitationEndsAt). */
+/** How long a PC added to the account counts as new: its invitation lasts as long. */
 export const NEW_PC_MS = 10 * 60_000;
 
 /**

@@ -1,49 +1,7 @@
-import type { AppLink } from "./deepLink.ts";
-
 export type NotificationPaneView = "chat" | "terminal";
 export type NotificationTarget = { machine_id: string; pane_id: string; view?: NotificationPaneView; workspace_id?: string };
 type Target = NotificationTarget;
 type Select = (target: Target) => void;
-
-export function notificationTargetFromSearch(search: string): NotificationTarget | null {
-  const params = new URLSearchParams(search);
-  const pane_id = params.get("pane");
-  const view = params.get("view");
-  if (!pane_id || (view !== "chat" && view !== "terminal")) return null;
-  return { machine_id: params.get("machine") ?? "local", pane_id, view };
-}
-
-export function notificationViewForPane(target: NotificationTarget | null, machineId: string, paneId: string | null): NotificationPaneView | null {
-  if (!target || paneId === null || target.machine_id !== machineId || target.pane_id !== paneId) return null;
-  return target.view ?? null;
-}
-export function machineMissing(roster: readonly { id: string }[], machineId: string): boolean {
-  return roster.length > 0 && !roster.some((machine) => machine.id === machineId);
-}
-
-/**
- * Whether a PC named at roster `since` (the count of rosters the server had sent then) is gone:
- * only a roster the server sent after that can say so. The list in hand when a link or a
- * selection was made may predate the PC (a tab resumed before its roster refreshed, a PC just
- * added), and a list rebuilt from it (a pane's status) is no newer. `since` null: nothing waits.
- */
-export function machineGone(roster: readonly { id: string }[], rosterSeq: number, since: number | null, machineId: string): boolean {
-  return since !== null && rosterSeq > since && machineMissing(roster, machineId);
-}
-
-type RosterMachine = { id: string; snapshot?: { panes: readonly { pane_id: string }[] } | null };
-
-export function notificationLanding(roster: readonly RosterMachine[], target: NotificationTarget): { kind: "select" } | { kind: "link"; link: AppLink; stale: boolean } {
-  const machine = roster.find((candidate) => candidate.id === target.machine_id);
-  if (machine?.snapshot?.panes.some((pane) => pane.pane_id === target.pane_id)) return { kind: "select" };
-  const link: AppLink = { machine: target.machine_id, workspace: target.workspace_id ?? null, pane: target.pane_id, view: target.view ?? null, settings: null };
-  return { kind: "link", link, stale: machineMissing(roster, target.machine_id) };
-}
-
-export function sameLink(a: AppLink | null, b: AppLink): boolean {
-  return a !== null && a.machine === b.machine && a.pane === b.pane && (a.workspace ?? null) === (b.workspace ?? null)
-    && (a.workspaceSlug ?? null) === (b.workspaceSlug ?? null) && (a.view ?? null) === (b.view ?? null);
-}
 
 type MessageSource = { addEventListener: (type: string, listener: (event: Event) => void) => void };
 
@@ -86,10 +44,3 @@ export function notificationTargets(source?: MessageSource, page?: MessageSource
     return () => { if (consumer === select) consumer = null; };
   };
 }
-
-// Browser messages can arrive after document loading but before React's effect.
-// Install this listener while App's module loads, before creating its root.
-export const onNotificationTarget = notificationTargets(
-  typeof navigator !== "undefined" && "serviceWorker" in navigator ? navigator.serviceWorker : undefined,
-  typeof window !== "undefined" ? window : undefined,
-);

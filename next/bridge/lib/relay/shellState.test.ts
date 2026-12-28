@@ -8,7 +8,7 @@ import { RelayAdmissionTimeoutError, RelayUnreachableError, UnsafeRelayDestinati
 import { AccountOpenUnsupportedError, withServer } from "../../../../packages/mux/relay-channel.ts";
 import { ServerIdentityChangedError } from "./device.ts";
 import { testOffer } from "./device.fixture.ts";
-import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, shellEntry, openWayOf } from "./shellState.ts";
+import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, offerOf, shellEntry } from "./shellState.ts";
 
 const APP = "https://app.example";
 
@@ -51,18 +51,6 @@ describe("the shell's entry", () => {
     expect(forgedOffer(genuine)).toBe(false);
     expect(forgedOffer({ ...genuine, server_public_key: exportPublicKey(generateKeyPair().publicKey) })).toBe(true);
     expect(forgedOffer({ ...genuine, server_public_key: "not-a-key" })).toBe(true);
-  });
-
-  it("names the key that is not the one the id names, and where that key came from", () => {
-    const own = generateKeyPair().publicKey;
-    const other = generateKeyPair().publicKey;
-    const serverId = deriveServerId(own);
-    const link = (key: Uint8Array) => ({ key: exportPublicKey(key), from: "link" as const });
-    const saved = (key: Uint8Array) => ({ key: exportPublicKey(key), from: "saved" as const });
-    expect(keyMismatch(serverId, [link(own)])).toBeNull();
-    expect(keyMismatch(serverId, [saved(own), link(other)])).toEqual({ expected: serverId, received: deriveServerId(other), from: "link" });
-    expect(keyMismatch(serverId, [saved(other), link(own)])).toEqual({ expected: serverId, received: deriveServerId(other), from: "saved" });
-    expect(keyMismatch(serverId, [{ key: "not-a-key", from: "link" }])).toEqual({ expected: serverId, received: null, from: "link" });
   });
 
   it("rebuilds a saved PC's offer without a code", () => {
@@ -195,20 +183,5 @@ describe("auth_failed failure screens", () => {
     expect(failureOf(refused, { code: true, paired: false })).toBe("code-expired");
     expect(failureOf(refused, { code: false, paired: false })).toBe("code-expired");
     expect(failureOf(refused, { code: false, paired: true })).toBe("revoked");
-  });
-});
-
-// PR 16: the way an open is counted under (usageCounters.countOpenWay), decided when the PC let the attempt in
-describe("openWayOf", () => {
-  const signInKey = { account: "acct", sign_in_id: "s1", no: 1 } as unknown as NonNullable<Parameters<typeof openWayOf>[0]["accountOpen"]>;
-  it.each([
-    ["the account's key", { accountOpen: signInKey, paired: true }, "account_key"],
-    ["the account's key, even on a page that paired just now", { accountOpen: signInKey, paired: true, fresh: true }, "account_key"],
-    ["a pairing here that took over from a key the PC turned down", { fellBack: true as const, paired: false }, "saved_fallback"],
-    ["a pairing saved here, at once", { paired: true }, "saved_pairing"],
-    ["a new pairing", { paired: false }, "join"],
-    ["a pairing made just now, opened again", { paired: true, fresh: true }, "join"],
-  ] as const)("counts an open by %s as its way", (_case, attempt, way) => {
-    expect(openWayOf(attempt)).toBe(way);
   });
 });

@@ -48,7 +48,7 @@ it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt 
   try {
     writeFileSync(file, [
       `import type { MyPc } from ${imported(within(web, "lib/account/myPcs.ts"))};`,
-      `import type { Attempt } from ${imported(within(web, "lib/relay/shellState.ts"))};`,
+      "interface Attempt { readonly accountOpen?: true }",
       "export const bypass = (pc: MyPc) => pc.accountOpen === true;",
       "export const chosenKey = (attempt: Attempt) => attempt.accountOpen;",
       'const key: "accountOpen" = "accountOpen";',

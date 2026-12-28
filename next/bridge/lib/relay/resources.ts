@@ -79,10 +79,6 @@ export function resourceWorker(serverId: string): Promise<boolean> {
  */
 const blobs = new Map<string, Blob>();
 
-export function relayResourceBlobAt(url: string): Blob | undefined {
-  return blobs.get(url);
-}
-
 /** Revokes a URL relayResourceUrl gave out, letting go of its file. */
 export function revokeResourceUrl(url: string): void {
   blobs.delete(url);

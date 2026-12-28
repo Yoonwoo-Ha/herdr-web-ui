@@ -80,7 +80,7 @@ export class Shown<Page extends string | null = string> {
     const page: string | null = this.page, own = pcs.find(({ server_id }) => server_id === page);
     return [
       page === null ? { address: "", id: null, name: "" } : { address: `/pc/${page}`, id: null, name: own?.name ?? "", server: page, ...this.#helps(page) },
-      // `shell-pc-…` is what today's Ovis keeps of another PC under (next/bridge/lib/relay/otherPc.ts otherPcId)
+      // `shell-pc-…` is what today's Ovis keeps of another PC under (next/bridge/lib/relay/otherPc.ts)
       ...pcs.filter((pc) => pc !== own).map(({ server_id, name }) => ({ address: `/pc/${server_id}`, id: `shell-pc-${server_id}`, name: name ?? "", server: server_id, ...this.#helps(server_id) })),
     ];
   }

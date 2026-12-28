@@ -12,7 +12,3 @@ export function ownView(term: object, rowsAbove: (() => number) | null): void {
   if (rowsAbove) views.set(term, rowsAbove);
   else views.delete(term);
 }
-/** rows libghostty's view of this terminal sits above the bottom, or null when xterm's viewport is the view */
-export function ghosttyRowsAbove(term: object): number | null {
-  return views.get(term)?.() ?? null;
-}

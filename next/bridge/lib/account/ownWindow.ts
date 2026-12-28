@@ -83,13 +83,6 @@ export async function ownWindowSignIn(provider: AccountProvider, { service, redi
 /** Whether a callback page's address carried a sign-in's return at all (a reloaded one no longer does). */
 export const carriesReturn = (params: string): boolean => stateOf(params) !== null;
 
-/** The callback page's return, read once, with the code taken out of its address at once. */
-export function takeReturn(location: Pick<Location, "search">, history: Pick<History, "replaceState"> & Partial<Pick<History, "state">>): string {
-  const params = location.search;
-  history.replaceState(history.state ?? null, "", CALLBACK_PATH);
-  return params;
-}
-
 /**
  * Hands a return to the window that started its sign-in. `onTaken` hears that a window of this origin took it;
  * nothing is heard when that window is gone.

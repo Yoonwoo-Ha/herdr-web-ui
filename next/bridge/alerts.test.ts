@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import type { Entity, Pane } from "../protocol/v1.ts";
 import type { Transport } from "./lib/transport.ts";
 import { nextPc } from "./lib/nextShell.ts";
-import { pushStillStands } from "./lib/push.ts";
+import { heldPushSubscription, pcTaken } from "./lib/push.ts";
 import { fakeIndexedDB } from "./lib/indexedDB.fake.ts";
 import { memoryStorage, withLanguages } from "./lib/test-helpers.ts";
 import { type Shown, stayRegistered, test, tidyAlerts, troubled, turnOff, turnOn, wishes } from "./alerts.ts";
@@ -189,12 +189,12 @@ it("keeps what it knows of a new address where the PC's answer about the one bef
   } finally { globalThis.setTimeout = setTimeout; }
   localStorage.setItem("ovis:settings", JSON.stringify({ alertsOn: true }));
   expect(await turnOn({ fetch: async () => says.clone() } as unknown as Transport)).toBe(true);
-  expect(await pushStillStands()).toBe(true);
+  expect([(await heldPushSubscription())?.json.endpoint, pcTaken()]).toEqual(["https://push.example/two", "https://push.example/two"]);
   // that it was read is told, and what comes of it is done before the store is asked below
   const read = Promise.withResolvers<void>(), last = says.clone();
   answer.resolve(new Proxy(last, { get: (of, name) => { if (name === "ok") read.resolve(); const is: unknown = Reflect.get(of, name, of); return typeof is === "function" ? is.bind(of) as unknown : is; } }));
   await read.promise;
-  expect(await pushStillStands()).toBe(true);
+  expect([(await heldPushSubscription())?.json.endpoint, pcTaken()]).toEqual(["https://push.example/two", "https://push.example/two"]);
 }));
 
 it("tells the PC what was chosen last, also where somebody chooses twice before it has answered", () => inBrowser(async () => {

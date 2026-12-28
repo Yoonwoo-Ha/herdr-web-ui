@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { lab, rgb } from "./colorMath.ts";
 import type { ScreenCell, ScreenLine } from "./terminalScreen.ts";
 import { DEFAULT_DARK_ANSI } from "./ghostty/ansiPalette.ts";
-import { cellStyle, columnAt, contrastRatio, dimmedColor, paletteColor, readableColor, rowHtml, webLinkAt, wideGridKey, wideGrids } from "./terminalFold.ts";
+import { cellStyle, columnAt, contrastRatio, dimmedColor, paletteColor, readableColor, rowHtml, webLinkAt } from "./terminalFold.ts";
 
 interface Cell { chars: string; width?: number; fg?: number; bg?: number; bgRgb?: number; bold?: boolean; dim?: boolean; inverse?: boolean }
 
@@ -157,31 +157,6 @@ describe("the folded view of a mirrored grid", () => {
     // a write that filled the row: the cursor waits past the last column, and stands on the last cell
     expect(rowHtml(line(plain("abcde"), 5), 5, theme, scratch, 1, { x: 5, shape: "block" }))
       .toBe('abcd<span class="terminal-fold-cursor" style="background:#ff0000;color:#000000;">e</span>');
-  });
-
-  test("a pane stays wide for the menu while any terminal drawing it says so, and its listeners hear each change", () => {
-    const pane = wideGridKey("pc", "w1:p1");
-    const first = {};
-    const second = {};
-    let heard = 0;
-    const stop = wideGrids.subscribe(() => { heard++; });
-    try {
-      wideGrids.set(first, pane);
-      wideGrids.set(second, pane);
-      wideGrids.set(first, pane);
-      expect(heard).toBe(2);
-      wideGrids.set(first, null);
-      expect(wideGrids.snapshot().has(pane)).toBe(true);
-      wideGrids.set(second, wideGridKey("pc", "w1:p2"));
-      expect(wideGrids.snapshot().has(pane)).toBe(false);
-      wideGrids.set(second, null);
-      expect(wideGrids.snapshot().size).toBe(0);
-      expect(heard).toBe(5);
-    } finally {
-      stop();
-      wideGrids.set(first, null);
-      wideGrids.set(second, null);
-    }
   });
 
   test("readableColor and dimmedColor caches do not collide across background strings containing NUL", () => {

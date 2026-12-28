@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { openRelayChannel, openRelayChannelWithFallback, orderDirectRoutes, RelayPcOfflineError, RelayUnreachableError, type RelayChannel, type RelayChannelOptions } from "./relay-channel.ts";
+import { openRelayChannel, openRelayChannelWithFallback, RelayPcOfflineError, RelayUnreachableError, type RelayChannel, type RelayChannelOptions } from "./relay-channel.ts";
 import { exportPublicKey, generateKeyPair, helloDigest, importPublicKey, openDaemonSecureChannel } from "./relay-e2ee.ts";
 import { toBase64Url } from "../crypto/base64url.ts";
 import { deriveServerId } from "../crypto/relay-server-proof.ts";
@@ -11,17 +11,6 @@ import { KEY_APPROVAL_CAUSES, pairChallenge, pairFingerprint, verifyPairProof } 
 import type { RelayOffer } from "./relay-offer.ts";
 import { memoryDeviceStore, relayCarrier, within } from "./relay-carrier.test-helpers.ts";
 
-const lan = "ws://192.168.1.20:7319";
-const lan2 = "ws://10.0.0.5:7319";
-const tailnet = "ws://100.101.102.103:7319";
-
-it.each([
-  ["same-network addresses before Tailscale ones, whatever order the PC named them in", [tailnet, lan, lan2], undefined, [lan, lan2, tailnet]],
-  ["the carrier that worked last first among its kind", [lan, lan2, tailnet], lan2, [lan2, lan, tailnet]],
-  ["a Tailscale carrier that worked last still after the same network's", [lan, tailnet], tailnet, [lan, tailnet]],
-] as const)("orders direct routes: %s", (_name, carriers, worked, expected) => {
-  expect(orderDirectRoutes(carriers, worked)).toEqual([...expected]);
-});
 
 it("discovers Ovis relays in both directions on unreachable or PC offline, and never trades a self-hosted relay", async () => {
   const server_public_key = exportPublicKey(generateKeyPair().publicKey);

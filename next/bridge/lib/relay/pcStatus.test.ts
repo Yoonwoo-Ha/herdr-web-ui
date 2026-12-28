@@ -3,8 +3,7 @@ import { describe, expect, it, jest } from "bun:test";
 import type { PcProbe, RelaySocket } from "../../../../packages/mux/relay-channel.ts";
 import type { RelayDevice } from "../../../../packages/mux/relay-device.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
-import { checkPc, OFFLINE_GRACE_MS, RELAY_PROBE_MS, sweepOf, type PcFinding } from "./pcStatus.ts";
-import { keyIdOf } from "./shellState.ts";
+import { checkPc, OFFLINE_GRACE_MS, RELAY_PROBE_MS, type PcFinding } from "./pcStatus.ts";
 
 const socket = (() => { throw new Error("unused"); }) as (url: string) => RelaySocket;
 const device = (change: Partial<RelayDevice> = {}): RelayDevice => ({
@@ -115,26 +114,5 @@ describe("checking a saved PC", () => {
     } finally {
       jest.useRealTimers();
     }
-  });
-});
-
-describe("the PCs one sweep checks", () => {
-  const pc = (name: string, change: Partial<RelayDevice> = {}): RelayDevice => {
-    const key = exportPublicKey(generateKeyPair().publicKey);
-    return device({ server_id: keyIdOf(key)!, server_public_key: key, name, ...change });
-  };
-  const names = (devices: RelayDevice[]) => devices.map((one) => one.name);
-
-  it("are the paired ones whose key their id names, never a mismatched or unpaired one", () => {
-    const mismatched = { ...pc("forged"), server_public_key: pc("other").server_public_key };
-    expect(names(sweepOf([pc("a"), mismatched, pc("unpaired", { device_id: null }), pc("b")], 0, 8))).toEqual(["a", "b"]);
-  });
-
-  it("are at most the cap, starting at the cursor and wrapping, so every PC gets its turn", () => {
-    const all = ["a", "b", "c", "d", "e"].map((name) => pc(name));
-    expect(names(sweepOf(all, 0, 3))).toEqual(["a", "b", "c"]);
-    expect(names(sweepOf(all, 3, 3))).toEqual(["d", "e", "a"]);
-    expect(names(sweepOf(all, 6, 3))).toEqual(["b", "c", "d"]);
-    expect(names(sweepOf(all.slice(0, 2), 7, 3))).toEqual(["a", "b"]);
   });
 });

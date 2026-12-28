@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import type { PushDeliveryFailure, PushSubscriptionStatus } from "../../../packages/protocol/protocol.ts";
-import { classifyPushHealth, dismissPushNotice, failureIsNewer, readPushHealth, refreshPushHealth, resetPushHealth, runPushAction, type PushHealthInput } from "./pushHealth.ts";
+import { classifyPushHealth, failureIsNewer, readPushHealth, refreshPushHealth, resetPushHealth, type PushHealthInput } from "./pushHealth.ts";
 import { refreshNotificationState } from "./notifications.ts";
-import { ensurePushSubscription, registeredPushEndpoint } from "./push.ts";
-import { stubGlobals, stubProperties, withProperties } from "./test-helpers.ts";
+import { ensurePushSubscription } from "./push.ts";
+import { stubGlobals, stubProperties } from "./test-helpers.ts";
 
 const at = (seconds: number): string => new Date(1_700_000_000_000 + seconds * 1000).toISOString();
 const status = (fields: Partial<PushSubscriptionStatus> = {}): PushSubscriptionStatus =>
@@ -181,7 +181,6 @@ describe("the shared health state", () => {
     expect(race.replies[0]!.endpoint).toBe("https://push.example/1");
     live!.options.applicationServerKey = new Uint8Array(65).fill(7).buffer as ArrayBuffer;
     expect(await ensurePushSubscription()).toBe("https://push.example/2");
-    expect(registeredPushEndpoint()).toBe("https://push.example/2");
     race.replies[0]!.reply.resolve(Response.json(gone));
     await race.sent(2);
     expect(race.replies[1]!.endpoint).toBe("https://push.example/2");
@@ -230,226 +229,6 @@ describe("the shared health state", () => {
     Object.defineProperty(globalThis.navigator, "serviceWorker", { configurable: true, value: { getRegistration: async () => undefined } });
     await refreshPushHealth(true);
     expect(readPushHealth().health.problem).toBeNull();
-  });
-
-  it("lets an action that ends after a reset or a later action say nothing", async () => {
-    const first = deferred<"sent">();
-    const a = runPushAction("test", () => first.promise, () => true);
-    expect(readPushHealth().busy).toBe("test");
-    resetPushHealth();
-    const second = deferred<"sent">();
-    const b = runPushAction("repair", () => second.promise, () => true);
-    expect(readPushHealth().busy).toBe("repair");
-    first.resolve("sent");
-    await a;
-    expect(readPushHealth()).toMatchObject({ busy: "repair", result: null });
-    let ran = false;
-    await runPushAction("test", async () => { ran = true; return "sent"; }, () => true);
-    expect(ran).toBe(false);
-    expect(statusRequests).toBe(0);
-    second.resolve("sent");
-    await b;
-    expect(readPushHealth()).toMatchObject({ busy: null, result: "sent" });
-    expect(statusRequests).toBe(1);
-  });
-
-  it("runs one test or repair at a time and looks again when it is done", async () => {
-    answer = async () => Response.json(gone);
-    await refreshPushHealth(true);
-    expect(readPushHealth().health.problem).toBe("gone");
-    const release = deferred<void>();
-    const repair = runPushAction("repair", async () => { await release.promise; answer = async () => Response.json(status({ last_success_at: at(3) })); return "sent"; }, () => true);
-    expect(readPushHealth().busy).toBe("repair");
-    let ran = false;
-    await runPushAction("test", async () => { ran = true; return "sent"; }, () => true);
-    expect(ran).toBe(false);
-    expect(readPushHealth().busy).toBe("repair");
-    release.resolve();
-    await repair;
-    expect(readPushHealth()).toEqual({ health: { problem: null, repair: false, transient: null }, busy: null, result: "sent", dismissed: null, checked: true, delivered: true });
-    await expect(runPushAction("test", async () => { throw new Error("no"); }, () => true)).rejects.toThrow("no");
-    expect(readPushHealth().busy).toBeNull();
-    expect(readPushHealth().result).toBe("failed");
-  });
-
-  it("drops an answer and a test's line once another tab or the service worker replaced the subscription", async () => {
-    const race = held();
-    const look = refreshPushHealth(true);
-    await race.sent(1);
-    live = standIn("https://push.example/9");
-    race.replies[0]!.reply.resolve(Response.json(gone));
-    await race.sent(2);
-    expect(race.replies[1]!.endpoint).toBe("https://push.example/9");
-    race.replies[1]!.reply.resolve(Response.json(status()));
-    await look;
-    expect(readPushHealth().health.problem).toBeNull();
-
-    answer = async () => Response.json(status({ last_failure_at: at(1), last_failure: "network" }));
-    await runPushAction("test", async () => "failed", () => true);
-    expect(readPushHealth().result).toBe("failed");
-    await refreshPushHealth(true);
-    expect(readPushHealth().result).toBe("failed");
-    live = standIn("https://push.example/10");
-    answer = async () => Response.json(status({ last_success_at: at(2) }));
-    await refreshPushHealth(true);
-    expect(readPushHealth()).toMatchObject({ health: { problem: null }, result: null });
-
-    const release = deferred<void>();
-    const pending = runPushAction("test", async () => { await release.promise; return { result: "sent", endpoint: "https://push.example/10" }; }, () => true);
-    live = standIn("https://push.example/11");
-    release.resolve();
-    await pending;
-    expect(readPushHealth()).toMatchObject({ health: { problem: null }, result: null });
-    await runPushAction("test", async () => ({ result: "sent", endpoint: "https://push.example/11" }), () => true);
-    expect(readPushHealth().result).toBe("sent");
-    await runPushAction("test", async () => ({ result: "missing", endpoint: null }), () => true);
-    expect(readPushHealth()).toMatchObject({ health: { problem: null }, result: null });
-  });
-
-  it("keeps why a repair failed while the fault it was meant to mend stands", async () => {
-    // a browser that will not make a subscription (Brave with its push service off): the repair fails every time
-    live = null;
-    await refreshPushHealth(true);
-    expect(readPushHealth().health.problem).toBe("missing");
-    await runPushAction("repair", async () => ({ result: "refused" }), () => true);
-    expect(readPushHealth()).toMatchObject({ health: { problem: "missing", repair: true }, busy: null, result: "refused" });
-    await refreshPushHealth(true);
-    expect(readPushHealth().result).toBe("refused");
-    await runPushAction("test", async () => ({ result: "failed" }), () => true);
-    expect(readPushHealth().result).toBeNull();
-    await runPushAction("repair", async () => ({ result: "no-worker" }), () => true);
-    expect(readPushHealth().result).toBe("no-worker");
-    live = standIn("https://push.example/9");
-    await refreshPushHealth(true);
-    expect(readPushHealth()).toMatchObject({ health: { problem: null }, result: null });
-  });
-
-  it("keeps a no-worker repair failure through looks with no health evidence", async () => {
-    live = null;
-    await refreshPushHealth(true);
-    await withProperties(navigator, { serviceWorker: { getRegistration: async () => undefined } }, async () => {
-      await runPushAction("repair", async () => ({ result: "no-worker" }), () => true);
-      await refreshPushHealth(true);
-      expect(readPushHealth()).toMatchObject({ health: { problem: "missing", repair: true }, result: "no-worker" });
-    });
-    live = standIn("https://push.example/9");
-    answer = async () => Response.json({ error: { code: "not_found", message: "no route" } }, { status: 404 });
-    await refreshPushHealth(true);
-    expect(readPushHealth().result).toBe("no-worker");
-    answer = async () => Response.json(status({ last_success_at: at(3) }));
-    await refreshPushHealth(true);
-    expect(readPushHealth()).toMatchObject({ health: { problem: null }, result: null });
-  });
-
-  it("ends a repair failure when another fault replaces it or alerts turn off", async () => {
-    answer = async () => Response.json(gone);
-    await refreshPushHealth(true);
-    await runPushAction("repair", async () => ({ result: "refused" }), () => true);
-    live!.options.applicationServerKey = new Uint8Array(65).fill(7).buffer as ArrayBuffer;
-    await refreshPushHealth(true);
-    expect(readPushHealth()).toMatchObject({ health: { problem: "key-mismatch" }, result: null });
-    await runPushAction("repair", async () => ({ result: "unregistered" }), () => true);
-    expect(readPushHealth().result).toBe("unregistered");
-    await refreshPushHealth(false);
-    expect(readPushHealth()).toMatchObject({ health: { problem: null }, result: null });
-  });
-
-  describe("a dismissed notice", () => {
-    let restoreWindow: (() => void) | undefined;
-    let records: Map<string, string>;
-    let events: EventTarget;
-    let tabs = 0;
-    const openTab = async (): Promise<typeof import("./pushHealth.ts")> => {
-      const path = `./pushHealth.ts?dismissal-tab-${++tabs}`;
-      return import(path);
-    };
-    const storageEvent = (newValue: string | null, key: string | null = "ovis:push-notice-dismissed") => {
-      events.dispatchEvent(Object.assign(new Event("storage"), { key, newValue, storageArea: window.localStorage }));
-    };
-    beforeEach(() => {
-      records = new Map();
-      events = new EventTarget();
-      restoreWindow = stubGlobals({
-        window: {
-          addEventListener: events.addEventListener.bind(events),
-          removeEventListener: events.removeEventListener.bind(events),
-          localStorage: { getItem: (key: string) => records.get(key) ?? null, setItem: (key: string, value: string) => void records.set(key, value), removeItem: (key: string) => void records.delete(key) },
-        },
-      });
-    });
-    afterEach(() => { restoreWindow?.(); restoreWindow = undefined; });
-
-    it("clears a persisted dismissal when another already-open tab sees recovery", async () => {
-      const other = await openTab();
-      expect(other.readPushHealth().dismissed).toBeNull();
-      live = null;
-      await refreshPushHealth(true);
-      dismissPushNotice();
-      live = standIn("https://push.example/9");
-      answer = async () => Response.json(status({ last_success_at: at(3) }));
-      await other.refreshPushHealth(true);
-      expect(records.has("ovis:push-notice-dismissed")).toBe(false);
-      live = null;
-      const later = await openTab();
-      await later.refreshPushHealth(true);
-      expect(later.readPushHealth()).toMatchObject({ health: { problem: "missing" }, dismissed: null });
-    });
-
-    it("shares dismissals and clears through storage events without replaying stale values", async () => {
-      live = null;
-      const other = await openTab();
-      await other.refreshPushHealth(true);
-      await refreshPushHealth(true);
-      dismissPushNotice();
-      storageEvent("missing");
-      expect(other.readPushHealth().dismissed).toBe("missing");
-      records.set("ovis:push-notice-dismissed", "gone");
-      storageEvent("missing");
-      expect(other.readPushHealth().dismissed).toBe("gone");
-      live = standIn("https://push.example/9");
-      answer = async () => Response.json(gone);
-      await refreshPushHealth(true);
-      expect(records.get("ovis:push-notice-dismissed")).toBe("gone");
-      records.delete("ovis:push-notice-dismissed");
-      storageEvent(null);
-      expect(other.readPushHealth().dismissed).toBeNull();
-      records.set("ovis:push-notice-dismissed", "invalid");
-      storageEvent("invalid");
-      expect(other.readPushHealth().dismissed).toBeNull();
-      records.set("ovis:push-notice-dismissed", "missing");
-      storageEvent(null, null);
-      expect(other.readPushHealth().dismissed).toBe("missing");
-    });
-
-    it("stays closed for its fault on this device, until another fault or a look that finds alerts working", async () => {
-      dismissPushNotice();
-      expect(readPushHealth().dismissed).toBeNull();
-      live = null;
-      await refreshPushHealth(true);
-      dismissPushNotice();
-      expect(readPushHealth()).toMatchObject({ health: { problem: "missing" }, dismissed: "missing" });
-      expect(records.get("ovis:push-notice-dismissed")).toBe("missing");
-      await refreshPushHealth(true);
-      expect(readPushHealth().dismissed).toBe("missing");
-      await withProperties(globalThis.navigator, { serviceWorker: { getRegistration: async () => undefined } }, () => refreshPushHealth(true));
-      expect(readPushHealth()).toMatchObject({ health: { problem: null }, dismissed: "missing" });
-      live = standIn("https://push.example/2");
-      answer = async () => Response.json(gone);
-      await refreshPushHealth(true);
-      expect(readPushHealth()).toMatchObject({ health: { problem: "gone" }, dismissed: null });
-      expect(records.has("ovis:push-notice-dismissed")).toBe(false);
-      dismissPushNotice();
-      answer = async () => Response.json(status({ last_success_at: at(3) }));
-      await refreshPushHealth(true);
-      expect(readPushHealth()).toMatchObject({ health: { problem: null }, dismissed: null });
-      answer = async () => Response.json(gone);
-      await refreshPushHealth(true);
-      dismissPushNotice();
-      expect(records.get("ovis:push-notice-dismissed")).toBe("gone");
-      resetPushHealth();
-      expect(readPushHealth().dismissed).toBeNull();
-      expect(records.has("ovis:push-notice-dismissed")).toBe(false);
-    });
   });
 
   it("keeps a known fault through an answer that proves nothing", async () => {

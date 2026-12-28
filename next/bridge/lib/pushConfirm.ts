@@ -1,6 +1,6 @@
 /**
  * Kept for where the PC cannot say (the open LAN signs in as no device and gets no delivery record, an older server
- * has no record at all): the setup guide's rule then reads it (apps/web/src/lib/setupGuideFlow.ts alertsHere).
+ * has no record at all). Only the client of 0.5.19 reads it, which somebody may go back to.
  */
 import { ApiError } from "@ovis/sdk/host";
 import { browserStorage } from "./firstHints.ts";
@@ -23,14 +23,4 @@ const COULD_NOT_PUSH = new Set(["push_failed", "subscription_gone", "subscriptio
  */
 export function recordTestFailure(endpoint: string, error: unknown, storage: ConfirmStorage | null = browserStorage()): void {
   if (error instanceof ApiError && error.code !== null && COULD_NOT_PUSH.has(error.code)) recordConfirmation(endpoint, false, storage);
-}
-
-export function confirmation(endpoint: string | null, storage: ConfirmStorage | null = browserStorage()): boolean | null {
-  if (endpoint === null || storage === null) return null;
-  try {
-    const value: unknown = JSON.parse(storage.getItem(PUSH_CONFIRM_KEY) ?? "null");
-    if (typeof value !== "object" || value === null) return null;
-    const { endpoint: kept, sent } = value as { endpoint?: unknown; sent?: unknown };
-    return kept === endpoint && typeof sent === "boolean" ? sent : null;
-  } catch { return null; }
 }

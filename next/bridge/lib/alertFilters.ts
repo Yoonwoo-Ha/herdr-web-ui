@@ -6,7 +6,6 @@
  * the key has to be one the PC's own server knows as well as every roster that lists it.
  */
 
-import { pcAlertKey, type Machine } from "../../../packages/protocol/machines.ts";
 import { parseAlertPcs, type AlertPrefs } from "../../../packages/protocol/notify-policy.ts";
 import { createKept } from "./kept.ts";
 
@@ -33,26 +32,8 @@ export function parseAlertFilters(raw: string | null): AlertFilters {
 
 const keptAlertFilters = createKept(ALERT_FILTERS_KEY, parseAlertFilters);
 
-export function alertFiltersChanged(filters: AlertFilters, alertInput: boolean): number {
-  return Number(filters.permission !== undefined && filters.permission !== alertInput) + Number(filters.error === false) + Number(filters.workers === true);
-}
-
 export function readAlertFilters(): AlertFilters {
   return keptAlertFilters.read();
-}
-
-export function updateAlertFilters(patch: Partial<AlertFilters>): void {
-  const next = { ...readAlertFilters(), ...patch };
-  keptAlertFilters.set(next);
-}
-
-export function useAlertFilters(): AlertFilters {
-  return keptAlertFilters.use();
-}
-
-export function keyedAlertPcs(pcsOff: string[], machines: readonly Pick<Machine, "name" | "relay" | "server_id">[]): string[] {
-  const added = machines.map(pcAlertKey).filter((key, index) => key !== machines[index]!.name && pcsOff.includes(machines[index]!.name) && !pcsOff.includes(key));
-  return added.length > 0 ? [...pcsOff, ...new Set(added)] : pcsOff;
 }
 
 export function withAlertFilters(prefs: AlertPrefs, filters: AlertFilters): AlertPrefs {

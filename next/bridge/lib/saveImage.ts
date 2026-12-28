@@ -7,46 +7,17 @@
  * the picture's bytes to Downloads itself. Everywhere else the link downloads as before. The file
  * viewer's Download takes the same routes for any file (`fileSaveRoute`).
  */
-import { drawnPng } from "./clipboard.ts";
-import { callNative, hasNativeMethod, hasNativePlugin, inAndroidApp, inNativeApp } from "./nativeApp.ts";
-import { getTransport } from "./transport.ts";
+import { callNative, hasNativeMethod, inAndroidApp, inNativeApp } from "./nativeApp.ts";
 
 export function downloadLeavesApp(): boolean {
   if (typeof navigator === "undefined") return false;
   return (navigator as Navigator & { standalone?: boolean }).standalone === true || (inNativeApp() && !inAndroidApp());
 }
 
-/**
- * The picture `src` as a file named `name`. A PC path is read through the transport, as the page's
- * CSP lets no fetch reach a blob: or data: URL (a relay PC's pictures are blob: URLs once shown);
- * any other picture is the decoded `shown` one, encoded as PNG.
- */
-export async function imageFile(src: string, name: string, shown: HTMLImageElement | null, signal?: AbortSignal): Promise<File> {
-  if (src.startsWith("/api/")) {
-    // lib.dom's RequestInit and FilePropertyBag cannot say a member is undefined, which they read as absent (WebIDL)
-    const response = await getTransport().fetch(src, { signal } as RequestInit);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const blob = await response.blob();
-    return new File([blob], name, { type: blob.type });
-  }
-  if (shown === null) throw new Error("picture not shown");
-  return new File([await drawnPng(shown)], name, { type: "image/png" });
-}
-
 export const SAVE_PLUGIN = "OvisSave";
 
 /** The app's limit (SavedImage.MAX_BYTES), checked here before the bytes are copied into base64. */
 export const SAVE_MAX_BYTES = 20 * 1024 * 1024;
-
-/**
- * How Download saves the picture here: a download link, the share sheet, or the Android app. An
- * Android app built before its plugin has neither a working link nor a share sheet, so Download
- * there says it could not save rather than doing nothing.
- */
-export function saveRoute(): "link" | "share" | "app" {
-  if (hasNativePlugin(SAVE_PLUGIN)) return "app";
-  return downloadLeavesApp() || inAndroidApp() ? "share" : "link";
-}
 
 /** The Android app's method that saves a file of any type (SaveImagePlugin.saveFile). */
 const SAVE_FILE = "saveFile";
@@ -65,16 +36,6 @@ export function fileSaveRoute(): "link" | "share" | "app" | "update" {
 
 export class FileSaveTooLargeError extends Error {
   override name = "FileSaveTooLargeError";
-}
-
-/**
- * The file at the PC path `src` (a /api/fs/file address) as a file named `name` of type `type`,
- * read through the transport, as the page's CSP lets no fetch reach a relay PC's blob: URLs.
- */
-export async function pcFile(src: string, name: string, type: string, signal?: AbortSignal): Promise<File> {
-  // Request at most the limit plus one byte, but also enforce the limit if the PC ignores Range.
-  const response = await getTransport().fetch(src, { signal, headers: { Range: `bytes=0-${SAVE_MAX_BYTES}` } } as RequestInit);
-  return fileFromResponse(response, name, type);
 }
 
 /** Keeps only a whole file within the save limit, even when the PC ignores Range. */

@@ -5,7 +5,6 @@ import type { RelayDevice } from "../../../../packages/mux/relay-device.ts";
 import type { RelayOffer } from "../../../../packages/mux/relay-offer.ts";
 import { isTailnetCarrier } from "../../../../packages/mux/relay-mux.ts";
 import { relayFallbacks } from "../../../../packages/protocol/relay-regions.ts";
-import { keyIdOf } from "./shellState.ts";
 
 export type PcStatus =
   /** `previous`: what the last finished check found, which the row keeps showing while this one runs */
@@ -26,13 +25,6 @@ export function probeRelays(relay: string): readonly string[] {
   return [relay, ...relayFallbacks(relay)];
 }
 
-/** Where a check of `device` goes (its key and every carrier): a check of another route says nothing of this one. */
-export function targetRouteKey(device: ProbeTarget): string {
-  const candidates = probeRelays(device.relay);
-  const direct = device.direct?.join(",") ?? "";
-  return `${device.server_id}\0${device.server_public_key}\0${candidates.join(",")}\0${direct}`;
-}
-
 /** A finished check's result. */
 export type PcFinding = Exclude<PcStatus, { kind: "checking" }>;
 
@@ -49,17 +41,6 @@ export interface PcCheckSockets {
   readonly signal?: AbortSignal;
   readonly relay: (url: string) => RelaySocket;
   readonly direct?: (url: string) => RelaySocket;
-}
-
-/**
- * The saved PCs one sweep probes: paired ones whose key is the one their id names (a mismatch is the
- * identity-changed screen's to handle), at most `max`, starting at `cursor` so that past `max` every
- * PC gets its turn. The rows marked as being checked are exactly these.
- */
-export function sweepOf(devices: readonly RelayDevice[], cursor: number, max: number): RelayDevice[] {
-  const paired = devices.filter((device) => device.device_id !== null && keyIdOf(device.server_public_key) === device.server_id);
-  const start = paired.length > max && Number.isSafeInteger(cursor) && cursor >= 0 ? cursor % paired.length : 0;
-  return [...paired.slice(start), ...paired.slice(0, start)].slice(0, max);
 }
 
 export async function checkDirectPc(device: ProbeTarget, sockets: PcCheckSockets, probe: typeof probePc = probePc): Promise<PcFinding | undefined> {

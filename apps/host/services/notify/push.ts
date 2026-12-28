@@ -52,7 +52,7 @@ export function createPushService(options: PushServiceOptions): PushService {
   /** The own name of the window each seeded pane is in, by pane key: what an alert adds to the pane's name (withWindowName). */
   const windows = new Map<string, string>();
   // the workspace a pane was last seen in: an alert names it, so the tap of an ended pane can open
-  // its workspace (next/bridge/lib/deepLink.ts resolveLink) once herdr has dropped the pane
+  // its workspace (next/client/linked.ts follow) once herdr has dropped the pane
   const workspaces = new Map<string, string>();
   const terminals = new Map<string, string>();
   // what a blocked pane last said it waits for (herdr-core's agent_kind), for a PC whose pane is not looked up

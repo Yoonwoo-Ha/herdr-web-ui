@@ -2,11 +2,6 @@ import type { Transport } from "../transport.ts";
 
 const ID_PREFIX = "shell-pc-";
 
-/** The sidebar row of the paired PC `serverId`: an id no PC's own server gives a machine (theirs are its own words). */
-export function otherPcId(serverId: string): string {
-  return `${ID_PREFIX}${serverId}`;
-}
-
 /** The relay ID of the PC a row of this list stands for, or null for any other machine. */
 export function otherPcServer(machineId: string): string | null {
   return machineId.startsWith(ID_PREFIX) && machineId.length > ID_PREFIX.length ? machineId.slice(ID_PREFIX.length) : null;

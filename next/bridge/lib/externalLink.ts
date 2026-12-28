@@ -1,6 +1,5 @@
 /**
- * The one way the client opens an address outside the app: a link to click (`ExternalLink`), an
- * address opened from code (`openExternal`) and a tab held in a click for a sign-in (`reserveTab`).
+ * The one way the client opens an address outside the app: an address opened from code (`openExternal`) and a tab held in a click for a sign-in (`reserveTab`).
  * The shell decides which browser shows it (a tab here; the system browser in the apps). `kind`
  * names what the address is, for the place that will route it: `link` a page on the web,
  * `sign-in` a sign-in page, `ovis` an Ovis page (another PC's, a file in a tab of its own).
@@ -8,8 +7,6 @@
  * other address keeps to the system browser. apps/web/src/conventions.test.ts keeps every other file off
  * target="_blank" and window.open.
  */
-import { createElement, type AnchorHTMLAttributes, type MouseEvent, type ReactElement, type Ref } from "react";
-
 import { isWebLink } from "../../../packages/protocol/terminal-links.ts";
 import { inMacApp, inNativeApp } from "./nativeApp.ts";
 import { safariAddress } from "./safariLinks.ts";
@@ -120,39 +117,4 @@ export function reserveTab(): Window | null {
   const tab = window.open("about:blank", "_blank");
   if (tab !== null) tab.opener = null;
   return tab;
-}
-
-type ExternalLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "target" | "rel"> & {
-  kind: ExternalLinkKind;
-  /** send the page's address as the referrer: only to this app's own pages (the file viewer's) */
-  referrer?: boolean;
-  ref?: Ref<HTMLAnchorElement>;
-};
-
-/** `href` as the page resolves it, or `href` itself where there is no page or it does not parse. */
-function resolvedHref(href: string): string {
-  if (typeof location === "undefined") return href;
-  try { return new URL(href, location.origin).href; } catch { return href; }
-}
-
-export function ExternalLink({ kind, referrer = false, href, onClick, ...props }: ExternalLinkProps): ReactElement {
-  const click = (event: MouseEvent<HTMLAnchorElement>) => {
-    onClick?.(event);
-    // only a plain click: a modified one keeps what the browser or the app does with it
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || href === undefined) return;
-    // a protocol-relative `//host/path` is another site's address too, so the Safari rule reads it resolved
-    const address = resolvedHref(href);
-    if (safariAddress(address) !== address) {
-      event.preventDefault();
-      openExternal(address, kind);
-      return;
-    }
-
-    if (!choosesBrowser(kind, href)) return;
-    const browsers = linkBrowsers();
-    if (!browsers) return;
-    event.preventDefault();
-    browsers.open(href);
-  };
-  return createElement("a", { href, target: "_blank", rel: referrer ? "noopener" : "noopener noreferrer", ...props, onClick: click });
 }

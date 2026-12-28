@@ -184,5 +184,3 @@ export class KeyboardControlStore {
     this.timer = null;
   }
 }
-
-export const keyboardControl = new KeyboardControlStore();

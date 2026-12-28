@@ -207,9 +207,6 @@ export function pcAddSigningBytes(purpose: PcAddPurpose, account: string, server
   return signingBytes([purpose, account, serverId, listingId, challengeId, challenge], PC_ADD_PREFIX);
 }
 
-/** Device table P24 (rule R2): the kinds of the PC's safety log. */
-export type SafetyRecordKind = "block" | "freeze" | "lift" | "lock" | "unlock" | "forget";
-
 /** Device table P24: the fields every safety record has. `signed_at` is shown to people and orders nothing. */
 interface SafetyCommon {
   readonly v: 1;

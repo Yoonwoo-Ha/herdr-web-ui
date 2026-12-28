@@ -1,65 +1,11 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { testTerminal, type TestTerminal } from "../ghostty/testTerminal.test-support.ts";
 import type { ILink } from "./types.ts";
 import { fileUriPath } from "../../protocol/fileUri.ts";
-import { bareNameLinks, hyperlinkFilter, terminalFileLinkProvider, terminalFileLinks } from "./fileLinks.ts";
+import { bareNameLinks, terminalFileLinkProvider, terminalFileLinks } from "./fileLinks.ts";
 
 const click = { button: 0 } as MouseEvent;
 const written = (term: TestTerminal, text: string) => new Promise<void>((resolve) => term.write(text, resolve));
-
-describe("hyperlinkFilter", () => {
-  // each terminal holds a seat in the engine pool until disposed, which later files count on being free
-  const opened: TestTerminal[] = [];
-  afterEach(() => { for (const term of opened.splice(0)) term.dispose(); });
-  const underlined = (term: TestTerminal, y: number, cols: number) => Array.from({ length: cols },
-    (_, x) => term.buffer.active.getLine(y)?.getCell(x)?.isUnderline() ? "1" : "0").join("");
-  const filtered = async () => {
-    const term = await testTerminal({ cols: 30, rows: 4 });
-    opened.push(term);
-    const filter = hyperlinkFilter();
-    term.parser.registerOscHandler(8, filter.handler);
-    return Object.assign(term, { filter });
-  };
-
-  it("draws no line under a link this app cannot open, as herdr streams OmO's side panel", async () => {
-    const term = await filtered();
-    // herdr's stream: the link stays open over the row's padding and closes on the next row
-    await written(term, "\x1b]8;;omo-panel:file/.gitignore\x1b\\ M .gitignore\x1b[0;39;49m     \x1b[2;1H\x1b]8;;\x1b\\\x1b]8;;omo-panel:file/AGENTS.md\x1b\\ M AGENTS.md");
-    expect(underlined(term, 0, 30)).toBe("0".repeat(30));
-    expect(underlined(term, 1, 30)).toBe("0".repeat(30));
-    expect(term.buffer.active.getLine(0)?.translateToString(true).trimEnd()).toBe(" M .gitignore");
-    // End the last open panel, then repeat with explicit OSC 8 ids, including punctuation.
-    expect(term.filter.handler(";")).toBe(false);
-    for (const id of ["a", "Z_7-", "1234567890"]) {
-      expect(term.filter.handler(`id=${id};omo-panel:${id}`)).toBe(true);
-      expect(term.filter.handler(";")).toBe(false);
-    }
-  });
-
-  it("keeps the links it opens, and an SGR underline", async () => {
-    const term = await filtered();
-    await written(term, "\x1b]8;;https://example.com\x1b\\web\x1b]8;;\x1b\\ \x1b]8;;file:///tmp/a.md\x1b\\file\x1b]8;;\x1b\\ \x1b[4mul\x1b[24m");
-    const line = term.buffer.active.getLine(0);
-    expect([0, 4, 9].map((x) => line?.hyperlink?.(x))).toEqual(["https://example.com", "file:///tmp/a.md", null]);
-    expect(underlined(term, 0, 12)).toBe("000000000110");
-  });
-
-  it("lets a link that replaces an open one through, so the open one ends where it should", async () => {
-    const term = await filtered();
-    await written(term, "\x1b]8;;https://example.com\x1b\\ab\x1b]8;;omo-panel:x\x1b\\cd\x1b]8;;\x1b\\ef\x1b]8;;omo-panel:y\x1b\\gh");
-    const line = term.buffer.active.getLine(0);
-    expect(Array.from({ length: 8 }, (_, x) => line?.hyperlink?.(x))).toEqual(["https://example.com", "https://example.com", "omo-panel:x", "omo-panel:x", null, null, null, null]);
-  });
-
-  it("starts over with the terminal when a pane change resets it under an open link", async () => {
-    const term = await filtered();
-    await written(term, "\x1b]8;;https://example.com\x1b\\open");
-    term.reset();
-    term.filter.reset();
-    await written(term, "\x1b]8;;omo-panel:file/a\x1b\\ M a");
-    expect(underlined(term, 0, 4)).toBe("0000");
-  });
-});
 
 describe("terminal file links", () => {
   it("excludes sentence punctuation but preserves encoded filename punctuation", async () => {

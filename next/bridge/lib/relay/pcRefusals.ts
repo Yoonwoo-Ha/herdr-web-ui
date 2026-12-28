@@ -6,7 +6,7 @@
  * ends refused. Only a person's press (Try again, Check again) clears it, before that press opens the PC.
  * A direct address whose own admission refused is recorded apart (refuseRoute): no reconnect or upgrade probe goes
  * there again, and a relay or another address that admits is kept, until the same press.
- * Every list that says why a PC is not open reads the record too (pcRefusals, onPcRefusals), whoever's open made it.
+ * Every list that says why a PC is not open reads the record too, whoever's open made it.
  */
 import { SecurityOfferChangedError } from "./channel.ts";
 
@@ -23,17 +23,6 @@ function changed(next: ReadonlyMap<string, SecurityOfferChangedError>): void {
 /** `serverId` refused for a changed security offer: no automatic open of it from now on. */
 export function refusePc(serverId: string, refusal: SecurityOfferChangedError): void {
   if (!refused.has(serverId)) changed(new Map([...refused, [serverId, refusal]]));
-}
-
-/** Every PC refused so far, by its relay ID: the same map until the record changes. */
-export function pcRefusals(): ReadonlyMap<string, SecurityOfferChangedError> {
-  return refused;
-}
-
-/** Calls `listener` each time a PC is refused or a press clears one; returns its unsubscribe. */
-export function onPcRefusals(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
 }
 
 /** The refusal recorded for `serverId`, if any: what an opener that stands down ends with. */

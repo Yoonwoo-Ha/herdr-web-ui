@@ -45,7 +45,6 @@ export const RENDERER_CHOICES: readonly RendererChoice[] = ["auto", "webgl2", "d
  * it even where storage refused to keep it. null until Settings has loaded; storage answers then.
  */
 let chosenHere: RendererChoice | null = null;
-export function followSettings(choice: RendererChoice): void { chosenHere = choice; }
 export function settingsRenderer(): RendererChoice | null { return chosenHere; }
 
 /** the stored choice: Settings writes it as JSON, the switch before it wrote the bare word; anything else is Auto */

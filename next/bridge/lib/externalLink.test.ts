@@ -1,7 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { createWebLinkOpener, ExternalLink, isWebLink, openExternal, reserveTab } from "./externalLink.ts";
+import { createWebLinkOpener, isWebLink, openExternal, reserveTab } from "./externalLink.ts";
 
 /** Runs `run` with `window.open` answering `answer`, and gives back each call's arguments. */
 function withWindowOpen(answer: (url: string) => unknown, run: () => void): unknown[][] {
@@ -16,20 +14,6 @@ function withWindowOpen(answer: (url: string) => unknown, run: () => void): unkn
   }
   return calls;
 }
-
-describe("ExternalLink", () => {
-  it("opens a tab of its own with no opener or referrer, and passes on everything else", () => {
-    expect(renderToStaticMarkup(createElement(ExternalLink, { kind: "link", href: "https://ovis.sh/", className: "settings-link", title: "Site" }, "ovis.sh")))
-      .toBe('<a href="https://ovis.sh/" target="_blank" rel="noopener noreferrer" class="settings-link" title="Site">ovis.sh</a>');
-    expect(renderToStaticMarkup(createElement(ExternalLink, { kind: "sign-in", href: "https://github.com/login/device" }, "Sign in")))
-      .toBe('<a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Sign in</a>');
-  });
-
-  it("sends the referrer only when asked, to the app's own page", () => {
-    expect(renderToStaticMarkup(createElement(ExternalLink, { kind: "ovis", referrer: true, href: "/api/file/view?path=a.html" }, "Open")))
-      .toBe('<a href="/api/file/view?path=a.html" target="_blank" rel="noopener">Open</a>');
-  });
-});
 
 describe("openExternal", () => {
   it("gives an address that is not http(s) a tab of its own, with no opener or referrer", () => {
@@ -72,27 +56,6 @@ describe("the Mac app's browser for links", () => {
     expect(bridged).toEqual(["https://example.com/"]);
     expect(tabs).toEqual([["https://github.com/login/device", "_blank", "noopener noreferrer"], ["http://127.0.0.1:7317/?pane=t3", "_blank", "noopener noreferrer"], ["mailto:team@ovis.sh", "_blank", "noopener,noreferrer"]]);
   });
-
-  it("takes over a plain click on a web ExternalLink to another site only", () => {
-    const click = (props: Parameters<typeof ExternalLink>[0], event: { button: number; defaultPrevented?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean }) => {
-      const fired = { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...event, defaultPrevented: event.defaultPrevented ?? false, preventDefault() { fired.defaultPrevented = true; } };
-      (ExternalLink(props).props as { onClick: (event: unknown) => void }).onClick(fired);
-      return fired.defaultPrevented;
-    };
-    let seen = 0;
-    const { bridged } = inMacApp(() => {
-      expect(click({ kind: "link", href: "https://ovis.sh/", onClick: () => { seen++; } }, { button: 0 })).toBe(true);
-      expect(click({ kind: "link", href: "https://ovis.sh/middle" }, { button: 1 })).toBe(false);
-      for (const modifier of ["ctrlKey", "metaKey", "altKey", "shiftKey"] as const) expect(click({ kind: "link", href: "https://ovis.sh/modified" }, { button: 0, [modifier]: true })).toBe(false);
-      expect(click({ kind: "link", href: "http://127.0.0.1:7317/?pane=t3" }, { button: 0 })).toBe(false);
-      expect(click({ kind: "sign-in", href: "https://github.com/login/device" }, { button: 0 })).toBe(false);
-      expect(click({ kind: "ovis", href: "https://pc.example/" }, { button: 0 })).toBe(false);
-      expect(click({ kind: "link", href: "mailto:team@ovis.sh" }, { button: 0 })).toBe(false);
-      expect(click({ kind: "link", href: "https://ovis.sh/handled" }, { button: 0, defaultPrevented: true })).toBe(true);
-    });
-    expect(bridged).toEqual(["https://ovis.sh/"]);
-    expect(seen).toBe(1);
-  });
 });
 
 describe("reserveTab", () => {
@@ -107,7 +70,6 @@ describe("reserveTab", () => {
   });
 
 });
-
 
 describe("openWebLink", () => {
   it("opens a new tab unless asked to reuse, and falls back to one whenever the reused tab is gone or refused", () => {

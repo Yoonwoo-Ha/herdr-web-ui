@@ -7,16 +7,6 @@ import type { HoldState } from "../../../../packages/protocol/account-devices-ap
 import { MuxProtocolError } from "../../../../packages/mux/relay-mux.ts";
 
 export type OpenRefusal = { readonly code: "held"; readonly hold: HoldState } | { readonly code: "not_listed" | "admission" | "unavailable" };
-export type OpenStep = { readonly kind: "wait"; readonly hold?: HoldState } | { readonly kind: "retry" } | { readonly kind: "pair" };
-
-export function nextOpenStep(refusal: OpenRefusal, triedAgain: boolean): OpenStep {
-  switch (refusal.code) {
-    case "held": return { kind: "wait", hold: refusal.hold };
-    case "unavailable": return { kind: "wait" };
-    case "not_listed": return triedAgain ? { kind: "pair" } : { kind: "retry" };
-    case "admission": return { kind: "pair" };
-  }
-}
 
 /**
  * A relay sign-in refusal the shell can handle. Only an account-key sign-in falls back to pairing on a missing

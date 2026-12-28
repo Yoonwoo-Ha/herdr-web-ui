@@ -12,11 +12,6 @@ export function pcNoticeClosed(key: string): boolean {
   catch (error) { if (error instanceof DOMException) return false; throw error; }
 }
 
-export function closePcNotice(key: string): void {
-  try { localStorage.setItem(key, "1"); }
-  catch (error) { if (!(error instanceof DOMException)) throw error; }
-}
-
 /** Until when one press adds a PC that waits, by when it was listed and by the account service's own window; after it that one can only be refused or removed (UnconfirmedPcNotices.tsx says why). */
 export const PC_ADD_WINDOW_MS = 10 * 60_000;
 export const addableUntil = ({ added_at, asking_until }: Pick<DirectoryPc, "added_at" | "asking_until">): number =>

@@ -147,13 +147,6 @@ export function relayResourcePath(serverId: string, target: string): string {
   if (!/^[0-9a-f]{32}$/.test(serverId) || !isRelayResourceTarget(target)) throw new TypeError("Invalid relay resource target");
   return `/s/${serverId}/~${target}`;
 }
-
-/** A path inside precisely this registration; no URL normalization or query reserialization. */
-export function relayResourceTarget(scope: string, path: string): string | null {
-  if (!/^\/s\/[0-9a-f]{32}\/$/.test(scope) || !path.startsWith(`${scope}~`)) return null;
-  const target = path.slice(scope.length + 1);
-  return isRelayResourceTarget(target) ? target : null;
-}
 export type HeaderList = readonly (readonly [string, string])[];
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 type JsonObject = { readonly [key: string]: unknown };

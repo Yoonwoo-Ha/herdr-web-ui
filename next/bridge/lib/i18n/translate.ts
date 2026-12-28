@@ -14,5 +14,3 @@ export function translate(language: Language, key: string, vars?: Vars): string 
 export function t(key: string, vars?: Vars): string {
   return translate(currentLanguage(), key, vars);
 }
-
-export type Translate = (key: string, vars?: Vars) => string;

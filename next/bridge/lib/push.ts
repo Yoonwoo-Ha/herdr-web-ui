@@ -106,12 +106,6 @@ export function pushSubscriptionEpoch(): number {
   return epoch;
 }
 
-let registered: string | null = null;
-
-export function registeredPushEndpoint(): string | null {
-  return registered;
-}
-
 /**
  * The endpoint this page's PC took last, null once it holds none of this device. Kept across loads: a subscription the
  * browser or the phone app holds may be one the PC never heard of.
@@ -125,14 +119,8 @@ function pcTook(endpoint: string | null): void {
   } catch {}
 }
 
-function pcTaken(): string | null {
+export function pcTaken(): string | null {
   try { return browserStorage()?.getItem(takenKey()) ?? null; } catch { return null; }
-}
-
-/** Whether this PC goes on pushing to this device after a registration that failed: it took the subscription held here. */
-export async function pushStillStands(): Promise<boolean> {
-  const endpoint = (await heldPushSubscription().catch(() => null))?.json.endpoint;
-  return endpoint !== undefined && endpoint === pcTaken();
 }
 
 export function currentPushOperation(): Promise<void> {
@@ -151,12 +139,8 @@ export function ensurePushSubscription(alerts?: AlertPrefs, visiting = (): boole
     recovered = null;
     return subscribeDevice(alerts, visiting, handedOver);
   }).then((endpoint) => {
-    registered = endpoint;
     if (endpoint !== null) pcTook(endpoint);
     return endpoint;
-  }, (error: unknown) => {
-    registered = null;
-    throw error;
   }).finally(() => {
     if (pending === request) pending = null;
   });
@@ -270,7 +254,6 @@ export function registerPendingPush(serverId: string, store: PendingPushStore, a
 export function removePushSubscription(): Promise<void> {
   pending = null;
   epoch += 1;
-  registered = null;
   recovered = null;
   const request = operations.catch(() => undefined).then(unsubscribeDevice);
   operations = request;

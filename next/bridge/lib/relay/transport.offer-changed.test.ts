@@ -4,7 +4,6 @@ import { bounded, deferred, relayConnection, relayDevice, relayFixture, TestCloc
 import type { RelayDevice, RelayDeviceStore } from "../../../../packages/mux/relay-device.ts";
 import { SecurityOfferChangedError } from "./channel.ts";
 import type { RelayChannel, RelayChannelOptions } from "./channel.ts";
-import { offerChangedOf } from "./shellState.ts";
 import { clearPcRefusal, pcRefusal } from "./pcRefusals.ts";
 import { MuxProtocolError } from "../../../../packages/mux/relay-mux.ts";
 import { DIRECT_HEAD_START_MS, RelayTransport, type RelayTransportOptions } from "./transport.ts";
@@ -130,7 +129,7 @@ describe("a security offer changed on the way (4012)", () => {
     direct.resolve(new SecurityOfferChangedError("network"));
     relay.resolve(new TypeError("Network unreachable"));
     const refusal = await bounded(run.opening.then(() => null, (error: unknown) => error));
-    expect(offerChangedOf(refusal, offer)).toMatchObject({ kind: "offer-changed", path: "network" });
+    expect(refusal).toMatchObject({ name: "SecurityOfferChangedError", path: "network" });
   });
 
   // Sol, PR 11 final check 3: a direct address refused for a changed offer is that route's alone (pcRefusals refuseRoute)
@@ -180,7 +179,7 @@ describe("a security offer changed on the way (4012)", () => {
     const run = await harness({ relay: ["offer-changed"], direct: ["unreachable", "unreachable"] });
     const refusal = await bounded(run.opening.then(() => null, (error: unknown) => error));
     expect(refusal).toBeInstanceOf(SecurityOfferChangedError);
-    expect(offerChangedOf(refusal, offer)).toEqual({ kind: "offer-changed", name: "Desk PC", server_id: offer.server_id, path: "relay" });
+    expect(refusal).toMatchObject({ name: "SecurityOfferChangedError", path: "relay" });
     expect(run.opens).toEqual(["direct", "relay", "direct"]);
     run.clock.advance(PAST_EVERY_RETRY_MS);
     expect(run.opens).toHaveLength(3);
@@ -201,7 +200,7 @@ describe("a security offer changed on the way (4012)", () => {
     await bounded(run.fatalSeen, 10_000, "onFatal");
     expect(run.fatal).toHaveLength(1);
     expect(run.fatal[0]).toBeInstanceOf(SecurityOfferChangedError);
-    expect(offerChangedOf(run.fatal[0], offer)).toMatchObject({ kind: "offer-changed", name: "Desk PC", path: "relay" });
+    expect(run.fatal[0]).toMatchObject({ name: "SecurityOfferChangedError", path: "relay" });
     expect(run.opens).toEqual(["direct", "relay", "direct", "relay"]);
     run.clock.advance(PAST_EVERY_RETRY_MS);
     run.clock.advance(PAST_EVERY_RETRY_MS);
@@ -213,7 +212,7 @@ describe("a security offer changed on the way (4012)", () => {
   it("is final at once when a direct lane is refused with no relay lane behind it yet, and names the network", async () => {
     const run = await harness({ relay: [], direct: ["offer-changed"] });
     const refusal = await bounded(run.opening.then(() => null, (error: unknown) => error));
-    expect(offerChangedOf(refusal, offer)).toMatchObject({ kind: "offer-changed", path: "network" });
+    expect(refusal).toMatchObject({ name: "SecurityOfferChangedError", path: "network" });
     expect(run.opens).toEqual(["direct"]);
     run.clock.advance(PAST_EVERY_RETRY_MS);
     expect(run.opens).toEqual(["direct"]);
@@ -222,7 +221,7 @@ describe("a security offer changed on the way (4012)", () => {
   it("is final at once on a relay lane with no direct carrier to try (a browser page)", async () => {
     const run = await harness({ relay: ["offer-changed"], direct: [], browserPage: true });
     const refusal = await bounded(run.opening.then(() => null, (error: unknown) => error));
-    expect(offerChangedOf(refusal, offer)).toMatchObject({ kind: "offer-changed", path: "relay" });
+    expect(refusal).toMatchObject({ name: "SecurityOfferChangedError", path: "relay" });
     expect(run.opens).toEqual(["relay"]);
     run.clock.advance(PAST_EVERY_RETRY_MS);
     expect(run.opens).toEqual(["relay"]);

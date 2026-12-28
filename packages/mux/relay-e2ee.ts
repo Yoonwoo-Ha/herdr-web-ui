@@ -19,7 +19,7 @@ export type ClientSecureChannelOptions = Omit<ClientOptions, "minimumMode">;
 export type DaemonSecureChannelOptions = Omit<DaemonOptions, "minimumMode" | "hybrid"> & {
   /**
    * The suites this PC accepts, strongest first (apps/host/relay/suites.ts): read once per connection, as its hello
-   * arrives, and that one reading decides whether suite 2 is answered and is what `acceptedSuites` returns. [1] without it.
+   * arrives, and that one reading decides whether suite 2 is answered. [1] without it.
    */
   readonly suites?: () => readonly number[];
 };
@@ -122,11 +122,6 @@ export function channelBinding(channel: Channel): Uint8Array | undefined {
 export function helloDigest(channel: Channel): string | undefined {
   const bytes = bindings.get(channel)?.record.helloBytes;
   return bytes && toBase64Url(sha256(bytes));
-}
-
-/** The suites a PC's channel accepted, read once as its hello arrived: what the suite record it sends must list. */
-export function acceptedSuites(channel: Channel): readonly number[] {
-  return bindings.get(channel)?.record.suites ?? CLASSICAL_SUITES;
 }
 
 interface CarrierGuard {

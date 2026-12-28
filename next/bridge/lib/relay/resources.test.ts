@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { within } from "../../../../packages/mux/relay-carrier.test-helpers.ts";
-import { isRelayResourceTarget, relayResourcePath, relayResourceTarget } from "../../../../packages/mux/relay-mux.ts";
+import { isRelayResourceTarget, relayResourcePath } from "../../../../packages/mux/relay-mux.ts";
 import { relayResourceBlob, RELAY_BLOB_LIMIT, RelayResourceTooLargeError, relayResourceUrl, serveRelayResources } from "./resources.ts";
 import { nativeTransport } from "../transport.ts";
 
@@ -13,13 +13,13 @@ describe("resource paths through the per-PC scope", () => {
   });
 
   it("carries a file of the new screens, of this PC or of one behind it", () => {
-    for (const path of ["/v1/files?path=a.png&pane=p&v=%221%22", "/pc/p620/v1/files?path=a.png"]) expect(relayResourceTarget(scope, relayResourcePath(id, path))).toBe(path);
+    for (const path of ["/v1/files?path=a.png&pane=p&v=%221%22", "/pc/p620/v1/files?path=a.png"]) expect(relayResourcePath(id, path)).toBe(`${scope}~${path}`);
     for (const path of ["/v1/files/x", "/v1/events", "/pc/../v1/files", "/pc/v1/files", "/pc/a/b/v1/files"]) expect(isRelayResourceTarget(path)).toBe(false);
   });
 
   it("carries a picture out of a conversation of the new screens, and nothing else of a pane", () => {
     const picture = `/v1/panes/${encodeURIComponent("w1:p 1")}/chat/1234.0/0?conversation=x%2Fy`;
-    for (const path of [picture, `/pc/p620${picture}`]) expect(relayResourceTarget(scope, relayResourcePath(id, path))).toBe(path);
+    for (const path of [picture, `/pc/p620${picture}`]) expect(relayResourcePath(id, path)).toBe(`${scope}~${path}`);
     for (const path of ["/v1/panes/p/chat", "/v1/panes/p/chat/e", "/v1/panes/p/chat/e/x", "/v1/panes/p/chat/e/0/1", "/v1/panes/p/chat/../0", "/v1/panes/%2e%2e/chat/e/0", "/v1/panes/p/terminal", "/v1/panes/p/changes/e/0"]) expect(isRelayResourceTarget(path)).toBe(false);
   });
 
@@ -29,8 +29,6 @@ describe("resource paths through the per-PC scope", () => {
       expect(isRelayResourceTarget(target)).toBe(false);
       expect(() => relayResourcePath(id, target)).toThrow(TypeError);
     }
-    for (const path of [`/s/${"cd".repeat(16)}/~/api/fs/file`, `${scope}%7e/api/fs/file`,
-      `${scope}~/../~/api/fs/file`, `${scope}~//api/fs/file`]) expect(relayResourceTarget(scope, path)).toBeNull();
   });
 });
 

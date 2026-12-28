@@ -78,8 +78,6 @@ export function holdScreenRows(term: ScreenSource, rows: (() => ScreenRows) | nu
 export function screenRows(term: ScreenSource): ScreenRows {
   return engineRows.get(term)?.() ?? term.buffer.active;
 }
-
-export const frameRows = screenRows;
 export const viewRows = screenRows;
 
 export function terminalScreen(term: GhosttyTerminal): TerminalScreen {

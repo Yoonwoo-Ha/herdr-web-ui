@@ -10,40 +10,6 @@ import { GHOSTTY_DREW_EVENT } from "./ghostty/viewMoved.ts";
 import { drawnGlyph } from "./ghostty/glyphBox.ts";
 import { addressIn } from "./terminalSelection/webLinks.ts";
 
-/*
- * The folded view of a grid wider than its screen that this browser does not size. A Windows PC's
- * herdr has no terminal attach, so the bridge repaints the pane at the pane's own size on that PC
- * (apps/host/terminal/mirror.ts) and a phone cannot resize it; an attached pane a phone only watches, or holds
- * under its keyboard, is drawn at the pty's grid, which another device sized. Drawn as it is, every
- * row ran off the right edge. The grid stays as it is, unseen, so whatever reads it (the masked
- * prompt, the agent's input row, Find) still reads what herdr drew (for an attached pane, what the
- * attach stream drew: never a pane read); this view draws its rows again as text that wraps at the
- * screen's width, the way Collie draws a pane read (AltanS/collie, web/src/components/ansi-output.tsx:
- * SGR runs in a pre-wrap block; no code is taken from it). A full-screen program's boxes and
- * right-aligned bars fold with the text: the pane menu's "Original width" draws the grid as it is again.
- */
-
-export const MIRROR_WRAP_QUERY = "(pointer: coarse), (max-width: 768px)";
-
-export const wideGridKey = (machineId: string, paneId: string): string => `${machineId}\n${paneId}`;
-const wideOwners = new Map<object, string>();
-let wideKeys: ReadonlySet<string> = new Set();
-const wideListeners = new Set<() => void>();
-export const wideGrids = {
-  subscribe(listener: () => void): () => void {
-    wideListeners.add(listener);
-    return () => { wideListeners.delete(listener); };
-  },
-  snapshot: (): ReadonlySet<string> => wideKeys,
-  set(owner: object, key: string | null): void {
-    if ((wideOwners.get(owner) ?? null) === key) return;
-    if (key === null) wideOwners.delete(owner);
-    else wideOwners.set(owner, key);
-    wideKeys = new Set(wideOwners.values());
-    for (const listener of wideListeners) listener();
-  },
-};
-
 const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
   "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
 const CUBE = [0, 95, 135, 175, 215, 255];

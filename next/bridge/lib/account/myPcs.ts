@@ -5,11 +5,10 @@
  */
 import type { RelayDevice } from "../relay/device.ts";
 import { enrollmentOf, type EnrollmentState } from "../relay/device.ts";
-import type { ProbeTarget } from "../relay/pcStatus.ts";
 import { exportPublicKey } from "../../../../packages/mux/relay-e2ee.ts";
 import { keyIdOf } from "../relay/shellState.ts";
 import { pcName } from "../pcNames.ts";
-import { type DirectoryPc, NEW_PC_MS } from "../../../../packages/account/service-wire.ts";
+import { type DirectoryPc } from "../../../../packages/account/service-wire.ts";
 
 function joinRoute(pc: DirectoryPc): MyPc["join"] {
   if (pc.public_key === null || pc.relay === null) return undefined;
@@ -18,32 +17,7 @@ function joinRoute(pc: DirectoryPc): MyPc["join"] {
   return keyIdOf(server_public_key) === pc.server_id ? { server_public_key, relay: pc.relay } : undefined;
 }
 
-/** Verified joined PCs from the account directory for live relay probing and Ovis relay hints. */
-export function directoryProbeTargets(directory: readonly DirectoryPc[]): ProbeTarget[] {
-  return directory.flatMap((pc) => {
-    if (pc.completed_at == null && pc.last_seen_at === null) return [];
-    const route = joinRoute(pc);
-    return route === undefined ? [] : [{ server_id: pc.server_id, server_public_key: route.server_public_key, relay: route.relay, name: pc.label }];
-  });
-}
-
-/** Whether a directory entry still carries the exact server_id, pinned public key, and relay of `target`. */
-export function matchesDirectoryTarget(pc: DirectoryPc, target: Pick<ProbeTarget, "server_id" | "server_public_key" | "relay">): boolean {
-  if (pc.server_id !== target.server_id) return false;
-  const route = joinRoute(pc);
-  return route !== undefined && route.server_public_key === target.server_public_key && route.relay === target.relay;
-}
-
 export const ACCOUNT_PCS_CHANGED_EVENT = "ovis:account-pcs-changed";
-
-export function invitationEndsAt(pc: Pick<MyPc, "invited_at" | "added_at">): number | null {
-  const invited = Date.parse(pc.invited_at ?? pc.added_at ?? "");
-  return Number.isFinite(invited) ? invited + NEW_PC_MS : null;
-}
-
-export function newPcs(pcs: readonly MyPc[], now: number): MyPc[] {
-  return pcs.filter((pc) => !pc.paired && !pc.outdated && !pc.offline && pc.join !== undefined && pc.last_seen_at === null && (invitationEndsAt(pc) ?? -Infinity) > now);
-}
 
 /** The PC pulls its mailbox every five minutes while it belongs to the account; three missed pulls and it is called off. */
 export const OFFLINE_AFTER_MS = 15 * 60_000;

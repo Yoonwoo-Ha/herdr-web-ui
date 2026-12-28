@@ -113,22 +113,6 @@ function nativeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   return fetch(input, { ...init, signal }).finally(() => { nativeReads.delete(read); });
 }
 
-/**
- * The connection to the server was found dead without a close (an unanswered probe): a read sent on
- * one of the browser's connections lost with it never answers, and holds one of the few connections
- * the browser keeps to a host, so every later request, the chat's reads too, waits behind it until
- * the browser gives that connection up, often a minute later. The reads still waiting are given up:
- * all of them for this server's own connection (its loss is the browser's path to the server), only
- * that PC's for another PC's, whose loss may be the server's own way to it.
- */
-export function abandonNativeReads(machineId = "local"): void {
-  for (const [read, machine] of nativeReads) {
-    if (machineId !== "local" && machine !== machineId) continue;
-    read.abort(new DOMException("The connection to the server was lost.", "AbortError"));
-    nativeReads.delete(read);
-  }
-}
-
 export const nativeTransport: Transport = {
   kind: "native",
   fetch: nativeFetch,
@@ -145,10 +129,6 @@ export function getTransport(): Transport {
 
 export function setTransport(transport: Transport): void {
   current = transport;
-}
-
-export function serverResourceUrl(path: string, transport: Transport = current, signal?: AbortSignal): string | Promise<string> {
-  return path.startsWith("/api/") ? transport.resourceUrl(path, signal) : path;
 }
 
 export function usesRelay(path: string, transport: Transport = current): boolean {

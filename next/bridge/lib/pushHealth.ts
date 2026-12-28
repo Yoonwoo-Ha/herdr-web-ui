@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import type { PushDeliveryFailure, PushSubscriptionStatus } from "../../../packages/protocol/protocol.ts";
 import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { host } from "./host.ts";
@@ -70,11 +69,6 @@ const REPAIR_FAILURES: ReadonlySet<PushActionResult> = new Set(["refused", "no-w
 
 export const repairFailed = (result: PushActionResult | null): boolean => result !== null && REPAIR_FAILURES.has(result);
 
-export interface PushActionOutcome {
-  result: PushActionResult;
-  endpoint?: string | null | undefined;
-}
-
 export interface PushHealthState {
   health: PushHealth;
   busy: "test" | "repair" | null;
@@ -119,17 +113,6 @@ if (typeof window !== "undefined") {
     const dismissed = readDismissed(state.dismissed);
     if (dismissed !== state.dismissed) setState({ ...state, dismissed });
   });
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-const snapshot = (): PushHealthState => state;
-
-export function usePushHealth(): PushHealthState {
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 export function readPushHealth(): PushHealthState {
@@ -213,36 +196,10 @@ function keptDismissal(dismissed: PushProblem | null, health: PushHealth, input:
   return typeof input.status === "object" && input.status !== null ? null : dismissed;
 }
 
-export function dismissPushNotice(): void {
-  const problem = state.health.problem;
-  if (problem === null) return;
-  writeDismissed(problem);
-  setState({ ...state, dismissed: problem });
-}
-
 export function resetPushHealth(): void {
   generation += 1;
   actions += 1;
   resultFor = undefined;
   writeDismissed(null);
   setState({ health: QUIET, busy: null, result: null, dismissed: null, checked: false, delivered: null });
-}
-
-export async function runPushAction(kind: "test" | "repair", action: () => Promise<PushActionResult | PushActionOutcome>, wanted: () => boolean): Promise<void> {
-  if (state.busy !== null) return;
-  const mine = ++actions;
-  setState({ ...state, busy: kind, result: null });
-  let result: PushActionResult = "failed";
-  let about: string | null | undefined;
-  try {
-    const outcome = await action();
-    result = typeof outcome === "string" ? outcome : outcome.result;
-    about = typeof outcome === "string" ? undefined : outcome.endpoint;
-  } finally {
-    if (mine === actions) {
-      resultFor = about;
-      setState({ ...state, busy: null, result });
-    }
-  }
-  if (mine === actions) await refreshPushHealth(wanted());
 }

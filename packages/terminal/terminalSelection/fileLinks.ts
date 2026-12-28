@@ -1,36 +1,10 @@
 import { fileUriPath } from "../../protocol/fileUri.ts";
-import { isCodeName, isWebLink, terminalPathMatches } from "../../protocol/terminal-links.ts";
+import { isCodeName, terminalPathMatches } from "../../protocol/terminal-links.ts";
 import type { ScreenRows } from "../terminalScreen.ts";
 import type { ILink, ILinkDecorations, ILinkProvider } from "./types.ts";
 
 const FILE_URI = /file:\/\/\/[^\s<>"`]+/gi;
 const MAX_LINE_CHARS = 8192;
-
-/**
- * The OSC 8 handler that keeps a hyperlink this app cannot open from being drawn as one (#739).
- * xterm underlines every linked cell with a dashed line, and herdr's attach stream keeps a row's
- * link open over the padding after its text, so OmO's side panel (`omo-panel:` links, which only
- * OmO's own mouse handling follows) showed a dotted rule under every file row to the panel's edge.
- * Here such a link opens nothing (the link handler takes http(s) and file URIs only), so its
- * opening is swallowed. Not while a link xterm holds is still open: xterm ends that one only on
- * the next OSC 8 it is handed, and it would run on over the new link's text.
- * `handler` answers true to swallow the sequence, false to hand it to xterm; `reset` goes with
- * `term.reset()`, which ends xterm's open link too.
- */
-export function hyperlinkFilter(): { handler: (payload: string) => boolean; reset: () => void } {
-  let open = false;
-  return {
-    handler: (payload) => {
-      const separator = payload.indexOf(";");
-      if (separator === -1) return false; // malformed: xterm ignores it, and so does `open`
-      const uri = payload.slice(separator + 1);
-      if (uri !== "" && !open && !isWebLink(uri) && fileUriPath(uri) === null) return true;
-      open = uri !== "";
-      return false;
-    },
-    reset: () => { open = false; },
-  };
-}
 
 /**
  * The links of bare file names (`design.md`, no folder), which only Cmd+click (Ctrl+click off a

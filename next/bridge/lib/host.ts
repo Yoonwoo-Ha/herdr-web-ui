@@ -1,4 +1,4 @@
-import { createHostClient, type ApiError } from "@ovis/sdk/host";
+import { createHostClient } from "@ovis/sdk/host";
 import { createWebOvisTransport } from "./api-request-id.ts";
 import { t } from "./i18n/translate.ts";
 
@@ -16,9 +16,6 @@ const LOCALIZED_ERRORS: Readonly<Record<string, () => string>> = {
   read_only: () => t("This device can only watch."),
   locked: () => t("This PC is locked: only devices approved on its own screen can open it."),
 };
-
-/** Whether an answer's detail is this app's own words for its code, not the server's message. */
-export const localizedError = (error: ApiError): boolean => error.code !== null && Object.hasOwn(LOCALIZED_ERRORS, error.code);
 
 export const host = createHostClient({
   ...createWebOvisTransport(),

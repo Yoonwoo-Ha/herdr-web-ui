@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { downloadLeavesApp, fileSaveRoute, imageFile, pcFile, SAVE_MAX_BYTES, SAVE_PLUGIN, saveInApp, saveRoute, shareFile } from "./saveImage.ts";
-import { nativeTransport, setTransport, type Transport } from "./transport.ts";
+import { downloadLeavesApp, fileSaveRoute, SAVE_MAX_BYTES, SAVE_PLUGIN, saveInApp, shareFile } from "./saveImage.ts";
+import { nativeTransport, setTransport } from "./transport.ts";
 
 const saved = new Map(["navigator", "Capacitor", "isSecureContext"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 
@@ -27,27 +27,6 @@ function environment(navigator: Record<string, unknown>, platform?: string, plug
     writable: true,
   });
 }
-
-describe("saveRoute", () => {
-  test("is the Android app when it has the save plugin", () => {
-    environment({}, "android", [SAVE_PLUGIN]);
-    expect(saveRoute()).toBe("app");
-  });
-
-  test("is the share sheet where a link would leave the app or do nothing", () => {
-    environment({ standalone: true });
-    expect(saveRoute()).toBe("share");
-    environment({}, "ios");
-    expect(saveRoute()).toBe("share");
-    environment({}, "android");
-    expect(saveRoute()).toBe("share");
-  });
-
-  test("is the download link in a browser tab", () => {
-    environment({ standalone: false });
-    expect(saveRoute()).toBe("link");
-  });
-});
 
 describe("fileSaveRoute", () => {
   test("is the Android app when its save plugin can save any file", () => {
@@ -85,60 +64,6 @@ describe("fileSaveRoute", () => {
   test("is the download link in a browser tab", () => {
     environment({ standalone: false });
     expect(fileSaveRoute()).toBe("link");
-  });
-});
-
-describe("pcFile", () => {
-  test("reads any PC file through the transport, under its name and the type the PC gave it", async () => {
-    const asked: string[] = [];
-    setTransport({ ...nativeTransport, kind: "relay", fetch: async (input) => {
-      asked.push(String(input));
-      return new Response("# notes", { headers: { "content-type": "application/octet-stream" } });
-    } });
-    const file = await pcFile("/api/fs/file?path=%2Fprivate%2Ftmp%2Fnotes.md", "notes.md", "text/markdown");
-    expect(asked).toEqual(["/api/fs/file?path=%2Fprivate%2Ftmp%2Fnotes.md"]);
-    expect([file.name, file.type, await file.text()]).toEqual(["notes.md", "text/markdown", "# notes"]);
-  });
-
-  test("fails on a refused read", async () => {
-    setTransport({ ...nativeTransport, fetch: async () => new Response("no", { status: 403 }) });
-    await expect(pcFile("/api/fs/file?path=%2Fx", "x", "text/plain")).rejects.toThrow("HTTP 403");
-  });
-
-  test.each([SAVE_MAX_BYTES, SAVE_MAX_BYTES + 1])("bounds a file response without Content-Length (%i bytes)", async (size) => {
-    let remaining = size;
-    let cancelled = false;
-    const chunk = new Uint8Array(64 * 1024);
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        if (remaining === 0) { controller.close(); return; }
-        const length = Math.min(chunk.byteLength, remaining);
-        remaining -= length;
-        controller.enqueue(chunk.subarray(0, length));
-      },
-      cancel() { cancelled = true; },
-    }, { highWaterMark: 0 });
-    setTransport({ ...nativeTransport, fetch: async () => new Response(body) });
-    const file = pcFile("/api/fs/file?path=%2Fx", "x", "");
-    if (size === SAVE_MAX_BYTES) {
-      expect((await file).size).toBe(size);
-    } else {
-      await expect(file).rejects.toMatchObject({ name: "FileSaveTooLargeError" });
-      expect(cancelled).toBe(true);
-    }
-  });
-
-  test("saves a complete range response and never saves a truncated range", async () => {
-    const src = "/api/fs/file?path=%2Fx";
-    let total = 3;
-    setTransport({ ...nativeTransport, fetch: async (_input, init) =>
-      new Headers(init?.headers).has("range")
-        ? new Response("abc", { status: 206, headers: { "content-range": `bytes 0-2/${total}` } })
-        : new Response("abc"),
-    });
-    expect(await (await pcFile(src, "x", "")).text()).toBe("abc");
-    total = 4;
-    await expect(pcFile(src, "x", "")).rejects.toThrow();
   });
 });
 
@@ -196,25 +121,6 @@ describe("downloadLeavesApp", () => {
     expect(downloadLeavesApp()).toBe(false);
     environment({}, "android");
     expect(downloadLeavesApp()).toBe(false);
-  });
-});
-
-describe("imageFile", () => {
-  test("reads a PC's picture through the transport, keeping its image type", async () => {
-    // Given a relay PC, whose pictures the page shows from blob: URLs its CSP lets no fetch read
-    const asked: string[] = [];
-    const relay: Transport = { ...nativeTransport, kind: "relay", fetch: async (input) => {
-      asked.push(String(input));
-      return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } });
-    } };
-    setTransport(relay);
-    const file = await imageFile("/api/fs/file?path=%2Fshot.png", "shot.png", null);
-    expect(asked).toEqual(["/api/fs/file?path=%2Fshot.png"]);
-    expect([file.name, file.type, file.size]).toEqual(["shot.png", "image/png", 4]);
-  });
-
-  test("refuses a picture that is neither a PC path nor drawn", async () => {
-    await expect(imageFile("data:image/png;base64,iVBORw0KGgo=", "inline.png", null)).rejects.toThrow("picture not shown");
   });
 });
 

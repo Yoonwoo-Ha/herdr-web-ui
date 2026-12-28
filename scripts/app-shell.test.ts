@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
-import { parseAddress as webParseAddress, publicHttp as webPublicHttp, signInCode as webSignInCode, WEB_ADDRESS_RULES } from "../packages/protocol/pc-address.ts";
+import { loopbackHost as webLoopbackHost, parseAddress as webParseAddress, publicHttp as webPublicHttp, signInCode as webSignInCode, WEB_ADDRESS_RULES } from "../packages/protocol/pc-address.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ import { writePages } from "../apps/mobile/scripts/pages.ts";
 import { pretendardCss } from "../apps/mobile/scripts/pretendard.ts";
 // @ts-expect-error apps/mobile/web is plain JavaScript the app carries as is, without types
 import { APP_HOME, APP_ORIGIN, homeHost, knownLogins, listedProviders, loopbackHost, openFailure, parseAddress, publicHttp, relayLink, signInCode, sshDetails, sshOrAddress, savedPcLabel, tabPcs, tailnetHost } from "../apps/mobile/web/shell.js";
-import { isLoopbackHost, tailnetHost as webTailnetHost } from "../next/bridge/lib/phone.ts";
+import { tailnetHost as webTailnetHost } from "../next/bridge/lib/phone.ts";
 import { exportPublicKey, generateKeyPair } from "../packages/mux/relay-e2ee.ts";
 import { SHELL_META, shellHeaders, shellPolicies } from "./shell-build.ts";
 import { encodeOffer } from "../packages/mux/relay-offer.ts";
@@ -384,7 +384,7 @@ describe("why an address did not open", () => {
 // differences between them, each written out as it is.
 
 /** The web client's own reading of the same addresses. */
-const web = { addressOf: (text: string) => webParseAddress(text, WEB_ADDRESS_RULES), publicHttp: webPublicHttp, signInCode: webSignInCode, loopbackHost: isLoopbackHost, tailnetHost: webTailnetHost };
+const web = { addressOf: (text: string) => webParseAddress(text, WEB_ADDRESS_RULES), publicHttp: webPublicHttp, signInCode: webSignInCode, loopbackHost: (host: string) => webLoopbackHost(host, WEB_ADDRESS_RULES), tailnetHost: webTailnetHost };
 
 type Kind = "phone" | "tailnet" | "home" | "public";
 /** Hosts as a URL names them, and what each one is. */

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { resolveLink } from "./deepLink.ts";
-import { machineGone, machineMissing, notificationLanding, notificationTargetFromSearch, notificationTargets, notificationViewForPane, sameLink, SELECT_PANE_EVENT } from "./notificationTarget.ts";
+import { notificationTargets, SELECT_PANE_EVENT } from "./notificationTarget.ts";
 
 function messages() {
   let receive!: (event: MessageEvent) => void;
@@ -24,29 +23,6 @@ describe("notification pane delivery", () => {
     source.subscribe((target) => selected.push(target));
     source.send({ type: "select-pane", pane_id: "pi-pane", machine_id: "local", view: "chat" });
     expect(selected).toEqual([{ machine_id: "local", pane_id: "pi-pane", view: "chat" }]);
-  });
-
-  it("reads a chat target from a cold-start notification URL only when a pane is present", () => {
-    expect(notificationTargetFromSearch("?machine=remote%26pc&pane=pi%2F1&view=chat")).toEqual({
-      machine_id: "remote&pc",
-      pane_id: "pi/1",
-      view: "chat",
-    });
-    expect(notificationTargetFromSearch("?pane=pi-pane&view=chat")).toEqual({
-      machine_id: "local",
-      pane_id: "pi-pane",
-      view: "chat",
-    });
-    expect(notificationTargetFromSearch("?pane=pi-pane")).toBeNull();
-    expect(notificationTargetFromSearch("?view=chat")).toBeNull();
-  });
-
-  it("forces the requested view only for that exact PC and pane", () => {
-    const target = { machine_id: "remote", pane_id: "pi-pane", view: "chat" as const };
-    expect(notificationViewForPane(target, "remote", "pi-pane")).toBe("chat");
-    expect(notificationViewForPane(target, "local", "pi-pane")).toBeNull();
-    expect(notificationViewForPane(target, "remote", "another-pane")).toBeNull();
-    expect(notificationViewForPane({ machine_id: "remote", pane_id: "pi-pane" }, "remote", "pi-pane")).toBeNull();
   });
 
   it("carries the workspace the worker names, and nothing for an empty or malformed one", () => {
@@ -135,66 +111,5 @@ describe("notification pane delivery", () => {
     unsubscribe();
     source.send({ type: "select-pane", pane_id: "pane-b", machine_id: "remote" });
     expect(selected).toEqual([{ machine_id: "remote", pane_id: "pane-b" }]);
-  });
-});
-
-describe("notification landing", () => {
-  const roster = [
-    { id: "local", snapshot: { panes: [{ pane_id: "w1:p1" }] } },
-    { id: "pc2", snapshot: null },
-  ];
-
-  it("knows a PC is missing only once the roster is in", () => {
-    expect(machineMissing([], "pc-gone")).toBe(false);
-    expect(machineMissing(roster, "pc-gone")).toBe(true);
-    expect(machineMissing(roster, "pc2")).toBe(false);
-  });
-
-  it("calls a PC gone only from a roster the server sent after it was named", () => {
-    expect(machineGone(roster, 4, 4, "pc-new")).toBe(false);
-    expect(machineGone(roster, 5, 4, "pc-new")).toBe(true);
-    expect(machineGone([...roster, { id: "pc-new", snapshot: null }], 5, 4, "pc-new")).toBe(false);
-    expect(machineGone(roster, 1, 0, "pc-gone")).toBe(true);
-    expect(machineGone(roster, 9, null, "pc-gone")).toBe(false);
-  });
-
-  it("waits on a PC the roster in hand lacks instead of discarding the tap, and asks again", () => {
-    expect(notificationLanding(roster, { machine_id: "pc-gone", pane_id: "w1:p1", view: "chat" })).toEqual({
-      kind: "link", link: { machine: "pc-gone", workspace: null, pane: "w1:p1", view: "chat", settings: null }, stale: true,
-    });
-  });
-
-  it("selects a pane the roster lists at once", () => {
-    expect(notificationLanding(roster, { machine_id: "local", pane_id: "w1:p1", view: "chat" })).toEqual({ kind: "select" });
-  });
-
-  it("waits as a link while the roster, the PC's panes or the pane are not known", () => {
-    const link = (machine: string, pane: string) => ({ kind: "link" as const, link: { machine, workspace: null, pane, view: "chat" as const, settings: null }, stale: false });
-    expect(notificationLanding([], { machine_id: "pc-gone", pane_id: "w1:p1", view: "chat" })).toEqual(link("pc-gone", "w1:p1"));
-    expect(notificationLanding(roster, { machine_id: "pc2", pane_id: "w1:p1", view: "chat" })).toEqual(link("pc2", "w1:p1"));
-    expect(notificationLanding(roster, { machine_id: "local", pane_id: "w1:p9", view: "chat" })).toEqual(link("local", "w1:p9"));
-    expect(notificationLanding(roster, { machine_id: "local", pane_id: "w1:p9" })).toEqual({ kind: "link", link: { machine: "local", workspace: null, pane: "w1:p9", view: null, settings: null }, stale: false });
-  });
-
-  it("names the workspace an ended pane was last seen in, so its workspace opens with the pane-closed note", () => {
-    const landing = notificationLanding(roster, { machine_id: "local", pane_id: "w1:p9", view: "chat", workspace_id: "w1" });
-    expect(landing.kind).toBe("link");
-    const link = landing.kind === "link" ? landing.link : null;
-    expect(link?.workspace).toBe("w1");
-    const snapshot = {
-      workspaces: [{ workspace_id: "w1", label: "app" }, { workspace_id: "w2", label: "other" }],
-      panes: [{ pane_id: "w1:p1", workspace_id: "w1" }, { pane_id: "w2:p1", workspace_id: "w2" }],
-      layouts: [],
-    } as unknown as Parameters<typeof resolveLink>[0];
-    expect(resolveLink(snapshot, link!)).toEqual({ pane: "w1:p1", workspace: "w1", note: "pane-closed" });
-  });
-
-  it("tells a second delivery of one tap from another place", () => {
-    const link = { machine: "local", workspace: "w1", pane: "w1:p9", view: "chat" as const, settings: null };
-    expect(sameLink(null, link)).toBe(false);
-    expect(sameLink({ ...link }, link)).toBe(true);
-    expect(sameLink({ ...link, pane: "w1:p8" }, link)).toBe(false);
-    expect(sameLink({ ...link, machine: "pc2" }, link)).toBe(false);
-    expect(sameLink({ ...link, view: null }, link)).toBe(false);
   });
 });
