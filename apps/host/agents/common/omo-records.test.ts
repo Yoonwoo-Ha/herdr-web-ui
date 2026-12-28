@@ -2,7 +2,7 @@ import { afterAll, expect, it } from "bun:test";
 import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readOmoLines, type OmoLine } from "./omo-records.ts";
+import { readOmoLines, readOmoLinesCooperatively, type OmoLine } from "./omo-records.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "omo-records-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -31,4 +31,33 @@ it("gives a short line as it is and a long one by its shape, wherever a piece of
     expect(record.output.length).toBeGreaterThan(30 * KIB);
     expect(whole.output.startsWith(record.output)).toBe(true);
   }
+});
+
+it("cuts a long string before an escape or a letter of two halves that has no room any more", () => {
+  const LONG = 64 * KIB;
+  for (const [end, wide] of [["\\n", 2], ["\\u00e9", 6], ["\\\"", 2], ["😀", 2], ["x", 1]] as const) for (const over of [-1, 0, 1]) {
+    // it ends `over` letters behind the room there is
+    const told = linesOf(`{"text":"${"a".repeat(LONG - wide + over)}${end}${"b".repeat(200)}","last":1}\n`)[0] as { record: string };
+    const whole = "a".repeat(LONG - wide + over) + (over > 0 ? "" : end) + "b".repeat(Math.max(0, -over));
+    expect(told.record).toBe(`{"text":"${whole}","last":1}`);
+  }
+});
+
+it("reads the records of many a piece at a time, so whoever else waits has a turn between two of them", async () => {
+  const path = join(dir, "many.jsonl"), size = 1_200 * KIB, order: string[] = [];
+  writeFileSync(path, `${"x".repeat(1_023)}\n`.repeat(size / KIB));
+  const readers = Array.from({ length: 6 }, async (_, n) => {
+    const fd = openSync(path, "r");
+    let lines = 0;
+    try { return [await readOmoLinesCooperatively(fd, 0, size, () => { if (lines++ % 256 === 0) order.push(`piece ${n}`); }, () => true), lines]; } finally { closeSync(fd); }
+  });
+  let isOver = false;
+  const others = (async () => { while (!isOver) { order.push("somebody else"); await new Promise<void>((resolve) => setTimeout(resolve, 0)); } })();
+  expect(await Promise.all(readers)).toEqual(Array.from({ length: 6 }, () => [size, size / KIB]));
+  isOver = true;
+  await others;
+  const pieces = order.flatMap((what, at) => what.startsWith("piece") ? [at] : []);
+  expect(pieces.length).toBe(30);
+  // never two of them without a turn between, but where one ends in the midst of a piece
+  expect(pieces.filter((at, n) => n > 0 && at === pieces[n - 1]! + 1).length).toBeLessThan(6);
 });
