@@ -117,7 +117,8 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const given = useSyncExternalStore(drafts.subscribe, drafts.given);
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.of(draftKey));
   useKey("write", front ? () => box.current?.focus({ preventScroll: true }) : undefined);
-  const [marked, setMarked] = useState(0), [moved, setMoved] = useState(false);
+  /** The row of the menu that somebody moved to, by its words: the PC may answer with other rows meanwhile. */
+  const [marked, setMarked] = useState<string | null>(null);
   const [closed, setClosed] = useState("");
   const [dragged, setDragged] = useState(false);
   /** Why what was typed to a question went nowhere. */
@@ -155,7 +156,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const menu: readonly Offer[] = !word ? [] : meant !== null ? files.map((path) => ({ words: `@${path}`, name: nameOf(path), about: path.slice(0, -nameOf(path).length), file: path }))
     : matching(commands, word).map(([command, rank]) => ({ words: written(command), name: written(command), about: command.about, ...rank > 1 && { guess: true as const } }));
   // of mere guesses none is chosen until somebody moves to it, for Enter sends what was typed
-  const chosen = menu[0]?.guess && !moved ? -1 : Math.min(marked, menu.length - 1);
+  const own = menu.findIndex(({ words }) => words === marked), chosen = own >= 0 ? own : menu.length === 0 || menu[0]!.guess ? -1 : 0;
   // a path is no command, and `/btw` is Ovis's own
   const unknown = word?.from === 0 && menu.length === 0 && commands.length > 0 && /^\/[\p{L}\p{N}_:-]+$/u.test(word.typed) && !"/btw".startsWith(word.typed);
 
@@ -182,7 +183,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
 
   /** When the one button turned under a finger that may come down again, or was pressed to send. By what somebody does elsewhere in the box it does not: they look for it anew. */
   const mine = useRef(false), turned = useRef(-Infinity), came = useRef(-Infinity), pressed = useRef(-Infinity), byHand = (): void => { mine.current = true; turned.current = came.current = pressed.current = -Infinity; setTimeout(() => { mine.current = false; }); };
-  const write = (text: string, files = drafts.of(draftKey).files, pictures = drafts.of(draftKey).pictures): void => { if (!making.current) { setMarked(0); setMoved(false); setClosed(""); setRefused(null); if (model.trouble) model.look(null); } if (steps.current.now?.text !== text) steps.current.begin(text, standing(text, pictures)); drafts.write(draftKey, { text, files, pictures, to: !text.trim() ? undefined : draft.text.trim() ? draft.to : asked?.question.id }); };
+  const write = (text: string, files = drafts.of(draftKey).files, pictures = drafts.of(draftKey).pictures): void => { if (!making.current) { setMarked(null); setClosed(""); setRefused(null); if (model.trouble) model.look(null); } if (steps.current.now?.text !== text) steps.current.begin(text, standing(text, pictures)); drafts.write(draftKey, { text, files, pictures, to: !text.trim() ? undefined : draft.text.trim() ? draft.to : asked?.question.id }); };
   /** What somebody, or `change`, did in the box. A label and its picture come and go together, and nothing of a label stays alone. */
   const edited = (how = ""): void => {
     const { value: text, selectionStart: caret } = box.current!, { text: before, pictures: had } = steps.current.now!, by = how === "historyUndo" ? -1 : how === "historyRedo" ? 1 : null, isDrop = how === "insertFromDrop", change = changeOf(before, text, caret, isDrop ? { from: caret, to: caret } : held.current), dropped = isDrop ? moving : NO_PICTURES, stay = untouched(before, had, change);
@@ -477,7 +478,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     if (menu.length > 0) {
       const picks = (event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !event.shiftKey && chosen >= 0 && menu[chosen]!.words !== draft.text.slice(word!.from, word!.to));
       const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-      if (step) { setMarked((Math.max(chosen, step < 0 ? 0 : -1) + step + menu.length) % menu.length); setMoved(true); }
+      if (step) setMarked(menu[(Math.max(chosen, step < 0 ? 0 : -1) + step + menu.length) % menu.length]!.words);
       else if (picks) choose(menu[Math.max(chosen, 0)]!);
       else if (event.key === "Tab") setClosed(draft.text);
       if (step || picks) return event.preventDefault();

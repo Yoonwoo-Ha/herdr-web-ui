@@ -4717,6 +4717,31 @@ export const WAYS: Ways = {
     deepEqual(pc.typed, ["pay gets 첫째", "pay gets 둘째", "pay stops"]);
   } },
 
+  "a file that is chosen behind @ stays the chosen one as the PC answers with more of them": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const rows = page.getByRole("option"), marked = page.locator('[role=option][aria-selected=true]'), fetch = pc.fetch.bind(pc);
+    const lets = Promise.withResolvers<void>();
+    // a PC answers with a few of many, the best of them first: with one letter more others are the best
+    pc.fetch = async (request, path, query, behind) => {
+      if (!path.endsWith("/files") || !query.has("named")) return fetch(request, path, query, behind);
+      if (query.get("named") !== "pay") return Response.json({ files: ["docs/pay-old.md", "lib/pay-table.ts", "web/pay-page.tsx"] });
+      await lets.promise;
+      return Response.json({ files: ["pay.ts", "pay/index.ts", "docs/pay-old.md", "lib/pay-table.ts", "web/pay-page.tsx"] });
+    };
+    await open();
+    await box(page).click();
+    await page.keyboard.type("see @pa");
+    await until(async () => await rows.count() === 3);
+    await page.keyboard.type("y");
+    await page.keyboard.press("ArrowDown");
+    await until(async () => (await marked.textContent())?.includes("pay-table.ts") === true);
+    lets.resolve();
+    await until(async () => await rows.count() === 5);
+    ok((await marked.textContent())!.includes("pay-table.ts"), `it is ${await marked.textContent()}`);
+    await page.keyboard.press("Enter");
+    equal(await box(page).inputValue(), "see @lib/pay-table.ts ");
+    deepEqual(pc.typed, []);
+  } },
   "a file is found behind @ by a few letters, anywhere in a message": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open();
