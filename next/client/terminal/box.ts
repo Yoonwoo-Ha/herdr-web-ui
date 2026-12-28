@@ -436,7 +436,9 @@ export class TerminalBox {
       }
       const by = this.#by;
       this.#by = 0;
-      const said = await askLines(this.opened.lines, { by }, within(LINES_MS));
+      const step = askLines(this.opened.lines, { by }, within(LINES_MS));
+      this.#finder.after(step);
+      const said = await step;
       // a step that was on its way as somebody went back has moved the lines all the same
       if (this.#returns) continue;
       // what was turned while nobody answered is not made up for later
@@ -449,7 +451,11 @@ export class TerminalBox {
     this.#returns = this.#moves;
   }
   /** Goes to the next place of `text`, up from what shows or from the last one, or down. */
-  find(text: string, to: "up" | "down"): void { void this.#finder.go(text, to); }
+  find(text: string, to: "up" | "down"): void {
+    // what was turned before and is not asked for yet would lead away from there
+    this.#by = 0;
+    void this.#finder.go(text, to);
+  }
   unfind(): void { this.#finder.end(); }
   /** The size of letters somebody chose, whatever it takes to show a larger terminal whole. */
   get size(): number { return this.#wanted; }

@@ -119,6 +119,9 @@ export class Finder {
   /** The runtime shows the newest lines again. Settles also where it does not answer. */
   async toEnd(): Promise<void> { await this.#ask({ text: null, to: "down", from: null, columns: this.view.columns }, within(END_MS, this.#over.signal)); }
 
+  /** What is asked from now on waits for `step`, which moves the same lines: come later it would take what was found out of sight. */
+  after(step: Promise<unknown>): void { this.#asked = Promise.allSettled([this.#asked, step]).then(() => {}); }
+
   #ask(asked: Find, signal = this.#over.signal): Promise<Found | null> {
     this.#open++;
     const answer = this.#asked.then(async () => {

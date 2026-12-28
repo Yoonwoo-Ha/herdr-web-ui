@@ -4139,6 +4139,40 @@ export const TERMINAL_WAYS: Ways = {
     await shows(page, "line 150 of 150");
   } } satisfies Ways[string]])),
 
+  "what was turned before one looks for a text moves the old lines no more once it is found": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const { now, draw } = await oldLines(page, pc), omo = { ...(pc.entities.get("pane:pay") as Pane).agent!, id: "omo", name: "OmO" }, asked: string[] = [];
+    pc.change("pay", { agent: omo, status: "blocked" });
+    pc.onFind = ({ text }) => { if (text === null) return { total: 0, at: null, behind: 0 }; now.behind = 90; draw(); return { total: 1, at: null, behind: 90 }; };
+    await open(TERMINAL);
+    await shows(page, "row 199");
+    await page.keyboard.press("Control+Shift+F");
+    const field = page.getByRole("search").getByRole("searchbox");
+    await field.fill("row 100");
+    const fetch = pc.fetch.bind(pc), step = Promise.withResolvers<void>(), away = Promise.withResolvers<void>();
+    pc.fetch = async (request, path, query, behind) => {
+      if (path.endsWith("/lines")) { step.resolve(); await away.promise; asked.push("lines"); }
+      if (path.endsWith("/find")) asked.push("find");
+      return fetch(request, path, query, behind);
+    };
+    // one turn is on its way, and one waits for its answer
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await step.promise;
+    await page.mouse.wheel(0, -100);
+    await field.press("Enter");
+    await page.waitForTimeout(200);
+    away.resolve();
+    await until(() => asked.includes("find") && asked.includes("lines"));
+    await page.waitForTimeout(400);
+    deepEqual(asked, ["lines", "find"]);
+    equal(now.behind, 90);
+    // whoever turns on from there does so
+    await canvas(page).hover();
+    await page.mouse.wheel(0, 100);
+    await until(() => now.behind < 90);
+  } },
+
   "while OmO waits with a question that took the mouse, the wheel moves the old lines": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
     const wheels = (terminal: ScriptedTerminal): number => (terminal.typed.match(/\p{Cc}\[<6[45];/gu) ?? []).length, newest = page.getByRole("button", { name: "To the newest" });
     const mini = pcs.get("mini")!, kept = mini.terminal("flag"), omo = { ...(pc.entities.get("pane:pay") as Pane).agent!, id: "omo", name: "OmO" };
