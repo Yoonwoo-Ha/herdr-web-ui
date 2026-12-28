@@ -184,6 +184,21 @@ describe("starting a control", () => {
     expect(control.agent.pane_id).toBe("w1:p1");
   }));
 
+  it("calls for the person at the OmO pane when herdr-core reports a split shell with a null agent", () => withTempDir("ovis-control-", async (dir) => {
+    const { controls, panels, roster, asks } = await setup(dir, pages().open);
+    const opener = { ...TWO_TABS[0]!, agent: "omo" }, shell = { ...pane("t2", opener.tab_id, "t2"), agent: null };
+    roster([opener, shell]);
+    const { id } = await panels.open({ machineId: "local", paneId: shell.pane_id, url: "https://example.com/", placement: "pane", agentPane: opener.pane_id });
+    const { control, key } = await controls.start(id, shell.pane_id);
+    expect(control.agent.pane_id).toBe(opener.pane_id);
+    await controls.handOver(id, key, "Check the form");
+    expect(asks).toEqual([[opener.pane_id, true, "Check the form"]]);
+    expect(controls.askedBy(shell.pane_id)).toBeUndefined();
+    controls.handBack(id);
+    roster([opener]);
+    expect((await controls.act(id, key, { kind: "read" })).kind).toBe("read");
+  }));
+
   it("resolves each placement owner to its own opener when agents reuse one page address", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const { controls, panels, roster } = await setup(dir, fake.open);

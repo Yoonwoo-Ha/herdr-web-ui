@@ -1472,6 +1472,28 @@ export const BROWSER_WAYS: Ways = {
     await see(row("Thank you"));
   } },
 
+  "a web page beside a chat: a menu that somebody opens before the page has come stays open, and the address has the keyboard once that is closed": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    browses(pc);
+    const browser = pc.browser("pay"), opens = browser.open.bind(browser), late: (() => void)[] = [], menu = page.getByRole("menu"), has = (one: Locator): Promise<void> => until(() => one.evaluate((one) => one.contains(one.ownerDocument.activeElement)));
+    browser.open = (wire) => { late.push(() => opens(wire)); };
+    for (const goes of ["by Escape", "to its row"]) {
+      late.length = 0;
+      await open(PLACE);
+      await until(() => late.length > 0);
+      await page.getByRole("button", { name: "More", exact: true }).first().click();
+      await has(menu);
+      for (const one of late) one();
+      await see(page.getByText("No page is open here yet"));
+      // the address would have the keyboard some frames later
+      await page.evaluate("new Promise((done) => { let n = 0; const next = () => { if (++n > 15) done(); else requestAnimationFrame(next); }; next(); })");
+      await has(menu);
+      if (goes === "by Escape") await page.keyboard.press("Escape"); else await menu.getByRole("menuitem", { name: "Web page" }).click();
+      await gone(menu);
+      await has(address(page));
+    }
+  } },
+
   "a web page beside a chat: a PC with an older Ovis says that it shows none, and a device that only watches keeps what it had": { ...PC, async walk({ page, pc, open }) {
     const asks = page.getByRole("textbox", { name: "Address on this PC" }), menu = async (): Promise<void> => {
       await page.getByRole("button", { name: "More", exact: true }).first().click();

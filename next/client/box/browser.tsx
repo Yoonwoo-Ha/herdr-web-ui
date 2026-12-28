@@ -77,6 +77,15 @@ function Address({ url, goes, wrong, changes, input, back }: { url: string; goes
   </form>;
 }
 
+/** Calls `act` once no menu and no window is open over the page: whoever has opened one has the keyboard there, and a menu closes as it loses that. What it gives calls it off. */
+function onceClosed(act: () => void): (() => void) | undefined {
+  const isOpen = (): boolean => document.querySelector(":is([role=menu], [role=dialog], [role=alertdialog])[data-open]") !== null;
+  if (!isOpen()) { act(); return undefined; }
+  const watch = new MutationObserver(() => { if (!isOpen()) { watch.disconnect(); act(); } });
+  watch.observe(document.body, { subtree: true, childList: true, attributeFilter: ["data-open"] });
+  return () => watch.disconnect();
+}
+
 /** The web page beside a pane, in the browser of its PC: its agent uses it, or a person, who can take it over, use it with their mouse and keys as in any browser, and give it back. With a finger they move it and make it larger as well: the page keeps its size. `empty`: what stands there then while there is no page. */
 export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNode }) {
   const [line] = useState(() => new BrowserLine(`${pc.address}/v1/panes/${encodeURIComponent(pane.id)}/browser`)), { page, ended, sent, uses, drawn, lost, failed, acts } = useSyncExternalStore(line.subscribe, line.now);
@@ -171,8 +180,9 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   useEffect(() => {
     if (page === undefined || !first.current) return;
     first.current = false;
+    // its pane may be gone by the time a menu is closed, and the address with it
     if (goes && !(page?.taken || page?.driven || page?.url === goes)) open(goes);
-    else if (page === null && !touch && !isLeft && !document.activeElement?.matches("input, textarea, [contenteditable]")) address.current!.focus();
+    else if (page === null && !touch && !isLeft) return onceClosed(() => { if (!document.activeElement?.matches("input, textarea, [contenteditable]")) address.current?.focus(); });
   }, [page]);
 
   function open(typed: string): boolean {
