@@ -239,89 +239,87 @@ const writesFirst = async (page: Page, text: string): Promise<void> => {
   await words.fill(text);
 };
 
-/** A pull request is cloned, and ends in each of these ways while somebody writes for other work. */
-async function clonesBeside(other: "pull" | "folder", all: readonly ("begins" | "refused" | "lost")[], { page, pc, open }: Parameters<Ways[string]["walk"]>[0]): Promise<void> {
+/** A pull request is cloned, and `ends` so while somebody writes for other work. */
+async function clonesBeside(other: "pull" | "folder", ends: "begins" | "refused" | "lost", { page, pc, open }: Parameters<Ways[string]["walk"]>[0]): Promise<void> {
   const urls = twoPulls(pc), popup = page.getByRole("dialog", { name: /^New workspace/ }), address = page.getByLabel("Repository, issue, or PR URL"), folder = page.getByLabel("Directory", { exact: true }), words = page.getByLabel("First message (optional)"), may = page.getByRole("combobox", { name: "Permissions" }), one = pc.gits.get(urls[0]!)!;
   const there = one["existing"], leaves = async (): Promise<void> => { await page.keyboard.press("Escape"); await gone(popup); };
   pc.agents = pc.agents.map((one) => one.id === "codex" ? { ...one, first: true } : one.id === "claude" ? { ...one, permissions: ["plan"] } : one);
-  for (const ends of all) {
-    const refused = ends === "refused";
-    let over = (): void => {};
-    pc.cloning = new Promise((done) => { over = done; });
-    pc.noClone = refused ? "clone_denied" : null;
-    pc.gits.set(urls[0]!, { ...one, existing: null });
-    await open("/pane/pay");
-    await page.evaluate("sessionStorage.clear()");
-    await open("/pane/pay");
-    await beginsPull(page, "Number 1");
-    await see(page.getByText(/Then a worktree of b1 is made/));
-    await picks(page, "Claude Code");
-    await writesFirst(page, "About 1");
-    await may.selectOption("plan");
-    const cloned = pc.cloned.length, at = pc.layouts.length;
-    await popup.getByRole("button", { name: "Clone & start", exact: true }).click();
-    await until(() => pc.cloned.length > cloned);
-    // its address does not outlast the page, only that something was begun
-    const stored = await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''");
-    ok(stored.includes('"goes"') && !/About 1|me\/shop/.test(stored), stored);
-    await page.goBack();
-    await gone(popup);
-    /** Opens the other work, of a pull request or in a folder. */
-    const opens = async (): Promise<void> => {
-      if (other === "pull") return beginsPull(page, "Number 2");
-      await page.getByRole("link", { name: /^New work/ }).first().click();
-      await popup.getByRole("button", { name: "Folder on PC", exact: true }).click();
-      await see(folder);
-    };
+  const refused = ends === "refused";
+  let over = (): void => {};
+  pc.cloning = new Promise((done) => { over = done; });
+  pc.noClone = refused ? "clone_denied" : null;
+  pc.gits.set(urls[0]!, { ...one, existing: null });
+  await open("/pane/pay");
+  await page.evaluate("sessionStorage.clear()");
+  await open("/pane/pay");
+  await beginsPull(page, "Number 1");
+  await see(page.getByText(/Then a worktree of b1 is made/));
+  await picks(page, "Claude Code");
+  await writesFirst(page, "About 1");
+  await may.selectOption("plan");
+  const cloned = pc.cloned.length, at = pc.layouts.length;
+  await popup.getByRole("button", { name: "Clone & start", exact: true }).click();
+  await until(() => pc.cloned.length > cloned);
+  // its address does not outlast the page, only that something was begun
+  const stored = await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''");
+  ok(stored.includes('"goes"') && !/About 1|me\/shop/.test(stored), stored);
+  await page.goBack();
+  await gone(popup);
+  /** Opens the other work, of a pull request or in a folder. */
+  const opens = async (): Promise<void> => {
+    if (other === "pull") return beginsPull(page, "Number 2");
+    await page.getByRole("link", { name: /^New work/ }).first().click();
+    await popup.getByRole("button", { name: "Folder on PC", exact: true }).click();
+    await see(folder);
+  };
+  await opens();
+  if (other === "folder") await folder.fill("/home/me/other");
+  await picks(page, "Codex");
+  await (other === "pull" ? writesFirst(page, "About 2") : words.fill("About 2"));
+  // the repository is opened before its worktree is made
+  if (ends === "lost") pc.loseNext = 2;
+  const answer = page.waitForResponse(/workspace\/clone$/);
+  pc.gits.set(urls[0]!, { ...one, existing: there });
+  over();
+  await (await answer).finished();
+  if (refused) await Bun.sleep(500);
+  else {
+    await until(() => pc.layouts.some((asked, i) => i >= at && asked.do === "new_worktree"));
+    const { branch, start } = pc.layouts.find((asked, i) => i >= at && asked.do === "new_worktree") as { branch: string; start: { first: { text: string } } };
+    deepEqual([branch, start.first.text], ["b1", "About 1"]);
+    await until(async () => !await page.evaluate<boolean>("/\"goes\"/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
+  }
+  // it stands there as it was, also for whoever leaves it and comes back
+  for (const again of [false, true]) {
+    if (again) { await leaves(); await opens(); }
+    await until(async () => await words.inputValue() === "About 2");
+    ok(/Codex/.test(await page.getByLabel("Agent", { exact: true }).innerText()));
+    equal(await (other === "pull" ? address : folder).inputValue(), other === "pull" ? urls[1] : "/home/me/other");
+  }
+  await leaves();
+  // whoever writes the address by hand has all of it back too, and so has whoever is done with the other work
+  if (refused) {
     await opens();
-    if (other === "folder") await folder.fill("/home/me/other");
-    await picks(page, "Codex");
-    await (other === "pull" ? writesFirst(page, "About 2") : words.fill("About 2"));
-    // the repository is opened before its worktree is made
-    if (ends === "lost") pc.loseNext = 2;
-    const answer = page.waitForResponse(/workspace\/clone$/);
-    pc.gits.set(urls[0]!, { ...one, existing: there });
-    over();
-    await (await answer).finished();
-    if (refused) await Bun.sleep(500);
-    else {
-      await until(() => pc.layouts.some((asked, i) => i >= at && asked.do === "new_worktree"));
-      const { branch, start } = pc.layouts.find((asked, i) => i >= at && asked.do === "new_worktree") as { branch: string; start: { first: { text: string } } };
-      deepEqual([branch, start.first.text], ["b1", "About 1"]);
-      await until(async () => !await page.evaluate<boolean>("/\"goes\"/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
+    if (other === "pull") {
+      await words.fill("");
+      await address.fill(urls[0]!);
+    } else {
+      await popup.getByRole("button", { name: "Cancel", exact: true }).click();
+      await gone(popup);
+      await page.getByRole("link", { name: /^New work/ }).first().click();
     }
-    // it stands there as it was, also for whoever leaves it and comes back
-    for (const again of [false, true]) {
-      if (again) { await leaves(); await opens(); }
-      await until(async () => await words.inputValue() === "About 2");
-      ok(/Codex/.test(await page.getByLabel("Agent", { exact: true }).innerText()));
-      equal(await (other === "pull" ? address : folder).inputValue(), other === "pull" ? urls[1] : "/home/me/other");
-    }
-    await leaves();
-    // whoever writes the address by hand has all of it back too, and so has whoever is done with the other work
-    if (refused) {
-      await opens();
-      if (other === "pull") {
-        await words.fill("");
-        await address.fill(urls[0]!);
-      } else {
-        await popup.getByRole("button", { name: "Cancel", exact: true }).click();
-        await gone(popup);
-        await page.getByRole("link", { name: /^New work/ }).first().click();
-      }
-      await until(async () => await words.inputValue() === "About 1");
-      deepEqual([await address.inputValue(), await may.inputValue()], [urls[0], "plan"]);
-      ok(/Claude Code/.test(await page.getByLabel("Agent", { exact: true }).innerText()));
-      await leaves();
-    }
-    // what was refused is where it was asked for, and what was begun is over
-    await beginsPull(page, "Number 1");
-    await see(words);
-    if (ends === "lost") await see(page.getByText(/^No answer from the PC/));
-    if (ends !== "begins") await until(async () => await words.inputValue() === "About 1");
-    else ok(!(await words.inputValue()).includes("About 1"));
+    await until(async () => await words.inputValue() === "About 1");
+    deepEqual([await address.inputValue(), await may.inputValue()], [urls[0], "plan"]);
+    ok(/Claude Code/.test(await page.getByLabel("Agent", { exact: true }).innerText()));
     await leaves();
   }
+  // what was refused is where it was asked for, and what was begun is over
+  await beginsPull(page, "Number 1");
+  await see(words);
+  if (ends === "lost") await see(page.getByText(/^No answer from the PC/));
+  if (ends !== "begins") await until(async () => await words.inputValue() === "About 1");
+  else ok(!(await words.inputValue()).includes("About 1"));
+  await leaves();
 }
 
 /** Two pull requests are cloned at once, and end in each order: the first is refused, or nobody answers for its start, and the second is refused. */
@@ -2212,8 +2210,11 @@ export const MENU_WAYS: Ways = {
   "a pull request whose start nobody answered for says so again after another one was begun, once its late answer is lost": { ...PC, walk: (tools) => unanswered("late, and lost", tools) },
   "a pull request whose start nobody answered for says so again after another one was begun, also to somebody who writes its address there": { ...PC, walk: (tools) => unanswered("lost before", tools) },
 
-  "the end of a clone changes nothing of what was written meanwhile for another pull request, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("pull", ["begins", "refused"], tools) },
-  "the end of a clone changes nothing of what was written meanwhile for work in a folder, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("folder", ["begins", "refused", "lost"], tools) },
+  "a clone that begins changes nothing of what was written meanwhile for another pull request, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("pull", "begins", tools) },
+  "a clone that is refused changes nothing of what was written meanwhile for another pull request, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("pull", "refused", tools) },
+  "a clone that begins changes nothing of what was written meanwhile for work in a folder, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("folder", "begins", tools) },
+  "a clone that is refused changes nothing of what was written meanwhile for work in a folder, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("folder", "refused", tools) },
+  "a clone that nobody answered for changes nothing of what was written meanwhile for work in a folder, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("folder", "lost", tools) },
 
   "two pull requests that are cloned at once and refused each keep what was written and chosen for them, whichever ends first": { ...PC, walk: (tools) => clonesTwo(false, tools) },
   "of two pull requests that are cloned at once only the one that got no answer says so, whichever ends first": { ...PC, walk: (tools) => clonesTwo(true, tools) },

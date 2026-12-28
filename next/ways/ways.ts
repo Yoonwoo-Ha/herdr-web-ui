@@ -16193,8 +16193,10 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await until(() => (pc.preferences["quickReplies"] as string[] | undefined)?.[0] === "hello");
     // window B hears of that late, and keeps what stood there before
     await until(() => page.evaluate(() => "saved" in document.documentElement.dataset));
-    await page.evaluate(() => { addEventListener("storage", () => { document.documentElement.dataset["older"] = JSON.parse(localStorage.getItem("ovis:settings")!).quickReplies[0]; }); });
-    await other.evaluate(() => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), quickReplies: ["alpha"] })));
+    // what it was told, and not what stands there by then: the PC may have given window B the newer one again
+    await page.evaluate(() => { addEventListener("storage", (event) => { const { key, newValue } = event as StorageEvent; if (key === "ovis:settings" && JSON.parse(newValue!).quickReplies?.[0] === "alpha") document.documentElement.dataset["older"] = "alpha"; }); });
+    // spelled otherwise than what may stand there still, as nobody is told of the same
+    await other.evaluate(() => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), quickReplies: ["alpha"] }, null, 1)));
     await until(() => page.evaluate(() => document.documentElement.dataset["older"] === "alpha"));
     equal(await firstBox.inputValue(), "hello");
     const holdSecond = pc.hold(/\/api\/preferences/);
