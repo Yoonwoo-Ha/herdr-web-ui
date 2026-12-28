@@ -309,8 +309,13 @@ const Shared = createContext("");
 export const Own = createContext(false);
 /** Whether the text behind this may go on with its last word, as where a folder is strong and the rest of its path is not. */
 const goesOn = (before: Token | undefined): boolean => before !== undefined && !/^(?:br|checkbox)$/.test(before.type) && !isBreak(before);
-/** For the moment in which the browser takes it, a copy shows the whole of what is shortened. */
-document.addEventListener("copy", () => { const { classList } = document.documentElement; classList.add("copying"); setTimeout(() => classList.remove("copying")); }, true);
+/** For the moment in which the browser takes it, a copy shows the whole of what is shortened, and leaves out the time under a reply unless that alone is marked. */
+document.addEventListener("copy", () => {
+  const { classList } = document.documentElement, marked = getSelection(), around = marked?.rangeCount ? marked.getRangeAt(0).commonAncestorContainer : null;
+  classList.toggle("of-foot", !!(around instanceof Element ? around : around?.parentElement)?.closest(".foot"));
+  classList.add("copying");
+  setTimeout(() => classList.remove("copying", "of-foot"));
+}, true);
 /** A file or a folder of the PC; a press opens it. `children`: what a link to it says in words of its own; `within`: how it stands in the words of a link. */
 function OfThePc({ path, within = path, children }: { path: string; within?: ReactNode; children?: ReactNode }) {
   const own = useContext(Own), whole = askedOf(path, own) ?? path, file = useContext(BoxAddress)(whole), shared = useContext(Shared);

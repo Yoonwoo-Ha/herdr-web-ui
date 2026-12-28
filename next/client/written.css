@@ -61,6 +61,9 @@
 .chip > [data-name]::before { content: attr(data-name); }
 /* What is copied, found and heard is the whole address, or the whole path. A copy takes the look along, and would paste nothing one can see. Safari gives a ligature its room at any size */
 .whole { font-size: 0; line-height: 0; white-space: nowrap; font-variant-ligatures: none; }
+/* the time and the copies under a reply are no words of it (chat/passage.tsx), nor of what is copied with it (chat/markdown.tsx) */
+.quoting .foot, .quoting .foot * { visibility: hidden; }
+.copying:not(.of-foot) .foot, .copying:not(.of-foot) .foot * { -webkit-user-select: none; user-select: none; }
 .copying .whole, .plan .whole { font-size: inherit; line-height: inherit; }
 .copying pre > .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
 /* who says yes to a plan has read whole paths, where its links lead, and its code to the end of each line */

@@ -14,9 +14,11 @@ const HANDLES = 28;
 const NARROW = 560;
 
 const REPLY = ".row > .says";
-/** What is selected as it reads there, and a formula as it was written: its signs alone say something else. */
+/** What is selected as it reads there, without the time and the copies under a reply, and a formula as it was written: its signs alone say something else. */
 function wordsOf(selection: Selection, selected: Range, reply: Element): string {
-  if (!reply.querySelector(".katex")) return selection.toString();
+  // the browser alone knows where its lines end, and says nothing of what is hidden. It is not drawn meanwhile
+  const plain = (): string => { const { classList } = document.documentElement; classList.add("quoting"); try { return selection.toString(); } finally { classList.remove("quoting"); } };
+  if (!reply.querySelector(".katex")) return plain();
   const range = selected.cloneRange(), at = (node: Node): Element | null | undefined => (node instanceof Element ? node : node.parentElement)?.closest(".katex");
   const first = at(range.startContainer), last = at(range.endContainer), copy = document.createElement("div");
   if (first) range.setStartBefore(first);
@@ -24,7 +26,7 @@ function wordsOf(selection: Selection, selected: Range, reply: Element): string 
   copy.className = "says";
   copy.style.cssText = "position:fixed;left:-9999px";
   copy.append(range.cloneContents());
-  if (!copy.querySelector(".katex")) return selection.toString();
+  if (!copy.querySelector(".katex")) return plain();
   for (const one of copy.querySelectorAll("figcaption, button")) one.remove();
   for (const one of copy.querySelectorAll(".katex")) {
     const block = one.closest(".katex-display"), sign = block ? "$$" : "$";
