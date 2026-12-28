@@ -20,10 +20,13 @@ import { ChangesBox } from "./changes.tsx";
 import { Awaited } from "../awaited.tsx";
 import { type BoxProps, type Ends, Frame, Note, OpenFiles, TOOL } from "./frame.tsx";
 import { withBack, withNext } from "./back.ts";
-import { boxWidth, BROWSER, change, frontOf, type Open, type Place, tabsIn, thingAt, withFront, withOpen } from "./open.ts";
+import { boxWidth, BROWSER, change, frontOf, type Open, type Place, SHOWN, tabsIn, thingAt, withFront, withOpen } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
 import { WebBox } from "./web.tsx";
 import { AgentBox, type Beside } from "./agent.tsx";
+import { back, shared, without1 } from "../tiles/record.ts";
+import { drawHead, inHead } from "../tiles/show.ts";
+import { words } from "../tiles/words.ts";
 
 const useHelper = later(() => import("../chat/helper.tsx"));
 /** It comes with all that shows a chat, which a file needs nothing of. */
@@ -49,8 +52,22 @@ export function ToSide({ pc, pane, workspace, at, covered }: Pick<BoxProps, "pc"
   return <button type="button" className={TOOL} aria-label={t.besidePane} title={t.besidePane} onClick={() => { change(home, (all) => withOpen(all, { pane: pane.id, at })); go(linkTo(pc, pane.id), true); }}><PanelRight size={16} /></button>;
 }
 
+/** What is only shown around the tab, under a head by which it goes elsewhere there. To put it away ends nothing in it. A press on its head takes the keyboard from nobody. `stays` says of one that stood there before whether it can come back. */
+export function Shown({ workspace, box, beside, stays }: { workspace: string; box: Open; beside: Beside; stays: (was: Place) => boolean }) {
+  const { id, was } = box, { key, pane, where } = beside;
+  const away = <button type="button" className="flex h-6.5 flex-none items-center rounded-sm px-2 text-xs text-dim hover:bg-hover hover:text-strong touch:h-11 touch:px-3" aria-label={words.fromHere} title={words.fromHere} onClick={() => change(workspace, (all) => without1(all, id), SHOWN)}>{words.takeAway}</button>;
+  const ends: Ends = { show: () => {}, after: away, before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => back(all, id, stays), SHOWN)}><ChevronLeft size={18} /></button> };
+  // it has no number as the boxes have, for a link in it opens nothing in the place of one of them
+  return <div ref={stands} data-box="" className="flex min-w-0 flex-1 p-0.75 data-drawn:opacity-55" onMouseDown={(event) => { if (inHead(event.target as Element)) event.preventDefault(); }}
+    onPointerDown={({ nativeEvent, currentTarget }) => drawHead(nativeEvent, { key, run: box.run, name: pane.title, sign: currentTarget.querySelector(".mark"), where })}>
+    <Held of={key} instead={(again, error) => <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{away}</div><Broken again={again} error={error} /></section>}><AgentBox beside={beside} ends={ends} /></Held>
+  </div>;
+}
+/** The line between two of those was drawn aside. */
+export const share = (workspace: string, between: readonly [string, string], share: number): void => change(workspace, (all) => shared(all, between, share), SHOWN);
+
 /** The boxes beside a pane, one under the other, and the edge between them and it. `size`: how wide that one is to be. */
-export function Boxes({ pc, pane: beside, workspace, boxes, agent, busy, size, resize }: { /** What an agent's box shows. */ agent: (box: Open) => Beside | undefined; pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>>; size: number | null; resize: (size: number | null) => void }) {
+export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }: { pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>>; size: number | null; resize: (size: number | null) => void }) {
   const tabs = tabsIn(boxes), front = frontOf(boxes);
   const open = useMemo(() => {
     const all = new Map<string, boolean>();
@@ -68,7 +85,7 @@ export function Boxes({ pc, pane: beside, workspace, boxes, agent, busy, size, r
       className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
     {/* a page in a box would take the pointer from the edge */}
     <div style={{ width: boxWidth(size) }} className="pointer-events-auto flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
-      {boxes.map((box, at) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} beside={agent(box)} stays={(was) => agent({ ...box, ...was, run: was.run }) !== undefined} busy={busy}
+      {boxes.map((box, at) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} busy={busy}
         tabs={tabs.includes(box) ? tabs : null} on={box === front || !tabs.includes(box)} order={tabs.includes(box) ? boxes.indexOf(tabs[0]!) : at} />)}
     </div>
   </OpenFiles.Provider>;
@@ -84,7 +101,7 @@ const Tabs = ({ workspace, tabs, box }: { workspace: string; tabs: readonly Open
 })}</nav>;
 
 /** `tabs`: those it shares its place with, null where it has one alone; `on`: it is in sight. */
-function OneBox({ pc, pane, workspace, box, beside, stays, busy, tabs, on, order }: { beside: Beside | undefined; /** Whether an agent it can go back to is still there. */ stays: (was: Place) => boolean; pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; order: number }) {
+function OneBox({ pc, pane, workspace, box, busy, tabs, on, order }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; order: number }) {
   // what nobody has looked at since the page came is not read
   const met = useRef(false);
   if (on) met.current = true;
@@ -98,11 +115,11 @@ function OneBox({ pc, pane, workspace, box, beside, stays, busy, tabs, on, order
   if (!met.current) return null;
   const ends: Ends = {
     editing, leaves: (does) => { leaves.current = does; }, show: (to, meant) => change(workspace, (all) => withNext(all, box, to, meant)),
-    before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => withBack(all, id, stays))}><ChevronLeft size={18} /></button>,
+    before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => withBack(all, id))}><ChevronLeft size={18} /></button>,
     after, large: at.startsWith("file/") ? () => go(`${HOME}${pc.address}/${fixed(pane, at)}`) : undefined, reopen: canReopen(workspace) ? () => reopen(workspace, (id) => paneOf(pc, id) !== undefined, [...busy.current]) : undefined,
   };
   return <div ref={stands} data-box={id} hidden={!on} style={{ order }} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75 [&[hidden]]:hidden">
     {tabs && tabs.length > 1 && <Tabs workspace={workspace} tabs={tabs} box={box} />}
-    <Held of={nameOf({ at, pc, pane })} instead={(again, error) => <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}>{beside ? <AgentBox key={at} beside={beside} ends={ends} /> : <Box pc={pc} pane={pane} at={at} ends={ends} />}</Held>
+    <Held of={nameOf({ at, pc, pane })} instead={(again, error) => <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={ends} /></Held>
   </div>;
 }

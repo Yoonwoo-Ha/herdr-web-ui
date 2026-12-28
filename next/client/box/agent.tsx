@@ -8,7 +8,7 @@ import { t } from "./words.ts";
 /** Another agent, as the screen of the pane finds it: `shell`, once only its terminal is left; `face`, the one it is opened at. */
 export interface Beside { /** `address|pane`. */ key: string; pane: Pane; where: string; shell: boolean; face: string; /** It is opened at that one from now on. */ turns: (face: string) => void; draw: (face: string) => ReactNode }
 
-/** An agent beside the pane somebody is in, with its chat or its terminal. In herdr it stays where it is. */
+/** One that is only shown around the tab somebody is in, with its chat or its terminal. In herdr it stays where it is. */
 export function AgentBox({ beside: { key, pane, where, shell, face: first, turns, draw }, ends }: { beside: Beside; ends: Ends }) {
   const [face, setFace] = useState(first), shown = shell ? "terminal" : face, other = shown === "terminal" ? "" : "terminal", Icon = other ? SquareTerminal : MessageCircle, label = t.toFace[other ? "terminal" : "chat"];
   return <Frame icon={Icon} name={pane.title} place={<span className="font-sans">{where}</span>} {...ends} before={ends.before || <span className="mr-1 flex-none"><Mark agent={pane.agent} size={14} /></span>}

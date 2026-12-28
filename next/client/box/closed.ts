@@ -6,7 +6,7 @@ const MOST_CLOSED = 10;
 export function close(home: string, id: number): void {
   change(home, (all) => {
     const box = all.find((one) => one.id === id);
-    // an agent beside is opened from its own place, and the word of a helper is of the moment
+    // the word of a helper is of the moment
     if (box && (isFile(box) || kindOf(box) === "web")) closed = [...closed, { home, pane: box.pane, at: box.at }].slice(-MOST_CLOSED);
     return all.filter((one) => one.id !== id);
   });

@@ -18,7 +18,7 @@ import { uuid } from "../outbox.ts";
 import { Mark, SMALL, StatusSign, TOOL, useNarrow } from "../parts.tsx";
 import { isLocked, lock, lockedBy, useLocks } from "../locks.ts";
 import type { PcView } from "../pc.ts";
-import { linkTo, orderOf, paneOf, tabsOf, workspacesOf } from "../pcs.ts";
+import { linkTo, orderOf, paneOf, tabsOf } from "../pcs.ts";
 import { place, placings } from "../placing.ts";
 import { standOf } from "../read.ts";
 import { countOf } from "../run.ts";
@@ -28,7 +28,6 @@ import { used } from "../used.ts";
 import { isOwn, screenAt } from "../way.ts";
 import { t } from "../words.ts";
 import { lastOf, viewed } from "../workspaces.ts";
-import type { Onto } from "./draw.ts";
 
 const useSure = later(() => import("../sure.tsx"));
 export function Ask(asked: ComponentProps<NonNullable<ReturnType<typeof useSure>>["Sure"]>) {
@@ -324,15 +323,9 @@ export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: P
   const [finger, setFinger] = useState(touch), byFinger = useRef(touch);
   const put = useRef<(tab: string, before: string | null, keys: boolean) => void>(undefined);
   put.current = (tab, before, keys) => { byKeys.current = keys; layout.place(tab, before); };
-  /** A tab with one pane goes to the workspace whose row in the list it is let go of on. herdr moves no other. */
-  const onto = useRef<(id: string) => Onto | undefined>(undefined);
-  onto.current = (id) => {
-    const shape = tabs.find(({ tab }) => tab.id === id)?.tab.shape;
-    if (!shape || !("pane" in shape)) return undefined;
-    const others = new Map(workspacesOf(pc).filter((one) => one !== workspace && one.id !== workspace.id && !one.loose).map((one) => [`workspace:${pc.address}|${one.id}`, one.id])), of = (on: HTMLElement | null | undefined) => others.get(on?.dataset["menu"] ?? "");
-    return { at: (x, y) => { const on = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-menu]"); return of(on) === undefined ? undefined : on!; }, put: (on) => { const to = of(on); if (to !== undefined) void layout.change({ do: "to_workspace", pane: shape.pane, workspace: to }); } };
-  };
-  useEffect(() => part?.orders(row.current!, layout.may && ((...given) => put.current!(...given)), (id) => onto.current!(id) && { at: (x, y) => onto.current!(id)?.at(x, y), /* somebody may have divided it meanwhile */ put: (on) => onto.current!(id)?.put(on) }), /* a tab that is held is another one in the next run */ [part, layout.may, countOf(pc)]);
+  const of = useRef<Parameters<NonNullable<typeof part>["orders"]>[2]>(undefined);
+  of.current = (id) => { const it = tabs.find(({ tab }) => tab.id === id); return it && { pc, workspace, layout, ...it }; };
+  useEffect(() => part?.orders(row.current!, layout.may && ((...given) => put.current!(...given)), (id) => of.current!(id)), /* a tab that is held is another one in the next run */ [part, layout.may, countOf(pc)]);
   return (
     <nav className="flex bg-chrome max-wide:flex-none max-wide:border-b max-wide:border-line wide:items-center" aria-label={workspace.name}>
       <div ref={row} onPointerEnter={useOrder.want} onFocus={useOrder.want}

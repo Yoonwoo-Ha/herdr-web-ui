@@ -1,8 +1,6 @@
-import { PanelRight, X } from "lucide-react";
+import { X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { isCovered } from "../back.ts";
-import { agentAt, change as changeBoxes } from "../box/open.ts";
-import { withAgent } from "../box/with-agent.ts";
 import { tellClosed } from "../closed.ts";
 import type { Drafts } from "../drafts.ts";
 import { go } from "../go.ts";
@@ -18,7 +16,7 @@ import { Sure } from "../sure.tsx";
 import { HOME } from "../way.ts";
 import { t } from "../words.ts";
 import { lastOf } from "../workspaces.ts";
-import { draw } from "./draw.ts";
+import { placeOf, runAt as runIn } from "./from-list.ts";
 import { words } from "./menu-words.ts";
 import { asks, drop, isBeside, isPicked, keep, pick, pickTo, usePicks } from "./picks.ts";
 import { keyOf, type Place } from "./rows.tsx";
@@ -29,23 +27,15 @@ const NAMED = 5;
 const keyIn = (row: Element | null | undefined): string | undefined => row?.closest<HTMLElement>("[data-row]")?.dataset["row"];
 /** Keys with a name that write something. An input method calls its own `Process`. */
 const TYPES = new Set(["Enter", "Backspace", "Delete", "Tab", "Process", "Unidentified"]);
-/** The pane beside which the agent `key` can be opened: `pane`, or the one in use of `all` that are shown; none where it is one of them. */
-const besideWhat = (key: string, all: HTMLElement | null | undefined, pane?: HTMLElement): HTMLElement | undefined =>
-  !all || all.dataset["panes"]!.split("\n").includes(key) ? undefined : pane ?? all.querySelector<HTMLElement>("[data-pane][data-in-use]") ?? undefined;
-/** The agent of a row, by its key. */
-function placeOf(pcs: readonly PcView[], key: string): Place | undefined {
-  const pc = pcs.find(({ address }) => key.startsWith(`${address}|`)), pane = pc && paneOf(pc, key.slice(pc.address.length + 1)), workspace = pane && workspacesOf(pc).find(({ panes }) => panes.includes(pane.id));
-  return workspace && pane.agent ? { pc, workspace, pane } : undefined;
-}
 
 /**
  * Agents of the list are picked with Ctrl, Cmd or Shift held, and closed together; a plain press, Escape and the end of
- * the list let go of them. And one that a mouse draws over the pane opens beside it.
+ * the list let go of them.
  */
 export function usePicked(pcs: readonly PcView[], list: RefObject<HTMLElement | null>, chosen: string | undefined, drafts: Drafts) {
   const picks = usePicks(), [asked, setAsked] = useState(false), [busy, setBusy] = useState(false);
   const pins = pinsIn(pcs).filter(({ kind }) => kind === "pane"), pinOf = ({ pc, pane }: Place) => pins.find(({ on, id }) => on === pc && id === todays(pane));
-  const can = (key: string): Place | undefined => { const place = placeOf(pcs, key); return place && isOn(place.pc) && !place.pc.watch && !isLocked(place.pc, place.pane) ? place : undefined; };
+  const can = (key: string): Place | undefined => { const place = placeOf(pcs, key); return place?.pane.agent && isOn(place.pc) && !place.pc.watch && !isLocked(place.pc, place.pane) ? place : undefined; };
   const all = [...picks].flatMap(([key, run]) => { const place = can(key); return place && (countOf(place.pc) === "herdr-core" || runOf(place.pc) === run) ? [place] : []; }), any = all.length > 0;
   // one that cannot be closed from here any more is not picked any more, for everybody to see
   useEffect(() => { if (all.length < picks.size) keep(all.map(keyOf)); });
@@ -54,22 +44,12 @@ export function usePicked(pcs: readonly PcView[], list: RefObject<HTMLElement | 
     const pc = pcs.find((one) => one.address === address);
     return pc ? isOn(pc) && (!paneOf(pc, pane) || isAnother(pc, run)) : isOn(ownOf(pcs));
   };
-  const runAt = (key: string): string | undefined => { const place = placeOf(pcs, key); return place && runOf(place.pc); };
+  const runAt = (key: string): string | undefined => runIn(pcs, key);
   const lockedAt = (key: string): Place["pane"] | undefined => { const place = placeOf(pcs, key); return place && isLocked(place.pc, place.pane) ? place.pane : undefined; };
   /** Why one is not picked. */
   const [said, setSaid] = useState<string | null>(null);
-  /** Opens it beside `pane`. */
-  const opens = (key: string, pane: HTMLElement): void => {
-    let full = false;
-    changeBoxes(pane.closest<HTMLElement>("[data-beside]")!.dataset["beside"]!, (boxes) => {
-      const stay = boxes.filter(({ at, run }) => { const it = agentAt(at); return !it || !isGone(it, run); }), next = withAgent(stay, key, pane.dataset["pane"]!, runAt(key));
-      full = next === stay;
-      return next;
-    });
-    setSaid(full ? words.besideFull : null);
-  };
-  const now = useRef({ can, pinOf, chosen, isGone, runAt, lockedAt, opens });
-  now.current = { can, pinOf, chosen, isGone, runAt, lockedAt, opens };
+  const now = useRef({ can, pinOf, chosen, isGone, runAt, lockedAt });
+  now.current = { can, pinOf, chosen, isGone, runAt, lockedAt };
   /** Those whose rows somebody can see: a search or a folded group may have taken others away. */
   const inSight = (): Place[] => { const rows = new Set([...list.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []].filter((row) => row.getClientRects().length > 0).map((row) => row.dataset["row"])); return all.filter((place) => rows.has(keyOf(place))); };
   const ask = (): boolean => { const those = inSight(); keep(those.map(keyOf)); if (those.length > 0) setAsked(true); return those.length > 0; };
@@ -95,7 +75,6 @@ export function usePicked(pcs: readonly PcView[], list: RefObject<HTMLElement | 
 
   useEffect(() => {
     const on = list.current!, stop = new AbortController(), { signal } = stop;
-    let ends = (): void => {};
     on.addEventListener("click", (event) => {
       const key = keyIn((event.target as Element).closest("a"));
       if (event.altKey) return;
@@ -112,33 +91,11 @@ export function usePicked(pcs: readonly PcView[], list: RefObject<HTMLElement | 
       pickTo(key, [...new Set(drawn)], (one) => { const place = now.current.can(one); return place !== undefined && !now.current.pinOf(place); }, now.current.runAt);
     }, { signal });
     on.addEventListener("pointerdown", (press) => {
-      const row = (press.target as Element).closest("a")?.closest<HTMLElement>("[data-row]"), key = keyIn(row), held = press.ctrlKey || press.metaKey || press.shiftKey;
-      if (!row || key === undefined || press.pointerType !== "mouse" || press.button !== 0) return;
+      if (keyIn((press.target as Element).closest("a")) === undefined || press.pointerType !== "mouse" || press.button !== 0 || !(press.ctrlKey || press.metaKey || press.shiftKey)) return;
       // with Shift the browser would mark the words between
-      if (held) {
-        const over = new AbortController(), until = { signal: over.signal };
-        addEventListener("selectstart", (event) => event.preventDefault(), until);
-        for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, () => over.abort(), until);
-        return;
-      }
-      ends();
-      const over = new AbortController();
-      // the browser would draw the link itself
-      row.addEventListener("dragstart", (event) => event.preventDefault(), { signal: over.signal });
-      const drawn = draw(press, row, { way: "y", scrolls: row, room: row, peers: () => ({ peers: [], last: undefined }), put: () => {}, onto: {
-        // over a box beside it, or a pane that is not to be changed, it is the one that is shown
-        at: (x, y) => {
-          const under = document.elementsFromPoint(x, y) as HTMLElement[];
-          return besideWhat(key, under.find((one) => one.matches("[data-beside]")), under.find((one) => one.matches("[data-pane]")));
-        },
-        put: (pane) => {
-          // the row of a worktree is drawn in the list as well, which ends there without a change
-          dispatchEvent(new PointerEvent("pointercancel"));
-          now.current.opens(key, pane);
-        },
-      } });
-      ends = () => { over.abort(); drawn(); };
-      addEventListener("pointerup", () => setTimeout(() => over.abort()), { signal: over.signal, once: true });
+      const over = new AbortController(), until = { signal: over.signal };
+      addEventListener("selectstart", (event) => event.preventDefault(), until);
+      for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, () => over.abort(), until);
     }, { signal });
     // a terminal and a field elsewhere keep their own Escape
     window.addEventListener("keydown", (event) => {
@@ -146,7 +103,7 @@ export function usePicked(pcs: readonly PcView[], list: RefObject<HTMLElement | 
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || isCovered() || !(at === null || at === document.body || on.contains(at)) || at?.matches("input")) return;
       drop();
     }, { signal });
-    return () => { stop.abort(); ends(); drop(); };
+    return () => { stop.abort(); drop(); };
   }, [list]);
   useEffect(() => {
     if (!any) return;
@@ -196,12 +153,7 @@ export function usePicked(pcs: readonly PcView[], list: RefObject<HTMLElement | 
   };
   /** First in the menu of one that is picked. */
   const choices = (key: string): Choice[] => any && picks.has(key) ? [{ id: "close picked", icon: X, label: words.closeAgents(inSight().length), ends: true, act: () => void ask() }] : [];
-  /** For who draws nothing with a mouse. */
-  const beside = (key: string): Choice[] => {
-    const pane = besideWhat(key, document.querySelector<HTMLElement>("[data-beside]"));
-    return pane ? [{ icon: PanelRight, label: words.openBeside, act: () => opens(key, pane) }] : [];
-  };
-  return { choices, beside, said: <>
+  return { choices, said: <>
     {said !== null && <Failed why={said} onClose={() => setSaid(null)} />}
     <p className="sr-only" role="status">{any && words.pickedNow(all.length)}</p>
     {asked && any && <Sure title={all.length === 1 ? t.closeWhat(all[0]!.pane.title, "pane") : words.closeAgentsNow(all.length)} text={[all.length > 1 && words.theNames(all.slice(0, NAMED).map(({ pane }) => pane.title), all.length - NAMED), words.closesAgents, works > 0 && words.workNow(works), spaces.size > 0 && words.closesSpaces(spaces.size), all.some((place) => drafts.holds(keyOf(place))) && t.losesUnsent].filter(Boolean).join(" ")}

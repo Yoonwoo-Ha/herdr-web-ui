@@ -1,7 +1,8 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
 import { fair } from "../../protocol/shape.ts";
 import { t } from "../words.ts";
-import { css, type Divider } from "./split.tsx";
+import type { Divider } from "../tiles/around.ts";
+import { css } from "./split.tsx";
 
 /** An arrow key is let go of by then. */
 const RESTS_MS = 250;

@@ -1,6 +1,6 @@
 import { RESTS, type Rests } from "../asked.tsx";
 import { goes, type There } from "./draw.ts";
-import { type Lifted, lift } from "./lift.ts";
+import { type Lifted, lift, type Out } from "./lift.ts";
 
 /** So far a mouse goes before a press draws the row, and a finger that has lifted it. */
 const SLOP = 6, FINGER_SLOP = 8;
@@ -8,13 +8,15 @@ const SLOP = 6, FINGER_SLOP = 8;
 const ROWS = "[data-menu^='workspace:']";
 /** The line of the list that a row of a workspace is in, with its worktrees, and by what it is known: its `data-menu`. */
 const lineOf = (within: Element): HTMLElement | null => within.closest(ROWS)?.closest("li") ?? null;
+/** What is drawn of the list: also the row of an agent, and that of a workspace on a device that gets no menu. */
+const drawnOf = (within: Element): HTMLElement | null => lineOf(within) ?? within.closest("a")?.closest<HTMLElement>("[data-row], li") ?? null;
 const keyOf = (line: Element): string => line.querySelector<HTMLElement>(ROWS)?.dataset["menu"] ?? "";
 
 /**
  * The workspaces in `list` are drawn to another place with a mouse or a finger that has rested there, or go there with Alt and an arrow: `peers` names those
- * among which one goes, and `put` places it before another, or behind them all, and says when that is over.
+ * among which one goes, and `put` places it before another, or behind them all, and says when that is over. `onto` says of any line where else it can be let go of.
  */
-export function ordersRows(list: HTMLElement, peers: (key: string) => readonly string[], put: (key: string, before: string | null) => Promise<unknown>): () => void {
+export function ordersRows(list: HTMLElement, peers: (key: string) => readonly string[], put: (key: string, before: string | null) => Promise<unknown>, onto: (line: HTMLElement, finger: boolean) => Out | undefined): () => void {
   const stop = new AbortController(), { signal } = stop;
   const among = (line: HTMLElement) => (): { peers: HTMLElement[]; last: HTMLElement | undefined } => {
     // a worktree that is folded away has no line
@@ -59,22 +61,28 @@ export function ordersRows(list: HTMLElement, peers: (key: string) => readonly s
     window.addEventListener("pointerdown", () => until.abort(), last);
     window.addEventListener("keydown", ({ key }) => { if (key === "Enter") until.abort(); }, last);
   };
-  const begins = (target: EventTarget | null): { line: HTMLElement; scrolls: HTMLElement } | null => {
-    const line = target instanceof Element ? lineOf(target) : null, scrolls = line?.closest<HTMLElement>(".scrolls");
-    return line && scrolls && among(line)().peers.length > 1 ? { line, scrolls } : null;
+  interface Begun { line: HTMLElement; scrolls: HTMLElement; onto: Out | undefined; finger: boolean }
+  const begins = (target: EventTarget | null, finger: boolean): Begun | null => {
+    const line = target instanceof Element ? drawnOf(target) : null, scrolls = line?.closest<HTMLElement>(".scrolls");
+    if (!line || !scrolls) return null;
+    const out = onto(line, finger);
+    return out || among(line)().peers.length > 1 ? { line, scrolls, onto: out, finger } : null;
   };
-  const lifts = ({ line, scrolls }: { line: HTMLElement; scrolls: HTMLElement }, at: { x: number; y: number }, finger: boolean): Lifted => lift(line, at, { finger, scrolls, peers: among(line), put: (there) => place(line, there), gone: () => back(true) });
+  const lifts = ({ line, ...it }: Begun, at: { x: number; y: number }): Lifted => lift(line, at, { ...it, peers: among(line), put: (there) => place(line, there), gone: () => back(true) });
 
   list.addEventListener("pointerdown", (press) => {
-    const it = press.pointerType !== "mouse" || press.button !== 0 || press.ctrlKey ? null : begins(press.target);
+    // with one of these held it is picked, or opened in a window of its own
+    const it = press.pointerType !== "mouse" || press.button !== 0 || press.ctrlKey || press.metaKey || press.shiftKey ? null : begins(press.target, false);
     if (!it) return;
     const held = begin();
     // a browser would draw the link itself, and mark the words
     for (const own of ["dragstart", "selectstart"]) list.addEventListener(own, (event) => event.preventDefault(), held);
-    window.addEventListener("pointermove", ({ clientX: x, clientY: y }) => {
+    window.addEventListener("pointermove", ({ clientX: x, clientY: y, buttons }) => {
+      // the page of somebody else in a box heard of the release, and nobody here
+      if (!buttons) return back();
       if (!drawn) {
         if (Math.hypot(x - press.clientX, y - press.clientY) < SLOP) return;
-        drawn = lifts(it, { x: press.clientX, y: press.clientY }, false);
+        drawn = lifts(it, { x: press.clientX, y: press.clientY });
         // also over the page of somebody else, in a box beside the pane
         it.scrolls.setPointerCapture(press.pointerId);
         presses();
@@ -87,10 +95,10 @@ export function ordersRows(list: HTMLElement, peers: (key: string) => readonly s
 
   // a finger that rests on a row lifts it: it is drawn from there, or has its menu when it is let go of
   list.addEventListener(RESTS, (event) => {
-    const { x, y, menu } = (event as CustomEvent<Rests>).detail, it = begins(event.target);
+    const { x, y, menu } = (event as CustomEvent<Rests>).detail, it = begins(event.target, true);
     if (!it) return;
     event.preventDefault();
-    const held = begin(), one = drawn = lifts(it, { x, y }, true);
+    const held = begin(), one = drawn = lifts(it, { x, y });
     let moved = false;
     // what the finger is on hears of it to the end, also when it is drawn anew meanwhile
     const hears = (type: string, act: (event: TouchEvent) => void): void => event.target!.addEventListener(type, (event) => act(event as TouchEvent), held);

@@ -69,7 +69,7 @@ const early = (part: string, of: (page: Page) => Locator, says: string, anew = f
   await see(entry(page, says));
 };
 /** Holds back a part of the page, that which draws a chat without `part`, until what it gives is called, which is over once the page has asked for it. */
-async function held(page: Page, part = /\/assets\/face-[^/]+\.js$/): Promise<() => Promise<void>> {
+export async function held(page: Page, part = /\/assets\/face-[^/]+\.js$/): Promise<() => Promise<void>> {
   const asked = Promise.withResolvers<void>(), given = Promise.withResolvers<void>();
   // the worker of the page would give the part past this
   await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
@@ -194,7 +194,7 @@ const field = (page: Page, name: string): Locator => page.getByRole("textbox", {
 /** The page has drawn what came of all that was done until now, and its PC has heard what it asked for by then. */
 export const settles = (page: Page): Promise<unknown> => page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => fetch('/v1/load').then(done, done))))");
 /** What moves the tabs has come. */
-const movable = async (page: Page): Promise<void> => {
+export const movable = async (page: Page): Promise<void> => {
   await page.locator("[data-tab]").first().hover();
   // the first one takes the key that would lead further to the left, and stays where it is
   await until(() => page.evaluate<boolean>("!document.querySelector('[data-tab] a').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))"));
@@ -468,7 +468,7 @@ async function unanswered(comes: "late, and well" | "late, and lost" | "lost bef
 }
 
 /** The list that is folded away, and the mouse that brings it. */
-function peeking(page: Page) {
+export function peeking(page: Page) {
   const button = page.getByRole("button", { name: "Show workspace list" }), list = page.locator("[data-peek]");
   return {
     button, list,
@@ -1055,7 +1055,7 @@ export const MENU_WAYS: Ways = {
     // it stands there before its PC has heard of it
     await until(() => pc.layouts.length >= 6);
     deepEqual((pc.layouts as Extract<Change, { do: "place_tab" }>[]).map(({ tab, before }) => `${tab} ${before}`), ["export-tab pay-tab", "export-tab null", "pay-tab null", "pay-tab retry-tab", "export-tab retry-tab", "export-tab pay-tab"]);
-    // where somebody else gives a tab its place it gets no other in the row, though it may go to a workspace; and a device that may only watch draws none
+    // where somebody else gives a tab its place it gets no other in the row, though it may go to a workspace; and on a device that may only watch none does
     pc.put({ kind: "tab", id: "retry-tab", name: null, shape: { pane: "retry" }, alone: null, fixed: true });
     await see(page.locator("[data-tab='retry-tab'][data-fixed]"));
     const had = pc.layouts.length;
@@ -1081,7 +1081,9 @@ export const MENU_WAYS: Ways = {
     await page.reload();
     await movable(page);
     await draw("export", "pay", .8);
-    equal(await page.locator("[data-line], [data-drawn]").count(), 0);
+    await see(page.locator("[data-tab='export-tab'][data-drawn]"));
+    await settles(page);
+    equal(await page.locator("[data-line]").count(), 0);
     await page.mouse.up();
   } },
 
@@ -2293,7 +2295,7 @@ export const MENU_WAYS: Ways = {
     const { page, pc } = walk, { line, shows, orders, draw } = await toOrder(walk);
     await draw("tools", "checkout", .1);
     await see(page.locator("li[data-line=before]").filter({ has: line("checkout") }));
-    // Escape leaves it where it was, and so does letting go of it over the chat
+    // Escape leaves it where it was, and so does letting go of it on the screen, which only shows it
     await page.keyboard.press("Escape");
     await until(async () => await page.locator("[data-line], [data-drawn]").count() === 0);
     await page.mouse.up();
@@ -2513,7 +2515,8 @@ export const MENU_WAYS: Ways = {
     await line("tools").focus();
     await page.keyboard.press("Alt+ArrowDown");
     await draw("tools", "blog", .1);
-    equal(await page.locator("[data-line], [data-drawn]").count(), 0);
+    await settles(page);
+    equal(await page.locator("[data-line]").count(), 0);
     await page.mouse.up();
     deepEqual((now().pins ?? []).map(({ id }) => id), ["blog", "flag", "tools", "stock"]);
   } },
@@ -3382,7 +3385,7 @@ export const MENU_WAYS: Ways = {
     equal(new URL(page.url()).pathname, "/pane/export/chat");
   } },
 
-  "an agent of the list that is let go of on the pane opens beside it, with its chat and its terminal, and is there after a reload": { ...PC, async walk({ page, pc, open }) {
+  "an agent of the list that is let go of on the screen is shown beside the pane, with its chat and its terminal, and is there after a reload": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // one that rests is folded away
     pc.change("count", { status: "working" });
@@ -3399,10 +3402,10 @@ export const MENU_WAYS: Ways = {
     await drawTo("결제 중복 막기", 800, 400);
     await see(page.locator("[data-drawn]"));
     await settles(page);
-    equal(await page.locator("[data-onto]").count(), 0);
+    equal(await page.locator("[data-lit]").count(), 0);
     await page.mouse.up();
     await drawTo("재고 세기", 800, 400);
-    await see(page.locator("[data-pane='pay'][data-onto]"));
+    await see(page.locator("[data-lit]"));
     await page.mouse.up();
     const count = page.getByRole("region", { name: "재고 세기" });
     // as any agent on a PC that nobody has opened yet, at its terminal
@@ -3419,14 +3422,15 @@ export const MENU_WAYS: Ways = {
     // the keys that close mean the pane, or what is picked, and nobody is at those now
     const other = agent("재시도 테스트").getByRole("link");
     await other.click({ modifiers: ["Control"] });
-    for (const at of [count.getByRole("combobox"), count.getByRole("button", { name: "Close", exact: true })]) for (const key of ["Control+Alt+k", "Control+Alt+w"]) { await at.focus(); await page.keyboard.press(key); }
+    const away = (on: Locator): Locator => on.getByRole("button", { name: "Take away from here" });
+    for (const at of [count.getByRole("combobox"), away(count)]) for (const key of ["Control+Alt+k", "Control+Alt+w"]) { await at.focus(); await page.keyboard.press(key); }
     await settles(page);
     deepEqual(pc.layouts, []);
     equal(await asks(page).count(), 0);
     await other.click({ modifiers: ["Control"] });
     await see(count.getByText("Count them again").first());
-    // a second one stands under it
-    await drawTo("재시도 테스트", 1100, 500);
+    // a second one stands under it, where it is let go of there
+    await drawTo("재시도 테스트", 1100, 760);
     await page.mouse.up();
     await until(async () => await boxes.count() === 2);
     await page.reload();
@@ -3436,19 +3440,19 @@ export const MENU_WAYS: Ways = {
     const other2 = await page.context().newPage(), there = other2.locator("[data-box]"), retry = boxes.getByRole("region", { name: "재시도 테스트" });
     await other2.goto(page.url());
     await until(async () => await there.count() === 2);
-    await retry.getByRole("button", { name: "Close", exact: true }).click();
+    await away(retry).click();
     await until(async () => await there.count() === 1);
     await come(other2);
     await other2.mouse.move(...await middle(other2.locator('.agents [data-row="|refund"]')));
     await other2.mouse.down();
-    await other2.mouse.move(800, 400, { steps: 6 });
+    await other2.mouse.move(1100, 760, { steps: 6 });
     await other2.mouse.up();
     for (const those of [there, boxes]) await until(async () => await those.count() === 2);
     for (const one of [page, other2]) equal(await one.locator("[data-box]").getByRole("region", { name: "재시도 테스트" }).count(), 0);
     await other2.close();
     await count.getByRole("button", { name: "Switch to the terminal" }).click();
     await see(count.locator("section.terminal"));
-    await count.getByRole("button", { name: "Close", exact: true }).click();
+    await away(count).click();
     await until(async () => await boxes.count() === 1);
   } },
 
@@ -3461,17 +3465,17 @@ export const MENU_WAYS: Ways = {
     await page.mouse.move(...await middle(both));
     await page.mouse.down();
     await page.mouse.move(700, 400, { steps: 6 });
-    await see(page.locator("[data-pane='pay'][data-onto]"));
+    await see(page.locator("[data-lit]"));
     await page.mouse.up();
     await see(page.getByRole("region", { name: "환불 단추 만들기" }));
     // the row goes back to its place first
-    await until(async () => await page.locator("[data-onto], [data-drawn], [data-lifted]").count() === 0);
+    await until(async () => await page.locator("[data-lit], [data-drawn], [data-lifted]").count() === 0);
     equal(new URL(page.url()).pathname, "/pane/pay/chat");
     // within the list it goes nowhere beside
     await page.mouse.move(...await middle(both));
     await page.mouse.down();
     await page.mouse.move(100, 300, { steps: 6 });
-    equal(await page.locator("[data-onto]").count(), 0);
+    equal(await page.locator("[data-lit]").count(), 0);
     await page.keyboard.press("Escape");
     await page.mouse.up();
     equal(await page.locator("[data-box]").count(), 1);

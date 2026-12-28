@@ -1,4 +1,5 @@
-import { goes, type There } from "./draw.ts";
+import { follow, likeness } from "../tiles/likeness.ts";
+import { goes, NOWHERE, type Onto, type There } from "./draw.ts";
 
 /** So far beside where it can go it still goes there, and so near to an end of the list that goes along, by so many pixels for each ms at most. */
 const SLACK = 28, EDGE = 44, FASTEST = 0.7;
@@ -8,28 +9,25 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 /** The last one is on its way to its place: whoever lifts another one sees it there at once. */
 let settles: (() => void) | undefined;
 
+/** Where a row goes that leaves the list. `stays`: that of which it is the row is there, also as its row goes to another part of the list. */
+export interface Out extends Onto { stays: () => boolean }
 /** What stands in it: `scrolls` the rows, among `peers`, asked for anew at each look, and `put` gives it another place, and says when that is over. */
-interface Among { /** A finger has it, which would cover it. */ finger: boolean; scrolls: HTMLElement; peers: () => { peers: readonly HTMLElement[]; last: HTMLElement | undefined }; put: (there: There) => Promise<unknown>; /** The row is not in the list any more, and with it nothing is drawn. */ gone: () => void }
+interface Among { /** A finger has it, which would cover it. */ finger: boolean; scrolls: HTMLElement; peers: () => { peers: readonly HTMLElement[]; last: HTMLElement | undefined }; put: (there: There) => Promise<unknown>; onto: Out | undefined; /** The row is not in the list any more, and with it nothing is drawn. */ gone: () => void }
 export interface Lifted { move: (x: number, y: number) => void; /** It is let go of where it is. */ drop: () => void; /** It goes back to where it was; `at once` without being seen. */ back: (atOnce?: boolean) => void }
 
-/** The row itself, without those under it. */
+/** The row itself, without those under it. That of an agent is a line of its own. */
 function rowOf(line: HTMLElement): HTMLElement {
-  const row = line.querySelector<HTMLElement>("[data-menu^='workspace:']")!;
+  if (!line.matches("li")) return line;
+  const link = line.querySelector("a")!, row = link.closest<HTMLElement>("[data-row]") ?? link;
   return row.parentElement === line ? row : row.parentElement!;
 }
 
-/** Its sign and its name, with how many stand under it: small, so that the line beside which it goes is seen. Nobody can press or read it. */
-function likeness(line: HTMLElement, row: HTMLElement): HTMLElement {
-  const box = document.body.appendChild(document.createElement("div")), link = row.matches("a") ? row : row.querySelector("a")!, fold = row.querySelector("button[aria-expanded]")?.firstElementChild, under = line.querySelectorAll("li").length;
-  // where the sign folds what is under it, that is a button beside the link
-  const sign = (fold ?? link.firstElementChild)?.cloneNode(true), name = link.querySelector(".title")!.cloneNode(true) as HTMLElement;
-  box.className = "pointer-events-none fixed top-0 left-0 z-50 flex h-7.5 max-w-56 items-center gap-2 rounded-md border border-hair-strong bg-raised px-2 text-sm font-medium text-strong shadow-menu transition-opacity touch:h-10 touch:text-base";
-  box.inert = true;
-  box.ariaHidden = "true";
-  box.dataset["lifted"] = "";
-  box.append(...sign ? [sign] : [], name);
-  if (under > 0) box.append(Object.assign(document.createElement("small"), { className: "flex-none text-xs text-dim tabular-nums", textContent: `+${under}` }));
-  return box;
+/** Its sign and its name, with how many stand under it. */
+function likenessOf(line: HTMLElement, row: HTMLElement): HTMLElement {
+  const link = row.matches("a") ? row : row.querySelector("a")!, fold = row.querySelector("button[aria-expanded]")?.firstElementChild, under = line.querySelectorAll("li").length;
+  // where the sign of a workspace folds what is under it, that is a button beside the link
+  const sign = (link.querySelector(".mark") ?? fold ?? link.firstElementChild)?.cloneNode(true), name = link.querySelector(".title")!.cloneNode(true);
+  return likeness(...sign ? [sign] : [], name, ...under > 0 ? [Object.assign(document.createElement("small"), { className: "flex-none text-xs text-dim tabular-nums", textContent: `+${under}` })] : []);
 }
 
 /**
@@ -37,19 +35,14 @@ function likeness(line: HTMLElement, row: HTMLElement): HTMLElement {
  * and it stays where it is, faint, so that nothing in the list goes from under anybody. A line shows where it would
  * come (`data-line` at the one beside that), and where there is none it cannot go. It is `drawn` until it is let go of.
  */
-export function lift(line: HTMLElement, at: { x: number; y: number }, { finger, scrolls, peers, put, gone }: Among): Lifted {
+export function lift(line: HTMLElement, at: { x: number; y: number }, { finger, scrolls, peers, put, onto, gone }: Among): Lifted {
   settles?.();
-  const row = rowOf(line), from = row.getBoundingClientRect(), box = likeness(line, row), mark = document.body.appendChild(document.createElement("div")), indent = parseFloat(getComputedStyle(row.matches("a") ? row : row.querySelector("a") ?? row).paddingLeft) || 0;
-  let { x, y } = at, frame = 0, last = performance.now(), there: There | undefined, lined: HTMLElement | undefined, moved = false, over = false, stood: [x: number, y: number] = [0, 0];
+  const row = rowOf(line), from = row.getBoundingClientRect(), box = likenessOf(line, row), mark = document.body.appendChild(document.createElement("div")), indent = parseFloat(getComputedStyle(row.matches("a") ? row : row.querySelector("a") ?? row).paddingLeft) || 0;
+  let { x, y } = at, frame = 0, last = performance.now(), there: There | undefined, out: HTMLElement | undefined, lined: HTMLElement | undefined, moved = false, over = false, stood: [x: number, y: number] = [0, 0];
   mark.className = "pointer-events-none fixed top-0 left-0 z-49 h-0.5 rounded-full bg-accent opacity-0 before:absolute before:-top-[3px] before:-left-1 before:size-2 before:rounded-full before:border-2 before:border-accent before:bg-panel";
   mark.ariaHidden = "true";
   line.dataset["drawn"] = "";
-  const { width, height } = box.getBoundingClientRect();
-  /** Beside the pointer or over the finger, and never out of the window. */
-  const stand = (): void => {
-    stood = [Math.max(4, Math.min(innerWidth - width - 4, x + (finger ? -width / 2 : 12))), Math.max(4, Math.min(innerHeight - height - 4, y + (finger ? -height - 26 : 8)))];
-    box.style.translate = `${stood[0]}px ${stood[1]}px`;
-  };
+  const stand = (): void => { stood = follow(box, x, y, finger); };
   const clear = (): void => { delete lined?.dataset["line"]; lined = undefined; };
   const done = (): void => { if (settles === done) settles = undefined; if (!box.isConnected) return; box.remove(); delete line.dataset["drawn"]; };
   stand();
@@ -66,8 +59,11 @@ export function lift(line: HTMLElement, at: { x: number; y: number }, { finger, 
     if (near) { scrolls.scrollTop += Math.max(-1, Math.min(1, near)) * FASTEST * ms; boxes = measured(); }
     const may = !beside && boxes.length > 1 && y > boxes[0]!.top - SLACK && y < boxes.at(-1)!.bottom + SLACK;
     there = may ? goes(line, now.peers, now.last, boxes.filter((one) => one.top + one.height / 2 < y).length) : undefined;
-    box.style.opacity = may ? "1" : ".55";
-    scrolls.style.cursor = may ? "grabbing" : "not-allowed";
+    // a hand that strays a little from the list still means the list
+    out = onto?.at(...may ? NOWHERE : [x, y] as const);
+    const isTaken = may || out !== undefined;
+    box.style.opacity = isTaken ? "1" : ".55";
+    scrolls.style.cursor = isTaken ? "grabbing" : "not-allowed";
     clear();
     if (!there) { mark.style.opacity = "0"; return; }
     lined = there.before ?? there.last;
@@ -80,7 +76,7 @@ export function lift(line: HTMLElement, at: { x: number; y: number }, { finger, 
     mark.style.opacity = seen ? "1" : "0";
   };
   const look = (now: number): void => {
-    if (!line.isConnected) return gone();
+    if (!line.isConnected && !onto?.stays()) return gone();
     if (moved) aim(Math.min(40, Math.max(0, now - last)));
     last = now;
     frame = requestAnimationFrame(look);
@@ -93,6 +89,7 @@ export function lift(line: HTMLElement, at: { x: number; y: number }, { finger, 
     cancelAnimationFrame(frame);
     mark.remove();
     clear();
+    onto?.off?.();
     scrolls.style.cursor = "";
     return true;
   };
@@ -107,6 +104,11 @@ export function lift(line: HTMLElement, at: { x: number; y: number }, { finger, 
   const drop = (): void => {
     if (over) return;
     if (moved) aim();
+    if (out) {
+      onto!.put(out);
+      ends();
+      return done();
+    }
     const to = there, list = line.parentElement;
     if (!to || !list) return back();
     ends();

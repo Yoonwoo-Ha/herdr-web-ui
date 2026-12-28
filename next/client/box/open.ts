@@ -12,8 +12,8 @@ export interface Place { pane: string; at: string; /** Of an agent: the run of i
 export const NO_PAGE = "-", BROWSER = `web/${NO_PAGE}`;
 /** Where the browser of a PC is to go as its box comes, by `address|pane`: somebody asked for it in the box before that. */
 export const wanted = new Map<string, string>();
-/** A box beside a pane, on a PC. `was`: what stood in it before, the last one last. `seen`: the higher, the later it was looked at. */
-export interface Open extends Place { id: number; pinned?: boolean; seen?: number; was: readonly Place[]; /** Of an agent, as it is written down: how many of all boxes stood before it. */ nth?: number }
+/** A box beside a pane, or one around the tab in front with what is only shown there, on a PC. `was`: what stood in it before, the last one last. `seen`: the higher, the later it was looked at. */
+export interface Open extends Place { id: number; pinned?: boolean; seen?: number; was: readonly Place[]; /** Of what is only shown: how all of that stands around the tab (tiles/record.ts). */ around?: unknown }
 
 const BOX = /^((?:\/pc\/[^/]+)*)\/pane\/([^/]+)\/(file\/[^/]+|changes|web\/[^/]+|helper\/[^/]+)$/;
 /** The box an address leads to, and the address of its PC. */
@@ -24,7 +24,7 @@ export function placeOf(path: string): Place & { pc: string } | null {
 
 /** What it shows, however it was named. */
 export const thingAt = (at: string): string => at.split(";")[0]!;
-export const same = (one: Place, other: Place): boolean => thingAt(one.at) === thingAt(other.at) && (one.pane === other.pane || agentAt(one.at) !== undefined);
+export const same = (one: Place, other: Place): boolean => thingAt(one.at) === thingAt(other.at) && one.pane === other.pane;
 export const kindOf = ({ at }: Place): string => at.split("/")[0]!;
 /** A file, a folder or what changed: each has a box of its own, and those that nobody pinned stand in one place, as tabs. */
 export const isFile = ({ at }: Place): boolean => at === "changes" || at.startsWith("file/");
@@ -38,7 +38,7 @@ export function withFront(all: readonly Open[], id: number): readonly Open[] {
   const box = all.find((box) => box.id === id);
   return !box || !isFile(box) || box.pinned || frontOf(all) === box ? all : all.map((one) => one === box ? { ...one, seen: laterThan(all) } : one);
 }
-/** By its PC's address and its pane, the agent that was put beside the pane; undefined for any other box. */
+/** By its PC's address and its pane, what is only shown in a box around the tab; undefined for any other box. */
 export function agentAt(at: string): { address: string; pane: string } | undefined {
   const [kind, name] = at.split("/"), key = kind === "agent" ? decodeURIComponent(name!) : "", end = key.lastIndexOf("|");
   return end < 0 ? undefined : { address: key.slice(0, end), pane: key.slice(end + 1) };
@@ -82,8 +82,9 @@ export function wasOpened(part: Element): boolean {
   pressed = null;
   return at === null || at === document.body || at === from.link;
 }
-/** The agents have a place of their own: an older page in another window takes one for something else, and would write the boxes down without them. */
-const KEPT = "ovis:next-boxes", KEPT_AGENTS = "ovis:next-boxes-agents", MOST = 50;
+/** What is only shown is written down by itself: an older page in another window takes it for something else, and would write the boxes down without it. */
+export const SHOWN = "ovis:next-boxes-agents";
+const KEPT = "ovis:next-boxes", MOST = 50;
 const NONE: readonly Open[] = [];
 const changed = new Set<() => void>();
 const isPlace = (value: unknown): value is Place => typeof (value as Place | null)?.at === "string" && typeof (value as Place).pane === "string";
@@ -96,35 +97,21 @@ function written(key: string): Map<string, readonly Open[]> {
     return new Map((Array.isArray(all) ? all as [string, unknown][] : []).flatMap((entry) => Array.isArray(entry) && Array.isArray(entry[1]) ? [[String(entry[0]), entry[1].filter(isOpen)] as const] : []));
   } catch { return new Map(); }
 }
-const now = written(KEPT);
-/** The agents of all workspaces as they are written down, each in its place among the other boxes. One that stands there already stays the same box. */
-function readAgents(): void {
-  const kept = written(KEPT_AGENTS);
-  for (const workspace of new Set([...now.keys(), ...kept.keys()])) {
-    const had = now.get(workspace) ?? NONE, boxes = had.filter(({ at }) => !agentAt(at));
-    let last = Math.max(0, ...had.map(({ id }) => id));
-    for (const { nth = Infinity, ...box } of kept.get(workspace) ?? NONE) boxes.splice(nth, 0, { ...box, id: had.find((one) => same(one, box))?.id ?? ++last });
-    if (boxes.length > 0 || had.length > 0) now.set(workspace, boxes);
-  }
-}
-readAgents();
-// another window has put one there or closed one
-globalThis.addEventListener?.("storage", (event) => { if ((event as StorageEvent).key !== KEPT_AGENTS) return; readAgents(); for (const tell of changed) tell(); });
+const now = new Map([KEPT, SHOWN].map((key) => [key, written(key)] as const));
+// another window shows something there, or no more
+globalThis.addEventListener?.("storage", ({ key }: StorageEventInit) => { if (key !== SHOWN) return; now.set(key, written(key)); for (const tell of changed) tell(); });
 
-export function change(workspace: string, how: (all: readonly Open[]) => readonly Open[]): void {
-  const before = now.get(workspace) ?? NONE, after = how(before);
+/** Changes the boxes of a `workspace`, or with `SHOWN` what is only shown there. */
+export function change(workspace: string, how: (all: readonly Open[]) => readonly Open[], key = KEPT): void {
+  const all = now.get(key)!, before = all.get(workspace) ?? NONE, after = how(before);
   if (after === before) return;
-  now.set(workspace, after);
-  for (const key of [KEPT, KEPT_AGENTS]) {
-    const those = (boxes: readonly Open[]): readonly Open[] => boxes.filter(({ at }) => (agentAt(at) !== undefined) === (key === KEPT_AGENTS)), had = those(before), own = those(after);
-    // another tab may have written the others since, and those of other workspaces
-    if (had.length === own.length && own.every((box, i) => box === had[i] && (key === KEPT || after.indexOf(box) === before.indexOf(box)))) continue;
-    const all = written(key);
-    all.delete(workspace);
-    if (own.length > 0) all.set(workspace, key === KEPT ? own : own.map((box) => ({ ...box, nth: after.indexOf(box) })));
-    remember(key, JSON.stringify([...all].slice(-MOST)));
-  }
+  all.set(workspace, after);
+  // another tab may have written those of other workspaces since
+  const kept = written(key);
+  kept.delete(workspace);
+  if (after.length > 0) kept.set(workspace, after);
+  remember(key, JSON.stringify([...kept].slice(-MOST)));
   for (const tell of changed) tell();
 }
 const subscribe = (tell: () => void): (() => void) => { changed.add(tell); return () => { changed.delete(tell); }; };
-export const useOpen = (workspace: string): readonly Open[] => useSyncExternalStore(subscribe, () => now.get(workspace) ?? NONE);
+export const useOpen = (workspace: string, key = KEPT): readonly Open[] => useSyncExternalStore(subscribe, () => now.get(key)!.get(workspace) ?? NONE);

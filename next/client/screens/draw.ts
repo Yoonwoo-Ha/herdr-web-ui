@@ -11,8 +11,10 @@ export function goes(one: HTMLElement, peers: readonly HTMLElement[], last: HTML
 
 /** What is drawn: `way` they stand in, what scrolls, and the `room` in which letting go counts. `peers` are asked for anew at each look. */
 interface Drawing { way: "x" | "y"; scrolls: HTMLElement; room: Element; peers: () => { peers: readonly HTMLElement[]; last: HTMLElement | undefined }; put: (there: There) => void; /** What else it can be let go of on, which is lit (`data-onto`) meanwhile. */ onto?: Onto | undefined }
-/** `at` finds it under the mouse. */
-export interface Onto { at: (x: number, y: number) => HTMLElement | undefined; put: (on: HTMLElement) => void }
+/** `at` finds it under the mouse, and `off` hears once that nobody has it any more, whatever came of it. */
+export interface Onto { at: (x: number, y: number) => HTMLElement | undefined; put: (on: HTMLElement) => void; off?: () => void }
+/** Nothing is there, and nothing is lit for it. */
+export const NOWHERE = [-1, -1] as const;
 
 /**
  * `one`, on which the button of a mouse was pressed, is drawn to another place among its peers once the mouse goes. It
@@ -23,10 +25,11 @@ export function draw(press: PointerEvent, one: HTMLElement, { way, scrolls, room
   let x = press.clientX, y = press.clientY, frame = 0, there: There | undefined, lined: HTMLElement | undefined, on: HTMLElement | undefined;
   const clear = (): void => { delete lined?.dataset["line"]; lined = undefined; };
   const light = (now?: HTMLElement): void => { if (on === now) return; delete on?.dataset["onto"]; on = now; if (on) on.dataset["onto"] = ""; };
-  const ends = (): void => { begun.abort(); cancelAnimationFrame(frame); clear(); light(); delete one.dataset["drawn"]; };
+  /** Only once: who began it ends it too as it goes itself, long after the hand. */
+  const ends = (): void => { if (begun.signal.aborted) return; begun.abort(); cancelAnimationFrame(frame); clear(); light(); if (frame) onto?.off?.(); scrolls.style.cursor = ""; delete one.dataset["drawn"]; };
   /** Where it would go now; what scrolls moves under a mouse that rests at its end. */
   const aim = (): void => {
-    light(one.isConnected ? onto?.at(x, y) : undefined);
+    light(onto?.at(x, y));
     if (on) { there = undefined; return; }
     const { left, right, top, bottom } = scrolls.getBoundingClientRect(), all = room.getBoundingClientRect(), over = one.isConnected && x > all.left - EDGE && x < all.right + EDGE && y > all.top - EDGE && y < all.bottom + EDGE;
     const [at, from, to] = way === "x" ? [x, left, right] : [y, top, bottom], step = at < from + EDGE ? -STEP : at > to - EDGE ? STEP : 0;
@@ -35,13 +38,17 @@ export function draw(press: PointerEvent, one: HTMLElement, { way, scrolls, room
     there = over ? goes(one, now.peers, now.last, now.peers.filter((peer) => { const box = peer.getBoundingClientRect(); return (way === "x" ? box.x + box.width / 2 : box.y + box.height / 2) < at; }).length) : undefined;
   };
   const look = (): void => {
+    if (!one.isConnected) return ends();
     aim();
     clear();
     if (there) { lined = there.before ?? there.last; lined.dataset["line"] = there.before ? "before" : "after"; }
+    scrolls.style.cursor = on || there ? "grabbing" : "";
     frame = requestAnimationFrame(look);
   };
   window.addEventListener("pointermove", (move) => {
     ({ clientX: x, clientY: y } = move);
+    // the page of somebody else in a box heard of the release, and nobody here
+    if (!move.buttons) return ends();
     if (frame || Math.hypot(x - press.clientX, y - press.clientY) < SLOP) return;
     one.dataset["drawn"] = "";
     // also over the page of somebody else, in a box beside the pane
@@ -56,11 +63,13 @@ export function draw(press: PointerEvent, one: HTMLElement, { way, scrolls, room
     look();
   }, held);
   window.addEventListener("pointerup", () => {
-    if (frame) aim();
-    const to = on;
+    if (frame === 0 || !one.isConnected) return ends();
+    aim();
+    const to = on ? undefined : there;
+    // what is lit knows where that is until it is over
+    if (on) onto!.put(on);
     ends();
-    if (!frame) return;
-    if (to) onto!.put(to); else if (there) put(there);
+    if (to) put(to);
   }, held);
   // of the window, and not of the field that had the focus
   for (const over of ["pointercancel", "blur"]) addEventListener(over, ({ type, target }) => { if (type !== "blur" || target === window) ends(); }, held);

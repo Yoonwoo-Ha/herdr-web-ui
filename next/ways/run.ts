@@ -69,6 +69,8 @@ async function walk(browser: Browser, way: Ways[string]): Promise<void> {
     Object.defineProperty(navigator, "platform", { get: () => platform });
     Object.defineProperty(navigator, "maxTouchPoints", { get: () => touch });
   }, device);
+  // a browser writes down the first 250 of what a page loads and no more, and some ways see by that whether a part has come
+  await context.addInitScript("performance.setResourceTimingBufferSize(2_000)");
   await records(context);
   const faults: string[] = [];
   try {
