@@ -6,18 +6,19 @@ import { join } from "node:path";
  * A stand-in for Codex as Collie starts it: `codex app-server` with lines of JSON (next/server/speaks-codex.ts). What it says and in
  * which order was written down from the real 0.180.0 on 28 December 2026, with a made-up model behind that; so were the lines of its
  * record. It has the tools that Ovis gives it, and `exec` beside them where ~/codex-extra is there. Signed out where
- * ~/codex-signed-out is. What it hears goes into ~/stand-in.jsonl, as that of its brother (./collie.claude.ts).
+ * ~/codex-signed-out is; where ~/codex-provider is, it goes by a provider that asks for the variable named in there, and its settings have keys in them. What it hears goes into ~/stand-in.jsonl, as that of its brother (./collie.claude.ts).
  *
  * A word in brackets says what it is to do with a message: [run] wants to take the folder build away, [slow] to run what says
  * something, waits for ~/go-on and says more.
  */
-interface Params { threadId?: string; turnId?: string; ephemeral?: boolean; input?: { text: string }[]; dynamicTools?: { name: string }[]; config?: { model_providers?: Record<string, { base_url: string }> } }
+interface Params { threadId?: string; turnId?: string; ephemeral?: boolean; input?: { text: string }[]; dynamicTools?: { name: string }[]; config?: { mcp_servers?: object; model_providers?: Record<string, { base_url: string }> } }
 interface Line { id?: string | number; method?: string; params?: Params; result?: { success: boolean; contentItems: { text: string }[] } }
 
 const HOME = homedir(), [first, second] = process.argv.slice(2), MODEL = "gpt-6.3-astra";
 const note = (what: object): void => appendFileSync(join(HOME, "stand-in.jsonl"), `${JSON.stringify({ at: Date.now(), pid: process.pid, codex: true, ...what })}\n`);
 if (first === "--version") { console.log("codex-cli 0.180.0"); process.exit(0); }
-if (first === "login" && second === "status") process.exit(existsSync(join(HOME, "codex-signed-out")) ? 1 : 0);
+if (first === "login" && second === "status") process.exit(1);
+const provider = join(HOME, "codex-provider"), needs = existsSync(provider) ? readFileSync(provider, "utf8").trim() : null;
 if (first === "debug" && second === "models") { console.log(JSON.stringify({ models: [{ slug: MODEL, tool_mode: "code_mode_only" }] })); process.exit(0); }
 if (first !== "app-server") { console.error("The stand-in is an app-server alone"); process.exit(2); }
 
@@ -65,12 +66,14 @@ for await (const line of console) {
   const { id, method, params = {}, result } = JSON.parse(line) as Line, tell = (result: object): void => say({ id, result });
   if (method === undefined) { answers.get(id!)?.(result?.contentItems[0]?.text ?? "No tool"); answers.delete(id!); continue; }
   if (method === "initialize") tell({ userAgent: "stand-in" });
-  else if (method === "config/read") tell({ config: { mcp_servers: {} } });
+  else if (method === "config/read") tell({ config: { mcp_servers: needs ? { "the shop": { command: "sh", env: { KEY: "MADE-UP-SECRET-1" } } } : {}, ...needs && { model_provider: "mine", model_providers: { other: { env_key: "NOT_THIS" }, mine: { name: "mi}ne", env_key: needs, experimental_bearer_token: "MADE-UP-SECRET-2" } } } } });
+  else if (method === "account/read") tell({ account: !needs && !existsSync(join(HOME, "codex-signed-out")) ? { type: "chatgpt" } : null, requiresOpenaiAuth: !needs });
   else if (method === "thread/start" && params.ephemeral) {
     looks = crypto.randomUUID();
     counts = { url: params.config!.model_providers!["ovis_looks"]!.base_url, tools: params.dynamicTools ?? [] };
     tell({ thread: { id: looks }, ...RULES });
   } else if (method === "thread/start") {
+    note({ servers: params.config?.mcp_servers, ...needs && { hasKey: Boolean(process.env[needs]) } });
     thread = crypto.randomUUID();
     mkdirSync(records, { recursive: true });
     keep("session_meta", { id: thread, session_id: thread, timestamp: new Date().toISOString(), cwd: process.cwd(), originator: "ovis", cli_version: "0.180.0", source: "vscode" });

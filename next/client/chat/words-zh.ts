@@ -18,6 +18,7 @@ export const zh: Words = {
     question: "未发送：有问题在等待回答。", draft: "未发送：终端输入行里有未发送的文字。", no_input: "未发送：终端正显示其他画面。",
     no_agent: "未发送：这里没有运行 Agent。", conversation: "未发送：终端已转到其他对话。", working: "未执行：Agent 正在工作。请等它空闲后重试。", failed: "未能发送。", command: "未发送：此 Agent 可能会把以“!”开头的消息当作命令运行。请在前面加上文字。",
     not_installed: "未发送：柯利需要 Claude Code，而此电脑上没有。请安装后重新发送。", signed_out: "未发送：此电脑上的 Claude Code 尚未登录。请在终端中运行“claude auth login”，然后重新发送。",
+    lacks: "未发送：此柯利所用提供方需要的变量在此电脑上没有设置。变量名见“名字、交给它的事和 Agent”。设置后请重新发送。",
     linked: "未发送：柯利启动时读取的文件（如 ovis-collie 文件夹中的 MEMORY.md）是链接，或属于其他用户。请换成普通文件后重新发送。",
     too_old: "未发送：这台电脑上此柯利所用的 Agent 版本太旧。请更新后重新发送。", other_rules: "未发送：此柯利所用的 Agent 未遵守 Ovis 设定的规则，因此没有启动。", other_tools: "未发送：此柯利所用的 Agent 带有 Ovis 不认识的工具，无法事先询问你，因此没有启动。更新 Ovis 后或许可以使用。",
   },

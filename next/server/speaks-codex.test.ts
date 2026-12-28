@@ -6,7 +6,7 @@ import { collieFolder, runtimeFor, until } from "./collie.fixture.ts";
 import { RUNNER } from "./collie-runs.ts";
 import { CODEX_SPEAKS, toolsIn } from "./speaks-codex.ts";
 
-const CONFIG = { id: "config h", result: { config: { mcp_servers: { theirs: { command: "sh" } } } } };
+const CONFIG = { type: "ovis", mcp: ["theirs"] };
 const said = (...lines: object[]) => { const voice = CODEX_SPEAKS.voice(); voice.hello("h", { session: null, home: "/home/me/collie", told: { web_search: "disabled" } }); return { voice, heard: lines.flatMap((line) => voice.hears(JSON.stringify(line))) }; };
 const began = (more: object = {}) => ({ id: "thread h", result: { thread: { id: "t1", path: "/h/.codex/rollout-t1.jsonl" }, model: "gpt-6.3-astra", approvalPolicy: "untrusted", sandbox: { type: "readOnly", networkAccess: false }, activePermissionProfile: { id: "collie" }, ...more } });
 const on = (method: string, params: object, threadId = "t1") => ({ method, params: { threadId, ...params } });
@@ -22,8 +22,13 @@ it("knows the record of its conversation by the id behind the time", () => {
   expect([`${at}${id}.jsonl`, `${at}${id}_01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `${at}01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `/h/${id}/rollout-x.jsonl`].map((path) => CODEX_SPEAKS.isRecord(path, id))).toEqual([true, true, false, false]);
 });
 
+it("asks for one thread, whichever comes first and however often it is told of the servers of tools", () => {
+  const voice = CODEX_SPEAKS.voice(), first = voice.hears(JSON.stringify(CONFIG)), hello = voice.hello("h", { session: null, home: "/home/me/collie", told: {} });
+  expect([first, hello.filter((line) => (line as { method?: string }).method === "thread/start").length, voice.hears(JSON.stringify(CONFIG))]).toEqual([[], 1, []]);
+});
+
 it("hears why it did not begin at all, and knows its answer in its record", () => {
-  expect((["signed_out", "not_installed"] as const).map((why) => CODEX_SPEAKS.voice().hears(JSON.stringify({ type: "ovis", why })))).toEqual([[{ is: "why", why: "signed_out" }], [{ is: "why", why: "not_installed" }]]);
+  expect((["signed_out", "not_installed", "lacks", "failed"] as const).map((why) => CODEX_SPEAKS.voice().hears(JSON.stringify({ type: "ovis", why })))).toEqual([[{ is: "why", why: "signed_out" }], [{ is: "why", why: "not_installed" }], [{ is: "why", why: "lacks" }], [{ is: "why", why: "failed" }]]);
   const line = (role: string, text: string): string => JSON.stringify({ type: "response_item", payload: { type: "message", id: "msg_1", role, content: [{ type: `${role === "user" ? "in" : "out"}put_text`, text }] } });
   const record = [line("user", "Say Soup"), line("assistant", "Rice"), line("user", "Soup"), line("assistant", "Done")].join("\n");
   // neither what the person said nor the answer before is this one
@@ -82,10 +87,10 @@ function codex() {
     const shell = Bun.spawn(["sh", "-c", `${RUNNER}\nwait $R`], { env: { ...process.env, D: program.run() }, stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true });
     open.push(async () => { try { process.kill(-shell.pid, "SIGKILL"); } catch { /* it has ended */ } await shell.exited; });
     await until(() => existsSync(join(program.run(), "runs/next")));
-    const [, , { id }] = await program.hears(3), of = id.split(" ")[1];
+    const [{ id: hello }] = await program.hears(2), of = hello.split(" ")[1];
     let url = "";
     const steps: Record<string, () => Promise<unknown>> = {
-      config: async () => { program.says({ ...CONFIG, id }); const [{ params }] = await program.hears(1); url = params.config.model_providers.ovis_looks.base_url; },
+      config: async () => { program.says(CONFIG); const [{ params }] = await program.hears(1); url = params.config.model_providers.ovis_looks.base_url; },
       thread: async () => { program.says({ ...began({ thread: { id: "t1", path: now.path } }), id: `thread ${of}` }); await program.hears(1); },
       look: async () => { program.says({ id: `look ${of}`, result: { thread: { id: "t2" } } }); await program.hears(1); },
       count: () => fetch(`${url}/responses`, { method: "POST", body: JSON.stringify({ input: [{ tools: now.tools.map((name) => ({ name })) }] }) }),

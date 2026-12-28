@@ -1,5 +1,6 @@
 import { basename, join } from "node:path";
 import * as z from "zod/mini";
+import { GOES } from "./codex-goes.ts";
 import { LOOKS } from "./collie-looks.ts";
 import { HAND_ON, TOOL, Work } from "./hands.ts";
 import { aboutFile, ALIKE } from "./speaks-claude.ts";
@@ -73,7 +74,9 @@ const LOOK = "Answer with nothing.";
 class CodexVoice implements Voice {
   #known: Known;
   /** What is said of both threads, while this one starts it. An Ovis that reads the lines of a start again, which another one said, goes on with none of it. */
-  #starts: { session: string | null; home: string; told: object } | undefined;
+  #starts: { session: string | null; home: string; told: object; isAsked?: true } | undefined;
+  /** The names of the person's servers of tools, until its thread is asked for; and what it was greeted with. */
+  #mcp: readonly string[] | undefined; #hello: string | undefined;
   /** It is to end the turn that it does not know yet. */
   #stops: string | undefined;
   constructor(kept: unknown) { this.#known = Known.safeParse(kept).data ?? {}; }
@@ -81,8 +84,19 @@ class CodexVoice implements Voice {
 
   hello(id: string, start: { session: string | null; home: string; told: object }): readonly object[] {
     this.#starts = start;
-    // the person's own servers of tools are begun with a thread, so they are to be known by their names before
-    return [ask("initialize", "initialize", { clientInfo: { name: "ovis", title: "Ovis", version: "1" }, capabilities: { experimentalApi: true, requestAttestation: false } }), { method: "initialized" }, ask(`config ${id}`, "config/read", { cwd: start.home, includeLayers: false })];
+    this.#hello = id;
+    return [ask(`hello ${id}`, "initialize", { clientInfo: { name: "ovis", title: "Ovis", version: "1" }, capabilities: { experimentalApi: true, requestAttestation: false } }), { method: "initialized" }, ...this.#begins(id)];
+  }
+  /** Its thread, once it was greeted and the person's own servers of tools are known by their names: those are begun with a thread. */
+  #begins(of: string): readonly object[] {
+    // once alone: another thread would go on beside the first
+    if (!this.#starts || this.#starts.isAsked || !this.#mcp) return [];
+    this.#starts.isAsked = true;
+    const { session, home, told } = this.#starts, mcp_servers = Object.fromEntries(this.#mcp.map((name) => [name, { enabled: false }]));
+    this.#mcp = undefined;
+    this.#starts.told = { ...told, mcp_servers };
+    const its = { cwd: home, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE };
+    return [session === null ? ask(`thread ${of}`, "thread/start", { ...its, dynamicTools: TOOLS }) : ask(`thread ${of}`, "thread/resume", { ...its, threadId: session, excludeTurns: true })];
   }
   says(text: string): object { return ask(`turn ${crypto.randomUUID()}`, "turn/start", { threadId: this.#known.thread, input: [{ type: "text", text, text_elements: [] }] }); }
   stops(id: string): readonly object[] {
@@ -104,7 +118,12 @@ class CodexVoice implements Voice {
 
   hears(line: string): readonly Heard[] {
     // it would pass for a line of Codex's own, of which any part may be missing
-    if (line.startsWith('{"type":"ovis"')) return ovis(line);
+    if (line.startsWith('{"type":"ovis"')) {
+      const { mcp } = Told.safeParse(JSON.parse(line)).data ?? {};
+      if (!mcp) return ovis(line);
+      this.#mcp = mcp;
+      return this.#hello === undefined ? [] : this.#begins(this.#hello).map((line) => ({ is: "wants", line }));
+    }
     let said: z.infer<typeof Line>;
     try { said = Line.parse(JSON.parse(line)); } catch { return []; }
     const { id, method, result, error, params } = said, { thread, look } = this.#known;
@@ -136,12 +155,6 @@ class CodexVoice implements Voice {
     // whoever is too old for a part of what is asked here says so, and a thread that is not there any more too
     if (error !== undefined && what !== "turn" && what !== "stop") console.error(`Codex does not start as Collie (${what}): ${error}`);
     if (error !== undefined) return what === "turn" ? [{ is: "over" }] : what === "stop" ? [] : [{ is: "why", why: /no rollout found|thread not found/i.test(error) ? "lost" : /experimentalApi|unknown (?:field|variant)|missing field|method not found/i.test(error) ? "too_old" : "failed" }];
-    if (what === "config" && this.#starts) {
-      const { session, home, told } = this.#starts, mcp_servers = Object.fromEntries(Object.keys(result?.config?.mcp_servers ?? {}).map((name) => [name, { enabled: false }]));
-      this.#starts.told = { ...told, mcp_servers };
-      const its = { cwd: home, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE };
-      return [{ is: "wants", line: session === null ? ask(`thread ${of}`, "thread/start", { ...its, dynamicTools: TOOLS }) : ask(`thread ${of}`, "thread/resume", { ...its, threadId: session, excludeTurns: true }) }];
-    }
     if (what === "thread") {
       const its = result?.thread?.id, { approvalPolicy, sandbox, activePermissionProfile, model } = result ?? {};
       // what it was told and what it does are two things: somebody's own settings may have gone before
@@ -162,9 +175,11 @@ class CodexVoice implements Voice {
 const no = (id: string | number): object => ({ id, error: { code: -32601, message: "This is not to be had here. Say in words what you want of the person." } });
 /** What the script says that starts it. */
 const Answered = z.object({ type: z.literal("response_item"), payload: z.object({ type: z.literal("message"), role: z.literal("assistant"), content: z.array(z.object({ text: z.optional(z.string()) })) }) });
+/** What `GOES` says. */
+export const Told = z.object({ mcp: z.optional(z.array(z.string())), needs: z.optional(z.string()) });
 const ovis = (line: string): readonly Heard[] => {
   const why = /^\{"type":"ovis","why":"(\w+)"\}$/.exec(line)?.[1];
-  return why === "not_installed" || why === "signed_out" ? [{ is: "why", why }] : [];
+  return why === "not_installed" || why === "signed_out" || why === "lacks" || why === "failed" ? [{ is: "why", why }] : [];
 };
 
 /** Stands in for the model for a moment, on this PC alone, and tells which tools Codex offers it: no request of `app-server` does. */
@@ -180,7 +195,7 @@ function counts(may: readonly string[]): { port: number; found: Promise<string[]
 
 /** Codex, by its `app-server` with lines of JSON both ways. */
 export const CODEX_SPEAKS: Speaks = {
-  id: "codex", name: "Codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
+  id: "codex", name: "Codex", places: ["$HOME/.local/bin"], signedIn: `perl -e ${quoted(GOES)}`, isTold: true, reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
   // one that was gone back in has another id behind the first
   // the record may call a message otherwise: the words are those of this turn, which began with the last ones of the person
   hasSaid: (record, _message, text) => record.slice(Math.max(0, record.lastIndexOf('"role":"user"'))).split("\n").some((line) => {

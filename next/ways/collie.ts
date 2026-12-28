@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page, webkit } from "playwright-core";
@@ -488,7 +488,7 @@ const WAYS: Way[] = [
     await see(made.getByText("PC에 어떤 에이전트가 있는지 아직 몰라요. 다시 묻고 있어요."), "that the PC is asked again");
     same("Whether one can be made before that", await made.getByRole("button", { name: "만들기" }).isEnabled(), false); tells.resolve();
     step("nobody is signed in with Codex");
-    await see(made.getByText("이 PC에서 로그인 필요"), "why Codex cannot be taken");
+    await see(made.getByText("이 PC에서 로그인하거나, 쓸 제공자를 설정해 주세요"), "why Codex cannot be taken");
     same("Whether each can be taken, and is", await Promise.all(["Claude", "Codex"].map(async (name) => [await agent(name).isEnabled(), await agent(name).isChecked()])), [[true, true], [false, false]]);
     same("Collies that were made too early", readdirSync(ovis.home).includes("ovis-collies"), false); await page.unroute(all);
     await page.keyboard.press("Escape"); await gone(made, "the window"); rmSync(join(ovis.home, "codex-signed-out"));
@@ -525,6 +525,22 @@ const WAYS: Way[] = [
     await see(main(page).locator("header").getByText("코덱스 담당"), "its name over its chat");
     step("it is told something"); await write(page, "안녕"); await see(page.getByText(/Ovis가 모르는 도구가 있어/), "why it was not started", 40_000);
     same("What Codex heard", heard().filter((one) => one.heard !== undefined).length, 0);
+  } },
+
+  { name: "20d a Codex that goes by a provider of the person's own can be chosen without a sign-in, once the shell has what that asks for, and no key of it is written down", codex: true, async walk(walk) {
+    const { page, ovis, heard, step } = walk, made = page.getByRole("dialog", { name: "새 콜리" }), agent = made.getByRole("radio", { name: "Codex" }), NAME = "MADE_UP_PROVIDER_KEY";
+    writeFileSync(join(ovis.home, "codex-provider"), `${NAME}\n`);
+    const opens = async (): Promise<void> => { await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made.locator("label").filter({ hasText: "Codex" }), "Codex to choose", 30_000); };
+    step("the variable is nowhere"); await openCollie(walk); await opens(); await see(made.getByText(NAME, { exact: true }), "which variable is missing"); same("Whether it can be taken", await agent.isEnabled(), false);
+    if (SHOTS) { await Bun.sleep(600); await page.screenshot({ path: join(SHOTS, "20d-pc.png") }); }
+    await page.keyboard.press("Escape"); await gone(made, "the window");
+    step("a shell of the person has it, and Ovis has not"); appendFileSync(join(ovis.home, ".bashrc"), `export ${NAME}=MADE-UP-SECRET-3\n`);
+    await opens(); await made.getByLabel("이름").fill("제공자 담당"); await agent.check({ force: true }); await made.getByRole("button", { name: "만들기" }).click(); await see(main(page).locator("header").getByText("제공자 담당"), "its name over its chat");
+    await write(page, "안녕"); await see(words(page, "코덱스가 들은 말: 안녕"), "what Codex says", 40_000);
+    const start = heard().find((one) => "hasKey" in one) as unknown as { hasKey: boolean; servers: object } | undefined;
+    same("What the program had, and what became of the person's servers of tools", [start?.hasKey, start?.servers], [true, { "the shop": { enabled: false } }]);
+    step("nothing of Ovis has a key in it"); const found = [...new Bun.Glob("ovis{,-*}/**/*").scanSync({ cwd: ovis.home, dot: true })].filter((path) => { try { return readFileSync(join(ovis.home, path), "latin1").includes("MADE-UP-SECRET"); } catch { return false; } });
+    same("Files of Ovis with a key in them", found, []);
   } },
 
   { name: "20c where nobody is signed in with Claude the first Collie is Codex, as nobody has chosen", claude: "signed out", codex: true, async walk(walk) {

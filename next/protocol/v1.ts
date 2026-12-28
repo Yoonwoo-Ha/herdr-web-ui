@@ -253,8 +253,8 @@ export type NewCollie = z.infer<typeof NewCollie>;
 export const PutAway = z.object({ id, name: z.string(), folder: z.string() });
 export type PutAway = z.infer<typeof PutAway>;
 /** What `GET /v1/collies` answers: those that were put away, the last first. The others are panes. */
-/** An agent that a Collie can be. `why`: it cannot be taken on this PC now. */
-export const CollieAgent = z.object({ id, name: z.string(), why: z.optional(word(["not_installed", "signed_out"], "signed_out")) });
+/** An agent that a Collie can be. `why`: it cannot be taken on this PC now. `lacks`: the provider of models that the person set up for it asks for the variable `needs`, which is not set; `failed`: it did not tell. */
+export const CollieAgent = z.object({ id, name: z.string(), why: z.optional(word(["not_installed", "signed_out", "lacks", "failed"], "failed")), needs: z.optional(z.string()) });
 export type CollieAgent = z.infer<typeof CollieAgent>;
 /** `agents`: missing from an Ovis with Claude alone. */
 export const PutAways = z.object({ away: z.array(PutAway), agents: z.optional(z.array(CollieAgent)) });

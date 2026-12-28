@@ -34,14 +34,17 @@ export function eachKey(found: readonly (readonly [key: string, account: Account
 let shellPath: Promise<string> | undefined;
 /** One that did not say it is asked again after so long. */
 const RETRY_MS = 10 * 60_000;
-const ofShell = (): Promise<string> => shellPath ??= askShell().then((path) => { if (!path) setTimeout(() => { shellPath = undefined; }, RETRY_MS).unref(); return path; });
-async function askShell(): Promise<string> {
+const ofShell = (): Promise<string> => shellPath ??= askShell("printenv PATH").then((path) => { if (!path) setTimeout(() => { shellPath = undefined; }, RETRY_MS).unref(); return path; });
+/** Whether the person's shell has a variable that is not empty, as a login shell or as the one in a terminal: that alone comes out of it. */
+export const shellHas = async (name: string): Promise<boolean> => /^\w+$/.test(name) && (await Promise.all(["-ilc", "-ic"].map((how) => askShell(`printenv ${name} | grep -q . && echo yes`, how)))).includes("yes");
+/** What a command says in the shell of the person. */
+async function askShell(command: string, how = "-ilc"): Promise<string> {
   let shell = process.env["SHELL"];
   try { shell ||= os.userInfo().shell ?? undefined; } catch { /* a user without an entry */ }
   if (!shell || process.platform === "win32") return "";
   try {
     // a group of its own: an interactive shell would else take the terminal this may run in
-    const child = Bun.spawn([shell, "-ilc", "printf '\\n%s' ovis-path=; printenv PATH; printf '%s\\n' ovis-end"], { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true });
+    const child = Bun.spawn([shell, how, `printf '\\n%s' ovis-path=; ${command}; printf '%s\\n' ovis-end`], { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true });
     const said = new Response(child.stdout).text(), late = Bun.sleep(5_000).then(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* it has ended */ } return ""; });
     return /\novis-path=(.*)\novis-end\n/.exec(await Promise.race([said, late]))?.[1] ?? "";
   } catch { return ""; }

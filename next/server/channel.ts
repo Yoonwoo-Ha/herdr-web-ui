@@ -595,20 +595,22 @@ export class Channel {
     try { return await this.#starts(how, session, access); } finally { how.counts?.end(); }
   }
   async #starts({ files, with: args, before = ":", told = {}, counts }: ReturnType<Speaks["start"]>, session: string | null, access: AbortSignal): Promise<Missing | "failed" | "lost" | null> {
-    const { id, places, signedIn } = this.program, { run } = this.#known;
+    const { id, places, signedIn, isTold } = this.program, { run } = this.#known;
     for (const [name, text] of Object.entries(files)) writePrivate(join(this.#run, name), text);
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
 PATH=${["$PATH", ...places, ...USUAL_PLACES].join(":")}
 not() { printf '{"type":"ovis","why":"%s"}\\n' "$1" > "$D/0"; exit; }
+cd ${quoted(this.home)} || exit
 command -v ${id} > /dev/null || not not_installed
-${signedIn} < /dev/null > /dev/null 2>&1 || not signed_out
-cd ${quoted(this.home)} && mkfifo -m 600 "$D/in" || exit
+(${signedIn}) < /dev/null > ${isTold ? '"$D/first"' : "/dev/null"} 2> /dev/null
+case $? in 0) ;; ${isTold ? "4) not lacks ;; 5) not failed ;; " : ""}*) not signed_out ;; esac
+mkfifo -m 600 "$D/in" || exit
 echo 'Collie of Ovis runs here. What it says is in Ovis.'
 ${before}
 ${this.program.runs ? RUNNER : "R="}
 # a Mac's dd keeps what came until a whole piece of it is there, and the end of a line with it
 size="bs=${PIECE}"; [ "$(uname)" != Darwin ] || size="ibs=${PIECE} obs=1"
-sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err" | {
+sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err" | {
   n=0
   while :; do
     # on a full disk it would go on for nobody
