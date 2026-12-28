@@ -6,7 +6,8 @@ import type { Status, Workspace } from "../protocol/v1.ts";
 import { attach } from "./core-attach.ts";
 import { changeCore, type Seen } from "./core-change.ts";
 import { appLayout, checkoutOf, type Kept, OTHER, ownLayout, tabId, withPanes } from "./core-layout.ts";
-import { type Line, lineTo, type Machine, ownLine } from "./core-line.ts";
+import { Refusal } from "./ask.ts";
+import { EXEC_SECONDS, type Line, lineTo, type Machine, ownLine } from "./core-line.ts";
 import { coreTerminal } from "./core-terminal.ts";
 import { type Found, folderName, Homes, pasted, type Reading, type Running, type Runtime, type State } from "./runtime.ts";
 import { worktreesOf } from "./worktrees.ts";
@@ -177,6 +178,7 @@ async function hiddenIn(shell: number | null | undefined): Promise<{ folder?: st
   return { folder, front: { pid, argv: argv.split("\0").slice(0, -1) } };
 }
 
+const Ran = z.object({ code: z.nullish(z.number()), stdout: z.string(), timed_out: z.boolean(), truncated: z.boolean() });
 /** The size of a terminal nobody looks at, where herdr-core's own configuration names no other. */
 const UNWATCHED = { cols: 200, rows: 120 };
 
@@ -209,7 +211,14 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
   const single = async (terminal: string) => Single.parse(await ask("terminal.get", { terminal }));
   const attached = async (pane: string, write?: Parameters<typeof attach>[2]) => attach(socket, { ...await single(pane), address: placeOf(pane) }, write);
   return {
-    kind: "herdr-core", tellsBackground: true, ...machine && { elsewhere: machine.name },
+    kind: "herdr-core", tellsBackground: true, ...machine && {
+      elsewhere: machine.name,
+      exec: async (argv: readonly string[]) => {
+        const { code = null, stdout, timed_out, truncated } = Ran.parse(await ask("machine.exec", { argv, env: { LC_ALL: "C" }, timeout: EXEC_SECONDS }));
+        if (timed_out) throw new Refusal("machine.exec: that machine took too long", "timeout");
+        return { code, out: Buffer.from(stdout, "base64"), cut: truncated };
+      },
+    },
     async read() {
       const [{ workspaces, tabs, panes, marks }, said] = await Promise.all([look(), ask("server.status")]);
       const status = Server.parse(said), lost = machine ? 0 : await lostAt(status.holders.map(({ instance }) => instance).join());

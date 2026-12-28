@@ -30,6 +30,15 @@ it("shows the terminals of another machine alone, by the addresses they have the
   expect(calls.every(({ params }) => params["on"] === "m1")).toBe(true);
 });
 
+it("runs a program on the machine it stands for alone, and none for this PC", async () => {
+  const { socket, calls, all } = hub({ "machine.exec": { code: 0, stdout: btoa("said"), timed_out: false, truncated: false } }), lab = core(socket, undefined, { name: "lab", id: "m1" });
+  expect(await lab.exec!(["/bin/true"])).toEqual({ code: 0, out: Buffer.from("said"), cut: false });
+  expect(calls).toEqual([{ method: "machine.exec", params: { argv: ["/bin/true"], env: { LC_ALL: "C" }, timeout: 20, on: "m1" } }]);
+  all["machine.exec"] = { stdout: "", timed_out: true, truncated: false };
+  await expect(lab.exec!(["/bin/true"])).rejects.toThrow("too long");
+  expect(core(socket).exec).toBeUndefined();
+});
+
 it("types only into the machine it was opened for: a name may be another one's by now", async () => {
   const { socket, calls, all } = hub({ "terminal.label": terminal("lab/t1"), "terminal.kill": terminal("t1") }), line = lineTo(socket, { name: "lab", id: "m1" });
   expect(await line.ask("terminal.label", { terminal: "t1", labels: {} })).toMatchObject({ address: "t1" });

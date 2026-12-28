@@ -59,6 +59,8 @@ export interface Runtime {
   readonly tellsBackground?: true;
   /** The name of the other machine its programs run on: no folder, no record and no process it names is one of this PC. */
   readonly elsewhere?: string;
+  /** Runs a program on that machine, as its person, and answers how it ended and what it said, `cut` where that was too much. */
+  readonly exec?: (argv: readonly string[]) => Promise<{ code: number | null; out: Buffer; cut: boolean }>;
   read(): Promise<Reading>;
   /** null for a pane without an agent. */
   state(pane: string): Promise<State | null>;

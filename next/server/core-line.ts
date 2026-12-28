@@ -10,6 +10,9 @@ export interface Machine { name: string; id: string }
 const Machines = z.object({ machines: z.array(z.object({ id: z.string(), name: z.string(), version: z.string(), keeps_running_after_logout: z.nullish(z.boolean()), logout_linger_user: z.nullish(z.string()) })) });
 /** An older one takes a terminal by a name that may be another machine's by now. */
 const OLDEST = "0.1.23";
+/** So many seconds a program there may take, and so long its answer. */
+export const EXEC_SECONDS = 20;
+const EXEC_MS = 30_000;
 type Placed = { address: string; parent?: string | null };
 
 export const ownLine = (socket: string): Line => ({ ask: async (method, params, access) => { access?.throwIfAborted(); return await ask(socket, method, params); }, placeOf: (address) => address });
@@ -39,7 +42,7 @@ export function lineTo(socket: string, { name, id }: Machine): Line {
       const now = await status();
       access?.throwIfAborted();
       if (method === "server.status") return now;
-      const answer = await ask(socket, method, "terminal" in params ? { ...params, terminal: placeOf(String(params.terminal)) } : { ...params, on: id }) as { terminals?: Placed[]; address?: string };
+      const answer = await ask(socket, method, "terminal" in params ? { ...params, terminal: placeOf(String(params.terminal)) } : { ...params, on: id }, method === "machine.exec" ? EXEC_MS : undefined) as { terminals?: Placed[]; address?: string };
       if (answer.terminals) {
         // told by the name alone, which it must have had all the while
         await status();

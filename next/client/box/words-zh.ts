@@ -27,6 +27,7 @@ export const zh: Words = {
   noFile: {
     connection: "没有连接。", failed: "无法读取。", not_found: "没有这个文件。", secret: "Ovis 不会打开密钥、密码及其自身的记录。", too_large: "文本太长，无法在这里显示。",
     not_allowed: "电脑不允许此操作。", exists: "已有同名的内容。", invalid: "这个名称不能用于文件或文件夹。", linked: "此文件在磁盘上还有另一个名称，因此 Ovis 不会打开它。", older: "此电脑上的 Ovis 版本太旧，无法比较。请先更新它。", no_commit: "此仓库中没有这个提交。", no_file: "这不是普通文件。", moved: "文件刚刚被替换。请重试。",
-    outside: "只能编辑此终端文件夹之内的文件。", git_unavailable: "此电脑未安装 git。", no_repository: "此文件夹不在 Git 仓库中。", not_trusted: "此文件夹属于其他用户，因此 Git 不信任它。", no_base: "此仓库没有可供比较的主分支。", too_slow: "Git 未能及时响应。", read_only: "此设备只能查看。", drive_only: "只有已登录的设备才能执行此操作。", elsewhere: "这台电脑通过 herdr-core 连接：无法在此打开其文件。",
+    outside: "只能编辑此终端文件夹之内的文件。", git_unavailable: "此电脑未安装 git。", no_repository: "此文件夹不在 Git 仓库中。", not_trusted: "此文件夹属于其他用户，因此 Git 不信任它。", no_base: "此仓库没有可供比较的主分支。", too_slow: "Git 未能及时响应。", read_only: "此设备只能查看。", drive_only: "只有已登录的设备才能执行此操作。", elsewhere: "这台电脑通过 herdr-core 连接，因此无法在此对其文件执行此操作。",
+    ovis_missing: "此文件所在的电脑通过 herdr-core 连接：只有当那台电脑也在运行 Ovis 时才能在此打开，但未找到 Ovis。", ovis_off: "此文件所在的电脑没有运行 Ovis。请在那台电脑上启动它，然后即可打开。", ovis_old: "此文件所在电脑的 Ovis 版本太旧，无法在此打开。请先更新那台电脑上的 Ovis。",
   },
 };
