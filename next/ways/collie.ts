@@ -86,6 +86,8 @@ async function answersStill({ page }: Walk, text: string): Promise<void> {
 /** That the words written are still in the box, and why they did not go is said; answers all that is said. */
 async function notSent({ page }: Walk, text: string, says: RegExp, not: RegExp): Promise<void> {
   const said = await until(async () => { const all = (await page.locator("body").innerText()).split("\n").filter((line) => /claude|클로드/i.test(line) || says.test(line)); return all.some((line) => says.test(line)) || all.some((line) => not.test(line)) ? all.join(" | ") : ""; }, "a sentence that says why the message did not go", 30_000).catch((error: Error) => error);
+  // until they are back in the box they stand in the chat: whichever window is first takes them from there
+  await until(async () => await box(page).inputValue() === text, "the words in the box", 5_000).catch(() => undefined);
   const kept = await box(page).inputValue({ timeout: 2_000 }).catch(() => null);
   if (kept !== text) throw new Error(`The words written are ${kept === null ? "gone, and the box too" : `not in the box any more: ${JSON.stringify(kept)}`}. ${said instanceof Error ? said.message : `Said: ${said}`}`);
   if (said instanceof Error) throw said;

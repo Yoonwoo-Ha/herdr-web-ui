@@ -118,7 +118,7 @@ const OVER = "over max-wide:-mt-(--over,0px) max-wide:bg-[linear-gradient(transp
 const GLASS = "max-wide:bg-raised/80 max-wide:backdrop-blur-[20px] max-wide:backdrop-saturate-180 max-wide:contrast-more:bg-raised max-wide:contrast-more:backdrop-filter-none";
 
 /** Where a message is written. What stands in the box belongs to the browser: a script that sets it breaks Korean and Japanese input. */
-export function Composer({ address, pane, front, seen, live, unsaid, earlier, drafts, draftKey, model, asked, lacks, lost, conversation, send, holds: holdsIn, returned }: { address: string; pane: Pane; front: boolean; /** Its chat is on the screen. */ seen: boolean; /** Its PC is there. */ live: boolean; /** Where the earlier conversations of its folder are listed; null where that list has none of its program. */ earlier: (() => Promise<string | null>) | undefined; /** Nobody has said anything in this chat yet. */ unsaid: boolean; drafts: Drafts; draftKey: string; model: ModelControl; asked: Asked | undefined; /** Why what is in the box again did not go. */ lacks: string | null; /** What did not go, and comes back into the box. */ lost: Back; conversation: () => string | null; send: (text: string, files: readonly File[], pictures: Pictures, mark?: string) => Promise<void>; /** What keeps a message in this conversation, as it is now, until somebody sends it from the chat; false where it could not. */ holds: () => (text: string, files: readonly File[], pictures: Pictures) => Promise<boolean>; /** Takes that, and what a stop gave back. */ returned: (messages: Back) => void }) {
+export function Composer({ address, pane, front, seen, live, unsaid, earlier, drafts, draftKey, model, asked, lacks, lost, conversation, send, holds: holdsIn, recovers, returned }: { address: string; pane: Pane; front: boolean; /** Its chat is on the screen. */ seen: boolean; /** Its PC is there. */ live: boolean; /** Where the earlier conversations of its folder are listed; null where that list has none of its program. */ earlier: (() => Promise<string | null>) | undefined; /** Nobody has said anything in this chat yet. */ unsaid: boolean; drafts: Drafts; draftKey: string; model: ModelControl; asked: Asked | undefined; /** Why what is in the box again did not go. */ lacks: string | null; /** The requests of what did not go, and comes back into the box by `recovers`. */ lost: readonly string[]; recovers: (requests: readonly string[], puts: (then: () => void) => void) => Promise<void>; conversation: () => string | null; send: (text: string, files: readonly File[], pictures: Pictures, mark?: string) => Promise<void>; /** What keeps a message in this conversation, as it is now, until somebody sends it from the chat; false where it could not. */ holds: () => (text: string, files: readonly File[], pictures: Pictures) => Promise<boolean>; /** Takes that, and what a stop gave back. */ returned: (messages: Back) => void }) {
   const box = useRef<HTMLTextAreaElement>(null), picker = useRef<HTMLInputElement>(null);
   const given = useSyncExternalStore(drafts.subscribe, drafts.given);
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.of(draftKey));
@@ -170,12 +170,13 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   /** What the box held, for the labels in it; where files that are still read were chosen; and the pictures of what a change is about to bring. */
   const steps = useRef(new Steps()), places = useRef(new Set<{ at: number }>()), brings = useRef(NO_PICTURES), making = useRef(false), last = useRef(0), held = useRef<{ from: number; to: number } | null>(null);
   // what came from elsewhere is put into the box; what was typed there already stands in it, and what is being composed wins
-  useLayoutEffect(() => {
+  const follows = (): void => {
     const { text, pictures = NO_PICTURES } = drafts.of(draftKey), field = box.current!;
     if (composing.current && field.value !== text) return;
     if (field.value !== text) field.value = text;
     if (steps.current.now?.text !== text || !samePictures(steps.current.now.pictures, pictures)) steps.current.begin(text, pictures);
-  }, [given, drafts, draftKey]);
+  };
+  useLayoutEffect(follows, [given, drafts, draftKey]);
   // grows with its words where the browser does not do so by itself
   useLayoutEffect(() => {
     if (CSS.supports("field-sizing", "content")) return;
@@ -315,7 +316,12 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     then();
     field.focus();
   };
-  useEffect(() => { if (lost.length > 0) composed(() => returned(lost)); }, [lost.map(({ request }) => request).join()]);
+  useEffect(() => {
+    if (lost.length === 0) return;
+    // in each window, also one that is not the first and may hear of it late: a syllable that goes on would write what stood here before over what came back
+    composed(follows);
+    void recovers(lost, composed);
+  }, [lost.join()]);
   // words on the card of a question that is gone go into the box, as in today's Ovis
   const card = cardOf(draftKey), begunFor = useSyncExternalStore(drafts.subscribe, () => drafts.of(card).to);
   useEffect(() => {

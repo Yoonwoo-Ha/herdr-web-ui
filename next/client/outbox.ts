@@ -215,11 +215,13 @@ export class Outbox {
   isLoose(request: string): boolean { return this.#writing.has(request) || this.#loose.has(request); }
   /** The same, also of one that is never written down: what this page knows of it is all there is. */
   #isAlone(sent: Sent): boolean { return this.isLoose(sent.request) || !isKept(sent); }
-  /** Takes one back for good. `goes` puts it elsewhere, at once, and says false where it is too late for that. Where another tab was first, or a store that gives no answer has it, it is not asked, and all stays as it is. */
-  async take(request: string, goes: () => boolean): Promise<void> {
+  /** Takes one back for good. `goes` puts it elsewhere, at once, and says false where it is too late for that. Where another tab was first, or a store that gives no answer has it, it is not asked, and all stays as it is. `ended`: also one of which its PC has said what became of it. */
+  async take(request: string, goes: () => boolean, ended = false): Promise<void> {
     // it stands there before it is gone from here: the page may end between the two
     const taken = (): boolean => {
       if (!goes()) return false;
+      // whatever still waits to be written of it finds nothing
+      this.#forgotten.add(request);
       this.#items = this.#items.filter((sent) => sent.request !== request);
       this.#tell();
       return true;
@@ -227,7 +229,7 @@ export class Outbox {
     // no other tab has one that only this page has: it waits for no answer
     if (!this.isLoose(request)) await atOnce([`sent:${request}`, `${TRY}${request}|`], (now) => {
       const kept = now.get(`sent:${request}`) as Sent | undefined;
-      return new Map(kept && isOpen(kept) && taken() ? [...now.keys()].map((key) => [key, undefined]) : []);
+      return new Map(kept && (ended || isOpen(kept)) && taken() ? [...now.keys()].map((key) => [key, undefined]) : []);
     });
     else if (taken()) await this.#erase(request);
   }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { t as notices } from "../card-words.ts";
 import { Broken } from "../broken.tsx";
 import { type Back, Composer } from "../composer.tsx";
@@ -136,25 +136,38 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
     brought.by = view.request;
     go(linkTo(pc, pane.id, "terminal"), true);
   }, [view?.request]);
+  const saysWhy = (why: Sent["why"] | undefined, noEnter: true | undefined): void => { if (why || noEnter) setLacks(why ? t.why[why] : notices.messageUnclear); };
   // into the box, with their files where they were sent from here, before what was begun since; and out of the chat, whose record does not have them
   const returned = (messages: Back): void => {
     const all = messages.map(({ request, text }): Draft => {
       const { what, why, noEnter } = outbox.items().find((item) => item.request === request) ?? {};
       outbox.forget(request);
-      if (why) setLacks(t.why[why]);
-      if (noEnter) setLacks(notices.messageUnclear);
+      saysWhy(why, noEnter);
       return what?.kind === "message" ? asDraft(what) : { text, files: [] };
     });
     all.push(drafts.of(draftKey));
     drafts.put(draftKey, all.reduce((before, next) => joined(before, next)));
+  };
+  // every window on this chat sees that its PC did not take one, and they have one box: the first takes it. `puts` does it at once, without harm to what is being composed there
+  const recovers = async (requests: readonly string[], puts: (then: () => void) => void): Promise<void> => {
+    // the last first, as each goes before what is there
+    for (const request of requests.toReversed()) await outbox.take(request, () => {
+      const { what, why, noEnter } = outbox.items().find((item) => item.request === request) ?? {};
+      // the pane may have gone on to another conversation while the store was asked, or somebody away from this chat
+      if (what?.kind !== "message" || !lostNow.current.includes(request)) return false;
+      puts(() => { saysWhy(why, noEnter); drafts.put(draftKey, joined(asDraft(what), drafts.of(draftKey))); });
+      return true;
+    }, true);
   };
   // A late receipt can belong to a different conversation or a previous run with the same pane id.
   const [lacks, setLacks] = useState<string | null>(null), lost = sent.some((one) => one.what.kind === "message" && isOpen(one)) ? [] : sent.flatMap(({ request, what, state, why, noEnter }) => {
     if (what.kind !== "message") return [];
     const refused = state === "refused" && (why === "not_installed" || why === "signed_out" || why === "linked" || why === "too_old" || why === "other_rules" || why === "other_tools" || (what.begun && (why === "conversation" || why === "no_agent")));
     const stopped = state === "unclear" && noEnter && connected && what.run === run && what.conversation === conversation;
-    return refused || stopped ? [{ request, text: what.text }] : [];
+    return refused || stopped ? [request] : [];
   });
+  const lostNow = useRef<readonly string[]>([]);
+  useLayoutEffect(() => { lostNow.current = lost; return () => { lostNow.current = []; }; });
   const opened = useOpened((pane.handed ?? pane.page) !== undefined), hands = useHands((pane.hands ?? []).length > 0);
   const last = question && answerTo(sent, address, question), taken = last?.state === "delivered" ? last.request : undefined;
   // one that was taken before the question came up: somebody has come back to it since
@@ -178,7 +191,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
       {pc.watch && <p className="flex-none px-safe-4 pt-1 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-center text-sm text-dim">{t.onlyWatches}</p>}
       {/* a dialog that only the terminal can answer leaves nothing to write */}
       {!pc.watch && pane.agent && (!question || question.write || question.options.length > 0) && <Composer address={address} pane={now} front={front} seen={seen} live={connected} earlier={place && (() => import("../new.tsx").then(({ earlierOf }) => earlierOf(pc, place, pane)).catch(() => null))} unsaid={unsaid} drafts={drafts} draftKey={draftKey} model={model} asked={question && { question, answered, answer }} conversation={() => reader.end().conversation}
-        lacks={lacks} lost={lost} returned={returned}
+        lacks={lacks} lost={lost} recovers={recovers} returned={returned}
         holds={() => { const end = reader.end(); return (text, files, pictures) => { chat.current?.toEnd(); return hold({ request: uuid(), address, pane: pane.id, made: Date.now(), run, what: { kind: "message", text, files: outgoing({ files, pictures }), ...end } }); }; }}
         send={(text, files, pictures, mark) => {
           const all = outgoing({ files, pictures });
