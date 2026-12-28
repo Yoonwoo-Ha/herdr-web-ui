@@ -1,18 +1,19 @@
 import { afterAll, expect, it, spyOn } from "bun:test";
 import { ACCOUNT_SESSION_EVENT, type AccountSession, memoryAccountStore } from "../../packages/account/store.ts";
+import { TEXTS_MOVED } from "../protocol/texts.ts";
 import { accountHere, ended } from "./reaches.ts";
 
-const given = globalThis as unknown as Record<string, unknown>, before = { window: given["window"], StorageEvent: given["StorageEvent"] };
+const given = globalThis as unknown as Record<string, unknown>, before = { window: given["window"] };
 afterAll(() => { Object.assign(given, before); });
 
 it("reads it again for whoever asks where it could not be read", async () => {
   const page = new EventTarget(), warn = spyOn(console, "warn").mockImplementation(() => {});
-  Object.assign(given, { window: page, StorageEvent: Event });
+  Object.assign(given, { window: page });
   let fails = true;
   const account = accountHere({ get: async () => { if (fails) throw new Error("no store"); return { account: "ana" } as never; } });
   const warned = Promise.withResolvers<void>(), heard = Promise.withResolvers<void>();
   warn.mockImplementation(() => { warned.resolve(); });
-  page.addEventListener("storage", () => heard.resolve(), { once: true });
+  page.addEventListener(TEXTS_MOVED, () => heard.resolve(), { once: true });
   await warned.promise;
   fails = false;
   // the first read is over only a moment after it has failed
@@ -25,10 +26,10 @@ it("reads it again for whoever asks where it could not be read", async () => {
 
 it("tells whose sign-in it is, not before that is read, and says so when it is another one", async () => {
   const page = new EventTarget();
-  Object.assign(given, { window: page, StorageEvent: Event });
+  Object.assign(given, { window: page });
   const store = memoryAccountStore(), put = (account: string): Promise<void> => store.set("session", { account } as AccountSession);
   /** Once the page was told that something is otherwise; it is asked for before that is done. */
-  const told = (): Promise<void> => new Promise((done) => { page.addEventListener("storage", () => done(), { once: true }); });
+  const told = (): Promise<void> => new Promise((done) => { page.addEventListener(TEXTS_MOVED, () => done(), { once: true }); });
   await put("ana");
   let heard = told();
   const account = accountHere(store);

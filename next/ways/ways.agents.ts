@@ -346,6 +346,12 @@ export const AGENT_WAYS: Ways = {
     await draws(pay, ["Question: !"]);
     await sheet(page).getByRole("radio", { name: SIGNS.symbols, exact: true }).click();
     await draws(pay, ["Question: ×"]);
+    // and the page tells itself that texts have left their panes, as the terminals of the PC are started anew
+    await page.evaluate("for (const type of ['storage', 'ovis:texts-moved']) addEventListener(type, ({ storageArea }) => { if (!storageArea) globalThis.moved = true; })");
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "second" });
+    await until(() => page.evaluate<boolean>("globalThis.moved === true"));
+    await draws(pay, ["Question: ×"]);
+    equal(await sheet(page).getByRole("radio", { name: SIGNS.symbols, exact: true }).getAttribute("aria-checked"), "true");
   } },
 
   "the signs of the Herdr app stay when today's Ovis writes its settings down, and go once somebody chooses others there": { ...DESK, async walk({ page, pc, open }) {
@@ -674,6 +680,23 @@ export const AGENT_WAYS: Ways = {
     // the PC says nothing more
     await stand(page, "Tasks: 환불 단추 만들기", "No group: 결제 중복 막기, 내보내기 버튼, --retry 옵션, 재시도 테스트, 재고 세기, 첫 화면 문구");
     ok(refused > 0, "the part has another name now, so nothing is shown");
+  } },
+
+  "the groups that the PC tells of between the first picture of the list and its first effect are there": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    shares(pc, GROUPS);
+    // a picture is made in steps, each begun by a message to itself: as on a busy machine none goes on, from where the list has read its groups until the settings were taken in
+    await page.addInitScript(`{ const { postMessage } = MessagePort.prototype, { getItem } = Storage.prototype, held = []; let taken = false;
+      Storage.prototype.getItem = function (key) { if (key === "ovis:agent-group-folds" && !taken) globalThis.holds = true; return getItem.call(this, key); };
+      MessagePort.prototype.postMessage = function (...all) { if (!globalThis.holds || taken) return postMessage.apply(this, all); held.push(() => postMessage.apply(this, all)); };
+      addEventListener("ovis:took", () => { taken = true; for (const goes of held.splice(0)) goes(); }); }`);
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    await page.route(/\/taken-[^/]*\.js/, async (route) => { await promise; await route.continue(); });
+    await open("/");
+    await until(() => page.evaluate<boolean>("globalThis.holds === true"));
+    resolve();
+    await stand(page, "Tasks: 환불 단추 만들기", "No group: 결제 중복 막기, 내보내기 버튼, --retry 옵션, 재시도 테스트, 재고 세기, 첫 화면 문구");
   } },
 
   "a phone has the groups as well, and moves an agent by a finger that rests on it": { async walk({ page, pc, open }) {

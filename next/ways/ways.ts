@@ -14094,6 +14094,31 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     ok(pc.typed[0]!.endsWith("\n> ```\n>   const cached = await lookup(client.id, key, body);\n> ```\ndrop expired answers here\n\nand test it"), pc.typed[0]);
   } },
 
+  "a tab that has not heard of the PC's new run yet leaves a note alone that somebody writes there": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/pane/export");
+    await see(box(page));
+    await written(page);
+    const run = await storedAs(page, "ovis:pane-lifetime:local");
+    // as another tab leaves it that is at the next run already
+    await page.evaluate(`new Promise((done, fail) => {
+      localStorage.setItem("ovis:pane-lifetimes-retired:local", JSON.stringify([${JSON.stringify(run)}]));
+      localStorage.setItem("ovis:pane-lifetime:local", "the next one");
+      indexedDB.open("ovis-next").onsuccess = ({ target }) => {
+        const all = target.result.transaction("kept", "readwrite");
+        all.objectStore("kept").put({ quote: "a line", text: "for the next run" }, "note:|pay|run the next one");
+        all.oncomplete = () => { target.result.close(); done(); };
+        all.onabort = () => fail(all.error);
+      };
+    })`);
+    await page.addInitScript("addEventListener('ovis:texts-moved', () => { globalThis.settled = true; })");
+    await page.reload();
+    await until(() => page.evaluate<boolean>("globalThis.settled === true"));
+    deepEqual(await page.evaluate("Object.keys(localStorage).filter((key) => key.startsWith('ovis:unsent:'))"), []);
+    await holds(page, "note:", "for the next run");
+    equal(await storedAs(page, "ovis:pane-lifetime:local"), "the next one");
+  } },
+
   "a note and a message that are too long together are not sent, which is said, and both stay until they fit": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/pane/pay/changes");
@@ -14703,6 +14728,14 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     deepEqual(await finds(null), []);
     deepEqual(await finds("ben"), []);
     deepEqual(await finds("ana"), ["ana wrote this"]);
+    // the same words of another one are found again by that one too
+    await finds("ben");
+    await box(page).fill("ana wrote this");
+    await until(async () => await storedAs(page, "ovis:composer-draft:export") === "ana wrote this");
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "third" });
+    await until(async () => await box(page).inputValue() === "");
+    await until(async () => await storedAs(page, "ovis:pane-lifetime:local") === "third");
+    deepEqual(await finds("ben"), ["ana wrote this"]);
   } },
 
   "words leave a pane only once it is known under which account they were written": { async walk({ page, pc, open }) {
@@ -14747,6 +14780,64 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // the box is that of both clients again
     await box(page).fill("did it go? once more");
     await until(() => page.evaluate<boolean>("localStorage['ovis:composer-draft:export'] === 'did it go? once more' && !localStorage['ovis:composer-command:ovis:composer-draft:export']"));
+  } },
+
+  "a text of an earlier run is written down once, and words of the new one stay, though what one tab did reaches the other only a moment later": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/pane/export");
+    await see(box(page));
+    await written(page);
+    await box(page).fill("of the first run");
+    await until(async () => await storedAs(page, "ovis:composer-draft:export") === "of the first run");
+    const other = await page.context().newPage();
+    // this one has its turn after the first one, and neither sees nor hears of what that wrote until it is told so, as on a busy machine
+    await other.addInitScript(`{ const { getItem } = Storage.prototype, { keys } = Object, asks = navigator.locks.request.bind(navigator.locks), heard = []; let then = null;
+      const goes = new Promise((done) => { globalThis.goesOn = done; });
+      Storage.prototype.getItem = function (key) { return then && this === localStorage ? then[key] ?? null : getItem.call(this, key); };
+      Object.keys = (of) => keys(then && of === localStorage ? then : of);
+      addEventListener("storage", (event) => { if (then) { event.stopImmediatePropagation(); heard.push(event); } }, true);
+      globalThis.lags = () => { then = { ...localStorage }; };
+      globalThis.sees = () => { then = null; for (const { key, oldValue, newValue } of heard) dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue, storageArea: localStorage })); };
+      navigator.locks.request = async (name, ...rest) => {
+        if (name !== "ovis-earlier" || !then) return asks(name, ...rest);
+        await goes;
+        const act = rest.pop();
+        return asks(name, ...rest, async (lock) => { try { return await act(lock); } finally { globalThis.hadTurn = true; } });
+      }; }`);
+    await other.goto(page.url());
+    await until(async () => await box(other).inputValue() === "of the first run");
+    await other.evaluate("lags()");
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "second" });
+    await until(async () => await storedAs(page, "ovis:pane-lifetime:local") === "second" && await box(page).inputValue() === "");
+    await box(page).fill("of the second run");
+    await until(async () => await storedAs(page, "ovis:composer-draft:export") === "of the second run");
+    await other.evaluate("goesOn()");
+    await until(() => other.evaluate<boolean>("globalThis.hadTurn === true"));
+    await other.evaluate("sees()");
+    for (const tab of [page, other]) await see(tab.getByText(/Recover unsent text/));
+    deepEqual(await page.evaluate("Object.entries(localStorage).filter(([key]) => key.startsWith('ovis:unsent:')).map(([, text]) => JSON.parse(text).text)"), ["of the first run"]);
+    equal(await storedAs(page, "ovis:composer-draft:export"), "of the second run");
+    await until(async () => await box(other).inputValue() === "of the second run");
+  } },
+
+  "a text is found again also where this device still says that the panes were left for that run once before": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/pane/export");
+    await see(box(page));
+    await written(page);
+    // the PC was at this run a moment ago, and what came between could not be written down there
+    await page.evaluate(`new Promise((done, fail) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => {
+      const all = target.result.transaction("kept", "readwrite");
+      all.objectStore("kept").put({ run: "second", from: "another", at: Date.now() }, "texts-moved:local");
+      all.oncomplete = () => { target.result.close(); done(); };
+      all.onabort = () => fail(all.error);
+    }; })`);
+    await box(page).fill("of the first run");
+    await until(async () => await storedAs(page, "ovis:composer-draft:export") === "of the first run");
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "second" });
+    await see(page.getByText(/Recover unsent text/));
+    deepEqual(await page.evaluate("Object.entries(localStorage).filter(([key]) => key.startsWith('ovis:unsent:')).map(([, text]) => JSON.parse(text).text)"), ["of the first run"]);
+    deepEqual([await storedAs(page, "ovis:composer-draft:export"), await storedAs(page, "ovis:pane-lifetime:local")], [null, "second"]);
   } },
 
   "words for terminals of an earlier run leave them, and stand where the old client keeps such": { async walk({ page, pc, open }) {

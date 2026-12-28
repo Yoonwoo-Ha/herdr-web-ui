@@ -151,15 +151,18 @@ export function set(name: string, value: unknown, pc?: { address: string; watch:
   else void import("./settings-sync.ts").then(({ write }) => write(name, value, pc));
 }
 
+/** Without a key it says that all was cleared, and a browser names the storage then. One that names none was made in this page: no setting has changed by it, and where the browser stores nothing what is read again is lost. */
+export const isMadeHere = (ev: Event): boolean => { const { key, storageArea } = ev as StorageEvent; return key === null && !storageArea; };
+
 const told = new Set<() => void>();
 /** Hears when other PCs are hidden than before, until what it answers is called. */
 export const onHidden = (changed: () => void): (() => void) => { told.add(changed); return () => { told.delete(changed); }; };
 const hidden = (now: readonly string[]): void => { settings.hiddenPcs = now; for (const tell of told) tell(); };
 // another tab did it or the old client, where a PC is shown again: a page that was put away meanwhile hears of that only as it comes back
-for (const event of ["storage", "pageshow"]) addEventListener(event, () => { const now = ids("ovis:hidden-pcs"); if (now.join() !== settings.hiddenPcs.join()) hidden(now); });
+for (const event of ["storage", "pageshow"]) addEventListener(event, (ev) => { const now = ids("ovis:hidden-pcs"); if (!isMadeHere(ev) && now.join() !== settings.hiddenPcs.join()) hidden(now); });
 addEventListener("storage", (ev) => {
-  const key = (ev as StorageEvent).key;
-  if (key !== null && !STORAGE_KEY.test(key)) return;
+  const { key } = ev as StorageEvent;
+  if (isMadeHere(ev) || (key !== null && !STORAGE_KEY.test(key))) return;
   if (key === null || key === OWN_KEY) unkept = undefined;
   refresh(); apply();
   if (key === null || key === "ovis:settings" || key === "ovis:themes" || key === "ovis:custom-themes") void paint();

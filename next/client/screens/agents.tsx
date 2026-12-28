@@ -1,8 +1,8 @@
 import { ChevronDown, ChevronRight, Clock } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { Status } from "../../protocol/v1.ts";
 import { familiesOf, inOrder, keepOrder, type Order, orderNow } from "../agent-order.ts";
-import { subscribeSettings } from "../settings.ts";
+import { settingsVersion, subscribeSettings } from "../settings.ts";
 import { FOLDED, foldedGroups, groupNameOf, groupsNow, REGROUPED } from "../groups.ts";
 import { later } from "../later.ts";
 import { More } from "../more.tsx";
@@ -41,8 +41,7 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
   open: boolean; turn: () => void; isOpen: (key: string, usual?: boolean) => boolean; fold: (key: string, open: boolean) => void; menuOf: (place: Place) => string | undefined; /** That menu is here. */ asks: boolean;
 }) {
   const rows = useRows({ statusOf, chosen, sent, menuOf, asks }), [order, reorder] = useOrder(), herdr = useSigns() === "herdr";
-  const [groups, setGroups] = useState(groupsNow), [folded, setFolded] = useState(foldedGroups);
-  useEffect(() => subscribeSettings(() => { setGroups(groupsNow()); setFolded(foldedGroups()); }), []);
+  const [groups] = useOfSettings(groupsNow), [folded, setFolded] = useOfSettings(foldedGroups);
   const foldGroup = (name: string, open: boolean): void => { const next = [...foldedGroups().filter((one) => one !== name), ...open ? [] : [name]]; remember(FOLDED, JSON.stringify(next)); setFolded(next); };
   // whoever puts one into another group sees it go at once
   useEffect(() => {
@@ -140,11 +139,17 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
 }
 
 export const useArrange = later(() => import("./arrange.tsx"));
+/** What `read` says of the settings, and what puts something in its place until they change. An effect hears of them only a moment after the first picture, in which the PC may have told what holds there. */
+function useOfSettings<T>(read: () => T): [is: T, put: (is: T) => void] {
+  const version = useSyncExternalStore(subscribeSettings, settingsVersion), [kept, keep] = useState(() => ({ version, is: read() })), now = kept.version === version ? kept : { version, is: read() };
+  if (now !== kept) keep(now);
+  // the settings may have changed since this was drawn: what somebody presses now comes after that
+  return [now.is, (is) => keep({ version: settingsVersion(), is })];
+}
 /** The order somebody chose for the agents, and what changes it. */
 export function useOrder(): [order: Order, reorder: (change: Partial<Order>) => void] {
-  const [order, setOrder] = useState(orderNow);
   // the settings lie over the list, and have the same choice
-  useEffect(() => subscribeSettings(() => setOrder(orderNow())), []);
+  const [order, setOrder] = useOfSettings(orderNow);
   return [order, (change) => { const next = { ...order, ...change }; setOrder(next); keepOrder(next); }];
 }
 /** The clock at the head of the agents: how they stand, and what there is to say more of the order that holds. */

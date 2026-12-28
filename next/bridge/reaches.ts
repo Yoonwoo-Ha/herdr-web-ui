@@ -1,4 +1,5 @@
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountStore, watchAccountWrites } from "../../packages/account/store.ts";
+import { TEXTS_MOVED } from "../protocol/texts.ts";
 import { indexedDeviceStore } from "./lib/relay/device.ts";
 
 /** The sign-in to an account that is over here though nobody signed out: `id` is the name under which this device keeps that its notice was put away. That of a removed device is told by today's screens too (components/SignInAgainNotice.tsx), which have the same name for it. */
@@ -22,7 +23,7 @@ export function accountHere(store: Pick<AccountStore, "get"> = indexedAccountSto
     const turn = ++looks, was = now, read = (await store.get("session"))?.account ?? null;
     if (turn !== looks || read === was) return;
     now = read;
-    window.dispatchEvent(new StorageEvent("storage"));
+    window.dispatchEvent(new Event(TEXTS_MOVED));
   };
   let reads = 0;
   const looked = (): void => { reads += 1; look().catch((error: unknown) => { console.warn(error); }).finally(() => { reads -= 1; }); };

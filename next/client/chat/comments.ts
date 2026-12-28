@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { TEXTS_MOVED } from "../../protocol/texts.ts";
 import { later } from "../later.ts";
 import type { Draft } from "../drafts.ts";
 import { numberedBeside } from "../labels.ts";
@@ -37,6 +38,7 @@ window.addEventListener("storage", ({ key }) => {
   // the old client has until then to send them
   if (key?.startsWith(SENDING)) { anew(); setTimeout(anew, LEASE_MS); }
 });
+window.addEventListener(TEXTS_MOVED, tell);
 const subscribe = (told: () => void): (() => void) => { changed.add(told); return () => { changed.delete(told); }; };
 export const useComments = (chat: string): readonly Comment[] => useSyncExternalStore(subscribe, () => commentsOf(chat));
 

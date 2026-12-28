@@ -1,3 +1,4 @@
+import { TEXTS_MOVED } from "../protocol/texts.ts";
 import { leftIn, recall } from "./remember.ts";
 import { account } from "./way.ts";
 
@@ -13,10 +14,10 @@ const KNOWN_MS = 5_000;
 export async function known(): Promise<void> {
   if (!account || account() !== undefined) return;
   await new Promise<void>((done, fail) => {
-    const end = (): void => { clearTimeout(timer); window.removeEventListener("storage", look); };
+    const end = (): void => { clearTimeout(timer); for (const type of ["storage", TEXTS_MOVED]) window.removeEventListener(type, look); };
     const look = (): void => { if (account!() !== undefined) { end(); done(); } };
     const timer = setTimeout(() => { end(); fail(new Error("It is not known yet who is signed in here")); }, KNOWN_MS);
-    window.addEventListener("storage", look);
+    for (const type of ["storage", TEXTS_MOVED]) window.addEventListener(type, look);
   });
 }
 

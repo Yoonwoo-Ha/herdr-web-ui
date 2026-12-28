@@ -4,7 +4,7 @@ import { stayOn } from "./alerts.ts";
 import { DEFAULT_REPLIES } from "./chat/settings.ts";
 import { within } from "./outbox.ts";
 import { recall, remember } from "./remember.ts";
-import { all, apply, change, fields, heard, keepSigns, notifySettings, onSet, paint, pending, refresh, said, saved, TOOK, UNSAID } from "./settings.ts";
+import { all, apply, change, fields, heard, isMadeHere, keepSigns, notifySettings, onSet, paint, pending, refresh, said, saved, TOOK, UNSAID } from "./settings.ts";
 import { previewSound } from "./sound.ts";
 import { smallScreen } from "./terminal/settings.ts";
 import { fetch } from "./way.ts";
@@ -349,7 +349,7 @@ export function write(name: string, value: unknown, pc?: { address: string; watc
 onSet(write, syncPc);
 addEventListener("storage", (ev) => {
   const key = (ev as StorageEvent).key;
-  if (key !== null && key !== "ovis:settings" && key !== "ovis:usage-sort" && key !== "ovis:usage-source") return;
+  if (isMadeHere(ev) || (key !== null && key !== "ovis:settings" && key !== "ovis:usage-sort" && key !== "ovis:usage-source")) return;
   if (lastPc) loadPreferences(lastPc, true);
 });
 addEventListener(TOOK, () => {

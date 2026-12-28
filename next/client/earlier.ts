@@ -1,14 +1,16 @@
 import { looksLikeKey } from "../../packages/terminal/index.ts";
+import { TEXTS_MOVED } from "../protocol/texts.ts";
 import type { Pc } from "../protocol/v1.ts";
 import { commentsIn, withComments } from "./chat/comments.ts";
-import { keptUnder, STORE_MS, write } from "./kept.ts";
+import { hashOf } from "./chat/left-open.ts";
+import { kept as stored, keptUnder, STORE_MS, write } from "./kept.ts";
 import { asDraft, type Pictures, withNames } from "./labels.ts";
-import { PASTED, type Sent, uuid } from "./outbox.ts";
+import { PASTED, type Sent } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { oldName, recall, remember, unsentIn } from "./remember.ts";
 import { keptRun, noteOf, RUN, RUNTIME } from "./run.ts";
 import { soon } from "./soon.ts";
-import { known, written } from "./whose.ts";
+import { known, UNSENT, written } from "./whose.ts";
 
 /** Texts leave their panes for the old client's "Recover unsent text", in its words. */
 export interface Text { kind: "message" | "line" | "held" | "pending"; text: unknown; agent_only?: true; message_id?: unknown; v?: 2; /** It may have arrived already. */ unsure?: true; /** No pane lost it: it stands in its chat, too. */ copy?: true }
@@ -35,12 +37,12 @@ const MARKS = [...["sending", "command", "thread"].map((mark) => `ovis:composer-
 export const inWords = async ({ text = "", files, pictures }: { text?: string; files: readonly File[]; pictures?: Pictures | undefined }): Promise<string> =>
   [text ? withNames(text, pictures) : Array.from(pictures?.values() ?? [], ({ name }) => `[${name}]`).join(" "), ...await Promise.all(files.map(async (file) => PASTED.test(file.name) ? await file.text().catch(() => `[${file.name}]`) : `[${file.name}]`))].filter(Boolean).join("\n\n");
 
-/** The notes on changed lines (box/line-notes.tsx) that were begun for panes at `address` in another run than `run`: each with the line it is about, for an agent alone. undefined where the store does not say so in time. */
-async function notesBefore(address: string, run: string): Promise<{ pane: string; text: Text; ran: string; left: () => void }[] | undefined> {
+/** The notes on changed lines (box/line-notes.tsx) that were begun for panes at `address`, by their runs: each with the line it is about, for an agent alone. undefined where the store does not say so in time. */
+async function notesOf(address: string): Promise<{ pane: string; text: Text; ran: string; left: () => void }[] | undefined> {
   const prefix = noteOf(address, ""), all = await soon(keptUnder<{ quote: string; text: string }>(prefix), STORE_MS, "store");
   return all && [...all].flatMap(([key, { quote, text }]) => {
     const [pane = "", ran] = key.split("|run ");
-    return ran === undefined || ran === run ? [] : [{
+    return ran === undefined ? [] : [{
       pane, ran, text: { kind: "message" as const, text: text.trim() ? withComments([{ id: "", quote, comment: text }], "") : "", agent_only: true as const },
       // a tab that has not heard of the new run yet may have written on
       left: () => { void write(prefix + key, undefined, (now) => (now as { text: string } | undefined)?.text === text); },
@@ -62,16 +64,31 @@ export const settle = async (
   runtime?: string,
 ): Promise<ReturnType<typeof leavePanes>> => {
   const act = async (): Promise<ReturnType<typeof leavePanes>> => {
-    const now = typeof run === "function" ? run() : { run, runtime }, notes = await notesBefore(address, now.run);
-    const done = leavePanes(address, now.run, [...own, ...notes ?? []], title, now.runtime ?? (now.pc?.entities.get("pc") as Pc | undefined)?.runtime);
+    const of = oldName(address), first = typeof run === "function" ? run() : { run, runtime }, seen = recall(RUN + of);
+    const [notes, moved] = await Promise.all([notesOf(address), seen === first.run ? undefined : soon(stored<{ run: string; from?: string | null; at: number }>(MOVED + of), STORE_MS, "store")]);
+    // the PC may have gone on to another run meanwhile
+    const now = typeof run === "function" ? run() : first, was = recall(RUN + of), at = now.runtime ?? (now.pc?.entities.get("pc") as Pc | undefined)?.runtime;
+    const before = isBehind(of, now.run, at) ? [] : notes?.filter(({ ran }) => ran !== now.run) ?? [];
+    const done = leavePanes(address, now.run, [...own, ...before], title, at, moved?.run === now.run && moved.from === seen && Date.now() - moved.at < MOVED_MS);
+    if (was !== now.run && recall(RUN + of) === now.run) await soon(write(MOVED + of, { run: now.run, from: was, at: Date.now() }), STORE_MS, "store");
     return { ...done, all: done.all && notes !== undefined };
   };
   await known();
   // the tabs of this client hear of it at once, and what one has written another is to see
   return "locks" in navigator ? navigator.locks.request("ovis-earlier", act) : act();
 };
+/** One tab hears of what another one wrote to localStorage only a moment later, also behind a lock. So this device's store says for so long that the panes of a PC were left for `run`, which came after `from`: what a tab that is still at that one sees there has gone, or is of `run`. */
+const MOVED = "texts-moved:", MOVED_MS = 10_000;
 /** A line that may have arrived is another one than the same words that never went out. */
 const sameText = ({ machine_id, pane_id, kind, text, message_id, agent_only, unsure }: Record<string, unknown>): string => JSON.stringify([machine_id, pane_id, kind, text, message_id, agent_only === true, kind === "line" && unsure === true]);
+
+/** What waits to be found again by whoever is in: what is of another account is shown to that one alone, and stands for nothing here. */
+const foundAgain = (): Set<string> => {
+  const { account } = written(), all = Object.keys(localStorage).filter((key) => key.startsWith(UNSENT)).map((key) => json(recall(key) ?? ""));
+  return new Set(all.filter((one) => account === undefined || typeof one["account"] !== "string" || one["account"] === account).map(sameText));
+};
+/** The same text of the same run has the same key, whichever tab writes it down: one that does not see it there yet writes it over and not beside it. */
+const keyOf = (one: Record<string, unknown>): string => UNSENT + hashOf(JSON.stringify([sameText(one), one["run"], one["account"]]));
 
 /** Keeps an expired message for a PC no longer in the list where unsent texts are recovered. Answers notice flags, "" when empty, or false if storage failed. */
 export async function recover(sent: Sent, title?: string): Promise<string | false> {
@@ -82,20 +99,25 @@ export async function recover(sent: Sent, title?: string): Promise<string | fals
   const flags = (sent.unsure ? "u" : "s") + (sent.what.files.some(({ name }) => !PASTED.test(name)) ? "f" : "");
   const act = (): string | false => {
     const pc = oldName(sent.address), one: Text = { kind: "pending", text, message_id: sent.request, ...sent.unsure && { unsure: true }, copy: true };
-    const there = new Set(Object.keys(localStorage).filter((key) => key.startsWith("ovis:unsent:")).map((key) => sameText(json(recall(key) ?? ""))));
+    const there = foundAgain();
     if (there.has(sameText({ machine_id: pc, pane_id: sent.pane, ...one }))) return flags;
-    const key = `ovis:unsent:${uuid()}`, kept = JSON.stringify({ machine_id: pc, pane_id: sent.pane, pane_title: title, run: keptRun(sent.address), at: Date.now(), ...written(), ...one });
+    const its = { machine_id: pc, pane_id: sent.pane, pane_title: title, run: keptRun(sent.address), at: Date.now(), ...written(), ...one }, key = keyOf(its), kept = JSON.stringify(its);
     remember(key, kept);
     if (recall(key) !== kept) return false;
-    window.dispatchEvent(new StorageEvent("storage"));
+    window.dispatchEvent(new Event(TEXTS_MOVED));
     return flags;
   };
   return "locks" in navigator ? navigator.locks.request("ovis-earlier", act) : act();
 }
 
-function leavePanes(address: string, run: string, own: readonly { pane: string; text: Text; ran?: string | undefined; left: () => void }[], title: (pane: string) => string | undefined, runtime?: string): { left: number; were: number; all: boolean } {
+/** The runtime was changed since: that may lead back to a run that is still alive. */
+const isSwitched = (pc: string, runtime: string | undefined): boolean => { const before = runtime ? recall(RUNTIME + pc) : null; return before !== null && before !== runtime; };
+/** Whether another page knows a newer run already than this `run`. What stands at the panes is of that one, and this page leaves it alone. */
+const isBehind = (pc: string, run: string, runtime: string | undefined): boolean => recall(RUN + pc) !== run && !isSwitched(pc, runtime) && list(json(recall(EARLIER + pc) ?? "[]")).includes(run);
+
+function leavePanes(address: string, run: string, own: readonly { pane: string; text: Text; ran?: string | undefined; left: () => void }[], title: (pane: string) => string | undefined, runtime?: string, moved = false): { left: number; were: number; all: boolean } {
   const pc = oldName(address), record = recall(RUN + pc), earlier = list(json(recall(EARLIER + pc) ?? "[]"));
-  const there = new Set(Object.keys(localStorage).filter((key) => key.startsWith("ovis:unsent:")).map((key) => sameText(json(recall(key) ?? ""))));
+  const there = foundAgain();
   let left = 0, were = 0, all = true;
   const now = (): { left: number; were: number; all: boolean } => ({ left, were, all });
   // `ran`: the run they were written in, by which the pane is told from a later one of the same id. The earlier client leaves it alone
@@ -103,17 +125,17 @@ function leavePanes(address: string, run: string, own: readonly { pane: string; 
     // what looks like a key to something is written down nowhere
     if (typeof one.text !== "string" || !one.text.trim() || (one.kind === "line" && looksLikeKey(one.text))) return true;
     if (there.has(sameText({ machine_id: pc, pane_id: pane, ...one }))) { were += 1; return true; }
-    const key = `ovis:unsent:${uuid()}`, kept = JSON.stringify({ machine_id: pc, pane_id: pane, pane_title: title(pane), run: ran, at: Date.now(), ...written(), ...one });
+    const its = { machine_id: pc, pane_id: pane, pane_title: title(pane), run: ran, at: Date.now(), ...written(), ...one }, key = keyOf(its), kept = JSON.stringify(its);
     remember(key, kept);
     if (recall(key) !== kept) return all = false;
     left += 1;
     return true;
   });
   for (const { pane, text, ran, left } of own) if (leave(pane, [text], ran)) left();
+  if (moved) return now();
   if (record === run) { if (runtime) remember(RUNTIME + pc, runtime); return now(); }
-  // a page that is behind another one, which knows a newer run already, leaves that alone; a runtime switch may return to a run that is still alive
-  const before = runtime ? recall(RUNTIME + pc) : null, switched = before !== null && before !== runtime;
-  if (!switched && earlier.includes(run)) return now();
+  if (isBehind(pc, run, runtime)) return now();
+  const switched = isSwitched(pc, runtime);
   const far = `remote:${encodeURIComponent(pc)}:`, keys = Object.keys(localStorage);
   const of = (prefix: string): { key: string; pane: string }[] => keys.flatMap((key) => {
     const pane = key.startsWith(prefix) ? key.slice(prefix.length) : "";
