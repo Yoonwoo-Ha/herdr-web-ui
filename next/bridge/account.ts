@@ -86,7 +86,11 @@ async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: b
           }) } : {} };
       });
     },
-    signOut: () => service.signOut(),
+    signOut: async () => {
+      let isOut = false;
+      // this device is out at once; that the service ends the sign-in too may fail, and it runs out by itself
+      try { await service.signOut(() => { isOut = true; }); } catch (error) { if (!isOut) throw error; warn("the service did not hear of the sign-out", error); }
+    },
     ...!isOwnWindow ? {} : { addThisPc: async () => {
       try {
         const added = await addPc(service, store, session, os(), ask);
@@ -97,8 +101,11 @@ async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: b
   };
 }
 
+const answers = async (service: string, signal: AbortSignal): Promise<boolean> => fetch(new URL("/v1/providers", service), { cache: "no-store", signal: AbortSignal.any([signal, patience()]) }).then(({ status }) => status < 500, () => { signal.throwIfAborted(); return false; });
+
 function ended(error: unknown, signal: AbortSignal): SignInEnd {
-  if (signal.aborted) return "cancelled";
+  // or in the question of the app itself, which says so by its code
+  if (signal.aborted || (error as { code?: unknown } | null)?.code === "cancelled") return "cancelled";
   warn("the sign-in did not finish", error);
   if (error instanceof SignInError) return error.code === "denied" || error.code === "expired" ? error.code : "failed";
   return error instanceof TypeError || (error instanceof AccountServiceError && error.status >= 500) ? "unreachable" : "failed";
@@ -144,6 +151,8 @@ export async function account(eachPc: EachPc = async () => {}, pairing: () => Pe
           return typeof made === "string" ? made : "done";
         }
         if (provider === undefined) return "failed";
+        // where the service is away, its page would be all that somebody sees
+        if (hosted && !await answers(service, signal)) return "unreachable";
         if (hosted && !app) {
           // it comes back at the root of this address, which leads here again (first.ts), also to a link that waits for it
           const waits = pairing();

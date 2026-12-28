@@ -14,7 +14,7 @@ const BLOCKED: readonly (readonly [string, string])[] = [
 ];
 
 export const words: SettingsWords = {
-  close: "关闭设置", back: "返回设置",
+  close: "关闭设置", back: "返回设置", account: { title: "账号", back: "返回电脑和设备" },
   watchOnly: "此设备只能查看。对所有设备生效的设置无法在这里更改。",
   saveFailed: "尚未保存到服务器。重新加载或关闭此页面可能会丢失此更改。",
   saving: "正在将更改发送到服务器…", retry: "重试", discard: "放弃", reload: "重新加载应用",

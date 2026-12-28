@@ -27,6 +27,7 @@ export const OVIS_ACCOUNT_WAYS: Ways = {
     await account(page, false);
     await open("/settings/account");
     await see(settings(page).getByText("Sign in to use your PCs from your phone and from other PCs."));
+    await see(settings(page).getByRole("heading", { name: "Account", level: 1 }));
     equal(await settings(page).getByText("Devices of the account").count(), 0);
     await button(page, "Sign in with GitHub").click();
     await see(settings(page).getByText("Finish signing in on the page that opened."));
@@ -189,6 +190,15 @@ export const OVIS_ACCOUNT_WAYS: Ways = {
     await gone(button(page, "Sign in with GitHub"));
     await see(settings(page).getByText("Signed in with GitHub", { exact: true }));
     deepEqual(await did(page), ["in by github"]);
+  } },
+
+  "the page of the account is one press from the devices, and back on a phone leads to them": { async walk({ page, open }) {
+    await account(page, true);
+    await open("/settings/devices");
+    await page.getByRole("link", { name: "Sign in to Ovis" }).tap();
+    await see(page.getByRole("heading", { name: "Account", level: 1 }));
+    await page.getByRole("link", { name: "Back to PCs & devices" }).tap();
+    await see(page.getByRole("heading", { name: "PCs & devices", level: 1 }));
   } },
 
   "a sign-in that is under way goes on while somebody searches the settings": { ...DESKTOP, async walk({ page, open }) {

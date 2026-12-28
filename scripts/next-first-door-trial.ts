@@ -297,6 +297,50 @@ try {
   note("one press then brings the PC and this device into the account, and opens the new screens");
 
 
+  for (const [at, leads] of [["/#pcs", "/manifest.webmanifest"], [`/s/${wants.server_id}/next/#/`, `/s/${wants.server_id}/manifest.webmanifest`]] as const) {
+    const named = await other.context.newPage();
+    await named.goto(APP + at);
+    assert.deepEqual(await named.locator("link[rel=manifest]").evaluateAll((all) => all.map((one) => new URL((one as HTMLLinkElement).href).pathname)), [leads]);
+    await named.close();
+  }
+  note("an icon is made for the PC whose page is open, and on the first page for none");
+
+  const shut = await device();
+  await shut.context.route(`${ACCOUNT}/v1/devices/challenge`, (route) => route.fulfill({ status: 503, headers: { "access-control-allow-origin": APP }, body: "{}" }));
+  await shut.page.goto(`${APP}/`);
+  await button(shut.page, "Sign in with GitHub").tap();
+  await shut.page.getByText("Your account has PCs, but this device cannot open them yet.").waitFor();
+  assert.equal(await shut.page.getByText("No PC is in this account yet.").count(), 0);
+  await button(shut.page, "Sign out").tap();
+  await button(shut.page, "Sign in with GitHub").waitFor();
+  await shut.context.route(`${ACCOUNT}/**`, (route) => route.abort());
+  await button(shut.page, "Sign in with GitHub").tap();
+  await shut.page.getByRole("alert").getByText("The account service cannot be reached just now.").waitFor();
+  assert.ok(shut.page.url().startsWith(APP), "nobody is led to a page that is not there");
+  note("PCs that this device cannot open, and a service that is away, are told as such");
+
+  const leaves = await device();
+  await leaves.page.goto(`${APP}/`);
+  await button(leaves.page, "Sign in with GitHub").tap();
+  await button(leaves.page, "Sign out").waitFor();
+  await leaves.context.route(`${ACCOUNT}/**`, (route) => route.abort());
+  await button(leaves.page, "Sign out").tap();
+  await button(leaves.page, "Sign in with GitHub").waitFor();
+  assert.equal(await leaves.page.getByRole("alert").count(), 0, "whoever is out is told of no failure");
+  await leaves.page.reload();
+  await button(leaves.page, "Sign in with GitHub").waitFor();
+  assert.equal(await button(leaves.page, "Sign out").count(), 0, "it is not signed in again");
+  note("somebody signs out here also while the service is away");
+
+  const app = await device();
+  await app.context.addInitScript(() => { Object.assign(window, { Capacitor: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth", methods: [{ name: "authenticate" }] }], nativePromise: async (plugin: string) => { if (plugin === "OvisAuth") { (window as { asked?: number }).asked = 1; throw Object.assign(new Error("The sign-in was cancelled"), { code: "cancelled" }); } return {}; } } }); });
+  await app.page.goto(`${APP}/`);
+  await button(app.page, "Sign in with GitHub").tap();
+  await app.page.waitForFunction(() => (window as { asked?: number }).asked === 1);
+  await button(app.page, "Sign in with GitHub").waitFor();
+  assert.equal(await app.page.getByRole("alert").count(), 0, "whoever calls it off themselves is told of no failure");
+  note("a sign-in that somebody calls off in the app is no failure");
+
   // the relay goes away, and the account's service does not
   const listed = fake.pcs("acct_mine")[0]!, fiveAgo = new Date(Date.now() - 300_000).toISOString();
   listed.last_seen_at = fiveAgo;

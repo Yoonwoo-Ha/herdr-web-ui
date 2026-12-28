@@ -3,6 +3,7 @@ import { language } from "./words.ts";
 /** What stands where no PC is known yet. */
 const en = {
   title: "Connect your PC", pcs: "Your PCs", account: "Sign in to reach every PC of your account.", noPcs: "No PC is in this account yet. On your PC open Ovis, then Settings → PCs & devices → Account.",
+  shut: "Your account has PCs, but this device cannot open them yet. Sign in again.",
   mayClear: "Add to Home Screen to stay paired: Safari may clear this page's storage after a week without a visit.",
   cleared: "This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.",
   link: "Link or address of a PC", how: "On your PC open Settings → PCs & devices → Add a connection. Scan the QR code with this phone's camera, or paste its link here. For a six-digit code open the address of the PC, which asks for it.",
@@ -25,6 +26,7 @@ const en = {
 };
 const ko: typeof en = {
   title: "내 PC 연결", pcs: "내 PC", account: "로그인하면 계정의 모든 PC에 연결할 수 있어요.", noPcs: "아직 이 계정에 PC가 없어요. PC에서 Ovis를 열고 설정 → PC와 기기 → 계정으로 가세요.",
+  shut: "계정에 PC가 있지만 이 기기에서 아직 열 수 없어요. 다시 로그인하세요.",
   mayClear: "페어링을 유지하려면 홈 화면에 추가하세요. Safari는 일주일 동안 방문하지 않은 페이지의 저장 데이터를 지울 수 있습니다.",
   cleared: "이 브라우저에 Ovis 로그인과 페어링이 더 이상 없어요. 브라우저가 사이트 데이터를 지우기도 해요. PC와 세션은 그대로이니 다시 로그인하거나 페어링하세요.",
   link: "PC의 링크나 주소", how: "PC에서 설정 → PC와 기기 → 연결 추가를 여세요. QR 코드를 휴대폰 카메라로 스캔하거나 링크를 여기에 붙여 넣으세요. 6자리 코드는 PC 주소를 열면 물어봐요.",
@@ -47,6 +49,7 @@ const ko: typeof en = {
 };
 const ja: typeof en = {
   title: "PC を接続", pcs: "自分の PC", account: "サインインすると、アカウントのすべての PC に接続できます。", noPcs: "このアカウントにはまだ PC がありません。PC で Ovis を開き、設定 → PCとデバイス → アカウント に進んでください。",
+  shut: "アカウントに PC がありますが、このデバイスではまだ開けません。もう一度サインインしてください。",
   mayClear: "ペアリングを保つにはホーム画面に追加してください。Safariは1週間アクセスのないページの保存データを消すことがあります。",
   cleared: "このブラウザーにはOvisのサインインとペアリングが残っていません。ブラウザーはサイトのデータを消すことがあります。PCとセッションはそのままなので、もう一度サインインするかペアリングしてください。",
   link: "PC のリンクまたはアドレス", how: "PC で 設定 → PCとデバイス → 接続を追加 を開きます。QR コードをスマートフォンのカメラで読み取るか、リンクをここに貼り付けてください。6 桁のコードは、PC のアドレスを開くと入力できます。",
@@ -69,6 +72,7 @@ const ja: typeof en = {
 };
 const zh: typeof en = {
   title: "连接你的电脑", pcs: "你的电脑", account: "登录后可连接账号中的所有电脑。", noPcs: "此账号中还没有电脑。请在电脑上打开 Ovis，进入 设置 → 电脑和设备 → 账号。",
+  shut: "你的账号中有电脑，但此设备还无法打开。请重新登录。",
   mayClear: "添加到主屏幕以保持配对：Safari 可能会清除一周未访问页面的存储数据。",
   cleared: "此浏览器中已没有你的 Ovis 登录和配对：浏览器有时会清除网站数据。你的电脑和会话都未受影响，请重新登录或配对。",
   link: "电脑的链接或地址", how: "在电脑上打开 设置 → 电脑和设备 → 添加连接。用手机相机扫描二维码，或将链接粘贴到此处。如果是六位代码，请打开电脑的地址，那里会要求输入。",

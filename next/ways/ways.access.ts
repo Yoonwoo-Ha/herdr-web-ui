@@ -203,13 +203,14 @@ export const ACCESS_WAYS: Ways = {
     equal(await top(), before);
   } },
 
-  ...Object.fromEntries(["en", "ko", "ja", "zh"].map((language): [string, Ways[string]] => [`the devices stand at one place on a phone, whatever the account of the PC comes to, ${language}`, { async walk({ page, pc, open }) {
+  ...Object.fromEntries(["en", "ko", "ja", "zh"].flatMap((language) => ([[320, 14], [360, 14], [390, 14], [320, 20]] as const).map(([width, uiFontSize]): [string, Ways[string]] => [`the devices stand at one place on a phone, whatever the account of the PC comes to, ${language}, ${width} px, letters of ${uiFontSize}`, { size: { width, height: 844 }, async walk({ page, pc, open }) {
     paired(pc);
     const ends: Record<string, { is: object; says: Locator }> = {}, account = page.locator("[data-account-row]"), leads = account.locator("a:visible"), alert = account.getByRole("alert");
     const none = { accountId: null, accountProvider: null, accountStrict: null, accountFail: false };
     Object.assign(ends, { in: { is: { ...none, accountId: "0123456789abcdef", accountProvider: "github" }, says: account.getByText("0123456789ab") }, out: { is: none, says: leads }, refused: { is: { ...none, accountStrict: "strict" }, says: alert }, away: { is: { ...none, accountFail: true }, says: alert } });
     // where the card of the devices stands in the page, in every frame
-    await page.addInitScript(() => {
+    await page.addInitScript((kept) => {
+      localStorage.setItem("ovis:settings", kept);
       const tops = new Set<number>(), look = (): void => {
         const devices = document.querySelector("[data-account-row]")?.closest("section")?.nextElementSibling;
         if (devices) tops.add(Math.round((devices.getBoundingClientRect().top - devices.parentElement!.getBoundingClientRect().top) * 2) / 2);
@@ -217,30 +218,22 @@ export const ACCESS_WAYS: Ways = {
       };
       Object.assign(window, { tops });
       look();
-    });
-    await open("/settings/chat");
-    const table: Record<string, number[]> = {};
-    for (const [width, uiFontSize] of [[320, 14], [360, 14], [390, 14], [320, 20]] as const) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.evaluate((kept) => { localStorage.setItem("ovis:settings", kept); }, JSON.stringify({ language, uiFontSize }));
-      const tops = new Set<number>();
-      for (const [end, { is, says }] of Object.entries(ends)) {
-        Object.assign(pc.dev, is);
-        const go = pc.hold(/account\/status$/);
-        await open("/settings/devices");
-        await see(page.getByText("Old phone", { exact: true }));
-        equal(await leads.count() + await alert.count(), 0, "it is being read");
-        go();
-        await see(says);
-        const [needs, has] = await account.locator("> :first-child").evaluate((all) => [all.scrollHeight, all.clientHeight]);
-        ok(needs! <= has! + 1, `${width} px, ${uiFontSize}, ${end}: its words take ${needs} px of ${has}`);
-        for (const top of await page.evaluate<number[]>("[...tops]")) tops.add(top);
-      }
-      table[`${width} px, ${uiFontSize}`] = [...tops];
+    }, JSON.stringify({ language, uiFontSize }));
+    const tops = new Set<number>();
+    for (const [end, { is, says }] of Object.entries(ends)) {
+      Object.assign(pc.dev, is);
+      const go = pc.hold(/account\/status$/);
+      await open("/settings/devices");
+      await see(page.getByText("Old phone", { exact: true }));
+      equal(await leads.count() + await alert.count(), 0, "it is being read");
+      go();
+      await see(says);
+      const [needs, has] = await account.locator("> :first-child").evaluate((all) => [all.scrollHeight, all.clientHeight]);
+      ok(needs! <= has! + 1, `${end}: its words take ${needs} px of ${has}`);
+      for (const top of await page.evaluate<number[]>("[...tops]")) tops.add(top);
     }
-    console.log(`     ${language} ${JSON.stringify(table)}`);
-    for (const [at, tops] of Object.entries(table)) equal(tops.length, 1, `${at}: ${tops.join(", ")}`);
-  } }])),
+    equal(tops.size, 1, [...tops].join(", "));
+  } }]))),
 
   "a sign-in that the PC refuses says why, and one that ends without an account says that nobody is signed in": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
