@@ -168,21 +168,34 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
   const pane = await paneOf("apply"), other = await paneOf("other"), screenOf = (pane: string): string => `${hub.origin}/pane/${encodeURIComponent(pane)}/web/-`;
   const sdk = createOvisClient({ url: hub.origin });
   let driver!: Awaited<ReturnType<typeof sdk.browser.control>>["driver"], id = "", asked = 0;
-  /** What the last picture is of that they have before them: the `document` that the PC had named as it sent that. */
-  let seen: string | undefined;
+  /**
+   * What the last picture is of that they have before them: the `document` that the PC had named as it sent that. And `there`: what a
+   * picture is of that shows the page which the PC has by now, once there is one; null without a page.
+   */
+  let seen: string | undefined, there: string | null | undefined;
   page.on("websocket", (socket) => {
     if (!socket.url().includes("/browser?")) return;
     let named: string | undefined;
+    there = null;
     const pictures: (string | undefined)[] = [], read = <Word>(payload: string | Buffer): Word => JSON.parse(String(payload)) as Word;
     socket.on("framereceived", ({ payload }) => {
       if (typeof payload !== "string") return void pictures.push(named);
       const word = read<BrowserWord>(payload);
-      if (word.type === "page") named = word.page?.document;
+      if (word.type !== "page") return;
+      named = word.page?.document;
+      there = word.page && (word.page.pictured === undefined ? named : undefined);
     });
     socket.on("framesent", ({ payload }) => { const word = read<BrowserInput>(payload); if (word.type === "seen") seen = pictures[word.frames - 1]; });
   });
   /** By that another page comes, and they see it: what somebody presses on the picture of the one before does nothing. */
-  const comes = async (by: () => Promise<unknown>): Promise<void> => { const before = seen; await by(); await until("a picture of the next page", async () => !!seen && seen !== before && await sharp(page)); };
+  const comes = async (by: () => Promise<unknown>): Promise<void> => {
+    const sees = async (): Promise<boolean> => !!seen && seen === there && await sharp(page);
+    // the one that is there may have come only now: its picture is not the next one's
+    if (there !== null) await until("a picture of the page", sees);
+    const before = seen;
+    await by();
+    await until("a picture of the next page", async () => seen !== before && await sees());
+  };
 
   await check("the page an agent works in shows beside its pane, as sharp as the screen, with who has it", async () => {
     // a program in the pane says of itself that it is an agent, and at work until a key ends its turn
@@ -251,12 +264,15 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.keyboard.press("Control+x");
     await until("it is cut", async () => last("value")?.text === "" && await page.evaluate(() => navigator.clipboard.readText()) === "첫 줄\n둘째 줄");
   });
+  /** They have the mouse there, and see by its shape that the page has it there too. */
+  const points = async (x: number, y: number, is: "pointer" | "text" | "default"): Promise<void> => {
+    await page.mouse.move(...await on(page, x, y));
+    await until(is, async () => await picture(page).evaluate((canvas) => getComputedStyle(canvas).cursor) === is);
+  };
   await check("the mouse has the shape of what is under it", async () => {
-    const shape = (): Promise<string> => picture(page).evaluate((canvas) => getComputedStyle(canvas).cursor);
-    for (const [x, y, is] of [[30, 280, "pointer"], [100, 60, "text"], [500, 500, "default"]] as const) {
-      await page.mouse.move(...await on(page, x, y));
-      await until(is, async () => await shape() === is);
-    }
+    await points(30, 280, "pointer");
+    await points(100, 60, "text");
+    await points(500, 500, "default");
   });
   const echo: number[] = [];
   await check("a key shows in the picture at once", async () => {
@@ -359,7 +375,8 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     // it leads back to the shop, which is told, and is gone by itself
     await page.getByRole("heading", { name: "Shop" }).waitFor();
     await until("the shop knows who they are", () => sites.signed.length === 1);
-    assert.deepEqual([sites.signed[0], await windows()], [{ name: "Kim", told: sites.shop }, 0]);
+    assert.deepEqual(sites.signed[0], { name: "Kim", told: sites.shop });
+    await until("its window is gone", async () => await windows() === 0);
     await until("a picture of the page", () => sharp(page));
     await saveEvidence(page, evidence, "live-signed-in.png");
     await button(page, "다 했어요").click();
@@ -578,13 +595,24 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await field.waitFor({ state: "detached" });
     await page.mouse.click(...await on(page, 100, 430));
     await field.fill("#2f6f4e");
-    await page.mouse.click(...await on(page, 100, 90));
+    // the first one closes the palette of this browser
+    await until("the field is closed", async () => { await page.keyboard.press("Escape"); return await field.count() === 0; });
+    // the page hears the next key, and no palette that is open still where nobody sees it
+    await page.keyboard.press("F2");
+    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "F2");
+    await page.keyboard.press("Space");
+    await field.waitFor();
+    await page.mouse.click(...await on(page, 50, 36));
     await field.waitFor({ state: "detached" });
-    await page.mouse.click(...await on(page, 100, 480));
+    // they are not as quick as this script: some milliseconds after a press beside it, Chrome now and then gives one in a frame of another site to the page around that
+    await points(50, 36, "text");
+    await points(100, 480, "default");
+    await page.mouse.down();
+    await page.mouse.up();
     await list.waitFor();
     await under(500);
     await option("오후").click();
-    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "beside 오후");
+    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "F2", "beside 오후");
     await until("it shows them", () => sharp(page));
     await saveEvidence(page, evidence, "live-chosen.png");
     await button(page, "돌려주기").click();
@@ -722,7 +750,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.mouse.click(...await on(page, 60, 625));
     await saved("영수증 12_27 (1).pdf");
     await saveEvidence(page, evidence, "live-saved.png");
-    assert.equal(await windows(), 0);
+    await until("its window is gone", async () => await windows() === 0);
     await read.click();
     await page.getByText(/저장했어요$/).waitFor({ state: "detached" });
     await address.fill(`${form.url}receipt`);

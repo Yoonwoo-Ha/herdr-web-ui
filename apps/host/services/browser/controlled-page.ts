@@ -81,8 +81,8 @@ export interface PageWindow {
   evaluate(script: string): Promise<unknown>;
   /** the viewport as a PNG of one pixel to each of its CSS pixels, base64, and its size in it */
   screenshot(): Promise<{ readonly data: string; readonly width: number; readonly height: number }>;
-  /** the field there whose list or picker has just opened, which no picture shows and which is closed again: whoever opened it chooses elsewhere */
-  opened(): Promise<OpenField | null>;
+  /** The field there whose list or picker has just opened, which no picture shows and which is closed again: whoever opened it chooses elsewhere. None where somebody looks `anew` by the time it is found: it stays open for them. */
+  opened(anew: () => boolean): Promise<OpenField | null>;
   close(): void;
 }
 
@@ -419,10 +419,10 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac }: Common, first: Pa
   };
   offs.push(
     cdp.on("Page.frameNavigated", ({ frame, type }) => {
-      const { id, loaderId } = frame as { id: string; loaderId: string };
+      const { id, loaderId, url: from, urlFragment = "" } = frame as { id: string; loaderId: string; url: string; urlFragment?: string };
       if (id !== targetId) return;
       for (const over of under) over(false);
-      [former, document, until] = [document, loaderId, Date.now() + STILL_MS];
+      [former, left, document, home, until] = [document, home, loaderId, from + urlFragment, Date.now() + STILL_MS];
       files.comes(document);
       changed();
       scrolled = undefined;
@@ -432,14 +432,18 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac }: Common, first: Pa
     }, sessionId),
     ...questions.offs,
     cdp.on("Page.frameStartedLoading", loads(true), sessionId), cdp.on("Page.frameStoppedLoading", loads(false), sessionId),
-    cdp.on("Page.navigatedWithinDocument", ({ frameId }) => { if (frameId === targetId) soon(); }, sessionId),
+    cdp.on("Page.navigatedWithinDocument", ({ frameId, url: now }) => {
+      if (frameId !== targetId) return;
+      home = now as string;
+      soon();
+    }, sessionId),
     cdp.on("Page.frameRequestedNavigation", ({ disposition }) => { if (disposition === "newTab" || disposition === "newWindow") onAsk(); }, sessionId),
   );
   let last = "";
   /** its newest picture, in front or not, where it was then, and the document it is of */
   let drawn: ControlFrame | undefined, at = "", of = "";
-  /** the document before, and until when Chrome may draw that one still */
-  let former = "", until = 0;
+  /** the document before and the address that it had last, as this one has `home`, and until when Chrome may draw it still */
+  let former = "", left = "", home = url, until = 0;
   /** how long the page is to rest before it is taken as it is: longer each time that has shown nothing new */
   let patience = REST_MS;
   const show = (data: string, its = document, { width, height }: { width: number; height: number } = view): void => {
@@ -447,7 +451,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac }: Common, first: Pa
     last = data;
     patience = REST_MS;
     drawn = { data: `data:image/jpeg;base64,${data}`, width, height };
-    [at, of] = [its === document ? url : at, its];
+    [at, of] = [its === document ? url : left, its];
     if (front) onFrame(drawn, at, of);
     soon();
   };
@@ -710,7 +714,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac }: Common, first: Pa
       return (answer["result"] as { value?: unknown }).value;
     },
     screenshot: () => seen({ format: "png" }),
-    opened: () => said(() => openField(frames, view, mac)),
+    opened: (anew) => said(() => openField(frames, view, mac, anew)),
     file: () => files.asked(),
     gives: (id, paths, gone) => files.gives(id, paths, document, gone),
     close: onClose,

@@ -313,6 +313,58 @@ it("tells whoever has the page what a press or a key there has open, until they 
   expect([told(), chosen]).toEqual([undefined, []]);
 }));
 
+it("leaves what a press or a key may have opened to the look that follows that, where one from before is under way still, and none that anything else they do overtakes", () => withTempDir("ovis-pages-", async (dir) => {
+  const place = { x: 0.1, y: 0.2, width: 0.3, height: 0.05, kind: "list", value: "0" } as const, looks: { anew: () => boolean; finds: (open: OpenField | null) => void }[] = [];
+  let document = "first", taken: Promise<void> | undefined;
+  const { pages } = await pcOf(dir, async () => fakePage(SITE, () => undefined, { document: () => document, input: async () => taken, opened: (anew) => new Promise((finds) => { looks.push({ anew, finds }); }) }));
+  await why(pages, { type: "open", url: SITE });
+  const does = (what: "down" | "up") => why(pages, { ...pointer, do: what, buttons: what === "down" ? 1 : 0, clicks: 1 }), told = () => pages.of("w1:p1")!.page.pick?.value, { id } = pages.of("w1:p1")!;
+  /** what a look says of itself that was under way as they did that, before Chrome has taken it */
+  const during = async (deed: () => Promise<unknown>): Promise<boolean> => {
+    await does("down");
+    await does("up");
+    const { anew } = looks.at(-1)!, { promise, resolve } = Promise.withResolvers<void>();
+    expect(anew()).toBe(false);
+    taken = promise;
+    const over = deed(), is = anew();
+    resolve();
+    await over;
+    return is;
+  };
+  for (const deed of [key(" ", "Space", 32), key("Enter", "Enter", 13), key("ArrowDown", "ArrowDown", 40, { held: ["alt"] })]) expect([deed, await during(() => why(pages, deed))]).toEqual([deed, true]);
+  for (const deed of [key("a", "KeyA", 65), key("Tab", "Tab", 9), { type: "text", text: "a" }, { type: "wheel", x: 0, y: 0, across: 0, down: 1 }, { type: "reload" }, { ...pointer, do: "move" }] as const) expect([deed, await during(() => why(pages, deed))]).toEqual([deed, false]);
+  expect(await during(() => pages.size(id, { width: 700, height: 500, sharpness: 1 }))).toBe(false);
+  // the next one is found by its own look, whichever ends first
+  expect(await during(() => does("down"))).toBe(true);
+  const before = looks.at(-1)!;
+  await does("up");
+  const own = looks.at(-1)!, open = (value: string): OpenField => ({ pick: { ...place, value }, choose: async () => undefined });
+  expect([before === own, before.anew(), own.anew()]).toEqual([false, true, false]);
+  own.finds(open("1"));
+  before.finds(open("0"));
+  await turns();
+  expect(told()).toBe("1");
+  // a page that came between the two halves of a press has what that opened in it
+  await does("down");
+  document = "next";
+  await does("up");
+  looks.at(-1)!.finds(open("2"));
+  await turns();
+  expect(told()).toBe("2");
+  // where Chrome takes a press only once they have pressed again, both looks are for the last one, whichever finds it
+  const { promise, resolve } = Promise.withResolvers<void>();
+  taken = promise;
+  const all = Promise.all([does("down"), does("up"), does("down"), does("up")]);
+  resolve();
+  await all;
+  const [one, another] = looks.slice(-2);
+  expect([one!.anew(), another!.anew()]).toEqual([false, false]);
+  another!.finds(null);
+  one!.finds(open("3"));
+  await turns();
+  expect(told()).toBe("3");
+}));
+
 it("is done with what a person asks of a page only once its browser has taken it, its size too", () => withTempDir("ovis-pages-", async (dir) => {
   const { promise, resolve } = Promise.withResolvers<void>(), over: string[] = [];
   const { pages } = await pcOf(dir, async () => fakePage(SITE, () => undefined, { input: () => promise, go: () => promise, view: () => promise }));

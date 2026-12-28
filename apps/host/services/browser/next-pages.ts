@@ -154,11 +154,16 @@ export function nextPages(controls: BrowserControls): Pages {
       closes(one);
     }
   }
-  /** Looks whether what was just done there has opened a field: it is told of unless something else is done there before it is found. */
-  async function finds(page: PageWindow): Promise<void> {
-    const field: Field = fields.get(page) ?? { id: `${++found}`, document: page.document() };
+  /** The next one that a press or a key there may open. */
+  function begins(page: PageWindow): Field {
+    const field = { id: `${++found}`, document: page.document() };
     fields.set(page, field);
-    const open = await page.opened().catch(() => null);
+    return field;
+  }
+  /** Looks whether what was just done there has opened a field: it is told of unless something else is done there before it is found. Where that may open one itself, it is left to that one's look. */
+  async function finds(page: PageWindow): Promise<void> {
+    const last = fields.get(page), field = last?.document === page.document() ? last : begins(page);
+    const open = await page.opened(() => (fields.get(page) ?? field) !== field).catch(() => null);
     if (!open || fields.get(page) !== field) return;
     field.open = open;
     changed();
@@ -183,6 +188,7 @@ export function nextPages(controls: BrowserControls): Pages {
     const acts = (): void => {
       if (!page || !passes(deed)) return;
       closes(page);
+      if (deed.type === "pointer" || opens(deed)) begins(page);
       whole!.reads();
     };
     // whether a press is for this page is seen once its turn comes

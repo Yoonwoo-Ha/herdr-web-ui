@@ -4,7 +4,7 @@
  * own screen shows it, and the page gets what they choose there.
  */
 import type { Chrome, Frames } from "./page-frames.ts";
-import { chooseScript, closeFieldScript, noteListsScript, openFieldScript, WORLD } from "./page-scripts.ts";
+import { chooseScript, closeFieldScript, noteListsScript, openFieldScript, toldFieldScript, WORLD } from "./page-scripts.ts";
 
 export interface PagePick {
   /** a list, or the type of an `input` */
@@ -37,8 +37,8 @@ export function notesLists(chrome: Chrome, sessionId: string): void {
   void chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: noteListsScript, worldName: WORLD, runImmediately: true }, sessionId).catch(() => undefined);
 }
 
-/** What is open in the frame that has the keyboard, on a page of that size; null where nothing is. */
-export async function openField(frames: Frames, { width, height }: { width: number; height: number }, mac: boolean): Promise<OpenField | null> {
+/** What is open in the frame that has the keyboard, on a page of that size; null where nothing is, and where somebody looks `anew` by then: it may be what they opened, and stays open for them. */
+export async function openField(frames: Frames, { width, height }: { width: number; height: number }, mac: boolean, anew: () => boolean): Promise<OpenField | null> {
   const { chrome, page } = frames, whole = frames.session(page)!;
   let frameId = page, sessionId = whole, x = 0, y = 0, wide = 1, high = 1;
   for (;;) {
@@ -49,15 +49,12 @@ export async function openField(frames: Frames, { width, height }: { width: numb
     };
     // a Chrome before 133 does not know what is open
     const field = (await runs(openFieldScript))?.value as PagePick | { x: number; y: number; wide: number; high: number } | null | undefined;
-    if (!field) return null;
+    if (!field || anew()) return null;
     x += field.x * wide;
     y += field.y * high;
     if ("kind" in field) {
-      if (!mac || field.kind !== "list") {
-        // the page hears of no key: what is open has the keyboard
-        await chrome.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, whole);
-        await runs(closeFieldScript);
-      }
+      // all that is done to the page, and to that field alone: they may press the next one right now
+      await runs(mac && field.kind === "list" ? toldFieldScript : closeFieldScript);
       const [left, right] = [part(x, width), part(x + field.width * wide, width)], [top, bottom] = [part(y, height), part(y + field.height * high, height)];
       const pick = { ...field, x: left, y: top, width: right - left, height: bottom - top };
       return { pick, choose: async (value) => { await runs(chooseScript(value)); } };

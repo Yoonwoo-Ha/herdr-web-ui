@@ -214,7 +214,7 @@ export const noteListsScript = `(() => {
 export const openFieldScript = `(() => {
   ${FINDS}
   const { at, open } = finds(":is(select, input)");
-  // one that was noted is taken for open once, and only while nothing else has got the keyboard
+  // one that was noted is taken for open only while nothing else has got the keyboard, and until somebody has told of it
   const noted = globalThis.ovis?.noted, field = open ?? (noted?.at === at ? noted.list : null), it = field ?? (at?.localName === "iframe" || at?.localName === "frame" ? at : null);
   if (!it || (it.localName === "select" && (it.multiple || getComputedStyle(it, "::picker(select)").appearance === "base-select"))) return null;
   const { x, y, width, height } = it.getBoundingClientRect();
@@ -229,7 +229,7 @@ export const openFieldScript = `(() => {
     return { ...place, kind: it.type, value: it.value, min: it.min || undefined, max: it.max || undefined, step: it.step || undefined };
   }
   const options = [...it.options].filter((one) => ![one, one.parentElement].some((shown) => getComputedStyle(shown).display === "none")), chosen = options.indexOf(it.selectedOptions[0]);
-  globalThis.ovis = { field, options };
+  globalThis.ovis = { field, options, noted, found: noted };
   return {
     ...place, kind: "list", value: chosen < 0 ? "" : String(chosen), more: Math.max(0, options.length - ${MOST_OPTIONS}) || undefined,
     options: options.slice(0, ${MOST_OPTIONS}).map((one) => {
@@ -239,8 +239,27 @@ export const openFieldScript = `(() => {
   };
 })()`;
 
-/** Closes what is open still, as no key closed it. */
-export const closeFieldScript = `ovis.field.matches(":open") && (ovis.field.blur(), ovis.field.focus())`;
+/** Forgets the one that was noted as it was found: it is told of once. One that was opened since is noted anew. */
+export const toldFieldScript = "ovis.noted === ovis.found && (ovis.noted = undefined)";
+
+/**
+ * Closes what that field has open, and nothing that was opened since: for a moment, of which nothing is drawn, it is shown in another way,
+ * and with that Chrome takes its window away. The page hears of that only where it insists on how the field is shown: then its style is
+ * another one for that moment. A key would close whatever is open by then, and just after it opened leaves some of them open.
+ */
+export const closeFieldScript = `(() => {
+  const { field } = ovis, { style } = field, { display } = getComputedStyle(field), other = (display.startsWith("inline") ? "inline-" : "") + (display.endsWith("flex") ? "block" : "flex");
+  // Chrome works out how it is shown once somebody asks
+  const isOpen = () => getComputedStyle(field).display && field.matches(":open");
+  const shown = field.animate({ display: [other, other] }, { duration: 1, fill: "both" }), insists = isOpen();
+  shown.cancel();
+  if (!insists) return;
+  const had = field.hasAttribute("style"), was = [style.getPropertyValue("display"), style.getPropertyPriority("display")];
+  style.setProperty("display", other, "important");
+  isOpen();
+  style.setProperty("display", ...was);
+  if (!had) field.removeAttribute("style");
+})()`;
 
 /** Gives the field found last that value, unless it has gone, has it already or does not take it. */
 export const chooseScript = (value: string): string => `(() => {

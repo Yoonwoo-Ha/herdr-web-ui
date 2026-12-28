@@ -10,7 +10,7 @@ import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.
 import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
-import { noteListsScript, WORLD } from "./page-scripts.ts";
+import { closeFieldScript, noteListsScript, toldFieldScript, WORLD } from "./page-scripts.ts";
 
 // of a test that fell while the clock stood still
 afterEach(() => { jest.useRealTimers(); });
@@ -77,6 +77,7 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * of a page whose address says `long` is taken until the next script, ends with the page in the size it began in, and is
  * never answered where another page comes first, unless that one's address says `overlaps`. The first one of a page whose address says
  * `unable` fails.
+ * The script `moves` and an address gives the page that one, as the same document.
  * The script `cookie` and a list as JSON has a site give those. Several come in together or not at all, and none that is `odd`.
  * By what the file `how` beside its profile says, `no-sandbox` and `leaves` end it as it starts, whatever lock is there; `hangs` keeps it running when
  * it is asked to close or sent a SIGTERM; `plain` draws no page sharper than one dot to a pixel, as an older one; `loses` has
@@ -301,6 +302,11 @@ input.on("data", (chunk) => {
       continue;
     }
     if (method === "Runtime.evaluate" && params.expression.startsWith("open")) finds = JSON.parse(params.expression.slice("open".length));
+    if (method === "Runtime.evaluate" && params.expression.startsWith("moves")) {
+      const url = past.entries[past.currentIndex].url = params.expression.split(" ")[1];
+      say(page, "Page.navigatedWithinDocument", { frameId: page.targetId, url, navigationType: "historyApi" });
+      send({ method: "Target.targetInfoChanged", params: info(page) });
+    }
     if (method === "Runtime.evaluate" && params.expression.startsWith("cookie")) cookies = JSON.parse(params.expression.slice("cookie".length));
     if (method === "DOM.resolveNode") { send({ id, result: { object: { objectId: "node " + params.backendNodeId + " in " + params.executionContextId } } }); continue; }
     if (method === "Runtime.callFunctionOn") { send({ id, result: { result: params.returnByValue ? { value: wants } : {} } }); continue; }
@@ -651,6 +657,25 @@ it.skipIf(process.platform === "win32")("says of which document each picture is 
   await page.go({ url: at("unable") });
   await page.evaluate("1 still");
   await come([looks("unable", 5), at("overlaps"), "document-8"], [looks("unable", 5), at("unable"), "document-9"]);
+  // one that was there for a moment alone has its first picture once the next one is there
+  for (const name of ["held", "empty"]) await page.go({ url: at(name) });
+  await page.evaluate("1 still");
+  await come([looks("empty", 6), at("held"), "document-10"], [looks("empty", 6), at("empty"), "document-11"]);
+  // and one that has got another address since it came is left at that
+  await page.evaluate(`moves ${at("moved")}`);
+  await page.evaluate("1");
+  await come([looks("moved", 7), at("moved"), "document-11"]);
+  await until(() => all("Page.screencastFrameAck") >= all("Runtime.evaluate"));
+  await page.go({ url: at("last") });
+  await page.evaluate("1 still");
+  await come([looks("last", 8), at("moved"), "document-11"], [looks("last", 8), at("last"), "document-12"]);
+  // so is one that has it before its first picture
+  await until(() => all("Page.screencastFrameAck") >= all("Runtime.evaluate"));
+  await page.go({ url: at("held") });
+  await page.evaluate(`moves ${at("again")}`);
+  await page.go({ url: at("empty") });
+  await page.evaluate("1 still");
+  await come([looks("empty", 9), at("again"), "document-13"], [looks("empty", 9), at("empty"), "document-14"]);
   page.close();
   await gone();
 }), 20_000);
@@ -980,7 +1005,7 @@ it.skipIf(process.platform === "win32")("waits for no answer of a window that it
   await until(() => page.front() !== page);
   const window = page.front(), under = window.look();
   window.close();
-  for (const over of [under, window.look(), window.opened(), window.input([wheeled(1, 1, 0, 120)])].map(came)) expect(await over).toBe("the window closed");
+  for (const over of [under, window.look(), window.opened(() => false), window.input([wheeled(1, 1, 0, 120)])].map(came)) expect(await over).toBe("the window closed");
   page.close();
   await gone();
 }));
@@ -1404,18 +1429,35 @@ it.skipIf(process.platform === "win32")("takes a page and its windows to wait fo
   await gone();
 }));
 
+/** where that script of the other world ran, by the frame */
+const ran = (asked: FakeBrowser["asked"], script: string, session?: string): unknown[] => asked("Runtime.evaluate", session).filter(({ params }) => params["expression"] === script).map(({ params }) => params["contextId"]);
+/** what is done to a page once somebody has pressed there right as a look asked whether anybody looks anew, and had to hear no */
+async function behind(page: ControlledPage, asked: FakeBrowser["asked"], finds: object): Promise<unknown[]> {
+  await page.evaluate(`open ${JSON.stringify([finds])}`);
+  const { promise: pressed, resolve } = Promise.withResolvers<void>(), before = asked("").length;
+  expect(await page.opened(() => { queueMicrotask(() => { resolve(page.input(clicked(10, 10))); }); return false; })).not.toBeNull();
+  await pressed;
+  const all = asked("").slice(before).map(({ method, params }) => params["expression"] ?? method), press = "Input.dispatchMouseEvent";
+  return all.slice(all.indexOf(press)).filter((one) => one !== press);
+}
+
 it.skipIf(process.platform === "win32")("tells of the field whose list is open and closes that, and gives the field what is chosen, wherever the frame runs that it stands in", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
   const page = await browser.openPage(EVENTS), list = { x: 160, y: 100, width: 320, height: 50, kind: "list", value: "0", options: [{ label: "one" }, { label: "two" }] };
   /** what the scripts of the other world find then, and what is told of it; and where they chose, by the session and the frame */
-  const opened = async (...finds: object[]) => { await page.evaluate(`open ${JSON.stringify(finds)}`); return page.opened(); };
+  const opened = async (...finds: object[]) => { await page.evaluate(`open ${JSON.stringify(finds)}`); return page.opened(() => false); };
   const chose = (session: string): unknown[] => asked("Runtime.evaluate", session).filter(({ params }) => String(params["expression"]).includes(`value = "1"`)).map(({ params }) => params["contextId"]);
+  const closed = (session: string): unknown[] => ran(asked, closeFieldScript, session);
   expect(await opened()).toBeNull();
   const own = await opened(list);
   expect(own!.pick).toEqual({ ...list, kind: "list", x: 0.125, y: 0.125, width: 0.25, height: 0.0625 });
-  // the page is told of no key that comes up, as what was open had the keyboard
-  expect(asked("Input.").map(({ params }) => [params["type"], params["key"]])).toEqual([["rawKeyDown", "Escape"]]);
+  expect(closed("session-1")).toEqual(["page-1"]);
   await own!.choose("1");
   expect(chose("session-1")).toEqual(["page-1"]);
+  // it stays open for whoever looks anew by the time it is found
+  await page.evaluate(`open ${JSON.stringify([list, list])}`);
+  expect([await page.opened(() => true), closed("session-1").length, (await page.opened(() => false))!.pick, closed("session-1").length]).toEqual([null, 1, own!.pick, 2]);
+  // and what they press right then comes to a page to which nothing more is done
+  expect(await behind(page, asked, list)).toEqual([]);
 
   // one of another site, and in that another one: each is asked where it runs, and one of the same site where the page is
   await page.evaluate("frame ads session-1");
@@ -1424,7 +1466,7 @@ it.skipIf(process.platform === "win32")("tells of the field whose list is open a
   const as = { wide: 1, high: 1 }, within = await opened({ frame: "ads", x: 100, y: 200, ...as }, { frame: "deep", x: 60, y: 100, ...as }, list);
   expect(within!.pick).toMatchObject({ x: 0.25, y: 0.5, width: 0.25 });
   await within!.choose("1");
-  expect([chose("session-2"), chose("session-3"), asked("Input.").length]).toEqual([[], ["deep"], 2]);
+  expect([chose("session-2"), chose("session-3"), closed("session-2"), closed("session-3")]).toEqual([[], ["deep"], [], ["deep"]]);
   // they are the page's own by now
   await page.evaluate("leaves ads");
   const near = await opened({ frame: "ads", x: 0, y: 0, ...as }, { frame: "deep", x: 0, y: 0, ...as }, { ...list, x: -160, y: 775 });
@@ -1438,20 +1480,25 @@ it.skipIf(process.platform === "win32")("tells of the field whose list is open a
 
   void came(page.evaluate("dialog alert Hello"));
   await until(() => page.dialog() !== undefined);
-  expect(await came(page.opened())).toBe("a dialog is open");
+  expect(await came(page.opened(() => false))).toBe("a dialog is open");
   expect(asked("Page.addScript")).toEqual([]);
+  // no key goes to the page for it: that would close whatever is open by then
+  expect(asked("Input.").filter(({ method }) => method.includes("Key"))).toEqual([]);
   page.close();
   await gone();
 }));
 
-it.skipIf(process.platform === "win32")("has each frame note its lists on a Mac, where they close by themselves: the page would hear of a key that closed one, as it does not of one that closes a calendar", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
-  const page = await browser.openPage(EVENTS), of = { x: 160, y: 100, width: 320, height: 50, value: "" }, closing = (): unknown[] => asked("Input.").map(({ params }) => params["key"]);
+it.skipIf(process.platform === "win32")("has each frame note its lists on a Mac, where they close by themselves, and closes there what does not", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
+  const page = await browser.openPage(EVENTS), of = { x: 160, y: 100, width: 320, height: 50, value: "" }, closed = (): unknown[] => ran(asked, closeFieldScript);
   await page.evaluate("frame ads session-1");
   await until(() => asked("Page.addScript", "session-2").length > 0);
   for (const session of ["session-1", "session-2"]) expect(asked("Page.addScript", session).map(({ params }) => [params["source"], params["worldName"], params["runImmediately"]])).toEqual([[noteListsScript, WORLD, true]]);
-  const opened = async (kind: string) => { await page.evaluate(`open ${JSON.stringify([{ ...of, kind }])}`); return (await page.opened())?.pick.kind; };
-  expect([await opened("list"), closing()]).toEqual(["list", []]);
-  expect([await opened("date"), closing()]).toEqual(["date", ["Escape"]]);
+  const opened = async (kind: string, anew = false) => { await page.evaluate(`open ${JSON.stringify([{ ...of, kind }])}`); return (await page.opened(() => anew))?.pick.kind; };
+  // one that was noted is told of once, by whoever looks last
+  const told = () => ran(asked, toldFieldScript);
+  expect([await opened("list", true), told(), await opened("list"), told(), closed()]).toEqual([undefined, [], "list", ["page-1"], []]);
+  expect([await opened("date"), closed()]).toEqual(["date", ["page-1"]]);
+  for (const kind of ["list", "date"]) expect([kind, await behind(page, asked, { ...of, kind })]).toEqual([kind, []]);
   page.close();
   await gone();
 }));

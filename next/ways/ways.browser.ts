@@ -581,6 +581,16 @@ export const BROWSER_WAYS: Ways = {
     await did();
     await button(page, "OK").click();
     await did("answer 5 true");
+    // whoever has gone elsewhere by the time the page hears them again stays there too, and else it has the keyboard
+    await address(page).click();
+    await page.keyboard.type("example");
+    browser.put({ dialog: undefined });
+    await gone(asked);
+    await page.keyboard.type(".org");
+    equal(await address(page).inputValue(), "example.org");
+    await did();
+    await page.keyboard.press("Escape");
+    await typesThere(page);
     browser.put({ dialog: { id: "6", kind: "alert", from: "jobs.example.com", says: "Hello again" } });
     await says("jobs.example.com says", "Hello again", "OK");
     await address(page).fill("example.com");
@@ -1281,8 +1291,9 @@ export const BROWSER_WAYS: Ways = {
     await see(asks);
     browses(pc);
     await see(page.getByText("No page is open here yet"));
-    // whoever opened it is about to say where to go
+    // whoever opened it is about to say where to go. The message box takes the keyboard as it comes, and has it back from the menu
     await open("/pane/export");
+    await until(() => box(page).evaluate((field) => field === field.ownerDocument.activeElement));
     await menu();
     await until(() => address(page).evaluate((field) => field === field.ownerDocument.activeElement));
     pc.watch = true;

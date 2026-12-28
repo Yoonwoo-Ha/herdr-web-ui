@@ -7,7 +7,7 @@ import { SMALL, StatusSign } from "../parts.tsx";
 import { paneOf } from "../pcs.ts";
 import { write } from "../terminal/place.ts";
 import { isRelayed, SERVED } from "../way.ts";
-import { PageDialog, type Takes } from "./browser-asks.tsx";
+import { PageDialog } from "./browser-asks.tsx";
 import { PageFile } from "./browser-file.tsx";
 import { drives } from "./browser-input.ts";
 import { type Act, type Ask, BrowserLine, type Page, type Room } from "./browser-line.ts";
@@ -118,16 +118,18 @@ export function Browser({ pc, pane, ends }: BoxProps) {
     return () => { over.abort(); sizes.disconnect(); };
   }, [line, sharpest]);
 
-  /** The keyboard goes to the page once that hears it, where the person asked for that here. */
-  const wants = useRef(false), toPage = (): void => { if (hears) field.current!.focus({ preventScroll: true }); else wants.current = true; };
-  useLayoutEffect(() => { if (hears && wants.current) { wants.current = false; toPage(); } }, [hears]);
-  // whoever has the page again later may be writing somewhere else by then
-  useLayoutEffect(() => { if (!mine) wants.current = false; }, [mine]);
-  const takes: Takes = (one) => {
+  /** What had the keyboard as the person asked here to have it go to the page: it does once that hears it, unless they have gone elsewhere by then. */
+  const wants = useRef<Element | null>(null), toPage = (): void => { if (hears) field.current!.focus({ preventScroll: true }); else wants.current = document.activeElement; };
+  const takes = (one: HTMLElement, from?: Element): boolean => {
     const has = document.activeElement;
-    if (has === document.body || box.current!.contains(has)) one.focus({ preventScroll: true });
+    if (has === document.body || has === from || box.current!.contains(has)) one.focus({ preventScroll: true });
     return document.activeElement === one;
   };
+  useLayoutEffect(() => {
+    if (hears && wants.current) takes(field.current!, wants.current);
+    // whoever has the page again later may be writing somewhere else by then
+    if (hears || !mine) wants.current = null;
+  }, [hears, mine]);
   // whoever opens an empty one is about to write where to go, or has said so in the box before. A page that somebody has stays, and one that nobody has where it is that very one
   const place = `${pc.address}|${pane.id}`, [goes] = useState(() => wanted.get(place)), first = useRef(true);
   useEffect(() => { wanted.delete(place); }, []);

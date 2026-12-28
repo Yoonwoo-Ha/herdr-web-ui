@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { createContext, runInContext, runInNewContext } from "node:vm";
-import { findElementScript, noteListsScript, openFieldScript, readPageScript } from "./page-scripts.ts";
+import { closeFieldScript, findElementScript, noteListsScript, openFieldScript, readPageScript, toldFieldScript } from "./page-scripts.ts";
 
 /** A page with that list, which its window hears of. scripts/browser-panel-live.ts has a real Chrome open them. */
 const pageOf = (multiple = false, appearance = "none") => {
@@ -14,6 +14,7 @@ const pageOf = (multiple = false, appearance = "none") => {
     loses: (): void => { loses(); },
     found: (): unknown => runInContext(openFieldScript, context),
     notes: (): void => { runInContext(noteListsScript, context); },
+    told: (): void => { runInContext(toldFieldScript, context); },
     /** what a press or a key does there, and Chrome or the page after it; a menu of the system is closed again by the time anybody asks */
     does: (types: string[], opens = false): void => { for (const type of types) { hears.get(type)?.(); list.open = opens; for (const task of tasks.splice(0)) task(); list.open = false; } },
   };
@@ -34,10 +35,17 @@ it("tells of a list that was open as a press or a key was done with and is close
   page.notes();
   for (const types of [["mousedown"], ["click"], ["mouseup"], ["keydown"], ["keypress"], ["keyup"]]) {
     page.does(types, true);
-    expect([types, page.found()]).toMatchObject([types, ITS]);
-    // it is told of once
+    // whoever looks finds it, until one has told of it
+    expect([types, page.found(), page.found()]).toMatchObject([types, ITS, ITS]);
+    page.told();
     expect(page.found()).toBeNull();
   }
+  // one that was opened since is noted still, also where that was the same list
+  page.does(["mousedown"], true);
+  page.found();
+  page.does(["mousedown"], true);
+  page.told();
+  expect(page.found()).toMatchObject(ITS);
   // the button that comes up takes nothing back, and what is done there next does
   page.does(["mousedown"], true);
   page.does(["mouseup", "click"]);
@@ -69,4 +77,36 @@ it("names a place where somebody writes by what the page calls it, and never by 
   const place = { id: "note", localName: "div", innerText: "Dear Kim", labels: [], isContentEditable: true, matches: () => false, getAttribute: (name: string) => name === "aria-label" ? null : name === "title" ? "Letter" : null, contains: () => true, scrollIntoView: () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }) };
   const found: unknown = runInNewContext(findElementScript("#note"), { document: { querySelector: () => place, elementFromPoint: () => place }, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100 });
   expect(found).toMatchObject({ name: "Letter", facts: { name: "Letter" } });
+});
+
+/** A field that has something open, as Chrome has it: that goes as soon as somebody asks how the field is shown and it is shown in another way than before. `insists`: the page's own style says that it stays as it is. */
+function fieldOf(display: string, { insists = false, style }: { insists?: boolean; style?: [display: string, priority: string] } = {}) {
+  let own = style, moved: string | undefined, was = display;
+  const field = {
+    open: true, /** what the page can see of it: each change of its style */ seen: [] as unknown[], style: {
+      getPropertyValue: () => own?.[0] ?? "", getPropertyPriority: () => own?.[1] ?? "",
+      setProperty: (_: string, value: string, priority: string) => { own = [value, priority]; field.seen.push(own); },
+    },
+    hasAttribute: () => own !== undefined, removeAttribute: () => { own = undefined; field.seen.push("none"); }, matches: () => field.open,
+    animate: ({ display }: { display: string[] }) => { moved = display[0]; return { cancel: () => { moved = undefined; } }; },
+    computed: () => {
+      const now = own?.[1] ? own[0] : insists ? display : moved ?? (own?.[0] || display);
+      if (now !== was) field.open = false;
+      was = now;
+      return { display: now };
+    },
+  };
+  return field;
+}
+
+it("closes what a field has open and nothing else that is open by then, and has the page see something of it only where that insists on how the field is shown", () => {
+  const closes = (field: ReturnType<typeof fieldOf>) => { runInContext(closeFieldScript, createContext({ ovis: { field }, getComputedStyle: (one: typeof field) => one.computed() })); return [field.open, field.computed().display, field.seen]; };
+  for (const display of ["inline-block", "block", "inline-flex", "flex", "grid", "inline"]) expect([display, ...closes(fieldOf(display))]).toEqual([display, false, display, []]);
+  expect(closes(fieldOf("inline-block", { insists: true }))).toEqual([false, "inline-block", [["inline-flex", "important"], ["", ""], "none"]]);
+  // its own style is as it was
+  for (const style of [["flex", "important"], ["flex", ""]] as [string, string][]) expect(closes(fieldOf("flex", { insists: true, style }))).toEqual([false, "flex", [["block", "important"], style]]);
+  // one that is closed by then is not touched
+  const over = fieldOf("block", { insists: true });
+  over.open = false;
+  expect(closes(over)).toEqual([false, "block", []]);
 });

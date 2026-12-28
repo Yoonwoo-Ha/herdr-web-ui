@@ -96,8 +96,9 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
   const frame = page.locator(".browser-control-page img").first();
   /** the panel's frame once it differs from `before`: the page it draws changed */
   const redrawn = async (before: string | null): Promise<void> => {
-    for (let tries = 0; tries < 100 && (await frame.getAttribute("src")) === before; tries++) await Bun.sleep(100);
-    assert.notEqual(await frame.getAttribute("src"), before, "the panel drew no new frame in 10 s");
+    let now = before;
+    for (let tries = 0; tries < 100 && (now = await frame.getAttribute("src")) === before; tries++) await Bun.sleep(100);
+    assert.notEqual(now, before, "the panel drew no new frame in 10 s");
   };
 
   /** resolves once the tool's connection has closed, which it must within 10 s */
@@ -206,12 +207,15 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
     for (const [what, said] of Object.entries(refused)) assert.match(said, /browser_control_paused/, `${what}: ${said}`);
     assert.ok(took < 8_000, `the refusals took ${Math.round(took)} ms`);
     // the person's Tab marks the first link, so the panel draws the page anew: at its whole height, though the session that set it is gone
-    const before = await frame.getAttribute("src");
+    const before = await frame.getAttribute("src"), drawn = (): Promise<[anew: boolean, width: number, height: number]> => frame.evaluate((one, before) => {
+      const image = one as HTMLImageElement;
+      return [image.complete && image.getAttribute("src") !== before, image.naturalWidth, image.naturalHeight];
+    }, before);
     await page.keyboard.press("Tab");
-    await redrawn(before);
-    const drawn = (): Promise<number[]> => frame.evaluate((image) => [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight]);
-    for (let tries = 0; tries < 50 && (await drawn())[1] !== 800; tries++) await Bun.sleep(100);
-    assert.deepEqual(await drawn(), [1_280, 800], "the size of the page the panel draws");
+    let now = await drawn();
+    // as that session ends, the page is drawn in Chrome's own size for a moment, and then as before once more
+    for (let tries = 0; tries < 100 && !(now[0] && now[2] === 800); tries++) { await Bun.sleep(100); now = await drawn(); }
+    assert.deepEqual(now, [true, 1_280, 800], "the panel draws the page anew, and all of it");
     await shot("b4-person-holds.png");
     return `${Object.keys(refused).length} ways refused in ${Math.round(took)} ms: ${refused["new connection"].split("\n")[0]}`;
   });
