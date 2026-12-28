@@ -12,6 +12,9 @@ beforeEach(() => { now = 0; });
 /** It is looked at in the very moment of its last change, and long after that. */
 const justChanged = (path: string): void => { now = statSync(path).ctimeMs; }, stands = (path: string): void => { now = statSync(path).ctimeMs + 60_000; };
 
+/** Writes it again until its stamp tells so: here that is a moment after the last change, where the clock above says a minute, and a kernel whose stamps go by its tick gives both the same one. */
+const change = (path: string, text: string): void => { const at = (): bigint => statSync(path, { bigint: true }).ctimeNs, before = at(); do writeFileSync(path, text); while (at() === before); };
+
 it("reads a file again once it was changed or is another one, and never one that stands", () => {
   const path = join(dir, "a"), known = whileItStands<string>(10);
   let reads = 0;
@@ -24,7 +27,7 @@ it("reads a file again once it was changed or is another one, and never one that
   expect([ask(), ask(), ask(), reads]).toEqual(["one", "one", "one", 3]);
   // of the same length, and with the time of its words set back
   const { atime, mtime } = statSync(path);
-  writeFileSync(path, "two");
+  change(path, "two");
   utimesSync(path, atime, mtime);
   stands(path);
   expect(ask()).toBe("two");
