@@ -818,6 +818,28 @@ const WAYS: Way[] = [
     }
   } },
 
+  { name: "23 whoever reads further up while lines come is led to the newest one by the button", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, step }) {
+    const { pane } = await (await fetch(`${ovis.url}/v1/layout`, { method: "POST", headers: { origin: ovis.url }, body: JSON.stringify({ do: "new_workspace", folder: join(ovis.home, "shop"), name: "가게" }) })).json() as { pane: string };
+    const go = join(ovis.home, "go"), came = join(ovis.home, "came"), canvas = page.locator("section.terminal .pane-canvas"), newest = page.getByRole("button", { name: "맨 아래로", exact: true });
+    const shows = async (text: string): Promise<boolean> => (await canvas.locator(".ghostty-row").allTextContents()).some((row) => row.trim() === text);
+    await page.goto(`${ovis.url}/pane/${encodeURIComponent(pane)}/terminal`);
+    await until(async () => /[$#]/.test(await canvas.innerText()), "its prompt");
+    await canvas.click();
+    await page.keyboard.type(`seq 1 300; while [ ! -e ${go} ]; do sleep 0.1; done; seq 1001 1200; echo the-end; touch ${came}`);
+    await page.keyboard.press("Enter");
+    await until(() => shows("300"), "its lines");
+    step("somebody turns the wheel up");
+    await canvas.hover();
+    await until(async () => { await page.mouse.wheel(0, -100); await Bun.sleep(100); return !await shows("300"); }, "that the newest line is out of sight");
+    await see(newest, "the button");
+    step("two hundred lines come, and the button is pressed");
+    writeFileSync(go, "");
+    await until(() => existsSync(came), "the lines");
+    await newest.click();
+    await until(() => shows("the-end"), "the newest line");
+    await until(async () => await newest.count() === 0, "that the button has gone");
+  } },
+
   // herdr alone gives a terminal another number as it goes to another workspace
   { name: "22 a terminal that somebody takes to another workspace in herdr itself keeps who looks at it and what they wrote", on: "herdr", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, step }) {
     const made = async (name: string): Promise<string> => (await (await fetch(`${ovis.url}/v1/layout`, { method: "POST", headers: { origin: ovis.url }, body: JSON.stringify({ do: "new_workspace", folder: join(ovis.home, "shop"), name }) })).json() as { pane: string }).pane;

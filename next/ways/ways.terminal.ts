@@ -4178,6 +4178,34 @@ export const TERMINAL_WAYS: Ways = {
     await until(() => now.behind < 90);
   } },
 
+  "who turns the wheel up again before the PC has answered the button to the newest line keeps the button": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const terminal = pc.terminal("pay"), newest = page.getByRole("button", { name: "To the newest" }), fetch = pc.fetch.bind(pc), asked = Promise.withResolvers<void>(), away = Promise.withResolvers<void>();
+    const ups = (): number => (terminal.typed.match(/\p{Cc}\[<64;/gu) ?? []).length;
+    terminal.print(`${MOUSE}$ `);
+    // the PC has done it at once, and its answer takes long
+    pc.fetch = async (request, path, query, behind) => { const answer = await fetch(request, path, query, behind); if (path.endsWith("/find")) { asked.resolve(); await away.promise; } return answer; };
+    await open(TERMINAL);
+    await shows(page, "$");
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await see(newest);
+    await newest.click();
+    await asked.promise;
+    await gone(newest);
+    const before = ups();
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await until(() => ups() > before);
+    await see(newest);
+    away.resolve();
+    await page.waitForTimeout(500);
+    equal(await newest.count(), 1);
+    // and it leads back
+    await newest.click();
+    await gone(newest);
+  } },
+
   "while OmO waits with a question that took the mouse, the wheel moves the old lines": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
     const wheels = (terminal: ScriptedTerminal): number => (terminal.typed.match(/\p{Cc}\[<6[45];/gu) ?? []).length, newest = page.getByRole("button", { name: "To the newest" });
     const mini = pcs.get("mini")!, kept = mini.terminal("flag"), omo = { ...(pc.entities.get("pane:pay") as Pane).agent!, id: "omo", name: "OmO" };

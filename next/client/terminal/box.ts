@@ -401,10 +401,12 @@ export class TerminalBox {
     const finds = this.#finder.drop();
     if (this.#moves) return this.#return();
     if (finds || this.#jumped) return void this.#finder.toEnd();
-    const { left, top, width, height } = this.box.getBoundingClientRect(), at = { clientX: left + width / 2, clientY: top + height / 2 };
-    for (let left = this.#up; left > 0; left--) this.view.wheel(1, at);
+    const { left, top, width, height } = this.box.getBoundingClientRect(), at = { clientX: left + width / 2, clientY: top + height / 2 }, turned = this.#up;
+    for (let left = turned; left > 0; left--) this.view.wheel(1, at);
     this.#up = 0;
     this.#look();
+    // a program that reads the wheel is back by that. Where the runtime has moved its own lines, those that came since lie further down
+    if (turned > 0 && !this.opened.keeps) void this.#finder.toEnd();
   }
   /** Shows the page before or after this one, two lines of which stay in sight. Where no old lines are kept, that is the program's to do. */
   turnPage(by: -1 | 1): void {
@@ -603,6 +605,8 @@ export class TerminalBox {
     else if (this.#shown.marked && this.opened.copies()) this.#moved ??= setTimeout(() => this.#forget(), MOVED_MS);
     if (!this.line.type(bytes, this.#shown.question !== null, whole)) return;
     const [, turned, page] = this.opened.keeps ? [] : WHEEL.exec(said) ?? [];
+    // whoever turns again is not at the end that was asked for before: its answer would say so
+    if (turned || page) this.#finder.drop();
     if (turned || page) this.#up = Math.max(0, this.#up + (turned === "4" || page === "5" ? 1 : -1) * (page ? Math.ceil(this.view.rows / (this.view.oneRow ? 1 : HERDR_MOUSE_SCROLL_LINES)) : 1));
     // who types is taken to the newest line by the runtime too
     else if (bytes[0] !== 0x1b) { this.#up = 0; this.#jumped = false; this.#return(); }
