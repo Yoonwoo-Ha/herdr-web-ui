@@ -70,9 +70,11 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   // to go on, or to try again, is nothing to say to who has not begun
   const unsaid = useSyncExternalStore(reader.subscribe, () => reader.view()?.entries.length === 0);
   const chat = useRef<Shown>(null);
+  /** A message goes with the run it is written in: in the next one the pane may be another agent's. */
+  const run = runOf(pc), ofRun = useCallback((what: Sent["what"]): Sent["what"] => what.kind === "message" ? { ...what, run } : what, [run]);
   /** Whoever says something wants to see it there, and what comes of it, also from further up. */
-  const send = useCallback((what: Sent["what"], request?: string): Promise<void> => { if (what.kind === "message") chat.current?.toEnd(); return outbox.send(address, pane.id, what, request); }, [outbox, address, pane.id]);
-  const run = runOf(pc), kept = useSyncExternalStore(subscribeHeld, held);
+  const send = useCallback((what: Sent["what"], request?: string): Promise<void> => { if (what.kind === "message") chat.current?.toEnd(); return outbox.send(address, pane.id, ofRun(what), request); }, [outbox, address, pane.id, ofRun]);
+  const kept = useSyncExternalStore(subscribeHeld, held);
   /** What is held for it, as the chat shows what did not go. */
   const waiting = useMemo(() => [...kept.values()].filter((one) => one.address === address && one.pane === pane.id).sort((a, b) => a.made - b.made)
     .map(({ request, made, what, run: of }): Sent => ({ request, address, pane: pane.id, made, what, state: "expired", settled: made, waits: isAnother(pc, of) ? "before" : "now" })), [kept, address, pane.id, run]);
@@ -92,7 +94,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
           // until its PC is there nobody can say whether that terminal is still the same
           if (!connected) return setLacks(t.connection.lost);
           chat.current?.toEnd();
-          return void outbox.release(KEPT + request, isFree, address, pane.id, to).then(readHeld);
+          return void outbox.release(KEPT + request, isFree, address, pane.id, ofRun(to)).then(readHeld);
         }
         outbox.forget(request);
         void send(to);
@@ -116,7 +118,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
       outbox.forget(request);
       comes(what);
     },
-  }), [terminal, outbox, send, drafts, reader, address, pane.id, draftKey, pc.watch, connected]);
+  }), [terminal, outbox, send, ofRun, drafts, reader, address, pane.id, draftKey, pc.watch, connected]);
   // of a press and what comes of it nothing may be told twice
   const busy = question !== undefined || (now.status === "working" && !now.background) || sent.some((one) => one.what.kind === "message" && (isOpen(one) || (one.state === "delivered" && one.entry === undefined && !one.opened && !isUnwritten(one))));
   const { program, look: lookAt } = model, limits = useMemo(() => ({ reader, live: connected, ways: pc.watch ? null : {

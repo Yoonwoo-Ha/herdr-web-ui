@@ -740,3 +740,52 @@ it("clears a line for whoever said yes to it as it stood when they were asked, a
     expect(typed.at(-1)).toEqual({ key: "enter" });
   }
 }, 20_000);
+
+it("types no message into a pane that has its id from another run than the one it was written in", async () => {
+  const typed: Input[] = [], runtime = { kind: "herdr", state: async () => null, type: async (_: string, input: Input) => { typed.push(input); } } as unknown as Runtime, chats = new Chats(runtime), looked: string[] = [];
+  const questions = new Questions(runtime, chats);
+  spyOn(questions, "look").mockImplementation(async (pane) => { looked.push(pane); return null; });
+  let now: string | undefined = "second";
+  const talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns(), () => {}, () => now);
+  const says = async (run?: string): Promise<unknown> => { looked.length = 0; const { result, ...more } = await talk.message("p", { request: crypto.randomUUID(), text: "Go on", files: [], conversation: null, run }); return [result, "why" in more && more.why, looked.length > 0]; };
+  expect(await says("first")).toEqual(["refused", "conversation", false]);
+  // of the same run, from a page that says none, and where nobody knows which one it is, the pane is looked at as ever
+  for (const [run, is] of [["second", "second"], [undefined, "second"], ["first", undefined]]) { now = is; expect([run, is, await says(run)]).toEqual([run, is, ["refused", "no_agent", true]]); }
+  expect(typed).toEqual([]);
+});
+
+it("types nothing more once the runtime is started anew while a message goes in", async () => {
+  const [idle, draft] = await Promise.all(["idle", "draft"].map((name) => recorded(`codex/recordings/0.179.0-input-${name}.ansi`)));
+  const line = (words: string): string => words ? draft!.replace("leftover 글", words) : idle!;
+  // before which look or key it begins anew, and what was typed by then
+  const walk = async (when: (typed: readonly Input[], looks: number) => boolean, over?: string): Promise<[unknown, Input[]]> => {
+    const typed: Input[] = [];
+    let looks = 0, words = over ?? "", run = "first";
+    const turn = (): void => { if (when(typed, looks)) run = "second"; };
+    const runtime = { kind: "herdr", screen: async () => { looks += 1; turn(); return line(words); }, running: async () => { throw new Error("Nobody asks for this"); }, state: async () => ({ agent: "codex", status: "idle", mark: "1", since: null }), type: async (_: string, input: Input, _access: unknown, still?: () => void) => { still?.(); typed.push(input); words = "text" in input ? input.text : "key" in input && input.key.startsWith("ctrl") ? "" : words; turn(); } } as unknown as Runtime;
+    const chats = new Chats(runtime), talk = new Talk(runtime, new Questions(runtime, chats), chats, new Receipts(null), new Turns(), () => {}, () => run);
+    const { result, ...more } = await talk.message("p", { request: crypto.randomUUID(), text: "Go on", files: [], run: "first", over });
+    return [[result, "why" in more && more.why], typed];
+  };
+  // as it was looked at
+  expect(await walk((_, looks) => looks > 0)).toEqual([["refused", "conversation"], []]);
+  // between two keys that take somebody's words out of the line
+  expect(await walk((typed) => typed.length > 0, "their words")).toEqual([["refused", "conversation"], [{ key: "ctrl+u" }]]);
+  // between the words and Enter: nobody knows what became of them
+  expect(await walk((typed) => typed.some((one) => "text" in one))).toEqual([["unclear", false], [{ text: "Go on" }]]);
+});
+
+it("gives the first message of a new agent to none that has its pane's id after the runtime was started anew", async () => {
+  const [idle, draft] = await Promise.all(["idle", "draft"].map((name) => recorded(`codex/recordings/0.179.0-input-${name}.ansi`)));
+  const walk = async (anewAt: number): Promise<[unknown, Input[]]> => {
+    const typed: Input[] = [];
+    let looks = 0, words = "", run = "first";
+    const runtime = { kind: "herdr", screen: async () => { looks += 1; if (looks === anewAt) run = "second"; return words ? draft!.replace("leftover 글", words) : idle!; }, history: async () => "", running: async () => ({ folder: "/none", processes: [{ pid: NOBODY, argv: ["codex"] }], session: null }), state: async () => ({ agent: "codex", status: typed.length > 1 ? "working" : "idle", mark: String(typed.length), since: null }), type: async (_: string, input: Input, _access: unknown, still?: () => void) => { still?.(); typed.push(input); words = "text" in input ? input.text : ""; } } as unknown as Runtime;
+    const chats = new Chats(runtime), talk = new Talk(runtime, new Questions(runtime, chats), chats, new Receipts(null), new Turns(), () => {}, () => run);
+    const { result, ...more } = await talk.first("p", { request: crypto.randomUUID(), text: "Go on", files: [] }, new AbortController().signal);
+    return [[result, "why" in more && more.why], typed];
+  };
+  // at the first look for its line, and at the last one before it is typed
+  for (const anewAt of [1, 5]) expect([anewAt, await walk(anewAt)]).toEqual([anewAt, [["refused", "conversation"], []]]);
+  expect(await walk(Infinity)).toEqual([["delivered", false], [{ text: "Go on" }, { key: "enter" }]]);
+}, 20_000);

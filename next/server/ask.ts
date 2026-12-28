@@ -3,9 +3,10 @@ export class Refusal extends Error { constructor(message: string, readonly kind?
 
 /**
  * Asks herdr or herdr-core one thing over its socket (on Windows, its pipe): one connection, one line of JSON each way.
- * Both read the same line, herdr passing over the `jsonrpc` it does not need.
+ * Both read the same line, herdr passing over the `jsonrpc` it does not need. `still` throws where it is not to be asked any more: it is
+ * called as the connection is there, right before the line goes out, so what it finds out about who listens is of whoever gets the line.
  */
-export function ask(socket: string, method: string, params: object = {}, ms = 10_000): Promise<unknown> {
+export function ask(socket: string, method: string, params: object = {}, ms = 10_000, still = (): void => {}): Promise<unknown> {
   const { promise, resolve, reject } = Promise.withResolvers<unknown>();
   const fail = (why: string, kind?: string): void => reject(new Refusal(`${method}: ${why}`, kind));
   const timer = setTimeout(() => fail(`no answer in ${ms} ms`, "unsure"), ms);
@@ -17,7 +18,11 @@ export function ask(socket: string, method: string, params: object = {}, ms = 10
   // from `open` itself: from the "connect" of node:net it came too late 9 times out of 10. And it connects in a turn of its
   // own, as `open` comes only after all that whoever got the answer before still does with it
   const connecting = new Promise((resolve) => setImmediate(resolve)).then(() => Bun.connect({ unix: socket, socket: {
-    open: send, drain: send,
+    open(connection) {
+      try { still(); } catch (error) { left = left.subarray(left.length); return reject(error as Error); }
+      send(connection);
+    },
+    drain: send,
     data(_, part) {
       const end = part.indexOf("\n");
       parts.push(end < 0 ? part : part.subarray(0, end));

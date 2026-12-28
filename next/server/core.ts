@@ -243,9 +243,10 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
       const { text } = z.object({ text: z.string() }).parse(await ask("terminal.read", { terminal, lines }));
       return text.trimEnd().split("\n").slice(-lines).join("\n");
     },
-    async type(pane, input, access) {
+    async type(pane, input, access, still) {
       await attached(pane, (keys) => {
         access?.throwIfAborted();
+        still?.();
         return "text" in input ? pasted(input.text) : "command" in input ? `${input.command}\r` : keys(input.key);
       });
     },

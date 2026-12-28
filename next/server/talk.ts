@@ -114,6 +114,9 @@ function rows(screen: string, words: string): [hold: number, begin: number] {
 const more = (now: readonly number[], before: readonly number[]): boolean => now.some((times, at) => times > before[at]!);
 const rests = ({ status }: Look["state"]): boolean => status === "idle" || status === "done";
 
+/** The runtime was started anew: the pane that was meant is gone, and another one may have its id. */
+class Anew extends Error {}
+
 /** The one that types into the panes: one thing at a time in each, and never without having seen what it types into. */
 export class Talk {
   #stopped = new Map<string, number>();
@@ -125,7 +128,7 @@ export class Talk {
   #asked = new Map<string, { draft: string; line: Held }>();
 
   /** `writes` is told of each pane that somebody writes into or stops, in the moment they do. An answer is none: with it the agent goes on with the work it has. */
-  constructor(private readonly runtime: Runtime, private readonly questions: Questions, private readonly chats: Chats, private readonly receipts: Receipts, private readonly turns: Turns, private readonly writes: (pane: string) => void = () => {}) {}
+  constructor(private readonly runtime: Runtime, private readonly questions: Questions, private readonly chats: Chats, private readonly receipts: Receipts, private readonly turns: Turns, private readonly writes: (pane: string) => void = () => {}, /** What tells one run of the runtime from the next, where that is known. */ private readonly run: () => string | undefined = () => undefined) {}
 
   /**
    * Whether something else stands where the agent has its line for messages, as a view does or a question of one; and whether
@@ -163,12 +166,15 @@ export class Talk {
    * others may type there, as for the answer to that.
    */
   first(pane: string, given: Message & { agent?: string | undefined }, access: AbortSignal, begins?: Begins): Promise<Receipt> {
+    // its pane was made a moment ago, in this one
+    const run = this.run();
     return this.receipts.once(given.request, async () => {
       let target: { program: string | undefined; conversation: string | null } | undefined;
       try {
         let stands = 0;
         for (const end = Date.now() + STARTS_MS; stands < STANDS; await Bun.sleep(STARTED_MS)) {
           if (access.aborted || this.#ended) return { result: "refused", why: "failed" };
+          if (this.#isAnother(run)) return { result: "refused", why: "conversation" };
           // A launcher may give way to the agent before it names its session.
           // Once named, a gap can only be filled by that very same session.
           const found = await this.chats.find(pane, "", true).catch(() => null);
@@ -192,7 +198,7 @@ export class Talk {
       const pinned = target;
       if (!pinned) return { result: "refused", why: "no_agent" };
       return this.#inTurn(pane, async () => this.#ended ? { result: "refused", why: "failed" }
-        : this.#message(pane, { ...given, conversation: pinned.conversation }, access, false, pinned.program), begins);
+        : this.#message(pane, { ...given, conversation: pinned.conversation, run }, access, false, pinned.program), begins);
     });
   }
 
@@ -336,6 +342,7 @@ export class Talk {
     const { request, conversation, text, files } = given;
     let typed = false, place: Place;
     try {
+      if (this.#isAnother(given.run)) return { result: "refused", why: "conversation" };
       let before = await this.#look(pane);
       // each file on a line of its own: its path, which every agent reads, as this one takes it in by itself
       const said = [text.trimEnd(), ...files.map((line) => line.replace(/^(Image \d+: )?(.*)$/s, (_, number = "", path) => number + (before?.agent?.names?.(path) ?? path)))].filter(Boolean).join("\n");
@@ -368,7 +375,7 @@ export class Talk {
       }
       if (held === null || !said) return { result: "refused", why: held === null ? "no_input" : "failed" };
 
-      if (await hasLeft()) return { result: "refused", why: "conversation" };
+      if (await hasLeft() || this.#isAnother(given.run)) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
@@ -378,10 +385,10 @@ export class Talk {
       this.#said.set(pane, note);
       this.#put.delete(pane);
       this.chats.sent.set(pane, { text: words, at: Date.now() });
-      if (!await this.#begin(pane, { text: words }, access)) {
+      if (!await this.#begin(pane, { text: words }, access, given.run)) {
         // a stop looks for all that was said in what the agent gives back
         if (this.#said.get(pane) === note) { if (prev) this.#said.set(pane, prev); else this.#said.delete(pane); }
-        return { result: "refused", why: "failed" };
+        return { result: "refused", why: this.#isAnother(given.run) ? "conversation" : "failed" };
       }
       // Enter only where these words stand in the line: in a dialog that came up meanwhile it would be an answer
       const old = shown(before.screen, words, true), [held0, began0] = rows(before.screen, words);
@@ -404,7 +411,7 @@ export class Talk {
       // too, and would take the Enter for an answer. Each of the two looks takes time in which the other may change: so both twice, the screen last
       const isStill = async (): Promise<boolean> => !await hasLeft(words) && (conversation === undefined || ready(await this.questions.look(pane)));
       if (!await isStill() || !await isStill()) return { result: "unclear" };
-      await this.#press(pane, state.status === "working" && agent?.queueKey || "enter", access);
+      await this.#press(pane, state.status === "working" && agent?.queueKey || "enter", access, given.run);
 
       let empty = 0;
       const { seen, look: after } = await this.#see(pane, (now) => {
@@ -435,12 +442,12 @@ export class Talk {
       }, 1, VIEW_MS).catch(() => null);
       return { result: "delivered", place, ...gone === STAYS_GONE ? { opened: true } : {} };
     } catch {
-      return typed ? { result: "unclear", place } : { result: "refused", why: "failed" };
+      return typed ? { result: "unclear", place } : { result: "refused", why: this.#isAnother(given.run) ? "conversation" : "failed" };
     }
   }
 
   /** Takes out of its line what `stop` put back there, or `over`, and gives the look after that. Any other words stay, or the same with other blanks: nobody may have them. */
-  async #free(pane: string, look: Look, { stop, over }: Pick<Message, "stop" | "over">, access?: AbortSignal): Promise<Look | null> {
+  async #free(pane: string, look: Look, { stop, over, run }: Pick<Message, "stop" | "over" | "run">, access?: AbortSignal): Promise<Look | null> {
     const draft = look.question ? undefined : draftIn(look), put = this.#put.get(pane), asked = this.#asked.get(pane);
     if (draft === undefined) return look;
     // a server that has begun anew since it asked knows only the words that they were shown
@@ -450,12 +457,12 @@ export class Talk {
     this.#put.delete(pane);
     const rows = look.agent!.written!(look.screen)!.split("\n").length;
     // to an empty line both do nothing, and to a dialog neither
-    for (const key of ["ctrl+u", "ctrl+k"]) for (let at = 0; at < 2 * rows; at++) await this.#press(pane, key, access);
+    for (const key of ["ctrl+u", "ctrl+k"]) for (let at = 0; at < 2 * rows; at++) await this.#press(pane, key, access, run);
     const settled = async (sign = ""): Promise<Look | null> => (await this.#see(pane, (now) => !now || now.question !== null || line(now) === "empty" || draftIn(now) === sign, 2, DRAWN_MS)).look;
     const left = await settled("!");
     if (!left || draftIn(left) !== "!") return left;
     // the sign of Codex' shell, which only this takes out
-    await this.#press(pane, "backspace", access);
+    await this.#press(pane, "backspace", access, run);
     return settled();
   }
 
@@ -640,21 +647,26 @@ export class Talk {
     }
   }
 
-  /** Types at once; false where the access ended while this waited for the runtime, and nothing was typed. */
-  async #begin(pane: string, input: Input, access?: AbortSignal): Promise<boolean> {
-    try { await this.runtime.type(pane, input, access); return true; } catch (error) {
-      if (access?.aborted && error === access.reason) return false;
+  /** Whether the runtime was started anew since `run`: the pane that was meant is gone, and another one may have its id. */
+  #isAnother(run: string | undefined): boolean { return run !== undefined && (this.run() ?? run) !== run; }
+  /** For the runtime to call right before a key goes in, as each look before that takes time. */
+  #staysIn(run: string | undefined): () => void { return () => { if (this.#isAnother(run)) throw new Anew(); }; }
+
+  /** Types at once; false where the access ended while this waited for the runtime, or that was started anew, and nothing was typed. */
+  async #begin(pane: string, input: Input, access?: AbortSignal, run?: string): Promise<boolean> {
+    try { await this.runtime.type(pane, input, access, this.#staysIn(run)); return true; } catch (error) {
+      if ((access?.aborted && error === access.reason) || error instanceof Anew) return false;
       throw error;
     }
   }
 
   /** One key, or two parted by a space. */
-  async #press(pane: string, keys: string, access?: AbortSignal): Promise<void> {
+  async #press(pane: string, keys: string, access?: AbortSignal, run?: string): Promise<void> {
     for (const [at, key] of keys.split(" ").entries()) {
       // two Esc that come together are one key to a program that waits for the rest of one, as OpenCode does for 20 ms
       if (at > 0) await Bun.sleep(KEY_MS);
       access?.throwIfAborted();
-      await this.runtime.type(pane, { key }, access);
+      await this.runtime.type(pane, { key }, access, this.#staysIn(run));
     }
   }
 

@@ -1316,6 +1316,69 @@ export const WAYS: Ways = {
     equal(await button("Skip question").count(), 0);
   } },
 
+  "an answer, words, Stop and a model go to the PC they were pressed for, though one is led to a pane of the same id on another meanwhile": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
+    const mini = pcs.get("mini")!, held: (() => void)[] = [];
+    pc.gone("question:q1");
+    mini.put(...["pane:pay", "tab:pay-tab"].map((key) => pc.entities.get(key)!), { ...pc.entities.get("workspace:checkout") as Workspace, panes: ["pay"], tabs: ["pay-tab"] }, { ...mini.entities.get("pc") as Pc, workspaces: ["cli", "checkout"] });
+    for (const [one, text] of [[pc, "Of the first"], [mini, "Of the second"]] as const) {
+      one.chats.set("pay", talk({ type: "text", text }));
+      one.runs.set("pay", { model: { id: "opus", name: "Opus" } });
+      one.models.set("pay", { models: [["opus", "Opus"], ["sonnet", "Sonnet"]].map(([id, name]) => ({ id: id!, name: name!, efforts: [], usual: null })) });
+    }
+    // the worker of the page would send past the route
+    await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
+    await page.context().route(({ pathname }) => /^\/v1\/panes\/pay\/(answer|message|stop|model)$/.test(pathname), async (route) => { if (route.request().method() === "POST") await new Promise<void>((go) => { held.push(go); }); await route.continue(); });
+    const said = (text: string): Locator => page.getByRole("log").getByText(text);
+    /** As an alert that is tapped leads there. */
+    const led = (path: string): Promise<void> => page.evaluate((path) => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }, path);
+    const asks = (id: string, write = false): void => { for (const one of [pc, mini]) one.put({ kind: "question", id, pane: "pay", asked: Date.now(), text: "Which one?", about: null, options: ["1", "2"].map((id) => ({ id, label: `Option ${id}`, detail: null })), many: false, write }); };
+    const cases: [what: string, before: () => void, press: () => Promise<void>, /** One that is too early for what has just come is none. */ again?: true][] = [
+      ["pay answers one: 1", () => { asks("one"); }, async () => { await until(async () => await option(page, 1).getAttribute("aria-disabled") !== "true"); await option(page, 1).click(); }],
+      ["pay answers words: for the first", () => { asks("words", true); }, async () => { await card(page).getByRole("textbox").fill("for the first"); await until(async () => await option(page, 1).getAttribute("aria-disabled") !== "true"); await card(page).getByRole("textbox").press("Enter"); }],
+      ["pay stops", () => { for (const one of [pc, mini]) one.change("pay", { status: "working" }); }, async () => { await page.getByRole("button", { name: "Stop", exact: true }).click(); }, true],
+      ["pay gets for the first", () => { for (const one of [pc, mini]) one.change("pay", { status: "idle" }); }, async () => { await box(page).fill("for the first"); await page.keyboard.press("Enter"); }],
+      ["pay takes sonnet", () => {}, async () => { await page.locator(".composer").getByRole("button", { name: /Opus/ }).first().click(); await page.getByRole("radio", { name: "Sonnet" }).first().click(); }],
+    ];
+    await open("/pane/pay/chat");
+    for (const [what, before, press, again] of cases) {
+      await led("/pane/pay/chat");
+      await see(said("Of the first"));
+      before();
+      if (!again) await press();
+      await until(async () => { if (again && held.length === 0) await press(); return held.length > 0; });
+      await led("/pc/mini/pane/pay/chat");
+      await see(said("Of the second"));
+      const has = pc.typed.length;
+      held.splice(0).forEach((go) => { go(); });
+      await until(() => pc.typed.length > has);
+      deepEqual([pc.typed.at(-1), mini.typed], [what, []]);
+      for (const one of [pc, mini]) one.gone(...[...one.entities.keys()].filter((key) => key.startsWith("question:")));
+    }
+  } },
+
+  "a message that waits for its PC is not said to the agent that has the pane's id after that was started anew": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    // a chat without a record: nothing else tells one agent there from the next
+    pc.unread.add("pay");
+    let isAway = true;
+    await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
+    const tried = Promise.withResolvers<void>();
+    await page.context().route("**/v1/panes/pay/message", (route) => { tried.resolve(); return isAway ? route.abort() : route.continue(); });
+    await open("/pane/pay");
+    await see(box(page));
+    await write(page, "for the agent of before");
+    await tried.promise;
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "second" });
+    isAway = false;
+    await see(page.getByText("Not sent: the terminal went on to another conversation."));
+    deepEqual(pc.typed, []);
+    // it goes to this one once somebody wants that
+    await page.getByRole("button", { name: "Try again" }).tap();
+    await until(() => pc.typed.length === 1);
+    deepEqual(pc.typed, ["pay gets for the agent of before"]);
+  } },
+
   "of two PCs that ask the very same, what is ticked for the one is not for the other": { size: { width: 1280, height: 800 }, async walk({ page, pc, pcs, open }) {
     pc.put(inWords({ many: true }));
     pcs.get("mini")!.put({ ...inWords({ many: true }), pane: "flag" });

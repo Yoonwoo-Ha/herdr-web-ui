@@ -19,3 +19,26 @@ it("takes a terminal that herdr names no processes of for one whose shell is sti
     expect(await herdr(socket).running("w1:p1")).toEqual({ folder: "C:\\shop", session: null, processes: [] });
   } finally { server.stop(true); rmSync(folder, { recursive: true, force: true }); }
 });
+
+it("types nothing into a herdr that was started anew while the last call before was still on its way", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "herdr-")), socket = process.platform === "win32" ? `\\\\.\\pipe\\ovis-test-${crypto.randomUUID()}` : join(folder, "herdr.sock");
+  const typed: string[] = [];
+  let run = "first";
+  const server = Bun.listen({ unix: socket, socket: {
+    // it is another one by the time somebody is let in
+    open() { run = "second"; },
+    data(connection, line) {
+      const { id, method } = JSON.parse(line.toString()) as { id: string; method: string };
+      typed.push(method);
+      connection.write(`${JSON.stringify({ id, result: {} })}\n`);
+    },
+  } });
+  try {
+    const runtime = herdr(socket), stays = (wanted: string) => (): void => { if (run !== wanted) throw new Error(`It is the ${run} by now`); };
+    for (const input of [{ text: "Go on" }, { key: "enter" }]) { run = "first"; await expect(runtime.type("w1:p1", input, undefined, stays("first"))).rejects.toThrow("It is the second by now"); }
+    expect(typed).toEqual([]);
+    // and the next one goes as ever
+    await runtime.type("w1:p1", { key: "enter" }, undefined, stays("second"));
+    expect(typed).toEqual(["pane.send_keys"]);
+  } finally { server.stop(true); rmSync(folder, { recursive: true, force: true }); }
+});

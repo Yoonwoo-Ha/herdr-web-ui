@@ -96,7 +96,7 @@ export class Collie {
       watched: async (pane) => pane !== COLLIE && await own.watched(pane),
       // the list keeps that itself
       seen: async (pane, since) => pane !== COLLIE && await own.seen(pane, since),
-      type: async (pane, input, access) => pane === COLLIE ? none() : own.type(pane, input, access),
+      type: async (pane, input, access, still) => pane === COLLIE ? none() : own.type(pane, input, access, still),
       open: async (pane, wanted, take) => pane === COLLIE ? none() : own.open(pane, wanted, take),
     };
     this.chats = new CollieChats(this.runtime, () => this.#find());
