@@ -390,6 +390,34 @@ export const THUMB_WAYS: Ways = {
     await until(() => path(page) === "/");
   } },
 
+  "the back of a phone closes a menu over the list and what lies over a chat also in a browser that keeps no list of its places": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // Chrome before 102, Safari before 26.2
+    await page.addInitScript("delete window.navigation; delete Window.prototype.navigation; if (window.navigation !== undefined) Object.defineProperty(window, 'navigation', { value: undefined, configurable: true });");
+    await open("/");
+    equal(await page.evaluate("window.navigation === undefined"), true);
+    const row = page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }), over = page.getByRole("dialog", { name: "checkout-api" }), more = page.locator("main > header").getByRole("button", { name: "More", exact: true }), sheet = page.getByRole("dialog", { name: "More" });
+    const stays = async (what: Locator, here: string): Promise<void> => { await gone(what); await Bun.sleep(300); deepEqual([path(page), await what.count()], [here, 0]); };
+    await tap(list(page).getByRole("button", { name: "Actions for checkout-api" }).first());
+    await see(over.getByRole("button", { name: "Rename workspace" }));
+    await page.goBack();
+    await stays(over, "/");
+    // the list is as it was, and leads on
+    await tap(row);
+    await until(() => path(page).startsWith("/pane/pay"));
+    const here = path(page);
+    await tap(more);
+    await see(sheet);
+    await page.goBack();
+    await stays(sheet, here);
+    // closed by itself it leaves no place behind: the next back is out of the chat
+    await tap(more);
+    await tap(sheet.getByRole("button", { name: "Cancel" }));
+    await stays(sheet, here);
+    await page.goBack();
+    await until(() => path(page) === "/");
+  } },
+
   "a phone's back closes the allowances over the list, and a page loaded again with a menu open is there without it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const pane = "/pane/pay/chat", more = page.locator("main > header").getByRole("button", { name: "More", exact: true }), sheet = page.getByRole("dialog", { name: "More" });
