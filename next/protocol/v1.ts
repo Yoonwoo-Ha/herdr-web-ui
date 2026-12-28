@@ -704,6 +704,9 @@ export type Folder = z.infer<typeof Folder>;
  * `?of=branch` as where its branch left the main one; what is not committed counts in both. `?of=staged`: what the next
  * commit would take, and `?of=commits&base=&head=` what lies between two of them, the last one where no `head` is named.
  *
+ * `?of=branch&base=` compares with where it left that branch or commit instead. `?branches` answers with `Branches`; an
+ * older PC knows neither, and answers with the changes.
+ *
  * With `?from=&path=`, and `&was=` for a renamed one, what changed in one of them since the commit `from`, or from there
  * to `&to=`, as Git writes it, in plain text. One that is `new` has no such text: all of the file is.
  */
@@ -723,6 +726,10 @@ export const Changes = z.object({
   cut: z.boolean(),
 });
 export type Changes = z.infer<typeof Changes>;
+
+/** The branches a pane's one can be compared with, those of a remote with its name before them, the one with the last commit first: up to 200. */
+export const Branches = z.object({ branches: z.array(z.string()) });
+export type Branches = z.infer<typeof Branches>;
 
 /** GET /v1/load: what the PC has to do now, null for what it cannot tell. Sizes are in bytes, `cpu` is from 0 to 1. */
 export const Load = z.object({

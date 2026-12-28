@@ -12,6 +12,23 @@ export function patchOfNew(path: string, text: string): string {
   return `${head}--- /dev/null\n+++ ${quoted(`b/${path}`)}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}\n`).join("")}${ended ? "" : "\\ No newline at end of file\n"}`;
 }
 
+/** The same with no more than one line around each change: where more stands between two, they are two parts. */
+export const folded = (hunks: readonly Hunk[]): Hunk[] => hunks.flatMap(({ from, was, lines }) => {
+  const parts: Hunk[] = [];
+  let part: Hunk | null = null, now = from, old = was;
+  lines.forEach((line, at) => {
+    if (!line.sign && !lines[at - 1]?.sign && !lines[at + 1]?.sign) part = null;
+    else {
+      if (!part) parts.push(part = { from: now, was: old, after: now, lines: [] });
+      part.lines.push(line);
+    }
+    if (line.sign !== "-") now++;
+    if (line.sign !== "+") old++;
+    if (part) part.after = now;
+  });
+  return parts;
+});
+
 /** Where the words stand: in which part, which line of it, and from which sign of it to which. */
 export interface Find { hunk: number; line: number; from: number; to: number }
 export function findsOf(hunks: readonly Hunk[], words: string): Find[] {

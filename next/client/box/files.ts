@@ -1,4 +1,4 @@
-import type { Changes, NamedFiles, Pane } from "../../protocol/v1.ts";
+import type { Branches, Changes, NamedFiles, Pane } from "../../protocol/v1.ts";
 import type { PcView } from "../pc.ts";
 import { linkTo } from "../pcs.ts";
 import { PICTURE } from "../chat/attached.ts";
@@ -79,6 +79,12 @@ export async function documentsIn(pc: string, pane: string, folder: string, plai
   if (!answer.ok) return await whyOf(answer);
   const { files, more = files.length >= MOST_NAMED, changed } = await answer.json() as NamedFiles, documents = files.filter((path) => /\.(?:md|markdown|mdx)$/i.test(path));
   return { files: changed ? documents : documents.sort(), more, changed: new Map(changed?.map((at, i) => [files[i]!, at])) };
+}
+
+/** The branches the pane's one can be compared with; null from an older PC, which compares with the main one alone. */
+export async function branchesOf(pc: string, pane: string, signal: AbortSignal): Promise<readonly string[] | null> {
+  const answer = await fetch(`${pc}/v1/panes/${encodeURIComponent(pane)}/changes?branches`, { signal });
+  return answer.ok ? (await answer.json() as Partial<Branches>).branches ?? null : null;
 }
 
 export async function patchOf(pc: string, pane: string, { from, to }: Pick<Changes, "from" | "to">, { path, was }: Changes["files"][number], signal: AbortSignal): Promise<string> {

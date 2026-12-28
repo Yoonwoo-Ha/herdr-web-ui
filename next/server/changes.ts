@@ -39,16 +39,31 @@ async function rootOf(folder: string, files: Files): Promise<string> {
 }
 
 /** What is compared: the files with the last commit, or with where the branch began, what is staged with the last commit, or two commits by the names that somebody typed. */
-export type Compared = "files" | "branch" | "staged" | { base: string; head: string };
+export type Compared = "files" | "branch" | "staged" | { branch: string } | { base: string; head: string };
+
+const MOST_BRANCHES = 200;
+/** The names of the branches here and of the remotes, the one with the last commit first; one of a remote that is called as one here is told by its whole name. */
+export async function branches(folder: string, files: Files): Promise<string[]> {
+  const found = await git(await rootOf(folder, files), ["for-each-ref", "--sort=-committerdate", `--count=${2 * MOST_BRANCHES}`, "--format=%(refname) %(symref)", "refs/heads", "refs/remotes"], MOST_LIST);
+  // `origin/HEAD` only leads to another one
+  const all = (found?.text.split("\n") ?? []).flatMap((ref) => { const [name, leads] = ref.split(" "); return name && !leads ? [name] : []; }), here = new Set(all);
+  return all.map((name) => name.startsWith("refs/heads/") ? name.slice("refs/heads/".length) : here.has(name.replace("refs/remotes/", "refs/heads/")) ? name : name.slice("refs/remotes/".length)).slice(0, MOST_BRANCHES);
+}
 
 /** The files that differ from the last commit, or from where the branch began: what is committed since, staged, unstaged and new. `into`: which branch the pull request of a branch is to go into. */
 export async function changes(folder: string, of: Compared, files: Files, into: (branch: string, root: string) => Promise<string | undefined> = async () => undefined): Promise<Changes> {
   const root = await rootOf(folder, files);
   const [name, head] = await Promise.all([line(root, "symbolic-ref", "--quiet", "--short", "HEAD"), line(root, "rev-parse", "--quiet", "--verify", "HEAD^{commit}")]);
   let main: string | null = null, from = head ?? await line(root, "hash-object", "-t", "tree", "--stdin"), to: string | undefined = of === "staged" ? of : undefined;
-  if (typeof of === "object") {
-    // what begins with a dash is an option to Git
-    const commit = (name: string): Promise<string | null> => !name || name.startsWith("-") ? Promise.resolve(null) : line(root, "rev-parse", "--quiet", "--verify", `${name}^{commit}`);
+  // what begins with a dash is an option to Git
+  const commit = (name: string): Promise<string | null> => !name || name.startsWith("-") ? Promise.resolve(null) : line(root, "rev-parse", "--quiet", "--verify", `${name}^{commit}`);
+  if (typeof of === "object" && "branch" in of) {
+    // a branch comes before a tag of its name
+    const base = await commit(`refs/heads/${of.branch}`) ?? await commit(`refs/remotes/${of.branch}`) ?? await commit(of.branch);
+    if (!base || !head) throw new Refused(404, "no_commit", "This repository has no such branch");
+    [from, main] = [await line(root, "merge-base", base, "HEAD"), of.branch];
+    if (!from) throw new Refused(409, "no_shared", "That branch has nothing in common with this one");
+  } else if (typeof of === "object") {
     const [base, until] = await Promise.all([commit(of.base), of.head ? commit(of.head) : head]);
     if (!base || !until) throw new Refused(404, "no_commit", "This repository has no such commit");
     [from, to] = [base, until];

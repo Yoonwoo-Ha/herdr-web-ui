@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, ExternalLink, FlaskConical, FlaskConicalOff, Folder, FolderOpen, GitBranch, GitCompare, Link, RefreshCw, Rows2, Search, Square, SquareCheck } from "lucide-react";
-import { type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, ExternalLink, FlaskConical, FlaskConicalOff, Folder, FolderOpen, FoldVertical, GitBranch, GitCompare, Link, RefreshCw, Rows2, Search, Square, SquareCheck } from "lucide-react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Hunk, hunksOf } from "../../protocol/patch.ts";
 import type { Changes } from "../../protocol/v1.ts";
 import type { Token } from "../chat/colours.ts";
@@ -7,9 +7,9 @@ import { copyTold } from "../copy.ts";
 import { Counts, TOOL, useNarrow } from "../parts.tsx";
 import { change, settings } from "../settings.ts";
 import { t } from "./words.ts";
-import { besides, type Find, findsOf, patchOfNew } from "./diff.ts";
+import { besides, type Find, findsOf, folded, patchOfNew } from "./diff.ts";
 import { Faces } from "./faces.tsx";
-import { linkToFile, lostBy, lostNow, nameOf, patchOf, SIGNS } from "./files.ts";
+import { branchesOf, linkToFile, lostBy, lostNow, nameOf, patchOf, SIGNS } from "./files.ts";
 import { FindBar } from "./find-bar.tsx";
 import { type BoxProps, Frame, Note, PART_OF_SWITCH, Switch } from "./frame.tsx";
 import { keptRun, runOf } from "../run.ts";
@@ -20,6 +20,7 @@ import { read } from "./read.ts";
 import { useColours } from "./source.tsx";
 import { foldersOf, isTest, treeOf, type Twig } from "./tree.ts";
 import { useChanges } from "./use-changes.ts";
+import { useRoom } from "./use-room.ts";
 import { useViewed } from "./viewed.ts";
 
 type Changed = Changes["files"][number];
@@ -30,9 +31,9 @@ let withoutTests = false;
 
 /** What changed in the pane's repository: in its files, of that what is staged, between two commits or since the branch began. The files under their folders, and the lines of the one that is chosen. */
 export function ChangesBox({ pc, pane, ends }: BoxProps) {
-  const [scope, setScope] = useState<(typeof SCOPES)[number][0]>("files"), [commits, setCommits] = useState<{ base: string; head: string } | null>(null), [chosen, choose] = useState<string | null>(null);
+  const [scope, setScope] = useState<(typeof SCOPES)[number][0]>("files"), [commits, setCommits] = useState<{ base: string; head: string } | null>(null), [base, setBase] = useState(""), [chosen, choose] = useState<string | null>(null);
   const [reads, setReads] = useState(0), [hides, setHides] = useState(withoutTests), [folded, fold] = useState<ReadonlySet<string>>(new Set());
-  const waits = scope === "commits" && !commits, how = scope === "files" ? "" : String(new URLSearchParams({ of: scope, ...scope === "commits" && commits }));
+  const waits = scope === "commits" && !commits, how = scope === "files" ? "" : String(new URLSearchParams({ of: scope, ...scope === "commits" && commits, ...scope === "branch" && base && { base } }));
   const answer = useChanges(pc, waits ? undefined : pane, how, reads), changes = answer && "files" in answer ? answer : null, all = changes?.files ?? null;
   const files = useMemo(() => all && hides ? all.filter(({ path }) => !isTest(path)) : all, [all, hides]), hidden = (all?.length ?? 0) - (files?.length ?? 0);
   const tree = useMemo(() => treeOf(files?.map(({ path }) => path) ?? []), [files]), folders = useMemo(() => foldersOf(tree), [tree]), open = !folders.some((path) => folded.has(path));
@@ -93,20 +94,39 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
       <Switch label={t.compare}>{SCOPES.map(([of, label]) => <button key={of} type="button" className={PART_OF_SWITCH} aria-pressed={scope === of} onClick={() => setScope(of)}>{label}</button>)}</Switch>
     </div>
     {scope === "commits" && <Commits asked={commits} onAsk={setCommits} />}
+    {scope === "branch" && <Base pc={pc} pane={pane} asked={base} onAsk={setBase} />}
     {changes && <p className="flex flex-none items-center gap-2 border-y border-hair bg-chrome px-safe-3 py-1.5 font-mono text-xs text-dim"><span className="flex max-w-1/2 flex-none items-center gap-1 rounded-full border border-hair-strong px-2 py-0.5 text-strong"><GitBranch size={12} className="flex-none" /><span className="truncate">{changes.branch ?? t.noBranch}</span></span><span className="truncate" title={changes.root}>{changes.root}</span></p>}
     {/* without an agent nobody would read a note */}
     {pane.agent && !pc.watch ? <LineNotes key={`${pc.address}|${pane.id}|${runOf(pc) ?? keptRun(pc.address)}`} pc={pc} pane={pane} ends={ends} changes={changes} path={file?.path} was={file?.was}>{shown}</LineNotes> : shown}
   </Frame>;
 }
 
+const FIELD = "mt-1 block h-8 w-full rounded-md border border-hair-strong bg-input px-2 font-mono text-sm text-text outline-none focus:border-accent touch:h-11 touch:text-field", ASK = "h-8 flex-none rounded-md bg-primary px-3 text-sm font-semibold text-on-primary disabled:opacity-50 touch:h-11";
 /** Which two commits are compared, by any name Git has for them. */
 function Commits({ asked, onAsk }: { asked: { base: string; head: string } | null; onAsk: (commits: { base: string; head: string }) => void }) {
   const [base, setBase] = useState(asked?.base ?? ""), [head, setHead] = useState(asked?.head ?? "");
   const ask = (event: FormEvent): void => { event.preventDefault(); if (base.trim()) onAsk({ base: base.trim(), head: head.trim() }); };
   return <form className="flex flex-none items-end gap-2 px-safe-2 pb-2" onSubmit={ask}>
     {([[t.fromCommit, base, setBase, "HEAD~1"], [t.toCommit, head, setHead, "HEAD"]] as const).map(([label, value, set, usual]) => <label key={label} className="min-w-0 flex-1 text-xs text-dim">{label}
-      <input value={value} placeholder={usual} maxLength={200} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="mt-1 block h-8 w-full rounded-md border border-hair-strong bg-input px-2 font-mono text-sm text-text outline-none focus:border-accent touch:h-11 touch:text-field" onChange={({ target }) => set(target.value)} /></label>)}
-    <button type="submit" className="h-8 flex-none rounded-md bg-primary px-3 text-sm font-semibold text-on-primary disabled:opacity-50 touch:h-11" disabled={!base.trim()}>{t.compare}</button>
+      <input value={value} placeholder={usual} maxLength={200} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className={FIELD} onChange={({ target }) => set(target.value)} /></label>)}
+    <button type="submit" className={ASK} disabled={!base.trim()}>{t.compare}</button>
+  </form>;
+}
+
+/** Which branch this one is compared with, picked or typed; without a name the one it goes into, or the main one. An older PC knows only that, and is not asked for another. */
+function Base({ pc, pane, asked, onAsk }: Pick<BoxProps, "pc" | "pane"> & { asked: string; onAsk: (base: string) => void }) {
+  const [branches, setBranches] = useState<readonly string[] | null>(null), [base, setBase] = useState(asked), list = useId();
+  useEffect(() => {
+    const over = new AbortController();
+    branchesOf(pc.address, pane.id, over.signal).then(setBranches, () => {});
+    return () => over.abort();
+  }, [pc.address, pane.id, pane.folder]);
+  if (!branches) return null;
+  return <form className="flex flex-none items-end gap-2 px-safe-2 pb-2" onSubmit={(event) => { event.preventDefault(); onAsk(base.trim()); }}>
+    <label className="min-w-0 flex-1 text-xs text-dim">{t.baseBranch}
+      <input value={base} list={list} placeholder={t.mainBranch} maxLength={200} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className={FIELD} onChange={({ target }) => { setBase(target.value); if (branches.includes(target.value) || !target.value) onAsk(target.value); }} /></label>
+    <datalist id={list}>{branches.map((name) => <option key={name} value={name} />)}</datalist>
+    <button type="submit" className={ASK}>{t.compare}</button>
   </form>;
 }
 
@@ -128,33 +148,26 @@ function Patch({ pc, pane, changes, file }: Pick<BoxProps, "pc" | "pane"> & { ch
   return <Hunks path={file.path} patch={found.patch} whole={file.what === "deleted" || changes.to !== undefined ? null : whole} />;
 }
 
-/** Whether `box` is at least so wide. */
-function useRoom(box: RefObject<HTMLElement | null>, least: number): boolean {
-  const [has, setHas] = useState(false);
-  useEffect(() => {
-    const watch = new ResizeObserver(([entry]) => setHas(entry!.contentRect.width >= least));
-    watch.observe(box.current!);
-    return () => watch.disconnect();
-  }, [least]);
-  return has;
-}
-
 function Hunks({ path, patch, whole }: { path: string; patch: string; whole: (() => Promise<string | null>) | null }) {
-  const hunks = useMemo(() => hunksOf(patch), [patch]), box = useRef<HTMLDivElement>(null), room = useRoom(box, 640), narrow = useNarrow();
+  const [words, setWords] = useState<string | null>(null), [folds, setFolds] = useState(false), box = useRef<HTMLDivElement>(null), room = useRoom(box, 640), narrow = useNarrow();
+  // whoever looks for words finds them in all that is here
+  const all = useMemo(() => hunksOf(patch), [patch]), isFolded = folds && !words, hunks = useMemo(() => isFolded ? folded(all) : all, [all, isFolded]);
   const texts = useMemo(() => hunks.flatMap(({ lines }) => (["-", "+"] as const).map((but) => lines.filter(({ sign }) => sign !== but).map(({ text }) => text).join("\n"))), [hunks]);
   const own = useRef<HTMLPreElement>(null), colours = useColours(path, texts, own), [two, setTwo] = useState(settings.besides), beside = two && room && !narrow;
-  const [words, setWords] = useState<string | null>(null), [nth, setNth] = useState(0), finds = useMemo(() => findsOf(hunks, words ?? ""), [hunks, words]), found = finds[Math.min(nth, finds.length - 1)];
+  const [nth, setNth] = useState(0), finds = useMemo(() => findsOf(hunks, words ?? ""), [hunks, words]), found = finds[Math.min(nth, finds.length - 1)];
   const ends = (): void => { setWords(null); box.current?.querySelector<HTMLElement>(".lines")?.focus({ preventScroll: true }); };
   const layout = beside ? t.oneColumn : t.twoColumns;
   return <div ref={box} className="flex min-h-0 flex-1 flex-col" onKeyDown={(event) => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") { event.preventDefault(); setWords(words ?? ""); box.current?.querySelector<HTMLInputElement>("input[type=search]")?.select(); }
   }}>
-    <div className="flex flex-none items-center gap-0.5 border-b border-hair bg-chrome px-safe-3 text-dim"><span className="min-w-0 flex-1 truncate font-mono text-xs" title={path}>{path}</span>
+    {/* on a phone a name that has no room beside the signs stands above them */}
+    <div className={`flex flex-none items-center border-b border-hair bg-chrome px-safe-3 text-dim ${narrow ? "flex-wrap" : ""}`}><span className={`min-w-0 truncate font-mono text-xs ${narrow ? "flex-auto pt-1" : "flex-1"}`} title={path}>{path}</span><div className="ml-auto flex flex-none items-center gap-0.5">
       {!narrow && <button type="button" className={TOOL} aria-label={layout} title={room ? layout : t.noRoom} disabled={!room} onClick={() => { setTwo(!beside); change({ diffStyle: beside ? "unified" : "split" }); }}>{beside ? <Rows2 size={15} /> : <Columns2 size={15} />}</button>}
+      <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={t.foldAround} title={t.foldAround} aria-pressed={folds} disabled={all.length === 0} onClick={() => setFolds(!folds)}><FoldVertical size={15} /></button>
       <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={t.findInLines} title={t.findInLines} aria-pressed={words !== null} disabled={hunks.length === 0} onClick={() => { if (words === null) setWords(""); else ends(); }}><Search size={15} /></button>
       <button type="button" className={TOOL} aria-label={t.copyPath} title={t.copyPath} onClick={() => void copyTold(path, "path")}><Link size={15} /></button>
       <button type="button" className={TOOL} aria-label={t.copyPatch} title={t.copyPatch} onClick={() => void copyTold(patch, "text")}><Copy size={15} /></button>
-    </div>
+    </div></div>
     {words !== null && <FindBar words={words} at={found ? finds.indexOf(found) : -1} all={finds.length} onWords={(words) => { setWords(words); setNth(0); }} onStep={(by) => { if (found) setNth((finds.indexOf(found) + by + finds.length) % finds.length); }} onEnd={ends} />}
     {hunks.length === 0 ? <Note>{/^new file mode/m.test(patch) && !patch.includes("Binary files") ? t.emptyFile : t.notShown}</Note> : <Lines own={own} most={Math.max(...hunks.map(({ after }) => after))} go={found ? `${found.hunk} ${found.line} ${found.from} ${beside}` : null} wrap label={nameOf(path)}>
       {hunks.map((hunk, i) => <OneHunk key={`${hunks[i - 1]?.after} ${hunk.from}`} hunk={hunk} before={hunks[i - 1]?.after ?? 1} now={colours?.[2 * i]} old={colours?.[2 * i + 1]} whole={whole} beside={beside} found={found?.hunk === i ? found : undefined} />)}

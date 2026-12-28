@@ -16,12 +16,14 @@ import { inOwnWindow } from "../home.ts";
 import { address, download, HOME, openAlone } from "../way.ts";
 import { t } from "./words.ts";
 import { about, addressOf, atFile, editOf, folderOf, madeNow, lostBy, lostNow, nameOf, pictureOf, placed, save, shortOf, urlOf, wholePath } from "./files.ts";
+import { Contents } from "./contents.tsx";
 import { FolderBox } from "./folder.tsx";
 import { type BoxProps, Frame, Note, PART_OF_SWITCH, ROW, Switch, TOOL } from "./frame.tsx";
 import { type Opened, read } from "./read.ts";
 import { headingsOf, useParts, useReading } from "./reading.ts";
 import { Source } from "./source.tsx";
 import { Typed } from "./typed.tsx";
+import { useRoom } from "./use-room.ts";
 import { useOpened } from "./use-opened.ts";
 
 type Text = Extract<Opened, { kind: "text" }>;
@@ -155,6 +157,8 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
   // whoever asks for it once more after it was given up waits for it
   const [givenUp, setGivenUp] = useState(false), scroller = useRef<HTMLDivElement>(null);
   const tokens = useReading(read && !isPage ? opened.text : null, givenUp, () => { setGivenUp(true); setRead(false); }), headings = useMemo(() => tokens ? headingsOf(tokens) : [], [tokens]), isReady = !tagged || html !== null || failed, { drawing, goTo } = useParts(isReady ? tokens : null, scroller);
+  // where there is room they stand beside it, until somebody puts them away
+  const split = useRef<HTMLDivElement>(null), hasRoom = useRoom(split, 760, read && tokens !== null), [listed, setListed] = useState(true);
   // a link in it is from where the file stands
   const from = useCallback((named: string): string => addressOf(pc, pane.id, named, folderOf(path), ends.linkFor), [pc.address, pane.id, path, ends.linkFor]);
   const picture = useCallback((named: string): string | null => pictureOf(pc.address, pane.id, named, folderOf(path)), [pc.address, pane.id, path]);
@@ -162,7 +166,8 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
   const raw = urlOf(pc.address, pane.id, path, { v: opened.tag }), isDocument = /\.(?:md|markdown|html?)$/i.test(path);
   return <Frame icon={FileText} name={nameOf(path)} {...about(pane, path, opened.size)} said={said} {...ends} tools={<>
     {reads && <Switch label={nameOf(path)}>{[true, false].map((as) => <button key={String(as)} type="button" className={PART_OF_SWITCH} aria-pressed={read === as} onClick={() => setRead(as)}>{!as ? t.source : isPage ? t.page : t.reading}</button>)}</Switch>}
-    {headings.length > 1 && <More label={t.contents} trigger={<TableOfContents size={16} />} choices={headings.map(({ at, depth, text }) => ({ id: String(at), icon: DEPTHS[depth]!, label: text, act: () => goTo(at) }))} />}
+    {headings.length > 1 && hasRoom && <button type="button" className={`${TOOL} aria-expanded:text-accent`} aria-label={t.contents} title={t.contents} aria-expanded={listed} onClick={() => setListed(!listed)}><TableOfContents size={16} /></button>}
+    {headings.length > 1 && !hasRoom && <More label={t.contents} trigger={<TableOfContents size={16} />} choices={headings.map(({ at, depth, text }) => ({ id: String(at), icon: DEPTHS[depth]!, label: text, act: () => goTo(at) }))} />}
     {opened.editable && <button type="button" className={TOOL} aria-label={t.edit} title={t.edit} onClick={onEdit}><Pencil size={16} /></button>}
     <Tools large={ends.large} pane={pane} path={path} whole={whole} again={() => { again(); setTries(tries + 1); }} choices={[...read ? [] : [{ icon: WrapText, label: wrap ? t.noWrap : t.wrap, act: () => setWrap(!wrap) }], ...opened.of ? [] : [{ icon: Copy, label: t.copyAll, act: () => void copyTold(opened.text, "text") }], ...alone(pc, pane, path, line, isDocument ? null : raw),
       ...isDocument && openAlone && !inOwnWindow() ? [{ icon: Code, label: t.openRaw, act: () => openAlone?.(raw) }] : []]} />
@@ -171,7 +176,8 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
     {givenUp && !read && <p role="status" className="flex-none border-b border-hair px-4 py-2 text-sm text-dim">{t.longToRead}</p>}
     {read && isPage ? page ? <page.Page key={`${pc.address} ${pane.id} ${path} ${tries}`} {...{ pc, pane, path }} text={opened.text} cut={!!opened.of} /> : <Awaited part={usePage} />
       : read && !tokens ? <Note>{t.opening}</Note>
-      : read ? <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><article className="says of-file mx-auto max-w-184 px-safe-4 py-4"><BoxAddress.Provider value={from}><PictureAddress.Provider value={picture}><Html.Provider value={html?.withHtml ?? asWritten}>{isReady ? <Drawn {...drawing} /> : <Awaited part={useHtml} />}</Html.Provider></PictureAddress.Provider></BoxAddress.Provider></article></div>
+      : read ? <div ref={split} className="flex min-h-0 flex-1"><div ref={scroller} className="min-w-0 flex-1 overflow-y-auto overscroll-contain"><article className="says of-file mx-auto max-w-184 px-safe-4 py-4"><BoxAddress.Provider value={from}><PictureAddress.Provider value={picture}><Html.Provider value={html?.withHtml ?? asWritten}>{isReady ? <Drawn {...drawing} /> : <Awaited part={useHtml} />}</Html.Provider></PictureAddress.Provider></BoxAddress.Provider></article></div>
+        {headings.length > 1 && hasRoom && listed && <Contents headings={headings} scroller={scroller} drawn={drawing} goTo={goTo} />}</div>
       : <Source path={path} text={opened.text} wrap={wrap} line={line} part={!!opened.of} />}
   </Frame>;
 }

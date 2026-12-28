@@ -7,7 +7,7 @@ import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
 /** In the order of today's settings, and then what only these screens do. */
-const ORDER: readonly Key[] = ["search", "find", "face", "write", "quote", "up", "down", "list", "begin", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "paneBefore", "paneAfter", "tabBefore", "tabAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter", "settings", "waiting", "mine"];
+const ORDER: readonly Key[] = ["search", "find", "face", "write", "quote", "up", "down", "list", "begin", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "reopen", "paneBefore", "paneAfter", "tabBefore", "tabAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter", "settings", "waiting", "mine"];
 const NAMES: Readonly<Record<string, string>> = MAC ? { ctrl: "⌃", alt: "⌥", meta: "⌘", shift: "Shift" } : { ctrl: "Ctrl", alt: "Alt", meta: "Meta", shift: "Shift" };
 const SHORT: Readonly<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Shift: "⇧" };
 /** The keys of a chord as they are written, ⌘ before Shift. */

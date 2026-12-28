@@ -4,7 +4,7 @@ import type { Words } from "./words.ts";
 export const zh: Words = {
   marks: { new: "新文件", changed: "自上次提交后有更改" },
   show: "显示", files: "文件", changesTab: "更改", documents: "文档", documentsOnly: "仅文档", noDocuments: "此文件夹中没有 Markdown 文件。", firstDocuments: (n) => `只查找了前 ${n} 个文档。其余的请打开下级文件夹查看。`, homeFolder: "主文件夹", readAgain: "刷新列表", openFiles: "已打开的文件", closeFile: (name) => `关闭 ${name}`,
-  compare: "比较", staged: "已暂存", commits: "提交", branch: "分支", fromCommit: "起始提交", toCommit: "目标提交", nameCommit: "请填写起始提交，然后按“比较”。", noBranch: "无分支", hideTests: "隐藏测试文件", showTests: "显示测试文件", noTests: "这里没有测试文件", testsHidden: (n) => `已隐藏 ${n} 个测试文件`, onlyTests: "这里仅更改了测试文件。",
+  compare: "比较", staged: "已暂存", commits: "提交", branch: "分支", fromCommit: "起始提交", toCommit: "目标提交", baseBranch: "比较的分支", mainBranch: "主分支", foldAround: "更改前后只显示一行", nameCommit: "请填写起始提交，然后按“比较”。", noBranch: "无分支", hideTests: "隐藏测试文件", showTests: "显示测试文件", noTests: "这里没有测试文件", testsHidden: (n) => `已隐藏 ${n} 个测试文件`, onlyTests: "这里仅更改了测试文件。",
   foldAll: "折叠所有文件夹", unfoldAll: "展开所有文件夹", oneColumn: "上下显示", twoColumns: "并排显示", noRoom: "并排显示需要更宽的区域", findInLines: "在这些行中查找", previous: "上一个匹配", nextMatch: "下一个匹配", closeSearch: "关闭搜索", noMatch: "无匹配", matchOf: (n, all) => `${n} / ${all}`, copyPatch: "复制补丁", emptyFile: "此文件为空。",
   findFile: "按名称查找文件", newFile: "新建文件", newFolder: "新建文件夹", make: "创建", nameOfNew: "名称，或 文件夹/名称", showHidden: "显示隐藏文件", hideHidden: "不显示隐藏文件", onlyHidden: "只有隐藏文件",
   notMade: "无法创建。", noneNamed: "没有匹配的文件。", severalNamed: (name, isFolder) => `有多个名为 ${name} 的${isFolder ? "文件夹" : "文件"}：`, moreNamed: "还有更多。", bestNamed: (n) => `只查看最匹配的 ${n} 个。请输入更多名称内容。`, emptyFolder: "空",
@@ -27,7 +27,7 @@ export const zh: Words = {
   noFile: {
     connection: "没有连接。", failed: "无法读取。", not_found: "没有这个文件。", secret: "Ovis 不会打开密钥、密码及其自身的记录。", too_large: "文本太长，无法在这里显示。",
     not_allowed: "电脑不允许此操作。", exists: "已有同名的内容。", invalid: "这个名称不能用于文件或文件夹。", linked: "此文件在磁盘上还有另一个名称，因此 Ovis 不会打开它。", older: "此电脑上的 Ovis 版本太旧，无法比较。请先更新它。", no_commit: "此仓库中没有这个提交。", no_file: "这不是普通文件。", moved: "文件刚刚被替换。请重试。",
-    outside: "只能编辑此终端文件夹之内的文件。", git_unavailable: "此电脑未安装 git。", no_repository: "此文件夹不在 Git 仓库中。", not_trusted: "此文件夹属于其他用户，因此 Git 不信任它。", no_base: "此仓库没有可供比较的主分支。", too_slow: "Git 未能及时响应。", read_only: "此设备只能查看。", drive_only: "只有已登录的设备才能执行此操作。", elsewhere: "这台电脑通过 herdr-core 连接，因此无法在此对其文件执行此操作。",
+    outside: "只能编辑此终端文件夹之内的文件。", git_unavailable: "此电脑未安装 git。", no_repository: "此文件夹不在 Git 仓库中。", not_trusted: "此文件夹属于其他用户，因此 Git 不信任它。", no_base: "此仓库没有可供比较的主分支。", no_shared: "该分支与当前分支没有共同的历史。", too_slow: "Git 未能及时响应。", read_only: "此设备只能查看。", drive_only: "只有已登录的设备才能执行此操作。", elsewhere: "这台电脑通过 herdr-core 连接，因此无法在此对其文件执行此操作。",
     ovis_missing: "此文件所在的电脑通过 herdr-core 连接：只有当那台电脑也在运行 Ovis 时才能在此打开，但未找到 Ovis。", ovis_off: "此文件所在的电脑没有运行 Ovis。请在那台电脑上启动它，然后即可打开。", ovis_old: "此文件所在电脑的 Ovis 版本太旧，无法在此打开。请先更新那台电脑上的 Ovis。",
   },
 };

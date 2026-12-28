@@ -7,6 +7,7 @@ import { More } from "../more.tsx";
 import { Clear, SEARCH, TOOL, useNarrow } from "../parts.tsx";
 import { language, since } from "../words.ts";
 import { t } from "./words.ts";
+import { along, firstRow } from "./along.ts";
 import { type Face, Faces, next } from "./faces.tsx";
 import { alike, editOf, folderOf, linkToFile, lostBy, lostNow, madeNow, MOST_NAMED, make, nameOf, sizeOf } from "./files.ts";
 import { type BoxProps, Frame, ROW } from "./frame.tsx";
@@ -93,7 +94,9 @@ export function FolderBox({ pc, pane, path, ends, folder, takes, reads, again }:
       <input ref={field} type="search" value={view.words} aria-label={t.findFile} placeholder={t.findFile} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" className={`min-w-0 flex-1 bg-transparent text-sm text-text outline-none touch:text-field ${SEARCH}`}
         onChange={({ target }) => { entered.current = ""; setNaming(null); change({ words: target.value }); }}
         onKeyDown={(event) => {
-          if (composes(event.nativeEvent) || !(words || documents)) return;
+          if (composes(event.nativeEvent)) return;
+          if (event.key === "ArrowDown" && !(words || documents)) { event.preventDefault(); firstRow(list.current!)?.focus(); }
+          if (!(words || documents)) return;
           const known = found.current?.dataset["of"] === words, first = known ? found.current!.querySelector("a") : null;
           if (event.key === "Enter") { if (known) first?.click(); else entered.current = words; }
           if (event.key === "ArrowDown" && first) { event.preventDefault(); first.focus(); }
@@ -110,7 +113,7 @@ export function FolderBox({ pc, pane, path, ends, folder, takes, reads, again }:
       change({ open: [...now.current.open.filter((one) => !way.includes(one)), ...way] });
       again();
     }} />}
-    <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-safe-2 py-2 pb-safe" onScroll={({ currentTarget }) => leave({ top: currentTarget.scrollTop })}><div>
+    <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-safe-2 py-2 pb-safe" onKeyDown={along} onScroll={({ currentTarget }) => leave({ top: currentTarget.scrollTop })}><div>
       {words || documents ? <Found key={`${hidden} ${documents}`} documents={documents} reads={reads} pc={pc} pane={pane} folder={folder} words={words} hidden={hidden} list={found} entered={entered} markOf={markOf} /> : <>
         <div className="flex">{above && <a data-within className={`${ROW} pl-2 text-dim`} href={linkToFile(pc, pane.id, above)}><FolderIcon size={16} className="flex-none" />{t.folderAbove}</a>}
           <a data-within className={`${TOOL} ml-auto size-7 text-dim touch:size-11`} href={linkToFile(pc, pane.id, "~")} aria-label={t.homeFolder} title={t.homeFolder}><House size={16} /></a></div>
