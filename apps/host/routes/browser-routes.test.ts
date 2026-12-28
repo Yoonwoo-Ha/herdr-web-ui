@@ -509,17 +509,17 @@ it("shows the page beside a pane on a line of its own to a person's window alone
       return await opened.promise ? { words, pictures, heard, says: (word: BrowserInput) => socket.send(JSON.stringify(word)), close: () => socket.close() } : null;
     };
     const [phone, viewer] = [signed("drive"), signed("watch")];
-    // whoever is not signed in or of another page, an agent of this PC, a program that says it is one, and a window that does not say with what room
+    // whoever is not signed in or of another page, an agent of this PC, a program that says it is one, and a window that says half of its room
     for (const [headers, query] of [
       [{ origin }, ROOM], [{ origin: "https://elsewhere.example", authorization: phone }, ROOM], [{ authorization: `Bearer ${token}` }, ROOM],
-      [{ origin, authorization: `Bearer ${token}`, "x-ovis-client": "sdk" }, ROOM], [{ origin, authorization: phone }, "viewer=v"],
+      [{ origin, authorization: `Bearer ${token}`, "x-ovis-client": "sdk" }, ROOM], [{ origin, authorization: phone }, "viewer=v&width=700"],
     ] as const) expect([headers, query, await line(headers, query)]).toEqual([headers, query, null]);
 
     const mine = (await line({ origin, authorization: phone }))!, watches = (await line({ origin, authorization: viewer }))!;
     await mine.heard(() => mine.words.length === 1 && watches.words.length === 1);
     expect([mine.words, watches.words]).toEqual([[{ type: "page", uses: true, page: null }], [{ type: "page", uses: false, page: null }]]);
     mine.says({ type: "open", url: PAGE });
-    const page = { loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
+    const page = { wide: 700, loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
     await mine.heard(() => frame !== null && mine.words.length > 2);
     expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", front, blank: true } });
     frame!({ data: `data:image/jpeg;base64,${Buffer.from("a picture").toString("base64")}`, width: 700, height: 500 });

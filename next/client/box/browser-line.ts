@@ -46,8 +46,8 @@ export class BrowserLine {
   readonly #watching = new Set<() => void>();
   #shown: Shown = { page: undefined, sent: null, uses: true, drawn: null, acts: NO_ACTS, lost: false, failed: null };
   #draw: (picture: ImageBitmap) => void = () => {};
-  /** The room there is, and what of it the PC was told. */
-  #room: Room = { width: 1, height: 1, sharpness: 1 };
+  /** The room there is, and what of it the PC was told; null for who only looks on, and leaves the page the size it has. */
+  #room: Room | null = null;
   #told = this.#room;
 
   #socket: WebSocket | null = null;
@@ -89,7 +89,7 @@ export class BrowserLine {
   };
 
   /** Shows the page with `draw` until what this returns is called. */
-  start(room: Room, draw: (picture: ImageBitmap) => void): () => void {
+  start(room: Room | null, draw: (picture: ImageBitmap) => void): () => void {
     const over = new AbortController(), { signal } = over;
     this.#room = room;
     this.#draw = draw;
@@ -114,8 +114,8 @@ export class BrowserLine {
   /** The room is another one. */
   size(room: Room): void {
     this.#room = room;
-    const { width, height, sharpness } = this.#told;
-    if ((width !== room.width || height !== room.height || sharpness !== room.sharpness) && this.say({ type: "size", ...room })) this.#told = room;
+    const told = this.#told;
+    if ((told?.width !== room.width || told?.height !== room.height || told?.sharpness !== room.sharpness) && this.say({ type: "size", ...room })) this.#told = room;
   }
 
   /** Whether it could be said now. */
@@ -156,9 +156,9 @@ export class BrowserLine {
 
   #connect = (): void => {
     clearTimeout(this.#retry);
-    const before = this.#socket, { width, height, sharpness } = this.#told = this.#room;
+    const before = this.#socket, room = this.#told = this.#room;
     this.#over();
-    const socket = this.#socket = openSocket(`${this.url}?${new URLSearchParams({ viewer: this.#viewer, width: String(width), height: String(height), sharpness: String(sharpness) } satisfies BrowserQuery)}`);
+    const socket = this.#socket = openSocket(`${this.url}?${new URLSearchParams({ viewer: this.#viewer, ...room && { width: String(room.width), height: String(room.height), sharpness: String(room.sharpness) } } satisfies BrowserQuery)}`);
     socket.binaryType = "arraybuffer";
     // the new one takes its place there, and the page keeps its size meanwhile
     before?.close();
@@ -237,7 +237,7 @@ export class BrowserLine {
     this.#show({ page: word.page, uses: word.uses, lost: false, ...blank && { drawn: null }, /* they are told anew on each connection */ ...(this.#greeted === null || !word.page) && { acts: NO_ACTS }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();
-    this.size(this.#room);
+    if (this.#room) this.size(this.#room);
     for (const what of [this.#given, this.#wants]) if (what) this.ask(what);
   }
   /** Whether a field asks there that is another one than was given files last. */

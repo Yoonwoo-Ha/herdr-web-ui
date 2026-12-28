@@ -1,6 +1,6 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
-import type { BrowserInput, Pc } from "../protocol/v1.ts";
+import type { BrowserInput, Pane, Pc } from "../protocol/v1.ts";
 import type { ScriptedBrowser } from "./browser.ts";
 import type { ScriptedPc } from "./server.ts";
 import { push } from "./shop.ts";
@@ -1050,6 +1050,202 @@ export const BROWSER_WAYS: Ways = {
     hasBack(pc, browser);
     await gone(waits(page));
     equal(browser.viewers.length, 0);
+  } },
+
+  "a web page beside a chat: on a phone one looks on, makes the page larger with two fingers, moves it with one, and goes back to the chat with a swipe": { size: { width: 390, height: 760 }, device: { platform: "iPhone", touch: 5 }, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc);
+    pc.put({ ...pc.entities.get("pc") as Pc, browses: true, glances: true });
+    browser.put({ front: "page", document: "d1" });
+    browser.draw(await shot(page, { width: 1280, height: 800, written: true }));
+    await open();
+    await tap(line(page).getByRole("link", { name: "Show it" }));
+    await see(picture(page));
+    /** Where that part of the page is on the screen. */
+    const at = async (x: number, y: number): Promise<{ x: number; y: number; width: number }> => { const { x: left, y: top, width, height } = (await picture(page).boundingBox())!; return { x: left + x * width, y: top + y * height, width }; };
+    await until(async () => Math.abs((await at(0, 0)).width - 390) < 4);
+    // it keeps its size
+    deepEqual([browser.rooms, await address(page).count()], [[], 0]);
+    const press = (n: number, x: number, y: number): void => {
+      const act = { n, at: Date.now(), kind: "click", name: `Go ${n}`, front: "page", document: "d1", box: { x, y, width: .08, height: .05 } } as const;
+      browser.act(act);
+      browser.act({ ...act, ends: "done" });
+    };
+    press(1, .8, .7);
+    await see(page.getByText("Press “Go 1”"));
+    // by itself it stays as it is
+    const whole = await at(0, 0);
+    ok(Math.abs(whole.width - 390) < 4);
+    equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    /** Each finger goes from the first to the last of its places, one after another. */
+    const drags = (...fingers: (readonly [x: number, y: number])[][]): Promise<void> => picture(page).evaluate((canvas, fingers) => {
+      const says = (type: string, id: number, [x, y]: readonly [x: number, y: number]): void => void canvas.dispatchEvent(new PointerEvent(type, { pointerId: id + 7, pointerType: "touch", clientX: x, clientY: y, bubbles: true }));
+      fingers.forEach((all, id) => says("pointerdown", id, all[0]!));
+      for (let step = 1; step < fingers[0]!.length; step++) fingers.forEach((all, id) => says("pointermove", id, all[step]!));
+      fingers.forEach((all, id) => says("pointerup", id, all.at(-1)!));
+    }, fingers);
+    // what lies between two fingers stays there as they go apart
+    const y = Math.round(whole.y) + 80, spot = { x: (200 - whole.x) / whole.width, y: (y - whole.y) / (whole.width * 800 / 1280) };
+    await drags([[180, y], [160, y], [140, y]], [[220, y], [240, y], [260, y]]);
+    const near = await at(spot.x, spot.y);
+    deepEqual([Math.round(near.width / whole.width), Math.abs(near.x - 200) < 2, Math.abs(near.y - y) < 2], [3, true, true]);
+    await drags([[100, 300], [130, 300], [160, 300]]);
+    const moved = await at(spot.x, spot.y);
+    deepEqual([Math.round(moved.x - near.x), Math.round(moved.y - near.y)], [60, 0]);
+    // nor does the agent take it elsewhere
+    press(2, .1, .1);
+    await see(page.getByText("Press “Go 2”"));
+    deepEqual(await at(spot.x, spot.y), moved);
+    await drags([[60, y], [100, y], [180, y]], [[340, y], [300, y], [200, y]]);
+    ok(Math.abs((await at(0, 0)).width - 390) < 4);
+    // a page that becomes theirs under the finger keeps them there
+    const finger = (type: string, x: number): Promise<void> => picture(page).evaluate((canvas, [type, x]) => { canvas.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", clientX: x, clientY: 300, bubbles: true })); }, [type, x] as const);
+    await finger("pointerdown", 100);
+    await finger("pointermove", 220);
+    browser.put({ taken: true });
+    await see(page.getByText("You have this page"));
+    await finger("pointerup", 220);
+    ok(Math.abs((await at(0, 0)).x - whole.x) < 2);
+    equal(new URL(page.url()).pathname, "/pane/pay/web/-");
+    browser.put({ taken: false });
+    await gone(page.getByText("You have this page"));
+    // where all of it is seen one finger leads back to the chat
+    await drags([[100, 300], [160, 300], [220, 300]]);
+    await until(() => new URL(page.url()).pathname === "/pane/pay");
+    deepEqual([browser.did, browser.rooms], [[], []]);
+  } },
+
+  "a web page beside a chat: on a phone somebody takes it over, presses, scrolls and writes with their fingers, and gives it back": { size: { width: 390, height: 760 }, device: { platform: "iPhone", touch: 5 }, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc);
+    pc.put({ ...pc.entities.get("pc") as Pc, browses: true, glances: true });
+    browser.put({ front: "page", document: "d1", wide: 1280 });
+    browser.draw(await shot(page, { width: 1280, height: 800 }));
+    await open("/pane/pay/web/-");
+    await see(picture(page));
+    await button(page, "Take over").tap();
+    await see(page.getByText("You have this page"));
+    const did = (type: string): object[] => browser.did.filter((one) => one.type === type), { x, y, width, height } = (await picture(page).boundingBox())!, keys = button(page, "Keyboard");
+    // a tap presses what is there, and brings no keyboard
+    await page.touchscreen.tap(x + width / 4, y + height / 2);
+    await until(() => did("pointer").some((one) => "do" in one && one.do === "up"));
+    const [press] = browser.did.filter((one) => one.type === "pointer" && one.do === "down");
+    ok(press?.type === "pointer" && Math.abs(press.x - .25) < .01 && Math.abs(press.y - .5) < .02 && press.document === "d1");
+    equal(await field(page).evaluate((field) => field === field.ownerDocument.activeElement), false);
+    // one that goes up turns the page, as far as it went there
+    const drag = (...all: number[]): Promise<void> => picture(page).evaluate((canvas, all) => {
+      const says = (type: string, y: number): void => void canvas.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", clientX: 200, clientY: y, bubbles: true }));
+      says("pointerdown", all[0]!);
+      for (const y of all.slice(1)) says("pointermove", y);
+      says("pointerup", all.at(-1)!);
+    }, all);
+    await drag(y + 200, y + 150, y + 100);
+    await until(() => Math.abs(browser.did.reduce((sum, one) => one.type === "wheel" ? sum + one.down : sum, 0) - 100 * 1280 / width) < 2);
+    // a mouse beside such a screen drags what is in the page
+    const turned = did("wheel").length, before = did("pointer").length;
+    await page.mouse.move(x + 40, y + 40);
+    await page.mouse.down();
+    await page.mouse.move(x + 100, y + 60, { steps: 3 });
+    await page.mouse.up();
+    await until(() => did("pointer").slice(before).some((one) => "do" in one && one.do === "up"));
+    equal(did("wheel").length, turned);
+    // Safari makes a press of two fingers that are lifted together
+    const { length } = did("pointer");
+    await picture(page).evaluate((canvas) => {
+      const says = (type: string, pointerId: number, clientX: number): void => void canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: "touch", clientX, clientY: 200, bubbles: true }));
+      for (const id of [7, 8]) says("pointerdown", id, 180 + (id - 7) * 40);
+      for (const id of [7, 8]) says("pointerup", id, 180 + (id - 7) * 40);
+      for (const type of ["mousemove", "mousedown", "mouseup", "click"]) canvas.dispatchEvent(new MouseEvent(type, { clientX: 200, clientY: 200, detail: 1, bubbles: true, cancelable: true }));
+    });
+    equal(did("pointer").length, length);
+    // letters under 16 pixels have Safari enlarge all of the screen
+    ok(await address(page).evaluate((one) => parseFloat(getComputedStyle(one).fontSize)) >= 16);
+    // and across it does not lead away from what they do there
+    equal(new URL(page.url()).pathname, "/pane/pay/web/-");
+    await keys.tap();
+    await typesThere(page);
+    await page.keyboard.type("hi");
+    await until(() => browser.did.filter((one) => one.type === "key" && one.do === "down").map((one) => "key" in one ? one.key : "").join("") === "hi");
+    /** What stands in the page by all that it was told since. */
+    const wrote = (from: number): string => {
+      let text = "", open = "";
+      for (const one of browser.did.slice(from)) {
+        if (one.type === "composing") open = one.text;
+        if (one.type === "text") { text += one.text; open = ""; }
+        if (one.type === "key" && one.do === "down") text = one.key === "Backspace" ? text.slice(0, -1) : text + one.key;
+      }
+      return text + open;
+    };
+    /** As an iPhone tells of each key: it says of no letter that a syllable is written, and takes that back to put the next one there. It keeps the last one of a field, and puts it there again where that was emptied. */
+    const strikes = (...keys: (readonly [key: string, takes: number, puts: string])[]): Promise<void> => page.evaluate((keys) => {
+      const all = globalThis as { kept?: { field: Element; last: string } | undefined };
+      for (const [key, takes, puts] of keys) {
+        const field = document.activeElement as HTMLTextAreaElement, input = (inputType: string, value: string): void => { field.value = value; field.dispatchEvent(new InputEvent("input", { inputType, bubbles: true })); };
+        const hears = (type: string): boolean => document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+        const { kept } = all, lost = kept?.field === field && !field.value.endsWith(kept.last) && /[ㄱ-힣]/.test(key) ? kept.last : "";
+        if (hears("keydown") && (key === "Backspace" || hears("keypress"))) {
+          if (takes || lost) input("deleteContentBackward", field.value.slice(0, -(takes || 1)));
+          if (puts) input("insertText", field.value + lost + puts);
+          all.kept = /[ㄱ-힣]$/.test(field.value) ? { field, last: field.value.slice(-1) } : undefined;
+        }
+        hears("keyup");
+      }
+    }, keys);
+    const korean = browser.did.length;
+    await strikes(["ㅇ", 0, "ㅇ"], ["ㅏ", 1, "아"], ["ㄴ", 1, "안"], ["ㄴ", 0, "ㄴ"], ["ㅕ", 1, "녀"], ["ㅇ", 1, "녕"]);
+    await until(() => wrote(korean) === "안녕");
+    // a letter of the last syllable, that syllable, and one that the page has for good
+    await strikes(["Backspace", 1, "녀"]);
+    await until(() => wrote(korean) === "안녀");
+    await strikes(["Backspace", 1, "ㄴ"], ["Backspace", 1, ""], ["Backspace", 1, "아"]);
+    await until(() => wrote(korean) === "아");
+    await strikes(["ㅁ", 1, "암"], [" ", 0, " "], ["ㄱ", 0, "ㄱ"], ["ㅡ", 1, "그"]);
+    await until(() => wrote(korean) === "암 그");
+    // a tap elsewhere, or Enter: nothing of the last syllable comes along
+    for (const ends of [() => page.touchscreen.tap(x + width / 2, y + height / 4), () => page.keyboard.press("Enter")]) {
+      const ended = browser.did.length, over = (): boolean => browser.did.slice(ended).some((one) => (one.type === "pointer" || one.type === "key" && one.key === "Enter") && one.do === "up");
+      await ends();
+      await until(over);
+      await until(async () => await page.evaluate(() => (document.activeElement as HTMLTextAreaElement).value) === " ");
+      const from = browser.did.length;
+      await strikes(["ㄴ", 0, "ㄴ"], ["ㅏ", 1, "나"]);
+      await until(() => wrote(from) === "나");
+      equal(browser.did.slice(from).some((one) => one.type === "key" && one.key === "Backspace"), false);
+    }
+    await typesThere(page);
+    // the keyboard takes half of the room: what was pressed low on an enlarged page is seen over it
+    await picture(page).evaluate((canvas, y) => {
+      const says = (type: string, pointerId: number, clientX: number): void => void canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: "touch", clientX, clientY: y, bubbles: true }));
+      for (const [type, by] of [["pointerdown", 20], ["pointermove", 60], ["pointerup", 60]] as const) for (const id of [7, 8]) says(type, id, 200 + (id === 7 ? -by : by));
+    }, y + 200);
+    await page.touchscreen.tap(200, y + 300);
+    const low = async (): Promise<number> => { const now = (await picture(page).boundingBox())!; return now.y + now.height * place; }, large = (await picture(page).boundingBox())!, place = (y + 300 - large.y) / large.height;
+    ok(large.width > 1_000);
+    await page.setViewportSize({ width: 390, height: 420 });
+    await until(async () => await low() < 400 && await low() > y);
+    await page.setViewportSize({ width: 390, height: 760 });
+    // the one of the two fields that has not the keys is nobody's to come to
+    deepEqual(await page.locator("textarea[aria-hidden=true]").evaluateAll((all) => all.map((one) => (one as HTMLElement).tabIndex)), [-1]);
+    // the keyboard of an Android phone tells of no key, but of what became of the field
+    const taken = browser.did.length;
+    await field(page).evaluate((field) => { (field as HTMLTextAreaElement).value = ""; field.dispatchEvent(new InputEvent("input", { inputType: "deleteContentBackward", bubbles: true })); });
+    await until(() => ["down", "up"].every((what) => browser.did.slice(taken).some((one) => one.type === "key" && one.do === what && one.key === "Backspace")));
+    await keys.tap();
+    await until(async () => await field(page).evaluate((field) => field !== field.ownerDocument.activeElement));
+    browser.put({ pick: { id: "p1", kind: "list", x: .1, y: .1, width: .1, height: .03, value: "0", options: [{ label: "One" }, { label: "Two" }] } });
+    const two = page.getByRole("option", { name: "Two" });
+    ok((await two.boundingBox())!.height >= 44);
+    await two.tap();
+    await until(() => browser.did.some((one) => one.type === "pick" && one.value === "1"));
+    equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    await button(page, "Give back").tap();
+    await see(page.getByText("Claude Code is using it"));
+    // of a terminal without an agent nobody would have it back, and they write there all the same
+    browser.put({ taken: true, driven: false });
+    pc.put({ ...pc.entities.get("pane:pay") as Pane, agent: null });
+    await gone(button(page, "Hand it to Claude Code"));
+    await keys.tap();
+    await typesThere(page);
+    // it had the size that it has all the while
+    deepEqual(browser.rooms, []);
   } },
 
   "a web page beside a chat: who may only watch reads what an agent asks for there, and is sent nowhere for it": { ...PC, async walk({ page, pc, open }) {

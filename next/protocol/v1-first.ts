@@ -78,6 +78,8 @@ export const Pc = z.object({
   lost: z.optional(time),
   /** It shows the web pages beside its panes, and lets a person use them and open one (/v1/panes/:pane/browser), which an older one does not. */
   browses: z.optional(z.literal(true)),
+  /** Who gives no room for such a page is shown it all the same (BrowserQuery), as a phone that only looks on. */
+  glances: z.optional(z.literal(true)),
   /** The web pages that a person has though their pane, which was `pane`, is gone: each is at /v1/panes/:pane/browser by its own `id`. */
   pages: z.optional(z.array(z.object({ id, pane: id }))),
 });

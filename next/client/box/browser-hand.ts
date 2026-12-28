@@ -1,4 +1,5 @@
 import type { PageAct } from "../../protocol/v1.ts";
+import type { Near } from "./browser-near.ts";
 import { Quiet, type Spot } from "./browser-quiet.ts";
 
 /** What is drawn over the page. All of it stands in one box as large as the picture, and nothing of it takes a press. */
@@ -62,6 +63,7 @@ export class Hand {
   constructor(private readonly parts: HandParts, private readonly picture: HTMLCanvasElement, private readonly given: {
     drawn: () => Drawn | null; manner: () => Manner; says: (act: PageAct) => string;
     /** The next picture waits until then. */ holds: (until: Promise<void>) => void;
+    /** On a phone, how near one looks. There is no room for words over the picture there: the row over the page has them. */ near?: Pick<Near, "by"> | undefined;
   }) {}
 
   /** What the agent has done by now. What was over before somebody came is not shown anew. */
@@ -271,8 +273,8 @@ export class Hand {
     // the picture under it, a little larger, so that its edge bends what is there
     const pen = glass.getContext("2d")!, side = glass.width = glass.height = Math.round(GLASS * dots), part = side / 1.3;
     pen.drawImage(this.picture, x * dots - part / 2, y * dots - part / 2, part, part, 0, 0, side, side);
-    const at = `translate(${x - GLASS / 2}px, ${y - GLASS / 2}px)`;
-    void this.#move(glass, [{ transform: `${at} scale(.3)`, opacity: 0 }, { transform: `${at} scale(.62)`, opacity: 1, offset: .25 }, { transform: `${at} scale(1.1)`, opacity: 0 }], 460).catch(() => {});
+    const at = `translate(${x - GLASS / 2}px, ${y - GLASS / 2}px)`, by = this.given.near?.by ?? 1;
+    void this.#move(glass, [{ transform: `${at} scale(${.3 / by})`, opacity: 0 }, { transform: `${at} scale(${.62 / by})`, opacity: 1, offset: .25 }, { transform: `${at} scale(${1.1 / by})`, opacity: 0 }], 460).catch(() => {});
   }
 
   #leavesDot({ x, y, width, height }: Spot): void {
@@ -297,6 +299,7 @@ export class Hand {
 
   /** What it does stands beside that, where nothing is written; where there is no such place the row over the page says it alone. `also`: what it goes to next. */
   async #speaks(act: PageAct, spot: Spot | null, also: readonly Spot[] = []): Promise<void> {
+    if (this.given.near) return;
     const { says, words } = this.parts, { width } = this.#size(), isFull = this.given.manner() === "full", said = ++this.#said, isSame = this.#spoke === act.n;
     this.#spoke = act.n;
     if (Number(getComputedStyle(says).opacity) > 0) await this.#fades(says, 0, 70);

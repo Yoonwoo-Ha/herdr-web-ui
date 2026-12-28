@@ -49,7 +49,7 @@ export class List {
   /** By pane, until when it is looked at because something was typed into it. */
   #expected = new Map<string, number>();
 
-  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null)) {
+  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null)) {
     this.#pulls = new Pulls(chats);
     this.#called = new Called(chats);
     this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true, locks: true };

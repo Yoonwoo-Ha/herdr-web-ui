@@ -63,7 +63,7 @@ export class ScriptedBrowser {
   open(wire: Wire): void {
     const { viewer, width, height, sharpness } = BrowserQuery.parse(Object.fromEntries(wire.data.query));
     this.viewers.push(viewer);
-    this.rooms.push(`${width}x${height}@${sharpness}`);
+    if (width) this.rooms.push(`${width}x${height}@${sharpness}`);
     this.sent = this.seen = 0;
     this.#wires.add(wire);
     this.#tell(wire);

@@ -214,6 +214,20 @@ it("names the field that got none of its files, and knows still what another one
   expect([files.given.map(([, file]) => file), one.words.slice(1), files.gone]).toEqual([["1", "2"], [{ type: "failed", why: "file", file: "1" }], ["a.pdf"]]);
 });
 
+it("shows a page to who gives no room for it, and leaves that the size it has", async () => {
+  const { browsers, sizes, is } = host(), picture = new Uint8Array([1]);
+  await is({ picture });
+  const glance = (query: string) => {
+    const pictures: unknown[] = [], wired = browsers.connect("p", new URLSearchParams(query), true);
+    wired?.bind({ send: (message: string | Uint8Array) => { if (typeof message !== "string") pictures.push(message); }, close: () => {} });
+    return wired && pictures;
+  };
+  expect(glance("viewer=phone")).toEqual([picture]);
+  open(browsers, "window");
+  glance("viewer=another");
+  expect([sizes, glance("viewer=half&width=700")]).toEqual([[["one", room(700)]], null]);
+});
+
 it("gives a page a file of somebody's own device, sent as one for a message is, and one of the folder of its pane, but no key", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "page-files-"))), shop = join(root, "shop"), state = join(root, "ovis"), until = async (is: () => boolean): Promise<void> => { while (!is()) await Bun.sleep(5); };
   try {

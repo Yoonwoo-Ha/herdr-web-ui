@@ -32,6 +32,7 @@ const en = {
       : kind === "press" ? name ? `Press ${name}` : "Press a key" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "Scroll sideways" : down < 0 ? "Scroll up" : "Scroll down" : kind === "navigate" ? name ? `Go to ${name}` : "Load the page" : kind === "close-window" ? "Close the window" : kind === "answer-dialog" ? "Answer the page" : what ? `Press ${what}` : "Press here";
     return ends === "failed" ? `${does}: ${why === "missing" ? "not on the page" : why === "hidden" ? "not shown" : why === "covered" ? "something covers it" : why === "unloaded" ? "did not load" : why === "dialog" ? "the page asks something first" : "did not work"}` : ends === "stopped" ? `${does}: stopped` : does;
   },
+  keyboard: "Keyboard",
   terminalClosed: "The terminal it was opened from is closed",
   noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
   pageClosed: "This page is closed.", onlyWatches: "This device may only watch, and is not shown the page.",
@@ -72,6 +73,7 @@ const ko: Words = {
       : kind === "press" ? name ? `${name} 키 누르기` : "키 누르기" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "옆으로 스크롤" : down < 0 ? "위로 스크롤" : "아래로 스크롤" : kind === "navigate" ? name ? `${name} 열기` : "페이지 불러오기" : kind === "close-window" ? "창 닫기" : kind === "answer-dialog" ? "페이지의 질문에 답하기" : what ? `${what} 누르기` : "여기 누르기";
     return ends === "failed" ? `${does}: ${why === "missing" ? "페이지에 없어요" : why === "hidden" ? "보이지 않아요" : why === "covered" ? "다른 것에 가려져 있어요" : why === "unloaded" ? "불러오지 못했어요" : why === "dialog" ? "페이지가 먼저 답을 기다려요" : "하지 못했어요"}` : ends === "stopped" ? `${does}: 멈춤` : does;
   },
+  keyboard: "키보드",
   terminalClosed: "이 페이지를 연 터미널은 닫혔어요",
   noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,
   pageClosed: "닫힌 페이지예요.", onlyWatches: "이 기기는 보기만 할 수 있어서 페이지를 보여 주지 않아요.",

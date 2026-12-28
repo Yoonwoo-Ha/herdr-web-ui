@@ -233,8 +233,8 @@ export const linkTo = (pc: PcView, pane: string, face = faceOf(pc, pane)): strin
 /** Whether new work can be begun on a PC from this device. */
 export const canBegin = (pcs: readonly PcView[], pc: PcView): boolean => !ownOf(pcs).watch && !pc.watch && !isSaid(pc);
 export const linkToNew = (pc: PcView, workspace: string): string => `${HOME}${pc.address}/new/${encodeURIComponent(workspace)}`;
-/** Whether somebody can use the web pages beside the panes of that PC on this device. */
-export const showsPages = (pc: PcView): boolean => !touch && !pc.watch && pcOf(pc)?.browses === true;
+/** Whether this device shows the web pages beside the panes of that PC. */
+export const showsPages = (pc: PcView): boolean => !pc.watch && pcOf(pc)?.browses === true && (!touch || pcOf(pc)?.glances === true);
 /** Its agent waits for an answer, though it may go on meanwhile. */
 export const needs = ({ status, asks }: Pane): boolean => status === "blocked" || !!asks;
 /** It goes no further until somebody looks: it asks, or its turn failed. */

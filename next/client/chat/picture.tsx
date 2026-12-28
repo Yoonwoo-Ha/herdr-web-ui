@@ -2,6 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, Maximize2, Minus, Plus, Scan, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBack } from "../back.ts";
+import { drags, type Point } from "../fingers.ts";
 import { TOOL } from "../parts.tsx";
 import { t as files } from "../box/words.ts";
 import { download } from "../way.ts";
@@ -42,7 +43,6 @@ export function Figure({ code, children }: { code: string; children: ReactNode }
   return figure ? <Picture {...figure}>{children}</Picture> : <>{children}</>;
 }
 
-export interface Point { x: number; y: number }
 /** Where the picture lies in the window: its corner, and how large one of its points is. */
 interface View extends Point { scale: number }
 
@@ -93,16 +93,14 @@ export function Viewer({ src, name, at, file, nearby, lost, close }: { src: stri
   };
   const middle = (): Point => ({ x: stage.current!.clientWidth / 2, y: stage.current!.clientHeight / 2 }), move = (x: number, y: number): void => setView((view) => view && { ...view, x: view.x + x, y: view.y + y });
   const onPointerMove = ({ pointerId, clientX: x, clientY: y }: PointerEvent): void => {
-    const all = fingers.current, before = all.get(pointerId), other = [...all].find(([id]) => id !== pointerId)?.[1];
+    const all = fingers.current, before = all.get(pointerId);
     if (!before) return;
     // a finger that rests trembles
-    if (!moved.current && !other && Math.hypot(x - before.x, y - before.y) < 5) return;
+    if (!moved.current && all.size === 1 && Math.hypot(x - before.x, y - before.y) < 5) return;
     moved.current = true;
-    all.set(pointerId, { x, y });
-    if (!other) return move(x - before.x, y - before.y);
-    const apart = (one: Point): number => Math.max(1, Math.hypot(one.x - other.x, one.y - other.y));
-    zoom(apart({ x, y }) / apart(before), { x: (before.x + other.x) / 2, y: (before.y + other.y) / 2 });
-    move((x - before.x) / 2, (y - before.y) / 2);
+    const { across, down, by, at } = drags(all, pointerId, { x, y })!;
+    if (by !== 1) zoom(by, at);
+    move(across, down);
   };
   const up = ({ pointerId }: PointerEvent): void => { fingers.current.delete(pointerId); };
   const onKeyDown = (event: KeyboardEvent): void => {

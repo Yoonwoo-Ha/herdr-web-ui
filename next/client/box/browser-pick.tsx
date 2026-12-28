@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { type CSSProperties, Fragment, type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
+import { touch } from "../settings.ts";
 import type { Takes } from "./browser-asks.tsx";
 import type { Page } from "./browser-line.ts";
 import { t } from "./browser-words.ts";
@@ -22,6 +23,9 @@ function useKeys(one: RefObject<HTMLElement | null>, { takes, picks, back }: Pic
   }, []);
   return () => { if (document.hasFocus()) picks(); };
 }
+
+/** With a finger it stands below the page and is as large as that needs, however large the page is shown. */
+const BELOW: CSSProperties = { left: 8, right: 8, bottom: 8, maxHeight: "60%" };
 
 /** What a field of the page would open. Its browser shows that in a window of its own, which is in no picture: so it stands here, where the field is, over the picture that it lies in. */
 export function PagePick({ picks, ...given }: Picks) {
@@ -51,7 +55,7 @@ function Field(given: Picks) {
     // too long after they pressed something a browser does not open it by itself: then they press its sign
     try { input.current!.showPicker(); } catch { /* it stands there all the same */ }
   });
-  return <input ref={input} type={kind} aria-label={t.yourChoice} defaultValue={value} min={min} max={max} step={step} className={`${LOOK} min-h-7 rounded-md px-1.5 text-strong focus:border-accent`} style={{ left: parts(x), top: parts(y), minWidth: parts(width), height: parts(height) }}
+  return <input ref={input} type={kind} aria-label={t.yourChoice} defaultValue={value} min={min} max={max} step={step} className={`${LOOK} min-h-7 rounded-md px-1.5 text-strong focus:border-accent touch:text-field`} style={touch ? { ...BELOW, height: 48 } : { left: parts(x), top: parts(y), minWidth: parts(width), height: parts(height) }}
     onBlur={leaves} onKeyDown={(event) => { event.stopPropagation(); if (event.key !== "Escape" && event.key !== "Enter") return; event.preventDefault(); back(); }} />;
 }
 
@@ -92,17 +96,17 @@ function List(given: Picks) {
       find(word.current.letters);
     }
   }
-  const place: CSSProperties = {
+  const place: CSSProperties = touch ? BELOW : {
     minWidth: parts(width), ...x + width / 2 > 0.5 ? { right: parts(1 - x - width), maxWidth: parts(x + width) } : { left: parts(x), maxWidth: parts(1 - x) },
     ...above ? { bottom: parts(1 - y), maxHeight: parts(y) } : { top: parts(y + height), maxHeight: parts(1 - y - height) },
   };
   return <>
     {/* a press on the field closes it, as in any browser */}
-    <i className="absolute" style={{ left: parts(x), top: parts(y), width: parts(width), height: parts(height) }} onMouseDown={(event) => { event.preventDefault(); choose(); }} />
+    <i className="absolute touch:hidden" style={{ left: parts(x), top: parts(y), width: parts(width), height: parts(height) }} onMouseDown={(event) => { event.preventDefault(); choose(); }} />
     <ul ref={list} role="listbox" tabIndex={-1} aria-label={t.yourChoice} aria-activedescendant={at < 0 ? undefined : `${id}${at}`} className={`${LOOK} overflow-y-auto overscroll-contain rounded-lg p-1 text-text shadow-menu [scrollbar-width:thin]`} style={place} onKeyDown={onKeyDown} onBlur={leaves}>
       {options.map(({ label, group, off }, i) => <Fragment key={i}>
         {group !== undefined && group !== options[i - 1]?.group && <li role="presentation" className="truncate px-2 pt-2 pb-1 text-xs font-semibold text-dim">{group}</li>}
-        <li id={`${id}${i}`} role="option" aria-selected={i === chosen} aria-disabled={off} data-at={i === at ? "" : undefined} className="flex min-h-7.5 cursor-default items-center gap-1.5 rounded-sm pr-3 pl-1.5 aria-disabled:opacity-50 aria-selected:font-semibold aria-selected:text-strong data-at:bg-hover" onPointerMove={() => { if (!off && i !== at) setAt(i); }} onClick={() => choose(i)}>
+        <li id={`${id}${i}`} role="option" aria-selected={i === chosen} aria-disabled={off} data-at={i === at ? "" : undefined} className="flex min-h-7.5 touch:min-h-11 touch:text-base cursor-default items-center gap-1.5 rounded-sm pr-3 pl-1.5 aria-disabled:opacity-50 aria-selected:font-semibold aria-selected:text-strong data-at:bg-hover" onPointerMove={() => { if (!off && i !== at) setAt(i); }} onClick={() => choose(i)}>
           <Check size={14} className={`flex-none text-accent ${i === chosen ? "" : "invisible"}`} aria-hidden /><span className="truncate" title={label}>{label || "\u00a0"}</span></li>
       </Fragment>)}
       {more && <li role="presentation" className="px-2 py-1.5 text-xs text-dim">{t.notListed(more)}</li>}

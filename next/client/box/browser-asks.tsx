@@ -7,7 +7,7 @@ type Dialog = NonNullable<Page["dialog"]>;
 /** Gives what stands over the page the keyboard, if the page had that: somebody who writes elsewhere stays there. Whether it has it. */
 export type Takes = (one: HTMLElement) => boolean;
 
-const BUTTON = "flex h-8 flex-none items-center justify-center rounded-md px-3.5 text-xs font-semibold disabled:opacity-50";
+const BUTTON = "flex h-8 flex-none items-center justify-center rounded-md px-3.5 text-xs font-semibold disabled:opacity-50 touch:h-11 touch:text-sm";
 export const FIRST = `${BUTTON} bg-primary text-on-primary hover:opacity-90`, PLAIN = `${BUTTON} border border-hair-strong bg-key text-text hover:text-strong`;
 
 /**
@@ -42,7 +42,7 @@ export function PageDialog({ dialog: { kind, from, says, value = "" }, answers, 
   return <Asks role="alertdialog" aria-describedby={id} site={site} says={leaves ? site : t.says(site)} no={answers && (() => answers(false))} takes={takes} back={back}>
     <form className="contents" onSubmit={(event) => { event.preventDefault(); answers?.(true, asks ? text : undefined); }}>
       <p id={id} className="min-h-0 overflow-y-auto whitespace-pre-wrap text-strong wrap-anywhere empty:hidden">{leaves ? <><b className="font-semibold">{t.leavesPage}</b>{"\n"}{t.mayBeLost}</> : says}</p>
-      {asks && <input data-first className="h-8 flex-none rounded-md border border-hair-strong bg-input px-2.5 text-strong outline-none focus:border-accent" aria-label={t.yourAnswer} autoComplete="off" readOnly={!answers} value={text} onChange={({ target }) => setText(target.value)} onFocus={({ target }) => target.select()} />}
+      {asks && <input data-first className="h-8 flex-none rounded-md border border-hair-strong bg-input px-2.5 text-strong outline-none focus:border-accent touch:h-11 touch:text-field" aria-label={t.yourAnswer} autoComplete="off" readOnly={!answers} value={text} onChange={({ target }) => setText(target.value)} onFocus={({ target }) => target.select()} />}
       {answers && <div className="flex flex-none justify-end gap-2">
         {kind !== "alert" && <button type="button" disabled={lost} className={PLAIN} onClick={() => answers(false)}>{leaves ? t.stay : t.cancel}</button>}
         <button data-first type="submit" disabled={lost} className={FIRST}>{leaves ? t.leave : t.ok}</button>

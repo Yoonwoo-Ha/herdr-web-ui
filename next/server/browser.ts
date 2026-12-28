@@ -124,7 +124,8 @@ interface Viewer {
   pane: string;
   wire: Wire | null;
   uses: boolean;
-  room: Room;
+  /** null for one that only looks on. */
+  room: Room | null;
   /** What it was told last on this connection, and which picture. `waits`: how large those are that it has not said to have shown, and `seen` how many came before. */
   told: string;
   shown: Uint8Array | null;
@@ -170,7 +171,7 @@ export class Browsers {
   connect(pane: string, query: URLSearchParams, may: boolean, until?: Until): Wired | null {
     const asked = BrowserQuery.safeParse(Object.fromEntries(query));
     if (!asked.success) return null;
-    const { viewer: name, watches, ...room } = asked.data, uses = may && !watches, key = `${uses} ${pane} ${name}`;
+    const { viewer: name, watches, width, height, sharpness } = asked.data, room = width && height && sharpness ? { width, height, sharpness } : null, uses = may && !watches, key = `${uses} ${pane} ${name}`;
     let mine: Wire | undefined, over: (() => void) | undefined;
     /** Whether no other connection of the same viewer has followed this one. */
     const is = (): boolean => mine !== undefined && this.#viewers.get(key)?.wire === mine;
@@ -309,7 +310,7 @@ export class Browsers {
   #size(): void {
     const rooms = new Map([...this.#viewers.values()].flatMap(({ pane, uses, room }) => {
       const page = uses ? this.pages.of(pane)?.id : undefined;
-      return page === undefined ? [] : [[page, room] as const];
+      return page === undefined || !room ? [] : [[page, room] as const];
     }));
     for (const page of new Set([...this.#sized.keys(), ...rooms.keys()])) {
       const room = rooms.get(page);
