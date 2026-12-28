@@ -18,7 +18,9 @@ export type Answered = "done" | "changed" | "expired" | "old_sign_in" | "other_s
 export interface Joining { readonly id: string; /** Whose account it waits for: the sign-in as `Way.signedInAs` names it. */ readonly as: string; readonly name: string; readonly os: string | null; readonly country: string | null; readonly city: string | null; readonly at: number; readonly until: number; readonly add: () => Promise<Answered>; readonly refuse: () => Promise<Answered> }
 
 /** Why something of the account was not done. `new_way_in`: the way somebody signed in by was only just added to it. */
-export type AccountRefusal = "signed_out" | "unreachable" | "old_sign_in" | "other_sign_in" | "new_way_in" | "too_many" | "came_back" | "renews" | "failed";
+export type AccountRefusal = "signed_out" | "unreachable" | "old_sign_in" | "other_sign_in" | "new_way_in" | "too_many" | "came_back" | "renews" | WayRefusal | "failed";
+/** Of a way to sign in. `in_use`: another account has it. */
+export type WayRefusal = "in_use" | "has_it" | "last_way" | "two_step" | "two_step_unknown" | "denied";
 export type SignInEnd = "done" | "leaves" | "cancelled" | "denied" | "expired" | "unreachable" | "other" | "failed";
 type Removes = { readonly remove?: () => Promise<AccountRefusal | null> };
 /** One without `remove` cannot be removed from here. */
@@ -30,10 +32,18 @@ export interface SignedIn {
   /** null: the service does not tell. */
   readonly devices: () => Promise<readonly AccountDevice[] | null>; readonly pcs: () => Promise<readonly AccountPc[]>;
   readonly signOut: () => Promise<void>;
+  /** By whom one signs in to the account, null where the service does not say. One without `remove` is the only one, or the one of this very sign-in. */
+  readonly ways: () => Promise<SignInWaysNow | null>;
   /** What ends more than this sign-in, each only once somebody has said yes to it. `elsewhere`: not by a sign-in made with a code; `later`: not yet by a way of signing in that was only just added. */
   readonly ends: () => Promise<{ readonly signOutEverywhere: () => Promise<AccountRefusal | null>; readonly deleteAccount: () => Promise<AccountRefusal | null> } | "elsewhere" | "later">;
   /** Brings the PC of this page into the account. Where another device has to say yes, `taken` asks whether one has, for this very request. Not where no PC has served the page. */
   readonly addThisPc?: () => Promise<"done" | "relay_off" | "refused" | AccountRefusal | { readonly taken: () => Promise<"done" | "waits" | "expired" | "declined" | "stopped" | "refused"> }>;
+}
+export interface SignInWaysNow {
+  readonly ways: readonly ({ readonly provider: string } & Removes)[];
+  /** Those that can be added from here: `leaves` where the page goes to their own. null: from this page none is. */ readonly adds: readonly { readonly provider: string; readonly add: () => Promise<"done" | "leaves" | AccountRefusal | null> }[] | null;
+  /** Until when nothing of this may be changed, as the way of this sign-in was only just added. */ readonly settles: number | null;
+  /** The latest first. */ readonly changes: readonly { readonly kind: "add" | "remove" | "merge_in"; readonly provider: string; readonly how?: "email" | "not_me" | "fold" | undefined; readonly at: number; readonly device: number | null }[];
 }
 export interface Account {
   /** By whom one signs in here; `ovis` is a page of the service's own that asks. */ readonly ways: readonly string[];

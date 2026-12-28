@@ -31,7 +31,7 @@ function whyNot(error: unknown): Answered {
 
 /** Who is signed in to the account on this device, as `Joining.as` names them. */
 export async function signedInAs(): Promise<string | null> { const session = await indexedAccountStore.get("session"); return session ? asOf(session) : null; }
-export const asOf = ({ account, sign_in_id }: AccountSession): string => `${account} ${sign_in_id}`;
+export const asOf = ({ account, sign_in_id }: Pick<AccountSession, "account" | "sign_in_id">): string => `${account} ${sign_in_id}`;
 
 type Listed = DirectoryPc & { readonly listing_id: string };
 /** The PCs that wait to be added to the account somebody is signed in to here: not those whose time ran out, nor those that were put away on this device, also in the earlier screens. */

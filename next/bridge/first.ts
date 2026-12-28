@@ -7,12 +7,13 @@ import { type AccountSession, indexedAccountStore, type PendingPairing } from ".
 import { addressLabel } from "../../packages/protocol/pc-address.ts";
 import { type Blocked, type Entrance, FAILURES, type Refused, showFirst } from "../client/first.tsx";
 import { nextAddress, nextHome, setReady, takeBlocked } from "./lib/nextShell.ts";
-import { account } from "./account.ts";
+import { account, refusal } from "./account.ts";
 import { answerRings } from "./alerts.ts";
 import { forgetHere, forgetPairing, pairHere, type RelayOffer, takePendingKey } from "./lib/account/first.ts";
 import { signInFor } from "./lib/account/heldSignIn.ts";
 import { linkOf } from "./lib/account/links.ts";
 import { trySignInKey } from "./lib/account/signInKey.ts";
+import { addEnds } from "./lib/account/ways.ts";
 import { appShell, STORE_PAGES } from "./lib/appShell.ts";
 import { callNative, hasNativeMethod, hasNativePlugin, inNativeApp } from "./lib/nativeApp.ts";
 import { thisDeviceLabel } from "./lib/phone.ts";
@@ -48,7 +49,7 @@ const warn = (what: string, error: unknown): void => { console.warn(`Ovis: ${wha
 /** Where a newer one of this app is had. */
 const platform = appShell()?.platform;
 /** What somebody is asked about: a PC by the relay, or the page of one by its address, which takes the code there by itself. */
-let asked: PendingPairing | URL | null = null, ended: Entrance["ended"];
+let asked: PendingPairing | URL | null = null, ended: Entrance["ended"], manages = false, notAdded: Entrance["notAdded"] = null;
 const { serverId, offer, damaged } = shellEntry(entered);
 if (offer) asked = { offer, at: Date.now() };
 
@@ -58,8 +59,15 @@ async function comesBack(signal: AbortSignal): Promise<void> {
   const pending = await takePendingSignIn(indexedAccountStore, returned.state);
   if (pending?.pairing) asked = pending.pairing;
   try {
-    // to add a way of signing in is the earlier screens' to end, which began it
-    if (pending?.link) throw new Error("not begun here");
+    if (pending?.link) {
+      // another way to sign in to the same account
+      const made = await addEnds(indexedAccountService, indexedAccountStore, pending, returned);
+      await trySignInKey(indexedAccountStore, indexedAccountService, made, thisDeviceLabel(), signal);
+      signal.throwIfAborted();
+      if (pending.pc) { go(`${nextHome(pending.pc)}/settings/account`); await new Promise(() => {}); }
+      manages = true;
+      return;
+    }
     // whoever is signed in is renewed, and nobody else takes their place
     const made = await signInFor(indexedAccountStore, await indexedAccountStore.get("session"), (held) => redeemSignIn(pending, returned, { store: held }), signal);
     if (made === "other") { ended = "other"; return; }
@@ -70,6 +78,12 @@ async function comesBack(signal: AbortSignal): Promise<void> {
   } catch (error) {
     if (signal.aborted) return;
     warn("the sign-in did not finish", error);
+    // the service may have added it all the same: the account says which there are
+    if (pending?.link) {
+      notAdded = { why: refusal(error), as: asOf(pending.link) };
+      manages = true;
+      return;
+    }
     ended = (error as { code?: unknown } | null)?.code === "denied" ? "denied" : (error as { code?: unknown } | null)?.code === "expired" ? "expired" : "failed";
   }
 }
@@ -192,7 +206,7 @@ async function start(): Promise<void> {
   await showFirst({
     blocked,
     account: account((act) => pcs.each(act), () => asked instanceof URL ? undefined : asked ?? undefined).catch(() => null),
-    begins: provider, ended, damaged,
+    begins: provider, ended, damaged, manages, notAdded,
     cleared: lasts().catch((error: unknown) => { warn("what this browser saved could not be read", error); return false; }),
     mayClear: iosBrowserTab({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints, standalone: "standalone" in navigator && navigator.standalone === true }),
     here: serverId === null ? last !== undefined && await pcs.find(last) ? last : null : !asked && !damaged && (blocked || mayVisit(serverId)) ? serverId : null,

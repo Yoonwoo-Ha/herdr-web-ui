@@ -10,6 +10,7 @@ import { addPc, blockAccountDevice, deleteAccount, isSettled, readAnew, signsHer
 import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "./lib/account/myPcs.ts";
 import { nativeSignIn, nativeSignInAvailable } from "./lib/account/native.ts";
 import { ownWindowRedirect, ownWindowSignIn } from "./lib/account/ownWindow.ts";
+import { addHere, addLeaves } from "./lib/account/ways.ts";
 import { SIGN_IN_KEY_REGISTERED_EVENT, trySignInKey } from "./lib/account/signInKey.ts";
 import { reserveTab } from "./lib/externalLink.ts";
 import { asOf } from "./joins.ts";
@@ -27,16 +28,22 @@ const os = () => deviceOs(navigator.userAgent, navigator.maxTouchPoints);
 const warn = (what: string, error: unknown): void => { console.warn(`Ovis: ${what}`, error instanceof AccountServiceError ? error.code : error instanceof Error ? error.name : ""); };
 
 class CameBackError extends Error {}
-function refusal(error: unknown): AccountRefusal {
+export function refusal(error: unknown): AccountRefusal {
   if (error instanceof CameBackError) return "came_back";
   if (error instanceof SignedOutError) return "signed_out";
   if (error instanceof AccountServiceUnreachableError) return "unreachable";
+  if (error instanceof SignInError) return error.code === "in_use" || error.code === "denied" ? error.code : "failed";
   switch (error instanceof AccountServiceError ? error.code : "") {
     case "reauth_required": case "session_not_fresh": return "old_sign_in";
     case "own_sign_in_required": case "web_sign_in_required": return "other_sign_in";
     case "subscription_active": return "renews";
     case "method_settling": return "new_way_in";
     case "pc_add_cap": return "too_many";
+    case "identity_in_use": return "in_use";
+    case "identity_exists": return "has_it";
+    case "last_identity": return "last_way";
+    case "two_step_required": return "two_step";
+    case "two_step_unknown": return "two_step_unknown";
     default: return "failed";
   }
 }
@@ -53,7 +60,7 @@ const ask = (path: string, body?: object): Promise<Response> => fetch(path, body
 type EachPc = (act: (fetch: (target: string, init?: RequestInit) => Promise<Response>) => Promise<void>) => Promise<void>;
 
 /** All that is done from here is done for `session`, whoever signs in after it. */
-async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: boolean, eachPc: EachPc): Promise<SignedIn> {
+async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: boolean, eachPc: EachPc, offered: readonly AccountProvider[]): Promise<SignedIn> {
   const service = indexedAccountService.forSignIn(session), own = service.ownSignIn(patience()).catch(() => false);
   /** Whether this sign-in may remove something: not one made with a code, nor one by a way that was only just added to the account, or of which the service says nothing. */
   const removes = async (): Promise<boolean> => { const [isOwn, ways] = await Promise.all([own, soon(service.identities(), OFFERED_MS).catch(() => null)]); return isOwn && isSettled(session.provider, ways, accountNow()); };
@@ -94,6 +101,34 @@ async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: b
       let isOut = false;
       // this device is out at once; that the service ends the sign-in too may fail, and it runs out by itself
       try { await service.signOut(() => { isOut = true; }); } catch (error) { if (!isOut) throw error; warn("the service did not hear of the sign-out", error); }
+    },
+    ways: async () => {
+      const [list, isOwn] = await Promise.all([soon(service.identities(), OFFERED_MS), own]), now = accountNow();
+      const until = list.identities.find((one) => one.provider === session.provider)?.deniable_until, left = until === undefined ? 0 : Date.parse(until) - now, settles = left > 0 ? Date.now() + left : null;
+      if (list.identities.length === 0) return null;
+      const mayChange = isOwn && settles === null, has = (provider: AccountProvider): boolean => list.identities.some((one) => one.provider === provider);
+      const add = (provider: AccountProvider) => async () => {
+        try {
+          if (inNativeApp()) {
+            const made = await addHere(service, provider, (link) => nativeSignIn(provider, { store, service: session.service, link }));
+            trySignInKey(store, indexedAccountService, made, thisDeviceLabel()).catch((error: unknown) => { warn("this device's key was not registered", error); });
+            return "done" as const;
+          }
+          location.assign(await addLeaves(service, store, session, provider, `${location.origin}/`, serverIdOfPath(location.pathname) ?? undefined));
+          return "leaves" as const;
+        } catch (error) {
+          // somebody closed the question of the app itself
+          if ((error as { code?: unknown } | null)?.code === "cancelled") return null;
+          warn("the way to sign in was not added", error);
+          return refusal(error);
+        }
+      };
+      return {
+        ways: list.identities.map(({ provider }) => ({ provider, ...mayChange && list.identities.length > 1 && provider !== session.provider && { remove: () => tried("the way to sign in was not removed", () => service.removeIdentity(provider)) } })),
+        adds: !hosted ? null : mayChange ? offered.filter((provider) => !has(provider)).map((provider) => ({ provider, add: add(provider) })) : [],
+        settles,
+        changes: list.history.map(({ kind, provider, at, how, device_no: device }) => ({ kind, provider, at: Date.parse(at), how, device })),
+      };
     },
     ends: async () => {
       // where the service says nothing of it, it says no itself as it is asked
@@ -136,7 +171,7 @@ export async function account(eachPc: EachPc = async () => {}, pairing: () => Pe
   const offered = await soon(offeredProviders(service, accountProvidersOf(document)), OFFERED_MS).catch((): OfferedProviders => ({ providers: accountProvidersOf(document), listed: null, device: ["github"], page: [] })), byCode = !hosted && redirect === null;
   return {
     ways: !byCode ? offered.providers : offered.page.length > 0 ? ["ovis"] : offered.device,
-    who: async () => { const session = await indexedAccountService.session(); return session ? signedIn(session, hosted, "own_window" in health, eachPc) : null; },
+    who: async () => { const session = await indexedAccountService.session(); return session ? signedIn(session, hosted, "own_window" in health, eachPc, offered.providers) : null; },
     follow: (heard) => {
       const stop = watchAccountWrites();
       for (const event of [ACCOUNT_SESSION_EVENT, SIGN_IN_KEY_REGISTERED_EVENT]) addEventListener(event, heard);

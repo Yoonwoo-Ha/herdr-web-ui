@@ -8,7 +8,7 @@ import { FRESH_MS, useMeant } from "./card.tsx";
 import { useOn } from "./first-on.ts";
 import { w } from "./first-words.ts";
 import { followTheme } from "./settings.ts";
-import { AccountCard, SignInWays } from "./settings-account.tsx";
+import { AccountCard, SignInWays, type Told } from "./settings-account.tsx";
 import { Sure } from "./sure.tsx";
 import { PROVIDERS, w as accountWords } from "./settings-account-words.ts";
 import type { Account, SignedIn, SignInEnd } from "./way.ts";
@@ -33,6 +33,7 @@ export interface Entrance {
   /** null where nobody can sign in. It may take long to come: all else is there without it. */ readonly account: Promise<Account | null>;
   /** Whom a link wants one to sign in with. */ readonly begins: string | null;
   /** Why the sign-in that somebody comes back from did not finish. */ readonly ended: Exclude<SignInEnd, "done" | "leaves"> | undefined;
+  /** They come back from adding a way to sign in: to the account, or with why it was not added. */ readonly manages: boolean; readonly notAdded: Told | null;
   /** The link that led here cannot be read. */ readonly damaged: boolean;
   /** Whether the browser had pairings or a sign-in here, and has cleared them by itself. Nothing waits for it. */ readonly cleared: Promise<boolean>;
   /** A tab of Safari on an iPhone or iPad, which clears them after a week without a visit; the app on the Home Screen keeps them. */ readonly mayClear: boolean;
@@ -55,7 +56,7 @@ const SHUT_MS = 8_000;
 
 function First({ to }: { to: Entrance }) {
   const [account, setAccount] = useState<Account | null>(), { again: renews } = useAsks(), [who, setWho] = useState<SignedIn | null>(), [pcs, setPcs] = useState(to.pcs), [asked, setAsked] = useState(to.asked);
-  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(false), [forgets, setForgets] = useState<{ readonly name: string; readonly forget: () => Promise<boolean>; readonly busy: boolean } | null>(null), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(to.manages), [notAdded, setNotAdded] = useState(to.notAdded), [forgets, setForgets] = useState<{ readonly name: string; readonly forget: () => Promise<boolean>; readonly busy: boolean } | null>(null), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
   const [cleared, setCleared] = useState(false);
   useEffect(() => { void to.cleared.then(setCleared); }, [to]);
   // what somebody takes away here themselves was not cleared
@@ -124,8 +125,8 @@ function First({ to }: { to: Entrance }) {
     </>);
   }
   if (manages && account) return <main className="flex min-h-full justify-center bg-panel px-4 pt-safe pb-safe text-sm text-text"><div className="flex w-full max-w-140 flex-col gap-5 py-4">
-    <div className="flex items-center gap-2"><button type="button" className={BTN} onClick={() => { setManages(false); look(); }}><ArrowLeft size={16} aria-hidden="true" />{t.back}</button><h1 className={HEAD}>{accountWords.title}</h1></div>
-    <AccountCard inAccount={undefined} changed={look} load={manage} />
+    <div className="flex items-center gap-2"><button type="button" className={BTN} onClick={() => { setManages(false); setNotAdded(null); look(); }}><ArrowLeft size={16} aria-hidden="true" />{t.back}</button><h1 className={HEAD}>{accountWords.title}</h1></div>
+    <AccountCard inAccount={undefined} changed={look} load={manage} told={notAdded} />
   </div><AsksCard pcs={null} /></main>;
   if (asked) {
     const wants = asked.wantsAccount && !who, again = why === "sign_in";

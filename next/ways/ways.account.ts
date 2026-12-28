@@ -10,13 +10,16 @@ const did = (page: Page): Promise<string[]> => page.evaluate("window.did");
 /** An account as next/bridge/account.ts gives it. `window.now` has who is signed in, `window.says` what a change comes to, `window.ends` how a sign-in ends once `window.go` is called. */
 const account = async (page: Page, signedIn: boolean, ways = ["github", "google"]): Promise<void> => { await page.addInitScript(`{
   const heard = new Set(), tell = () => { for (const one of heard) one(); };
-  const who = (account) => ({ provider: "github", account, as: account + " 1",
+  const who = (account, by = window.by) => ({ provider: by, account, as: account + " " + by,
     devices: async () => window.devices.map(({ fixed, ...one }) => ({ ...one, ...one.current || fixed ? {} : { remove: async () => { window.did.push("device " + one.name + " of " + account); if (window.says === null) window.devices = window.devices.filter(({ id }) => id !== one.id); return window.says; } } })),
     pcs: async () => window.pcs.map((one) => ({ ...one, remove: async () => { window.did.push("pc " + one.name); if (window.says === null) window.pcs = window.pcs.filter(({ id }) => id !== one.id); return window.says; } })),
     signOut: async () => { window.did.push("out of " + account); if (window.now === account) window.now = null; tell(); },
+    ways: async () => (window.settles !== null && window.settles <= Date.now() && (window.reads = (window.reads ?? 0) + 1), window.ways) && { settles: window.settles, changes: window.ways.length > 1 ? [{ kind: "add", provider: "google", at: Date.UTC(2026, 11, 20), device: 2 }] : [],
+      ways: window.ways.map((provider) => ({ provider, ...provider !== by && window.settles === null && { remove: async () => { window.did.push("without " + provider); if (window.says === null) window.ways = window.ways.filter((one) => one !== provider); return window.says; } } })),
+      adds: window.adds === null ? null : window.settles !== null ? [] : ["github", "google", "apple"].filter((one) => !window.ways.includes(one)).map((provider) => ({ provider, add: async () => { window.did.push("with " + provider); await window.holds; setTimeout(() => { window.answered = (window.answered ?? 0) + 1; }); if (window.says === null) { window.ways = [...window.ways, provider]; window.by = provider; } return window.says ?? "done"; } })) },
     ends: async () => window.may === "yes" ? { signOutEverywhere: async () => { window.did.push("every sign-in of " + account); if (window.says === null) { window.now = null; tell(); } return window.says; }, deleteAccount: async () => { window.did.push("delete " + account); await window.holds; if (window.says === null) { if (window.now === account) window.now = null; tell(); } setTimeout(() => { window.answered = (window.answered ?? 0) + 1; }); return window.says; } } : window.may,
     addThisPc: async () => { window.did.push("add"); return window.adds === "waits" ? { taken: async () => window.taken } : window.adds; } });
-  Object.assign(window, { did: [], says: null, adds: "done", taken: "waits", may: "yes", now: ${signedIn} ? "acct_one_of_mine" : null, tell,
+  Object.assign(window, { did: [], says: null, adds: "done", taken: "waits", may: "yes", ways: null, by: "github", settles: null, now: ${signedIn} ? "acct_one_of_mine" : null, tell,
     devices: [{ id: "k1", name: "Laptop", no: 1, os: "Linux", lastUse: "2026-12-27", current: true }, { id: "k2", name: "Pixel", no: 2, os: "Android", lastUse: null, current: false }, { id: "k3", name: "", no: 3, os: null, lastUse: "2026-12-01", current: false, fixed: true }],
     pcs: [{ id: "p1", name: "attic", seen: Date.now() - 3600000, waits: false }] });
   globalThis.ovisWay = (near) => ({ ...near, accountPage: async () => ({ ways: ${JSON.stringify(ways)}, who: async () => window.now === null ? null : who(window.now), follow: (one) => { heard.add(one); return () => heard.delete(one); },
@@ -337,5 +340,52 @@ export const OVIS_ACCOUNT_WAYS: Ways = {
     await other();
     await see(settings(page).getByText("Account ID: acct_of_anot"));
     equal(await settings(page).getByText("Every device was signed out.").count(), 0);
+  } },
+
+  "the ways to sign in to the account are added and removed, each by a press of its own, and what changed is told": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, true);
+    await page.addInitScript("window.ways = ['github'];");
+    await open("/settings/account");
+    const by = settings(page).getByText("You signed in with it on this device.");
+    await see(by);
+    equal(await button(page, "Remove GitHub").count(), 0, "the way of this very sign-in stays");
+    await page.evaluate("window.says = 'in_use'");
+    await button(page, "Add Google").click();
+    await see(settings(page).getByRole("alert").getByText("That sign-in is linked to another Ovis account."));
+    await see(settings(page).getByRole("link", { name: "See how" }));
+    await page.evaluate("window.says = null");
+    await button(page, "Add Google").click();
+    // this device is signed in by the new one from then on
+    await see(settings(page).getByText("Signed in with Google"));
+    await see(button(page, "Remove GitHub"));
+    equal(await button(page, "Remove Google").count() + await settings(page).getByRole("alert").count(), 0);
+    await see(settings(page).getByText(/Dec \d+ · Google added · Device 2/));
+    await button(page, "Remove GitHub").click();
+    const sure = page.getByRole("alertdialog", { name: "Remove GitHub from your account?" });
+    await see(sure.getByText("You can no longer sign in to this account with GitHub."));
+    deepEqual(await did(page), ["with google", "with google"]);
+    await sure.getByRole("button", { name: "Remove", exact: true }).click();
+    await see(button(page, "Add GitHub"));
+    deepEqual(await did(page), ["with google", "with google", "without github"]);
+    // why it was not added is nothing to whoever signed in meanwhile
+    await page.evaluate("window.says = 'in_use'; window.answered = 0; window.holds = new Promise((done) => { window.lets = done; }); void 0");
+    await button(page, "Add GitHub").click();
+    await until(async () => (await did(page)).length === 4);
+    await page.evaluate("window.now = 'acct_of_another'; tell();");
+    await see(settings(page).getByText("Account ID: acct_of_anot"));
+    await page.evaluate("window.lets()");
+    await until(() => page.evaluate<boolean>("window.answered === 1"));
+    equal(await settings(page).getByRole("alert").count(), 0);
+    // one that was only just added changes nothing yet, and a page of a PC itself adds none
+    await page.evaluate("Object.assign(window, { settles: Date.now() + 3600000, ways: ['github', 'google'] }); tell();");
+    await see(settings(page).getByText(/^Changes available from /));
+    equal(await button(page, "Remove GitHub").count() + await button(page, "Add Apple").count(), 0);
+    // and offers it by itself once that time is over
+    await page.evaluate("window.settles = Date.now(); tell();");
+    await until(() => page.evaluate<boolean>("window.reads > 0"));
+    await page.evaluate("window.settles = null");
+    await see(button(page, "Add Apple"));
+    await page.evaluate("Object.assign(window, { settles: null, adds: null }); tell();");
+    await see(settings(page).getByText("Add another way to sign in at app.ovis.sh or in the Ovis phone app."));
   } },
 };
