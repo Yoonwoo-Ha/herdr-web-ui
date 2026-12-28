@@ -137,6 +137,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
   const layout = async (pane_id: string) => Layout.parse(await ask("pane.layout", { pane_id })).layout;
   return {
     kind: "herdr",
+    ...windows && { console: true },
     async read() {
       const lent = borrows > 0, { version, workspaces, tabs, layouts, panes, agents, focused_pane_id: front } = await snapshot();
       const ended = ends.of(agents.map(({ pane_id: pane, terminal_id: terminal, state_change_seq: change, agent_status: status, completion_seq }) => ({ pane, terminal, change, status, completed: typeof completion_seq === "number" })), front);

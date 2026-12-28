@@ -418,7 +418,8 @@ export type TerminalQuery = z.input<typeof TerminalQuery>;
  *           had sent beyond that is not, and is to be sent again. null: what the viewer knows is not of this server, as it
  *           is new or the server is. What had been sent may be typed or not, which only the person can tell from the
  *           screen, and bytes are counted from 0. `types`: whether this device may type and size it, or only look. `packed`:
- *           the bytes of all frames on this connection are one zstd stream, and each frame can be read when it comes
+ *           the bytes of all frames on this connection are one zstd stream, and each frame can be read when it comes.
+ *           `console`: it is a console of Windows, and nobody says which keys its program asks for
  *   typed   so many are typed by now
  *   screen  here begins a whole new screen of this size: the terminal was opened, or its size has changed. `yours`: it has
  *           it because this viewer wants it, and not because another one does or it had it before. `theirs`: another
@@ -431,7 +432,7 @@ export type TerminalQuery = z.input<typeof TerminalQuery>;
  *           without this was lost, and the viewer comes back
  */
 export const TerminalWord = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("here"), mark: z.string(), typed: z.nullable(z.number()), goes_on: z.boolean(), types: z.boolean(), packed: z.optional(z.literal(true)) }),
+  z.object({ type: z.literal("here"), mark: z.string(), typed: z.nullable(z.number()), goes_on: z.boolean(), types: z.boolean(), packed: z.optional(z.literal(true)), console: z.optional(z.literal(true)) }),
   z.object({ type: z.literal("typed"), bytes: z.number() }),
   z.object({ type: z.literal("screen"), columns: z.number(), rows: z.number(), yours: z.boolean(), theirs: z.optional(z.literal(true)), kept: z.optional(z.literal(true)) }),
   z.object({ type: z.literal("shown") }),

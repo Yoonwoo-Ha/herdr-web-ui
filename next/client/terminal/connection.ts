@@ -75,6 +75,7 @@ export class TerminalConnection {
   #socket: WebSocket | null = null;
   /** The PC has said its first word on this connection: what it is told before that would come out of turn. */
   #greeted = false;
+  #console = false;
   #line: Line = { state: "opening", since: Date.now(), held: null, secret: false, unsure: null, types: true, caught: false, confirming: false };
   #changed = new Set<() => void>();
   #closed = false;
@@ -175,6 +176,8 @@ export class TerminalConnection {
   /** How long a word to the PC and back takes, in milliseconds; undefined until one has. */
   readonly roundTrip = (): number | undefined => this.#takes;
   /** Whether what is typed goes to the program at once, and nobody else types there as far as the PC knows. */
+  /** It is a console of Windows, which has a word of its own for Ctrl+Enter (packages/terminal/keys.ts). Until the PC has said so on this connection nobody knows: it may run something else by now. */
+  readonly isConsole = (): boolean => this.#greeted && this.#console;
   readonly byItself = (): boolean => this.#goes() && !this.#held.length && this.#line.types && this.#company === false;
   readonly subscribe = (changed: () => void): (() => void) => {
     this.#changed.add(changed);
@@ -578,10 +581,11 @@ export class TerminalConnection {
     this.#say({ type: "seen", frames: this.#shown + (this.#whole ? this.#whole.parts.length + 1 : 0) });
   }
 
-  #here({ mark, typed, goes_on, types, packed }: Extract<TerminalWord, { type: "here" }>): void {
+  #here({ mark, typed, goes_on, types, packed, console: windows }: Extract<TerminalWord, { type: "here" }>): void {
     this.#heard();
     this.#unpack = packed ? unpacker() : (bytes) => bytes;
     this.#greeted = true;
+    this.#console = windows === true;
     this.#company = undefined;
     this.#take = this.#blank = false;
     this.#mark = mark;
@@ -710,8 +714,8 @@ export class TerminalConnection {
   #turned(): void { for (const changed of this.#changed) changed(); }
 }
 
-/** An Enter, also with other keys held; within a paste that the program takes as one there is none. */
-const ENTER = new RegExp(`${"\x1b"}\\[200~.*?${"\x1b"}\\[201~|(${"\x1b"}?[\r\n]|${"\x1b"}(?:OM|\\[13(?:;[\\d:]+)?u|\\[27;\\d+;13~))`, "gs");
+/** An Enter, also with other keys held, and as a console of Windows has it (herdr-input.ts, WINDOWS_CTRL_ENTER); within a paste that the program takes as one there is none. */
+const ENTER = new RegExp(`${"\x1b"}\\[200~.*?${"\x1b"}\\[201~|(${"\x1b"}?[\r\n]|${"\x1b"}(?:OM|\\[13(?:;[\\d:]+)?u|\\[27;\\d+;13~|\\[13(?:;\\d+){5}_(?:${"\x1b"}\\[13(?:;\\d+){5}_)?))`, "gs");
 const PLAIN = new RegExp(`^(?:[\r\n]|${"\x1b"}(?:OM|\\[13u))+$`);
 /** A letter for each byte. */
 const LATIN1 = new TextDecoder("latin1");

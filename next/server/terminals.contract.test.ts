@@ -65,13 +65,15 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
   });
   afterAll(() => live[Symbol.asyncDispose]());
   const shell = (): Promise<string> => live.open(live.root, ["sh"]);
+  /** Said in each greeting there. */
+  const own = name === LIVE_ON_WINDOWS.name ? { console: true } as const : {};
 
   it("shows a whole screen and what follows, and types every byte as it is", async () => {
     const pane = await shell();
     await using _ = { [Symbol.asyncDispose]: async () => one.leave() };
     const one = look(terminals, pane, { fit: "always" });
     expect(await one.size()).toBe("90x30");
-    expect(one.words.slice(0, 3)).toEqual([{ type: "here", mark: one.mark, typed: null, goes_on: false, types: true }, { type: "screen", columns: 90, rows: 30, yours: true }, { type: "shown" }]);
+    expect(one.words.slice(0, 3)).toEqual([{ type: "here", mark: one.mark, typed: null, goes_on: false, types: true, ...own }, { type: "screen", columns: 90, rows: 30, yours: true }, { type: "shown" }]);
     expect(typedInto).not.toContain(pane);
     const start = "stty size; stty raw -echo; printf '\\033[?2004h'; exec env LC_ALL=C cat -v\r";
     one.type(start);
@@ -267,13 +269,13 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
     await two.shows("abc");
     two.type("def");
     await two.shows("abcdef");
-    expect(two.words).toEqual([{ type: "here", mark: one.mark, typed: 38, goes_on: true, types: true }, { type: "typed", bytes: 41 }]);
+    expect(two.words).toEqual([{ type: "here", mark: one.mark, typed: 38, goes_on: true, types: true, ...own }, { type: "typed", bytes: 41 }]);
 
     // one that cannot say where it was gets a whole screen
     two.lose();
     const three = look(terminals, pane, { viewer, mark: one.mark });
     await three.shows("abcdef");
-    expect(three.words.slice(0, 2)).toEqual([{ type: "here", mark: three.mark, typed: 41, goes_on: false, types: true }, { type: "screen", columns: 90, rows: 30, yours: true }]);
+    expect(three.words.slice(0, 2)).toEqual([{ type: "here", mark: three.mark, typed: 41, goes_on: false, types: true, ...own }, { type: "screen", columns: 90, rows: 30, yours: true }]);
     // so does one whose count is of the screen before, as it has not heard of this one
     three.lose();
     const four = look(terminals, pane, { viewer, seen: "1", mark: one.mark });
@@ -432,7 +434,7 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
     await until(() => one.closed, (code) => code === 1000);
     expect(one.words.at(-1)).toEqual({ type: "end", why: "exited" });
     await until(() => none.closed, (code) => code === 1000);
-    expect(none.words).toEqual([{ type: "here", mark: none.mark, typed: null, goes_on: false, types: true }, { type: "end", why: "gone" }]);
+    expect(none.words).toEqual([{ type: "here", mark: none.mark, typed: null, goes_on: false, types: true, ...own }, { type: "end", why: "gone" }]);
   }, 30_000);
 });
 
@@ -569,6 +571,18 @@ it.skipIf(!LIVE[0].here)("herdr: opens a pane by the name it had in another work
   await ask(live.socket, "pane.move", { pane_id: pane, destination: { type: "new_workspace" } });
   const one = look(new Terminals(live.runtime, new Turns()), pane);
   await one.shows("moved");
+  one.leave();
+}, 30_000);
+
+it.skipIf(!LIVE_ON_WINDOWS.here)("herdr as on Windows: keeps to itself that a program asks for its keys in full, and types the key that Claude has there for Ctrl and Enter as it is", async () => {
+  await using live = await LIVE_ON_WINDOWS.start();
+  const terminals = new Terminals(live.runtime, new Turns()), pane = await live.open(live.root, ["sh"]), one = look(terminals, pane, { fit: "always" });
+  await one.size();
+  one.type("stty raw -echo; printf '\\033[>4;2mready'; exec env LC_ALL=C cat -v\r");
+  await one.shows("ready");
+  expect(one.text).not.toContain("\x1b[>4;");
+  one.type("\x1b[13;5u.");
+  await one.shows("^[[13;5u.");
   one.leave();
 }, 30_000);
 

@@ -50,6 +50,8 @@ export class ScriptedTerminal {
   late = false;
   /** Whoever comes may type, and not only look: what one sends who may not is counted. */
   types = true;
+  /** herdr's on Windows. */
+  console = false;
   refused = 0;
 
   print(text: string): void {
@@ -121,7 +123,7 @@ export class ScriptedTerminal {
     if (this.misses) return;
     if (this.#elsewhere && take === undefined) { this.#ends(wire, "taken"); return wire.close(); }
     this.#elsewhere = false;
-    wire.send(JSON.stringify({ type: "here", mark: now.id, typed: mark === now.id ? now.typed : null, goes_on: false, types: this.types, ...packed && { packed: true } } satisfies TerminalWord));
+    wire.send(JSON.stringify({ type: "here", mark: now.id, typed: mark === now.id ? now.typed : null, goes_on: false, types: this.types, ...packed && { packed: true }, ...this.console && { console: true } } satisfies TerminalWord));
     wire.send(JSON.stringify({ type: "company", is: this.#company } satisfies TerminalWord));
     if (!this.late) this.#screen(wire, !this.theirs && this.#sizer === viewer, true);
   }

@@ -61,6 +61,8 @@ export interface Runtime {
   readonly kind: Pc["runtime"];
   /** It hands on what a program says of its work in the background. For one that says nothing its record tells that, and where this does not its screen too. */
   readonly tellsBackground?: true;
+  /** Its terminals are consoles of Windows, held without a word of which keys a program asks for: a Ctrl+Enter is written as that console has it. */
+  readonly console?: true;
   /** The name of the other machine its programs run on: no folder, no record and no process it names is one of this PC. */
   readonly elsewhere?: string;
   /** Runs a program on that machine, as its person, and answers how it ended and what it said, `cut` where that was too much. */

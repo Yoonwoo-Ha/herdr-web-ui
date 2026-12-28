@@ -194,7 +194,7 @@ export class Terminals {
       // it has not heard of this one before, though an earlier connection may have been lost on the way to it
       const met = who === viewer.id;
       if (!met) Object.assign(viewer, { id: crypto.randomUUID(), typed: 0 });
-      say(viewer, { type: "here", mark: `${viewer.id}/${viewer.place?.showing.id ?? ""}`, typed: met ? viewer.typed : null, goes_on: goesOn, types, ...query.packed && { packed: true } });
+      say(viewer, { type: "here", mark: `${viewer.id}/${viewer.place?.showing.id ?? ""}`, typed: met ? viewer.typed : null, goes_on: goesOn, types, ...query.packed && { packed: true }, ...this.runtime.console && { console: true } });
       if (viewer.place) company(viewer.place.room, viewer);
       for (const { frame } of viewer.place?.showing.told ?? []) {
         // the host may close it in the middle of this

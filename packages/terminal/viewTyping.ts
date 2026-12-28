@@ -7,15 +7,15 @@ import { beforeCursor, cursorRow, echoed, forgetTyped, noteTyped, rememberOnceEc
 import { bracketTextForPaste } from "./terminalInput/clipboard.ts";
 import { terminalScreen } from "./terminalScreen.ts";
 
-/** How the program in the pane wants its keys: arrows as ESC O (vim, less), and xterm's modifyOtherKeys, 0 when it did not ask. */
-export interface KeyModes { arrows: boolean; otherKeys: number }
+/** How the program in the pane wants its keys: arrows as ESC O (vim, less), and xterm's modifyOtherKeys, 0 when it did not ask. `console`: the agent on a console of Windows, null for another program there. */
+export interface KeyModes { arrows: boolean; otherKeys: number; console?: { agent: string | null } | undefined }
 
 const FINAL: Readonly<Record<string, string>> = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", F1: "P", F2: "Q", F3: "R", F4: "S" };
 
 /** What `key` (one of KEY_BAR_KEYS or one character) sends when it is pressed with `held`. */
-export function keyBytes(key: string, held: StickyModifiers, { arrows, otherKeys }: KeyModes): string {
+export function keyBytes(key: string, held: StickyModifiers, { arrows, otherKeys, console: windows }: KeyModes): string {
   const fixed = /^ctrl-([a-z])$/.exec(key)?.[1];
-  if (fixed) return keyBytes(fixed, { ...held, ctrl: true }, { arrows, otherKeys });
+  if (fixed) return keyBytes(fixed, { ...held, ctrl: true }, { arrows, otherKeys, console: windows });
   const plain = keyBarInputSequence(key, arrows) ?? key;
   if (!hasModifiers(held)) return plain;
   const { ctrl, alt, shift } = held;
@@ -26,7 +26,7 @@ export function keyBytes(key: string, held: StickyModifiers, { arrows, otherKeys
   if (navigation !== null) return navigation;
   switch (key) {
     // Shift+Enter is the new line of every agent, as Alt+Enter has always been typed
-    case "Enter": return ctrl ? ctrlEnterSequence(otherKeys, false, null) ?? plain : "\x1b\r";
+    case "Enter": return ctrl ? ctrlEnterSequence(otherKeys, windows !== undefined, windows?.agent ?? null) ?? plain : "\x1b\r";
     case "Tab": return shift ? "\x1b[Z" : plain;
     case "Backspace": return ctrl ? "\x17" : alt ? "\x1b\x7f" : plain;
     case "Escape": case "BackTab": return plain;
@@ -50,6 +50,8 @@ const ENTER_AFTER_MS = 150;
 export interface TypingOptions {
   touch: boolean;
   agent: () => string | null;
+  /** it is a console of Windows (keys.ts, ctrlEnterSequence) */
+  isConsole: () => boolean;
   /** what the person typed, pasted or clicked, as the program is to read it. `mouse`: it is a report of the mouse; `whole`: a line that is sent, whose Enter comes next */
   typed: (bytes: Uint8Array<ArrayBuffer>, mouse: boolean, whole: boolean) => void;
   /** a key pressed on the terminal: false keeps it from the program */
@@ -73,7 +75,7 @@ export function attachTyping(term: GhosttyTerminal, host: HTMLElement, secret: (
     otherKeys = modifyOtherKeysLevel(otherKeys, final, params);
     return false;
   });
-  const modes = (): KeyModes => ({ arrows: term.modes.applicationCursorKeysMode, otherKeys });
+  const modes = (): KeyModes => ({ arrows: term.modes.applicationCursorKeysMode, otherKeys, console: options.isConsole() ? { agent: options.agent() } : undefined });
   const pasteMs = (): number | undefined => term.modes.bracketedPasteMode ? PASTE_MS[options.agent() ?? ""] : undefined;
 
   // ── What comes out of the engine, and what is said for it ──

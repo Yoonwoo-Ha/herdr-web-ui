@@ -1661,6 +1661,25 @@ export const TERMINAL_WAYS: Ways = {
     await sends([["Control+Enter", "\r"], ["Alt+k", "\x1bk"]]);
   } },
 
+  "on herdr's console of Windows, which never says what a program asks for, Ctrl and Enter is the key itself, as each program there reads it": { size: { width: 1200, height: 800 }, device: { platform: "Win32", touch: 0 }, async walk({ page, pc, open }) {
+    // a Claude, for which it sends at once what waits, and a shell
+    for (const [pane, bytes] of [["pay", "\x1b[13;5u"], ["log", "\x1b[13;28;10;1;8;1_\x1b[13;28;10;0;8;1_"]] as const) {
+      const terminal = pc.terminal(pane);
+      terminal.console = true;
+      terminal.print("$ ");
+      await open(`/pane/${pane}/terminal`);
+      await shows(page, "$");
+      await page.mouse.click(...await middle(canvas(page)));
+      for (const [key, goes] of [["Control+Enter", bytes], ["Enter", "\r"], ["Shift+Enter", "\x1b\r"]] as const) {
+        terminal.typed = "";
+        await page.keyboard.press(key);
+        await page.keyboard.press("x");
+        await until(() => terminal.typed.endsWith("x"));
+        equal(`${pane} ${key} ${JSON.stringify(terminal.typed)}`, `${pane} ${key} ${JSON.stringify(`${goes}x`)}`);
+      }
+    }
+  } },
+
   "a word that was still composed as somebody went to another pane gets into no box there, and none that is kept": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await chosen(page, { settings: { terminalInputMode: "line" } });
