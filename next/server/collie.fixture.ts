@@ -87,7 +87,7 @@ export function runtimeFor(program: ReturnType<typeof collieFolder>, starts: () 
   };
 }
 
-/** Until `is` says so, by the clock of the computer: a test may have set the other one. */
-export async function until(is: () => boolean | Promise<boolean>): Promise<void> {
-  for (const end = performance.now() + 5_000; !await is(); await Bun.sleep(5)) if (performance.now() > end) throw new Error(`Never came: ${is.toString()}`);
+/** Until `is` says so, for `ms` at the longest by the clock of the computer: a test may have set the other one. */
+export async function until(is: () => boolean | Promise<boolean>, ms = 5_000): Promise<void> {
+  for (const end = performance.now() + ms; !await is(); await Bun.sleep(5)) if (performance.now() > end) throw new Error(`Never came: ${is.toString()}`);
 }

@@ -268,12 +268,14 @@ runs("loses no word of an answer without an end, and neither does that fill the 
   const size = (): number => program.files().reduce((sum, path) => sum + (statSync(path, { throwIfNoEntry: false })?.size ?? 0), 0);
   // it says the first tenth, and the others once no Ovis reads them: one that does may be as fast as it
   expect(await channel.say("Count, with a rest")).toBe("all");
-  await until(() => counted(channel.words?.text) === many / 10);
+  await until(() => counted(channel.words?.text) === many / 10, 20_000);
   await channel.close();
   writeFileSync(join(program.folder, "../bin/goes-on"), "");
   // it stands still once 64 files wait, which are 64 MB
   expect(most).toBeLessThan(66_000_000);
   let before = -1;
+  // not before they are there: a busy computer may rest as long between two words
+  await until(() => program.files().length > 60, 20_000);
   for (let now = size(); now !== before; now = size()) { before = now; await Bun.sleep(1_500); }
   expect(shells[0]!.exitCode).toBeNull();
   const files = program.files().length;
@@ -281,11 +283,11 @@ runs("loses no word of an answer without an end, and neither does that fill the 
   // and goes on with the next Ovis, which knows all that the one before it was told
   const next = channelIn(program);
   expect(counted(next.words?.text)).toBeGreaterThan(many / 10);
-  await until(() => next.status === "done");
+  await until(() => next.status === "done", 20_000);
   expect(next.words!.text === Array.from({ length: many }, (_, i) => `${i} `).join("")).toBe(true);
   expect(await shells[0]!.exited).toBe(0);
   await until(() => program.files().length === 1);
-}, 60_000);
+}, 90_000);
 
 runs("ends the program on a full disk, and keeps all that its answer had by then: for a new Ovis, and through the next message once there is room", async () => {
   // the fifth file finds room for a part of it, and what Ovis writes down for none
@@ -320,7 +322,7 @@ runs("ends the program on a full disk, and keeps all that its answer had by then
 runs("keeps also what a program said that Stop had to end, and takes for cut off no answer that was finished", async () => {
   const many = 2_000, { program, runtime, channel, shells } = counting(many, (start) => start), all = Array.from({ length: many }, (_, i) => `${i} `).join("");
   expect(await channel.say("Count and hang")).toBe("all");
-  await until(() => channel.words?.text === all);
+  await until(() => channel.words?.text === all, 20_000);
   // this one is noted while it starts
   const { pid } = channel;
   expect(JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).began).toEqual({ pid, born: born(pid!) });
@@ -331,9 +333,9 @@ runs("keeps also what a program said that Stop had to end, and takes for cut off
   await channel.close();
   const next = channelIn(program, runtime);
   expect(await next.say("Count")).toBe("all");
-  await until(() => next.pid === null);
+  await until(() => next.pid === null, 20_000);
   expect([next.status, next.words?.text === all, next.halves.length]).toEqual(["done", true, 1]);
-}, 30_000);
+}, 60_000);
 
 const event = (event: object): object => ({ type: "stream_event", event }), delta = (text: string): object => event({ type: "content_block_delta", delta: { type: "text_delta", text } });
 

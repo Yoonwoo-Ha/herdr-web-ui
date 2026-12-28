@@ -290,7 +290,11 @@ try {
   note("a service that does not answer keeps nobody from the PCs that are known, nor from a usual code");
   await inNew(other.page, wants.server_id);
   await other.page.getByRole("button", { name: /^PCs: / }).tap();
-  await other.page.getByText("Add a PC", { exact: true }).tap();
+  const adds = other.page.getByText("Add a PC", { exact: true });
+  await adds.waitFor();
+  // what comes up from below chooses nothing under a finger until it has stood for half a second (next/client/sheet.tsx), which it counts from its second picture
+  await adds.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
+  await adds.tap();
   await other.page.waitForURL(`${APP}/#pcs`);
   await button(other.page, "Desk").waitFor();
   note("another PC is connected on the first page, also from the list of the new screens");

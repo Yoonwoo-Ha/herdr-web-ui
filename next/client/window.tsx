@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { type ComponentProps, type ReactNode, type RefObject, useRef } from "react";
 import { handy, useBack } from "./back.ts";
 import { matching, TOOL } from "./parts.tsx";
-import { EASE, isPulled, useSideFree } from "./sheet.tsx";
+import { EASE, isPulled, useSideFree, useStood } from "./sheet.tsx";
 import { NARROW } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -17,13 +17,14 @@ export function Window({ title, asks, wide = false, busy = false, finalFocus, be
   const narrow = useNarrow(), popup = useRef<HTMLDivElement>(null), leave = (): void | false => { if (busy) return false; onClose(); };
   useBack(leave, handy());
   useSideFree(narrow);
+  const stood = useStood(asks !== undefined);
   return (
     <Drawer.Root swipeDirection="down" open onOpenChange={(open, details) => { if (!open && leave() === false) details.cancel(); }}>
       <Drawer.Portal>
         {/* Base UI leaves it out where another window is open below */}
         <Drawer.Backdrop forceRender className={`fixed inset-0 z-20 bg-scrim transition-opacity starting:opacity-0 ${EASE}`} />
         <Drawer.Viewport className={`fixed inset-x-0 top-0 z-20 flex h-[var(--height,100dvh)] justify-center ${narrow ? "items-end pt-[max(1.5rem,var(--top))]" : "items-center p-4"}`}>
-          <Drawer.Popup ref={popup} role={asks ? "alertdialog" : "dialog"} aria-modal="true" initialFocus={asks ?? popup} finalFocus={finalFocus} {...(!narrow || busy) && { "data-base-ui-swipe-ignore": "" }} onTouchEndCapture={({ currentTarget }) => { if (narrow && isPulled(currentTarget)) leave(); }}
+          <Drawer.Popup ref={popup} {...asks && stood} role={asks ? "alertdialog" : "dialog"} aria-modal="true" initialFocus={asks ?? popup} finalFocus={finalFocus} {...(!narrow || busy) && { "data-base-ui-swipe-ignore": "" }} onTouchEndCapture={({ currentTarget }) => { if (narrow && isPulled(currentTarget)) leave(); }}
             className={`flex max-h-full w-full min-w-0 flex-col overflow-hidden border-hair-strong bg-panel text-sm text-text outline-none ${narrow ? `rounded-t-xl border-t pb-safe shadow-drawer transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] starting:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}` : `rounded-xl border shadow-dialog ${wide ? "max-w-130" : "max-w-105"}`}`}>
             {narrow && <i className="mx-auto mt-2 block h-1 w-9 flex-none rounded-full bg-line-strong" />}
             <header className={`flex flex-none items-center justify-between gap-2 pr-3 pl-5 ${asks ? "pt-4 pb-1" : "py-2"}`}>

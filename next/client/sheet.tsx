@@ -2,6 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Drawer } from "@base-ui/react/drawer";
 import { type MouseEvent, type ReactElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { closeLast, useBack } from "./back.ts";
+import { pressesHastily, useMeant } from "./card.tsx";
 import { go } from "./go.ts";
 import { useListLive } from "./list-live.ts";
 import { type Choice, partsOf, usePressed, useKeeps } from "./more.tsx";
@@ -39,11 +40,20 @@ export function useSideFree(shown: boolean): void {
   }, [shown]);
 }
 
+/** So long what comes up from below has to have stood there before a finger, a pen or a second click at one spot chooses anything in it. */
+const STANDS_MS = 500;
+/** It comes up under the finger that asked for it, and the second of two quick presses would choose what is there by then: with these it chooses nothing. A click elsewhere and the keys are as ever. */
+export function useStood(shown: boolean): { onClickCapture: (event: MouseEvent) => void } {
+  const { isMeant, anew } = useMeant(shown || undefined);
+  return { onClickCapture: (event) => { if (!pressesHastily() || isMeant(STANDS_MS)) return; event.preventDefault(); event.stopPropagation(); anew(); } };
+}
+
 /** A panel that comes in over the page from below. It goes with a swipe, a tap beside it, Escape, and a phone's back. */
 export function Sheet({ label, trigger, tapped, open, onClose, focus, children }: { label: string; children: ReactNode } & ({ trigger: ReactElement; tapped: boolean; open?: never; onClose?: never; focus?: never } | { trigger?: never; tapped?: never; open: true; onClose: () => void; focus: () => HTMLElement | null })) {
   const [own, setOwn] = useState(tapped === true);
   useKeeps(own);
   const shown = open ?? own, show = (now: boolean): void => { if (!open) setOwn(now); else if (!now) onClose(); };
+  const stood = useStood(shown);
   useBack(() => show(false), shown);
   useSideFree(shown);
   return (
@@ -52,7 +62,7 @@ export function Sheet({ label, trigger, tapped, open, onClose, focus, children }
       <Drawer.Portal>
         <Drawer.Backdrop className={`fixed inset-0 bg-scrim opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0 ${EASE}`} />
         <Drawer.Viewport className="fixed inset-0 flex items-end">
-          <Drawer.Popup {...focus && { initialFocus: () => focus() ?? true }} onTouchEndCapture={({ currentTarget: sheet }) => { if (isPulled(sheet)) show(false); }} className={`flex max-h-[calc(100%-1.5rem)] w-full flex-col rounded-t-xl border-t border-line bg-panel pb-safe shadow-drawer outline-none transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] data-starting-style:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}`}>
+          <Drawer.Popup {...stood} {...focus && { initialFocus: () => focus() ?? true }} onTouchEndCapture={({ currentTarget: sheet }) => { if (isPulled(sheet)) show(false); }} className={`flex max-h-[calc(100%-1.5rem)] w-full flex-col rounded-t-xl border-t border-line bg-panel pb-safe shadow-drawer outline-none transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] data-starting-style:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}`}>
             <i className="mx-auto mt-2 mb-1 block h-1 w-9 flex-none rounded-full bg-line-strong" />
             <Drawer.Title className="sr-only">{label}</Drawer.Title>
             {children}

@@ -31,7 +31,7 @@ window.addEventListener("mouseup", (event) => {
   const start = controlOf(from.target), end = controlOf(event.target);
   // a drag off what was pressed, or onto another control, is no click
   if (start || end ? start !== end : from.target !== elementOf(event.target) || Math.hypot(event.clientX - from.at.x, event.clientY - from.at.y) > 8) return;
-  beganAt(from.time);
+  beganAt(from.time, from.at);
   const { bubbles, cancelable, composed, view, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, buttons } = event;
   event.target.dispatchEvent(new MouseEvent("click", { bubbles, cancelable, composed, view, detail: event.detail || 1, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, buttons }));
 }, true);

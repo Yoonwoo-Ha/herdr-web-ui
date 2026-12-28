@@ -16,13 +16,29 @@ export const labelOf = ({ tool }: Question, { id, label }: Question["options"][n
 
 /** When the press that is under way began, on the clock of the events: on a slow device its handler runs much later. A held Enter presses again and again, and none of those is one. */
 let pressed: number | undefined;
-/** A lost press had no `pointerdown`: give it the time it began (`lost-press.ts`). */
-export const beganAt = (time: number): void => { pressed = time; };
+/** It may be meant for what stood there before: one of a finger or a pen, or one of a mouse where the last one was. */
+let isHasty = false;
+/** Where the last one began, and which pointer presses. */
+let last: { x: number; y: number } | undefined, holds: number | undefined;
+/** However much later: a slow device shows late what the first one opened, and somebody clicks again before that. */
+const isAgain = ({ x, y }: { x: number; y: number }): boolean => last !== undefined && Math.hypot(x - last.x, y - last.y) < 8;
+/** A lost press had no `pointerdown`: give it the time it began, and where (`lost-press.ts`). */
+export const beganAt = (time: number, at: { x: number; y: number }): void => { pressed = time; isHasty = isAgain(at); last = at; holds = undefined; };
 const presses = ({ key }: KeyboardEvent): boolean => key === "Enter" || key === " ";
-document.addEventListener("pointerdown", ({ timeStamp }) => { pressed = timeStamp; }, true);
-document.addEventListener("keydown", (event) => { if (presses(event)) pressed = !event.repeat ? event.timeStamp : event.key === "Enter" ? -Infinity : pressed; }, true);
+document.addEventListener("pointerdown", ({ timeStamp, pointerType, pointerId, button, clientX: x, clientY: y }) => {
+  pressed = timeStamp;
+  isHasty = pointerType !== "mouse" || isAgain({ x, y });
+  holds = pointerId;
+  if (button === 0) last = { x, y };
+}, true);
+// one that ends without a click, as after a long touch, is over too, once its click would have come
+document.addEventListener("pointerup", ({ pointerId }) => { const over = pressed; if (pointerId === holds) setTimeout(() => { if (pressed === over) pressed = undefined; }, 1_000); }, true);
+document.addEventListener("keydown", (event) => { if (!presses(event)) return; isHasty = false; pressed = !event.repeat ? event.timeStamp : event.key === "Enter" ? -Infinity : pressed; }, true);
 // it is over once everybody has heard of its end, by when the next one may have begun
-for (const end of ["click", "keyup", "pointercancel"] as const) document.addEventListener(end, (event) => { if (event instanceof KeyboardEvent && !presses(event)) return; const over = pressed; setTimeout(() => { if (pressed === over) pressed = undefined; }); }, true);
+for (const end of ["click", "keyup", "pointercancel"] as const) document.addEventListener(end, (event) => { if (event instanceof KeyboardEvent && !presses(event) || event.type === "pointercancel" && "pointerId" in event && event.pointerId !== holds) return; const over = pressed; setTimeout(() => { if (pressed === over) pressed = undefined; }); }, true);
+
+/** Whether the press that is under way may be meant for what stood there before. What clicks without a press, as a voice does, never is, nor a key or a single click of a mouse. */
+export const pressesHastily = (): boolean => pressed !== undefined && isHasty;
 
 /**
  * Whether the press that is under way is meant for `what`: that was on the screen, and stood there for a moment, before the

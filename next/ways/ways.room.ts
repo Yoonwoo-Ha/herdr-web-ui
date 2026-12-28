@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import type { AgentCatalogResponse } from "../protocol/settings-agents.ts";
 import type { Pane, Workspace } from "../protocol/v1.ts";
 import type { Way } from "./run.ts";
-import { gone, see, until, type Ways } from "./ways.ts";
+import { gone, see, tap, until, type Ways } from "./ways.ts";
 
 /** Whether the words of the app have room: each language at the width of a folded phone, a phone and a PC. What somebody named themselves may be cut, so all names here are short. */
 
@@ -142,7 +142,7 @@ export const ROOM_WAYS: Ways = Object.fromEntries(LANGUAGES.flatMap((language): 
   await see(title);
   const { x } = (await title.boundingBox())!;
   await page.getByRole("button", { name: "More" }).first().tap();
-  await page.getByRole("button", { name: "Copy link", exact: true }).tap();
+  await tap(page.getByRole("button", { name: "Copy link", exact: true }));
   await see(said);
   await gone(title);
   const box = (await said.boundingBox())!, others = await page.locator("main.pane > header a, main.pane > header button").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
@@ -152,7 +152,7 @@ export const ROOM_WAYS: Ways = Object.fromEntries(LANGUAGES.flatMap((language): 
   equal(await said.count(), 0);
   // who unfolds the phone meanwhile sees it where a PC has it, and the title of what is open then
   await page.getByRole("button", { name: "More" }).first().tap();
-  await page.getByRole("button", { name: "Copy link", exact: true }).tap();
+  await tap(page.getByRole("button", { name: "Copy link", exact: true }));
   await see(said);
   await page.setViewportSize({ width: 1000, height: 844 });
   await until(async () => { const now = await said.boundingBox(); return now !== null && Math.abs(now.x + now.width / 2 - 500) < 2; });
