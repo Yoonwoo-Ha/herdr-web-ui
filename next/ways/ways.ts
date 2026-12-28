@@ -9848,6 +9848,38 @@ export const WAYS: Ways = {
     await gone(page.locator("[data-box]"));
   } },
 
+  "the list or the settings that break say so in their place, and leave the chat beside or under them to work with": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // each of the two cuts or reads its words with one that nothing else here does
+    await page.addInitScript(`{
+      const { exec } = RegExp.prototype, { split } = String.prototype;
+      RegExp.prototype.exec = function (text) { if (globalThis.breaks === "list" && this.source.startsWith("^worktree-(.+)")) throw new Error("no list"); return exec.call(this, text); };
+      String.prototype.split = function (at, most) { if (globalThis.breaks === "settings" && at instanceof RegExp && at.source === "\\\\s+") throw new Error("no settings"); return split.call(this, at, most); };
+    }`);
+    const says = page.getByRole("alert").filter({ hasText: "This part could not be shown." }), sends = async (text: string): Promise<void> => { await box(page).fill(text); await box(page).press("Enter"); await until(() => pc.typed.includes(`pay gets ${text}`)); };
+    await open("/pane/pay/chat");
+    await see(box(page));
+    await page.evaluate("globalThis.breaks = 'list'");
+    pc.put({ ...pc.entities.get("workspace:stock") as Workspace, name: "worktree-otter-ab12", repo: { id: "shop", name: "shop", linked: true } as Workspace["repo"] });
+    await see(page.getByText("no list"));
+    equal(await says.count(), 1);
+    await sends("Beside no list");
+    await page.evaluate("globalThis.breaks = null");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await see(page.locator(".list").getByText("otter"));
+    await page.keyboard.press("Control+Shift+Comma");
+    const settings = page.getByRole("dialog"), search = settings.getByRole("searchbox");
+    await see(search);
+    await page.evaluate("globalThis.breaks = 'settings'");
+    await search.fill("theme");
+    await see(settings.getByText("no settings"));
+    equal(await says.count(), 1);
+    await page.evaluate("globalThis.breaks = null");
+    await page.keyboard.press("Escape");
+    await gone(settings);
+    await sends("Under no settings");
+  } },
+
   "a page that breaks as a whole says so, and is loaded anew": { async walk({ page, pc, open }) {
     await open();
     await see(box(page).or(card(page)));
@@ -9859,6 +9891,13 @@ export const WAYS: Ways = {
     await see(page.getByText("Your agents and terminals keep running."));
     await page.evaluate("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { globalThis.taken = text; } } })");
     await page.getByRole("button", { name: "Copy details" }).tap();
+    await see(page.getByRole("button", { name: "Copied" }));
+    // where nothing may be copied it says that, and the next press tries again
+    await page.evaluate("globalThis.write = navigator.clipboard.writeText; navigator.clipboard.writeText = () => Promise.reject(new Error('not allowed')); document.execCommand = () => false");
+    await page.getByRole("button", { name: "Copied" }).tap();
+    await see(page.getByRole("button", { name: "Could not be copied" }));
+    await page.evaluate("navigator.clipboard.writeText = globalThis.write; globalThis.taken = ''");
+    await page.getByRole("button", { name: "Could not be copied" }).tap();
     await see(page.getByRole("button", { name: "Copied" }));
     match(await page.evaluate<string>("taken"), /^Error: no address\n[\s\S]+\nPath: \/[^\n]*\nBrowser: Mozilla/);
     equal(await page.evaluate("taken.includes(location.host)"), false);

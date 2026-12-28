@@ -28,7 +28,7 @@ export const words: SettingsWords = {
     theme: "テーマ", dark: "ダーク", light: "ライト", system: "システム", darkTheme: "ダークテーマ", lightTheme: "ライトテーマ", before: "前のテーマ", after: "次のテーマ", showDark: "ダークテーマを表示", showLight: "ライトテーマを表示",
     uiFontSize: "インターフェースの文字サイズ", uiFont: "インターフェースのフォント", uiFontCustom: "カスタムのインターフェースフォント", custom: "カスタム", terminalFont: "ターミナルのフォント",
     terminalLineHeight: "ターミナルの行の高さ", terminalFontSize: "ターミナルの文字サイズ", chatFont: "チャットのフォント", chatFontSize: "チャットの文字サイズ", fileFontSize: "ファイルの文字サイズ", density: "表示密度", comfortable: "ゆったり", compact: "コンパクト",
-    language: "言語", pcLoad: "ステータスバーに PC の負荷を表示", showUsage: "プランの使用量を表示", dec: (label) => `${label}を小さくする`, inc: (label) => `${label}を大きくする`,
+    language: "言語", pcLoad: "ステータスバーに PC の負荷を表示", showUsage: "プランの使用量を表示", between: (min, max) => `${min}–${max}px の範囲で入力してください。`, dec: (label) => `${label}を小さくする`, inc: (label) => `${label}を大きくする`,
   },
   chat: {
     defaultView: "ペインを開く表示", auto: "自動", chat: "チャット", terminal: "ターミナル", thinking: "思考を表示", hidden: "非表示", folded: "折りたたみ", expanded: "展開",

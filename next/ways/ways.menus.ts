@@ -723,6 +723,67 @@ export const MENU_WAYS: Ways = {
     await until(() => new URL(page.url()).pathname === "/pc/mini/new");
   } },
 
+  "a file that the PC does not take is named beside its message, and both go once, with another press": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const fetch = pc.fetch.bind(pc), box = page.locator(".composer textarea"), mine = page.locator(".mine", { hasText: "read this" });
+    let refuses = true;
+    pc.fetch = async (request, path, query, behind) => refuses && path.endsWith("/pieces") ? Response.json({ error: { code: "failed", message: "The disk is full" } }, { status: 507 }) : fetch(request, path, query, behind);
+    await open("/pane/pay/chat");
+    await see(box);
+    await page.locator("input[type=file]").setInputFiles({ name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
+    await box.fill("read this");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await see(mine.getByText("Not sent."));
+    await see(mine.getByText("report.pdf"));
+    deepEqual(pc.typed, []);
+    refuses = false;
+    await mine.getByRole("button", { name: "Try again" }).click();
+    await until(() => pc.typed.length > 0);
+    await gone(mine.getByText("Not sent."));
+    deepEqual([pc.typed, pc.uploads], [["pay gets read this /shop/.ovis/report.pdf"], [{ name: "report.pdf", size: 100 }]]);
+  } },
+
+  "a message whose receipt is lost as the connection breaks is typed once, and stands once in the chat as that is back": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const box = page.locator(".composer textarea"), mine = page.locator(".mine", { hasText: "Only once" });
+    await open("/pane/pay/chat");
+    await see(box);
+    pc.loseNext = 1;
+    pc.delayMs = 600;
+    await box.fill("Only once");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await until(() => pc.typed.length === 1);
+    // it is typed there, and nobody here hears of that
+    pc.off = true;
+    pc.cut();
+    await page.waitForTimeout(1_000);
+    pc.delayMs = 0;
+    pc.off = false;
+    // the page asks after it by the same request
+    await until(() => [...pc.asked.values()].some((times) => times > 1));
+    await gone(mine.getByText(/Sending|No connection|Not sent/));
+    await page.waitForTimeout(1_000);
+    deepEqual(pc.typed, ["pay gets Only once"]);
+    equal(await mine.count(), 1);
+    equal(await box.inputValue(), "");
+  } },
+
+  "a device that only watches sees which agent is muted, and has no menu to change that": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("export", { quiet: true });
+    pc.watch = true;
+    const asked: string[] = [], on = page.locator(".agents").getByRole("link", { name: /내보내기 버튼/ }).first();
+    page.on("request", (one) => { if (one.url().endsWith("/v1/mute")) asked.push(one.url()); });
+    await open("/pane/pay");
+    await see(on);
+    await see(page.locator(".agents").getByRole("img", { name: "Alerts muted" }));
+    await come(page);
+    await on.click({ button: "right" });
+    await page.waitForTimeout(500);
+    equal(await menu(page).count(), 0);
+    deepEqual(asked, []);
+  } },
+
   "an agent is muted from its row, one of another PC too, and heard again": { ...PC, async walk({ page, pcs, open }) {
     await open("/pane/pay");
     for (const [address, pane, pc] of [["", "export", ""], ["/pc/mini", "flag", "mini"]] as const) for (const [does, undoes] of [["Mute alerts", "Unmute alerts"], ["Unmute alerts", "Mute alerts"]] as const) {

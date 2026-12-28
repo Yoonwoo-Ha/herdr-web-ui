@@ -28,7 +28,7 @@ export const words: SettingsWords = {
     theme: "主题", dark: "深色", light: "浅色", system: "跟随系统", darkTheme: "深色主题", lightTheme: "浅色主题", before: "上一组主题", after: "下一组主题", showDark: "显示深色主题", showLight: "显示浅色主题",
     uiFontSize: "界面字号", uiFont: "界面字体", uiFontCustom: "自定义界面字体", custom: "自定义", terminalFont: "终端字体",
     terminalLineHeight: "终端行高", terminalFontSize: "终端字号", chatFont: "聊天字体", chatFontSize: "聊天字号", fileFontSize: "文件字号", density: "密度", comfortable: "宽松", compact: "紧凑",
-    language: "语言", pcLoad: "在状态栏显示电脑负载", showUsage: "显示套餐用量", dec: (label) => `减小${label}`, inc: (label) => `增大${label}`,
+    language: "语言", pcLoad: "在状态栏显示电脑负载", showUsage: "显示套餐用量", between: (min, max) => `请输入 ${min}–${max}px 之间的数值。`, dec: (label) => `减小${label}`, inc: (label) => `增大${label}`,
   },
   chat: {
     defaultView: "窗格默认视图", auto: "自动", chat: "聊天", terminal: "终端", thinking: "显示思考过程", hidden: "隐藏", folded: "折叠", expanded: "展开",

@@ -906,6 +906,28 @@ export const SETTINGS_WAYS: Ways = {
     match(await page.evaluate<string>("globalThis.copied"), /^Build [\w-]+: first screen median \d+ ms \(p90 \d+, n=1\)\nBuild [\w-]+: pane open median \d+ ms \(p90 \d+, n=\d+\)\nBuild [\w-]+: send median \d+ ms \(p90 \d+, n=1\)$/);
   } },
 
+  "a size that is written outside its range is refused with the range, and one in wide digits is taken": { ...DESKTOP, async walk({ page, pc, open }) {
+    tells(pc, {});
+    await open("/settings/appearance");
+    const field = sheet(page).getByRole("textbox", { name: "Terminal font size", exact: true }), kept = (): Promise<unknown> => page.evaluate("JSON.parse(localStorage.getItem('ovis:settings') ?? '{}').terminalFontSize"), says = sheet(page).getByRole("alert");
+    await field.fill("16");
+    await field.press("Enter");
+    await until(async () => await kept() === 16);
+    for (const written of ["200", "3", "1x", ""]) {
+      await field.fill(written);
+      equal(await says.count(), 0);
+      await field.press("Enter");
+      match(await says.innerText(), /^Enter \d+–\d+px$/);
+      deepEqual([await field.inputValue(), await kept()], ["16", 16]);
+    }
+    await field.fill("１８");
+    await gone(says);
+    await field.press("Enter");
+    await until(async () => await kept() === 18);
+    equal(await field.inputValue(), "18");
+    equal(await says.count(), 0);
+  } },
+
   "a dark theme brings its light twin along, unless somebody chose the light one": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     tells(pc, { theme: "dark", darkTheme: "codex", lightTheme: "codex" });

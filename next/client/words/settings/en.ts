@@ -13,7 +13,7 @@ export const words = {
     theme: "Theme", dark: "Dark", light: "Light", system: "System", darkTheme: "Dark theme", lightTheme: "Light theme", before: "Earlier themes", after: "Later themes", showDark: "Show dark themes", showLight: "Show light themes",
     uiFontSize: "Interface font size", uiFont: "Interface font", uiFontCustom: "Custom interface font", custom: "Custom", terminalFont: "Terminal font",
     terminalLineHeight: "Terminal line height", terminalFontSize: "Terminal font size", chatFont: "Chat font", chatFontSize: "Chat font size", fileFontSize: "File text size", density: "Density", comfortable: "Comfortable", compact: "Compact",
-    language: "Language", pcLoad: "PC load in the status bar", showUsage: "Plan limits", dec: (label: string) => `Decrease ${label}`, inc: (label: string) => `Increase ${label}`,
+    language: "Language", pcLoad: "PC load in the status bar", showUsage: "Plan limits", between: (min: number, max: number) => `Enter ${min}–${max}px`, dec: (label: string) => `Decrease ${label}`, inc: (label: string) => `Increase ${label}`,
   },
   chat: {
     defaultView: "Panes open in", auto: "Auto", chat: "Chat", terminal: "Terminal", thinking: "Show thinking", hidden: "Hidden", folded: "Folded", expanded: "Expanded",
