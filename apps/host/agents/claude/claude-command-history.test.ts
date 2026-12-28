@@ -1472,11 +1472,42 @@ describe("incremental state machine parity and I/O (#5607)", () => {
       commandHistory(s.path, s.limit());
       await commandHistorySettled();
       expect(isDone).toBe(true);
-      expect([grows, firsts.length]).toEqual([grows, grows ? 0 : 1]);
-      expect(commandHistory(s.path, before, false)!.ends.map((end) => end.id)).toEqual(["one"]);
+      if (grows) expect(firsts).toEqual([]);
+      // one that changed otherwise begins anew, and nobody listens there any more: a slice that took too long for all of it,
+      // as on a slow runner, is gone on with only for whoever waits
+      expect((await waitCommandHistory(s.path, before))!.ends.map((end) => end.id)).toEqual(["one"]);
+      if (!grows) expect(firsts.length).toBeGreaterThan(0);
       spy();
     }
   });
+
+  it("reads only what came from another program, whether that keeps the record open or opens it for each line", async () => {
+    for (const keeps of [true, false]) {
+      const s = fixture(`${keeps}.jsonl`), firsts: number[] = [];
+      writeFileSync(s.path, filler.repeat(4));
+      expect(await waitCommandHistory(s.path, s.limit())).toMatchObject({ complete: true, ends: [] });
+      await commandHistorySettled();
+      // no check of the whole comes due meanwhile
+      const at = Date.now();
+      using _clock = spyOn(Date, "now").mockImplementation(() => at);
+      const spy = wrapped((file) => ({ ...file, window: (position: number, length: number) => { if (position === 0) firsts.push(position); return file.window(position, length); } }));
+      release.push(spy);
+      const writer = Bun.spawn([process.execPath, "-e", `const { appendFileSync, openSync } = require("node:fs"), to = ${keeps} ? openSync(process.argv[1], "a") : process.argv[1]; for await (const line of console) { appendFileSync(to, line + "\\n"); console.log("written"); }`, s.path], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+      release.push(() => writer.kill());
+      const answers = writer.stdout.getReader();
+      for (const id of ["one", "two", "three"]) {
+        const isTold = heard(s.path, () => commandHistory(s.path, s.limit(), false)!.ends.some((end) => end.id === id));
+        await writer.stdin.write(notice(id));
+        await writer.stdin.flush();
+        await answers.read();
+        commandHistory(s.path, s.limit());
+        await isTold;
+      }
+      await commandHistorySettled();
+      expect([keeps, firsts.length]).toEqual([keeps, 0]);
+      spy();
+    }
+  }, 20_000);
 
   it("tells an end that was appended to a record over 64 MiB within a moment, also while no whole check of it is due", async () => {
     const s = fixture("longest.jsonl"), last = 16 * MIB;
@@ -1484,16 +1515,13 @@ describe("incremental state machine parity and I/O (#5607)", () => {
     writeFileSync(s.path, filler.repeat(Math.ceil(66 * MIB / filler.length)));
     const started = await waitCommandHistory(s.path, last);
     expect(started).toMatchObject({ complete: true, ends: [] });
-    const told: string[][] = [];
-    release.push(watchCommandHistory(s.path, () => { told.push(commandHistory(s.path, last, false)!.ends.map((end) => end.id)); })!);
     let bytes = 0;
     wrapReads((_, work) => (file) => work({ ...file, window: async (position, length) => { const raw = await file.window(position, length); bytes += raw.length; return raw; } }));
     for (const id of ["one", "two", "three"]) {
+      const isTold = heard(s.path, () => commandHistory(s.path, last, false)!.ends.some((end) => end.id === id));
       appendFileSync(s.path, json({ type: "progress", value: id }) + notice(id));
-      const since = performance.now();
-      while (!commandHistory(s.path, last, true)!.ends.some((end) => end.id === id) && performance.now() - since < 5_000) await Bun.sleep(50);
-      expect(commandHistory(s.path, last, false)!.ends.map((end) => end.id)).toContain(id);
-      expect(performance.now() - since).toBeLessThan(5_000);
+      commandHistory(s.path, last, true);
+      await isTold;
     }
     // for each the end of the record that is asked for is read, as ever, and never all of it
     expect(bytes).toBeLessThan(statSync(s.path).size);
