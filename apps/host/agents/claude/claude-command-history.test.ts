@@ -5,7 +5,7 @@ import * as fsp from "node:fs/promises";
 import { appendFileSync, chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { commandHistory, commandHistorySettled, commandHistorySize, historyVersion, holdCommandHistory, resetCommandHistory, waitCommandHistory, watchCommandHistory } from "./claude-command-history.ts";
+import { commandHistory, commandHistorySettled, commandHistorySize, historyVersion, holdCommandHistory, paceWholeChecksForTests, resetCommandHistory, waitCommandHistory, watchCommandHistory } from "./claude-command-history.ts";
 import { ClaudeSubagentStatus } from "./claude-subagent-status.ts";
 import { forgetSubagents, wholeClaudeSubagents } from "./claude-subagents.ts";
 import { scanClaudeTasks } from "./claude-task-scan.ts";
@@ -1341,6 +1341,51 @@ describe("incremental state machine parity and I/O (#5607)", () => {
     expect(commandHistory(s.path, s.limit(), false)!.ends.map((end) => end.id)).toEqual(["suite"]);
   }, 15_000);
 
+  it("reads a long record whole for its watch at the pace of its length, and at once for whoever asks", async () => {
+    const s = fixture("long.jsonl");
+    const old = Math.floor(Date.now() / 1000) - 60;
+    const body = notice("suite").replace("enqueue", "dequeue") + filler.repeat(4);
+    writeFileSync(s.path, body);
+    utimesSync(s.path, old, old);
+    // long from 1 MiB on, and the 3 MiB past that are paid for in a minute
+    release.push(paceWholeChecksForTests(MIB, 3 * MIB / 60_000));
+    let clockNow = Date.now();
+    using _clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+    let bytes = 0;
+    wrapReads((_, work) => (file) => work({ ...file, window: async (position, length) => { const raw = await file.window(position, length); bytes += raw.length; return raw; } }));
+    expect(await waitCommandHistory(s.path, body.length)).toMatchObject({ complete: true, ends: [] });
+    release.push(watchCommandHistory(s.path, () => {})!);
+    const grown = async (passes: number): Promise<void> => {
+      for (let pass = 0; pass < passes; pass++) {
+        clockNow += 5_500;
+        appendFileSync(s.path, json({ type: "progress", value: pass }));
+        commandHistory(s.path, body.length, true);
+        await commandHistorySettled();
+      }
+    };
+    // 55 s of growth every 5.5 s: every 15 s it was read whole, three times here
+    bytes = 0;
+    await grown(10);
+    expect(bytes).toBeLessThan(64 * 1024);
+    // a completion written into what was read, as the record grows on: the watch finds it once the minute is over
+    patchAt(s.path, 0, notice("suite"));
+    await grown(2);
+    expect(bytes).toBeGreaterThan(body.length);
+    expect(bytes).toBeLessThan(2 * body.length);
+    for (let pass = 0; pass < 10 && !commandHistory(s.path, body.length, false)!.ends.length; pass++) {
+      commandHistory(s.path, body.length, true);
+      await commandHistorySettled();
+    }
+    expect(commandHistory(s.path, body.length, false)!.ends.map((end) => end.id)).toEqual(["suite"]);
+    // and whoever asks for the tasks does not wait for the next minute: written over once more, it is read whole at once
+    patchAt(s.path, 0, notice("suite", "cancelled"));
+    appendFileSync(s.path, json({ type: "progress", value: "one more" }));
+    bytes = 0;
+    const asked = await waitCommandHistory(s.path, statSync(s.path).size);
+    expect(asked!.ends.map((end) => end.status)).toEqual(["cancelled"]);
+    expect(bytes).toBeGreaterThan(body.length);
+  }, 15_000);
+
   async function overdueHistory(prefixMiB: number, tailMiB: number) {
     const s = fixture();
     const page = "{}\n".padStart(1024).repeat(1024);
@@ -1359,6 +1404,58 @@ describe("incremental state machine parity and I/O (#5607)", () => {
     jest.advanceTimersByTime(15_000);
     return { ...s, prefix };
   }
+
+  it("reads a long record whole at the pace of its last reading, however fast it grows since, and also after the clock was set back", async () => {
+    const old = Math.floor(Date.now() / 1000) - 60, body = notice("suite").replace("enqueue", "dequeue") + filler.repeat(4);
+    release.push(paceWholeChecksForTests(MIB, 3 * MIB / 60_000));
+    let clockNow = Date.now();
+    using _clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+    // what is appended costs more than the pace: with it counted in, a check would move on for ever
+    const more = json({ type: "progress", value: "x".repeat(400 * 1024) });
+    // a second one of its kind, once the clock was set back by an hour
+    for (const [name, back] of [["fast.jsonl", 0], ["after-the-clock.jsonl", 3_600_000]] as const) {
+      const s = fixture(name);
+      writeFileSync(s.path, body);
+      utimesSync(s.path, old, old);
+      // the one before has been read whole just now, and paid for from here on
+      clockNow -= back;
+      expect(await waitCommandHistory(s.path, body.length)).toMatchObject({ complete: true, ends: [] });
+      release.push(watchCommandHistory(s.path, () => {})!);
+      // written over and grown before anybody looks: at the same length it would be read anew at once
+      patchAt(s.path, 0, notice("suite"));
+      let passes = 0;
+      do {
+        clockNow += 5_500;
+        appendFileSync(s.path, more);
+        commandHistory(s.path, body.length, true);
+        await commandHistorySettled();
+      } while (++passes < 40 && !commandHistory(s.path, body.length, false)!.ends.length);
+      // its own reading is paid for in a minute, and that of the one before is over with its clock
+      expect(passes).toBeGreaterThanOrEqual(10);
+      expect(passes).toBeLessThan(16);
+    }
+  }, 20_000);
+
+  it("tells an end that was appended to a record over 64 MiB within a moment, also while no whole check of it is due", async () => {
+    const s = fixture("longest.jsonl"), last = 16 * MIB;
+    // as Claude writes: each end on a line of its own behind what is there
+    writeFileSync(s.path, filler.repeat(Math.ceil(66 * MIB / filler.length)));
+    const started = await waitCommandHistory(s.path, last);
+    expect(started).toMatchObject({ complete: true, ends: [] });
+    const told: string[][] = [];
+    release.push(watchCommandHistory(s.path, () => { told.push(commandHistory(s.path, last, false)!.ends.map((end) => end.id)); })!);
+    let bytes = 0;
+    wrapReads((_, work) => (file) => work({ ...file, window: async (position, length) => { const raw = await file.window(position, length); bytes += raw.length; return raw; } }));
+    for (const id of ["one", "two", "three"]) {
+      appendFileSync(s.path, json({ type: "progress", value: id }) + notice(id));
+      const since = performance.now();
+      while (!commandHistory(s.path, last, true)!.ends.some((end) => end.id === id) && performance.now() - since < 5_000) await Bun.sleep(50);
+      expect(commandHistory(s.path, last, false)!.ends.map((end) => end.id)).toContain(id);
+      expect(performance.now() - since).toBeLessThan(5_000);
+    }
+    // for each the end of the record that is asked for is read, as ever, and never all of it
+    expect(bytes).toBeLessThan(statSync(s.path).size);
+  }, 30_000);
 
   it("reads an explicit waiter's suffix before an overdue prefix check (#5607)", async () => {
     const s = await overdueHistory(20, 17);
