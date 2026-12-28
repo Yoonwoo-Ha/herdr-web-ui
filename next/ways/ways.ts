@@ -16374,6 +16374,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(button("Turn on alerts"));
     equal(await button("Send test").isDisabled(), true);
     equal(await page.evaluate("JSON.parse(localStorage.getItem('ovis:settings')).alertsOn"), false);
+    // the button says so at once, and the PC is told a moment later
+    await until(async () => await did() === "on test test anew off");
     // and by the bell over a pane
     await open("/pane/pay");
     const bell = page.getByRole("button", { name: "Alerts on this device" });
