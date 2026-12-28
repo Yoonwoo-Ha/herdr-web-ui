@@ -189,7 +189,7 @@ const make = (page: Page): Locator => page.getByRole("button", { name: "Create w
 const field = (page: Page, name: string): Locator => page.getByRole("textbox", { name, exact: true });
 
 /** The page has drawn what came of all that was done until now, and its PC has heard what it asked for by then. */
-const settles = (page: Page): Promise<unknown> => page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => fetch('/v1/load').then(done, done))))");
+export const settles = (page: Page): Promise<unknown> => page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => fetch('/v1/load').then(done, done))))");
 /** What moves the tabs has come. */
 const movable = async (page: Page): Promise<void> => {
   await page.locator("[data-tab]").first().hover();
@@ -3896,6 +3896,62 @@ export const MENU_WAYS: Ways = {
     await goes("export", () => tab("export"));
     await settles(page);
     equal(await page.locator(".mine").getByRole("button", { name: "Send", exact: true }).count(), 0);
+  } },
+
+  "what an agent proposes to say next stands with that agent alone, is taken by Tab and sent once, and is gone from the box with what one sends": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as object, defaultView: "chat" })); });
+    const box = page.locator(".composer textarea"), proposes = (): Promise<string | null> => box.getAttribute("placeholder"), words = "run the tests";
+    const goes = async (pane: string): Promise<void> => { await row(page, "tab", `${pane}-tab`).click(); await until(() => new URL(page.url()).pathname.split("/")[2] === pane); await see(box); };
+    pc.change("pay", { status: "done", suggestion: words });
+    pc.change("export", { status: "done" });
+    await open("/pane/pay/chat");
+    await until(async () => await proposes() === words);
+    // the one beside it has none, and Tab puts none in there
+    await goes("export");
+    await settles(page);
+    ok(await proposes() !== words, "it stands with another agent");
+    await box.press("Tab");
+    equal(await box.inputValue(), "");
+    await goes("pay");
+    await until(async () => await proposes() === words);
+    // whoever has written something of their own keeps that
+    await box.fill("no, wait");
+    await box.press("Tab");
+    equal(await box.inputValue(), "no, wait");
+    await box.fill("");
+    await box.press("Tab");
+    equal(await box.inputValue(), words);
+    equal(pc.typed.length, 0);
+    await box.press("Enter");
+    await until(() => pc.typed.length === 1);
+    // also before the PC has told that its agent is at work, and by Tab no more than by the eye
+    await until(async () => await proposes() !== words);
+    await box.press("Tab");
+    equal(await box.inputValue(), "");
+    // an older reading that comes now brings it back no more than a look at another tab
+    pc.change("pay", { title: "read before" });
+    await goes("export");
+    await goes("pay");
+    await settles(page);
+    ok(await proposes() !== words, "it is there again");
+    pc.change("pay", { status: "working", since: Date.now(), suggestion: undefined });
+    await settles(page);
+    // proposed once more after that turn it is another one, though in the same words and where nobody knows since when it rests
+    pc.change("pay", { status: "done", since: undefined, suggestion: words });
+    await until(async () => await proposes() === words);
+    // one's own words answer it as well, and those that were held until now
+    await box.fill("something else");
+    await box.press("Alt+Enter");
+    await until(async () => await box.inputValue() === "" && await proposes() === words);
+    await page.locator(".mine", { hasText: "something else" }).getByRole("button", { name: "Send", exact: true }).click();
+    await until(async () => await proposes() !== words);
+    pc.change("pay", { status: "working" });
+    await settles(page);
+    pc.change("pay", { status: "done", suggestion: words });
+    await until(async () => await proposes() === words);
+    equal(await box.inputValue(), "");
+    deepEqual(pc.typed, [`pay gets ${words}`, "pay gets something else"]);
   } },
 
   "a held message that the browser's store does not give out holds up none behind it, and goes once it does": { ...PC, on: "chromium", async walk({ page, pc, open }) {

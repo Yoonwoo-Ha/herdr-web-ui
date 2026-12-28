@@ -49,6 +49,9 @@ function useBriefly(is: boolean, ms: number): boolean {
   return is && !over;
 }
 
+/** What was proposed in each pane as somebody last said something there. */
+const passed = new Map<string, string>();
+
 /** The chat of a pane, with the question that waits and the box a message is written in. */
 export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, ends }: FaceProps) {
   const { address } = pc, connected = pc.connection === "live", draftKey = `${address}|${pane.id}`;
@@ -64,7 +67,11 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   const sent = useMemo(() => all.filter((item) => item.address === address && item.pane === pane.id), [all, address, pane.id]);
   // once its record says that the turn is over, nothing here says any more that it works
   const works = pane.status === "working" && !pane.background, isOver = useBriefly(useSyncExternalStore(reader.subscribe, () => works && hasEnded(reader.view(), sent)), LATE_MS);
-  const now = useMemo((): Pane => isOver ? { ...pane, status: "done" } : pane, [pane, isOver]);
+  // what its agent proposed to say next is answered by any message: its PC tells so only once a turn has begun, and an older
+  // reading may still come. What it proposes after that turn is another one, also in the same words
+  const proposal = `${pane.since} ${pane.suggestion}`, isPast = passed.get(draftKey) === proposal, answers = useCallback(() => { passed.set(draftKey, proposal); }, [draftKey, proposal]);
+  useLayoutEffect(() => { if (pane.status === "working") passed.delete(draftKey); }, [pane.status, draftKey]);
+  const now = useMemo((): Pane => ({ ...pane, ...isOver && { status: "done" }, ...isPast && { suggestion: undefined } }), [pane, isOver, isPast]);
   const asks = questionIn(pc, pane.id), model = useModel(address, pane, reader, asks?.id);
   // what its program asks about a change made here its PC answers itself
   const question = asks && model.asks(asks.id) ? undefined : asks;
@@ -75,7 +82,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   /** A message goes with the run it is written in: in the next one the pane may be another agent's. */
   const run = runOf(pc), ofRun = useCallback((what: Sent["what"]): Sent["what"] => what.kind === "message" ? { ...what, run } : what, [run]);
   /** Whoever says something wants to see it there, and what comes of it, also from further up. */
-  const send = useCallback((what: Sent["what"], request?: string): Promise<void> => { if (what.kind === "message") chat.current?.toEnd(); return outbox.send(address, pane.id, ofRun(what), request); }, [outbox, address, pane.id, ofRun]);
+  const send = useCallback((what: Sent["what"], request?: string): Promise<void> => { if (what.kind === "message") { answers(); chat.current?.toEnd(); } return outbox.send(address, pane.id, ofRun(what), request); }, [outbox, address, pane.id, ofRun, answers]);
   const kept = useSyncExternalStore(subscribeHeld, held);
   /** What is held for it, as the chat shows what did not go. */
   const waiting = useMemo(() => [...kept.values()].filter((one) => one.address === address && one.pane === pane.id).sort((a, b) => a.made - b.made)
@@ -95,6 +102,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
         if (waits) {
           // until its PC is there nobody can say whether that terminal is still the same
           if (!connected) return setLacks(t.connection.lost);
+          answers();
           chat.current?.toEnd();
           return void outbox.release(KEPT + request, isFree, address, pane.id, ofRun(to)).then(readHeld);
         }
@@ -120,7 +128,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
       outbox.forget(request);
       comes(what);
     },
-  }), [terminal, outbox, send, ofRun, drafts, reader, address, pane.id, draftKey, pc.watch, connected]);
+  }), [terminal, outbox, send, answers, ofRun, drafts, reader, address, pane.id, draftKey, pc.watch, connected]);
   // of a press and what comes of it nothing may be told twice
   const busy = question !== undefined || (now.status === "working" && !now.background) || sent.some((one) => one.what.kind === "message" && (isOpen(one) || (one.state === "delivered" && one.entry === undefined && !one.opened && !isUnwritten(one))));
   const { program, look: lookAt } = model, limits = useMemo(() => ({ reader, live: connected, ways: pc.watch ? null : {

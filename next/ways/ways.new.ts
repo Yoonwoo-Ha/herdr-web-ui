@@ -4,7 +4,7 @@ import type { Pane, Pc, Workspace } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { talk } from "./shop.ts";
 import { box, gone, leftBelow, openList, picks, see, tap, until, type Ways } from "./ways.ts";
-import { entry, menuOf, row, withTrees } from "./ways.menus.ts";
+import { entry, menuOf, row, settles, withTrees } from "./ways.menus.ts";
 import { fingers } from "./ways.terminal.ts";
 
 /** New work lies over the screen it was asked for from, as today's does. */
@@ -312,6 +312,37 @@ export const NEW_WAYS: Ways = {
     await see(popup.getByText("This link's PC is not set up here."));
     equal(await popup.getByRole("button", { name: "Start", exact: true }).count(), 0);
   } },
+  "a link that begins work on another PC asks that one for its agents and begins there alone, with the folder and the words of the link": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const mini = pcs.get("mini")!, popup = page.getByRole("dialog", { name: /^New workspace/ }), on = popup.getByRole("group", { name: "PC", exact: true }).getByRole("button", { pressed: true });
+    // pi is here and not there, and Codex is there
+    const codex = pc.agents.find(({ id }) => id === "codex")!;
+    mini.agents = [{ ...codex, first: true }];
+    await open("/pc/mini/new?cwd=%2Fhome%2Fme%2Fshop&name=Backup&agent=codex&first=Look");
+    await does(page, "Codex");
+    equal((await on.innerText()).trim(), "맥미니");
+    await agent(page).click();
+    const offered = page.getByRole("option");
+    await see(offered.first());
+    equal((await offered.allInnerTexts()).some((name) => /Pi/.test(name)), false);
+    await page.keyboard.press("Escape");
+    await see(popup);
+    deepEqual([pc.layouts.length, mini.layouts.length], [0, 0]);
+    await popup.getByRole("button", { name: "Start", exact: true }).click();
+    // the form goes once that PC has answered
+    await gone(popup);
+    await settles(page);
+    deepEqual([pc.layouts.length, mini.layouts.length], [0, 1]);
+    const { do: change, folder, name, start } = mini.layouts[0] as { do: string; folder: string; name?: string; start?: { agent: string; first?: { text: string } } };
+    deepEqual([change, folder, name, start?.agent, start?.first?.text], ["new_workspace", "/home/me/shop", "Backup", "codex", "Look"]);
+    // words that the agent there cannot be begun with are not dropped without a word
+    mini.agents = [codex];
+    await open("/pc/mini/new?cwd=%2Fhome%2Fme%2Fshop&agent=codex&first=Look");
+    await does(page, "Codex");
+    await see(popup.getByRole("status").filter({ hasText: "Some of what the link says does not fit here" }));
+    deepEqual([pc.layouts.length, mini.layouts.length], [0, 1]);
+  } },
+
   "a link for new work hides nothing that somebody had written, and begins on the PC they choose": { ...PC, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), name = field(page, "Optional workspace label"), folder = field(page, "Directory"), told = popup.getByRole("status");
