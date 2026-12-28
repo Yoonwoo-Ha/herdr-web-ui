@@ -336,6 +336,12 @@ function wrapReads(wrap: (path: string, work: Work) => Work): void {
   const spy = spyOn(transcriptReader, "read").mockImplementation(((path: string, work: Work, options?: { deadline?: number }) => read(path, wrap(path, work), options)) as typeof transcriptReader.read);
   release.push(() => spy.mockRestore());
 }
+/** The same until it is taken back. */
+function wrapped(wrap: (file: Parameters<Work>[0]) => Parameters<Work>[0]): () => void {
+  const read = transcriptReader.read.bind(transcriptReader);
+  const spy = spyOn(transcriptReader, "read").mockImplementation(((path: string, work: Work, options?: { deadline?: number }) => read(path, (file) => work(wrap(file)), options)) as typeof transcriptReader.read);
+  return () => spy.mockRestore();
+}
 function holdSlices() {
   const entered = gate(), held = gate();
   wrapReads((_, work) => async (file) => { entered.open(); await held.opened; return work(file); });
@@ -521,6 +527,9 @@ it("lets a small session have its turn after each slow read of a large one", asy
       return reads(large.path);
     });
   });
+  // a read that takes over 50 ms (STALL_MS) lets the others go on beside it, by the real clock: a slow runner is not to be one
+  const timer = globalThis.setTimeout;
+  using _timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => timer(run, ms === 50 ? 60_000 : ms)) as typeof setTimeout);
   const reading = waitCommandHistory(large.path, large.limit(), 60_000);
   expect((await reading)!.complete).toBe(true);
   expect(reads(large.path)).toBeGreaterThan(8);
@@ -1436,6 +1445,39 @@ describe("incremental state machine parity and I/O (#5607)", () => {
     }
   }, 20_000);
 
+  it("reads no more of a record than what came, where it grows while it is read, and all of it where it changes otherwise", async () => {
+    for (const grows of [true, false]) {
+      const s = fixture(`${grows}.jsonl`);
+      writeFileSync(s.path, filler.repeat(4));
+      expect(await waitCommandHistory(s.path, s.limit())).toMatchObject({ complete: true, ends: [] });
+      await commandHistorySettled();
+      const before = s.limit(), firsts: number[] = [];
+      let isDone = false;
+      const spy = wrapped((file) => ({
+        ...file,
+        // as an agent that writes several lines a moment apart, and a reader that waits for the disk
+        window: async (position: number, length: number) => {
+          const raw = await file.window(position, length);
+          if (position === 0) firsts.push(position);
+          if (grows && !isDone) { isDone = true; appendFileSync(s.path, json({ type: "progress", value: "between" })); }
+          return raw;
+        },
+        stat: async () => { const now = await file.stat(); if (grows || isDone) return now; isDone = true; return { ...now, mtimeMs: now.mtimeMs + 1 }; },
+      }));
+      release.push(spy);
+      appendFileSync(s.path, notice("one"));
+      release.push(watchCommandHistory(s.path, () => {})!);
+      commandHistory(s.path, s.limit());
+      await commandHistorySettled();
+      commandHistory(s.path, s.limit());
+      await commandHistorySettled();
+      expect(isDone).toBe(true);
+      expect([grows, firsts.length]).toEqual([grows, grows ? 0 : 1]);
+      expect(commandHistory(s.path, before, false)!.ends.map((end) => end.id)).toEqual(["one"]);
+      spy();
+    }
+  });
+
   it("tells an end that was appended to a record over 64 MiB within a moment, also while no whole check of it is due", async () => {
     const s = fixture("longest.jsonl"), last = 16 * MIB;
     // as Claude writes: each end on a line of its own behind what is there
@@ -1495,6 +1537,9 @@ describe("incremental state machine parity and I/O (#5607)", () => {
     release.push(watchCommandHistory(s.path, () => {})!);
     await commandHistorySettled();
     expect(firstTailLease).toBe(2);
+    // what came under the last read is seen by whoever asks next
+    commandHistory(s.path, s.limit());
+    await commandHistorySettled();
     expect(commandHistory(s.path, s.limit(), false)).toMatchObject({ complete: true, ends: [{ id: "tail" }] });
   });
 

@@ -434,7 +434,9 @@ async function step(entry: Entry): Promise<void> {
             rest = null;
           } else {
             scan(entry, bytes, arrived < stop || !file.waited() ? stop : arrived + SLICE_MS);
-            if ((extendsChecked || extendsAppended) && sameVersion(after, now)) entry.checkedThrough = entry.offset;
+            // a record that grew under the read is as good as one that grew before it: what was read stood before what came. One
+            // that changed otherwise may be written over: it is read whole at once
+            if ((extendsChecked || extendsAppended) && sameHistory(now, after)) entry.checkedThrough = entry.offset;
           }
         } else if (work === "check") {
           rest = null;
