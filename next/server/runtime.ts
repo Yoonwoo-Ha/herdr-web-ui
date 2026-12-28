@@ -8,7 +8,7 @@ import type { Grid, Terminal } from "./terminal.ts";
  * makes its title. `terminal` is another one where a pane's id was given again, and where its agent was started
  * anew or went to another conversation, as far as the runtime tells.
  */
-export type Found = Omit<Pane, "title" | "topic"> & { given: string | null; titled: string | null; terminal: string; /** When its terminal was made, where the runtime may give `term` out again. */ made?: number | undefined };
+export type Found = Omit<Pane, "title" | "topic"> & { given: string | null; titled: string | null; /** What its agent told the runtime that it calls the conversation: that and nothing else. */ reported?: string; terminal: string; /** When its terminal was made, where the runtime may give `term` out again. */ made?: number | undefined };
 
 /** What a runtime shows now: its workspaces, and their panes, in the order to show them. */
 export interface Reading {

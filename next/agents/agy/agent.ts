@@ -13,4 +13,10 @@ export const agy: Agent = {
   permissions: { on: ["--dangerously-skip-permissions"] },
   efforts: option("--effort", "low", "medium", "high", "xhigh", "max"),
   shell: " ", question, press, input, unsaid, written, activity, commands, aside, records, limits, models, runs,
+  // "Antigravity CLI · <name>", and before that how many of its conversations need somebody
+  topic(title) {
+    const own = title.replace(/^\d+ needs? you(?: · |$)/, ""), name = own.replace(/^Antigravity CLI(?: · |$)/, "");
+    return name || (own ? null : undefined);
+  },
+  reportsTopic: true,
 };

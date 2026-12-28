@@ -105,6 +105,8 @@ export interface Agent {
    * title only tells what it does now. Without this function all of the title is the name.
    */
   topic?(title: string): string | null | undefined;
+  /** What it calls the conversation in its reports to herdr-core counts before the title of its terminal. */
+  reportsTopic?: true;
   /** Whether it says that it makes its conversation shorter now: that may take a minute, and is nothing of what it was asked to do. */
   compacts?(screen: Screen): boolean;
   /**
