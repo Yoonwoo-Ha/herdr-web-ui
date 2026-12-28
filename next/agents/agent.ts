@@ -129,6 +129,11 @@ export interface Agent {
    */
   stop?(screen: Screen): string | null;
   /**
+   * So long after each key that stops it, in ms, an agent that wants two sets its count of them to none again, also where it
+   * was stopped by them: one stop's end of that between the two keys of the next leaves it at work.
+   */
+  forgets?: number;
+  /**
    * For how many seconds it says that it works, null where it does not, and how many times that it was stopped: for an
    * agent whose lists, records or way of typing take the key that stops it first. By these it shows whether one did.
    * `open`: a list or view covers part of the screen and takes the key first, so closing it may uncover an earlier stop.
