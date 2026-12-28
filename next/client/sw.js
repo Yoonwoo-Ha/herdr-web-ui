@@ -20,7 +20,17 @@ const DEVICE = "/v1/alerts";
 /** And under this one where the alert leads that was tapped last (next/client/tapped.ts). */
 const TAPPED = "/~tapped";
 
-self.addEventListener("install", () => { self.skipWaiting(); });
+/**
+ * What changes something at the PC goes past this worker, which only ever hands it on. Chrome loses most of what a page says as it is left
+ * where that has to go through a worker: a setting that is saved then, or that a pairing code is over. Other browsers have no such routes.
+ */
+const CHANGES = ["POST", "PUT", "PATCH", "DELETE"];
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  // without them all goes as before, and the worker is to be there all the same
+  event.addRoutes?.(CHANGES.map((requestMethod) => ({ condition: { requestMethod }, source: "network" }))).catch(() => {});
+});
 self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
 /** What the PC said when a page was opened last, and how many pages have said that they stand. */
 let opened, standing = 0;

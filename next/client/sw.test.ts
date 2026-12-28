@@ -14,6 +14,7 @@ beforeEach(() => {
   [shown, handlers, pages, opened, asked, told, turn, keeping, kept, files, speed, answer] = [[], {}, [], [], [], null, Promise.resolve(), Promise.resolve(), [], new Map(), Infinity, () => Response.json({ request: "r", result: "delivered" })];
   const standing = (): Shown[] => shown.filter(({ closed }) => !closed);
   const self = {
+    skipWaiting: async () => {},
     addEventListener: (name: string, handler: Handler) => { handlers[name] = handler; },
     clients: { matchAll: async () => pages, openWindow: async (url: string) => { opened.push(url); return begun; } },
     registration: {
@@ -44,6 +45,14 @@ const call = (tag: string, mark: string, since?: number): Alert => ({ kind: "cal
 /** Somebody opens these screens, and sees this. */
 const visit = async () => await (await new Promise<Response>((given) => { void happen("fetch", { request: { method: "GET", mode: "navigate", url: "https://pc/" }, respondWith: given }); })).text();
 const over = (tag: string, mark: string): Alert => ({ kind: "over", language: "en", tag, mark });
+
+it("has what changes something at the PC go past it, and is put in also where a browser cannot do that", async () => {
+  const routes: unknown[] = [];
+  await happen("install", { addRoutes: async (all: unknown[]) => { routes.push(...all); } });
+  expect(routes).toEqual(["POST", "PUT", "PATCH", "DELETE"].map((requestMethod) => ({ condition: { requestMethod }, source: "network" })));
+  await happen("install", {});
+  await happen("install", { addRoutes: async () => { throw new TypeError("It knows no methods"); } });
+});
 
 it("takes back only the call that is over, and shows a push that would leave nothing a word of its own for a while", async () => {
   await push(call("a", "1"));

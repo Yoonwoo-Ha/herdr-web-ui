@@ -691,6 +691,23 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await ended();
   } },
 
+  "what a page says as it is left reaches the PC past the worker of the page, each time": { ...DESKTOP, async walk({ page, pc, open }) {
+    await open("/");
+    await page.evaluate("navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready)");
+    // the smallest page there is, which is gone at once: there Chrome lost four of five
+    const leaves = async (): Promise<void> => { await page.goto(new URL("/sw.js", page.url()).href); };
+    await leaves();
+    await until(() => page.evaluate<boolean>("navigator.serviceWorker.controller !== null"));
+    const codes = Array.from({ length: 20 }, (_, i) => String(100_000 + i));
+    for (const code of codes) {
+      await page.evaluate((code) => { addEventListener("pagehide", () => { void fetch("/api/devices/pair/cancel", { method: "POST", keepalive: true, headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ code }) }); }); }, code);
+      await leaves();
+    }
+    const came = (): string[] => codes.filter((code) => pc.dev.pairCancels.some((one) => one.code === code));
+    await until(() => came().length === codes.length).catch(() => {});
+    deepEqual(came(), codes);
+  } },
+
   "a window of a phone's settings comes from below, darkens them, and a phone's back takes it alone": { ...PHONE, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.tailscale = "missing";
