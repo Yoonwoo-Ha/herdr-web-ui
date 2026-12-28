@@ -16,7 +16,8 @@ import { runOf } from "./run.ts";
 import { soon } from "./soon.ts";
 import { isMine, UNSENT, written } from "./whose.ts";
 import { Window } from "./window.tsx";
-import { clock, language, since, t } from "./words.ts";
+import { clock, since } from "./times.ts";
+import { language, t } from "./words.ts";
 
 const WORDS = {
   en: { lead: "Text that was not sent, or may not have arrived. Nothing here is sent by itself.", put: "Put in message box", here: "Put in this message box", there: "Go there and put it in", own: "Of this pane", else: "From elsewhere", of: "For:", discard: "Discard", undo: "Undo", unsure: "May have arrived already", none: "Nothing is left here.", full: "This browser has no room to keep it. Copy it first.", kinds: { message: "Message box", line: "Terminal line", held: "Held input", pending: "Held message" } },

@@ -11,7 +11,7 @@ import { short } from "../ring.tsx";
 import { chatSettings as settings } from "./settings.ts";
 import { Sheet } from "../sheet.tsx";
 import { fetch, HOME } from "../way.ts";
-import { since } from "../words.ts";
+import { since } from "../times.ts";
 import { more } from "./more-words.ts";
 import { goesOn, Stands, useShown } from "./task.tsx";
 import { spent, t } from "./words.ts";

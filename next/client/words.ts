@@ -22,22 +22,7 @@ export const learn = (tries = 1): Promise<void> => LANGUAGES[language]().then((o
   return tries % 3 === 0 && await pageIsThere() ? new Promise(() => location.reload()) : learn(tries + 1);
 });
 
-const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+export const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
-/** How long something has lasted: `8m`, `3h`, `2d`; null under a minute. */
-export const lasted = (ms: number): string | null =>
-  ms < MINUTE ? null : ms < HOUR ? t.minutes(Math.floor(ms / MINUTE)) : ms < DAY ? t.hours(Math.floor(ms / HOUR)) : t.days(Math.floor(ms / DAY));
-/** The same as the list has room for it. */
+/** How long something has lasted, as the list has room for it; the longer words are in times.ts. */
 export const age = (ms: number): string => ms < MINUTE ? "<1m" : ms < HOUR ? `${Math.floor(ms / MINUTE)}m` : ms < DAY ? `${Math.floor(ms / HOUR)}h` : `${Math.floor(ms / DAY)}d`;
-/** How long ago something was read, which is good for two minutes. */
-export const since = (at: number, now: number): string => now - at < 2 * MINUTE ? t.justNow : t.ago(lasted(now - at)!);
-/** How long until then, in two steps: `2h 5m`, `3d 4h`. */
-export function until(at: number, now: number): string {
-  const minutes = Math.ceil((at - now) / MINUTE), hours = Math.floor(minutes / 60);
-  return minutes < 60 ? t.minutes(minutes) : hours < 24 ? `${t.hours(hours)} ${t.minutes(minutes % 60)}` : `${t.days(Math.floor(hours / 24))} ${t.hours(hours % 24)}`;
-}
-/** Under one percent the first place after the point counts: it is not nothing. */
-export const percent = (value: number): string => `${value > 0 && value < 1 ? value.toFixed(1) : Math.round(value)}%`;
-/** The clock's time today, with the day before that. */
-export const clock = (at: number): string => new Intl.DateTimeFormat(language,
-  Date.now() - at < DAY / 2 ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);

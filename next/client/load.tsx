@@ -5,7 +5,8 @@ import { handy, useBack } from "./back.ts";
 import type { PcView } from "./pc.ts";
 import { isOn } from "./pcs.ts";
 import { fetch } from "./way.ts";
-import { language, until } from "./words.ts";
+import { until } from "./times.ts";
+import { language } from "./words.ts";
 
 const WORDS = {
   en: { memory: "Memory", disk: "Disk", load: "Load", loadOf: (name: string) => `What ${name} has to do`, loadAverage: "On average over 1, 5 and 15 minutes", cores: (n: number) => n === 1 ? "1 core" : `${n} cores`, upFor: (time: string) => `up for ${time}` },

@@ -1,19 +1,28 @@
 import { X } from "lucide-react";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import type { Notices } from "../protocol/v1.ts";
 import { alertTrouble, TURNED, turnOn, turnOnAnew, turnsHere } from "./alerts.ts";
 import { install, installedNow, offerNow, onOffer } from "./install-app.ts";
 import { useAsks } from "./asks.ts";
 import { useMeant } from "./card.tsx";
-import { settingsLink, TOOL } from "./parts.tsx";
+import { exit } from "./go.ts";
+import { TOOL } from "./parts.tsx";
 import { whyNone } from "./no-alerts.ts";
 import { newerPage, pageIsThere } from "./page.ts";
 import type { PcView } from "./pc.ts";
 import { pcOf, shownOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { saved } from "./settings.ts";
-import { ACCOUNT, APP, devicesAt, fetch, HOME, PAGE, SERVED } from "./way.ts";
-import { clock, language, t } from "./words.ts";
+import { ACCOUNT, APP, devicesAt, fetch, FIRST_HERE, HOME, PAGE, SERVED, settingsAt } from "./way.ts";
+import { clock } from "./times.ts";
+import { language, t } from "./words.ts";
+
+/** What leads to the settings, or to one page of them. Where they lead back here they take this screen's place in the history, so that Back does not open them once more. In an app they do not open without a PC that is `on`, and Back is the way here. */
+const settingsLink = (on: boolean, page?: string, section?: string, href = settingsAt(page, section)) => ({ href, onClick: (event: MouseEvent): void => {
+  if (!FIRST_HERE || (!SERVED && !on) || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  exit(href, true);
+} });
 
 const WORDS = {
   en: {

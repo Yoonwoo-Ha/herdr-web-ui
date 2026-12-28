@@ -10,7 +10,8 @@ import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { ownOf } from "./pcs.ts";
 import { fetch } from "./way.ts";
-import { clock, language, percent, since, until } from "./words.ts";
+import { clock, percent, since, until } from "./times.ts";
+import { language } from "./words.ts";
 import { ageOf, hubProblemsOf, noteOf, t } from "./limits-words.ts";
 
 /** What a finger presses is larger than what it sees. */

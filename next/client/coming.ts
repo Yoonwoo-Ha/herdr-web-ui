@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { type Drafts, isSame } from "./drafts.ts";
-import { labelled } from "./labels.ts";
+import { labelled } from "./labels-files.ts";
 import { isHeic, photo } from "./photo.ts";
 import { afresh, whole } from "./whole.ts";
 

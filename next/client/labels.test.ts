@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
-import { asDraft, joined, labelled, freeIn, labelsIn, numberedBeside, outgoing, standing, withNames } from "./labels.ts";
+import { joined, freeIn, labelsIn, numberedBeside, standing, withNames } from "./labels.ts";
+import { asDraft, labelled, outgoing } from "./labels-files.ts";
 import { between, brokenBy, changeOf, follow, Steps, untouched } from "./labels-edit.ts";
 
 const [a, b, c] = ["a.png", "b.png", "c.png"].map((name) => new File([name], name)) as [File, File, File], notes = new File(["n"], "notes.txt");

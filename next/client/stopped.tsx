@@ -8,7 +8,8 @@ import { linkToNew, paneOf, pcOf, shownOf, stoppedIn, workspacesOf } from "./pcs
 import { inWords, refused } from "./refused.ts";
 import { shows } from "./used.ts";
 import { fetch, isOwn } from "./way.ts";
-import { clock, language, t } from "./words.ts";
+import { clock } from "./times.ts";
+import { language, t } from "./words.ts";
 
 /** The agents a restart ended, offered as today's client does: each starts anew in its own terminal, and only when somebody asks. An earlier conversation is gone on with from the form of new work. */
 

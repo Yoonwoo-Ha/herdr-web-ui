@@ -6,7 +6,8 @@ import { PROVIDERS, w } from "./settings-account-words.ts";
 import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Found, Row } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
 import { type Account, type AccountDevice, accountPage, type AccountPc, type AccountRefusal, type SignedIn, type SignInWaysNow } from "./way.ts";
-import { language, since, t } from "./words.ts";
+import { since } from "./times.ts";
+import { language, t } from "./words.ts";
 
 /** How a provider's account is taken off another Ovis account first. */
 const IN_USE = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#a-sign-in-method-that-belongs-to-another-account";

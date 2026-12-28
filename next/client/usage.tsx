@@ -7,7 +7,7 @@ import type { PcView } from "./pc.ts";
 import { ownOf, pcOf } from "./pcs.ts";
 import { pending, settings, settingsVersion, subscribeSettings } from "./settings.ts";
 import { use } from "./used.ts";
-import { percent, since } from "./words.ts";
+import { percent, since } from "./times.ts";
 
 const TEXT = { high: "text-blocked", warn: "text-notice", ok: "text-text" }, BAR = { high: "bg-blocked", warn: "bg-notice", ok: "bg-dim" };
 

@@ -1,7 +1,8 @@
 import { Check, Copy, Laptop, LoaderCircle, Pencil, Plug, Plus, RefreshCw, Shield, Smartphone, Trash2, Unplug, UserRound, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import qrcode from "qrcode-generator";
-import { stayOn, without } from "./alerts.ts";
+import { stayOn } from "./alerts.ts";
+import { without } from "./alerts-out.ts";
 import { copy } from "./copy.ts";
 import { drawn, go, removed } from "./go.ts";
 import { useStands } from "./later.ts";
@@ -17,9 +18,11 @@ import { dw } from "./settings-devices-words.ts";
 import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Sought, Toggle, Unreached } from "./settings-parts.tsx";
 import { hideOnly, onHidden, settings } from "./settings.ts";
 import { Sure } from "./sure.tsx";
-import { ACCOUNT, fetch, HOME, isReached, letOut } from "./way.ts";
+import { letOut } from "./let-out.ts";
+import { ACCOUNT, fetch, HOME, isReached } from "./way.ts";
 import { Window } from "./window.tsx";
-import { language, lasted, since, t } from "./words.ts";
+import { lasted, since } from "./times.ts";
+import { language, t } from "./words.ts";
 
 interface HealthAuth { required?: boolean; authenticated: boolean; via?: string; role?: "drive" | "watch"; bearer?: true; own_window?: true }
 interface BridgeHealth { auth?: HealthAuth; security?: { token_configured: boolean; pairing_gate: string; bind_scope?: string; observed_ingress?: string }; relay?: RelayStatus }

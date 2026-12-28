@@ -1,5 +1,6 @@
 import { type Account, isFreshSlow, serviceOf } from "./allowance.ts";
-import { language, since, t as all, until } from "./words.ts";
+import { since, until } from "./times.ts";
+import { language, t as all } from "./words.ts";
 import { ja } from "./limits-words-ja.ts";
 import { zh } from "./limits-words-zh.ts";
 

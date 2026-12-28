@@ -41,7 +41,7 @@ const READY_MS = 10_000;
 const where = (endpoint = ""): string => `/v1/alerts${endpoint && `?endpoint=${encodeURIComponent(endpoint)}`}`;
 
 /** One after the other, over all windows and the worker: one that still subscribes would undo what another turned off. */
-const inTurn = async <T>(turn: () => Promise<T>, signal?: AbortSignal) => { try { return await (!("locks" in navigator) ? turn() : signal ? navigator.locks.request("ovis-next-alerts", { signal }, turn) : navigator.locks.request("ovis-next-alerts", turn)); } finally { window.dispatchEvent(new Event(TURNED)); } };
+export const inTurn = async <T>(turn: () => Promise<T>, signal?: AbortSignal) => { try { return await (!("locks" in navigator) ? turn() : signal ? navigator.locks.request("ovis-next-alerts", { signal }, turn) : navigator.locks.request("ovis-next-alerts", turn)); } finally { window.dispatchEvent(new Event(TURNED)); } };
 /** Whether they are on may be otherwise now. */
 export const TURNED = "ovis-alerts";
 
@@ -137,30 +137,11 @@ async function leave(heard = false): Promise<void> {
   await subscription.unsubscribe();
   if (heard) await told;
 }
-const quiet = async (heard?: boolean): Promise<void> => {
+export const quiet = async (heard?: boolean): Promise<void> => {
   await kept().then((all) => all.delete(where())).catch((error: unknown) => { console.warn(error); });
   await leave(heard);
 };
 export const turnOff = (): Promise<void> => { if (alerts) setAlerts(false); return inTurn(async () => { setAlerts(false); refused = false; await (alerts ? alerts.off() : quiet()); }); };
-/** Another window may hold the turn so long before this one goes on without it, and the PC may take so long to give the address back. */
-const TURN_MS = 3_000;
-/**
- * Has `out` sign this browser out, once its address is given up: what an alert tells of the panes comes here no more, and the
- * PC takes the address back only from one that is still let in. No other window gets a new one in between, as it is all one
- * turn. Whether they are wanted stays, so that they are on again once it is let in.
- */
-export async function without<T>(out: () => Promise<T>): Promise<T> {
-  if (alerts || !canAlert() || Notification.permission !== "granted") return out();
-  const end = (): Promise<void> => Promise.race([quiet(true), new Promise<void>((over) => { setTimeout(over, TURN_MS); })]).catch((error: unknown) => { console.warn(error); });
-  const over = new AbortController(), late = setTimeout(() => { over.abort(); }, TURN_MS);
-  let begun = false;
-  try { return await inTurn(async () => { begun = true; clearTimeout(late); await end(); return out(); }, over.signal); } catch (error) { if (begun) throw error; }
-  await end();
-  const done = await out();
-  // the window that had the turn may have got a new one meanwhile. From here on the PC takes none
-  await end();
-  return done;
-}
 /** For another address, where the push service does not take the one there was. They stay on: with the page closed before it is done, the next start goes on with it. */
 export const turnOnAnew = (): Promise<boolean> => { if (alerts) { /* the button may stand there from before another window turned them off */ setAlerts(true); return byOther(alerts.anew); } remember(FAILED, "failed"); return inTurn(async () => { await leave(); return subscribe(); }); };
 

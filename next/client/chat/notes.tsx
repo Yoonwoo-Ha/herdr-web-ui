@@ -3,7 +3,7 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { type Entry, limitIn } from "../../protocol/v1.ts";
 import { later } from "../later.ts";
 import { short } from "../ring.tsx";
-import { clock } from "../words.ts";
+import { clock } from "../times.ts";
 import { t } from "./words.ts";
 import { isDrawing } from "./drawing.tsx";
 import { Linked } from "./linked.tsx";

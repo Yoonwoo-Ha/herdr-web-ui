@@ -12,7 +12,7 @@ import { type Choice, More, usePressed } from "../more.tsx";
 import { useNarrow } from "../parts.tsx";
 import { settings } from "../settings.ts";
 import { soon } from "../soon.ts";
-import { inOwnWindow } from "../home.ts";
+import { inOwnWindow } from "./own-window.ts";
 import { address, download, HOME, openAlone } from "../way.ts";
 import { t } from "./words.ts";
 import { about, addressOf, atFile, editOf, folderOf, madeNow, lostBy, lostNow, nameOf, pictureOf, placed, save, shortOf, urlOf, wholePath } from "./files.ts";

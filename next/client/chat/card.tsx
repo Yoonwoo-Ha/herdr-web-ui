@@ -10,7 +10,7 @@ import { onceWhole } from "../once-whole.ts";
 import { later } from "../later.ts";
 import { act, isOpen, isTrouble, type Sent, uuid } from "../outbox.ts";
 import { TOOL } from "../parts.tsx";
-import { clock } from "../words.ts";
+import { clock } from "../times.ts";
 import { Unfolded } from "./code.tsx";
 import { Drawing } from "./drawing.tsx";
 import { Markdown, textOf, Words } from "./markdown.tsx";

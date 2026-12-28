@@ -7,7 +7,8 @@ import { type Choice, More } from "../more.tsx";
 import { act, uuid } from "../outbox.ts";
 import { TOOL, useNarrow } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
-import { language, since } from "../words.ts";
+import { since } from "../times.ts";
+import { language } from "../words.ts";
 
 const WORDS = {
   en: { change: "Name, purpose and agent", away: "Put away…", anew: "New conversation", earlier: "Earlier conversations", untitled: "Conversation", working: "Collie is still working. Wait for it, or stop it first.", question: "Collie waits for your answer first.", failed: "That did not work. Try again.", unsure: "No answer from the PC. The conversation may have changed all the same: look before you try again." },

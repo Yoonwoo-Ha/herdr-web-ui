@@ -1,4 +1,4 @@
-import { PICTURE } from "./picture-name.ts";
+import { PICTURE } from "./image-name.ts";
 import { soon } from "./soon.ts";
 
 /** So long a file may take to be read, as one that comes from elsewhere first; and once one took longer, the next, until somebody chooses some again. */

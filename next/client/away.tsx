@@ -6,7 +6,8 @@ import { isOn, pcOf } from "./pcs.ts";
 import { BUTTON, SMALL } from "./screens/rows.tsx";
 import { saved } from "./settings.ts";
 import { fetch, isReached, SERVED, today, whyAt } from "./way.ts";
-import { clock, language, t } from "./words.ts";
+import { clock } from "./times.ts";
+import { language, t } from "./words.ts";
 
 // This comes after the first picture, with its words. What needs it uses useAway of why.tsx.
 const en = {

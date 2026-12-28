@@ -10,7 +10,8 @@ import type { PcView } from "./pc.ts";
 import { isOn, ownOf } from "./pcs.ts";
 import { remember } from "./remember.ts";
 import { ACCOUNT, type Answered } from "./way.ts";
-import { clock, language, t } from "./words.ts";
+import { clock } from "./times.ts";
+import { language, t } from "./words.ts";
 
 /** A key goes where the focus is, unseen; a finger is aimed. */
 const KEY_MS = 1_000;
