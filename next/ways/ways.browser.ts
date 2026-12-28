@@ -621,8 +621,14 @@ export const BROWSER_WAYS: Ways = {
     await typesThere(page);
     await did();
 
-    // a date has the field of this browser, which shows its calendar where it has one
-    const date = page.locator("input[aria-label='Your choice']"), shown = await page.evaluateHandle(() => { const shown: string[] = [], kinds = (globalThis as unknown as { HTMLInputElement: { prototype: { type: string; showPicker?: () => void } } }).HTMLInputElement.prototype; kinds.showPicker = function (this: { type: string }) { shown.push(this.type); }; return shown; });
+    // a date has the field of this browser, which shows its calendar where it has one. As Safari it shows none over a field that has no place yet
+    const date = page.locator("input[aria-label='Your choice']"), shown = await page.evaluateHandle(() => {
+      interface Field { type: string; getBoundingClientRect: (this: Field) => unknown; showPicker?: (this: Field) => void }
+      const shown: string[] = [], placed = new Set<Field>(), { prototype } = (globalThis as unknown as { HTMLInputElement: { prototype: Field } }).HTMLInputElement, { getBoundingClientRect } = prototype;
+      prototype.getBoundingClientRect = function () { placed.add(this); return getBoundingClientRect.call(this); };
+      prototype.showPicker = function () { if (placed.has(this)) shown.push(this.type); };
+      return shown;
+    });
     browser.put({ pick: { id: "7", ...place, kind: "date", value: "2026-12-27", min: "2026-12-01" } });
     await has(date);
     deepEqual([await date.getAttribute("type"), await date.inputValue(), await date.getAttribute("min"), await shown.jsonValue()], ["date", "2026-12-27", "2026-12-01", ["date"]]);

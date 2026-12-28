@@ -661,6 +661,8 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await wants.waitFor();
     await page.keyboard.press("Escape");
     await says(...given.slice(0, 3));
+    // the page hears of it before they do: a press meanwhile is one beside the card
+    await wants.waitFor({ state: "detached" });
     // in a frame of another site, whose name it has
     const framed = card(form.url.replace("127.0.0.1", "localhost"));
     await page.mouse.click(...await on(page, 60, 530));

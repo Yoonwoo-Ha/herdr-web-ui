@@ -45,8 +45,12 @@ function Field(given: Picks) {
     field.addEventListener("change", chosen);
     return () => field.removeEventListener("change", chosen);
   }, []);
-  // too long after they pressed something a browser does not open it by itself: then they press its sign
-  const leaves = useKeys(input, given, () => { try { input.current!.showPicker(); } catch { /* it stands there all the same */ } });
+  const leaves = useKeys(input, given, () => {
+    // Safari opens nothing over a field that has no place yet, says so nowhere, and takes their press as used: it is asked for that first
+    input.current!.getBoundingClientRect();
+    // too long after they pressed something a browser does not open it by itself: then they press its sign
+    try { input.current!.showPicker(); } catch { /* it stands there all the same */ }
+  });
   return <input ref={input} type={kind} aria-label={t.yourChoice} defaultValue={value} min={min} max={max} step={step} className={`${LOOK} min-h-7 rounded-md px-1.5 text-strong focus:border-accent`} style={{ left: parts(x), top: parts(y), minWidth: parts(width), height: parts(height) }}
     onBlur={leaves} onKeyDown={(event) => { event.stopPropagation(); if (event.key !== "Escape" && event.key !== "Enter") return; event.preventDefault(); back(); }} />;
 }
