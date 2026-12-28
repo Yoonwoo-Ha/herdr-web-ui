@@ -68,7 +68,7 @@ export const agentsWords: AgentsSettingsWords = {
     switchToTuiBody: "Ovis 会重启并显示 herdr TUI 的终端而不是 Herdr 应用的，本页会自动重新连接。应用的终端继续运行。",
     switchTuiOff: "herdr 的 TUI 服务器未运行：切换后请启动 herdr。", switchAndRestart: "切换并重启",
     restartingCore: "正在以 herdr-core 重启 Ovis…", restartingTui: "正在以 herdr TUI 重启 Ovis…",
-    move: "迁移…", installAndMove: "安装并迁移…", installAndMoveDesc: (version) => `把 herdr-core ${version} 安装到 ~/.local/bin，并在迁移之前先显示会迁移哪些内容。`,
+    move: "迁移…", installAndMoveDesc: (version) => `把 herdr-core ${version} 安装到 ~/.local/bin，并在迁移之前先显示会迁移哪些内容。`,
   },
   experimental: {
     groupName: (group) => `分组名称：${group}`, newGroup: "新分组", addGroup: "添加分组", removeGroup: (group) => `删除分组“${group}”`, groupUp: (group) => `将分组“${group}”上移`, groupDown: (group) => `将分组“${group}”下移`,

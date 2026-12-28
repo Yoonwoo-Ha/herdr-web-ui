@@ -25,7 +25,7 @@ const NAMES = [
 ];
 const STAYS: Readonly<Record<typeof NEW[number], readonly string[]>> = {
   ja: [...NAMES, "browser-words.ts:ok", "names.BackTab", "new.tsx:pc", "agents.pcPicker", "git-address.tsx:git", "kind.issue"],
-  zh: [...NAMES, "names.Escape", "names.BackTab", "new.tsx:agent", "new.tsx:onlyTerminal", "models.agent"],
+  zh: [...NAMES, "names.Escape", "names.BackTab", "new.tsx:agent", "new.tsx:onlyTerminal", "models.agent", "move-en.ts:Shell"],
 };
 /** Terms that were given up for another: one thing has one name. */
 const GIVEN_UP = { ja: /端末|デフォルト|ログイン(?!環境|が終わる)|ブラウザ(?!ー)|キャンセルされ/, zh: /(?<!反向)代理|智能体|特工|您|帐户|签出|(?<!方向键)面板/ };

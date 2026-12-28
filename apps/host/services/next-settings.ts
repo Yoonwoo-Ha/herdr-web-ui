@@ -5,6 +5,8 @@ import type { AgentCatalogResponse } from "../../../packages/protocol/agent-cata
 import type { AgentModels } from "../../../packages/protocol/agent-models.ts";
 import type { AgentSkillsChange, AgentSkillsResponse } from "../../../packages/protocol/agent-skills.ts";
 import type { IntegrationsResponse } from "../../../packages/protocol/integrations.ts";
+import type * as NextMove from "../../../next/protocol/runtime-move.ts";
+import type * as Move from "../../../packages/protocol/runtime-move.ts";
 import type { AgentPermission, ClaudeLaunchMode, CodexLaunchMode } from "../../../packages/protocol/launch-rules.ts";
 import type { HerdrCoreFacts, HerdrRuntimeFacts } from "../../../packages/protocol/machines.ts";
 import type { PreferencesConflict, SharedPreferences, SharedSettingKey } from "../../../packages/protocol/preferences.ts";
@@ -27,12 +29,14 @@ export const NEXT_PREFERENCES_CONTRACT: {
   readonly statuslineExact: Exact<NextStatusline, StatuslineInstallState>;
   readonly coreFactsExact: Exact<NextCoreFacts, HerdrCoreFacts>;
   readonly runtimeFactsExact: Exact<NextRuntimeFacts, HerdrRuntimeFacts>;
+  readonly moveAnswers: Assign<[Move.MovePlanResponse, Move.MoveStopAllOffer, Move.MoveEndPreviousOffer, Move.MoveEndPreviousResponse], [NextMove.MovePlanResponse, NextMove.MoveStopAllOffer, NextMove.MoveEndPreviousOffer, NextMove.MoveEndPreviousResponse]>;
+  readonly moveAsks: Exact<[Move.MoveStartRequest, Move.MoveStopRequest, Move.MoveStopAllRequest, Move.MoveEndPreviousRequest, Move.MoveReopenRequest], [NextMove.MoveStartRequest, NextMove.MoveStopRequest, NextMove.MoveStopAllRequest, NextMove.MoveEndPreviousRequest, NextMove.MoveReopenRequest]>;
   readonly readKeys: readonly SharedSettingKey[];
   readonly allKeys: readonly SharedSettingKey[];
 } = {
   keysExact: true, conflictCodeExact: true, claudeModeExact: true, codexModeExact: true, agentPermissionExact: true,
   catalogAssignable: true, integrationsExact: true, skillsExact: true, skillsChangeExact: true, modelsAssignable: true,
-  statuslineExact: true, coreFactsExact: true, runtimeFactsExact: true,
+  statuslineExact: true, coreFactsExact: true, runtimeFactsExact: true, moveAnswers: true, moveAsks: true,
   readKeys: NEXT_READ_KEYS, allKeys: SHARED_PREFERENCE_KEYS,
 };
 

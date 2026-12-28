@@ -68,7 +68,7 @@ export const agentsWords: AgentsSettingsWords = {
     switchToTuiBody: "Ovis が再起動し、Herdr アプリの代わりに herdr TUI のターミナルを表示して、このページは自動で再接続します。アプリのターミナルは動き続けます。",
     switchTuiOff: "herdr の TUI サーバーは動いていません。切り替えた後で herdr を起動してください。", switchAndRestart: "切り替えて再起動",
     restartingCore: "herdr-core で Ovis を再起動しています…", restartingTui: "herdr TUI で Ovis を再起動しています…",
-    move: "移す…", installAndMove: "インストールして移す…", installAndMoveDesc: (version) => `herdr-core ${version} を ~/.local/bin にインストールし、移す前に何が移るかを表示します。`,
+    move: "移す…", installAndMoveDesc: (version) => `herdr-core ${version} を ~/.local/bin にインストールし、移す前に何が移るかを表示します。`,
   },
   experimental: {
     groupName: (group) => `グループ名: ${group}`, newGroup: "新しいグループ", addGroup: "グループを追加", removeGroup: (group) => `グループ「${group}」を削除`, groupUp: (group) => `グループ「${group}」を上に移動`, groupDown: (group) => `グループ「${group}」を下に移動`,

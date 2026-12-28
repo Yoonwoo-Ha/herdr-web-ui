@@ -1,6 +1,7 @@
 import { join, normalize, resolve } from "node:path";
 import { FIRST } from "../protocol/first.ts";
 import { pickSharedSettings, preferencesConflict, projectNextSettings, UPDATE_HEADER } from "../protocol/preferences.ts";
+import type { MovePlanResponse } from "../protocol/runtime-move.ts";
 import { statuslineRefusal, type AgentCatalogResponse, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type AgentTabStarted, type IntegrationsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
 import type { Counts, Updates } from "../protocol/updates.ts";
 import type { Hub, UsageAccount, UsageReport } from "../protocol/usage.ts";
@@ -164,8 +165,13 @@ export class ScriptedPc {
   statuslineFail = false;
   runtimeHealth: RuntimeHealth | null = null;
   /** Whether it can go to herdr-core with its terminals. Until it knows it answers 503, and null is a PC that knows of no such thing. */
-  runtimeMove: { available: boolean } | "fails" | null = null;
+  runtimeMove: MovePlanResponse | "fails" | null = null;
+  /** What was asked of the move to herdr-core, and what comes of it: an answer, or the reason why not. */
+  readonly moveAsked: [what: string, body: unknown][] = [];
+  onMove: (what: string, body: unknown) => object | string | undefined = () => undefined;
   moveAsks = 0;
+  /** What it says of the move comes only after this. */
+  moveWaits: Promise<void> | null = null;
   runtimeSwitchRefusal: { status: number; code: string; message: string } | null = null;
   readonly runtimeSwitches: RuntimeName[] = [];
   readonly dev = createDevicesState();
@@ -939,7 +945,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         }
         return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
       }
-      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access(?:\/tailscale\/(?:serve|open))?|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
+      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access(?:\/tailscale\/(?:serve|open))?|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move(?:\/(?:stop|stop-all|end-previous|reopen|install))?|runtime))$/.exec(pathname) ?? [];
       if (apiPath) {
         const target = pcs().get(apiPc ?? "");
         if (!target || (target.off && !target.old)) return new Response(null, { status: 502 });
@@ -1006,8 +1012,16 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
           target.statusline = { ...target.statusline, installed: (body as { enabled: boolean }).enabled };
           return Response.json(target.statusline satisfies StatuslineState);
         }
+        if (apiPath.startsWith("/api/runtime/move") && target.runtimeMove && request.method !== "GET") {
+          if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "not from this app's own page" } }, { status: 403 });
+          const what = `${request.method} ${apiPath.slice("/api/runtime/move".length)}`.trim(), body: unknown = await request.json().catch(() => null);
+          target.moveAsked.push([what, body]);
+          const came = target.onMove(what, body);
+          return typeof came === "string" ? Response.json({ error: { code: "refused", message: came } }, { status: 409 }) : Response.json(came ?? {}, { status: 202 });
+        }
         if (apiPath === "/api/runtime/move" && target.runtimeMove) {
           target.moveAsks++;
+          await target.moveWaits;
           return target.runtimeMove === "fails" ? Response.json({ error: { code: "failed", message: "the PC did not look" } }, { status: 503 }) : Response.json(target.runtimeMove);
         }
         if (apiPath === "/api/health") {

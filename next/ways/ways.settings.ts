@@ -1,6 +1,7 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { AgentCatalogResponse } from "../protocol/settings-agents.ts";
+import type { MovePlanResponse, MoveStatus } from "../protocol/runtime-move.ts";
 import type { Pc } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { TODAYS_ROWS } from "./settings-rows.ts";
@@ -32,6 +33,17 @@ const radio = (page: Page, group: string, name: string): Locator => sheet(page).
 const deaf = async (page: Page): Promise<void> => { await page.context().addInitScript(() => { addEventListener("storage", (event) => { event.stopImmediatePropagation(); }, true); }); };
 /** A PC whose settings are told to every page, as a host does it after each change. */
 const tells = (pc: ScriptedPc, settings: Record<string, unknown>): void => { pc.gone("question:q1"); pc.preferences = settings; pc.put({ ...pc.entities.get("pc") as Pc, settings }); };
+
+/** The PC serves herdr and has herdr-core beside it. */
+function onHerdr(pc: ScriptedPc): void {
+  pc.gone("question:q1");
+  pc.runtimeHealth = { runtime: "herdr", herdr: { version: "0.9.0" }, herdr_core: { version: "0.1.24", session: "default", running: false }, herdr_runtime: { serving: "herdr", source: "saved", tui: { installed: true, running: true }, app_installed: false, switch_to: "herdr-core", locked: null, default_runtime: "herdr-core" } };
+}
+/** What a move would take along: an agent that goes on, one that begins anew, a command and an agent that hold it back. */
+const moveOf = (status: Partial<MoveStatus> = {}, revision = "one"): MovePlanResponse => ({ available: true, status: { state: "idle", ...status } as MoveStatus, plan: { revision, ready: false, workspaces: [{ workspace_id: "w1", name: "shop", tabs: [{ tab_id: "t1", name: "Tab 1", root: { split: "right", ratio: .5, first: { pane: "p1" }, second: { split: "down", ratio: .5, first: { pane: "p2" }, second: { pane: "p3" } } } }, { tab_id: "t2", name: "Tab 2", root: { pane: "p4" } }] }], panes: [
+  { pane_id: "p1", cwd: "/home/me/shop", name: "Pay", verdict: { kind: "resume", agent: "claude", session_id: "s1", argv: [], ended: false } }, { pane_id: "p2", cwd: "/home/me/shop", name: null, verdict: { kind: "fresh", agent: "codex" } },
+  { pane_id: "p3", cwd: "/home/me/shop", name: "Server", verdict: { kind: "busy", reason: "command_running", agent: null, command: "npm run dev" } }, { pane_id: "p4", cwd: null, name: null, verdict: { kind: "needs_you", agent: "pi" } },
+] } });
 
 export const SETTINGS_WAYS: Ways = {
   "the settings have the rows of today's that do something here, in their order and their fold": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -333,14 +345,177 @@ export const SETTINGS_WAYS: Ways = {
     pc.runtimeHealth = { runtime: "herdr", herdr: { version: "0.9.0", runtime: "herdr" }, herdr_core: { version: "0.1.24", session: "default", running: false }, herdr_runtime: { serving: "herdr", source: "saved", tui: { installed: true, running: true }, app_installed: true, switch_to: "herdr-core", locked: null, fallback: null, default_runtime: "herdr-core" } } as unknown as typeof pc.runtimeHealth;
     pc.runtimeMove = "fails";
     await open("/settings/runtime");
-    await until(() => pc.moveAsks === 1);
-    await see(sheet(page).getByRole("button", { name: "Use this" }));
+    await until(() => pc.moveAsks > 0);
+    const move = sheet(page).getByRole("button", { name: "Move…" });
+    // it could not look yet, and the plain switch would leave the terminals behind
+    await until(async () => await move.getAttribute("aria-busy") === "true");
+    equal(await sheet(page).getByRole("button", { name: "Use this" }).count(), 0);
     pc.off = true;
     pc.cut();
     await see(sheet(page).getByRole("status").filter({ hasText: "offline" }));
-    pc.runtimeMove = { available: true };
+    pc.runtimeMove = moveOf();
     pc.off = false;
-    await see(sheet(page).getByRole("link", { name: /^Move/ }));
+    await until(async () => await move.count() > 0 && await move.isEnabled());
+  } },
+
+  "everything is moved to herdr-core from the settings, once what is lost is agreed to and nothing works any more": { ...DESKTOP, async walk({ page, pc, open }) {
+    onHerdr(pc);
+    pc.runtimeMove = moveOf();
+    await open("/settings/runtime");
+    await sheet(page).getByRole("button", { name: "Move…" }).click();
+    const window = page.getByRole("dialog", { name: "Move everything to herdr-core" }), press = (name: string): Promise<void> => window.getByRole("button", { name, exact: true }).click(), line = (id: string): Locator => window.locator(`[data-moves="${id}"]`);
+    for (const [id, text] of [["p1", "Continues the same conversation"], ["p2", "Starts new (no conversation found)"], ["p3", "npm run dev running"], ["p4", "End it yourself"]] as const) await see(line(id).getByText(text));
+    // consent is for the plan that is seen: another one asks for it anew
+    const goes = window.getByRole("button", { name: "Move everything once all work is done" }), agree = window.getByRole("checkbox");
+    equal(await goes.isDisabled(), true);
+    await agree.check();
+    await until(async () => !await goes.isDisabled());
+    pc.runtimeMove = moveOf({}, "two");
+    await until(async () => await goes.isDisabled());
+    // also where the first one is back: the answer before the last has been drawn by then
+    pc.runtimeMove = moveOf();
+    const asked = pc.moveAsks;
+    await until(() => pc.moveAsks >= asked + 2);
+    deepEqual([await goes.isDisabled(), await agree.isChecked()], [true, false]);
+    pc.runtimeMove = moveOf({}, "two");
+    const again = pc.moveAsks;
+    await until(() => pc.moveAsks >= again + 2);
+    await agree.check();
+    pc.onMove = () => { pc.runtimeMove = moveOf({ state: "waiting", revision: "two" }, "two"); return undefined; };
+    await goes.click();
+    await see(window.getByText("2 panes are at work. Everything moves at once when they are done."));
+    deepEqual(pc.moveAsked, [["POST", { revision: "two" }]]);
+    // an agent is ended in its own pane, and never from here
+    equal(await line("p4").getByRole("link", { name: "Open the agent's pane" }).getAttribute("href"), "/pane/p4/terminal");
+    // the command that is shown is ended, and by force only once that was offered
+    pc.onMove = () => { pc.runtimeMove = moveOf({ state: "waiting", revision: "two", stopping: [{ pane_id: "p3", force: false }] }, "two"); return undefined; };
+    await line("p3").getByRole("button", { name: "End", exact: true }).click();
+    await see(line("p3").getByRole("button", { name: "Ending…" }));
+    pc.runtimeMove = moveOf({ state: "waiting", revision: "two", stopping: [{ pane_id: "p3", force: true }] }, "two");
+    await line("p3").getByRole("button", { name: "Force end" }).click();
+    await until(() => pc.moveAsked.length > 2);
+    deepEqual(pc.moveAsked.slice(1), [["POST /stop", { pane_id: "p3", command: "npm run dev" }], ["POST /stop", { pane_id: "p3", command: "npm run dev", force: true }]]);
+    // all at once: what it would end is named, by the PC's list, and only that is ended
+    pc.runtimeMove = moveOf({ state: "waiting", revision: "two" }, "two");
+    pc.onMove = (_, body) => (body as { token?: string }).token ? "The panes changed since you looked" : { token: "these", panes: [{ pane_id: "p3", command: "npm run dev" }] };
+    await press("End all and move now");
+    await see(window.getByRole("alert").getByText("npm run dev · Server"));
+    await press("End and move");
+    await see(window.getByRole("alert").getByText("The panes changed since you looked"));
+    deepEqual(pc.moveAsked.slice(3), [["POST /stop-all", {}], ["POST /stop-all", { token: "these" }]]);
+    pc.runtimeMove = moveOf({ state: "moving", step: "building", done: 1, total: 4 }, "two");
+    await see(window.locator("[data-step='now']").getByText("1/4"));
+    equal(await window.locator("[data-step='done']").count(), 1);
+    // the PC goes on by itself: whoever leaves is led back to it
+    await page.keyboard.press("Escape");
+    await gone(window);
+    await sheet(page).getByRole("button", { name: "Moving…" }).click();
+    await see(window.locator("[data-step='now']").getByText("1/4"));
+    pc.runtimeMove = moveOf({ state: "done" }, "two");
+    await see(window.getByText("Now running on herdr-core. To go back to herdr, switch the runtime again."));
+  } },
+
+  "the plain switch to herdr-core waits until the PC has said whether everything can be moved": { ...DESKTOP, async walk({ page, pc, open }) {
+    onHerdr(pc);
+    pc.runtimeMove = moveOf();
+    let answers = Promise.withResolvers<void>();
+    pc.moveWaits = answers.promise;
+    await open("/settings/runtime");
+    const move = sheet(page).getByRole("button", { name: "Move…" });
+    await see(move);
+    const use = sheet(page).getByRole("button", { name: "Use this" });
+    deepEqual([await move.isDisabled(), await use.count()], [true, 0]);
+    answers.resolve();
+    await until(async () => !await move.isDisabled());
+    // what it said counts no more once it was away
+    answers = Promise.withResolvers<void>();
+    pc.moveWaits = answers.promise;
+    const before = pc.moveAsks;
+    pc.off = true;
+    pc.cut();
+    await see(sheet(page).getByRole("status").filter({ hasText: "offline" }));
+    pc.off = false;
+    await until(() => pc.moveAsks > before);
+    await until(async () => await move.getAttribute("aria-busy") === "true");
+    deepEqual([await move.isDisabled(), await use.count()], [true, 0]);
+    // that it could not look does not say that nothing can be moved: it is asked once more
+    pc.runtimeMove = "fails";
+    const asks = pc.moveAsks;
+    answers.resolve();
+    await until(() => pc.moveAsks > asks);
+    deepEqual([await move.isDisabled(), await use.count()], [true, 0]);
+    // where it says so the plain switch is there
+    pc.runtimeMove = { available: false, reason: "herdr_app", status: { state: "idle" } };
+    await see(use);
+    equal(await move.count(), 0);
+  } },
+
+  "a move to herdr-core that failed says what it left behind, reopens only what is shown, and what earlier ones left is ended by name": { ...DESKTOP, async walk({ page, pc, open }) {
+    onHerdr(pc);
+    pc.runtimeMove = moveOf({ state: "interrupted", reason: "server_stopped", left: [{ pane_id: "p1", agent: "claude", why: "herdr_core_copy_ended" }, { pane_id: "p2", agent: "codex", why: "running_on_herdr_core" }, { pane_id: "p9", agent: "pi", why: "start_failed: no such folder" }], reopen: { move: "m1", panes: ["p1"] } });
+    await open("/settings/runtime");
+    await sheet(page).getByRole("button", { name: "Move…" }).click();
+    const window = page.getByRole("dialog", { name: "Move everything to herdr-core" });
+    await see(window.getByText("A server stopped partway; nothing was put back. Check the agents listed below."));
+    for (const text of ["Still running on herdr-core:", "It could not start: no such folder", "Pay"]) await see(window.getByText(text));
+    pc.onMove = () => { pc.runtimeMove = moveOf({ state: "rolled_back", reason: "agent_busy", left: [], uncleared: true }); return { reopened: 1, failed: 0, unconfirmed: 0 }; };
+    await window.getByRole("button", { name: "Reopen 1 agent in herdr" }).dblclick();
+    await see(window.getByText("Some terminals the move started on herdr-core may still run."));
+    deepEqual(pc.moveAsked, [["POST /reopen", { move: "m1", panes: ["p1"] }]]);
+    // the plan is asked for anew, and whoever wants to leave meanwhile is not held; but nothing is begun with one that may be old
+    const held = Promise.withResolvers<void>();
+    pc.moveWaits = held.promise;
+    await window.getByRole("button", { name: "Try again" }).click();
+    await see(window.locator('[data-moves="p1"]'));
+    equal(await window.getByRole("button", { name: /^Move everything|^Wait/ }).isDisabled(), true);
+    await page.keyboard.press("Escape");
+    await gone(window);
+    held.resolve();
+    pc.moveWaits = null;
+    // one that an earlier move left holds the next one back
+    pc.moveAsked.length = 0;
+    pc.runtimeMove = { ...moveOf(), previous: { checked: true, shells: 1, running: [{ command: "vim", cwd: "/home/me/shop" }], others: 0 } } as MovePlanResponse;
+    await page.reload();
+    await see(sheet(page).getByText("vim · /home/me/shop"));
+    equal(await sheet(page).getByRole("button", { name: "Move…" }).isDisabled(), true);
+    pc.onMove = (_, body) => { if (!(body as { token?: string }).token) return { token: "shell", shells: [{ cwd: "/home/me/docs" }] }; pc.runtimeMove = moveOf(); return { ended: 1, skipped: 0, previous: null }; };
+    await sheet(page).getByRole("button", { name: "End the shell…" }).click();
+    await see(sheet(page).getByRole("alert").getByText("/home/me/docs"));
+    await sheet(page).getByRole("button", { name: "End", exact: true }).click();
+    await until(async () => !await sheet(page).getByRole("button", { name: "Move…" }).isDisabled());
+    deepEqual(pc.moveAsked, [["POST /end-previous", {}], ["POST /end-previous", { token: "shell" }]]);
+    // what an earlier look found is not offered while a later one is on its way
+    pc.runtimeMove = { ...moveOf(), previous: { checked: true, shells: 1, running: [], others: 0 } } as MovePlanResponse;
+    await page.reload();
+    const ends = sheet(page).getByRole("button", { name: "End the shell…" }), answers = Promise.withResolvers<void>();
+    await see(ends);
+    pc.moveWaits = answers.promise;
+    pc.off = true;
+    pc.cut();
+    await see(sheet(page).getByRole("status").filter({ hasText: "offline" }));
+    await gone(ends);
+    pc.off = false;
+    await see(sheet(page).locator("button[aria-busy=true]"));
+    equal(await ends.count(), 0);
+    answers.resolve();
+    await see(ends);
+    pc.moveWaits = null;
+    // without it on the PC it is installed first, and then shown and not begun
+    pc.runtimeMove = { available: false, reason: "no_herdr_core", install: { version: "0.1.30" }, status: { state: "idle" } };
+    await page.reload();
+    // it was installed, and the plan did not come: the next press shows that, though the PC installs it no second time
+    pc.onMove = () => { pc.runtimeMove = "fails"; return undefined; };
+    const installs = sheet(page).getByRole("button", { name: "Install and move…" });
+    await installs.click();
+    await see(sheet(page).getByRole("alert").getByText("the PC did not look"));
+    // why it was refused is told also where the plan does not come either
+    pc.onMove = () => "no room on the disk";
+    await installs.click();
+    await see(sheet(page).getByRole("alert").getByText("no room on the disk"));
+    pc.onMove = () => { pc.runtimeMove = moveOf(); return "herdr-core is installed"; };
+    await installs.click();
+    await see(window.locator('[data-moves="p1"]'));
+    deepEqual(pc.moveAsked.slice(2), [["POST /install", null], ["POST /install", null], ["POST /install", null]]);
   } },
 
   "a key that is chosen in the settings works at once, and stands beside what it does": { ...DESKTOP, async walk({ page, pc, open }) {

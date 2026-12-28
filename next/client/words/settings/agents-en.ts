@@ -67,7 +67,7 @@ export const agentsWords = {
     switchToTuiBody: "Ovis restarts and shows herdr TUI's terminals instead of the Herdr app's; this page reconnects by itself. The app's terminals keep running.",
     switchTuiOff: "herdr's TUI server is not running: start herdr after the switch.", switchAndRestart: "Switch and restart",
     restartingCore: "Restarting Ovis on herdr-core…", restartingTui: "Restarting Ovis on herdr TUI…",
-    move: "Move…", installAndMove: "Install and move…", installAndMoveDesc: (version: string) => `Installs herdr-core ${version} into ~/.local/bin, then shows what moves before anything does.`,
+    move: "Move…", installAndMoveDesc: (version: string) => `Installs herdr-core ${version} into ~/.local/bin, then shows what moves before anything does.`,
   },
   experimental: {
     groupName: (group: string) => `Group name: ${group}`, newGroup: "New group", addGroup: "Add group", removeGroup: (group: string) => `Remove group ${group}`, groupUp: (group: string) => `Move group ${group} up`, groupDown: (group: string) => `Move group ${group} down`,
