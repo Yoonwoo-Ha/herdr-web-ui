@@ -39,12 +39,13 @@ export async function inside(folder: string, room: { left: number } = { left: NA
 
 const said = (top: Record<string, unknown>, name: string): string => JSON.stringify(top[name] ?? "").replaceAll('"', "").toLowerCase();
 /** What stands at the top of a skill or a command file; `named`: by the name in it; `told`: one that has no word about itself is none. */
-function read(top: string, name: string, named = false, told = named): Command[] {
+function read(top: string, name: string, named = false, told = named, strict = false): Command[] {
   let of: Record<string, unknown> = {};
   try { of = Object(Bun.YAML.parse(/^---\r?\n([^]*?)\r?\n---/.exec(top)?.[1] ?? "")) as typeof of; } catch { /* it has its name */ }
   if (/^(?:false|no|off|0)$/.test(said(of, "user-invocable")) || said(of, "disable-slash-command") === "true") return [];
   const own = of["name"], about = typeof of["description"] === "string" ? of["description"].replace(/\s+/g, " ").trim().slice(0, 200) : "";
   if (told && !about) return [];
+  if (strict && (own !== name || name.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !/^(?:undefined|string)$/.test(typeof of["description"]) || String(of["description"]).length > 1024)) return [];
   return [{ name: named && typeof own === "string" && /^.{1,100}$/.test(own) ? own : name, about }];
 }
 
@@ -54,13 +55,15 @@ export interface Looks {
   named?: boolean;
   /** One that says nothing about itself there is none: so it is for most that go by that name. */
   told?: boolean;
+  /** As OpenCode takes them: only one whose name stands there too, in small letters and digits, and with no long word about itself. */
+  strict?: boolean;
   /** The real folders of those that are turned off. */
   off?: ReadonlySet<string> | ((folder: string) => boolean);
   /** As Codex looks: also in the folders of a skill, and at no `SKILL.md` that is a link. What it gives for a real folder stands before the name. */
   space?: (folder: string) => Promise<string | null>;
 }
 /** The skills in the folders of `root`, and in the folders of those down to `deep`. */
-export async function skills(root: string, { deep = 1, named = false, told = named, off, space }: Looks = {}): Promise<Command[]> {
+export async function skills(root: string, { deep = 1, named = false, told = named, strict = false, off, space }: Looks = {}): Promise<Command[]> {
   const found: Command[] = [], seen = new Set<string>(), room = { left: NAMES };
   let folders = [root];
   for (let depth = 0; depth <= deep; depth++) {
@@ -73,7 +76,7 @@ export async function skills(root: string, { deep = 1, named = false, told = nam
       const top = depth > 0 ? await text(join(folder, "SKILL.md"), false, space && constants.O_NOFOLLOW) : null;
       if (top !== null && !(typeof off === "function" ? off(folder) : off?.has(place))) {
         const before = await space?.(place);
-        found.push(...read(top, basename(folder), named, told).map((skill) => before ? { ...skill, name: `${before}:${skill.name}` } : skill));
+        found.push(...read(top, basename(folder), named, told, strict).map((skill) => before ? { ...skill, name: `${before}:${skill.name}` } : skill));
       }
       if ((top === null || space) && depth < deep) next.push(...(await inside(folder, room)).folders);
     }
