@@ -21,9 +21,9 @@ function scripted(up = 1) {
   } as unknown as Runtime;
   return { opened, left, terminals: new Terminals(runtime, new Turns(), undefined, file) };
 }
-function look(terminals: Terminals, pane: string, viewer: string, columns: number) {
+function look(terminals: Terminals, pane: string, viewer: string, columns: number, more: Record<string, string> = {}) {
   const seen = { closed: undefined as number | undefined, words: "" };
-  const wired = terminals.connect(pane, new URLSearchParams({ viewer, columns: String(columns), rows: "30", fit: "always" }), true)!;
+  const wired = terminals.connect(pane, new URLSearchParams({ viewer, columns: String(columns), rows: "30", fit: "always", ...more }), true)!;
   wired.bind({ send(message) { if (typeof message === "string") seen.words += message; }, close(code) { seen.closed = code; } });
   return Object.assign(seen, { leave: () => wired.close(1000) });
 }
@@ -77,4 +77,18 @@ it("gives a terminal its own size again that nobody has come back to since a ser
     expect(left).toHaveLength(one ? 0 : 1);
     one?.leave();
   }
+});
+
+it("says whether somebody else looks at a terminal, as they come and go, to who asks for that alone", async () => {
+  await Bun.write(file, "");
+  const { terminals } = scripted(), one = look(terminals, "p", "pc", 90, { company: "1" }), said = (): boolean[] => [...one.words.matchAll(/"company","is":(true|false)/g)].map(([, is]) => is === "true");
+  await until(() => one.words.includes('"shown"'));
+  expect(said()).toEqual([false]);
+  const two = look(terminals, "p", "phone", 50);
+  await until(() => two.words.includes('"shown"'));
+  expect(said().at(-1)).toBe(true);
+  two.leave();
+  await until(() => said().at(-1) === false);
+  expect(two.words).not.toContain("company");
+  one.leave();
 });

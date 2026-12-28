@@ -2284,6 +2284,80 @@ export const TERMINAL_WAYS: Ways = {
     equal(terminal.typed, "pasted");
   } },
 
+  "a letter typed at the prompt of a shell shows before the PC has answered where somebody chose that, and only where nobody else can type": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.put({ ...pc.entities.get("pane:pay") as Pane, agent: null, status: "unknown" });
+    await chosen(page, { "terminal-predictive-echo": "always" });
+    const terminal = pc.terminal("pay"), prompt = (name: string): void => terminal.print(`\x1b[?2004l\r\n\x1b[?2004h${name}> `);
+    /** The PC has `key`, and says nothing of it yet. */
+    const press = async (key: string): Promise<void> => {
+      const before = terminal.typed;
+      await page.keyboard.press(key);
+      await until(() => terminal.typed === before + key);
+      await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    };
+    const text = async (): Promise<string> => (await face(page).textContent())!.replaceAll("\u00a0", " ");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await canvas(page).click();
+    prompt("one");
+    await until(async () => (await text()).includes("one>"));
+    // the first letter of a line tells whether the shell shows what is typed
+    await press("l");
+    ok(!(await text()).includes("one> l"));
+    // the line is slow: what is drawn ahead stays for four times as long as that
+    await Bun.sleep(600);
+    terminal.print("l");
+    await until(async () => (await text()).includes("one> l"));
+    await press("s");
+    await until(async () => (await text()).includes("one> ls"));
+    // another device looks at it, and may type: what the PC has not said goes at once
+    const came = Date.now();
+    terminal.company(true);
+    await until(async () => !(await text()).includes("one> ls"));
+    const went = Date.now() - came;
+    ok(went < 1_000, `it went after ${went} ms`);
+    terminal.print("s");
+    prompt("two");
+    await until(async () => (await text()).includes("two>"));
+    await press("l");
+    terminal.print("l");
+    await until(async () => (await text()).includes("two> l"));
+    await press("s");
+    ok(!(await text()).includes("two> ls"));
+    terminal.print("s");
+    terminal.company(false);
+    // a program that asks for a password without a line editor
+    terminal.print("\x1b[?2004l\r\nPassword: ");
+    await until(async () => (await text()).includes("Password:"));
+    await press("a");
+    await press("b");
+    ok(!/Password: *[ab]/.test(await text()));
+    // what stands there goes as it is turned off, also in another tab
+    prompt("three");
+    await until(async () => (await text()).includes("three>"));
+    await press("l");
+    await Bun.sleep(600);
+    terminal.print("l");
+    await until(async () => (await text()).includes("three> l"));
+    await press("s");
+    await until(async () => (await text()).includes("three> ls"));
+    // no other setting ends it
+    await page.evaluate(() => dispatchEvent(new StorageEvent("storage", { key: "ovis:key-bar-haptics" })));
+    await press("x");
+    await until(async () => (await text()).includes("three> lsx"));
+    await page.evaluate(() => {
+      const key = "ovis:terminal-predictive-echo";
+      localStorage.setItem(key, JSON.stringify("off"));
+      dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    const off = Date.now();
+    await until(async () => !(await text()).includes("three> ls"));
+    const took = Date.now() - off;
+    ok(took < 1_000, `it went after ${took} ms`);
+  } },
+
   "a tap beside the cursor reaches a program on the cell that was tapped, and the keyboard comes": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const terminal = pc.terminal("pay");

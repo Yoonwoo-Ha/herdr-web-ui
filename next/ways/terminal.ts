@@ -38,6 +38,8 @@ export class ScriptedTerminal {
   back = "";
   /** How large a letter is, as a program is told. */
   cell = "";
+  /** Somebody else looks at it too. */
+  #company = false;
   /** What comes on a connection is lost before it is typed. */
   deaf = false;
   /** The connections are there, and nothing gets through either way. */
@@ -61,6 +63,12 @@ export class ScriptedTerminal {
     wire.send(JSON.stringify({ type: "screen", ...this.grid, yours, ...this.theirs && { theirs: true } } satisfies TerminalWord));
     this.#tell(wire, this.#printed, begins);
     wire.send(JSON.stringify({ type: "shown" } satisfies TerminalWord));
+  }
+
+  /** Somebody else comes, or leaves. */
+  company(is: boolean): void {
+    this.#company = is;
+    for (const wire of this.#wires.keys()) wire.send(JSON.stringify({ type: "company", is } satisfies TerminalWord));
   }
 
   /** Every connection to it is lost. */
@@ -114,6 +122,7 @@ export class ScriptedTerminal {
     if (this.#elsewhere && take === undefined) { this.#ends(wire, "taken"); return wire.close(); }
     this.#elsewhere = false;
     wire.send(JSON.stringify({ type: "here", mark: now.id, typed: mark === now.id ? now.typed : null, goes_on: false, types: this.types, ...packed && { packed: true } } satisfies TerminalWord));
+    wire.send(JSON.stringify({ type: "company", is: this.#company } satisfies TerminalWord));
     if (!this.late) this.#screen(wire, !this.theirs && this.#sizer === viewer, true);
   }
 

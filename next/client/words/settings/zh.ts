@@ -38,7 +38,8 @@ export const words: SettingsWords = {
   },
   terminal: {
     inputMode: "终端输入模式", direct: "直接输入", line: "输入框", displayMode: "终端显示模式", fit: "适应屏幕", wrap: "按屏幕宽度换行", original: "按原始宽度显示",
-    secretField: "密码输入框", wheelSpeed: "滚轮滚动速度", scrollback: "滚动缓冲区", mb: (n) => `${n} MB`, renderer: "终端渲染方式", auto: "自动",
+    secretField: "密码输入框", wheelSpeed: "滚轮滚动速度", scrollback: "滚动缓冲区", mb: (n) => `${n} MB`, predicts: "预测回显（实验性）", onSlow: "自动（慢速连接时）", always: "始终", underlines: "先画字符加下划线",
+    renderer: "终端渲染方式", auto: "自动",
     webgl2: "GPU（WebGL2）", dom: "页面文字（DOM）", barStyle: "按键栏样式", lean: "精简", basic: "基本",
     keyboardOnRequest: "点击终端时不打开键盘", foldBar: "使用输入框时隐藏按键栏", doubleTapPaste: "双击终端以粘贴",
     haptics: "按键时振动", attachButton: "附加文件按钮", clipboard: "从窗格写入剪贴板", images: "在终端显示图片", codexDrag: "Codex 窗格：由 Codex 选择和滚动",
@@ -97,6 +98,8 @@ export const words: SettingsWords = {
     secretField: "终端询问密码时，在单独的隐藏输入框里输入，而不是直接输入终端，避免手机键盘记住密码。触摸屏上默认开启；选择“输入框”时始终使用。",
     wheelSpeed: "在此设备上，鼠标滚轮每滚动一下终端窗格滚动的幅度。1× 是终端本身的幅度，数字越大，滚动的距离就是它的相应倍数。",
     scrollback: "此设备为向上翻看而保留多少终端过去的输出。电脑为每个终端最多保留 10 MB；此设备最多保留这里选定的大小。",
+    predicts: "在 shell 提示符下输入的字符，在 PC 回显之前先画出来，让慢速连接下也能立即看到。自动只在连接慢时这样做。只有在 shell 的行编辑器读取一行时（bash 5.1 及以上、zsh、fish），并且看起来只有此页面在输入时，才会提前显示；在其外的密码提示下从不提前显示。如果另一台 Ovis 设备、PC 上的脚本或程序，或 herdr 自己的窗口几乎在同一时刻向同一终端输入，你的某个按键可能会在 PC 回应之前短暂显示；如果介意，请保持关闭。",
+    underlines: "在 PC 尚未回显的字符下画一条淡下划线，PC 回应后消失。",
     renderer: "在此设备上用什么绘制终端文字。“自动”在有图形芯片的电脑上用 GPU（WebGL2）绘制，在手机、平板或软件 GPU 上用页面文字绘制；如果 GPU 持续出错，会改用页面文字，直到关闭此标签页。",
     keyboardOnRequest: "在此设备上，点按终端不再弹出键盘，改用按键栏上的键盘键显示和隐藏。",
     foldBar: "在此设备上，选择“输入框”时，按键栏折叠在输入框下方，按“终端按键”按钮才展开。",

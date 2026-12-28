@@ -30,6 +30,7 @@ const USAGE_CHOICE_FIELD: Readonly<Record<string, "count" | "sort" | "source">> 
 const SEPARATE: Readonly<Record<string, string>> = {
   uiFontFamily: "ovis:ui-font", sidebarContext: "ovis:sidebar-context", sidebarAgentTree: "ovis:sidebar-agent-tree", sidebarHideAgentsList: "ovis:sidebar-hide-agents-list", fileFontSize: "ovis:file-font-size", pcLoad: "ovis:pc-load", enterSends: "ovis:enter-sends", expandThinking: "ovis:expand-thinking", composerArtifacts: "ovis:composer-artifacts",
   composerAttachLongPaste: "ovis:composer-attach-long-paste", terminalDisplayMode: "ovis:terminal-display-mode", terminalSecretField: "ovis:terminal-password-field", terminalScrollbackMb: "ovis:terminal-scrollback-mb",
+  predictiveEcho: "ovis:terminal-predictive-echo", predictiveEchoUnderline: "ovis:terminal-predictive-echo-underline",
   terminalRenderer: RENDERER_KEY, terminalImages: "ovis:terminal-pictures", terminalKeyboardOnRequest: "ovis:terminal-keyboard-on-request", terminalFoldKeyBar: "ovis:terminal-fold-key-bar",
   terminalDoubleTapPaste: "ovis:terminal-double-tap-paste", keyBarHaptics: "ovis:key-bar-haptics", terminalAttachButton: "ovis:terminal-attach-button", keyBarCustomStyle: "ovis:key-bar-custom-style",
 };

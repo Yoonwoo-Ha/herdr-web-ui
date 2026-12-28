@@ -23,7 +23,8 @@ export const words = {
   },
   terminal: {
     inputMode: "Terminal input mode", direct: "Direct typing", line: "Input line", displayMode: "Terminal display mode", fit: "Fit to screen", wrap: "Wrap to screen", original: "Original width",
-    secretField: "Password field", wheelSpeed: "Wheel scroll speed", scrollback: "Scrollback", mb: (n: number) => `${n} MB`, renderer: "Terminal drawing", auto: "Auto",
+    secretField: "Password field", wheelSpeed: "Wheel scroll speed", scrollback: "Scrollback", mb: (n: number) => `${n} MB`, predicts: "Predictive echo (experimental)", onSlow: "Auto, on a slow link", always: "Always", underlines: "Underline early typing",
+    renderer: "Terminal drawing", auto: "Auto",
     webgl2: "GPU (WebGL2)", dom: "Page text (DOM)", barStyle: "Bar style", lean: "Lean", basic: "Basic",
     keyboardOnRequest: "Don't open the keyboard when tapping the terminal", foldBar: "Hide the key bar in the input line", doubleTapPaste: "Double-tap the terminal to paste",
     haptics: "Vibrate on key press", attachButton: "Attach files button", clipboard: "Clipboard from a pane", images: "Show pictures in the terminal", codexDrag: "Codex panes: let Codex select and scroll",
@@ -82,6 +83,8 @@ export const words = {
     secretField: "When a terminal asks for a password, type it in a masked field instead of the terminal, so a phone keyboard does not learn it. On by default on a touch screen; Input line always uses it.",
     wheelSpeed: "How far one turn of the mouse wheel scrolls a terminal pane on this device: 1× is the terminal's own step, and a higher number scrolls that many times as far.",
     scrollback: "How much of a terminal's past output this device keeps to scroll back through. The PC keeps up to 10 MB for each terminal; this device keeps up to the size chosen here.",
+    predicts: "Draws the letters you type at a shell prompt before the PC sends them back, so typing over a slow link shows at once. Auto does this only while the link is slow. Typing is shown early only while a shell's line editor reads a line (bash 5.1 or later, zsh, fish), never at a password prompt outside it, and only while this page seems to be the only one typing. If another Ovis device, a script or program on the PC, or herdr's own window types into the same terminal at nearly the same moment, one of your keys could show for a moment before the PC answers, so leave it Off if that matters.",
+    underlines: "A faint underline under letters drawn before the PC sent them back. It goes once the PC answers.",
     renderer: "What draws a terminal's text on this device. Auto draws on the GPU (WebGL2) on a computer with a real graphics chip, and with the page's own text on a phone, a tablet or a software GPU; if the GPU keeps failing, it goes back to the page's text until this tab is closed.",
     keyboardOnRequest: "On this device, a tap on the terminal no longer brings up the keyboard; the key bar's keyboard key shows and hides it.",
     foldBar: "On this device, with Input line chosen, the key bar stays folded under the line until its Terminal keys button opens it.",

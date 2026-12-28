@@ -14,6 +14,7 @@ import { isMacPlatform } from "./platform.ts";
 import { createSecretScreen, throttledReads } from "./secretScreen.ts";
 import { createTerminalFold, endOf } from "./terminalFold.ts";
 import { copyMarked } from "./terminalInput/clipboard.ts";
+import type { PredictiveEcho } from "./terminalInput/predict.ts";
 import { fitLineHeight } from "./terminalLineHeight.ts";
 import { terminalScreen, viewRows } from "./terminalScreen.ts";
 import { bareNameLinks, terminalFileLinkProvider, terminalFileLinks } from "./terminalSelection/fileLinks.ts";
@@ -39,6 +40,7 @@ const MOUSE_ASKS: Record<string, true | undefined> = { omo: true };
 const WHEEL_ROW: Record<string, typeof codexTranscriptRow | undefined> = { codex: codexTranscriptRow };
 
 export { looksLikeKey } from "../protocol/secret-prompt.ts";
+export { PREDICTIVE_ECHO_CHOICES, type PredictiveEcho } from "./terminalInput/predict.ts";
 export { preloadGhostty as fetchEngine } from "./ghostty/vt.ts";
 export { extendTouchRange, edgeScrollDelta } from "./touchSelection.ts";
 export { createTouchFling, createVelocityTracker, FLING_SLOP_PX, TOUCH_GLIDE_STEP_INTERVAL_MS } from "./touchFling.ts";
@@ -96,6 +98,8 @@ export interface TerminalOptions extends Look, TypingOptions {
   secret: (question: string | null) => void;
   /** how long a word to the runtime and back takes, in milliseconds, as far as that is known: a picture that comes in parts is waited for longer on a slow line */
   roundTrip: () => number | undefined;
+  /** what is typed is drawn before the program has answered (terminalInput/predict.ts): when, whether with a line under it, and whether that may be now */
+  predicts?: { mode: () => PredictiveEcho; underline: () => boolean; allowed: () => boolean };
   /** something was drawn: new output, another part of the history, another mark */
   drawn: () => void;
   /** the engine broke down, and what it showed is gone. `again`: a new one is there, and waits for the whole screen */
@@ -130,8 +134,10 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
     off.push(() => target.removeEventListener(type, listener as EventListener, how));
   };
   let secret: string | null = null;
-  let inputs = 0, keys = 0, over = false;
+  let inputs = 0, keys = 0, over = false, came = 0;
+  const { predicts } = options;
   const term = new GhosttyTerminal({
+    ...predicts && { predictiveEcho: predicts.mode, predictiveEchoUnderline: predicts.underline, predictionAllowed: () => secret === null && options.agent() === null && predicts.allowed() },
     fontFamily: options.font, fontSize: options.size, theme: options.colors, cursorStyle: "block", cursorBlink: true,
     minimumContrastRatio: 4.5, macOptionClickForcesSelection: true, secretUp: () => secret !== null, syncHoldSrtt: options.roundTrip,
   });
@@ -180,6 +186,7 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
     if (!mouse) keys++;
     if (!mouse && !over) back();
     options.typed(bytes, mouse, whole);
+    if (!mouse) term.predictTyped(new TextDecoder().decode(bytes), true);
   } });
   off.push(typing.detach);
   // what a keyboard composes stands at the cursor before any of it is typed
@@ -451,6 +458,7 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
    */
   const resize = async ({ columns, rows, bytes }: Screen): Promise<void> => {
     const painted = await readPaint(bytes, columns, rows).catch(() => null);
+    term.dropPredictions();
     await new Promise<void>((done) => term.write("", () => {
       let paints = true;
       try {
@@ -504,7 +512,13 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
     })),
     /** what somebody reads who has scrolled up; null for who follows the newest line */
     reading: (): Reads | null => { const place = term.reads(); return place && { ...place, letters: place.letters.slice(0, READING_MOST), before: place.before.slice(-READING_MOST) }; },
-    write: (bytes: Uint8Array): Promise<void> => inTurn(() => new Promise((done) => term.write(bytes, done))),
+    write: (bytes: Uint8Array): Promise<void> => {
+      const frame = ++came;
+      term.noteOutputReceived(frame, true);
+      return inTurn(() => new Promise((done) => term.write(bytes, () => { term.noteOutputParsed(frame); done(); })));
+    },
+    /** what was drawn before the program has answered is taken away */
+    unguess: (): void => term.dropPredictions(),
     /**
      * The screen it has now, without its old lines and its pictures, for another one to show. null with none, and where it ends with
      * the prompt of a password: another one could not know that it is answered.

@@ -38,7 +38,8 @@ export const words: SettingsWords = {
   },
   terminal: {
     inputMode: "터미널 입력 방식", direct: "직접 입력", line: "입력창", displayMode: "터미널 표시 방식", fit: "화면에 맞춤", wrap: "화면 폭에 맞춰 줄바꿈", original: "원래 폭으로 보기",
-    secretField: "비밀번호 칸", wheelSpeed: "휠 스크롤 속도", scrollback: "스크롤백", mb: (n) => `${n}MB`, renderer: "터미널 그리기", auto: "자동",
+    secretField: "비밀번호 칸", wheelSpeed: "휠 스크롤 속도", scrollback: "스크롤백", mb: (n) => `${n}MB`, predicts: "예측 에코(실험)", onSlow: "자동(느린 연결에서)", always: "항상", underlines: "먼저 그린 글자에 밑줄",
+    renderer: "터미널 그리기", auto: "자동",
     webgl2: "GPU(WebGL2)", dom: "페이지 글자(DOM)", barStyle: "키 바 모양", lean: "간결", basic: "기본",
     keyboardOnRequest: "터미널을 눌러도 키보드 안 열기", foldBar: "입력창에서는 키 바 숨기기", doubleTapPaste: "터미널을 두 번 탭해 붙여넣기",
     haptics: "키를 누를 때 진동", attachButton: "파일 첨부 버튼", clipboard: "패널에서 클립보드로 복사", images: "터미널에 그림 표시", codexDrag: "Codex에서 드래그로 기록 선택",
@@ -96,6 +97,8 @@ export const words: SettingsWords = {
     secretField: "터미널이 비밀번호를 물으면 터미널 대신 가려진 칸에 입력해, 폰 키보드가 비밀번호를 배우지 않게 합니다. 터치 화면에서는 기본으로 켜져 있고, 입력창 방식에서는 항상 씁니다.",
     wheelSpeed: "이 기기에서 마우스 휠을 한 번 굴릴 때 터미널 패널이 스크롤되는 양입니다. 1×가 터미널의 기본이고, 숫자가 클수록 그 배수만큼 더 스크롤합니다.",
     scrollback: "이 기기가 터미널의 지난 출력을 위로 올려 볼 수 있게 얼마나 남겨 둘지 정합니다. PC는 터미널마다 최대 10MB를 남기고, 이 기기는 여기서 고른 크기까지 남깁니다.",
+    predicts: "셸 프롬프트에서 친 글자를 PC가 돌려보내기 전에 먼저 그려서, 느린 연결에서도 바로 보이게 합니다. 자동은 연결이 느릴 때만 그렇게 합니다. 셸의 줄 편집기가 한 줄을 읽는 동안에만(bash 5.1 이상, zsh, fish) 먼저 보여 주며, 그 밖의 비밀번호 질문에서는 절대 보여 주지 않고, 이 페이지만 입력하고 있는 것으로 보일 때만 동작합니다. 다른 Ovis 기기, PC의 스크립트나 프로그램, herdr 자체 창이 거의 같은 순간에 같은 터미널에 입력하면, PC가 답하기 전에 친 글자 하나가 잠깐 보일 수 있으니, 신경 쓰인다면 꺼 두세요.",
+    underlines: "PC가 아직 돌려보내지 않은 글자 아래에 옅은 밑줄을 긋습니다. PC가 답하면 사라집니다.",
     renderer: "이 기기에서 터미널 글자를 무엇으로 그릴지 정합니다. 자동은 실제 그래픽 칩이 있는 컴퓨터에서는 GPU(WebGL2)로, 폰·태블릿이나 소프트웨어 GPU에서는 페이지 글자로 그립니다. GPU가 계속 실패하면 이 탭을 닫을 때까지 페이지 글자로 돌아갑니다.",
     keyboardOnRequest: "이 기기에서 터미널을 눌러도 키보드가 올라오지 않고, 키 바의 키보드 키로 올리고 내립니다.",
     foldBar: "이 기기에서 입력창 방식일 때 키 바를 입력창 아래에 접어 두고, 터미널 키 버튼을 누르면 펼칩니다.",

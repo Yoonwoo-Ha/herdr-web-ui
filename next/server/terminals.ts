@@ -73,6 +73,8 @@ interface Viewer {
   last: Promise<unknown>;
   /** How many of its words on the size were heard. */
   wish: number;
+  /** It asked to hear whether somebody else is there. */
+  company?: boolean;
 }
 
 /** What a server that has begun anew knows by pane of who wants its size, the one that has it last of those that are `sizing`. */
@@ -163,7 +165,7 @@ export class Terminals {
     const viewer = known ?? { key, id: crypto.randomUUID(), wire, greeted: false, place: null, typed: 0, last: Promise.resolve(), wish: query.wish };
     this.#viewers.set(key, viewer);
     clearTimeout(viewer.leaving);
-    Object.assign(viewer, { wire, greeted: false });
+    Object.assign(viewer, { wire, greeted: false, company: query.company !== undefined });
     before?.close(DONE);
 
     const grid = { columns: query.columns, rows: query.rows }, { place } = viewer, [who, what] = query.mark?.split("/") ?? [];
@@ -193,6 +195,7 @@ export class Terminals {
       const met = who === viewer.id;
       if (!met) Object.assign(viewer, { id: crypto.randomUUID(), typed: 0 });
       say(viewer, { type: "here", mark: `${viewer.id}/${viewer.place?.showing.id ?? ""}`, typed: met ? viewer.typed : null, goes_on: goesOn, types, ...query.packed && { packed: true } });
+      if (viewer.place) company(viewer.place.room, viewer);
       for (const { frame } of viewer.place?.showing.told ?? []) {
         // the host may close it in the middle of this
         if (viewer.wire !== wire) return;
@@ -266,6 +269,7 @@ export class Terminals {
     const free = room.sizing.length > 0 && room.sizing.every(({ behind }) => behind);
     this.#rooms.set(pane, room);
     room.places.add(place);
+    company(room);
     if (there && place.behind && room.sizing.length) room.sizing.unshift(place);
     else if (there) this.#size(place, place.sizes && (fit === "always" || free), undefined, place.behind);
     if (types && fit === "alone") this.#alone(place);
@@ -467,7 +471,7 @@ export class Terminals {
     place.showing.look?.leave();
     void viewer.last.then(() => {
       const { room } = place;
-      room.places.delete(place);
+      if (room.places.delete(place)) company(room);
       if (room.typist === place) {
         delete room.typist;
         void room.terminal.then((terminal) => paint(room, terminal), () => {});
@@ -501,3 +505,4 @@ function stopWatching(place: Place): void {
 }
 
 const say = ({ wire, greeted }: Viewer, word: TerminalWord): void => { if (greeted) wire?.send(JSON.stringify(word)); };
+const company = ({ places }: Room, to?: Viewer): void => { for (const { viewer } of places) if (viewer.company && (!to || to === viewer)) say(viewer, { type: "company", is: places.size > 1 }); };

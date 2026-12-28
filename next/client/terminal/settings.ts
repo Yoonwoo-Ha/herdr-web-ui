@@ -1,4 +1,4 @@
-import { type Colors, KEY_BAR_INPUT_LINE_STORAGE_KEY, KEY_BAR_SEND_STORAGE_KEY, KEY_BAR_STORAGE_KEY, type KeyBarCustomStyle, type KeyBarEditState, keyBarFloats, type KeyBarItem, type KeyBarSnapshot, plainKeyBarItems, recordedKeyBar, sanitizeKeyBarItems, storedKeyBar } from "../../../packages/terminal/index.ts";
+import { type Colors, KEY_BAR_INPUT_LINE_STORAGE_KEY, KEY_BAR_SEND_STORAGE_KEY, KEY_BAR_STORAGE_KEY, type KeyBarCustomStyle, type KeyBarEditState, keyBarFloats, type KeyBarItem, type KeyBarSnapshot, plainKeyBarItems, PREDICTIVE_ECHO_CHOICES, type PredictiveEcho, recordedKeyBar, sanitizeKeyBarItems, storedKeyBar } from "../../../packages/terminal/index.ts";
 import { recall, remember } from "../remember.ts";
 import { all, brought, fields, font, notifySettings, saved, settingsVersion, touch } from "../settings.ts";
 
@@ -17,6 +17,7 @@ const kept = (key: string): unknown => { const one = lost(key); return one ? one
 const chosen = <T,>(key: string, otherwise: T): boolean | T => { const value = saved(key); return typeof value === "boolean" ? value : otherwise; };
 const isKept = (stored: unknown): stored is Record<string, unknown> => typeof stored === "object" && stored !== null && "value" in stored;
 
+export const PREDICTS = "ovis:terminal-predictive-echo";
 const SIZE_KEY = "ovis:terminal-font-size";
 export const SIZES = { least: 9, most: 22 };
 const sizeOf = (value: unknown): number | null => { const size = within(value, SIZES.least, SIZES.most); return size && Math.round(size); };
@@ -98,6 +99,9 @@ export const terminalSettings = {
   get keyboardOnRequest(): boolean { return chosen("ovis:terminal-keyboard-on-request", false); },
   /** Two taps on the terminal, one right after the other, paste. */
   get tapsPaste(): boolean { return chosen("ovis:terminal-double-tap-paste", false); },
+  /** What is typed at the prompt of a shell is drawn before the PC has answered: never, where its line is slow, or always. */
+  get predicts(): PredictiveEcho { const value = saved(PREDICTS); return PREDICTIVE_ECHO_CHOICES.find((one) => one === value) ?? "off"; },
+  get underlines(): boolean { return chosen("ovis:terminal-predictive-echo-underline", true); },
   /** Who has herdr's own window beside Ovis gets a terminal back there while it is not used here. */
   get shares(): boolean { return all["releasePaneAway"] === true; },
   /** And what is brought to the front in that window shows here too (follow-focus.ts). */

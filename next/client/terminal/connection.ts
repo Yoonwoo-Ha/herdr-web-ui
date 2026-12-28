@@ -130,6 +130,8 @@ export class TerminalConnection {
   /** One word at a time is timed: when it went out, and how many bytes its answer counts at least. */
   #asked: { at: number; bytes: number } | undefined;
   #takes: number | undefined;
+  /** Whether somebody else looks at the terminal; undefined until the PC has said so on this connection. */
+  #company: boolean | undefined;
   /** The size of the last whole screen, which this viewer has made (`yours`) or somebody else. */
   #has: { grid: Grid; yours: boolean } | undefined;
 
@@ -165,6 +167,8 @@ export class TerminalConnection {
   readonly line = (): Line => this.#line;
   /** How long a word to the PC and back takes, in milliseconds; undefined until one has. */
   readonly roundTrip = (): number | undefined => this.#takes;
+  /** Whether what is typed goes to the program at once, and nobody else types there as far as the PC knows. */
+  readonly byItself = (): boolean => this.#goes() && !this.#held.length && this.#line.types && this.#company === false;
   readonly subscribe = (changed: () => void): (() => void) => {
     this.#changed.add(changed);
     return () => { this.#changed.delete(changed); };
@@ -350,7 +354,7 @@ export class TerminalConnection {
     const { columns, rows } = this.grid;
     this.#behind = !isHere();
     const asked = {
-      viewer: this.#viewer, columns: String(columns), rows: String(rows), history: String(this.history), wish: String(this.#wish), packed: "1", ...this.#fit ? { fit: this.#fit } : {}, ...this.#behind ? { behind: "1" as const } : {},
+      viewer: this.#viewer, columns: String(columns), rows: String(rows), history: String(this.history), wish: String(this.#wish), packed: "1", company: "1", ...this.#fit ? { fit: this.#fit } : {}, ...this.#behind ? { behind: "1" as const } : {},
       ...this.#mark === undefined ? {} : { mark: this.#mark }, ...this.#blank ? {} : { seen: String(this.#came) }, ...this.#take ? { take: "1" as const } : {},
     } satisfies TerminalQuery;
     const socket = openSocket(`${this.url}?${new URLSearchParams(asked)}`), before = this.#socket;
@@ -421,6 +425,10 @@ export class TerminalConnection {
       if (this.#typing.some(({ went }) => went)) this.#listen();
       // in the middle of a whole screen all of it has come once that is there
       if (this.#missed === "answer") if (this.#whole) this.#missed = "screen"; else this.#catch();
+    }
+    if (word?.type === "company") {
+      this.#company = word.is;
+      this.#turned();
     }
     if (word?.type === "screen") {
       // it takes the place of one that was not whole yet, whose frames need not be shown any more
@@ -500,6 +508,7 @@ export class TerminalConnection {
     this.#heard();
     this.#unpack = packed ? unpacker() : (bytes) => bytes;
     this.#greeted = true;
+    this.#company = undefined;
     this.#take = this.#blank = false;
     this.#mark = mark;
     this.#missed = goes_on ? "answer" : "screen";
@@ -616,8 +625,10 @@ export class TerminalConnection {
     if (Object.entries(line).every(([name, value]) => this.#line[name as keyof Line] === value)) return;
     if (line.held !== undefined && this.#line.held === null) this.#seen = Date.now();
     this.#line = { ...this.#line, ...line };
-    for (const changed of this.#changed) changed();
+    this.#turned();
   }
+  /** Who follows the line looks at it anew. */
+  #turned(): void { for (const changed of this.#changed) changed(); }
 }
 
 /** An Enter, also with other keys held; within a paste that the program takes as one there is none. */

@@ -232,6 +232,8 @@ export class TerminalBox {
       copies: (text) => { if (settings.copies) void (async () => navigator.clipboard.writeText(text))().catch(() => this.#show({ copy: { text } })); },
       secret: (question) => this.#show({ question }),
       roundTrip: () => this.line.roundTrip(),
+      // the first key may come before the line is there
+      predicts: { mode: () => settings.predicts, underline: () => settings.underlines, allowed: () => this.line?.byItself() ?? false },
       drawn: () => {
         // before a key can come: without the mark Ctrl+C is the program's
         queueMicrotask(() => this.#long?.drawn());
@@ -251,6 +253,8 @@ export class TerminalBox {
     if (opened.keeps && read && read.run === opened.run) this.#reads = read.reads;
     this.line = new TerminalConnection(opened.url, { show: this.#screen, print: (bytes) => this.view.write(bytes), resized: () => this.view.resized() }, this.#room, opened.keeps ? HISTORY_LINES : 0, settings.wide === "fit" && !(shares() && !isHere()) ? "always" : "alone", { hasAgent: () => opened.agent() !== null, hides: () => this.view.asks(), question: opened.question }, before?.at);
 
+    // what is drawn ahead goes with the line that was to answer it, and as somebody else comes
+    this.#off.push(this.line.subscribe(() => { if (!this.line.byItself()) this.view.unguess(); }));
     this.#finder = new Finder(this.view, opened.keeps, opened.finds, { count: (found) => this.#show({ found }), behind: this.#behind });
     this.#place = touch ? null : new Place(host);
     this.#long = opened.keeps || touch ? null : new LongMark(host, this.view, opened.lines, (event) => this.view.holds(event) && this.line.line().types && (event.shiftKey || event.altKey || !this.#marksItself()), this.#behind, () => this.#place?.now());
@@ -284,7 +288,12 @@ export class TerminalBox {
       this.#forget();
     };
     box.addEventListener("mousedown", pressed, true);
+    let ahead = `${settings.predicts} ${settings.underlines}`;
     const follow = subscribeSettings(() => {
+      // what is drawn ahead was so as chosen before. Else it stays: it begins again only with the next line
+      const now = `${settings.predicts} ${settings.underlines}`;
+      if (now !== ahead) this.view.unguess();
+      ahead = now;
       const { wide } = settings, isOther = wide !== this.#wide, wasLent = this.#lent;
       this.#wanted = settings.size;
       // whatever else was chosen, the size somebody gave this one stays
