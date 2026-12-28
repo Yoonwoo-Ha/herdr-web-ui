@@ -101,10 +101,9 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   async function copies(): Promise<void> {
     const coming = line.copied(), late = coming.then((text) => text || Promise.reject(new Error("nothing marked")));
     try { return await write(late); } catch { /* it has none, as without https, or does not allow it: once more when the text is here */ }
-    const text = await coming, had = document.activeElement === field.current;
+    const text = await coming;
     if (text === "") return;
     if (text === null || !await copy(text)) say(text === null ? "unread" : "not");
-    if (had) field.current?.focus({ preventScroll: true });
   }
   // what is still held down comes up before the connection ends
   useLayoutEffect(() => near?.stands(box.current!, sheet.current!), [near]);

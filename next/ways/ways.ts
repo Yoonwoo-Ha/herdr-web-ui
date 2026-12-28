@@ -2589,6 +2589,44 @@ export const WAYS: Ways = {
     equal(await box(page).inputValue(), "half a thought");
   } },
 
+  "a copy that the browser refuses late takes the keyboard from nobody who types by then, and one refused at once gives it back": { size: { width: 1100, height: 800 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    pc.another("pay", talk({ type: "user", text: "Which?" }, { type: "text", text: "**Two** orders." }));
+    await page.addInitScript("globalThis.taken = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => new Promise((_, no) => { globalThis.refuse = () => no(new Error('not allowed')); }) } }); addEventListener('copy', () => { taken.push(document.activeElement.value ?? null); })");
+    await open();
+    await page.getByText("orders.").tap();
+    const button = page.getByRole("button", { name: "Copy as markdown" });
+    await button.click();
+    await box(page).focus();
+    await page.keyboard.type("half a ");
+    await page.evaluate("refuse()");
+    await page.keyboard.type("thought");
+    equal(await box(page).inputValue(), "half a thought");
+    deepEqual(await page.evaluate("taken"), []);
+    // as a phone's keyboard puts words in, without a key
+    await button.click();
+    await box(page).focus();
+    await page.keyboard.insertText(", 그리고");
+    await page.evaluate("refuse()");
+    await page.keyboard.insertText(" 더");
+    equal(await box(page).inputValue(), "half a thought, 그리고 더");
+    deepEqual(await page.evaluate("taken"), []);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await page.evaluate("refuse()");
+    await until(async () => await page.evaluate("taken.length") === 1);
+    deepEqual(await page.evaluate("taken"), ["**Two** orders."]);
+    ok(await button.evaluate((one) => one === document.activeElement), "the button has the keyboard again");
+    // a menu that closes moves the focus by itself, and nobody types
+    await page.getByRole("button", { name: "More", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: "Copy link" }).click();
+    await gone(page.getByRole("menuitem", { name: "Copy link" }));
+    await page.evaluate("refuse()");
+    await until(async () => await page.evaluate("taken.length") === 2);
+    ok((await page.evaluate("taken") as string[])[1]!.includes("/pane/pay"), "the link is copied");
+  } },
+
   "a draft stays with its pane": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open();
