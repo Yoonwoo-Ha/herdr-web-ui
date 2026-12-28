@@ -33,6 +33,9 @@ const STILL_MS = 10_000;
 /** Between two looks this close together hardly anybody ends a turn, goes to another conversation and has it at work. */
 const CLOSE_MS = 3_000;
 
+/** Whether a command waits in the agent's own queue that has it begin a new conversation. */
+export const clearing = (agent: Agent | undefined, screen: string): boolean => agent?.waiting?.(screen).some((words) => agent.clears?.(words)) === true;
+
 /**
  * The conversations in the panes. Which one a pane is in, its terminal says, each time anew: so the chat follows
  * `/clear`, `/resume` and whatever else moves a program on to another record, without knowing any of them.
@@ -188,7 +191,7 @@ export class Chats {
     // nothing is said where a limit that it met since then lasts longer
     const waits = later && chat?.conversation === later.conversation && ((await limitOf(chat, later.entry))?.opens ?? Infinity) < later.at;
     const beside = {
-      ...agent?.models && found.program && { program: found.program }, ...agent?.queued?.(end) && { waits: true as const }, ...chat && await this.#queueOf(pane, end, agent, found.processes, chat),
+      ...agent?.models && found.program && { program: found.program }, ...agent?.queued?.(end) && { waits: true as const }, ...clearing(agent, end) && { clears: true as const }, ...chat && await this.#queueOf(pane, end, agent, found.processes, chat),
       ...agent?.staysPut?.(end) ? { later: null } : waits && { later: later.at },
     };
     if (unsaid) return { from: "record", conversation: begun ?? null, fresh: true, entries: [], before: null, after: null, ...ran(agent, terminal), ...beside };
@@ -442,7 +445,7 @@ export class Chats {
       const mark = await this.find(pane).then(async ({ terminal, agent, program, begun, chat, disputed, held }) => {
         // Even a motionless terminal needs an update when the grace period ends.
         if (held && this.#pages.get(pane)?.conversation === held) return `held.${held}`;
-        return chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), ...agent?.models ? [program, JSON.stringify(ran(agent, terminal))] : []].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".");
+        return chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), clearing(agent, endOf(terminal)), ...agent?.models ? [program, JSON.stringify(ran(agent, terminal))] : []].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".");
       }).catch(() => null);
       return mark === null ? [] : [[pane, mark] as const];
     }));

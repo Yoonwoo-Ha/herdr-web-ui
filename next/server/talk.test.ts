@@ -2,6 +2,7 @@ import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { agentOf } from "../agents/index.ts";
 import type { Answer } from "../protocol/v1.ts";
 import { Chats } from "./chats.ts";
 import { type Counts, delivered } from "./counts.ts";
@@ -845,11 +846,90 @@ it("has a message wait while nobody knows which run of the runtime is there, and
   expect(await walk("second")).toEqual([["refused", "conversation"], []]);
   // the same one is known again
   expect(await walk("first")).toEqual([["delivered", false], [{ text: "Go on" }, { key: "enter" }]]);
-  // it ends after the pane was looked at, and nobody knows yet what comes
-  expect(await walk(undefined, 1)).toEqual([["refused", "failed"], []]);
+  // it ends after the pane was looked at, first for a /new that waits and then for its line, and nobody knows yet what comes
+  expect(await walk(undefined, 2)).toEqual([["refused", "failed"], []]);
   // and one that never comes back
   const { now } = Date, began = now();
   let ahead = 0;
   const time = spyOn(Date, "now").mockImplementation(() => { ahead += 6_000; return began + ahead; });
   try { expect(await walk(undefined)).toEqual([["refused", "failed"], []]); } finally { time.mockRestore(); }
 });
+
+/** A Codex that works. As its turn ends it carries out what is first in its queue, and a `/new` there takes all behind it with it. */
+function clearing() {
+  const OLD = "01a2bb09-5a57-79b0-97d5-163deb4787b3", NEW = "01a2bb09-5a57-79b0-97d5-163deb4787b4", records = new Map<string, string[]>([[OLD, ["Run it"]]]);
+  let id = OLD, works = true, mark = 1, queue: string[] = [], held = "", run = "first";
+  const screen = (): string => `  >_ OpenAI Codex (v0.180.0)\n\n${(records.get(id) ?? []).map((text) => `› ${text}\n\n`).join("")}${works ? "• Working (2s • esc to interrupt)\n\n" : ""}${queue.length ? `• Queued follow-up inputs\n${queue.map((text) => `  ↳ ${text}\n`).join("")}    shift+← edit last queued message\n\n` : ""}\x1b[0m› ${held || "\x1b[2mAsk Codex to do anything\x1b[0m"}\n\n  gpt-5.6 high · ${id} · ~/shop\n  ? for shortcuts\n`;
+  const say = (text: string): void => { mark += 1; if (text === "/new") { id = NEW; works = false; queue = []; } else { records.set(id, [...records.get(id) ?? [], text]); works = true; } };
+  const runtime = {
+    kind: "herdr-core", state: async () => ({ agent: "codex", status: works ? "working" : "idle", mark: String(mark), since: null }), screen: async () => screen(), history: async () => Bun.stripANSI(screen()), running: async () => ({ folder: "/none", processes: [], session: null }),
+    type: async (_: string, input: Input) => {
+      if ("text" in input) held += input.text;
+      else if ("key" in input && (input.key === "tab" || input.key === "enter")) { const text = held; held = ""; if (works && input.key === "tab") queue.push(text); else say(text); }
+    },
+  } as unknown as Runtime;
+  const chats = new Chats(runtime), talk = new Talk(runtime, new Questions(runtime, chats), chats, new Receipts(null), new Turns(), () => {}, () => run);
+  const known = { of: async () => [...records.keys()].map((one) => `/tmp/rollout-${one}.jsonl`), mark: async (path: string) => String(records.get(path.slice(13, -6))?.length), read: async (path: string) => { const all = records.get(path.slice(13, -6)) ?? []; return { entries: all.map((text, at) => ({ type: "user", id: String(at), at: null, text, files: [] })), shown: all, before: null, after: String(all.length) }; } };
+  const send = async (text: string, conversation: string | null) => (await talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation, run })).result;
+  return { known, chats, send, queue: () => queue, anew: () => { run = "second"; }, ends: () => { works = false; mark += 1; const next = queue.shift(); if (next !== undefined) say(next); }, all: () => [records.get(OLD)!.slice(1), records.get(NEW) ?? [], queue] };
+}
+async function cleared(walk: (codex: ReturnType<typeof clearing>, old: string) => Promise<void>): Promise<void> {
+  const agent = agentOf("codex")!, original = agent.records!, codex = clearing();
+  Object.assign(agent, { records: codex.known });
+  try { await walk(codex, (await codex.chats.read("p")).conversation!); } finally { Object.assign(agent, { records: original }); }
+}
+
+it("holds a message back while a /new waits before it, and says it in the new conversation", () => cleared(async ({ send, queue, ends, all }, old) => {
+  expect(await send("/new", old)).toBe("delivered");
+  let told: string | undefined;
+  const sent = send("the first", old).then((result) => { told = result; });
+  await Bun.sleep(600);
+  // Codex would drop it: until it is said nobody is told that it was
+  expect([queue(), told]).toEqual([["/new"], undefined]);
+  ends();
+  await sent;
+  expect([told, all()]).toEqual(["delivered", [[], ["the first"], []]]);
+}), 30_000);
+
+it("says several behind a /new in their order, each once", () => cleared(async ({ send, ends, all }, old) => {
+  await send("/new", old);
+  const sent = Promise.all(["one", "two", "three"].map((text) => send(text, old)));
+  await Bun.sleep(300);
+  ends();
+  expect(await sent).toEqual(["delivered", "delivered", "delivered"]);
+  expect(all()).toEqual([[], ["one"], ["two", "three"]]);
+}), 30_000);
+
+it("says it in the new conversation too where the turn ends just as /new and the message are sent", () => cleared(async ({ send, ends, all }, old) => {
+  const both = [send("/new", old), send("the first", old)];
+  await both[0];
+  ends();
+  expect([await both[1], all()]).toEqual(["delivered", [[], ["the first"], []]]);
+}), 30_000);
+
+it("says that a message went nowhere where the /new before it came to nothing", () => cleared(async ({ send, queue, all }, old) => {
+  await send("/new", old);
+  const sent = send("the first", old);
+  await Bun.sleep(300);
+  // somebody at the terminal took it back
+  queue().pop();
+  expect([await sent, all()]).toEqual(["refused", [[], [], []]]);
+}), 30_000);
+
+it("says nothing that a /new held back to a pane that has its id from another run meanwhile", () => cleared(async ({ send, queue, anew, ends, all }, old) => {
+  await send("/new", old);
+  const sent = send("the first", old);
+  await Bun.sleep(300);
+  expect(queue()).toEqual(["/new"]);
+  anew();
+  ends();
+  expect([await sent, all()]).toEqual(["refused", [[], [], []]]);
+}), 30_000);
+
+it("says in the chat that a /new waits, for as long as it does", () => cleared(async ({ chats, send, ends }, old) => {
+  expect((await chats.read("p")).clears).toBeUndefined();
+  await send("/new", old);
+  expect((await chats.read("p")).clears).toBe(true);
+  ends();
+  expect((await chats.read("p")).clears).toBeUndefined();
+}), 30_000);

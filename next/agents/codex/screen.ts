@@ -188,6 +188,12 @@ function composer(lines: readonly string[]): [from: number, to: number] | null {
   return [at, end];
 }
 
+/** What stands between "Queued follow-up inputs" and its line for messages. */
+export function waiting(screen: Screen): string[] {
+  const lines = linesOf(screen), at = composer(lines)?.[0] ?? 0, head = lines.slice(0, at).lastIndexOf("• Queued follow-up inputs");
+  return head < 0 ? [] : lines.slice(head + 1, at).flatMap((line) => /^ {2}↳ (\S.*)/.exec(line)?.[1] ?? []);
+}
+
 /** What went wrong at its start is to be read, but not how much of the allowance is left, nor that there is something to look at. */
 export const unsaid = (terminal: string): string | null => written(terminal) === null ? null : unsaidUnder(terminal, /^ *>_ OpenAI Codex \(v\d[^)]*\)$/, /^ *(?:[›»!](?! *\/)(?: |$)|■|⚠(?! \d|.*\b(?:limit|left)\b))/);
 

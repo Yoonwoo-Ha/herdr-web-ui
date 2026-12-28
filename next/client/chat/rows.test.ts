@@ -432,3 +432,10 @@ it("keeps the id of a stretch of work while earlier steps of it come in", () => 
   const joined = new Map<string, string>(), of = (entries: Entry[]): string[] => steady(rowsOf(entries, [], { resting: false, thinking: false, begun: false }), joined).map(({ id }) => id);
   expect([of(all.slice(4, 6)), of(all.slice(1, 3)), of(all.slice(1, 6))]).toEqual([["d"], ["a"], ["a"]]);
 });
+
+it("says of a message that its PC holds back that it waits for the /new before it, and of no other", () => {
+  const goes = { request: "a", address: "", pane: "p", made: 1, state: "waiting", unsure: true, turn: true, what: { kind: "message", text: "Go on", files: [], conversation: "a", after: null } } as unknown as Sent;
+  const held = (clears: true | undefined, item: Sent): unknown => rowsOf([], [item], { thinking: false, resting: false, clears }).flatMap((row) => row.kind === "sent" ? [row.held] : []);
+  expect([held(true, goes), held(true, { ...goes, state: "sending" })]).toEqual([[true], [true]]);
+  expect([held(undefined, goes), held(true, { ...goes, turn: undefined }), held(true, { ...goes, state: "delivered" })]).toEqual([[undefined], [undefined], [undefined]]);
+});

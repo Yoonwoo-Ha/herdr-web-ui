@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { codex } from "./agent.ts";
-import { asides, input, isBeside, isUp, leaves, press, question, recap, written } from "./screen.ts";
+import { asides, input, isBeside, isUp, leaves, press, question, recap, waiting, written } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/0.179.0-${name}.ansi`, import.meta.url), "utf8");
 const option = (id: string): Choice => ({ options: [id], text: null });
@@ -141,4 +141,10 @@ it("reads what Codex wrote for whoever comes back, only right over its line for 
   const under = "\n\n› Ask Codex to do anything\n\n  gpt-6 · ~/shop\n", told = "  ↳ Recap: The report includes\n           the latest results.\n           Next: Review it.";
   expect(recap(`• Ready.\n\n${told}${under}`)).toBe("The report includes the latest results. Next: Review it.");
   for (const other of [`${told}\n\n› And now?\n\n• The figures match.${under}`, `${told}\n  Another line${under}`, `• Ready.${under}`]) expect(recap(other)).toBeNull();
+});
+
+it("tells what waits in its queue, and takes nothing that it says for that", () => {
+  expect(waiting(recorded("input-queued"))).toEqual(["queued words"]);
+  const at = (rows: string): string => `› Run it\n\n${rows}\n• Working (2s • esc to interrupt)\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
+  for (const none of ["", "  • Queued follow-up inputs\n  ↳ /new\n"]) expect(waiting(at(none))).toEqual([]);
 });
