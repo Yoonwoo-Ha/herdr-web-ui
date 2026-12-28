@@ -293,6 +293,36 @@ export const TERMINAL_WAYS: Ways = {
     await gone(face(page));
   } },
 
+  "the old lines of a terminal are there once after the line was cut and came back twice, with what came meanwhile, and one goes on reading where one was": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pcs, open }) {
+    const terminal = pcs.get("mini")!.terminal("flag"), lines = (from: number, to: number): string => Array.from({ length: to - from }, (_, i) => `row ${from + i} end\r\n`).join("");
+    terminal.print(`${lines(100, 400)}$ `);
+    await open("/pc/mini/pane/flag/terminal");
+    await shows(page, "row 399 end");
+    const first = async (): Promise<string> => { let last = ""; await until(async () => { const now = (await page.locator("section.terminal .ghostty-row").allTextContents()).find((row) => row.includes("row "))?.trim() ?? "", same = now !== "" && now === last; last = now; await Bun.sleep(120); return same; }); return last; };
+    const newest = await first();
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -2_000);
+    await until(async () => await first() !== newest);
+    const reads = await first();
+    for (const [from, to] of [[400, 410], [410, 420]] as const) {
+      const before = terminal.opened;
+      terminal.cut();
+      terminal.print(`\r${lines(from, to)}$ `);
+      await until(() => terminal.opened > before);
+      await page.waitForTimeout(300);
+      equal(await first(), reads);
+    }
+    // of the oldest, of one in the midst, of one that came while it was cut and of the newest there is one
+    for (const n of [100, 250, 399, 405, 419]) {
+      const count = await findIn(page, `row ${n} end`);
+      await until(async () => /^\d+\/\d+$/.test(await count() ?? ""));
+      deepEqual([n, await count()], [n, "1/1"]);
+      await page.keyboard.press("Escape");
+      await gone(page.getByRole("search"));
+    }
+    await shows(page, "row 419 end");
+  } },
+
   "a terminal one comes back to shows what it showed, until the PC says what it shows now": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), goes = (name: string): Promise<void> => page.getByRole("link", { name }).first().click();
     pc.gone("question:q1");
@@ -4513,6 +4543,32 @@ export const TERMINAL_WAYS: Ways = {
     equal(terminal.typed.replace(REPORTS, ""), "\x1b[Z");
   } },
 
+  // each by itself, as a finger has to stay for each of the cells
+  ...Object.fromEntries(([["among narrow letters", 0, 4, "결제중복을"], ["at the end of its row", 1, 5, "고친다"]] as const).map(([where, row, first, word]) => [`a finger that stays on either half of a Korean letter in a terminal marks its whole word ${where}, and that is what is copied`, { async walk({ page, pc, open }) {
+    await page.addInitScript("globalThis.taken = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { taken.push(text); } } })");
+    const terminal = pc.terminal("pay"), copy = page.getByRole("group", { name: "Select text" }).getByRole("button", { name: "Copy" });
+    terminal.grid = { columns: 30, rows: 12 };
+    terminal.print("see 결제중복을 now\r\n이제 고친다\r\n$ ");
+    await open(TERMINAL);
+    await shows(page, "고친다");
+    const screen = (await face(page).locator(".xterm-screen").boundingBox())!, cell = screen.width / 30, line = screen.height / 12;
+    // the cells of its first two letters and of its last one
+    for (const at of [0, 1, 2, 3, word.length * 2 - 2, word.length * 2 - 1]) {
+      const finger: At = [screen.x + (first + at + 0.5) * cell, screen.y + (row + 0.5) * line];
+      await fingers(page, [{ 1: finger }], 700);
+      await see(copy);
+      // to let go of it may have copied it already
+      await page.evaluate("taken.length = 0");
+      await tap(copy);
+      await until(async () => await page.evaluate<number>("taken.length") > 0);
+      deepEqual([at, await page.evaluate("taken.at(-1)")], [at, word]);
+      // the mark stays for whoever wants more of it, until a finger touches elsewhere
+      await fingers(page, [{ 1: [screen.x + 20 * cell, screen.y + 9.5 * line] }]);
+      await gone(copy);
+    }
+    equal(terminal.typed.replace(REPORTS, ""), "");
+  } } satisfies Ways[string]])),
+
   "a finger that stays on a word marks it, and the whole text is there for the phone to mark": { async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     terminal.grid = { columns: 40, rows: 20 };
@@ -4574,6 +4630,25 @@ export const TERMINAL_WAYS: Ways = {
     // a phone's own back leads out from here
     await page.goBack();
     await until(() => page.url() === "about:blank");
+  } },
+
+  "a program that asks for what is on the clipboard gets nothing, and it is not looked at": { async walk({ page, pc, open }) {
+    await page.addInitScript(`globalThis.looked = []; globalThis.taken = [];
+      Object.defineProperty(navigator, "clipboard", { value: { readText: async () => { looked.push("text"); return "secret-1"; }, read: async () => { looked.push("all"); return [new ClipboardItem({ "text/plain": new Blob(["secret-1"], { type: "text/plain" }) })]; }, writeText: async (text) => { taken.push(text); } } });`);
+    const terminal = pc.terminal("pay");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    // also with somebody there, whose press would let a page read it
+    await tap(canvas(page));
+    for (const of of ["c", "p", "", "s0"]) for (const end of ["\x07", "\x1b\\"]) terminal.print(`\x1b]52;${of};?${end}`);
+    // what is copied after it is, so all of them were read
+    terminal.print(`\x1b]52;c;${Buffer.from("copied after").toString("base64")}\x07the end`);
+    await shows(page, "the end");
+    await until(async () => (await page.evaluate<string[]>("taken")).length > 0);
+    await page.waitForTimeout(300);
+    deepEqual(await page.evaluate("({ looked, taken })"), { looked: [], taken: ["copied after"] });
+    ok(!terminal.typed.includes("52;") && !terminal.typed.includes(Buffer.from("secret-1").toString("base64")) && !terminal.typed.includes("secret"), JSON.stringify(terminal.typed));
   } },
 
   "what a program copies is taken as it does so, and not once more with a screen that comes again": { async walk({ page, pc, open }) {
