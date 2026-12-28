@@ -4450,6 +4450,29 @@ export const WAYS: Ways = {
     equal(await page.getByRole("button", { name: "Send answer" }).count(), 0);
   } },
 
+  "many files that are chosen at once, and more while those are read, go with the message in the order they were chosen, each of them once": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // the first one of each choice takes the longest to be read
+    await page.addInitScript(() => {
+      File.prototype.arrayBuffer = async function (this: File) { if (/-0\.txt$/.test(this.name)) await new Promise((done) => setTimeout(done, 400)); return new Response(this).arrayBuffer(); };
+    });
+    await open();
+    const picker = page.locator(".composer input[type=file], input[type=file]").first(), some = (what: string, n: number) => Array.from({ length: n }, (_, i) => ({ name: `${what}-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from(`${what} ${i}`) }));
+    const first = some("first", 24), later = some("later", 6), names = [...first, ...later].map(({ name }) => name);
+    await box(page).fill("Look at these");
+    await picker.setInputFiles(first);
+    await picker.setInputFiles(later);
+    await until(async () => await page.locator(".composer li").count() === names.length);
+    // each of them was read
+    await until(async () => await page.locator(".composer li .animate-spin").count() === 0);
+    deepEqual((await page.locator(".composer li").allInnerTexts()).map((text) => /(?:first|later)-\d+\.txt/.exec(text)?.[0]), names);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await until(() => pc.typed.length > 0);
+    await until(async () => await page.locator(".composer li").count() === 0);
+    equal(pc.typed.length, 1);
+    deepEqual([...pc.typed[0]!.matchAll(/(?:first|later)-\d+\.txt/g)].map(([name]) => name), names);
+  } },
+
   "many files stand in one row on a phone, the last one in sight, and the way to send stays where it is": { size: { width: 360, height: 480 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open();
@@ -10116,9 +10139,14 @@ export const WAYS: Ways = {
     await gone(list);
     await see(log.getByText("It ends behind the list."));
     await read();
-    // the settings do
-    await page.evaluate(() => { history.pushState(null, "", "/settings/appearance"); dispatchEvent(new PopStateEvent("popstate")); });
+    // the settings do: over a chat they are opened in a wide window alone, as a phone has them behind its list
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await see(page.locator(".agents"));
+    await see(log.getByText("It ends behind the list."));
+    await page.locator("a[href='/settings']").first().click();
     await see(page.getByRole("dialog", { name: "Settings" }));
+    equal(await list.count(), 0);
+    equal(await log.count(), 1);
     await ends("It ends behind the settings.");
     await unread("behind the settings");
     await page.goBack();
@@ -15379,6 +15407,38 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await write(page, "1");
     await until(async () => await box(page).inputValue() === "from there");
     equal(await old("pay"), "from there");
+  } },
+
+  "messages that 0.5.19 held in a chat are told of there after the update, go nowhere by themselves whatever their agent does, and one goes into the box and is told of no more": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // as its messageQueue.ts writes them down
+    const key = "ovis:queue:export", messages = [{ id: "one", text: "After the tests:\nwrite the docs" }, { id: "two", text: "Then push" }];
+    await leaves(page, { [key]: JSON.stringify({ version: 1, messages }) });
+    const over = recovery(page), told = page.locator("p").getByRole("button", { name: "Recover unsent text" }), texts = (): Promise<string[]> => over.getByRole("region", { name: "Of this pane" }).locator("pre").allInnerTexts();
+    await open("/pane/export/chat");
+    await see(told);
+    // each is seen by the page before the next one comes
+    for (const status of ["working", "blocked", "done", "idle"] as const) {
+      pc.change("export", { status, title: `now ${status}`, since: Date.now() });
+      await see(page.locator("main > header").getByText(`now ${status}`));
+      await page.waitForTimeout(150);
+      equal(pc.typed.length, 0);
+    }
+    await page.reload();
+    await tap(told);
+    await see(over);
+    deepEqual(await texts(), messages.map(({ text }) => text));
+    equal(pc.typed.length, 0);
+    await tap(over.getByRole("listitem").filter({ hasText: "write the docs" }).getByRole("button", { name: "Put in message box" }));
+    await gone(over);
+    equal(await box(page).inputValue(), messages[0]!.text);
+    // it stands in the box alone from then on, also after a reload
+    await page.reload();
+    await until(async () => await box(page).inputValue() === messages[0]!.text);
+    await tap(told);
+    await see(over);
+    deepEqual(await texts(), ["Then push"]);
+    deepEqual(pc.typed, []);
   } },
 
   "what was not sent is found again, and goes into the message box, to the clipboard or away, but never by itself": { async walk({ page, pc, pcs, open }) {
