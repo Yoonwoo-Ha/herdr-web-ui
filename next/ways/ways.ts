@@ -13109,6 +13109,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     for (const link of ["/pane/pay", "/pane/pay/chat"]) {
       await open(link);
       await see(page.getByRole("log"));
+      // the screen is written down a moment after it is drawn
+      await until(async () => (await page.evaluate<string | null>("localStorage.getItem('ovis:next-last')"))?.startsWith("/pane/pay") === true);
       await page.goto("about:blank");
       await open("/");
       await until(() => new URL(page.url()).pathname === "/pane/pay");

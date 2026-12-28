@@ -24,3 +24,18 @@ export async function coloured(code: string, language: string): Promise<Token[] 
   await tokenize(code, name, (text, type) => { tokens.push({ text, type }); });
   return tokens;
 }
+
+/**
+ * Once nothing is marked in `own`, nor being marked there. As the colours come its text is drawn anew, and what is marked would then begin
+ * and end elsewhere, at the beginning of a line: other text would be copied.
+ */
+export const unmarked = (own: () => Element | null, signal: AbortSignal): Promise<void> => new Promise((done) => {
+  const look = (): void => {
+    const there = own(), chosen = getSelection();
+    if (!there || !(there.matches(":active") || (chosen && !chosen.isCollapsed && chosen.rangeCount > 0 && chosen.getRangeAt(0).intersectsNode(there)))) done();
+  };
+  look();
+  document.addEventListener("selectionchange", look, { signal });
+  // it is pressed until this is over
+  for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { setTimeout(look); }, { signal });
+});
