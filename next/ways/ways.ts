@@ -12879,6 +12879,77 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await page.evaluate(() => (window as unknown as { __chatPuts: number }).__chatPuts), 0);
   } },
 
+  "words that wait for their turn at the store, and how the PCs stand, are written down as the page is closed": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(`{
+      globalThis.wrote = [];
+      const { put, get } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (value, key) { wrote.push(String(key)); return put.call(this, value, key); };
+      // a look into the store that takes long, once somebody says so: asked again and again it keeps its turn. What the page knows of its account stands in another one, which holds up nothing here
+      const { commit } = IDBTransaction.prototype;
+      IDBTransaction.prototype.commit = function () { if (this !== globalThis.looks || !globalThis.slow) commit?.call(this); };
+      IDBObjectStore.prototype.get = function (key) { const asked = get.call(this, key); if (globalThis.slow && !globalThis.looks && this.transaction.db.name === "ovis-next") { globalThis.looks = this.transaction; const again = () => { if (globalThis.slow) get.call(this, key).onsuccess = again; }; asked.addEventListener("success", again); } return asked; };
+    }`);
+    await open("/pane/pay/chat");
+    await see(box(page));
+    await page.waitForTimeout(500);
+    await page.evaluate("globalThis.slow = true");
+    // what looks first begins, and does not end
+    pc.say("pay", { type: "text", id: "new", at: Date.now(), text: "Said just now." });
+    await see(page.getByText("Said just now."));
+    await until(() => page.evaluate<boolean>("globalThis.looks !== undefined"));
+    await page.evaluate("wrote.length = 0");
+    await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("words") });
+    await see(page.getByText("notes.txt"));
+    const files = (): Promise<boolean> => page.evaluate<boolean>("wrote.some((key) => key.startsWith('draft:'))");
+    await page.waitForTimeout(300);
+    equal(await files(), false, "it waited for nothing here, and so shows nothing");
+    pc.change("export", { title: "Told right before" });
+    await see(page.getByText("Told right before").first());
+    // no task runs any more after that, as in a page that is closed
+    const begun = await page.evaluate<string[]>(`(async () => { wrote.length = 0; dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })); for (let i = 0; i < 50; i += 1) await null; return wrote; })()`);
+    ok(begun.some((key) => key.startsWith("draft:")) && begun.includes("pc:"), begun.join());
+    // and the store does it, once it has done what was before. A private window of WebKit, as this one, keeps no file
+    await page.evaluate(`globalThis.slow = false; globalThis.takesNone = ${page.context().browser()!.browserType().name() === "webkit"}`);
+    await until(() => page.evaluate<boolean>(`new Promise((done) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => {
+      const db = target.result, all = db.transaction("kept").objectStore("kept"), files = all.getAllKeys(), pcs = all.getAll("pc:");
+      pcs.onsuccess = () => { db.close(); done((takesNone || files.result.some((key) => key.startsWith("draft:"))) && JSON.stringify(pcs.result).includes("Told right before")); };
+    }; })`));
+  } },
+
+  "a page of several PCs that is left and stands still from then on holds up no other page at the store": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    pc.chats.set("pay", talk(...Array.from({ length: 60 }, (_, i) => ({ type: "text" as const, text: `Turn ${i}. ${"Details for reading. ".repeat(5)}` }))));
+    await open("/pane/pay/chat");
+    const log = page.getByRole("log"), beside = await page.context().newPage();
+    await see(log.getByText(/^Turn 59\./));
+    await log.evaluate((el) => { el.scrollBy(0, -1_000); });
+    await beside.goto(new URL("/favicon.ico", page.url()).href);
+    const store = "new Promise((done) => { indexedDB.open('ovis-next').onsuccess = ({ target }) => { globalThis.db = target.result; done(); }; })";
+    await beside.evaluate(store);
+    // for another app, where it is only out of sight for a moment first, and for another page, where it is left at once
+    for (const leaves of ["for another app", "for another page"]) {
+      // each of them has something new to be written down
+      for (const [address, one] of pcs) for (const entity of one.entities.values()) if (entity.kind === "pane") { one.change(entity.id, { title: `${entity.title} ${leaves}` }); break; } else ok(address !== undefined);
+      await until(async () => (await page.locator(".agents").innerText()).includes(leaves));
+      await page.waitForTimeout(200);
+      await page.evaluate(`{
+        if (${leaves === "for another page"}) dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        // what is asked for right then may still go out, and nothing is heard any more
+        setTimeout(() => { const from = Date.now(); while (Date.now() - from < 2_500); }, ${leaves === "for another page" ? 0 : 100});
+      }`);
+      await Bun.sleep(250);
+      const waited = await beside.evaluate<number>("new Promise((done) => { const from = Date.now(), all = db.transaction('kept', 'readwrite'); all.objectStore('kept').put(1, 'beside'); all.oncomplete = () => done(Date.now() - from); })");
+      ok(waited < 1_200, `${leaves}: another page waited ${waited} ms`);
+      await page.evaluate("delete document.hidden; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); document.dispatchEvent(new Event('visibilitychange'))");
+      // and all of them are written down in the end
+      await until(async () => (await beside.evaluate<string>("new Promise((done) => { const all = db.transaction('kept').objectStore('kept').getAll(IDBKeyRange.bound('pc:', 'pc:~')); all.onsuccess = () => done(JSON.stringify(all.result)); })")).split(leaves).length > pcs.size);
+    }
+    await beside.close();
+  } },
+
   "a page that is left holds nothing open in the store, or Safari freezes it so and every page after it waits, and keeps what it began once somebody comes back": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });
@@ -12923,8 +12994,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
       await turn();
       done([before, going.size]);
     }; })`);
-    ok(before > 0);
-    equal(after, 0);
+    // the chat's own waits for that of the PCs before it, or was given up: it is done below, once somebody is back
+    equal(after, 0, `of ${before} before`);
     equal(await has(), false);
     await page.evaluate(`delete document.hidden; dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))`);
     await until(has);

@@ -20,32 +20,72 @@ let store = opened();
 /**
  * Safari freezes a page that is left as it stands, with what it has open in the store, and no page after it could read or
  * write. So what waits for an answer then is given up and asked again once somebody comes back, and none of it is begun.
+ * Nor is anything begun behind a thing that is not over: Safari has the page hear first that its turn has come, and a frozen
+ * one never does, though it had ended it. The store would not have done it any sooner.
  */
 const going = new Set<IDBTransaction>();
-let here: Promise<void> | null = null, comeBack = (): void => {};
+/** `nr`: which one it was to begin with. What was given up is asked again in its old place, or it would go over what was written after it. */
+interface Turn { nr: number; mode: IDBTransactionMode; isWhole: boolean; begins: () => void }
+const waits: Turn[] = [], begun = new Set<Turn>();
+/**
+ * `hurries`: the page may end without another word, so what somebody wrote waits for nothing: it is worth more than that another page need not wait.
+ * `closes`: it does end, and stands in nobody's way: the store does by itself what was begun.
+ */
+let isLeft = false, hurries = false, closes = false, turns = 0;
+/** How often the page was left to be come back to: another one may have written since. */
+let leavings = 0;
+function next(): void {
+  const ahead = [...begun];
+  for (const turn of [...waits]) {
+    if (isLeft && !turn.isWhole) continue;
+    const isFree = closes || (hurries && turn.isWhole) || !ahead.some(({ mode }) => mode === "readwrite" || turn.mode === "readwrite");
+    ahead.push(turn);
+    if (!isFree) continue;
+    waits.splice(waits.indexOf(turn), 1);
+    begun.add(turn);
+    turn.begins();
+  }
+}
+/** Once those before it are done. What it gives says that this one is. One that the store never answers holds up nobody for longer than that. */
+const inTurn = (nr: number, mode: IDBTransactionMode, isWhole: boolean): Promise<() => void> => new Promise((resolve) => {
+  const turn: Turn = { nr, mode, isWhole, begins: () => {
+    const over = (): void => { clearTimeout(late); if (begun.delete(turn)) next(); }, late = setTimeout(over, STORE_MS);
+    resolve(over);
+  } };
+  const after = waits.findIndex((other) => other.nr > nr);
+  waits.splice(after < 0 ? waits.length : after, 0, turn);
+  next();
+});
 globalThis.addEventListener?.("pagehide", (event) => {
-  if (!(event as PageTransitionEvent).persisted) return;
-  here ??= new Promise((resolve) => { comeBack = resolve; });
+  hurries = true;
+  closes = !(event as PageTransitionEvent).persisted;
+  next();
+  if (closes) return;
+  isLeft = true;
+  leavings += 1;
   for (const all of going) try { all.abort(); going.delete(all); } catch { /* it has its commit, and is done without the page */ }
 });
-globalThis.addEventListener?.("pageshow", () => { here = null; comeBack(); });
+globalThis.addEventListener?.("pageshow", () => { isLeft = hurries = closes = false; next(); });
+globalThis.document?.addEventListener("visibilitychange", () => { hurries = isLeft || closes || document.hidden; next(); });
 
 /** One thing after the other, also where several windows ask. undefined where the browser keeps nothing. `isWhole`: it asks for nothing and commits, so a page that is left can still do it, and it is never given up: done later, it would go over what another tab wrote since. */
-export async function run<T>(mode: IDBTransactionMode, ask: (kept: IDBObjectStore) => Pick<IDBRequest<T>, "result">, isWhole = false): Promise<T | undefined> {
-  if (!isWhole) await here;
-  const had = store, open = await had;
+export async function run<T>(mode: IDBTransactionMode, ask: (kept: IDBObjectStore) => Pick<IDBRequest<T>, "result">, isWhole = false, nr = ++turns): Promise<T | undefined> {
+  const over = await inTurn(nr, mode, isWhole), had = store, open = await had;
+  // it was left while the store opened
+  if (isLeft && !isWhole) { const again = run(mode, ask, isWhole, nr); over(); return again; }
   let all: IDBTransaction | undefined;
   try { all = open?.transaction("kept", mode); } catch {
     // Safari closes a database under a page that slept, and then refuses at once
     if (store === had) store = opened();
-    all = (await store)?.transaction("kept", mode);
+    try { all = (await store)?.transaction("kept", mode); } catch (error) { over(); throw error; }
   }
-  if (!all) return undefined;
+  if (!all) { over(); return undefined; }
   if (!isWhole) going.add(all);
   return new Promise((resolve) => {
     const asked = ask(all.objectStore("kept"));
-    all.oncomplete = () => { going.delete(all); resolve(asked.result); };
-    all.onabort = () => { if (isWhole || going.delete(all)) { console.warn(all.error); resolve(undefined); } else resolve(run(mode, ask)); };
+    all.oncomplete = () => { going.delete(all); over(); resolve(asked.result); };
+    // it stands in its place again before the next one may begin
+    all.onabort = () => { if (isWhole || going.delete(all)) { console.warn(all.error); resolve(undefined); } else resolve(run(mode, ask, isWhole, nr)); over(); };
   });
 }
 
@@ -103,6 +143,26 @@ export async function write(key: string, value: unknown, over?: (now: unknown) =
     if (!done || !stands) return false;
   } catch (error) { console.warn(error); return false; }
   tabs?.postMessage(key);
+  return true;
+}
+
+/**
+ * Keeps all of `now`, or forgets those without a value, in one go. A page that is left does it once somebody is back, or it would hold up the next one;
+ * and then only where `over` holds for what is there, as another page may have written since. Where that fails, as for want of room, each is tried by itself.
+ */
+export async function writeAll(now: ReadonlyMap<string, unknown>, over: (key: string, kept: unknown) => boolean): Promise<boolean> {
+  if (now.size === 0) return true;
+  if (!await store) return false;
+  const stood = isLeft ? undefined : leavings;
+  const done = await run<true>("readwrite", (all) => {
+    const put = (key: string): void => { const value = now.get(key); if (value === undefined) all.delete(key); else all.put(value, key); }, keys = [...now.keys()];
+    // a page that is hidden or closed may not live to hear an answer
+    if (stood === leavings) { keys.forEach(put); commit(all); }
+    else keys.forEach((key, i) => { const asked: IDBRequest<unknown> = all.get(key); asked.onsuccess = () => { if (over(key, asked.result)) put(key); if (i === keys.length - 1) commit(all); }; });
+    return { result: true };
+  }).catch((error: unknown) => { console.warn(error); });
+  if (!done) return (await Promise.all([...now].map(([key, value]) => write(key, value, (kept) => over(key, kept))))).every(Boolean);
+  for (const key of now.keys()) tabs?.postMessage(key);
   return true;
 }
 
