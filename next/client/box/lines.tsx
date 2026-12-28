@@ -38,14 +38,23 @@ export function Lines({ own, most, mark = null, go: to = mark, wrap, label, chil
     const host = own.current, row = to === null ? null : host?.querySelector<HTMLElement>("[data-mark]");
     if (!host || !row) return;
     const go = (): number => { row.scrollIntoView({ block: row.offsetHeight > host.clientHeight ? "start" : "center" }); return host.scrollTop; };
-    let at = go(), gone = false;
-    const again = (): void => { if (!gone && host.scrollTop === at) at = go(); };
+    // what stands above it gets higher as it is drawn, and all of it as the letters come. Until somebody scrolls the line is brought back here:
+    // a browser that moves the box by itself, as WebKit by too much now and then, would look like that somebody
+    host.style.overflowAnchor = "none";
+    let at = go(), isOver = false;
+    const again = (): void => { if (!isOver && host.scrollTop === at) at = go(); };
     void document.fonts?.ready.then(again);
     document.fonts?.addEventListener("loadingdone", again);
     // a keyboard that comes up after it leaves less room
     const room = new ResizeObserver(again);
-    room.observe(host);
-    return () => { gone = true; room.disconnect(); document.fonts?.removeEventListener("loadingdone", again); };
+    for (const one of [host, ...host.children]) room.observe(one);
+    // lines that somebody unfolds come between them
+    const news = new MutationObserver((all) => { for (const { addedNodes } of all) for (const one of addedNodes) if (one instanceof Element) room.observe(one); again(); });
+    news.observe(host, { childList: true });
+    const over = (): void => { isOver = true; host.style.overflowAnchor = ""; host.removeEventListener("scroll", moved); room.disconnect(); news.disconnect(); document.fonts?.removeEventListener("loadingdone", again); };
+    const moved = (): void => { if (host.scrollTop !== at) over(); };
+    host.addEventListener("scroll", moved);
+    return over;
   }, [to]);
   return <pre ref={own} tabIndex={0} aria-label={label} className={`lines of-file min-h-0 flex-1 overflow-auto overscroll-contain py-2 text-sm leading-[calc(1.25rem*var(--file-lead))] outline-none ${wrap ? "wraps" : ""}`} style={{ "--n": `${Math.max(3, String(most).length)}ch` } as CSSProperties}>{children}</pre>;
 }

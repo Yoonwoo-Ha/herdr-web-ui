@@ -11387,6 +11387,62 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     }
   } },
 
+  "a folded line longer than its view stays at its beginning as the letters come after it, moved by nobody, until somebody scrolls": { size: { width: 360, height: 420 }, async walk({ page, pc, open }) {
+    const notes = "/home/me/shop/notes.txt", long = `START_HERE ${"longword ".repeat(300)}END_HERE`;
+    pc.files.set(notes, `${[...Array.from({ length: 250 }, (_, i) => `row ${i + 1}`), long, ...Array.from({ length: 60 }, (_, i) => `row ${i + 252}`)].join("\n")}\n`);
+    const box = page.locator("pre.lines"), frames = (): Promise<unknown> => page.evaluate("new Promise((done) => { let n = 0; const next = () => { if (++n > 15) done(); else requestAnimationFrame(next); }; next(); })");
+    const place = (): Promise<{ top: number; scroll: number }> => box.evaluate((box) => ({ top: box.querySelector("[data-n='251']")!.getBoundingClientRect().top - box.getBoundingClientRect().top, scroll: box.scrollTop }));
+    const letters = pc.hold(/\/JetBrainsMono-/), opened = open(`/pane/pay/file/${encodeURIComponent(`${notes}#L251`)}`);
+    await see(page.locator("[data-n='251']"));
+    await until(async () => Math.abs((await place()).top) < 1);
+    await frames();
+    const { scroll } = await place();
+    letters();
+    await opened;
+    await until(() => page.evaluate<boolean>("[...document.fonts].some(({ family, status }) => family.includes('Ovis Mono') && status === 'loaded')"));
+    await frames();
+    // WebKit moves a box by itself as what is in it gets higher: by one pixel here, and now and then by all that the line has grown
+    const after = await place();
+    deepEqual([after.scroll, Math.abs(after.top) < 1], [scroll, true], `it stands at ${after.top}`);
+    // whoever has scrolled is not brought back
+    await box.evaluate((box) => { box.scrollTop += 200; });
+    await frames();
+    await page.setViewportSize({ width: 360, height: 380 });
+    await frames();
+    equal((await place()).scroll, scroll + 200);
+    equal(await box.evaluate((box) => box.style.overflowAnchor), "");
+    // also at the very place where the line stood: it is theirs from then on
+    await box.evaluate((box, scroll) => { box.scrollTop = scroll; }, scroll);
+    await frames();
+    await box.evaluate((box) => { (box.querySelector("[data-n='1']") as HTMLElement).style.paddingTop = "120px"; box.style.overflowAnchor = "none"; });
+    await frames();
+    await page.setViewportSize({ width: 360, height: 420 });
+    await frames();
+    equal((await place()).scroll, scroll);
+  } },
+
+  "a line that a large file is opened at stays in sight as what stands above it is drawn, however high that is": { size: { width: 360, height: 420 }, async walk({ page, pc, open }) {
+    const notes = "/home/me/shop/large.txt", many = 6_000, /** The first of its part: the one above it is on the screen too, or WebKit leaves it as high as it was guessed. */ line = 4_001;
+    pc.files.set(notes, `${Array.from({ length: many }, (_, i) => i % 7 === 3 ? `row ${i + 1} ${"longword ".repeat(40)}` : `row ${i + 1}`).join("\n")}\n`);
+    const box = page.locator("pre.lines"), parts = (): Promise<number> => box.locator(".part").count();
+    await page.addInitScript(`{
+      // the parts above are drawn once this says so
+      const Real = IntersectionObserver; globalThis.near = [];
+      globalThis.IntersectionObserver = class extends Real { constructor(then, how) { super((...told) => { if (!globalThis.held) then(...told); else near.push(() => then(...told)); }, how); } };
+      globalThis.held = true;
+    }`);
+    await open(`/pane/pay/file/${encodeURIComponent(`${notes}#L${line}`)}`);
+    const place = (): Promise<number> => box.evaluate((box, line) => box.querySelector(`[data-n="${line}"]`)!.getBoundingClientRect().top - box.getBoundingClientRect().top, line);
+    await see(page.locator(`[data-n="${line}"]`));
+    await until(async () => { const top = await place(); return top > 0 && top < 368; });
+    const before = await parts(), high = await box.evaluate((box) => box.scrollHeight);
+    await page.evaluate("held = false; for (const one of near.splice(0)) one()");
+    await until(async () => await parts() > before && await box.evaluate((box) => box.scrollHeight) > high + 100);
+    await page.evaluate("new Promise((done) => { let n = 0; const next = () => { if (++n > 15) done(); else requestAnimationFrame(next); }; next(); })");
+    const top = await place();
+    ok(top > 0 && top < 368, `it stands at ${top}`);
+  } },
+
   "a folded line longer than its view opens at its beginning": { size: { width: 360, height: 420 }, async walk({ page, pc, open }) {
     const notes = "/home/me/shop/notes.txt", long = `START_HERE ${"longword ".repeat(300)}END_HERE`;
     const lines = [...Array.from({ length: 39 }, (_, i) => `row ${i + 1}`), long, ...Array.from({ length: 210 }, (_, i) => `row ${i + 41}`), long];
@@ -11843,6 +11899,25 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.setViewportSize({ width: 390, height: 844 });
     await button("Close the search").tap();
     await see(files);
+  } },
+
+  "what is found in the changed lines stays in sight as the lines above it that did not change are unfolded": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const path = "src/routes/payments.ts", same = Array.from({ length: 450 }, (_, i) => `// line ${i + 1} ${"longword ".repeat(i % 5 * 8)}`);
+    pc.files.set(`/home/me/shop/${path}`, `${[...same, "const cached = 1;", "const b = 2;"].join("\n")}\n`);
+    pc.patches.set(path, `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -451,1 +451,2 @@\n+const cached = 1;\n const b = 2;\n`);
+    await open("/pane/pay/changes");
+    await page.getByRole("button", { name: path, exact: true }).tap();
+    await page.getByRole("button", { name: "Find in these lines", exact: true }).tap();
+    await page.keyboard.type("cached");
+    await see(page.getByText("1 of 1", { exact: true }));
+    const box = page.locator("pre.lines"), found = box.locator("[data-mark]");
+    const place = (): Promise<number> => found.evaluate((row) => { const box = row.closest("pre")!; return (row.getBoundingClientRect().top - box.getBoundingClientRect().top) / box.clientHeight; });
+    await page.getByRole("button", { name: "450 unchanged lines" }).tap();
+    await see(box.locator("[data-n='450']"));
+    await page.evaluate("new Promise((done) => { let n = 0; const next = () => { if (++n > 15) done(); else requestAnimationFrame(next); }; next(); })");
+    const at = await place();
+    ok(at > 0 && at < 1, `it stands at ${at} of the box`);
   } },
 
   "files: the documents alone, how large each is, the folder above and that of the person": { async walk({ page, pc, open }) {
