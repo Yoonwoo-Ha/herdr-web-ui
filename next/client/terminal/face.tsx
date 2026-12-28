@@ -354,25 +354,26 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
   /** Where it goes. What was asked for in another place, or before there was a question for a password or after it, goes nowhere. */
   const place = `${where} ${shown.question}`, asked = useRef({ place, turn: 0 }), to = asked.current.place === place ? asked.current.turn : asked.current.turn + 1;
   asked.current = { place, turn: to };
-  const put = useRef<(text: string, there: number, dropped?: boolean) => void>(() => {});
+  const put = useRef<(text: string, there: number, dropped?: boolean, into?: (text: string) => boolean) => void>(() => {});
   /**
    * Each line of it would be a command at once, from a finger that saw none of it. An answer to a question is no such thing, and stands nowhere to be looked at.
    * herdr 1 says of every program that it takes several lines as one paste (`tellsPastes`): only of an agent is that known to be so.
    */
   const takesLines = (): boolean => tellsPastes && box?.view.brackets === true;
   const runs = (text: string, loose = touch): boolean => loose && types && where === "screen" && shown.question === null && box !== null && !takesLines() && /[\r\n]/.test(text);
-  put.current = (text, there, dropped) => {
+  put.current = (text, there, dropped, into) => {
     if (!box || over) return;
     if (there !== to) box.note(shown.question === null ? t.notPut : t.asksSecret);
     // no hand let go of it over a question knowing that it would be the answer
     else if (dropped && hidden === null && (shown.question !== null || box.view.asks())) box.note(t.asksSecret);
     else if (hidden !== null) answer.current!.setRangeText(text, answer.current!.selectionStart!, answer.current!.selectionEnd!, "end");
-    else if (open) typed.current!.put(text);
+    else if (open) { if (!into) typed.current!.put(text); else if (!into(text)) box.note(t.lineGone); }
     // whoever sends it ends its last line
     else if (runs(text, dropped)) { toWrite(text.replace(/\r?\n$|\r$/, "")); box.note(t.lookFirst); }
     else box.view.paste(text);
   };
-  const upload = async (files: readonly File[], there = to): Promise<void> => {
+  /** `into`: where in the line one types in it goes. */
+  const upload = async (files: readonly File[], there = to, into?: (text: string) => boolean): Promise<void> => {
     if (files.length === 0 || !box) return;
     if (shown.question !== null) return box.note(t.asksSecret);
     const { fit, large } = fitting(files), tell = (trouble = "", same = ""): void => box.note([trouble, large && t.tooLarge(large), same && t.unchanged(same)].filter(Boolean).join(" · ") || null);
@@ -387,7 +388,7 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
     // a line break in it would be an Enter
     if (!done || all.some(({ path }) => CONTROL.test(path!))) return tell(t.notUploaded);
     tell(left, all.filter(({ file, path }) => isHeic(file) && !path!.endsWith(".jpg")).map(({ name }) => name).join(", "));
-    put.current(`${all.map(({ path }) => `'${path!.replaceAll("'", "'\\''")}'`).join(" ")} `, there);
+    put.current(`${all.map(({ path }) => `'${path!.replaceAll("'", "'\\''")}'`).join(" ")} `, there, false, into);
   };
   const paste = async (): Promise<void> => {
     let text: string, pictures: File[];
@@ -432,44 +433,47 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
   refuses.current = over;
   looked.current = runs;
   useEffect(() => {
-    const on = room.current!;
-    // the line one types in what to find stands there too
-    const elsewhere = ({ target }: Event): boolean => (target as Element).closest("form") !== null;
+    // the lines one types in stand under the screen, and not in it
+    const on = room.current!, whole = on.parentElement!;
+    // the line one types in what to find stands there too. Of the lines for the terminal the browser has what is text, and knows nothing to do with a file
+    const elsewhere = ({ target }: Event, data: DataTransfer | null): boolean => target === typed.current?.field || target === answer.current
+      ? !data?.types.includes("Files") || data.types.includes("text/plain") : !on.contains(target as Node) || (target as Element).closest("form") !== null;
+    const inLine = ({ target }: Event): ((text: string) => boolean) | undefined => target === typed.current?.field ? typed.current!.here() : undefined;
     const pasted = (event: ClipboardEvent): void => {
-      if (elsewhere(event)) return;
+      if (elsewhere(event, event.clipboardData)) return;
       const all = [...event.clipboardData?.files ?? []], text = event.clipboardData?.getData("text/plain");
       if (text ? !looked.current(text) : all.length === 0) return;
       event.preventDefault();
       event.stopPropagation();
       if (text) put.current(text, asked.current.turn);
-      else void files.current(all);
+      else void files.current(all, undefined, inLine(event));
     };
     // a press that slips drags what the terminal shows, or a link of the app: neither is meant to be typed
     let slips = false;
     const drags = ({ target }: DragEvent): void => { const from = target instanceof Element ? target : (target as Node).parentElement; slips = on.contains(from) || from?.closest("a, button") != null; }, ends = (): void => { slips = false; };
     // what is dropped stays where it came from
     const over = (event: DragEvent): void => {
-      if (elsewhere(event)) return;
+      if (elsewhere(event, event.dataTransfer)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = slips || refuses.current ? "none" : "copy";
     };
     const dropped = (event: DragEvent): void => {
-      if (elsewhere(event)) return;
+      if (elsewhere(event, event.dataTransfer)) return;
       event.preventDefault();
       const all = [...event.dataTransfer?.files ?? []], text = event.dataTransfer?.getData("text/plain");
       if (slips) return ends();
-      if (all.length > 0) return void files.current(all);
+      if (all.length > 0) return void files.current(all, undefined, inLine(event));
       if (!text) return;
       // several lines that would run at once go to the line one types in, which is drawn first
       flushSync(() => put.current(text, asked.current.turn, true));
       ready.current();
     };
-    on.addEventListener("paste", pasted, true);
+    whole.addEventListener("paste", pasted, true);
     document.addEventListener("dragstart", drags, true);
     document.addEventListener("dragend", ends, true);
-    on.addEventListener("dragover", over);
-    on.addEventListener("drop", dropped);
-    return () => { document.removeEventListener("dragstart", drags, true); document.removeEventListener("dragend", ends, true); on.removeEventListener("paste", pasted, true); on.removeEventListener("dragover", over); on.removeEventListener("drop", dropped); };
+    whole.addEventListener("dragover", over);
+    whole.addEventListener("drop", dropped);
+    return () => { document.removeEventListener("dragstart", drags, true); document.removeEventListener("dragend", ends, true); whole.removeEventListener("paste", pasted, true); whole.removeEventListener("dragover", over); whole.removeEventListener("drop", dropped); };
   }, []);
 
   return <>

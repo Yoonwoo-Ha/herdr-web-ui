@@ -1403,6 +1403,78 @@ export const TERMINAL_WAYS: Ways = {
     deepEqual([pc.uploads.length - sent, terminal.typed], [1, ""]);
   } },
 
+  "a file on its way into the input line goes to its place there though somebody types on, and into no other line": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const terminal = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" }), path = "'/shop/.ovis/image.png' ";
+    /** What the browser does when somebody pastes there: `event` is the file's alone, or has a text too. Whether the page took it. */
+    const pastes = (on: Locator, text = ""): Promise<boolean> => on.evaluate((field, text) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["a picture"], "image.png", { type: "image/png" }));
+      if (text) data.setData("text/plain", text);
+      const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+      field.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, text);
+    const marks = (from: number, to: number): Promise<void> => line.evaluate((field: HTMLTextAreaElement, [from, to]) => { field.focus(); field.setSelectionRange(from!, to!); }, [from, to]);
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await line.fill("look at this now");
+    await marks(8, 12);
+    pc.delayMs = 700;
+    ok(await pastes(line));
+    await marks(16, 16);
+    await see(page.getByText("Uploading"));
+    await page.keyboard.type("!");
+    await until(async () => await line.inputValue() === `look at ${path} now!`);
+    await page.keyboard.type("?");
+    equal(await line.inputValue(), `look at ${path} now!?`);
+    // the line was sent meanwhile: into an empty one it goes, and into no other
+    ok(await pastes(line));
+    await page.keyboard.press("Enter");
+    await until(async () => await line.inputValue() === path);
+    ok(await pastes(line));
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("ls");
+    await see(page.getByText("Not put in: another line stands there by now"));
+    equal(await line.inputValue(), "ls");
+    // nor into a word that the keyboard still composes
+    await line.evaluate((field) => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    ok(await pastes(line));
+    ok(await pastes(line));
+    await until(() => pc.uploads.length === 5);
+    await Bun.sleep(1_000);
+    equal(await line.inputValue(), "ls");
+    await line.evaluate((field) => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    await until(async () => await line.inputValue() === `ls${path}${path}`);
+    // and of two over one word, one after the other, none is lost
+    await line.fill("look at this now");
+    await marks(8, 12);
+    ok(await pastes(line));
+    ok(await pastes(line));
+    await until(async () => (await line.inputValue()).split(path).length === 3);
+    ok(!(await line.inputValue()).includes("this") && (await line.inputValue()).endsWith(" now"), await line.inputValue());
+    pc.delayMs = 0;
+    // one that is dropped there goes where it was marked too
+    await line.fill("look at this now");
+    await marks(8, 12);
+    await line.evaluate((field) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["a picture"], "image.png", { type: "image/png" }));
+      field.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+    });
+    await until(async () => await line.inputValue() === `look at ${path} now`);
+    // a text is the browser's to put there, as with a picture of a page that has its address beside it
+    ok(!await pastes(line, "https://example.com/a.png"));
+    equal(pc.uploads.length, 8);
+    // and the answer to a question for a password is none
+    terminal.print("\r\nPassword: ");
+    ok(await pastes(page.getByLabel("Password or PIN")));
+    await see(page.getByText("Not typed: the terminal asks for a password"));
+    equal(pc.uploads.length, 8);
+  } },
+
   "text that is dropped on a terminal is typed there as one piece, and the keyboard goes on behind it": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     pc.gone("question:q1");
@@ -1514,6 +1586,39 @@ export const TERMINAL_WAYS: Ways = {
     equal(terminal.typed, "한😀");
     await keys.send("Input.insertText", { text: "!" });
     await until(() => terminal.typed === "한😀!");
+  } },
+
+  "a picture that is pasted into the line is stored beside the pane, and its path stands where the cursor was or in place of what was marked": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const terminal = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" });
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    const pastes = (from: number, to: number): Promise<boolean> => line.evaluate((field, [from, to]) => {
+      const box = field as HTMLTextAreaElement, data = new DataTransfer();
+      box.focus();
+      box.setSelectionRange(from!, to!);
+      data.items.add(new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }));
+      const taken = !box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      // Chrome on Android lets go of the mark right after a paste
+      box.setSelectionRange(to!, to!);
+      return taken;
+    }, [from, to]);
+    const path = /'?\/shop\/\.ovis\/[^' ]+\.png'?/;
+    await line.fill("look at ");
+    ok(await pastes(8, 8), "the picture is left to the browser, which drops it");
+    await until(async () => path.test(await line.inputValue()));
+    ok(/^look at '?\/shop\/\.ovis\/[^' ]+\.png'? ?$/.test(await line.inputValue()), await line.inputValue());
+    equal(pc.uploads.length, 1);
+    await line.fill("look at this now");
+    ok(await pastes(8, 12));
+    await until(async () => path.test(await line.inputValue()));
+    ok(/^look at '?\/shop\/\.ovis\/[^' ]+\.png'? +now$/.test(await line.inputValue()), await line.inputValue());
+    equal(pc.uploads.length, 2);
+    // it is there to be looked at, and has gone nowhere
+    equal(terminal.typed, "");
+    // words are still the browser's own to paste
+    equal(await line.evaluate((field) => { const data = new DataTransfer(); data.setData("text/plain", "words"); return field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); }), true);
   } },
 
   "a syllable that is being composed is typed once, and as what it was begun": { on: "chromium", async walk({ page, pc, open }) {

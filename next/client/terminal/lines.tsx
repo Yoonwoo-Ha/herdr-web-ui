@@ -13,7 +13,7 @@ const FACE = "grid size-8 place-items-center rounded-full bg-primary text-on-pri
 export interface Folded { open: boolean; turn: () => void }
 
 /** What others do with the line. */
-export interface Line { field: HTMLTextAreaElement; put(text: string): void }
+export interface Line { field: HTMLTextAreaElement; put: (text: string) => void; /** What puts a text where the line is marked now, though somebody types on until it comes. false: another line stands there by then, and it goes nowhere. */ here: () => (text: string) => boolean }
 
 /** A keyboard that is asked for the word it composes has given it by then. */
 const WORD_MS = 300;
@@ -23,7 +23,7 @@ const ANSWERED_MS = 1_500;
 /** Where a line is written before it goes to the terminal, with all a phone's keyboard can compose. It mends nothing there: a flag or a path would become another word. `send`: null while nobody would get it; false: it did not go, and stays. `insert`: without the Enter that ends it. */
 export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<Line>; drafts: Drafts; draftKey: string; send: ((line: string, insert: boolean) => boolean) | null; folded: Folded | null }) {
   const given = useSyncExternalStore(drafts.subscribe, drafts.given), held = useKeyboardHeld(), up = useKeyboardUp();
-  const field = useRef<HTMLTextAreaElement>(null), composing = useRef(false), waits = useRef<ReturnType<typeof setTimeout>>(undefined), inserts = useRef(false);
+  const field = useRef<HTMLTextAreaElement>(null), composing = useRef(false), waits = useRef<ReturnType<typeof setTimeout>>(undefined), inserts = useRef(false), sent = useRef(0), late = useRef<(() => void)[]>([]);
   // what looks like a key to something is on no disk
   const keep = (text: string): void => drafts.write(draftKey, { text, files: [] }, !looksLikeKey(text));
   // the words in the box belong to the browser: only what came from elsewhere is put there, and not under what a keyboard composes
@@ -31,10 +31,24 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
     const box = field.current!, { text } = drafts.of(draftKey);
     if (!composing.current && box.value !== text) box.value = text;
   }, [given, drafts, draftKey]);
-  useImperativeHandle(line, () => ({ field: field.current!, put(text) {
+  const put = (text: string, from = field.current!.selectionStart, to = field.current!.selectionEnd): void => {
     const box = field.current!;
-    box.setRangeText(text, box.selectionStart, box.selectionEnd, "end");
+    // who is further on by now stays there
+    box.setRangeText(text, from, to, box.selectionStart > to ? "preserve" : "end");
     keep(box.value);
+  };
+  useImperativeHandle(line, () => ({ field: field.current!, put: (text) => put(text), here: () => {
+    const { selectionStart: from, selectionEnd: to, value } = field.current!, before = value.slice(0, to), count = sent.current;
+    const goes = (text: string): boolean => {
+      const { value } = field.current!;
+      // the same line is written on, or another file for it has come first: where the cursor is then
+      if (sent.current === count && value.startsWith(before)) put(text, from, to);
+      else if (sent.current === count || value === "") put(text);
+      else return false;
+      return true;
+    };
+    // the keyboard would write the word it composes over it
+    return (text) => composing.current ? (late.current.push(() => void goes(text)), true) : goes(text);
   } }));
 
   const submit = (insert = inserts.current): void => {
@@ -52,6 +66,7 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
     }
     inserts.current = false;
     if (!send(box.value, insert)) return;
+    sent.current++;
     box.value = "";
     keep("");
   };
@@ -82,6 +97,9 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
         onInput={({ currentTarget }) => keep(currentTarget.value)} onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => {
           composing.current = false;
+          const then = late.current.splice(0);
+          // Safari tells of the word's end before the word is there
+          if (then.length > 0) setTimeout(() => { if (field.current) for (const one of then) one(); });
           if (!waits.current) return;
           clearTimeout(waits.current);
           // a keyboard may take its word back, and an Enter alone was not meant

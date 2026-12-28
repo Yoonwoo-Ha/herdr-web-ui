@@ -4,7 +4,7 @@ export const zh: Words = {
   inputHeld: "输入已暂存", confirmInput: "正在等待电脑确认输入…", checkInput: "请检查终端",
   opensTerminal: "正在打开终端…", comesBack: "连接已断开。正在恢复…", heldTyped: "没有连接时输入的内容，还没有进入终端：",
   unsureTyped: "无法确认以下内容是否已输入。请查看终端：", typeNow: "立即输入", drop: "丢弃", notDrawn: "无法绘制此终端。", openAgain: "重新打开",
-  asksSecret: "未输入：终端正在询问密码", notPut: "未填入：期间已切换到其他输入框", lookFirst: "共有多行：请检查后再发送", insertLine: "填入但不按 Enter", oneLine: "未填入：多行内容会逐行执行", ended: "此终端已关闭。", exited: "此终端中的程序已结束。",
+  asksSecret: "未输入：终端正在询问密码", notPut: "未填入：期间已切换到其他输入框", lineGone: "未填入：期间这里已换成另一行", lookFirst: "共有多行：请检查后再发送", insertLine: "填入但不按 Enter", oneLine: "未填入：多行内容会逐行执行", ended: "此终端已关闭。", exited: "此终端中的程序已结束。",
   taken: "另一个应用已打开此终端。", openHere: "在此打开", wantsCopy: "程序想要复制内容到此设备。", notCopied: "未复制：浏览器不允许", partCopied: "只复制了显示的部分",
   cannotPaste: "未粘贴：浏览器不允许", nothingCopied: "没有可粘贴的内容：剪贴板为空", noKey: "Ctrl、Alt 组合键请切换到英文键盘，或使用按键栏的 ^C。", uploading: "正在上传…", unread: (files) => `无法读取，已略去：${files}`, tooLarge: (files) => `文件太大，无法附加：${files}。单个文件最大 32 MB。`, unchanged: (names) => `此浏览器无法将 HEIC 转换为 JPEG，将原样发送：${names}。其中可能仍包含拍摄地点。`, notUploaded: "未能上传文件",
   viewOf: (command) => `为 ${command} 打开`, backToChat: "返回聊天",
