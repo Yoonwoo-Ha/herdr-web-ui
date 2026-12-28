@@ -19,6 +19,7 @@ import type { PcView } from "../pc.ts";
 import { linkTo, orderOf, paneOf, tabsOf, workspacesOf } from "../pcs.ts";
 import { place, placings } from "../placing.ts";
 import { standOf } from "../read.ts";
+import { runOf } from "../run.ts";
 import { settingsVersion, subscribeSettings } from "../settings.ts";
 import { isPinned, pinsOf, rowOf } from "../tab-pins.ts";
 import { used } from "../used.ts";
@@ -87,10 +88,11 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     const timer = setTimeout(() => { setMade(null); ahead?.letGo(made.from); setFailed(t.startedAndGone); }, 10_000);
     return () => clearTimeout(timer);
   }, [made, live, ahead]);
-  const now = useRef(shown?.id), stands = `${pc?.address}|${workspace?.id}`, there = useRef(stands), open = useRef(false);
+  /** What is looked at: two PCs may count their panes alike, and one that begins anew counts them from the first again. */
+  const run = pc && runOf(pc), at = shown && `${pc?.address}|${run}|${shown.id}`, now = useRef(at), stands = `${pc?.address}|${run}|${workspace?.id}`, there = useRef(stands), open = useRef(false);
   there.current = stands;
   open.current = asked !== null;
-  useEffect(() => { now.current = shown?.id; setAsked((asked) => asked?.on === shown?.id ? asked : null); }, [pc?.address, shown?.id]);
+  useEffect(() => { now.current = at; setAsked((asked) => asked?.on === at ? asked : null); }, [pc?.address, run, shown?.id]);
 
   const send = async (what: Change): Promise<Outcome> => {
     setFailed(null);
@@ -149,14 +151,14 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     if (!cuts) return say(outcome);
     // whoever has gone elsewhere, or reads another question, is not asked this one in its place
     if (there.current !== stands || open.current) setFailed(`${t.notDone} ${cuts}`);
-    else setAsked({ tab, pane, ending: ending.join(), text: [last && t.closesWorkspace(workspace!.name), cuts].filter(Boolean).join(" "), told: true, on: here && stays ? shown.id : now.current });
+    else setAsked({ tab, pane, ending: ending.join(), text: [last && t.closesWorkspace(workspace!.name), cuts].filter(Boolean).join(" "), told: true, on: here && stays ? at : now.current });
   };
   const close = (tab: Tab, pane?: string): void => {
     // what is shown of a PC that is away may be long gone, and an agent run where a shell was
     if (pc?.connection !== "live") return setFailed(`${t.notDone} ${t.connection.lost}`);
     const it = closing(tab.id, pane), locked = it && lockedBy(pc.address, it.what);
     if (locked) return setFailed(t.isLocked(locked.title));
-    if (it?.text) setAsked({ tab, pane, ending: it.ending.join(), text: it.text, told: it.told, on: shown?.id }); else if (it) void end(tab.id, pane, true);
+    if (it?.text) setAsked({ tab, pane, ending: it.ending.join(), text: it.text, told: it.told, on: at }); else if (it) void end(tab.id, pane, true);
   };
   const sureOf = asked && closing(asked.tab.id, asked.pane);
   // another pane or agent came to it while it was asked: that is another question
@@ -175,7 +177,7 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
   };
   return { may: pc?.watch === false, change, place: move, close, ends: (tab) => asked?.tab.id === tab || going.includes(`${pc?.address}|${tab}`), pin: pc && !own.watch ? (tab, on) => void pin(tab, on) : undefined, lock: own.watch ? undefined : (pin, on) => { setFailed(null); void lock(own, pin, on).then(setFailed); }, unsent, naming, name, said: <>
     {failed !== null && <Failed why={failed} onClose={() => setFailed(null)} />}
-    {asked && sureOf && !stale && <Ask title={sureOf.title} text={/* one that came to rest meanwhile leaves the question to whoever reads it */ sureOf.told ? sureOf.text! : asked.text} yes={asked.pane === undefined ? t.closeTab : t.closePane} act={() => void end(asked.tab.id, asked.pane, !asked.told && !sureOf.told)} onClose={() => setAsked(null)} />}
+    {/* before it is taken away the other PC is drawn, whose tab may have the same number */ asked?.on === at && asked && sureOf && !stale && <Ask title={sureOf.title} text={/* one that came to rest meanwhile leaves the question to whoever reads it */ sureOf.told ? sureOf.text! : asked.text} yes={asked.pane === undefined ? t.closeTab : t.closePane} act={() => void end(asked.tab.id, asked.pane, !asked.told && !sureOf.told)} onClose={() => setAsked(null)} />}
   </> };
 }
 

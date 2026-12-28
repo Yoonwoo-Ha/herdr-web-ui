@@ -13,6 +13,7 @@ import { apart, type Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
 import { isOn, linkToNew, ownOf, paneOf, panesOf, pcOf, pinsIn, tabOf, tabsOf, todays, workspacesOf } from "../pcs.ts";
 import { Rename } from "../rename.tsx";
+import { isAnother, runOf } from "../run.ts";
 import { all } from "../settings.ts";
 import { used } from "../used.ts";
 import { isOwn, isReached, isRelayed } from "../way.ts";
@@ -42,7 +43,10 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
   const [asked, close] = useAsked("pc", "workspace", "agent"), [renamed, rename] = useState<Tab | Workspace | null>(null), [closes, setCloses] = useState<{ key: string; /** Its worktrees go with it. */ group: boolean } | null>(null), [deletes, setDeletes] = useState<string | null>(null);
   const [, kind, address, id = ""] = /^([a-z]+):([^|]*)\|(.*)$/s.exec(asked?.key ?? "") ?? [], key = `${address}|${id}`;
   // a worktree may have one row with an agent, and one menu: that of the agent that the row showed
-  const pc = pcs.find((one) => one.address === address), agent = kind === "agent" ? id : asked?.agent, pane = pc && agent !== undefined ? paneOf(pc, agent) : undefined, tab = pc && pane && tabOf(pc, pane);
+  const on = pcs.find((one) => one.address === address), asks = useRef<{ asked: typeof asked; run: string | undefined }>(undefined);
+  if (asks.current?.asked !== asked) asks.current = { asked, run: on && runOf(on) };
+  // one that has begun anew since counts its workspaces and panes from the first again
+  const pc = on && !isAnother(on, asks.current?.run) ? on : undefined, agent = kind === "agent" ? id : asked?.agent, pane = pc && agent !== undefined ? paneOf(pc, agent) : undefined, tab = pc && pane && tabOf(pc, pane);
   const workspace = pc && workspacesOf(pc).find((one) => kind === "agent" ? one.panes.includes(id) : one.id === id), folds = tree && !pane && pc && workspace && panesOf(pc, workspace).some((one) => one.agent);
   const shown = chosen?.startsWith(`${address}|`) ? chosen.slice(address!.length + 1) : undefined, layout = useLayout(ownOf(pcs), pc, workspace, pc && shown !== undefined ? paneOf(pc, shown) : undefined, drafts);
   const [ofPc, tell, asksOfPc] = usePcChoices(pcs, layout, write), picked = usePicked(pcs, list, chosen, drafts);
@@ -142,7 +146,7 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
     {picked.said}
     {failed !== null && <Failed why={failed} onClose={() => setFailed(null)} />}
     {asksOfPc}
-    {renamed && <Rename {...renamed.kind === "tab" ? { title: t.renameTab, label: words.tabName } : { title: words.renameWorkspace, label: words.workspaceName }} save={words.save} name={renamed.name ?? pane?.title ?? ""}
+    {renamed && pc && <Rename {...renamed.kind === "tab" ? { title: t.renameTab, label: words.tabName } : { title: words.renameWorkspace, label: words.workspaceName }} save={words.save} name={renamed.name ?? pane?.title ?? ""}
       onName={(name) => void layout.change(renamed.kind === "tab" ? { do: "name_tab", tab: renamed.id, name } : { do: "name_workspace", workspace: renamed.id, name })} onClose={() => rename(null)} />}
     {closes?.key === key && pc && workspace && <CloseWorkspace key={key} {...{ pc, workspace, layout }} under={closes.group ? under : []} stays={closes.group ? 0 : under.length} onClose={() => setCloses(null)} />}
     {deletes === key && pc && workspace && <DeleteWorktree key={key} {...{ pc, workspace }} onClose={() => setDeletes(null)} />}
