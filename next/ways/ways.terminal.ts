@@ -1588,6 +1588,187 @@ export const TERMINAL_WAYS: Ways = {
     await until(() => terminal.typed === "한😀!");
   } },
 
+  "on a Mac Cmd and Backspace empties the line": { size: { width: 1200, height: 800 }, device: { platform: "MacIntel", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await page.mouse.click(...await middle(canvas(page)));
+    for (const [key, bytes] of [["Meta+Backspace", "\x15"], ["Backspace", "\x7f"], ["Alt+Backspace", "\x1b\x7f"], ["Control+Backspace", "\x17"]] as const) {
+      terminal.typed = "";
+      await page.keyboard.press(key);
+      // the letter behind it shows that nothing more came
+      await page.keyboard.press("x");
+      await until(() => terminal.typed.endsWith("x"));
+      equal(`${key} ${JSON.stringify(terminal.typed)}`, `${key} ${JSON.stringify(`${bytes}x`)}`);
+    }
+  } },
+
+  "Ctrl and Enter is an Enter until a program asks for its keys in full, and Ctrl and Backspace takes a word": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await page.mouse.click(...await middle(canvas(page)));
+    const sends = async (keys: readonly (readonly [string, string])[]): Promise<void> => {
+      for (const [key, bytes] of keys) {
+        terminal.typed = "";
+        await page.keyboard.press(key);
+        await page.keyboard.press("x");
+        await until(() => terminal.typed.endsWith("x"));
+        equal(`${key} ${JSON.stringify(terminal.typed)}`, `${key} ${JSON.stringify(`${bytes}x`)}`);
+      }
+    };
+    const always = [["Enter", "\r"], ["Shift+Enter", "\x1b\r"], ["Alt+Enter", "\x1b\r"], ["Meta+Backspace", "\x7f"], ["Control+Backspace", "\x17"]] as const;
+    await sends([...always, ["Control+Enter", "\r"], ["Alt+k", "\x1bk"]]);
+    // xterm's modifyOtherKeys, as Codex and vim ask for it
+    terminal.print("\x1b[>4;2mfull");
+    await shows(page, "full");
+    await sends([...always, ["Control+Enter", "\x1b[27;5;13~"], ["Alt+k", "\x1b[27;3;107~"]]);
+    terminal.print("\x1b[>4;0m plain");
+    await shows(page, "plain");
+    await sends([["Control+Enter", "\r"], ["Alt+k", "\x1bk"]]);
+  } },
+
+  "a word that was still composed as somebody went to another pane gets into no box there, and none that is kept": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    pc.terminal("pay").print("$ pay");
+    pc.terminal("count").print("$ count");
+    const goes = (path: string): Promise<unknown> => page.evaluate((path) => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }, path);
+    for (const [face, name] of [["chat", null], ["terminal", "Input line"]] as const) {
+      const box = name ? page.getByRole("textbox", { name }) : page.getByRole("combobox");
+      await open(`/pane/pay/${face}`);
+      await box.fill("mine");
+      const left = (await box.elementHandle())!;
+      await left.evaluate((field) => { (field as HTMLElement).focus(); field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" })); });
+      await goes(`/pane/count/${face}`);
+      await until(async () => await box.count() === 1 && await box.inputValue() === "");
+      await box.fill("theirs");
+      // the word ends where it was begun, as an input method says it a moment late
+      await left.evaluate((field) => {
+        const one = field as HTMLTextAreaElement;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(one, "late");
+        one.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "late" }));
+        one.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data: "late" }));
+      });
+      await Bun.sleep(300);
+      equal(await box.inputValue(), "theirs");
+      await goes(`/pane/pay/${face}`);
+      await until(async () => await box.count() === 1 && await box.inputValue() !== "theirs");
+      equal(await box.inputValue(), "mine");
+      await box.fill("");
+    }
+    deepEqual([pc.typed, pc.terminal("pay").typed, pc.terminal("count").typed], [[], "", ""]);
+  } },
+
+  "Send in the middle of a word waits for that word a moment, and sends no Enter alone where it is taken back, comes late or the line is cut": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const terminal = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" }), send = page.getByRole("button", { name: "Send" });
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    /** As an input method that ends its word by itself, whatever has the keyboard. */
+    const begins = (): Promise<void> => line.evaluate((field) => { field.focus(); field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" })); });
+    const ends = (word: string): Promise<void> => line.evaluate((field, word) => {
+      (field as HTMLTextAreaElement).setRangeText(word, 0, (field as HTMLTextAreaElement).value.length, "end");
+      field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data: word }));
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: word }));
+    }, word);
+    /** Pressed on the page itself: what stands between the press and the word is counted there. */
+    const during = (word: string, ms: number): Promise<void> => line.evaluate(async (field, { word, ms }) => {
+      (field.closest("form")!.querySelector("button[type=submit]") as HTMLElement).click();
+      await new Promise((done) => setTimeout(done, ms));
+      (field as HTMLTextAreaElement).setRangeText(word, 0, (field as HTMLTextAreaElement).value.length, "end");
+      field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data: word }));
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: word }));
+    }, { word, ms });
+    await begins();
+    await during("글", 50);
+    await until(() => terminal.typed === "글\r");
+    equal(await line.inputValue(), "");
+    // taken back
+    await begins();
+    await during("", 50);
+    await Bun.sleep(500);
+    equal(terminal.typed, "글\r");
+    // it comes when nobody waits for it any more: it stays to be looked at, and goes with the next press
+    await begins();
+    await during("말", 700);
+    await Bun.sleep(500);
+    equal(terminal.typed, "글\r");
+    equal(await line.inputValue(), "말");
+    await tap(send);
+    await until(() => terminal.typed === "글\r말\r");
+    // the line is cut meanwhile: what was sent then runs nothing before somebody has seen where it goes
+    await begins();
+    pc.off = true;
+    pc.cut();
+    await ends("끝");
+    await tap(send);
+    await see(page.locator("[data-notice] code", { hasText: "끝" }));
+    pc.off = false;
+    const now = page.getByRole("button", { name: "Type it now" });
+    await see(now);
+    await Bun.sleep(500);
+    ok(!terminal.typed.includes("끝\r"), JSON.stringify(terminal.typed));
+    await tap(now);
+    await until(() => terminal.typed === "글\r말\r끝\r");
+  } },
+
+  "what is typed as the line is gone stays with its pane, whoever looks at another one meanwhile": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const mine = pc.terminal("pay"), theirs = pc.terminal("count"), goes = (pane: string): Promise<unknown> => page.evaluate((pane) => { history.pushState(null, "", `/pane/${pane}/terminal`); dispatchEvent(new PopStateEvent("popstate")); }, pane);
+    mine.print("$ mine");
+    theirs.print("$ theirs");
+    await open(TERMINAL);
+    await shows(page, "mine");
+    await canvas(page).click();
+    await until(() => typing(page));
+    pc.off = true;
+    pc.cut();
+    await page.keyboard.type("rm old");
+    await goes("count");
+    // the terminal that was typed in is put away before there is a line again
+    await gone(page.locator("section.terminal").getByText("mine"));
+    pc.off = false;
+    await shows(page, "theirs");
+    await canvas(page).click();
+    await until(() => typing(page));
+    await page.keyboard.type("ls");
+    await until(() => theirs.typed.endsWith("ls"));
+    equal(theirs.typed, "ls");
+    await goes("pay");
+    await shows(page, "mine");
+    // it is there to be looked at, and has gone nowhere
+    await until(async () => await page.getByRole("textbox", { name: "Input line" }).inputValue() === "rm old");
+    await Bun.sleep(500);
+    deepEqual([mine.typed, theirs.typed], ["", "ls"]);
+  } },
+
+  "Esc and Ctrl+C of the keys go to the program while a word is composed in the line, whose words stay": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { terminalInputMode: "line", keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "ctrl-c" }] } });
+    const terminal = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" });
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await line.fill("make ");
+    await line.evaluate((element) => {
+      const field = element as HTMLTextAreaElement, all = { bubbles: true, data: "하" };
+      field.focus();
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      field.setRangeText("하", field.value.length, field.value.length, "end");
+      field.dispatchEvent(new CompositionEvent("compositionupdate", all));
+      field.dispatchEvent(new InputEvent("input", { ...all, inputType: "insertCompositionText", isComposing: true }));
+    });
+    await tap(page.locator("section.terminal [data-key*='Escape']"));
+    await until(() => terminal.typed === "\x1b");
+    equal(await line.inputValue(), "make 하");
+    await tap(page.locator("section.terminal [data-key*='ctrl-c']"));
+    await until(() => terminal.typed === "\x1b\x03");
+    equal(await line.inputValue(), "make 하");
+  } },
+
   "a picture that is pasted into the line is stored beside the pane, and its path stands where the cursor was or in place of what was marked": { async walk({ page, pc, open }) {
     await chosen(page, { settings: { terminalInputMode: "line" } });
     const terminal = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" });
