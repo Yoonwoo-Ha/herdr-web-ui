@@ -1,7 +1,7 @@
 import type { Words } from "./menu-words.ts";
 
 export const zh: Words = {
-  pinWorkspace: "固定工作区", unpinWorkspace: "取消固定工作区", pinAgent: "固定 Agent", unpinAgent: "取消固定 Agent", moveToGroup: (group) => `移到 ${group}`, leaveGroup: (group) => `从 ${group} 移出`, mute: "静音提醒", unmute: "取消静音提醒", newWorkspace: "新建工作区", sortWorkspaces: "按名称排序工作区", rename: "重命名…", renamePc: "重命名电脑", pcName: "电脑名称", connect: "连接", disconnect: "断开连接", hidePc: "在此设备上隐藏",
+  pinWorkspace: "固定工作区", unpinWorkspace: "取消固定工作区", pinAgent: "固定 Agent", unpinAgent: "取消固定 Agent", moveToGroup: (group) => `移到 ${group}`, leaveGroup: (group) => `从 ${group} 移出`, mute: "静音提醒", unmute: "取消静音提醒", newWorkspace: "新建工作区", sortWorkspaces: "按名称排序工作区", rename: "重命名…", renamePc: "重命名电脑", pcName: "电脑名称", connect: "连接", disconnect: "断开连接", moveUp: "上移", moveDown: "下移", hidePc: "在此设备上隐藏",
   on: "已开启", cut: "已断开", byAddress: "通过地址", byRelay: "通过中继", direct: "直接连接", runtime: (name) => `运行时：${name}`,
   removePc: "移除电脑", removeWhat: (pc) => `移除电脑 ${pc}？`, removes: "仅从此电脑移除。要同时取消它的访问权限，请在那台电脑的“设置”→“电脑和设备”中撤销。", renameWorkspace: "重命名工作区", workspaceName: "工作区名称", fold: "折叠", unfold: "展开",
   closeGroup: "关闭分组", withoutWorktrees: (n) => `${n} 个工作树的工作区会保持打开。`, withWorktrees: (n) => `${n} 个工作树的工作区会一起关闭，检出的文件夹会保留。`,

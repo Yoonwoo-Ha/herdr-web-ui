@@ -702,7 +702,7 @@ export const MENU_WAYS: Ways = {
     await page.getByRole("button", { name: "Go on with an earlier conversation" }).click();
     await see(page.getByRole("button", { name: /환불 메일 문구/ }));
     await out(page);
-    deepEqual(await menuOf(page, row(page, "pc", "/pc/mini|")), ["New workspace", "Rename…", "Disconnect", "Hide on this device", "Remove PC…"]);
+    deepEqual(await menuOf(page, row(page, "pc", "/pc/mini|")), ["New workspace", "Rename…", "Disconnect", "Move up", "Move down", "Hide on this device", "Remove PC…"]);
     // under its name it says whether it runs, how it is reached and with what
     for (const says of ["On · by its address", "Runtime: herdr-core"]) await see(menu(page).getByText(says, { exact: true }));
     await entry(page, "New workspace").click();
@@ -1915,7 +1915,7 @@ export const MENU_WAYS: Ways = {
     pc.onChange = () => null;
     const mini = row(page, "pc", "/pc/mini|");
     await open("/pc/mini/pane/flag");
-    deepEqual(await menuOf(page, row(page, "pc", "|")), ["New workspace", "Sort workspaces by name"]);
+    deepEqual(await menuOf(page, row(page, "pc", "|")), ["New workspace", "Sort workspaces by name", "Move down"]);
     await entry(page, "Sort workspaces by name").click();
     await until(() => pc.layouts.length === 1);
     // a worktree stays under its repository
@@ -1949,6 +1949,35 @@ export const MENU_WAYS: Ways = {
     await entry(page, "Connect").click();
     await until(() => pc.keeps.length === 2);
     deepEqual(pc.keeps, [["mini", "PATCH", { enabled: false }], ["mini", "PATCH", { enabled: true }]]);
+  } },
+
+  "a PC goes up and down in the list by its menu, in every window and after a reload, one that is away keeps its place, and a new one comes last": { ...PC, async walk({ page, pc, pcs, open }) {
+    // as somebody had arranged them in today's Ovis, with one that is not here now
+    await page.addInitScript(`localStorage["ovis:pc-order"] ??= '["mini","gone","local"]'`);
+    await open("/pane/pay");
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    /** Beside a name it says there that its PC is still on its way. */
+    const stand = async (...names: string[]): Promise<void> => {
+      for (const on of [page, other]) { let now: string[] = []; await until(async () => { now = (await on.locator(".pc h3 button .truncate").allTextContents()).filter((name) => name !== "Connecting…"); return now.join("|") === names.join("|"); }).catch(() => deepEqual(now, names)); }
+    };
+    const goes = async (address: string, way: "up" | "down"): Promise<void> => { await menuOf(page, row(page, "pc", `${address}|`)); await entry(page, `Move ${way}`).click(); };
+    const ways = async (address: string): Promise<string[]> => { const all = (await menuOf(page, row(page, "pc", `${address}|`))).filter((label) => label.startsWith("Move")); await page.keyboard.press("Escape"); await gone(menu(page)); return all; };
+    await stand("맥미니", "쓰래드리퍼", "호스트해치");
+    deepEqual([await ways("/pc/mini"), await ways(""), await ways("/pc/hatch")], [["Move down"], ["Move up", "Move down"], ["Move up"]]);
+    await goes("/pc/mini", "down");
+    await stand("쓰래드리퍼", "맥미니", "호스트해치");
+    await goes("/pc/hatch", "up");
+    await stand("쓰래드리퍼", "호스트해치", "맥미니");
+    // the one that was away is back where it stood, and one that nobody has seen before is the last
+    const desk = pc.entities.get("pc") as Pc;
+    for (const id of ["gone", "spare"]) pcs.set(id, pcs.get("mini")!);
+    pc.put({ ...desk, others: [{ id: "spare", name: "새 PC" }, ...desk.others!, { id: "gone", name: "노트북" }] });
+    await stand("노트북", "쓰래드리퍼", "호스트해치", "맥미니", "새 PC");
+    await page.reload();
+    await stand("노트북", "쓰래드리퍼", "호스트해치", "맥미니", "새 PC");
+    // this device alone has that order
+    deepEqual(pc.keeps, []);
   } },
 
   "a PC is hidden from its row, nobody stays at it, and it is shown again by today's Ovis": { ...PC, async walk({ page, open }) {
@@ -2769,7 +2798,7 @@ export const MENU_WAYS: Ways = {
     equal(await page.getByRole("menuitem", { name: "Pull requests" }).count(), 0);
     await out(page);
     // which PCs this device lists is its own affair
-    deepEqual(await menuOf(page, row(page, "pc", "/pc/mini|")), ["Hide on this device"]);
+    deepEqual(await menuOf(page, row(page, "pc", "/pc/mini|")), ["Move up", "Move down", "Hide on this device"]);
     equal(await row(page, "pc", "|").count(), 0);
   } },
 

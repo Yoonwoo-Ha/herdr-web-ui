@@ -1,7 +1,7 @@
 import type { Words } from "./menu-words.ts";
 
 export const ja: Words = {
-  pinWorkspace: "ワークスペースを固定", unpinWorkspace: "ワークスペースの固定を解除", pinAgent: "エージェントを固定", unpinAgent: "エージェントの固定を解除", moveToGroup: (group) => `${group} に移動`, leaveGroup: (group) => `${group} から外す`, mute: "通知をミュート", unmute: "通知のミュートを解除", newWorkspace: "新しいワークスペース", sortWorkspaces: "ワークスペースを名前順に並べ替え", rename: "名前を変更…", renamePc: "PC の名前を変更", pcName: "PC 名", connect: "接続", disconnect: "切断", hidePc: "このデバイスで非表示",
+  pinWorkspace: "ワークスペースを固定", unpinWorkspace: "ワークスペースの固定を解除", pinAgent: "エージェントを固定", unpinAgent: "エージェントの固定を解除", moveToGroup: (group) => `${group} に移動`, leaveGroup: (group) => `${group} から外す`, mute: "通知をミュート", unmute: "通知のミュートを解除", newWorkspace: "新しいワークスペース", sortWorkspaces: "ワークスペースを名前順に並べ替え", rename: "名前を変更…", renamePc: "PC の名前を変更", pcName: "PC 名", connect: "接続", disconnect: "切断", moveUp: "上へ移動", moveDown: "下へ移動", hidePc: "このデバイスで非表示",
   on: "オン", cut: "切断済み", byAddress: "アドレス経由", byRelay: "リレー経由", direct: "直接接続", runtime: (name) => `ランタイム: ${name}`,
   removePc: "PC を削除", removeWhat: (pc) => `PC ${pc} を削除しますか？`, removes: "この PC からだけ削除します。アクセスも止めるには、その PC の「設定」→「PC とデバイス」で取り消してください。", renameWorkspace: "ワークスペース名を変更", workspaceName: "ワークスペース名", fold: "折りたたむ", unfold: "展開",
   closeGroup: "グループを閉じる", withoutWorktrees: (n) => `ワークツリー ${n} 件のワークスペースは開いたままです。`, withWorktrees: (n) => `ワークツリー ${n} 件のワークスペースも一緒に閉じます。チェックアウトは残ります。`,

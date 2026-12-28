@@ -60,6 +60,8 @@ export function keepSigns(signs: OwnSigns | null): void {
   remember(OWN_KEY, kept);
   unkept = recall(OWN_KEY) === kept ? undefined : beside;
 }
+/** Each page has an order of its own, as its PC is `local` there. */
+const PC_ORDER = `ovis:pc-order${PAGE === null ? "" : `:${PAGE}`}`;
 /** Asked for by every sign there is, so it is read once for each change (`apply`). */
 let signs: Signs = "herdr";
 
@@ -81,7 +83,7 @@ export const settings = {
   /** What a pane shows that was not looked at yet; null as the device is. */
   get opensWith() { return oneOf("defaultView", ["chat", "terminal"]); },
   /** The PCs by their ids, `local` the one the page came from: in the order somebody put them in, and those they do not want to see here. */
-  pcOrder: ids(`ovis:pc-order${PAGE === null ? "" : `:${PAGE}`}`), hiddenPcs: ids("ovis:hidden-pcs"),
+  pcOrder: ids(PC_ORDER), hiddenPcs: ids("ovis:hidden-pcs"),
   /** The PCs somebody wants to hear nothing of on this device, each by what it is by itself or, where that was not known, by its name. */
   get silentPcs() { return Array.isArray(heard["pcsOff"]) ? heard["pcsOff"].filter((pc): pc is string => typeof pc === "string") : []; },
   /** The same while the page is open; null where the alerts are off, which another window may have done. */
@@ -157,11 +159,16 @@ export function set(name: string, value: unknown, pc?: { address: string; watch:
 export const isMadeHere = (ev: Event): boolean => { const { key, storageArea } = ev as StorageEvent; return key === null && !storageArea; };
 
 const told = new Set<() => void>();
-/** Hears when other PCs are hidden than before, until what it answers is called. */
+/** Hears when other PCs are hidden than before or they stand in another order, until what it answers is called. */
 export const onHidden = (changed: () => void): (() => void) => { told.add(changed); return () => { told.delete(changed); }; };
-const hidden = (now: readonly string[]): void => { settings.hiddenPcs = now; for (const tell of told) tell(); };
+const hidden = (now: readonly string[]): void => { settings.hiddenPcs = now; for (const tell of told) tell(); }, ordered = (now: readonly string[]): void => { settings.pcOrder = now; for (const tell of told) tell(); };
 // another tab did it or the old client, where a PC is shown again: a page that was put away meanwhile hears of that only as it comes back
-for (const event of ["storage", "pageshow"]) addEventListener(event, (ev) => { const now = ids("ovis:hidden-pcs"); if (!isMadeHere(ev) && now.join() !== settings.hiddenPcs.join()) hidden(now); });
+for (const event of ["storage", "pageshow"]) addEventListener(event, (ev) => {
+  if (isMadeHere(ev)) return;
+  const now = ids("ovis:hidden-pcs"), order = ids(PC_ORDER);
+  if (now.join() !== settings.hiddenPcs.join()) hidden(now);
+  if (order.join() !== settings.pcOrder.join()) ordered(order);
+});
 addEventListener("storage", (ev) => {
   const { key } = ev as StorageEvent;
   if (isMadeHere(ev) || (key !== null && !STORAGE_KEY.test(key))) return;
@@ -173,6 +180,11 @@ addEventListener("storage", (ev) => {
 /** Hides the PC `id` as well from the list on this device, as the old client's settings do. `shown` are those the list has now. Any other that is kept is one only the old client lists. */
 export function hidePc(id: string, shown: readonly string[]): void {
   hideOnly([...ids("ovis:hidden-pcs").filter((one) => !shown.includes(one)), id]);
+}
+/** The PCs stand in this order on this device, in the old client too. */
+export function orderPcs(now: readonly string[]): void {
+  remember(PC_ORDER, JSON.stringify(now));
+  ordered(now);
 }
 export function hideOnly(now: readonly string[]): void {
   remember("ovis:hidden-pcs", JSON.stringify(now));
