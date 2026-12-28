@@ -123,12 +123,27 @@ export function press(screen: Screen, { options: ids, text }: Choice): Press | n
 /** What its empty line says of the mode it is in, in the colour of the status line under it. */
 const MODE = /^(?:Auto|Accept-edits|Plan|Best-of-N) mode: /;
 
-/** Where the line stands, between two rules over the status line: its first row, and the one behind its last. What it runs in the background has a rule of its own under them. */
-function place(lines: readonly string[]): [from: number, end: number] | null {
-  const rules = lines.flatMap((line, at) => /^─{8,}$/.test(line) ? [at] : []), last = rules.at(-1) ?? 0;
-  const runs = lines.slice(rules.at(-2)! + 1, last), [top, end] = /^ +● \[/.test(runs[0] ?? "") && runs.every((line) => /^ /.test(line)) ? rules.slice(-3) : rules.slice(-2);
-  const under = lines.slice(last + 1).filter(Boolean);
-  return end === undefined || !/^[>!](?: |$)/.test(lines[top! + 1]!) || under.length === 0 || under.length > 3 || areKeys(under[0]!, Bun.stringWidth(lines[last]!)) ? null : [top! + 1, end];
+const SIGN = /^[>!](?: |$)/;
+/**
+ * Where the line stands, between two rules as wide as the pane: its first row, and the one behind its last. What goes on besides,
+ * as commands in the background or a swarm, stands under it in parts of indented rows (`more`), each with a rule of its own,
+ * whatever they say. `away`: the pointer is at one of those, which then has the sign and the keys. Anything else down there lies over the line.
+ */
+function place(lines: readonly string[]): { from: number; end: number; more: boolean; away: boolean } | null {
+  const last = lines.findLastIndex((line) => /^─{8,}$/.test(line)), under = lines.slice(last + 1).filter(Boolean);
+  if (last < 0 || under.length === 0 || under.length > 3 || areKeys(under[0]!, Bun.stringWidth(lines[last]!))) return null;
+  // the rule over what somebody said is a little shorter
+  const rules = lines.flatMap((line, at) => line === lines[last] ? [at] : []), parts = rules.slice(1).map((end, at) => lines.slice(rules[at]! + 1, end));
+  const isMore = (rows: readonly string[]): boolean => rows.every((line) => /^(?: +|> )\S/.test(line));
+  let away = false;
+  for (let at = parts.length - 1; at >= 0; at--) {
+    const rows = parts[at]!, over = parts.slice(0, at).findLast((rows) => !isMore(rows) || SIGN.test(rows[0] ?? ""));
+    // one with the pointer at it has a line over it, and is never empty
+    if (SIGN.test(rows[0] ?? "") && (rows[0]!.length === 1 || !SIGN.test(over?.[0] ?? ""))) return { from: rules[at]! + 1, end: rules[at + 1]!, more: at < parts.length - 1, away };
+    if (!isMore(rows)) return null;
+    away ||= rows.some((line) => line.startsWith(">"));
+  }
+  return null;
 }
 
 export function input(screen: Screen): "empty" | "draft" | null {
@@ -148,12 +163,13 @@ export function activity(screen: Screen): { working: boolean; count: number } | 
 /** All that somebody typed into its line; null where that is not on the screen. */
 export function written(screen: Screen): string | null {
   const lines = linesOf(screen), at = place(lines);
-  if (!at) return null;
-  const typed = lines.slice(...at).join("\n");
+  if (!at || at.away) return null;
+  const typed = lines.slice(at.from, at.end).join("\n");
   if (typed.startsWith("!")) return typed;
   const words = typed.slice(1).trim(), under = colorsUnder(screen);
-  const isMode = MODE.test(words) && screen.split(/\r?\n/).slice(...at).flatMap(cells).filter(({ char }) => char.trim()).slice(1).every(({ color }) => under.has(color));
+  const isMode = MODE.test(words) && screen.split(/\r?\n/).slice(at.from, at.end).flatMap(cells).filter(({ char }) => char.trim()).slice(1).every(({ color }) => under.has(color));
   return isMode ? "" : words;
 }
 
-export const unsaid = (terminal: string): string | null => written(terminal) === null ? null : unsaidUnder(terminal, /^(?: *[▄▀]+)* *Antigravity CLI \d[\d.]*$/, /^ *(?:>(?! *\/)(?: |$)|[✦●■] )/);
+/** Where something goes on under the line, somebody has asked for that. */
+export const unsaid = (terminal: string): string | null => written(terminal) === null || place(linesOf(terminal))!.more ? null : unsaidUnder(terminal, /^(?: *[▄▀]+)* *Antigravity CLI \d[\d.]*$/, /^ *(?:>(?! *\/)(?: |$)|[✦●■] )/);

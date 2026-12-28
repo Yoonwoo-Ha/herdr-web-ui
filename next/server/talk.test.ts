@@ -469,12 +469,11 @@ it("gives a new agent its first message once, when its line has stood for a mome
   expect([(await waits).result, ends.typed]).toEqual(["refused", []]);
   // a line that stands is there, however long the looks at it took
   let clock = 0;
-  const slow = pane("claude", (after) => line(after === 1 ? "Go on" : ""), (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` }), () => ""), now = Date.now, time = spyOn(Date, "now").mockImplementation(() => now() + clock);
+  let looked = 0;
+  const slow = pane("claude", (after) => { if (after === 0 && ++looked === 3) clock = 61_000; return line(after === 1 ? "Go on" : ""); }, (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` }), () => ""), now = Date.now, time = spyOn(Date, "now").mockImplementation(() => now() + clock);
   try {
-    const sent = slow.talk.first("p", { ...given, request: crypto.randomUUID() }, new AbortController().signal);
-    await Bun.sleep(300);
-    clock = 61_000;
-    expect((await sent).result).toBe("delivered");
+    expect((await slow.talk.first("p", { ...given, request: crypto.randomUUID() }, new AbortController().signal)).result).toBe("delivered");
+    expect(clock).toBe(61_000);
   } finally { time.mockRestore(); }
 }, 10_000);
 

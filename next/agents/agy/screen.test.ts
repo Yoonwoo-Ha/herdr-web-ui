@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
-import { input, press, question } from "./screen.ts";
+import { activity, input, press, question, unsaid } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/${name}.txt`, import.meta.url), "utf8");
 const option = (...ids: string[]): Choice => ({ options: ids, text: null });
@@ -66,4 +66,18 @@ it("finds its line over the commands that go on in the background", () => {
   // as 1.5.31 draws it
   const rule = "─".repeat(60), screen = (words: string): string => ["● Started the evaluation in the background.", rule, `>${words}`, rule, "  ● [15:32:48] python3 -u evaluate.py running", rule, "? for shortcuts            auto · Gemini 4 Neon · high · 1 task(s) · /tasks", ""].join("\n");
   expect(["", " half a thou"].map((words) => input(screen(words)))).toEqual(["empty", "draft"]);
+});
+
+it("finds its line over whatever goes on under that, and what it does, and types nothing while the pointer is there", () => {
+  const reads = (...names: string[]): unknown[] => names.map((name) => readFileSync(new URL(`recordings/1.6.4-${name}.ansi`, import.meta.url), "utf8")).map((screen) => [input(screen), activity(screen)?.working]);
+  expect(reads("tray-swarm-130", "tray-swarm-46", "tray-focus-130", "tray-focus-46", "menu-over-tray-130")).toEqual([["empty", false], ["empty", false], [null, false], [null, false], [null, undefined]]);
+  // rows of a kind that nobody has seen, in as many parts as there may be; and what is not indented lies over the line
+  const rule = "─".repeat(60), screen = (...under: string[]): string => ["  ok", rule, ">", rule, ...under, "? for shortcuts            Gemini 4 Neon · high", ""].join("\n");
+  expect([["  ◆ Workflow(Release) step 2 of 5", rule], ["  ⏺ one", "    goes on here", rule, "  two", rule]].map((under) => input(screen(...under)))).toEqual(["empty", "empty"]);
+  expect([["  ◆ one", "> ◆ two", rule], ["  ◆ one", rule, "> ◆ two", rule], [rule, "> ◆ two", rule], ["Choose one", "  1. Yes", rule]].map((under) => input(screen(...under)))).toEqual([null, null, null, null]);
+  // in a pane that was made as narrow as the rule over what somebody said
+  expect(input([rule, "> Build it", screen()].join("\n"))).toBe("empty");
+  // nobody asks a new conversation for a swarm
+  const banner = "  ▀▀ Antigravity CLI 1.6.4";
+  expect([screen(), screen("  Waiting for p… · alt+s board", rule)].map((shown) => unsaid([banner, "", ...shown.split("\n").slice(1)].join("\n")) !== null)).toEqual([true, false]);
 });
