@@ -55,4 +55,4 @@ function activity(line: Json): Told[] {
 }
 
 /** Each process of OmO notes which conversation it has open, and takes that back as it leaves it for another. */
-export const records: Records = { ...piRecords(".omo", (line) => [...own(line), ...activity(line)]), holds: true, own: async (running) => running.held?.(), crowded: (running) => running.crowded?.() === true };
+export const records: Records = { ...piRecords(".omo", (line) => [...own(line), ...activity(line)]), holds: true, own: async (running, _records, fresh) => running.held?.("omo", fresh), crowded: (running) => running.crowded?.() === true };

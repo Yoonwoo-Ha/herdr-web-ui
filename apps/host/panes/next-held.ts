@@ -65,7 +65,7 @@ function foreground(pane: string, { folder, processes }: Running): ProcessInfo {
 type Reader = (pane: string, running: Running, kind: Runtime["kind"], fresh: boolean) => Claim | Promise<Claim>;
 
 const readers: Readonly<Record<string, Reader>> = {
-  omo: (_, { folder, processes }) => omoHeldRecord(folder, processes),
+  omo: (_, { folder, processes }, _kind, fresh) => omoHeldRecord(folder, processes, undefined, !fresh),
   codex: (pane, running) => rollout(foreground(pane, running)),
   async claude(_, { folder, processes }) {
     const all = processes.filter(isClaudeProcess);

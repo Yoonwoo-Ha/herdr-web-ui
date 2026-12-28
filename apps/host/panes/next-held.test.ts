@@ -249,3 +249,22 @@ it("knows two conversations apart in which nobody has said anything yet, and kee
   leaves = Infinity;
   expect(await chats.read("p")).toMatchObject({ conversation: first.conversation, entries: [{ text: "Only in one" }] });
 }));
+
+it("types nothing for a conversation that an OmO may be leaving, though the list saw it alone a moment ago", inHome(async (home) => {
+  const { own, dir, typed, chats, talk } = await quoted(home, () => false), cwd = process.cwd();
+  // it had this one before, so no new folder tells that it takes it up again
+  mkdirSync(join(dir, "session-holders", "earlier"));
+  writeFileSync(join(dir, "2026-12-28T00-00-00-000Z_earlier.jsonl"), `${JSON.stringify({ type: "session", id: "earlier", cwd, timestamp: "2026-12-28T00:00:00Z" })}\n`);
+  // long after the last change of that folder, and all of it within the second for which the list is kept
+  setSystemTime(new Date(Date.now() + 60_000));
+  using _clock = spyOn(performance, "now").mockImplementation(() => 5_000_000);
+  try {
+    expect((await chats.read("p")).conversation).toBe(own);
+    // as /resume does: the next one is noted while this one still is
+    holdSession(dir, "earlier", process.pid, cwd);
+    expect(await talk.message("p", message(own))).toMatchObject({ result: "refused", why: "conversation" });
+    rmSync(join(dir, "session-holders", "one"), { recursive: true });
+    expect(await talk.message("p", message(own))).toMatchObject({ result: "refused", why: "conversation" });
+    expect(typed).toEqual([]);
+  } finally { setSystemTime(); }
+}));

@@ -1,4 +1,4 @@
-import { constants, existsSync, fstatSync, closeSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
+import { constants, existsSync, fstatSync, closeSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync } from "node:fs";
 import { processEnviron } from "../../platform/process-env.ts";
 import { directoryEntries } from "../../platform/directory-entries.ts";
 import { uptime } from "node:os";
@@ -8,6 +8,7 @@ import type { PaneProcessInfo } from "../../../../packages/protocol/runtime-api.
 import { paneProcessInfo, snapshotProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { readConfigText } from "../../skills/walk.ts";
+import { fileAt, whileItStands } from "../../platform/file-stands.ts";
 import { processAlive, processStartedAt, processStartedAtAsync } from "../../platform/process-start.ts";
 import { processParent } from "../../platform/process-parent.ts";
 import { descendantProcesses, freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsTableWatermark, type ProcessRow } from "../../platform/windows-processes.ts";
@@ -81,15 +82,24 @@ export interface OmoRuntime {
   incompleteStore?: boolean;
 }
 
-/** A session is never selected by mtime: tool activity is not evidence of pane ownership. */
-export function selectOmoTranscript(paneId: string, candidates: OmoCandidate[], runtimes: OmoRuntime[], now = Date.now()): string | null {
+/** The files that each runtime names itself, looked through once for it: of twenty panes in one folder each asks after all the others'. */
+function directIn(candidates: readonly OmoCandidate[]): (runtime: OmoRuntime) => OmoCandidate[] {
+  const found = new Map<OmoRuntime, OmoCandidate[]>();
   // A structured held claim matches only inside the store that holds it (an unresolved
   // store matches nothing); a legacy unscoped claim still matches by id alone.
   const held = (runtime: OmoRuntime, file: OmoCandidate): boolean => (runtime.claims ?? []).some((claim) =>
     claim.id === file.id && (claim.store === undefined || claim.store === file.store));
-  const direct = (runtime: OmoRuntime): OmoCandidate[] => candidates.filter((file) =>
-    (runtime.stores === undefined || (file.store !== undefined && runtime.stores.includes(file.store)))
-    && (runtime.paths.includes(file.path) || runtime.ids.includes(file.id) || held(runtime, file)));
+  return (runtime) => {
+    let own = found.get(runtime);
+    if (own === undefined) found.set(runtime, own = candidates.filter((file) =>
+      (runtime.stores === undefined || (file.store !== undefined && runtime.stores.includes(file.store)))
+      && (runtime.paths.includes(file.path) || runtime.ids.includes(file.id) || held(runtime, file))));
+    return own;
+  };
+}
+
+/** A session is never selected by mtime: tool activity is not evidence of pane ownership. */
+export function selectOmoTranscript(paneId: string, candidates: OmoCandidate[], runtimes: OmoRuntime[], now = Date.now(), direct = directIn(candidates)): string | null {
   const target = runtimes.find((runtime) => runtime.paneId === paneId);
   if (!target || target.ambiguous) return null;
   const owned = (file: OmoCandidate) => target.stores === undefined || (file.store !== undefined && target.stores.includes(file.store));
@@ -128,11 +138,18 @@ function candidate(path: string, roots: readonly string[], cwd: string): OmoCand
   const found = headerIn(path, roots);
   return found?.cwd === cwd ? found.file : null;
 }
+/** A folder of one project may have a thousand of them, all looked through for each pane there, and most of them never change again. */
+const headers = whileItStands<{ cwd: unknown; file: OmoCandidate } | null>(20_000);
 /** A session's file as its header tells it, whichever folder it is of. */
 function headerIn(path: string, roots: readonly string[]): { cwd: unknown; file: OmoCandidate } | null {
+  // where it lies is looked up each time: a folder on the way there may lead elsewhere by now, and the file is the same
+  let canonical: string;
+  try { canonical = realpathSync(path); } catch { return null; }
+  return headers(canonical, () => readHeader(canonical, roots), roots.join("\0"));
+}
+function readHeader(canonical: string, roots: readonly string[]): { cwd: unknown; file: OmoCandidate } | null {
   let fd: number | undefined;
   try {
-    const canonical = realpathSync(path);
     const root = roots.find((root) => inStore(canonical, root));
     if (!canonical.endsWith(".jsonl") || root === undefined) return null;
     fd = openSync(canonical, constants.O_RDONLY | constants.O_NONBLOCK);
@@ -201,13 +218,14 @@ export function omoProcessIdentity(
   home: string,
   environOf: (pid: number) => readonly string[] | null = processEnviron,
   startOf: (pid: number) => number | null = processStartedAt,
+  glance = false,
 ): { agentDir: string; heldIds: string[]; custom: boolean; held: boolean } | null {
   const dir = processCwd(process, cwd);
   const environ = environOf(process.pid);
   const agentDir = omoAgentDir(environ, home, dir);
   const startedAt = startOf(process.pid);
   if (isOmoProcess(process.argv ?? [])) {
-    const heldIds = heldSessionIds(sessionDir(dir, agentDir), process.pid, startedAt);
+    const heldIds = heldSessionIds(sessionDir(dir, agentDir), process.pid, startedAt, undefined, undefined, undefined, glance);
     // a holder counts only while this pid's start is readable: without it (Windows) a crashed omo's
     // record could name a pid another process reuses
     return { agentDir, heldIds, custom: false, held: heldIds.length > 0 && startedAt !== null };
@@ -215,7 +233,7 @@ export function omoProcessIdentity(
   if (!dir || startedAt === null) return null;
   const omoStore = environ?.some((word) => word.startsWith("OMO_CODING_AGENT_DIR=")) === true || agentDir === defaultOmoAgentDir(home);
   if (!omoStore) return null;
-  const heldIds = heldSessionIds(sessionDir(dir, agentDir), process.pid, startedAt, dir);
+  const heldIds = heldSessionIds(sessionDir(dir, agentDir), process.pid, startedAt, dir, undefined, undefined, glance);
   return heldIds.length === 0 ? null : { agentDir, heldIds, custom: true, held: true };
 }
 
@@ -263,13 +281,51 @@ export function hostBootAt(now = Date.now()): number | null {
  * so a record from before this pid's start is refused, and one up to a minute after it
  * is this process's own, read late, when it was written on this host since its boot.
  */
-export function heldSessionIds(dir: string, pid: number, startedAt: number | null, cwd?: string, bootAt: number | null = hostBootAt(), now = Date.now()): string[] {
+export function heldSessionIds(dir: string, pid: number, startedAt: number | null, cwd?: string, bootAt: number | null = hostBootAt(), now = Date.now(), glance = false): string[] {
   const holders = join(dir, "session-holders");
+  /** The sessions whose folder had a record of this pid, and whether each of these is there still. */
+  const among = (seen: ReadonlyMap<number, readonly string[]>): { ids: string[]; stand: boolean } => {
+    let stand = true;
+    const ids = (seen.get(pid) ?? []).flatMap((name) => {
+      try { return holdsStill(join(holders, name, `${pid}.json`), pid, startedAt, cwd, bootAt, now) ? [decodeURIComponent(name)] : []; } catch { stand = false; return []; /* it let go of it meanwhile, or the record is unreadable */ }
+    });
+    return { ids, stand };
+  };
+  const { seen, isNew } = holderNames(holders, !glance), found = among(seen);
+  // what a process holds is told by its own record, read anew. Where that is gone it went on to another session, and one of
+  // OmO's own (`cwd` is asked of others) that holds nothing may have taken its first one since
+  return isNew || (found.stand && (found.ids.length > 0 || cwd !== undefined)) ? found.ids : among(holderNames(holders, true).seen).ids;
+}
+
+/** So long the names of the records count for all who glance: which process has one in which session's folder. */
+const NAMES_MS = 1_000;
+const holderLists = new Map<string, { at: number; stands: string; seen: ReadonlyMap<number, readonly string[]> }>();
+/**
+ * By process, the sessions that it noted here. A project where OmO ran for weeks has a folder for each session, hundreds of
+ * them, and every process of every pane there was looked for in each, several times a second. A new session makes a folder
+ * here, and the list is made anew. Not seen for so long is only who takes up a session that has one, and has another still:
+ * whoever is to write to it by this asks `anew`.
+ */
+function holderNames(holders: string, anew = false): { seen: ReadonlyMap<number, readonly string[]>; isNew: boolean } {
+  const now = performance.now(), stands = fileAt(holders), known = holderLists.get(holders);
+  if (known && !anew && known.stands === stands && now - known.at < NAMES_MS) return { seen: known.seen, isNew: false };
+  const seen = new Map<number, string[]>();
   let names: string[] = [];
-  try { names = readdirSync(holders); } catch { return []; }
-  return names.flatMap((name) => {
-    try { return holdsStill(join(holders, name, `${pid}.json`), pid, startedAt, cwd, bootAt, now) ? [decodeURIComponent(name)] : []; } catch { return []; /* this pid holds nothing here, or the record is unreadable */ }
-  });
+  try { names = readdirSync(holders); } catch { /* nobody noted anything here */ }
+  for (const name of names) {
+    let records: string[] = [];
+    try { records = readdirSync(join(holders, name)); } catch { /* it is gone, or no folder */ }
+    for (const record of records) {
+      const pid = Number(/^(\d+)\.json$/.exec(record)?.[1]);
+      if (pid > 0) { const own = seen.get(pid); if (own) own.push(name); else seen.set(pid, [name]); }
+    }
+  }
+  if (stands === undefined) holderLists.delete(holders);
+  else {
+    if (holderLists.size > 1_000) holderLists.clear();
+    holderLists.set(holders, { at: now, stands, seen });
+  }
+  return { seen, isNew: true };
 }
 
 /** Whether this holder record is the live process's own and not an earlier one's at the same pid (heldSessionIds); it throws where it cannot be read. */
@@ -584,10 +640,10 @@ interface PaneResolution {
   ambiguous: boolean;
 }
 
-function resolvePaneRuntime(pane: HerdrPane, info: ProcessInfo, home: string, environOf: (pid: number) => readonly string[] | null, startOf: (pid: number) => number | null = processStartedAt): PaneResolution {
+function resolvePaneRuntime(pane: HerdrPane, info: ProcessInfo, home: string, environOf: (pid: number) => readonly string[] | null, startOf: (pid: number) => number | null = processStartedAt, glance = false): PaneResolution {
   const fallback = paneFallbackCwd(pane);
   const omos = (info?.process_info?.foreground_processes ?? []).flatMap((process) => {
-    const identity = omoProcessIdentity(process, fallback, home, environOf, startOf);
+    const identity = omoProcessIdentity(process, fallback, home, environOf, startOf, glance);
     return identity === null ? [] : [{ process, identity, cwd: processCwd(process, fallback) }];
   });
   const holding = [...new Set(omos.filter((omo) => omo.identity.heldIds.length > 0).map((omo) => omo.cwd))];
@@ -684,9 +740,10 @@ function omoTranscriptsResolved(cwd: string, panes: readonly PaneResolution[], h
     }
     return id;
   };
+  const direct = directIn(files);
   return new Map(current.map((runtime) => {
     const pending = runtime.ambiguous ? null : unwritten(runtime.paneId);
-    const selected = pending === null ? selectOmoTranscript(runtime.paneId, files, current) : null;
+    const selected = pending === null ? selectOmoTranscript(runtime.paneId, files, current, undefined, direct) : null;
     // A guessed transcript may be useful for chat but never grants ownership of a stored session.
     const path = selected !== null && (!heldOnly || runtime.paths.includes(selected)) ? selected : null;
     const identity = path === null ? undefined : files.find((file) => file.path === path)?.identity;
@@ -719,9 +776,9 @@ export async function omoSessionForPane(paneId: string, cwd: string, panes: Herd
  * process, its start, its folder, its store and the session id in the file's own header; nothing is inferred from a
  * launch argument or a file's age. Asked every second for each pane, so it opens the headers only where a name fits.
  */
-export function omoHeldRecord(folder: string, processes: readonly { pid: number; argv: readonly string[] }[], home = userHome()): string | { path: string; as: string } | { begun: string } | undefined {
+export function omoHeldRecord(folder: string, processes: readonly { pid: number; argv: readonly string[] }[], home = userHome(), glance = false): string | { path: string; as: string } | { begun: string } | undefined {
   const held = processes.flatMap(({ pid, argv }) => {
-    const cwd = processCwd({ pid }, folder), identity = omoProcessIdentity({ pid, argv: [...argv], cwd }, cwd, home);
+    const cwd = processCwd({ pid }, folder), identity = omoProcessIdentity({ pid, argv: [...argv], cwd }, cwd, home, undefined, undefined, glance);
     return identity?.held ? [{ pid, cwd, identity }] : [];
   });
   if (held.length !== 1) return undefined;
@@ -741,10 +798,6 @@ export function omoHeldRecord(folder: string, processes: readonly { pid: number;
   return files.length === 0 && !named ? { begun: own } : undefined;
 }
 
-/** A kernel may tell the time of a change only to its tick, of 10 ms at most: a file changed no longer ago than this may change once more and look the same. */
-const TICK_MS = 100;
-/** Which file stands there, and when anything of it was changed last, which nobody can set as they can the time of its words; undefined where that does not tell it from its next change. */
-const fileAt = (path: string): string | undefined => { try { const { dev, ino, size, ctimeNs, ctimeMs } = statSync(path, { bigint: true }); return Math.abs(Date.now() - Number(ctimeMs)) < TICK_MS ? undefined : `${dev}:${ino}:${size}:${ctimeNs}`; } catch { return undefined; } };
 /** The session and the folder that the header of each file names: a file keeps them once it is written, and a folder may have thousands, also of another project whose path makes the same name. Such a one is known by the file as well: another may come in its place. */
 const headerIds = new Map<string, { id: string; cwd: unknown; file?: string | undefined }>();
 function headerId(path: string, roots: readonly string[], cwd: string): string | undefined {
@@ -811,7 +864,7 @@ export async function omoPanes(panes: HerdrPane[], home = userHome()): Promise<M
   const candidates = panes;
   const infos = new Map(await Promise.all(candidates.map(async (pane) => [pane.pane_id, await processInfo(pane.pane_id, snapshotProcessInfo(pane))] as const)));
   const startOf = await processStarts(infos.values());
-  const resolved = candidates.map((pane) => resolvePaneRuntime(pane, infos.get(pane.pane_id) ?? null, home, processEnviron, startOf));
+  const resolved = candidates.map((pane) => resolvePaneRuntime(pane, infos.get(pane.pane_id) ?? null, home, processEnviron, startOf, true));
   const found = new Map<string, { path: string | null; startedAt: number | null }>();
   const cwds = new Set(resolved.flatMap((entry) => entry.omos.length === 0 ? [] : entry.ambiguous ? entry.omos.map((omo) => omo.cwd) : [entry.cwd]));
   for (const cwd of cwds) {
