@@ -3890,6 +3890,64 @@ export const TERMINAL_WAYS: Ways = {
     equal(pc.terminal("lined").typed, "");
   } },
 
+  "what is no keyboard is not taken for one while somebody types: two fingers that draw the page larger, its zoom, and a window that is shorter for a moment": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), isUp = (): Promise<boolean> => page.evaluate(() => document.documentElement.hasAttribute("data-keyboard"));
+    const shows = (height: number, scale: number): Promise<void> => page.evaluate(([height, scale]) => {
+      for (const [name, value] of [["height", height], ["scale", scale]] as const) Object.defineProperty(visualViewport, name, { configurable: true, get: () => value });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    }, [height, scale] as const);
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await tap(canvas(page));
+    await until(() => typing(page));
+    await page.waitForTimeout(300);
+    const sizes = [...terminal.sizes];
+    // a real one is known, and goes
+    await keyboard(page, true);
+    ok(await isUp());
+    await keyboard(page, false);
+    ok(!await isUp());
+    await shows(844 / 2, 2);
+    ok(!await isUp(), "two fingers are taken for it");
+    await shows(844, 1);
+    // an iPad does so for a moment as a key of a keyboard of its own is pressed
+    await shows(500, 1);
+    await shows(844, 1);
+    ok(!await isUp(), "a moment is taken for it");
+    await page.waitForTimeout(300);
+    deepEqual(terminal.sizes, sizes);
+    ok(await typing(page), "the keyboard went elsewhere");
+    // the page drawn half as large again has as much less room both ways
+    await page.evaluate(() => { for (const name of ["height", "scale"]) delete (visualViewport as unknown as Record<string, unknown>)[name]; });
+    await page.setViewportSize({ width: 260, height: 563 });
+    await page.waitForTimeout(300);
+    ok(!await isUp(), "a zoom is taken for it");
+  } },
+
+  "a terminal of a light theme is light to its edges, and dark once the theme is": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const grid = canvas(page);
+    /** How light the picture is, from 0 to 255, at the left and the right edge of the terminal and in its empty middle. */
+    const light = async (): Promise<number[]> => {
+      const { x, y, width, height } = (await grid.boundingBox())!, picture = (await page.screenshot({ clip: { x, y, width, height } })).toString("base64");
+      return page.evaluate(async (picture) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${picture}`;
+        await image.decode();
+        const { width, height } = image, drawn = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d")!;
+        drawn.drawImage(image, 0, 0);
+        return [2, width >> 1, width - 3].map((x) => { const [red, green, blue] = drawn.getImageData(x, height >> 1, 1, 1).data; return Math.round((red! * 2 + green! * 7 + blue!) / 10); });
+      }, picture);
+    };
+    await chosen(page, { settings: { theme: "light" } });
+    pc.terminal("pay").print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    equal(await page.evaluate("document.documentElement.dataset.theme"), "light");
+    await until(async () => (await light()).every((one) => one > 200));
+    await page.evaluate("document.documentElement.dataset.theme = 'dark'");
+    await until(async () => (await light()).every((one) => one < 80));
+  } },
+
   "on a phone the terminal that comes after a closed one calls no keyboard": { async walk({ page, pc, open }) {
     await chosen(page, { settings: { defaultView: "terminal" } });
     pc.gone("question:q1");
@@ -3897,10 +3955,14 @@ export const TERMINAL_WAYS: Ways = {
     await open("/pane/export/terminal");
     await shows(page, "$ export");
     equal(await typing(page), false);
+    // also one that has it for a moment calls the keyboard
+    await page.evaluate("globalThis.called = []; addEventListener('focusin', ({ target }) => { if (target.matches('textarea, input')) called.push(target.className || target.tagName); }, true)");
     pc.ends("export");
     await until(() => !page.url().includes("/pane/export") && page.url().includes("/pane/"));
-    await until(async () => await page.locator("section.terminal").count() > 0);
-    await page.waitForTimeout(700);
+    // the next one stands, and has shown what it says
+    await until(async () => /\$ (?:pay|retry)/.test(await face(page).textContent() ?? ""));
+    await page.waitForTimeout(300);
+    deepEqual(await page.evaluate("called"), []);
     equal(await page.evaluate("document.activeElement?.matches('textarea, input') ?? false"), false);
   } },
 

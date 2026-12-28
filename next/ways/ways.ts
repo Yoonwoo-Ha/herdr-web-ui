@@ -1734,6 +1734,20 @@ export const WAYS: Ways = {
     equal(await page.evaluate("askedFor.filter((key) => key === 'chat:|pay').length"), 1);
   } },
 
+  "a phone shows the changed lines in one column, also where two were chosen on a PC, and offers no other": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ diffStyle: "split" })));
+    await open("/pane/pay/changes");
+    const button = (name: string): Locator => page.getByRole("button", { name, exact: true });
+    await button("src/routes/payments.ts").tap();
+    await see(button("Find in these lines"));
+    await see(page.locator('.lines [data-s="+"]').first());
+    equal(await page.locator(".beside").count(), 0);
+    for (const name of ["Side by side", "One below the other"]) equal(await button(name).count(), 0);
+    // the choice of the PC is not lost by it
+    equal(await page.evaluate(() => JSON.parse(localStorage.getItem("ovis:settings")!).diffStyle), "split");
+  } },
+
   "a diagram whose part does not come stands as it was written, and is drawn once that is there, and one that is written wrongly stays as it is": { async walk({ page, pc, open }) {
     const asked: string[] = [], says = page.locator(".says"), drawn = page.getByRole("button", { name: "Enlarge diagram" }), code = (text: string): Locator => says.locator("code", { hasText: text });
     page.on("request", (request) => { const { pathname } = new URL(request.url()); if (/\/diagram-/.test(pathname)) asked.push(pathname); });
