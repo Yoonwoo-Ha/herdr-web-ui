@@ -1,8 +1,8 @@
-import { type Dirent, promises } from "node:fs";
+import { type Dirent, promises, type Stats } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { git } from "./changes.ts";
 
-const KEPT_MS = 10_000, FRESH_MS = 1_000, FOLDERS = 8, MOST_ENDING = 30, MOST_DOCUMENTS = 1_000, MOST_LIST = 16 * 1024 * 1024, MOST_FILES = 100_000, GIT_MS = 3_000;
+const KEPT_MS = 10_000, FRESH_MS = 1_000, FOLDERS = 8, MOST_ENDING = 30, MOST_DOCUMENTS = 1_000, /** So many are asked for their time at once, and no more once that took so long. */ AT_ONCE = 64, TIMES_MS = 1_500, MOST_LIST = 16 * 1024 * 1024, MOST_FILES = 100_000, GIT_MS = 3_000;
 /** Where no Git tells which files are somebody's: so many, so deep and so long at most, and nothing of these. */
 const WALK = { files: 20_000, deep: 8, ms: 1_500 }, SKIPPED = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "target", ".next", ".cache", "Library", ".ssh", ".aws", ".gnupg", ".claude", ".codex"]);
 
@@ -10,6 +10,9 @@ const WALK = { files: 20_000, deep: 8, ms: 1_500 }, SKIPPED = new Set([".git", "
 export class Named {
   /** `until`: nothing while it is still being made, which others who ask then wait for. */
   readonly #lists = new Map<string, { until: number | null; files: Promise<{ path: string; lower: string }[]> }>();
+
+  /** The files whose time was asked for and is not told yet. A disk that hangs is asked for each of them once, however often somebody looks. */
+  readonly #asked = new Map<string, Promise<Stats | "gone" | "unknown">>();
 
   /** `closed`: folders whose files are not told. */
   constructor(private readonly closed: readonly string[] = []) {}
@@ -32,10 +35,34 @@ export class Named {
     return best.map(({ path }) => path);
   }
 
-  /** Those that are Markdown, by their paths, and whether there are more. */
-  async documents(folder: string, plain: boolean): Promise<{ files: string[]; more: boolean }> {
+  #stat(path: string): Promise<Stats | "gone" | "unknown"> {
+    const before = this.#asked.get(path);
+    if (before) return before;
+    const asked = promises.stat(path).catch(({ code }: NodeJS.ErrnoException) => code === "ENOENT" || code === "ENOTDIR" ? "gone" as const : "unknown" as const).finally(() => { this.#asked.delete(path); });
+    this.#asked.set(path, asked);
+    return asked;
+  }
+
+  /** Those that are Markdown, the one that was written last first, each with its time, and whether there are more. Those that a slow disk told no time of come behind them, by their paths. */
+  async documents(folder: string, plain: boolean): Promise<{ files: string[]; more: boolean; changed: number[] }> {
     const all = (await this.#of(folder, false)).filter(({ path, lower }) => /\.(?:md|markdown|mdx)$/.test(lower) && !(plain && /(?:^|\/)\./.test(path))).map(({ path }) => path);
-    return { files: all.slice(0, MOST_DOCUMENTS), more: all.length > MOST_DOCUMENTS };
+    const timed: { path: string; at: number }[] = [], left = new Set(all);
+    let next = 0, isOver = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const over = new Promise<undefined>((end) => { timer = setTimeout(() => { isOver = true; end(undefined); }, TIMES_MS); });
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+      while (next < all.length && !isOver) {
+        const path = all[next++]!, info = await Promise.race([this.#stat(join(folder, path)), over]);
+        if (info === undefined) return;
+        if (info === "unknown") continue;
+        left.delete(path);
+        // one that is gone since the list was made is none
+        if (info !== "gone" && info.isFile()) timed.push({ path, at: Math.round(info.mtimeMs) });
+      }
+    }));
+    clearTimeout(timer);
+    timed.sort((one, other) => other.at - one.at || (one.path < other.path ? -1 : 1));
+    const files = [...timed.map(({ path }) => path), ...[...left].sort()];
+    return { files: files.slice(0, MOST_DOCUMENTS), more: files.length > MOST_DOCUMENTS, changed: timed.slice(0, MOST_DOCUMENTS).map(({ at }) => at) };
   }
 
   /**

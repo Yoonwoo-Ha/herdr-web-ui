@@ -7,6 +7,7 @@ import { cameFrom, go } from "../go.ts";
 import type { ScreenProps } from "../main.tsx";
 import { TOOL, useNarrow } from "../parts.tsx";
 import { goneOf, linkTo, paneOf, showsPages, workspacesOf } from "../pcs.ts";
+import { settings } from "../settings.ts";
 import { HOME } from "../way.ts";
 import { None } from "../why.tsx";
 import { t } from "../words.ts";
@@ -24,11 +25,14 @@ export function BoxScreen({ pcs, at, path, covered }: ScreenProps) {
   // the file it was when it was asked for, though its pane goes to another folder before the box is here
   const asked = useRef<typeof whole>(undefined);
   useEffect(() => { if (beside) asked.current = whole; }, [beside, path]);
+  // a file whose place is the whole page, by whichever link somebody came
+  const large = beside && settings.opensLarge && whole.startsWith("file/") ? `${HOME}${pc.address}/${whole}` : null;
   useEffect(() => {
+    if (large) return go(large, true);
     if (!beside || !boxes) return;
     change(beside, (all) => withOpen(all, { pane: pane.id, at: asked.current ?? whole }));
     go(linkTo(pc, place.pane), true);
-  }, [beside, boxes]);
+  }, [beside, boxes, large]);
   useEffect(() => { if (narrow && !covered && pc && place && whole && whole !== place.at) go(linkTo(pc, place.pane, whole), true); }, [narrow, covered, whole]);
   if (!place || !pc || !pane || !boxes || beside) return <main className="grid h-full place-items-center bg-panel p-8 text-center text-dim">{!place ? t.gone : pc && pane ? <Awaited part={useBoxes} /> : <span><None pcs={pcs} pc={pc} /></span>}</main>;
   // back to what was there before: the chat, or the folder it was opened from

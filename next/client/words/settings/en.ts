@@ -19,7 +19,7 @@ export const words = {
     defaultView: "Panes open in", auto: "Auto", chat: "Chat", terminal: "Terminal", thinking: "Show thinking", hidden: "Hidden", folded: "Folded", expanded: "Expanded",
     width: "Chat width", handed: "Show delegated tasks", narrow: "Narrow", wide: "Wide", full: "Full", keepScreenOn: "Keep screen on", enterSends: "Enter sends", returnNewLine: "Return inserts a new line",
     composerButtons: "Composer buttons", artifacts: "Artifacts (Claude Code)", suggestion: "Suggestion", longPaste: "Attach long pastes", showReplies: "Show above the message box",
-    addReply: "Add reply", restoreReplies: "Restore defaults", reply: (n: number) => `Quick reply ${n}`, removeReply: (n: number) => `Remove quick reply ${n}`, wrapCode: "Wrap long lines",
+    addReply: "Add reply", restoreReplies: "Restore defaults", reply: (n: number) => `Quick reply ${n}`, removeReply: (n: number) => `Remove quick reply ${n}`, openFiles: "Open files", besidePane: "Beside the pane", wholePage: "On the whole page", wrapCode: "Wrap long lines",
   },
   terminal: {
     inputMode: "Terminal input mode", direct: "Direct typing", line: "Input line", displayMode: "Terminal display mode", fit: "Fit to screen", wrap: "Wrap to screen", original: "Original width",
@@ -78,6 +78,7 @@ export const words = {
     enterSends: "On, Enter sends the message on this device and Shift+Enter starts a new line. Off, Enter starts a new line and Ctrl+Enter (⌘+Enter on a Mac) sends.",
     longPaste: "On this device, paste 1,500 or more characters or 25 or more lines as a text file. Paste as text puts it back in the message box.",
     showReplies: "Shows the replies listed here as one-tap buttons above the message box, on every device. A tap sends the reply as if you typed it: it waits its turn while the agent works. While the agent asks a question, or something is written in the box, the buttons are not there.",
+    openFiles: "On a wide window: where a file opens when you press its name in the chat, the terminal or Files. A button in its header takes it to the other place.",
     wrapCode: "On this device, a long line in the file viewer and in diffs continues on the next line. When off, it runs past the edge and scrolls sideways.",
     inputMode: "How you type into a terminal pane on this device: Direct typing sends each key straight to the terminal, and Input line puts a text box under it, where a line is written first and then sent.",
     displayMode: "How a terminal pane fits this screen: Fit to screen resizes the terminal to this screen's width, Wrap to screen keeps the PC's width and wraps long lines to fit, and Original width keeps the PC's width to pan sideways.",

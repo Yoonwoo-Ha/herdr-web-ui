@@ -34,7 +34,7 @@ export const words: SettingsWords = {
     defaultView: "ペインを開く表示", auto: "自動", chat: "チャット", terminal: "ターミナル", thinking: "思考を表示", hidden: "非表示", folded: "折りたたみ", expanded: "展開",
     width: "チャットの幅", handed: "委任したタスクを表示", narrow: "狭い", wide: "広い", full: "全幅", keepScreenOn: "画面をオンのままにする", enterSends: "Enter で送信", returnNewLine: "Return で改行",
     composerButtons: "入力欄のボタン", artifacts: "アーティファクト（Claude Code）", suggestion: "提案", longPaste: "長い貼り付けをファイルにする", showReplies: "入力欄の上に表示",
-    addReply: "返信を追加", restoreReplies: "既定に戻す", reply: (n) => `クイック返信 ${n}`, removeReply: (n) => `クイック返信 ${n} を削除`, wrapCode: "長い行を折り返す",
+    addReply: "返信を追加", restoreReplies: "既定に戻す", reply: (n) => `クイック返信 ${n}`, removeReply: (n) => `クイック返信 ${n} を削除`, openFiles: "ファイルを開く", besidePane: "ペインの横", wholePage: "大きく", wrapCode: "長い行を折り返す",
   },
   terminal: {
     inputMode: "ターミナルの入力方法", direct: "直接入力", line: "入力欄", displayMode: "ターミナルの表示方法", fit: "画面に合わせる", wrap: "画面の幅で折り返す", original: "元の幅で表示",
@@ -93,6 +93,7 @@ export const words: SettingsWords = {
     enterSends: "オンのとき、このデバイスでは Enter で送信し、Shift+Enter で改行します。オフのとき、Enter は改行し、Ctrl+Enter（Mac は ⌘+Enter）で送信します。",
     longPaste: "このデバイスでは、1,500 文字以上または 25 行以上の貼り付けをテキストファイルとして添付します。「テキストとして貼り付け」で入力欄に戻せます。",
     showReplies: "ここに並べた返信を、入力欄の上にワンタップで送れるボタンとして表示します。すべてのデバイスに反映されます。タップすると自分で入力したのと同じように送信され、エージェントの作業中は順番を待ちます。エージェントが質問しているときや、入力欄に書きかけの文があるときは、ボタンは表示されません。",
+    openFiles: "広いウィンドウで、チャット、ターミナル、ファイル一覧のファイル名を押したときに開く場所です。ファイル上部のボタンでもう一方に移せます。",
     wrapCode: "このデバイスで、ファイルビューアと差分表示の長い行を次の行に折り返します。オフのときは、行が端からはみ出し、横にスクロールします。",
     inputMode: "このデバイスでターミナルのペインに入力する方法です。「直接入力」は押したキーをそのままターミナルに送り、「入力欄」はターミナルの下にテキスト欄を置いて、1 行を書き終えてから送ります。",
     displayMode: "このデバイスの画面にターミナルをどう合わせるかを選びます。「画面に合わせる」はこの画面の幅に合わせてターミナルのサイズを変え、「画面の幅で折り返す」は PC の幅を保ったまま長い行を折り返し、「元の幅で表示」は PC の幅のまま左右にスクロールして見ます。",

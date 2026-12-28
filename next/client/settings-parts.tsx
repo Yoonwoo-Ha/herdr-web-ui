@@ -33,11 +33,11 @@ export const Card = ({ title, note, group, children }: { title?: string | undefi
 export const Unreached = ({ pc: { connection, brief, name }, gone, itself }: { pc: PcView; gone: (pc: string) => string; itself: string }) => connection !== "live" && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">
   {brief || connection === "connecting" ? t.connection.connecting : connection === "update" || connection === "refused" ? `${name || itself}: ${t.connection[connection]}` : gone(name || itself)}</p>;
 /** What few look for. A search finds it like the rest. */
-export function Fold({ title, open = false, group, children }: { title: string; /** How it stands before somebody presses it. */ open?: boolean; group?: string; children: ReactNode }) {
+export function Fold({ title, open = false, group, children }: { title: string; /** How it stands before somebody presses it. */ open?: boolean; group?: string | undefined; children: ReactNode }) {
   const w = useContext(Words), all = useRef<HTMLDivElement>(null), [changed, setChanged] = useState(0);
   // as many as one could undo; the rows know
   useEffect(() => setChanged(all.current?.querySelectorAll("[data-changed]").length ?? 0));
-  return useContext(Sought).length > 0 ? <>{children}</> : <details className="group" data-group={group} tabIndex={-1} open={open}>
+  return useContext(Sought).length > 0 ? <>{children}</> : <details className="group outline-none" data-group={group} tabIndex={-1} open={open}>
     <summary className="flex min-h-8.5 cursor-pointer list-none items-center gap-2 rounded-md px-4.25 text-sm font-semibold text-dim hover:text-strong touch:min-h-11 [&::-webkit-details-marker]:hidden"><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{changed > 0 && w && <span className="ml-auto text-xs font-medium text-accent">{w.changed(changed)}</span>}</summary>
     <div ref={all} className="flex flex-col gap-5 pt-3">{children}</div>
   </details>;

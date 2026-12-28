@@ -7,7 +7,7 @@
 const PAGE = "/";
 /** The page is kept under a name that no address has: the worker of an earlier Ovis, which somebody may go back to, looks for its own at `/`. */
 const KEPT = "/~screens";
-const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|settings|new)(?:\/.*)?)?)$/;
+const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|file|settings|new)(?:\/.*)?)?)$/;
 /** The earlier page opens for a moment for what only that has, and says so in its address. */
 const isScreen = ({ pathname, searchParams }) => SCREEN.test(pathname) && !searchParams.has("today");
 /** So long the PC may take before the kept page is shown instead. Longer where that is not all here yet: what it lacks may be gone from a PC that is only slow. */

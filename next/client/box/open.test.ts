@@ -5,7 +5,7 @@ import type { Open } from "./open.ts";
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
 const { withBack, withNext } = await import("./back.ts");
-const { agentAt, change, frontOf, placeOf, tabsIn, withAgent, withOpen } = await import("./open.ts");
+const { agentAt, change, frontOf, placeOf, tabsIn, withAgent, withOpen } = await import("./open.ts"), { canReopen, close, reopen } = await import("./closed.ts");
 
 const at = (name: string) => ({ pane: "p", at: `file/${name}` });
 const shown = (all: readonly Open[]) => all.map((box) => box.at);
@@ -104,4 +104,33 @@ test("only the address of a box is one", () => {
   expect(placeOf("/pc/mini/pane/w1%3Ap2/file/src%2Fa.ts")).toEqual({ pc: "/pc/mini", pane: "w1:p2", at: "file/src%2Fa.ts" });
   expect(placeOf("/pane/p/changes")).toEqual({ pc: "", pane: "p", at: "changes" });
   expect(placeOf("/pane/p/terminal")).toBeNull();
+});
+
+test("what was closed last comes back first, but for that of a pane that is gone, and nothing twice", () => {
+  const w = "reopen|w", boxes = (): readonly Open[] => { let all: readonly Open[] = []; change(w, (now) => { all = now; return now; }); return all; }, shut = (name: string): void => close(w, boxes().find((box) => box.at === `file/${name}`)!.id);
+  for (const name of ["a.md", "b.md", "c.md"]) change(w, (all) => withOpen(all, at(name)));
+  change(w, (all) => withOpen(all, { pane: "gone", at: "file/d.md" }));
+  for (const name of ["a.md", "c.md", "d.md"]) shut(name);
+  expect(shown(boxes())).toEqual(["file/b.md"]);
+  reopen(w, (pane) => pane === "p");
+  expect([shown(boxes()), canReopen(w)]).toEqual([["file/b.md", "file/c.md"], true]);
+  reopen(w, () => true);
+  expect([shown(boxes()), canReopen(w)]).toEqual([["file/b.md", "file/c.md", "file/a.md"], false]);
+  reopen(w, () => true);
+  expect(boxes()).toHaveLength(3);
+});
+
+test("one that somebody has opened since is passed over, and one that is being edited keeps its place", () => {
+  const w = "reopen|busy", boxes = (): readonly Open[] => { let all: readonly Open[] = []; change(w, (now) => { all = now; return now; }); return all; }, shut = (name: string): void => close(w, boxes().find((box) => box.at === `file/${name}`)!.id);
+  for (const name of ["a.md", "b.md"]) change(w, (all) => withOpen(all, at(name)));
+  shut("a.md"); shut("b.md");
+  change(w, (all) => withOpen(all, at("b.md")));
+  expect(reopen(w, () => true)).toBe("p");
+  expect(shown(boxes())).toEqual(["file/b.md", "file/a.md"]);
+  // eight stand there at most, and the oldest of them is being written in
+  shut("a.md");
+  for (let i = 0; i < 7; i++) change(w, (all) => withOpen(all, at(`${i}.md`)));
+  const written = boxes().find((box) => box.at === "file/b.md")!.id;
+  reopen(w, () => true, [written]);
+  expect([shown(boxes()).includes("file/b.md"), shown(boxes()).includes("file/a.md"), boxes().length]).toEqual([true, true, 8]);
 });

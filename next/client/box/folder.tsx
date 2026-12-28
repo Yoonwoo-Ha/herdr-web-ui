@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronRight, Ellipsis, Eye, EyeOff, FilePlus, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, House, Link, RefreshCw, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Ellipsis, Eye, EyeOff, FilePlus, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, House, Link, RefreshCw, Search, Undo2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { Folder } from "../../protocol/v1.ts";
 import { copyTold } from "../copy.ts";
 import { composes } from "../keys.ts";
 import { More } from "../more.tsx";
 import { Clear, SEARCH, TOOL, useNarrow } from "../parts.tsx";
+import { language, since } from "../words.ts";
 import { t } from "./words.ts";
 import { type Face, Faces, next } from "./faces.tsx";
 import { alike, editOf, folderOf, linkToFile, lostBy, lostNow, madeNow, MOST_NAMED, make, nameOf, sizeOf } from "./files.ts";
@@ -85,6 +86,7 @@ export function FolderBox({ pc, pane, path, ends, folder, takes, reads, again }:
     { icon: hidden ? EyeOff : Eye, label: hidden ? t.hideHidden : t.showHidden, act: () => show(!hidden) },
     { icon: Link, label: t.copyPath, act: () => void copyTold(folder.path, "path") },
     { icon: RefreshCw, label: t.readAgain, act: again },
+    ...ends.reopen ? [{ icon: Undo2, label: t.reopenBox, act: ends.reopen }] : [],
   ]} />}>
     <div className="flex flex-none px-safe-2 pt-2"><Faces pc={pc} pane={pane} on={documents ? "documents" : "files"} turn={face} /></div>
     <div className="flex-none px-safe-2 pt-2"><label className="flex h-8 items-center gap-2 rounded-md border border-hair-strong bg-input px-2 text-dim focus-within:border-accent touch:h-11"><Search size={16} className="flex-none" />
@@ -133,7 +135,7 @@ function Found({ pc, pane, folder, words, documents, reads, hidden, list, entere
   const { of } = found, files = typeof found.files === "string" ? [] : found.files;
   return <>
     {files.length === 0 && <Line>{typeof found.files === "string" ? why(lostNow(pc, found.files)) : documents && !words ? t.noDocuments : t.noneNamed}</Line>}
-    <ul ref={list} data-of={of}>{files.map((path) => <li key={path}><a className={`${ROW} pl-2`} href={linkToFile(pc, pane.id, joined(folder.path, path))} title={path}><FileText size={16} className="flex-none text-dim" /><span className="max-w-full flex-none truncate">{nameOf(path)}</span><small className="min-w-0 truncate text-xs text-dim">{folderOf(path)}</small><Dot mark={markOf(joined(folder.path, path))} /></a></li>)}</ul>
+    <ul ref={list} data-of={of}>{files.map((path) => <li key={path}><a className={`${ROW} pl-2`} href={linkToFile(pc, pane.id, joined(folder.path, path))} title={path}><FileText size={16} className="flex-none text-dim" /><span className="min-w-0 truncate">{nameOf(path)}</span><small className="min-w-0 shrink-[9999] truncate text-xs text-dim">{folderOf(path)}</small>{found.changed?.has(path) && <time className="ml-auto flex-none text-xs text-dim" dateTime={new Date(found.changed.get(path)!).toISOString()} title={new Date(found.changed.get(path)!).toLocaleString(language)}>{since(found.changed.get(path)!, Date.now())}</time>}<Dot mark={markOf(joined(folder.path, path))} /></a></li>)}</ul>
     {found.first !== undefined && <Line>{t.firstDocuments(found.first)}</Line>}
     {!documents && files.length >= MOST_NAMED && <Line>{t.bestNamed(MOST_NAMED)}</Line>}
   </>;

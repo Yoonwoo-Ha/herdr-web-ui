@@ -66,6 +66,8 @@ export class ScriptedPc {
   changing: Promise<void> = Promise.resolve();
   /** By whole path, the texts on its disk. A path that begins nowhere is from the folder of its pane. */
   readonly files = new Map<string, string>();
+  /** When a document was written, by its path; without any this PC tells no times, as an older one. */
+  readonly written = new Map<string, number>();
   /** A deterministic in-memory tag for browser-side scripted file reads. */
   readonly #versions = new Map<string, { text: string; tag: number }>();
   #version(path: string, text: string): number {
@@ -551,7 +553,10 @@ export class ScriptedPc {
       await this.answering;
       return new Response(`  ${JSON.stringify(this.aside)}`, { headers: { "content-type": "application/x-ndjson" } });
     }
-    if (what === "files" && request.method === "GET") { const named = (query.get("named") ?? "").toLowerCase(), below = `${query.get("below") ?? (this.entities.get(`pane:${pane}`) as Pane | undefined)?.folder ?? "/home/me/shop"}/`; return Response.json({ files: [...this.files.keys()].filter((path) => path.startsWith(below)).map((path) => path.slice(below.length)).filter((path) => path.toLowerCase().includes(named) && !(query.has("plain") && /(?:^|\/)\./.test(path))) } satisfies NamedFiles); }
+    if (what === "files" && request.method === "GET") { const named = (query.get("named") ?? "").toLowerCase(), below = `${query.get("below") ?? (this.entities.get(`pane:${pane}`) as Pane | undefined)?.folder ?? "/home/me/shop"}/`; const at = (path: string): number | undefined => this.written.get(below + path), files = [...this.files.keys()].filter((path) => path.startsWith(below)).map((path) => path.slice(below.length)).filter((path) => path.toLowerCase().includes(named) && !(query.has("plain") && /(?:^|\/)\./.test(path)));
+      // those without a time come last, as from a PC
+      const timed = files.filter((path) => at(path) !== undefined).sort((one, other) => at(other)! - at(one)!);
+      return Response.json((query.has("documents") && this.written.size > 0 ? { files: [...timed, ...files.filter((path) => at(path) === undefined)], changed: timed.map((path) => at(path)!) } : { files }) satisfies NamedFiles); }
     if (what === "work") {
       const { pages, plan, tasks, handed, ...rest } = this.work.get(pane) ?? { tasks: [], plan: [] };
       this.worked += 1;
@@ -927,7 +932,7 @@ export class ScriptedPc {
     await this.reading;
     const part = Number(/^bytes=0-(\d+)$/.exec(request.headers.get("range") ?? "")?.[1] ?? NaN) + 1, long = text.length > 8 * 1024 * 1024;
     if (long && !part) return none(413, "too_large");
-    return send({ "content-type": path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".pdf") ? "application/pdf" : "text/plain; charset=utf-8", etag: tag(text), "content-disposition": `${query.has("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(path.split("/").at(-1)!)}`, allow: long ? "GET" : "GET, PUT", ...long && { "content-range": `bytes 0-${part - 1}/${text.length}` } }, long ? text.slice(0, part) : text, long ? 206 : 200);
+    return send({ "content-type": path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".pdf") ? "application/pdf" : path.endsWith(".zip") ? "application/octet-stream" : "text/plain; charset=utf-8", etag: tag(text), "content-disposition": `${query.has("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(path.split("/").at(-1)!)}`, allow: long ? "GET" : "GET, PUT", ...long && { "content-range": `bytes 0-${part - 1}/${text.length}` } }, long ? text.slice(0, part) : text, long ? 206 : 200);
   }
 
   /** Does what new work needs, and writes down the rest. */

@@ -34,7 +34,7 @@ export const words: SettingsWords = {
     defaultView: "窗格默认视图", auto: "自动", chat: "聊天", terminal: "终端", thinking: "显示思考过程", hidden: "隐藏", folded: "折叠", expanded: "展开",
     width: "聊天宽度", handed: "显示委派的任务", narrow: "窄", wide: "宽", full: "全宽", keepScreenOn: "保持屏幕常亮", enterSends: "按 Enter 发送", returnNewLine: "按 Return 换行",
     composerButtons: "输入框按钮", artifacts: "Artifact（Claude Code）", suggestion: "建议", longPaste: "将长文本粘贴为附件", showReplies: "显示在输入框上方",
-    addReply: "添加回复", restoreReplies: "恢复默认值", reply: (n) => `快捷回复 ${n}`, removeReply: (n) => `删除快捷回复 ${n}`, wrapCode: "长行自动换行",
+    addReply: "添加回复", restoreReplies: "恢复默认值", reply: (n) => `快捷回复 ${n}`, removeReply: (n) => `删除快捷回复 ${n}`, openFiles: "打开文件", besidePane: "在窗格旁", wholePage: "放大", wrapCode: "长行自动换行",
   },
   terminal: {
     inputMode: "终端输入模式", direct: "直接输入", line: "输入框", displayMode: "终端显示模式", fit: "适应屏幕", wrap: "按屏幕宽度换行", original: "按原始宽度显示",
@@ -93,6 +93,7 @@ export const words: SettingsWords = {
     enterSends: "开启时，在此设备上 Enter 发送消息，Shift+Enter 换行。关闭时，Enter 换行，Ctrl+Enter（Mac 上为 ⌘+Enter）发送。",
     longPaste: "在此设备上，粘贴 1,500 个字符或 25 行及以上的文本时，将其作为文本文件附加。选择“粘贴为文本”可将内容放回输入框。",
     showReplies: "把这里列出的回复显示为消息输入框上方的一键按钮，对所有设备生效。点按后会像你亲自输入一样发送；Agent 工作时，回复会排队等候。Agent 正在提问，或输入框中已有内容时，不显示这些按钮。",
+    openFiles: "在宽窗口中，按下聊天、终端或文件列表中的文件名时，文件在哪里打开。可用文件顶部的按钮移到另一处。",
     wrapCode: "在此设备上，文件查看器和差异视图中的长行会折到下一行。关闭时，长行会超出边缘，需要横向滚动。",
     inputMode: "在此设备上向终端窗格输入的方式：“直接输入”把每个按键直接发送到终端，“输入框”则在终端下方放一个文本框，先写好一行再发送。",
     displayMode: "终端窗格如何适应此设备的屏幕：“适应屏幕”按此屏幕的宽度调整终端大小；“按屏幕宽度换行”保持电脑上的宽度，并把长行自动换行；“按原始宽度显示”保持电脑上的宽度，可左右拖动查看。",

@@ -12,7 +12,6 @@ export const KEYS = {
   // these have a key once somebody gives them one
   workspaceBefore: [null, "previous-workspace"], workspaceAfter: [null, "next-workspace"], agentBefore: [null, "previous-agent"], agentAfter: [null, "next-agent"],
   newTab: [null, "new-tab"], renameTab: [null, "rename-tab"], splitRight: [null, "split-right"], splitDown: [null, "split-down"], zoom: [null, "zoom-pane"], closePane: [null, "close-pane"], closeTab: [null, "close-tab"],
-  // nothing here does this yet: it is known so that the key somebody gave it is not typed into a program
   reopen: [null, "reopen-panel"],
 } as const satisfies Record<string, readonly [string | null, string | null]>;
 export type Key = keyof typeof KEYS;

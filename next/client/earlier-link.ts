@@ -4,12 +4,12 @@ const NAMES = ["machine", "ws", "pane", "view", "file", "sidebar", "settings", "
 const PAGES = ["appearance", "chat", "terminal", "alerts", "shortcuts", "agents", "permissions", "models", "usage", "runtime", "devices", "github", "experimental", "about", "account"];
 /** The groups of the new settings that a link can lead to, by the page they stand on. */
 const GROUPS: Readonly<Record<string, readonly string[]>> = {
-  appearance: ["typography", "interface", "sidebar", "sidebar-more", "typography-more"], chat: ["conversation", "composer", "quick-replies", "file-viewer"], terminal: ["terminal-more"], alerts: ["alert-pcs"],
+  appearance: ["typography", "interface", "sidebar", "sidebar-more", "typography-more"], chat: ["conversation", "composer", "quick-replies", "file-viewer", "file-viewer-more"], terminal: ["terminal-more"], alerts: ["alert-pcs"],
   agents: ["agent-skills", "integrations", "install"], usage: ["accounts"], experimental: ["experimental-agents"], devices: ["devices", "remote-more", "sidebar-pcs", "devices-more", "phone-more", "relay", "relay-usage"], github: ["github-accounts"],
 };
 /** Those the earlier ones call otherwise or keep apart; after a slash the page that begins with it. */
 const CALLED: Readonly<Record<string, string>> = {
-  "chat-more": "conversation", "composer-more": "composer", "file-viewer-more": "file-viewer", links: "file-viewer", phone: "devices", remote: "devices", connect: "devices", "connect-others": "devices", pcs: "devices",
+  "chat-more": "conversation", "composer-more": "composer", links: "file-viewer", phone: "devices", remote: "devices", connect: "devices", "connect-others": "devices", pcs: "devices",
   "other-accounts": "accounts", "usage-accounts": "accounts", "usage-connection": "accounts", "plan-limits": "/usage", theme: "/appearance", terminal: "/terminal", alerts: "/alerts", shortcuts: "/shortcuts",
   "agents-installed": "/agents", "agent-models": "/models", "agent-claude": "/models", "agent-codex": "/models", "agent-permissions": "/permissions", runtime: "/runtime", github: "/github", experimental: "/experimental",
   account: "/account", updates: "/about", "herdr-update": "/about", telemetry: "/about",

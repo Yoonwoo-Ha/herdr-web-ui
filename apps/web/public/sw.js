@@ -282,7 +282,7 @@ const NEW_OVIS = /^\/(?:next|(?:pc\/[^/]+\/)?v1)(?:\/|$)/;
 /** Whether a build put the new screens' part of this worker behind it (scripts/service-worker-build.ts). */
 const HAS_SCREENS = false;
 /** The screens of the new Ovis on the page of a PC, which its part of this worker opens (next/client/sw.js). */
-const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|settings|new)(?:\/.*)?)?)$/;
+const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|file|settings|new)(?:\/.*)?)?)$/;
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;

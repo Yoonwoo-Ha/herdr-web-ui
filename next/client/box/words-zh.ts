@@ -13,7 +13,7 @@ export const zh: Words = {
   onlyBeginning: (here, all) => `仅显示 ${megabytes(all, Math.ceil)} 中的前 ${megabytes(here, Math.round)}。要阅读全部内容，请下载文件。`,
   noLine: (line, all) => `此文件共 ${all} 行，没有第 ${line} 行。`, notShownHere: (line) => `第 ${line} 行不在这里显示的部分中。`,
   pageOf: (n, all) => `第 ${n}/${all} 页`, goToPage: (n) => `转到第 ${n} 页`, firstPages: (n) => `仅显示前 ${n} 页。`, pictureLeftOut: "此页上的一张图片太大，无法显示。", pageNotShown: "无法显示此页。",
-  copyPath: "复制路径", download: "下载", openAlone: "在新标签页中打开", notShown: "Ovis 无法显示此文件。", unchanged: (n) => `${n} 行未更改`,
+  copyPath: "复制路径", download: "下载", openAlone: "在新标签页中打开", openRaw: "打开原始文件", copyLink: "复制链接", large: "放大显示", besidePane: "在窗格旁显示", reopenBox: "重新打开刚关闭的内容", notShown: "Ovis 无法显示此文件。", unchanged: (n) => `${n} 行未更改`,
   downloading: "正在下载…",
   downloaded: { saved: "已保存到“下载”。", again: "文件已收到。请再按一次“下载”。", too_large: "文件太大，无法保存到手机。请在电脑上下载。", update: "请更新 Ovis 应用以下载文件。", failed: "无法保存文件。" },
   lineAt: { added: (n) => `新增行 ${n}`, removed: (n) => `删除行 ${n}`, unchanged: (n) => `未更改行 ${n}` }, pickLine: "选择要添加备注的行。",

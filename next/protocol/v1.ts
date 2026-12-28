@@ -290,8 +290,9 @@ export type Finds = z.infer<typeof Finds>;
  * GET /v1/panes/:pane/files?named=: the files below its folder, or the one that `below` names, that somebody means by
  * these letters, by their paths from there, the likeliest first: 20 of them, or as many as `most` says, up to 100; `plain`: without what begins with a dot.
  * `documents`: all that are Markdown instead, up to 1000 of them, and `more` says whether there are others; an older PC then goes by the letters, and says nothing of that.
+ * They come with the one that was written last first, and `changed` has their times. Behind them, without one, come those whose time a slow disk did not tell; an older PC tells none.
  */
-export const NamedFiles = z.object({ files: z.array(z.string()), more: z.optional(z.boolean()) });
+export const NamedFiles = z.object({ files: z.array(z.string()), more: z.optional(z.boolean()), changed: z.optional(z.array(time)) });
 export type NamedFiles = z.infer<typeof NamedFiles>;
 
 /** A step of the plan an agent keeps: still open, what it does now, or done. */

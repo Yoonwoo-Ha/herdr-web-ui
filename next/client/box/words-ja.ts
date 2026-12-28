@@ -13,7 +13,7 @@ export const ja: Words = {
   onlyBeginning: (here, all) => `${megabytes(all, Math.ceil)} のうち最初の ${megabytes(here, Math.round)} だけを表示しています。すべて読むにはファイルをダウンロードしてください。`,
   noLine: (line, all) => `このファイルは ${all} 行です。${line} 行目はありません。`, notShownHere: (line) => `${line} 行目は、ここに表示されている部分にはありません。`,
   pageOf: (n, all) => `${n}/${all} ページ`, goToPage: (n) => `${n} ページへ移動`, firstPages: (n) => `最初の ${n} ページだけを表示しています。`, pictureLeftOut: "このページの画像は大きすぎて表示できません。", pageNotShown: "このページは表示できません。",
-  copyPath: "パスをコピー", download: "ダウンロード", openAlone: "新しいタブで開く", notShown: "Ovis では表示できないファイルです。", unchanged: (n) => `変更のない ${n} 行`,
+  copyPath: "パスをコピー", download: "ダウンロード", openAlone: "新しいタブで開く", openRaw: "元のファイルを開く", copyLink: "リンクをコピー", large: "大きく表示", besidePane: "ペインの横に表示", reopenBox: "最後に閉じたものを再度開く", notShown: "Ovis では表示できないファイルです。", unchanged: (n) => `変更のない ${n} 行`,
   downloading: "ダウンロード中…",
   downloaded: { saved: "ダウンロードに保存しました。", again: "ファイルを受け取りました。もう一度「ダウンロード」を押してください。", too_large: "大きすぎてスマートフォンに保存できません。PC でダウンロードしてください。", update: "ファイルをダウンロードするには Ovis アプリを更新してください。", failed: "ファイルを保存できませんでした。" },
   lineAt: { added: (n) => `追加行 ${n}`, removed: (n) => `削除行 ${n}`, unchanged: (n) => `未変更行 ${n}` }, pickLine: "メモする行を選んでください。",

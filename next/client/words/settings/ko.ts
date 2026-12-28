@@ -34,7 +34,7 @@ export const words: SettingsWords = {
     defaultView: "패널을 열 때 보기", auto: "자동", chat: "채팅", terminal: "터미널", thinking: "생각 표시", hidden: "숨김", folded: "접어서", expanded: "펼쳐서",
     width: "채팅 너비", handed: "맡긴 일 표시", narrow: "좁게", wide: "넓게", full: "전체", keepScreenOn: "화면 켜짐 유지", enterSends: "Enter로 보내기", returnNewLine: "Return으로 줄바꿈",
     composerButtons: "입력칸 버튼", artifacts: "생성한 페이지 목록 (Claude Code)", suggestion: "제안", longPaste: "긴 붙여넣기를 파일로 첨부", showReplies: "빠른 답장 표시",
-    addReply: "답장 추가", restoreReplies: "기본값으로 되돌리기", reply: (n) => `빠른 답장 ${n}`, removeReply: (n) => `빠른 답장 ${n} 삭제`, wrapCode: "긴 줄 바꿈",
+    addReply: "답장 추가", restoreReplies: "기본값으로 되돌리기", reply: (n) => `빠른 답장 ${n}`, removeReply: (n) => `빠른 답장 ${n} 삭제`, openFiles: "파일 열기", besidePane: "패널 옆에", wholePage: "크게", wrapCode: "긴 줄 바꿈",
   },
   terminal: {
     inputMode: "터미널 입력 방식", direct: "직접 입력", line: "입력창", displayMode: "터미널 표시 방식", fit: "화면에 맞춤", wrap: "화면 폭에 맞춰 줄바꿈", original: "원래 폭으로 보기",
@@ -92,6 +92,7 @@ export const words: SettingsWords = {
     enterSends: "켜면 이 기기에서 Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 끄면 Enter는 줄을 바꾸고 Ctrl+Enter(Mac은 ⌘+Enter)로 보냅니다.",
     longPaste: "이 기기에서 1,500자 이상 또는 25줄 이상을 붙여넣으면 텍스트 파일로 첨부합니다. ‘텍스트로 붙여넣기’를 누르면 입력창에 글이 들어갑니다.",
     showReplies: "여기에 적은 답장을 메시지 입력창 위에 한 번 눌러 보내는 버튼으로 보여 주며, 모든 기기에 함께 적용됩니다. 직접 입력한 것처럼 보내지므로, 에이전트가 작업 중이면 차례를 기다립니다. 에이전트가 질문 중이거나 입력창에 쓴 글이 있으면 버튼이 보이지 않습니다.",
+    openFiles: "넓은 창에서 채팅, 터미널, 파일 목록의 파일 이름을 누르면 파일이 열릴 곳입니다. 파일 위쪽의 버튼으로 다른 곳에 옮겨 볼 수 있습니다.",
     wrapCode: "이 기기에서 파일 보기와 비교 보기의 긴 줄을 다음 줄로 넘깁니다. 끄면 줄이 화면 밖으로 이어져 옆으로 스크롤합니다.",
     inputMode: "이 기기에서 터미널 패널에 입력하는 방식입니다. 직접 입력은 누르는 키를 터미널에 바로 보내고, 입력창은 터미널 아래에 글 상자를 두어 한 줄을 다 쓴 뒤에 보냅니다.",
     displayMode: "이 기기 화면에 터미널을 맞추는 방식입니다. 화면에 맞춤은 터미널을 이 화면 너비로 조절하고, 화면 폭에 맞춰 줄바꿈은 PC의 원래 너비를 유지한 채 긴 줄만 화면 폭에 맞춰 줄바꿈하며, 원래 폭으로 보기는 PC의 원래 너비를 그대로 두고 좌우로 드래그해 봅니다.",

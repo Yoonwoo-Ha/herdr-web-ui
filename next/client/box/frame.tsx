@@ -15,6 +15,10 @@ export interface Ends {
   leaves?: (does: (() => void) | null) => void;
   /** Shows another thing in this very box. `meant`: what its name stands for. */
   show: (at: string, meant?: boolean) => void;
+  /** Takes a file from its box to the whole page: a row of its menu, as a narrow box has no room for one more button. */
+  large?: (() => void) | undefined;
+  /** Opens the box again that was closed last, where there is one. */
+  reopen?: (() => void) | undefined;
   /** The address at which a link in it shows another file, where that is not a box of the pane. */
   linkFor?: (at: string) => string;
 }
@@ -28,9 +32,9 @@ export interface BoxProps { pc: PcView; pane: Pane; ends: Ends; covered?: boolea
 /** A box that hangs on a pane: what it shows, by name and place, and its tools. On a phone a place without room beside the name is left out, and no crumb of it stays. */
 export const Frame = ({ icon: Icon, name, place, whole, tools, said, before, after, onPointerDown, children }: Pick<Ends, "before" | "after"> & { icon: LucideIcon; name: string; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => (
   <section className={`box h-full min-h-0 min-w-0 flex-1 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
-    <header className="flex-none border-b border-hair bg-chrome pt-safe wide:pt-0">
-      {/* where a switch would leave no room for the name it stands below */}
-      <div className="flex h-12.75 items-center gap-1 px-safe-3 max-[389px]:has-[>nav]:h-auto max-[389px]:has-[>nav]:flex-wrap max-[389px]:has-[>nav]:gap-y-1.5 max-[389px]:has-[>nav]:py-2 max-[389px]:[&>nav]:order-last max-[389px]:[&>nav]:basis-full max-[389px]:[&>nav>*]:flex-1 max-[389px]:[&>nav>*]:justify-center wide:h-8 wide:pr-0.75 wide:pl-2.5 wide:text-xs wide:touch:h-11">
+    <header className="@container flex-none border-b border-hair bg-chrome pt-safe wide:pt-0">
+      {/* where a switch would leave no room for the name or the cross it stands below, on a small phone or in a narrow box */}
+      <div className="flex h-12.75 items-center gap-1 px-safe-3 @max-[389px]:has-[>nav]:h-auto! @max-[389px]:has-[>nav]:flex-wrap @max-[389px]:has-[>nav]:gap-y-1.5 @max-[389px]:has-[>nav]:py-2 @max-[389px]:[&>nav]:order-last @max-[389px]:[&>nav]:basis-full @max-[389px]:[&>nav>*]:flex-1 @max-[389px]:[&>nav>*]:justify-center wide:h-8 wide:pr-0.75 wide:pl-2.5 wide:text-xs wide:touch:h-11">
         {before || <Icon size={16} className="mr-1 flex-none text-dim wide:size-3.5" />}
         <h2 data-title className="flex min-w-0 flex-1 items-baseline gap-2 font-semibold tracking-tight text-strong max-wide:h-[1lh] max-wide:flex-wrap max-wide:overflow-hidden"><span className="max-w-full flex-none truncate">{name}</span>{place && <small className="min-w-0 truncate max-wide:flex-1 max-wide:basis-12 font-mono text-xs font-normal text-dim" title={whole}>{place}</small>}</h2>
         {tools}{after}

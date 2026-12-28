@@ -1,5 +1,5 @@
 import { afterAll, expect, it, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, promises, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, promises, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { Named } from "./named.ts";
@@ -41,7 +41,22 @@ it("finds the files somebody means, in a repository without what it ignores, and
   expect([await plain.find(home, "id_rsa"), await named.find(folder, "next.md")]).toEqual([[], []]);
   named.forget();
   expect(await named.find(folder, "next.md")).toEqual(["next.md"]);
-  expect(await named.documents(folder, true)).toEqual({ files: ["docs/how to order.md", "next.md"], more: false });
+  // the one that was written last is the first
+  utimesSync(join(folder, "docs/how to order.md"), 1_000, 1_000);
+  utimesSync(join(folder, "next.md"), 2_000, 2_000);
+  expect(await named.documents(folder, true)).toEqual({ files: ["next.md", "docs/how to order.md"], more: false, changed: [2_000_000, 1_000_000] });
+  // a disk that never answers for one keeps nobody waiting: that one comes last, without a time
+  const real = promises.stat, stuck = spyOn(promises, "stat").mockImplementation(((path: string) => path.endsWith("next.md") ? new Promise(() => {}) : real(path)) as typeof promises.stat);
+  const late = { files: ["docs/how to order.md", "next.md"], more: false, changed: [1_000_000] };
+  expect(await named.documents(folder, true)).toEqual(late);
+  // it is not asked for that one again and again meanwhile
+  expect(await named.documents(folder, true)).toEqual(late);
+  expect(stuck.mock.calls.filter(([path]) => String(path).endsWith("next.md"))).toHaveLength(1);
+  stuck.mockRestore();
+  // and one that a disk cannot tell of is there all the same
+  const failing = new Named(), fails = spyOn(promises, "stat").mockImplementation(((path: string) => path.endsWith("next.md") ? Promise.reject(Object.assign(new Error("the disk"), { code: "EIO" })) : real(path)) as typeof promises.stat);
+  expect(await failing.documents(folder, true)).toEqual(late);
+  fails.mockRestore();
   // whoever looks for a document is told that not all of them were looked at
   write(...Array.from({ length: 1_000 }, (_, i) => `shop/many/${i}.md`));
   named.forget();

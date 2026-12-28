@@ -150,7 +150,7 @@ export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, o
 /** Where these screens stood on the page of a PC before they came first. */
 export const FORMER = "/next";
 /** Whether `href`, as a link has it, leads to one of these screens and not to a file or to today's. */
-export const leadsIn = (href: string): boolean => HOME ? href.startsWith(`${HOME}/`) : /^\/(?:pc\/[^/?#]+\/)*(?:(?:pane|settings|new)(?=[/?#]|$)|(?=#|$))(?!.*[?&]today=)/.test(href);
+export const leadsIn = (href: string): boolean => HOME ? href.startsWith(`${HOME}/`) : /^\/(?:pc\/[^/?#]+\/)*(?:(?:pane|file|settings|new)(?=[/?#]|$)|(?=#|$))(?!.*[?&]today=)/.test(href);
 /** A visit to the earlier settings. Where these screens come first, closing them leads back to the one that is open now. */
 export const settingsAt = (page = "menu", section?: string): string => {
   const at = { settings: page, ...section && { section } };

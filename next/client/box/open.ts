@@ -25,7 +25,7 @@ export function placeOf(path: string): Place & { pc: string } | null {
 /** What it shows, however it was named. */
 export const thingAt = (at: string): string => at.split(";")[0]!;
 export const same = (one: Place, other: Place): boolean => thingAt(one.at) === thingAt(other.at) && (one.pane === other.pane || agentAt(one.at) !== undefined);
-const kindOf = ({ at }: Place): string => at.split("/")[0]!;
+export const kindOf = ({ at }: Place): string => at.split("/")[0]!;
 /** A file, a folder or what changed: each has a box of its own, and those that nobody pinned stand in one place, as tabs. */
 export const isFile = ({ at }: Place): boolean => at === "changes" || at.startsWith("file/");
 /** As many tabs stand there at most: one more takes the place of the one looked at longest ago. */

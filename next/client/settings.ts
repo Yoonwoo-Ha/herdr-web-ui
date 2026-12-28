@@ -103,6 +103,8 @@ export const settings = {
   get fileUi() { const size = fileSize(); return size === null ? null : size / 14; },
   /** A long line of a file goes on below. */
   get wraps() { return all["wrapCode"] === true; },
+  /** A file opens on the whole page and not beside its pane. By its own key alone: up to 0.5.19 the main record had this for everybody, chosen or not. */
+  get opensLarge() { return saved("ovis:file-open") === "popup"; },
   /** What changed in a file stands beside what it was, where there is room for both. */
   get besides() { return all["diffStyle"] === "split"; },
   get uiFont() { return font(saved("ovis:ui-font")); },
@@ -122,7 +124,7 @@ export function change(news: Record<string, unknown>): void {
   // the old client has its pins beside its settings, and goes by them
   if ("pinnedTabs" in news) remember("ovis:pinned-tabs", JSON.stringify(news["pinnedTabs"]));
 }
-const STORAGE_KEY = /^ovis:(?:settings|alert-filters|themes|custom-themes|ui-font|file-font-size|pc-load|enter-sends|expand-thinking|show-delegated-tasks|composer-(?:artifacts|attach-long-paste)|terminal-(?:display-mode|password-field|scrollback-mb|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button|predictive-echo(?:-underline)?)|key-bar(?:-(?:own|revision|haptics|custom-style))?|renderer|mirror-wrap|next-terminal-input|usage-(?:sort|source)|next-usage|sidebar-(?:context|agent-tree|hide-agents-list)|herdr-signs)$/;
+const STORAGE_KEY = /^ovis:(?:settings|alert-filters|themes|custom-themes|ui-font|file-font-size|file-open|pc-load|enter-sends|expand-thinking|show-delegated-tasks|composer-(?:artifacts|attach-long-paste)|terminal-(?:display-mode|password-field|scrollback-mb|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button|predictive-echo(?:-underline)?)|key-bar(?:-(?:own|revision|haptics|custom-style))?|renderer|mirror-wrap|next-terminal-input|usage-(?:sort|source)|next-usage|sidebar-(?:context|agent-tree|hide-agents-list)|herdr-signs)$/;
 export function refresh(keepPending = true): void {
   const fresh = fields(saved("ovis:settings")), filters = fields(saved("ovis:alert-filters"));
   for (const k of Object.keys(all)) if (!(k in fresh) && (!keepPending || !pending.has(k))) delete all[k];
