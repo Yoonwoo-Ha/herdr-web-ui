@@ -2,7 +2,8 @@ import { ALargeSmall, AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Br
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf, PREDICTIVE_ECHO_CHOICES } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
-import { alertsNow, byPhone, canAlert, permission, type Tried, tryAlert, TURNED, turnOff, turnOn, turnOnAnew } from "./alerts.ts";
+import { type Tried, tryAlert } from "./alert-try.ts";
+import { alertsNow, byPhone, canAlert, permission, TURNED, turnOff, turnOn, turnOnAnew } from "./alerts.ts";
 import { Awaited } from "./awaited.tsx";
 import { chatSettings, DEFAULT_REPLIES } from "./chat/settings.ts";
 import { copyTold } from "./copy.ts";

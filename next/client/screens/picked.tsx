@@ -1,7 +1,8 @@
 import { PanelRight, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { isCovered } from "../back.ts";
-import { agentAt, change as changeBoxes, withAgent } from "../box/open.ts";
+import { agentAt, change as changeBoxes } from "../box/open.ts";
+import { withAgent } from "../box/with-agent.ts";
 import { tellClosed } from "../closed.ts";
 import type { Drafts } from "../drafts.ts";
 import { go } from "../go.ts";

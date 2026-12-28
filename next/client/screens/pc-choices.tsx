@@ -4,11 +4,11 @@ import { mayOrder, orderAll } from "../arranged.ts";
 import { go, removed } from "../go.ts";
 import type { Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
-import { canBegin, isOn, movedPc, ownOf, pcOf, shownOf, workspacesOf } from "../pcs.ts";
+import { canBegin, isOn, ownOf, pcOf, shownOf, workspacesOf } from "../pcs.ts";
 import { refused } from "../refused.ts";
 import { LAST, recall, remember } from "../remember.ts";
 import { Rename } from "../rename.tsx";
-import { hidePc, orderPcs } from "../settings.ts";
+import { hidePc, orderPcs, settings } from "../settings.ts";
 import { Sure } from "../sure.tsx";
 import { fetch, HOME, isReached, screenAt } from "../way.ts";
 import { t } from "../words.ts";
@@ -17,6 +17,13 @@ import { words } from "./menu-words.ts";
 import type { Written } from "./list-menu.tsx";
 import { Failed, type Layout } from "./tabs.tsx";
 
+/** The order of all PCs once `pc` stands on the other side of the one before it (-1) or after it (1) in the list; null at that end. One that is not here now, or hidden, keeps its place in it. */
+function movedPc(pcs: readonly PcView[], pc: PcView, by: -1 | 1): string[] | null {
+  const named = ({ id }: PcView): string => id ?? "local", shown = shownOf(pcs), at = shown.indexOf(pc), next = at < 0 ? undefined : shown[at + by];
+  if (!next) return null;
+  const rest = [...new Set([...settings.pcOrder, ...pcs.map(named)])].filter((one) => one !== named(pc)), to = rest.indexOf(named(next)) + (by > 0 ? 1 : 0);
+  return [...rest.slice(0, to), named(pc), ...rest.slice(to)];
+}
 /** So many letters the name of a PC can have. */
 const MOST = 100;
 

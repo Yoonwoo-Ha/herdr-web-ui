@@ -2,7 +2,7 @@ import type { AlertDevice, AlertKey } from "../protocol/v1.ts";
 import { within } from "./outbox.ts";
 import { recall, remember } from "./remember.ts";
 import { alertsOf, alertsOff, refresh, setAlerts, settings, touch } from "./settings.ts";
-import { alerts, fetch, PAGE, SERVED, type Tried, troubled } from "./way.ts";
+import { alerts, fetch, PAGE, SERVED, troubled } from "./way.ts";
 import { language } from "./words.ts";
 import { worker } from "./worker.ts";
 
@@ -126,18 +126,6 @@ export async function alertTrouble(): Promise<"unmade" | "refused" | null | unde
   return is ? "refused" : null;
 }
 
-export type { Tried } from "./way.ts";
-/** Sends one to this device, now. */
-export async function tryAlert(): Promise<Tried> {
-  if (alerts) return alerts.test();
-  const subscription = await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription();
-  if (!subscription) return "missing";
-  const answer = await fetch("/api/push/test", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: subscription.endpoint }), signal: within(READY_MS) });
-  // whatever stands before the PC may answer with a page of its own
-  if (answer.status === 204) return "sent";
-  const said = await answer.json().catch(() => null) as { error?: { code?: string } } | null;
-  return ({ subscription_not_found: "missing", subscription_gone: "gone", read_only: "watch" } as const)[said?.error?.code ?? ""] ?? "failed";
-}
 
 /** Gives this device's address up, here and at the PC; `heard`: and is not done before that answers. */
 async function leave(heard = false): Promise<void> {

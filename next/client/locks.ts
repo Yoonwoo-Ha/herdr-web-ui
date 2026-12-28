@@ -6,7 +6,6 @@ import { within } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { ownOf, paneOf, pcOf, pinsIn, tabsOf, todays, workspacesOf } from "./pcs.ts";
 import { refused } from "./refused.ts";
-import { editShared } from "./shared-edit.ts";
 import { fetch } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -34,9 +33,13 @@ export function isLocked(pc: PcView, pane: Pane): boolean {
 export const keepsLocks = (pc: PcView): boolean => pcOf(pc)?.locks === true;
 /** The pin of an agent that such an older one tells to be locked, as it is by today's Ovis: that keeps it with the settings. */
 const oldLock = (pc: PcView, pane: Pane): Pin | undefined => pinsIn(pcs).find(({ on, kind, id, locked }) => locked && (on === pc || (pc.twin === true && on.server === pc.server)) && kind === "pane" && id === todays(pane));
-async function letGo({ pc, id }: Pin): Promise<string | null> {
-  const key = `${pc ?? "local"}:${id}`;
-  return editShared(ownOf(pcs), ["agentLocks", "lockedAgents"], ({ lockedAgents: all }) => Array.isArray(all) && all.includes(key) ? { lockedAgents: all.filter((one) => one !== key) } : null);
+async function letGo(on: PcView, pane: Pane, { pc, id }: Pin, isLast: () => boolean): Promise<string | null> {
+  const key = `${pc ?? "local"}:${id}`, part = await import("./shared-edit.ts").catch(() => null), now = pcs.find(({ address }) => address === on.address);
+  // it was locked again meanwhile
+  if (!isLast()) return null;
+  // it was updated meanwhile, and keeps the lock itself
+  if (now && keepsLocks(now)) return ask(on, pane, false);
+  return part === null ? t.notDone : part.editShared(ownOf(pcs), ["agentLocks", "lockedAgents"], ({ lockedAgents: all }) => Array.isArray(all) && all.includes(key) ? { lockedAgents: all.filter((one) => one !== key) } : null);
 }
 
 /** The locked agent that would end with one of these changes at the PC there. */
@@ -56,9 +59,10 @@ export async function lock(pc: PcView, pane: Pane, on: boolean): Promise<string 
   const key = keyOf(pc, pane), mine = (asked.get(key) ?? 0) + 1, old = on || keepsLocks(pc) ? undefined : oldLock(pc, pane);
   asked.set(key, mine);
   settle(key, on);
+  const isLast = (): boolean => asked.get(key) === mine;
   /** Unless it was asked for again since. */
-  const over = (): void => { if (asked.get(key) === mine) settle(key, undefined); };
-  const why = await (old ? letGo(old) : ask(pc, pane, on));
+  const over = (): void => { if (isLast()) settle(key, undefined); };
+  const why = await (old ? letGo(pc, pane, old, isLast) : ask(pc, pane, on));
   if (why !== null) over(); else setTimeout(over, SETTLES_MS);
   return why;
 }

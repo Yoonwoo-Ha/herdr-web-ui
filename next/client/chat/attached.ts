@@ -1,6 +1,3 @@
-/** What browsers show as a picture by its name, though not each of them all: Safari alone has HEIC and TIFF. */
-export const PICTURE = /\.(?:png|jpe?g|jfif|gif|webp|avif|bmp|tiff?|hei[cf]|ico|svg)$/i;
-
 /**
  * A file that went with a message stands after its words, on a line of its own (next/server/talk.ts), several pictures with
  * their numbers: the whole path, by the name it was put there with (next/server/upload.ts). With anything else on the line,

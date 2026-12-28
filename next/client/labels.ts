@@ -1,5 +1,5 @@
-import { PICTURE } from "./chat/attached.ts";
 import type { Attached } from "./outbox.ts";
+import { PICTURE } from "./picture-name.ts";
 
 /** What stands for a picture in the words of a message, in every language: the agent reads it too, and finds its number again before the path. */
 export const labelOf = (n: number): string => `[Image #${n}]`;

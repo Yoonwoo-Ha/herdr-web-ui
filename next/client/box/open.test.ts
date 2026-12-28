@@ -5,7 +5,7 @@ import type { Open } from "./open.ts";
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
 const { withBack, withNext } = await import("./back.ts");
-const { agentAt, change, frontOf, placeOf, tabsIn, withAgent, withOpen } = await import("./open.ts"), { canReopen, close, reopen } = await import("./closed.ts");
+const { agentAt, change, frontOf, placeOf, tabsIn, withOpen } = await import("./open.ts"), { withAgent } = await import("./with-agent.ts"), { canReopen, close, reopen } = await import("./closed.ts");
 
 const at = (name: string) => ({ pane: "p", at: `file/${name}` });
 const shown = (all: readonly Open[]) => all.map((box) => box.at);
