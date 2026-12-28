@@ -8,7 +8,7 @@ import { homedir } from "./homes.ts";
 const NAMES = 5_000, TOP_BYTES = 8_192, WHOLE_BYTES = 2_000_000;
 
 /** The first bytes of a plain file, or `whole` of it; null for what is none or longer. A pipe of that name would never end. */
-async function text(path: string, whole = false, flags = 0): Promise<string | null> {
+export async function text(path: string, whole = false, flags = 0): Promise<string | null> {
   try {
     await using file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | flags);
     const { size, ...is } = await file.stat().then((of) => ({ size: of.size, file: of.isFile() }));
@@ -24,7 +24,7 @@ const parsed = (parse: (text: string) => unknown) => async (file: string): Promi
 export const json = parsed(Bun.JSONC.parse), toml = parsed(Bun.TOML.parse), yaml = parsed(Bun.YAML.parse);
 
 /** What is in a folder, as long as there is room for more names; `shows`: which of the hidden ones too. */
-async function inside(folder: string, room: { left: number }, shows?: (name: string) => boolean): Promise<{ folders: string[]; files: string[] }> {
+export async function inside(folder: string, room: { left: number } = { left: NAMES }, shows?: (name: string) => boolean): Promise<{ folders: string[]; files: string[] }> {
   const found = { folders: [] as string[], files: [] as string[] };
   try {
     for await (const entry of await opendir(folder)) {
