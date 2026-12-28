@@ -3440,19 +3440,20 @@ export const TERMINAL_WAYS: Ways = {
     equal(pc.layouts.length, 1);
     // from a menu, which gives the keyboard back to where it was: the one of a right click, by a click and by a key, and the one of a button
     const split = page.getByRole("menuitem", { name: "Split right" }), tab = page.locator(".pane nav [data-on]");
-    const menu = async (opens: () => Promise<void>): Promise<void> => { while (await split.count() === 0) { await opens(); await Bun.sleep(300); } };
-    await menu(() => page.locator(".pane-canvas").click({ button: "right" }));
+    // one press is enough also before the part that has the menu is here: it is kept, and a second one would meet the menu that comes for the first
+    const menu = async (): Promise<void> => { await page.locator(".pane-canvas").click({ button: "right" }); await see(split); };
+    await menu();
     await split.click();
     await page.keyboard.type("pwd\n");
     await at("new2");
     await until(() => pc.terminal("new2").typed === "pwd\r");
-    await menu(() => page.locator(".pane-canvas").click({ button: "right" }));
+    await menu();
     await split.focus();
     await page.keyboard.press("Enter");
     await page.keyboard.type("who\n");
     await at("new3");
     await until(() => pc.terminal("new3").typed === "who\r");
-    await menu(async () => { await tab.locator("[aria-haspopup=menu]").press("Enter"); });
+    await tab.locator("[aria-haspopup=menu]").press("Enter");
     await split.click();
     await page.keyboard.type("id\n");
     await at("new4");
@@ -3497,8 +3498,9 @@ export const TERMINAL_WAYS: Ways = {
     add("two", alone("two"));
     await open("/pane/one/terminal");
     await until(has);
+    // one press is enough also before the part that has the menu is here: it is kept, and a second one would meet the menu that comes for the first
     const split = page.getByRole("menuitem", { name: "Split right" }), choose = async (): Promise<void> => {
-      while (await split.count() === 0) { await page.locator(".pane-canvas").first().click({ button: "right" }); await Bun.sleep(300); }
+      await page.locator(".pane-canvas").first().click({ button: "right" });
       await split.click();
     };
     // the PC refuses: who has typed nothing goes on where they were
