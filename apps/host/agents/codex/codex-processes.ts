@@ -159,6 +159,25 @@ export async function openRollouts(paneId: string, home: string, known?: Process
   return { codexProcesses, processes, ...await readHeldRollouts(codexProcesses, home) };
 }
 
+/** So many files of a process are looked at, and so often anew where one of them was closed meanwhile. */
+const FILES = 512, LOOKS = 5;
+/**
+ * What each open file of a process is called. A program opens and closes files all the time, and one that is gone before its name
+ * was read says nothing of the others: so all are looked at anew. `complete`: every one was read, in one look.
+ */
+function openFiles(pid: number): { files: { link: string; target: string }[]; complete: boolean } {
+  for (let looks = 1; ; looks++) {
+    let descriptors: string[], complete = true, gone = false;
+    try { descriptors = readdirSync(`/proc/${pid}/fd`); } catch { return { files: [], complete: false }; }
+    if (descriptors.length > FILES) complete = false;
+    const files = descriptors.slice(0, FILES).flatMap((descriptor) => {
+      const link = `/proc/${pid}/fd/${descriptor}`;
+      try { return [{ link, target: readlinkSync(link) }]; } catch (error) { complete = false; gone ||= (error as NodeJS.ErrnoException).code === "ENOENT"; return []; }
+    });
+    if (!gone || looks === LOOKS) return { files, complete };
+  }
+}
+
 export async function readHeldRollouts(codexProcesses: readonly { readonly pid: number }[] | "all-codex", home: string) {
   const open = new Set<string>();
   // the exact dev:ino of the file each held rollout is, as the process holds it: a rename over its path cannot change it (#3402)
@@ -208,13 +227,10 @@ export async function readHeldRollouts(codexProcesses: readonly { readonly pid: 
   if (codexProcesses === "all-codex") return { open, held, complete };
   for (const process of codexProcesses) {
     if (globalThis.process.platform === "darwin") continue;
-    let descriptors: string[];
-    try { descriptors = readdirSync(`/proc/${process.pid}/fd`); } catch { complete = false; continue; }
-    if (descriptors.length > 512) complete = false;
-    for (const descriptor of descriptors.slice(0, 512)) {
+    const all = openFiles(process.pid);
+    complete &&= all.complete;
+    for (const { link, target } of all.files) {
       try {
-        const link = `/proc/${process.pid}/fd/${descriptor}`;
-        const target = readlinkSync(link);
         if (!target.endsWith(".jsonl")) continue;
         const path = codexRolloutPath(target, home);
         if (!path) continue;

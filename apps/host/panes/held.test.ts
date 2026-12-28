@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +63,24 @@ it("takes a Pi of which nothing is told for one without a proof, and one whose r
   const running = { folder: "/shop", processes: [], session: null }, report = { agent: "pi", source: "herdr:pi", kind: "path", value: "/nowhere/a.jsonl" };
   const read = (more: object) => heldBy("pi", "p", { ...running, ...more }, "herdr", true);
   expect([await read({}), await read({ report })]).toEqual([undefined, null]);
+});
+
+linux("a file that the foreground Codex closes while its open ones are read leaves its rollout proven, and one whose files are never all read proves none", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "codex-closes-")), sessions = join(dir, "sessions"), id = crypto.randomUUID(), path = join(sessions, `rollout-2026-12-20T10-20-30-${id}.jsonl`);
+  mkdirSync(sessions);
+  writeFileSync(path, JSON.stringify({ type: "session_meta", payload: { id, source: "cli" } }) + "\n");
+  const child = Bun.spawn([process.execPath, "-e", 'require("node:fs").openSync(process.env.FILE,"r"); console.log("ready");setTimeout(() => {}, 15000)'], { env: { HOME: dir, CODEX_HOME: dir, FILE: path }, stdout: "pipe" });
+  try {
+    await child.stdout.getReader().read();
+    const real = fs.readdirSync, folder = `/proc/${child.pid}/fd`;
+    // a number that stands in the listing, and is no file any more as its name is asked for
+    for (const [times, claim] of [[1, path], [Infinity, null]] as const) {
+      let looks = 0;
+      using _listed = spyOn(fs, "readdirSync").mockImplementation(((at: string, ...more: []) => { const all = real(at, ...more); return at === folder && looks++ < times ? [...all, "99999"] : all; }) as typeof fs.readdirSync);
+      expect([times, await heldBy("codex", "p", { folder: "/shop", processes: [{ pid: child.pid, argv: ["codex"] }], session: null }, "herdr-core", true)]).toEqual([times, claim]);
+      expect(looks).toBeGreaterThan(1);
+    }
+  } finally { child.kill(); await child.exited; rmSync(dir, { recursive: true, force: true }); }
 });
 
 linux("an open rollout belongs to the foreground Codex, never to another viewer of its daemon", async () => {
