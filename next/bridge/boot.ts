@@ -34,7 +34,10 @@ const opensToday = (serverId: string, blocked?: "relay" | "network"): void => {
   // the first page of that PC says what is wrong, and leads on to the earlier client where the PC is as old as that
   location.replace(there.replace(beforeAt(page), `/s/${page}/`));
 };
-const pcs = import("./pcs.ts").then(({ PhonePcs }) => new PhonePcs(shown, opensToday));
+// a PC newer than this page brings the page of now, once in a tab, but not where somebody has typed into this one: that may be kept nowhere, and the next start brings it
+let typed = false;
+window.addEventListener("input", () => { typed = true; }, { capture: true, once: true });
+const pcs = import("./pcs.ts").then(({ PhonePcs, loadedAnew }) => new PhonePcs(shown, opensToday, undefined, undefined, (serverId, version) => serverId === page && !leaving && !typed && loadedAnew(serverId, version, () => typed)));
 // this device may have been told to forget the PC since
 void pcs.then((all) => all.find(page)).then((pc) => { if (!pc) opensToday(page); }, () => { opensToday(page); });
 /** Whether another PC is connected on the first page of these screens. */

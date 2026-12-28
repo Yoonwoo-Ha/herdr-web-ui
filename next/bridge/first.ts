@@ -13,6 +13,7 @@ import { forgetPairing, pairHere, type RelayOffer, takePendingKey } from "./lib/
 import { signInFor } from "./lib/account/heldSignIn.ts";
 import { linkOf } from "./lib/account/links.ts";
 import { trySignInKey } from "./lib/account/signInKey.ts";
+import { appShell, STORE_PAGES } from "./lib/appShell.ts";
 import { callNative, hasNativeMethod, hasNativePlugin, inNativeApp } from "./lib/nativeApp.ts";
 import { thisDeviceLabel } from "./lib/phone.ts";
 import { clearPcRefusal } from "./lib/relay/pcRefusals.ts";
@@ -41,6 +42,8 @@ const SCANNER = "CapacitorBarcodeScanner", SHELL = "HerdrShell";
 const go = (place: string): void => { location.replace(place); };
 const warn = (what: string, error: unknown): void => { console.warn(`Ovis: ${what}`, error instanceof Error ? error.name : ""); };
 
+/** Where a newer one of this app is had. */
+const platform = appShell()?.platform;
 /** What somebody is asked about: a PC by the relay, or the page of one by its address, which takes the code there by itself. */
 let asked: PendingPairing | URL | null = null, ended: Entrance["ended"];
 const { serverId, offer, damaged } = shellEntry(entered);
@@ -180,6 +183,7 @@ async function start(): Promise<void> {
     pcs: () => shown.list().flatMap(({ server, name }) => server ? [{ id: server, name: name || server.slice(0, 8) }] : []),
     follow: (changed) => { shown.follow(changed); },
     visit, pair, open,
+    ...platform && { store: STORE_PAGES[platform] },
     ...hasNativePlugin(SCANNER) && { scan },
   });
 }

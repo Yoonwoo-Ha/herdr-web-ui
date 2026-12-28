@@ -33,9 +33,9 @@ const fake = new FakeAccountService();
 Object.assign(fake, { opensAll: true, deviceRemoval: true });
 fake.signInAs("github", "acct_mine");
 
-async function startPc(name: string) {
+async function startPc(name: string, versions: { readonly serverVersion?: string; readonly minSupportedClient?: string } = {}) {
   const stateDir = mkdtempSync(join(root, "state-")), synced = Promise.withResolvers<void>();
-  const service = new RelayService({ stateDir, relay: RELAY, accountService: ACCOUNT, accountFetch: fake.fetch, connect: (url) => {
+  const service = new RelayService({ ...versions, stateDir, relay: RELAY, accountService: ACCOUNT, accountFetch: fake.fetch, connect: (url) => {
     const socket = new WebSocket(relayAt(url));
     socket.addEventListener("message", ({ data }) => { if (typeof data === "string" && data.includes('"sync"')) synced.resolve(); });
     return socket;
@@ -115,6 +115,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const inNew = async (page: Page, id: string): Promise<void> => { await page.waitForURL((url) => url.href.startsWith(`${APP}/s/${id}/next/#/`)); await page.locator(".list, .pane").first().waitFor(); };
 /** Nobody presses faster than they can read (useMeant). */
 const read = async (page: Page): Promise<void> => { await button(page, "Connect").waitFor(); await page.waitForFunction((from) => performance.now() - from > 900, await page.evaluate(() => performance.now())); };
+const until = async (said: Promise<void>, what: string): Promise<void> => { let late: ReturnType<typeof setTimeout> | undefined; try { await Promise.race([said, new Promise<never>((_, fail) => { late = setTimeout(() => { fail(new Error(`${what} did not come`)); }, 20_000); })]); } finally { clearTimeout(late); } };
 const links = (offer: RelayOffer): string => encodeOffer(offer, APP);
 const enrolled = (pc: typeof desk): number => pc.devices.list(null).length;
 
@@ -305,6 +306,37 @@ try {
   assert.ok(page.url().startsWith(APP), "nothing is opened before somebody says so");
   await button(page, "Cancel").tap();
   note("an address that brings a code asks first too");
+
+  const later = await startPc("Later", { serverVersion: "99.0.0", minSupportedClient: "99.0.0" });
+  for (const bundled of [false, true]) {
+    const { context: own, page: at } = await device(), offer = await later.offer(), inPage = `/s/${offer.server_id}/next/`;
+    if (bundled) await own.addInitScript(() => { (window as { __ovisAppShell?: unknown }).__ovisAppShell = { bundled: true, platform: "android" }; });
+    let loads = 0;
+    const anew = Promise.withResolvers<void>();
+    at.on("request", (request) => { if (request.isNavigationRequest() && new URL(request.url()).pathname === inPage && (loads += 1) === 2) anew.resolve(); });
+    await at.goto(links(offer));
+    await read(at);
+    await button(at, "Connect").tap();
+    if (bundled) {
+      const says = at.getByRole("alert").getByText("Update the app.");
+      await says.waitFor();
+      assert.equal(loads, 0, "the first page says it before it leads on");
+      await at.goto(`${APP}${inPage}#/`);
+      await at.waitForURL((url) => url.pathname === `/s/${offer.server_id}/`);
+      await says.waitFor();
+      assert.equal(await at.getByRole("link", { name: "Open the store" }).getAttribute("href"), "https://play.google.com/store/apps/details?id=sh.ovis.app");
+      await shot(at, "app-old");
+    } else {
+      await until(anew.promise, "the page of now");
+      await inNew(at, offer.server_id);
+      await at.getByText("Connecting…").waitFor({ state: "hidden" });
+      assert.ok(await at.getByRole("alert").count() === 0);
+    }
+    assert.equal(loads, bundled ? 1 : 2, "a page is loaded anew once, and an app's leads back to those words once");
+    await own.close();
+  }
+  await later.app.stop();
+  note("a page of app.ovis.sh older than a PC goes for the page of now once, and an app that the PC takes no more is told to be updated");
 
   if (old) {
     const kept = await device({ viewport: { width: 1300, height: 900 }, isMobile: false, hasTouch: false }), offer = await desk.offer();

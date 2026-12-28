@@ -12,6 +12,7 @@ const en = {
     relay: { title: "Connection blocked: the relay changed the security offer", text: (name: string) => `This device did not connect to ${name}: the relay edited the security offer on its way, and no direct path to ${name} connected either. No session was opened on this connection. Try again later, or from another network.` },
     network: { title: "Connection blocked: the network changed the security offer", text: (name: string) => `This device did not connect to ${name}: something on this network edited the security offer on its way. No session was opened on this connection. Try again from another network.` },
   },
+  store: "Open the store",
   why: {
     off: "The PC does not answer. See that it is on and online, and that Ovis runs there.", relay: "The Ovis relay cannot be reached just now. Check your connection.", older: "Ovis on the PC and here do not fit together. Update both.", pc_older: "Ovis on that PC is too old for these screens. Update it there.", app_older: "This app is too old for that PC. Update the app.",
     unknown: "This device does not know that PC. Sign in to its account, or connect it with a QR code.", removed: "That PC has removed this device. Connect it again with a new QR code.", not_in: "That PC does not let this device in. Sign in to its account, or connect it with a new QR code.",
@@ -31,6 +32,7 @@ const ko: typeof en = {
     relay: { title: "연결 차단: 릴레이가 보안 협상 내용을 바꿨어요", text: (name) => `이 기기는 ${name} PC에 연결하지 않았어요. 릴레이가 오가는 길에 보안 협상 내용을 고쳤고, ${name} PC로 가는 직접 경로도 연결되지 않았어요. 이 연결에서는 세션이 열리지 않았어요. 나중에 다시 시도하거나 다른 네트워크에서 시도하세요.` },
     network: { title: "연결 차단: 네트워크가 보안 협상 내용을 바꿨어요", text: (name) => `이 기기는 ${name} PC에 연결하지 않았어요. 이 네트워크의 무언가가 오가는 길에 보안 협상 내용을 고쳤어요. 이 연결에서는 세션이 열리지 않았어요. 다른 네트워크에서 다시 시도하세요.` },
   },
+  store: "스토어 열기",
   why: {
     off: "PC가 응답하지 않아요. PC가 켜져 있고 인터넷에 연결됐는지, Ovis가 실행 중인지 확인하세요.", relay: "지금 Ovis 릴레이에 연결할 수 없어요. 인터넷 연결을 확인하세요.", older: "PC와 여기의 Ovis 버전이 서로 맞지 않아요. 둘 다 업데이트하세요.", pc_older: "그 PC의 Ovis가 오래돼서 이 화면을 쓸 수 없어요. PC에서 업데이트하세요.", app_older: "이 앱이 오래돼서 그 PC에 연결할 수 없어요. 앱을 업데이트하세요.",
     unknown: "이 기기가 모르는 PC예요. 그 PC의 계정으로 로그인하거나 QR 코드로 연결하세요.", removed: "그 PC에서 이 기기를 제거했어요. 새 QR 코드로 다시 연결하세요.", not_in: "그 PC가 이 기기를 들여보내지 않아요. 그 PC의 계정으로 로그인하거나 새 QR 코드로 연결하세요.",
@@ -50,6 +52,7 @@ const ja: typeof en = {
     relay: { title: "接続をブロック: リレーがセキュリティのネゴシエーション内容を変更しました", text: (name) => `このデバイスは ${name} に接続しませんでした。リレーが途中でセキュリティのネゴシエーション内容を書き換え、${name} への直接経路もつながりませんでした。この接続ではセッションは開かれていません。しばらくしてから、または別のネットワークから再試行してください。` },
     network: { title: "接続をブロック: ネットワークがセキュリティのネゴシエーション内容を変更しました", text: (name) => `このデバイスは ${name} に接続しませんでした。このネットワーク上の何かが途中でセキュリティのネゴシエーション内容を書き換えました。この接続ではセッションは開かれていません。別のネットワークから再試行してください。` },
   },
+  store: "ストアを開く",
   why: {
     off: "PC が応答しません。PC の電源とネットワーク、Ovis が動いているかを確認してください。", relay: "現在、Ovis リレーに接続できません。ネットワークを確認してください。", older: "PC とこちらの Ovis のバージョンが合いません。両方を更新してください。", pc_older: "その PC の Ovis は古く、この画面を使えません。PC で更新してください。", app_older: "このアプリは古く、その PC に接続できません。アプリを更新してください。",
     unknown: "このデバイスが知らない PC です。その PC のアカウントでサインインするか、QR コードで接続してください。", removed: "その PC でこのデバイスが削除されました。新しい QR コードで接続し直してください。", not_in: "その PC はこのデバイスを許可していません。その PC のアカウントでサインインするか、新しい QR コードで接続してください。",
@@ -69,6 +72,7 @@ const zh: typeof en = {
     relay: { title: "连接已阻止：中继篡改了安全协商内容", text: (name) => `此设备未连接到 ${name}：中继在途中篡改了安全协商内容，到 ${name} 的直连路径也未能连接。此连接上没有打开会话。请稍后重试，或换一个网络再试。` },
     network: { title: "连接已阻止：网络篡改了安全协商内容", text: (name) => `此设备未连接到 ${name}：此网络中的某个环节在途中篡改了安全协商内容。此连接上没有打开会话。请换一个网络再试。` },
   },
+  store: "打开应用商店",
   why: {
     off: "电脑没有响应。请确认它已开机并联网，且 Ovis 正在运行。", relay: "目前无法连接 Ovis 中继。请检查网络。", older: "电脑和这里的 Ovis 版本不匹配。请都更新。", pc_older: "那台电脑上的 Ovis 版本过旧，无法使用此界面。请在电脑上更新。", app_older: "此应用版本过旧，无法连接那台电脑。请更新应用。",
     unknown: "此设备不认识那台电脑。请登录它的账号，或用二维码连接。", removed: "那台电脑已移除此设备。请用新的二维码重新连接。", not_in: "那台电脑不允许此设备进入。请登录它的账号，或用新的二维码连接。",

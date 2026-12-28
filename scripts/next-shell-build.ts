@@ -44,13 +44,18 @@ const nameConnection: IndexHtmlTransformHook = (_html, { bundle, chunk }) => {
 interface Built { readonly type: "asset" | "chunk"; readonly fileName: string; readonly source?: string | Uint8Array; readonly code?: string }
 
 export function nextShell(): Plugin {
-  let files: readonly Built[] = [];
+  let files: readonly Built[] = [], version: unknown;
   return {
     name: "next-shell",
     apply: "build",
+    // what tells whether it goes together with a PC (next/bridge/lib/relay/fits.ts) is that of the build it is a part of
+    configResolved({ define }) {
+      version = define?.["__APP_VERSION__"];
+      if (version === undefined) throw new Error("the new screens would not know which version of the app they are");
+    },
     async buildStart() {
       const page = (extra: UserConfig = {}, plugins: Plugin[] = []) => build({
-        configFile: join(CLIENT, "vite.config.ts"), base: "/", publicDir: false, logLevel: "warn",
+        configFile: join(CLIENT, "vite.config.ts"), base: "/", publicDir: false, logLevel: "warn", define: { __APP_VERSION__: version },
         plugins: [{ name: "next-shell-entry", transformIndexHtml: { order: "pre", handler: (html) => nextIndexHtml(html, process.env) } }, ...plugins],
         build: { write: false, rolldownOptions: { ...extra.build?.rolldownOptions, output: { ...SHELL_FILE_NAMES, codeSplitting: NEXT_CHUNKS } } }, worker: { rollupOptions: { output: SHELL_FILE_NAMES } },
       });

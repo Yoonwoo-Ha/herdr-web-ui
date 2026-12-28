@@ -4,41 +4,20 @@ import type { UpdateStatus } from "../../../../../packages/protocol/update.ts";
 import { fetchUpdateStatus, requestUpdate } from "../api.ts";
 import { appShell, type AppShell } from "../../../../../next/bridge/lib/appShell.ts";
 import { setReady } from "../../../../../next/bridge/lib/nextShell.ts";
-import { requestFreshShell } from "../../../../../next/bridge/lib/shellMode.ts";
+import { tabMemory } from "../../../../../next/bridge/lib/relay/fits.ts";
 import { setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { relaySkew, reloadOnce } from "../../../../../next/bridge/lib/relay/skew.ts";
-import type { ReloadMemory } from "../../../../../next/bridge/lib/relay/skew.ts";
 import type { Attempt, PcUpdate, RelayShellState } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import type { RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 import { indexedDeviceStore, observedVersionOf, type ObservedVersion, type RelayDeviceStore, type SavedDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 
+export { freshShellNext, reloadPage } from "../../../../../next/bridge/lib/relay/fits.ts";
 export type { ObservedVersion } from "../../../../../next/bridge/lib/relay/device.ts";
 
 const UPDATE_MS = 15 * 60_000;
 const UPDATE_POLL_MS = 1000;
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-export async function reloadPage(serverId: string | null): Promise<void> {
-  try {
-    const registration = await navigator.serviceWorker?.getRegistration();
-    // a worker check that hangs must not keep the stale shell up: the reload goes on without it
-    await Promise.race([registration?.update(), wait(5000)]);
-  } catch (error) { console.warn("Ovis: the service worker did not check for a newer shell", error); }
-  if (serverId !== null) await freshShellNext(serverId);
-  window.location.reload();
-}
-
-/** The hosted shell's worker is asked to fetch its copy anew; the app's own copy has no worker to ask. */
-export async function freshShellNext(serverId: string): Promise<void> {
-  if (appShell() !== null) return;
-  try { await requestFreshShell(caches, serverId); } catch (error) { console.warn("Ovis: the worker was not asked for a fresh shell", error); }
-}
-
-function tabMemory(): ReloadMemory | null {
-  try { return window.sessionStorage; } catch { return null; }
-}
-
 
 /** Where older shells kept the observed versions; web storage holds no relay data now (scripts/relay-e2e-regression.ts). */
 const LEGACY_VERSION_KEY = "ovis-relay-versions";
