@@ -56,12 +56,12 @@ export class News {
     void sounds?.then((loaded) => { if (!loaded) this.sounds = null; });
     // turned on later, also in another window: the next press on this page lets it sound, which has to find it here
     subscribeSettings(() => { void this.#sound(); });
-    pcs.subscribe(this.#follow);
+    pcs.each(this.#follow);
     outbox.subscribe(this.#follow);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
       this.#back = Date.now();
-      for (const view of pcs.views()) if (view.connection !== "live" || pcOf(view)?.problem || this.#back - (view.seen ?? 0) > SILENT_MS) this.#missed.add(view.address);
+      for (const view of pcs.latest()) if (view.connection !== "live" || pcOf(view)?.problem || this.#back - (view.seen ?? 0) > SILENT_MS) this.#missed.add(view.address);
     });
     this.#add(came);
   }
@@ -78,12 +78,12 @@ export class News {
   /** Whether somebody looks at the pane of `item`, at this address of its PC or at another one. */
   #sees(item: Item): boolean {
     if (placeOf(item) === this.#looked) return true;
-    const views = this.pcs.views(), looked = views.find(({ address }) => this.#looked === `${address}|${item.pane.id}`);
+    const views = this.pcs.latest(), looked = views.find(({ address }) => this.#looked === `${address}|${item.pane.id}`);
     return looked?.server !== undefined && isOn(looked) && looked.server === views.find(({ address }) => address === item.address)?.server;
   }
   /** Whether nothing waits there any more, as far as its PC says: one that is away for a while says nothing of it. */
   isOver(item: Item): boolean {
-    const view = this.pcs.views().find(({ address }) => address === item.address);
+    const view = this.pcs.latest().find(({ address }) => address === item.address);
     return !view || (view.connection === "live" && !pcOf(view)?.problem && !this.#now(item, view, false));
   }
   drop(key: string): void { this.#set(this.#items.filter((item) => item.key !== key)); }
@@ -93,7 +93,7 @@ export class News {
 
   #follow = (): void => this.#add([]);
   #add(came: readonly Item[]): void {
-    const views = this.pcs.views();
+    const views = this.pcs.latest();
     const now = (item: Item): Item | null => { const view = views.find(({ address }) => address === item.address); return this.#now(item, view, view !== undefined && isAway(views, view)); };
     const items = this.#items.flatMap((item) => now(item) ?? []);
     for (const item of [...came, ...views.flatMap((view) => view.twin ? [] : this.#hear(view))]) {
@@ -140,7 +140,7 @@ export class News {
       known.set(pane.id, { end: rest && pane.backgroundCount ? pane.since : undefined, busy, working, notified: carried(before?.notified, news && (!old || alertsNow() === "on"), told), sounded: carried(before?.sounded, news, told), spoken: carried(before?.spoken, aloud && !old, said), told: tells(news, told), said: tells(aloud, said) });
       if ((!news && !aloud) || first || pane.quiet || silent) continue;
       const key = asked ?? `${address}|${pane.id} ${rest} ${pane.since}`, shown = !document.hidden && `${address}|${pane.id}` === this.#looked;
-      if (aloud && !old && !this.#sees({ key, address, pane, question })) this.say({ key, address, pane, question }, [workspacesOf(view).find(({ panes }) => panes.includes(pane.id))?.name, this.pcs.views().length > 1 && view.name].filter(Boolean).join(" · "));
+      if (aloud && !old && !this.#sees({ key, address, pane, question })) this.say({ key, address, pane, question }, [workspacesOf(view).find(({ panes }) => panes.includes(pane.id))?.name, this.pcs.latest().length > 1 && view.name].filter(Boolean).join(" · "));
       if (!news) continue;
       if (!(repeats && before?.sounded) && (!shown || document.hasFocus())) void this.#sound()?.then((loaded) => { loaded?.sound(asked || pane.failed ? "question" : "done", key, shown, asked !== undefined || pane.since !== undefined); });
       if (!old) found.push({ key, address, pane, question });

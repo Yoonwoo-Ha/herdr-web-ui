@@ -8,6 +8,7 @@ import { standing } from "./placing.ts";
 import { LAST, oldName, oldPane, recall, remember } from "./remember.ts";
 import { fits, runOf } from "./run.ts";
 import { onHidden, saved, settings, touch } from "./settings.ts";
+import { inBreaths } from "./together.ts";
 import { HOME, isElsewhere, isReached, type Reached, reached, SERVED } from "./way.ts";
 import { t } from "./words.ts";
 import { lastOf, viewed } from "./workspaces.ts";
@@ -21,7 +22,10 @@ export class Pcs {
   #reached: readonly Reached[] = [];
   /** In the order somebody gave them on this device. */
   #views: readonly PcView[] | null = null;
+  /** What came since the others were told last, while that is held from them. */
+  #latest: readonly PcView[] | null = null;
   #changed = new Set<() => void>();
+  #each = new Set<() => void>();
   #keeping: ReturnType<typeof setTimeout> | undefined;
   /** How old what was written last is: a tab that has heard nothing since has nothing to write, and another one may. */
   #written: Map<string, number>;
@@ -42,13 +46,18 @@ export class Pcs {
     this.#changed.add(changed);
     return () => { this.#changed.delete(changed); };
   };
+  /** For who has to hear of each change, as of a turn that ended just before the next one began, and sees it as `changed` is called. */
+  readonly each = (changed: () => void): void => { this.#each.add(changed); };
+  /** How it stands by now, for the same. */
+  readonly latest = (): readonly PcView[] => this.#latest ?? this.views();
   wake(anew = false): void { for (const connection of this.#connections.values()) connection.wake(anew); }
 
   /** Writes down what the PCs show, at once: a page put away may never come back. */
   keepNow = (): void => {
     clearTimeout(this.#keeping);
     this.#keeping = undefined;
-    const views = this.views();
+    // also what is held from the others for a moment
+    const views = this.#known();
     for (const { address, entities, seen, watch } of views) {
       if (seen === null || seen === this.#written.get(address)) continue;
       this.#written.set(address, seen);
@@ -74,10 +83,15 @@ export class Pcs {
   };
 
   #tell = (): void => {
-    this.#views = null;
+    const before = this.#views;
+    this.#views = this.#latest = null;
     this.#keeping ??= setTimeout(this.keepNow, KEEP_EVERY_MS);
+    for (const changed of this.#each) changed();
+    // until the rest is told all go on with what they were told last: one that knew more would undo what the others do
+    if (!this.#mayTell()) { this.#latest = this.views(); this.#views = before; return; }
     for (const changed of this.#changed) changed();
   };
+  #mayTell = inBreaths(3, this.#tell);
 
   /**
    * One that this device reaches by itself may stand behind another too: an address there opens it as well. The list shows
