@@ -61,6 +61,7 @@ export const words: SettingsWords = {
     },
   },
   about: {
+    noTimings: "まだ計測していません", timed: (n) => `計測 ${n} 件`, firstScreen: (ms) => `最初の画面まで通常 ${ms} ms`,
     version: "Ovis", running: (v) => `${v} を実行中`, versionHelp: "この PC で動いている Ovis のバージョンです。「更新して再起動」は、表示されているリリースをインストールしてから Ovis を再起動します。", latest: "最新の状態です。", newer: (v) => `バージョン ${v} が公開されています。`, check: "更新を確認", updateHerdr: "herdr を更新", updatingHerdr: "herdr を更新しています…", herdrFailed: "herdr を更新できませんでした。理由は出力されませんでした。",
     herdrHelp: "このアプリが動いている PC に最新の herdr をインストールし、実行中のペインを新しいバージョンに移します。ペインとエージェントは動き続け、開いているターミナルは再接続します。",
     herdrStale: (installed, running) => `herdr ${installed} がインストールされていますが、動いているサーバーは ${running} です。更新すると、ペインがインストール済みのバージョンに移ります。`,
@@ -179,6 +180,7 @@ export const words: SettingsWords = {
     speed: { label: "このデバイスの応答速度" },
   },
   old: {
+    installApp: "Ovis をアプリとしてインストール", installHelp: "専用のウィンドウとアイコンで開けます。",
     sidebar: "サイドバー", fileFormat: "ファイル形式", import: "読み込む", record: "記録", resetShortcuts: "ショートカットをリセット", editKeyBar: "キーバーを編集", sendTest: "テスト送信", copy: "コピー", install: "インストール",
     offHere: "このデバイスではオフ", alertsOff: "通知オフ", sent: "テスト通知を送信しました。このデバイスに通知が届いたか確認してください。", sendFailed: "テスト通知を送信できませんでした。もう一度お試しください。", missing: "このデバイスのプッシュ通知の登録がありません。通知をもう一度オンにしてください。",
     gone: "このデバイスの通知の接続が切れました。通知をもう一度オンにして、接続し直してください。", onAgain: "通知をもう一度オンにする", onlyWatches: "このデバイスは閲覧専用です。", sending: "送信中…",

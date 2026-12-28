@@ -61,6 +61,10 @@ function deviceLine(d: PairedDevice, watching: boolean, now: number): string {
   return dw.devices.lastSeen(when);
 }
 
+interface Renaming { id: string; label: string; busy: boolean; error: string | null }
+/** The name that was being typed for a device as the settings were closed. */
+let typed: Renaming | null = null;
+
 /** Settings → PCs & devices (with Account card at top, matching today's SettingsDevicesPage order). */
 interface AccountOf { kind: "loading" | "ok" | "error" | "watches"; data?: AccountStatus; error?: string }
 /** The account's row as it looks then. */
@@ -96,7 +100,9 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
   useEffect(() => { if (own.connection === "live") setHeard(own.address); }, [own.connection, own.address]);
   const [devices, setDevices] = useState<PairedDevice[] | null>(null), [revokeAllLocal, setRevokeAllLocal] = useState(false);
   const [devError, setDevError] = useState<string | null>(null), [checking, setChecking] = useState(false), [pairedNote, setPairedNote] = useState<string | null>(null), [pairingSelf, setPairingSelf] = useState(false);
-  const [renamingDev, setRenamingDev] = useState<{ id: string; label: string; busy: boolean; error: string | null } | null>(null);
+  const [renamingDev, setRenamingDev] = useState<Renaming | null>(() => typed);
+  // an alert that is tapped closes the settings: whoever comes back finds the name as they left it
+  useEffect(() => { typed = renamingDev && { ...renamingDev, busy: false }; }, [renamingDev]);
   const [renamingPc, setRenamingPc] = useState<PcView | null>(null), [pcBusy, setPcBusy] = useState<string | null>(null), [pcError, setPcError] = useState<Retryable | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null), [connectOpen, setConnectOpen] = useState<"any" | "phone" | null>(null);
   const [revokedAllNote, setRevokedAllNote] = useState(false), [signedOutNote, setSignedOutNote] = useState(false);

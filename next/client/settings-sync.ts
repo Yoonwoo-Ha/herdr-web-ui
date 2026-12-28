@@ -16,7 +16,7 @@ export const storedRenderer = (raw: string | null): (typeof RENDERER_CHOICES)[nu
   return RENDERER_CHOICES.find((c) => c === value) ?? "auto";
 };
 
-const SHARED = new Set<string>(NEXT_SHARED_KEYS), MAP_KEYS = new Set(["agentPermissions", "agentModels"]);
+const SHARED = new Set<string>(NEXT_SHARED_KEYS), MAP_KEYS = new Set(["agentPermissions", "agentModels"]), LIST_KEYS = new Set(["quickReplies", "usageOrder", "usageHidden"]);
 type Shared = (typeof NEXT_SHARED_KEYS)[number];
 /** What stands at the PC or nowhere: what an agent may do without asking, and how the PC itself goes about things. */
 const AT_PC = new Set<string>(["claudeLaunchMode", "codexLaunchMode", "piApprovals", "agentPermissions", "pressLastMyself", "restoreLostScreen", "agentLocks", "opencodeParentEnds", "ompHeldFiles"] satisfies Shared[]);
@@ -52,7 +52,7 @@ const without = (side: Side): ThemeEdit => ({ side, run: (themes) => ({ ...theme
 interface Undo { had: boolean; value: unknown; themed: boolean; brought: unknown; extra: unknown; picked: unknown }
 let state: SaveState = { failed: null, retrying: false, blocked: false, saving: false, loaded: false }, revision: number | undefined, serverCustom: Record<string, unknown> | null | undefined;
 /** What the PC has at `revision`, and what the lists and maps not sent yet were made from. */
-let server: Readonly<Record<string, unknown>> = {}, pcPrefs: Record<string, unknown> = {}, listBase: readonly string[] | undefined, mapBases = new Map<string, Record<string, unknown>>();
+let server: Readonly<Record<string, unknown>> = {}, pcPrefs: Record<string, unknown> = {}, listBases = new Map<string, readonly string[]>(), mapBases = new Map<string, Record<string, unknown>>();
 let unsent: Record<string, unknown> = {}, retryable: Record<string, unknown> = {}, edits: readonly ThemeEdit[] = [], failedEdits: readonly ThemeEdit[] = [], lastEdit: ThemeEdit | undefined;
 /** The brought themes as this device kept them before the first change that is still on its way, where only it knows. */
 let keptThemes: Record<string, unknown> | undefined;
@@ -82,7 +82,7 @@ export function sharedValue(key: string): unknown {
   return undefined;
 }
 
-/** 3-way list merge matching today's preferencesList.ts so a 409 retry keeps both devices' quick-reply edits. */
+/** 3-way list merge matching today's preferencesList.ts so a 409 retry keeps what both devices changed. */
 function rebaseList(base: readonly string[], local: readonly string[], remote: readonly string[]): string[] {
   const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
   if (same(base, remote)) return [...local];
@@ -156,9 +156,9 @@ function learn({ revision: now, settings }: SharedPreferencesDoc): void {
   revision = now; learned++; server = settings; serverCustom = isRecord(settings.customThemes) ? settings.customThemes : null;
   for (const [key, value] of Object.entries(settings)) if (!pending.has(key)) pcPrefs[key] = value;
 }
-const MERGED = ["quickReplies", ...MAP_KEYS];
-const theirsOf = (key: string): readonly string[] | Record<string, unknown> | null => key === "quickReplies" ? stringList(server[key]) : isRecord(server[key]) ? server[key] : {};
-const baseOf = (key: string): unknown => key === "quickReplies" ? listBase : mapBases.get(key) ?? {};
+const MERGED = [...LIST_KEYS, ...MAP_KEYS];
+const theirsOf = (key: string): readonly string[] | Record<string, unknown> | null => LIST_KEYS.has(key) ? stringList(server[key]) : isRecord(server[key]) ? server[key] : {};
+const baseOf = (key: string): unknown => LIST_KEYS.has(key) ? listBases.get(key) : mapBases.get(key) ?? {};
 /** Whether a list or a map from here can go out with `revision`: that says it was made from what the PC has there, and what another device added is gone where it was not. */
 const isRead = (key: string): boolean => { const theirs = theirsOf(key); return revision !== undefined && (theirs === null || JSON.stringify(theirs) === JSON.stringify(baseOf(key))); };
 /** Shows what was chosen here before the PC has it. */
@@ -185,7 +185,7 @@ function rebase(): void {
     const mine = unsent[key], theirs = theirsOf(key);
     if (mine === undefined || theirs === null) continue;
     let merged: unknown;
-    if (Array.isArray(theirs)) { merged = rebaseList(listBase ?? theirs, stringList(mine) ?? [], theirs); listBase = theirs; }
+    if (Array.isArray(theirs)) { merged = rebaseList(listBases.get(key) ?? theirs, stringList(mine) ?? [], theirs); listBases.set(key, theirs); }
     else { merged = rebaseMap(mapBases.get(key) ?? {}, fields(mine), theirs as Record<string, unknown>); mapBases.set(key, theirs as Record<string, unknown>); }
     if (JSON.stringify(merged) !== JSON.stringify(mine)) news[key] = unsent[key] = merged;
   }
@@ -215,7 +215,7 @@ const nothingFailed = (): boolean => Object.keys(retryable).length === 0 && fail
 function found(there: Readonly<Record<string, unknown>>): void {
   const has = Object.entries(retryable).filter(([key, value]) => key in there && JSON.stringify(there[key]) === JSON.stringify(value)), themes = there["customThemes"], done = isRecord(themes) ? failedEdits.filter((edit) => edit.done(themes)) : [];
   if (has.length === 0 && done.length === 0) return;
-  for (const [key] of has) { delete retryable[key]; rollback.delete(key); mapBases.delete(key); if (key === "quickReplies") listBase = undefined; }
+  for (const [key] of has) { delete retryable[key]; rollback.delete(key); mapBases.delete(key); listBases.delete(key); }
   failedEdits = failedEdits.filter((edit) => !done.includes(edit));
   const batch = Object.fromEntries(has);
   pcPrefs = { ...pcPrefs, ...batch }; said.byPc = { ...said.byPc, ...batch };
@@ -306,7 +306,7 @@ export function write(name: string, value: unknown, pc?: { address: string; watc
       had: name in all, value: all[name], themed: name in fields(saved("ovis:themes")), brought: fields(saved("ovis:custom-themes"))[SIDES[name] ?? ""],
       extra: name in USAGE_SEPARATE ? saved(USAGE_SEPARATE[name]!) : undefined, picked: fields(saved("ovis:next-usage"))[USAGE_CHOICE_FIELD[name] ?? ""],
     });
-    if (name === "quickReplies" && !pending.has("quickReplies")) listBase = stringList(all["quickReplies"]) ?? stringList(said.byPc["quickReplies"]) ?? [...DEFAULT_REPLIES];
+    if (LIST_KEYS.has(name) && !pending.has(name)) listBases.set(name, name === "quickReplies" ? stringList(all[name]) ?? stringList(said.byPc[name]) ?? [...DEFAULT_REPLIES] : stringList(sharedValue(name)) ?? []);
     if (MAP_KEYS.has(name) && !pending.has(name)) mapBases.set(name, isRecord(sharedValue(name)) ? { ...sharedValue(name) as Record<string, unknown> } : {});
   }
   if (name === "alertFilters") {
@@ -481,7 +481,7 @@ async function put(url: string, batch: Record<string, unknown>, mine: readonly T
         else if (rollback.has(key)) rollback.get(key)!.had = true;
       }
       // what was changed while this was on its way starts from what the PC has now, and what was not saved keeps what it was made from, should somebody try it again
-      if ("quickReplies" in batch) listBase = "quickReplies" in unsent ? stringList(doc.settings.quickReplies) ?? listBase : undefined;
+      for (const key of LIST_KEYS) if (key in batch) { if (!(key in unsent)) listBases.delete(key); else { const now = stringList(server[key]); if (now) listBases.set(key, now); } }
       for (const key of MAP_KEYS) if (key in batch) { if (key in unsent) mapBases.set(key, fields(server[key])); else mapBases.delete(key); }
       commitShared(batch, doc.settings as Record<string, unknown>, mine.some(({ brings }) => brings));
       if (!waits() && nothingFailed()) update({ failed: null, retrying: false, blocked: false, saving: false });
@@ -505,7 +505,7 @@ async function put(url: string, batch: Record<string, unknown>, mine: readonly T
     const brought = edits.some(({ brings }) => brings);
     unsent = {}; retryable = {}; failedEdits = []; dropEdits(edits); pending.clear();
     if (brought) keepThemes();
-    undoShared(refused); rollback.clear(); listBase = undefined; mapBases.clear();
+    undoShared(refused); rollback.clear(); listBases.clear(); mapBases.clear();
     update({ failed: null, retrying: false, saving: false }); block();
     return "read_only";
   }
@@ -517,7 +517,7 @@ export const onlyWatches = (): void => { block(); };
 
 /** Resets module sync state between isolated unit tests. */
 export function resetSyncForTest(): void {
-  clearTimeout(timer); clearTimeout(asks); said.byPc = UNSAID; learned = 0; timer = undefined; saving = undefined; left = false; alertsDirty = false; alertSeq = 0; loadSeq = 0; revision = undefined; serverCustom = undefined; server = {}; pcPrefs = {}; listBase = undefined; mapBases.clear(); readNext = 0;
+  clearTimeout(timer); clearTimeout(asks); said.byPc = UNSAID; learned = 0; timer = undefined; saving = undefined; left = false; alertsDirty = false; alertSeq = 0; loadSeq = 0; revision = undefined; serverCustom = undefined; server = {}; pcPrefs = {}; listBases.clear(); mapBases.clear(); readNext = 0;
   lastPc = undefined; wasWatch = undefined; wasConn = undefined; unsent = {}; retryable = {}; edits = []; failedEdits = []; lastEdit = undefined; keptThemes = undefined; pending.clear(); rollback.clear();
   state = { failed: null, retrying: false, blocked: false, saving: false, loaded: false };
 }

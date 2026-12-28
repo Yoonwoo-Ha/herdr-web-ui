@@ -13,7 +13,7 @@ export const NEXT_SHARED_KEYS = [
   "theme", "darkTheme", "lightTheme", "customThemes", "language", "showThinking", "showQuickReplies", "quickReplies", "showUsage",
   "claudeLaunchMode", "codexLaunchMode", "piApprovals", "agentPermissions",
   "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort", "agentModels",
-  "usageCount", "usageGlance", "usageSort", "usageSource",
+  "usageCount", "usageGlance", "usageSort", "usageSource", "usageOrder", "usageHidden",
   "restoreLostScreen", "pressLastMyself", "agentLocks", "opencodeParentEnds", "ompHeldFiles", "agentNamedGroups",
 ] as const satisfies readonly SharedPreferenceKey[];
 /** Shared settings projected onto Pc.settings for next/client. */

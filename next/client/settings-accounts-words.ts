@@ -5,6 +5,7 @@ import { zh } from "./settings-accounts-words-zh.ts";
 /** What only the accounts and their hub say in the settings, in today's words. */
 const EN = {
   accounts: "Accounts", signedIn: "Signed in", expired: "Expired", failed: "Failed", ofHub: "Hub", loading: "Loading…", unlisted: "Could not read this PC's accounts.", tryAgain: "Try again", changed: "It was changed meanwhile, so nothing was removed. This is how it stands now.", limitsOff: "They are listed here while the plan limits are shown.",
+  hidden: "Hidden in the usage", showOf: (name: string) => `Show ${name} in the usage`, upOf: (name: string) => `Move ${name} up`, downOf: (name: string) => `Move ${name} down`,
   removeOf: (name: string) => `Remove ${name}`, removeTitle: (name: string) => `Remove ${name}?`, remove: "Remove",
   removeBody: "Remove this account from Ovis? Its CLI sign-in and credentials stay on this PC, and Restore under Removed from Ovis brings it back.",
   removed: "Removed from Ovis", restore: "Restore", restoreOf: (name: string) => `Restore ${name}`,
@@ -20,6 +21,7 @@ export type Words = typeof EN;
 
 const KO: Words = {
   accounts: "계정", signedIn: "로그인됨", expired: "만료됨", failed: "실패", ofHub: "허브", loading: "불러오는 중…", unlisted: "이 PC의 계정을 읽지 못했어요.", tryAgain: "다시 시도", changed: "그사이 바뀌어서 제거하지 않았어요. 지금 상태를 다시 읽었어요.", limitsOff: "요금제 한도를 표시하는 동안 여기에 나옵니다.",
+  hidden: "사용량에서 숨김", showOf: (name) => `사용량에 ${name} 표시`, upOf: (name) => `${name} 위로 이동`, downOf: (name) => `${name} 아래로 이동`,
   removeOf: (name) => `${name} 제거`, removeTitle: (name) => `${name} 계정을 제거할까요?`, remove: "제거",
   removeBody: "Ovis에서 이 계정을 제거할까요? CLI 로그인과 인증 정보는 이 PC에 그대로 남고, \"Ovis에서 제거됨\"의 복원으로 되돌릴 수 있습니다.",
   removed: "Ovis에서 제거됨", restore: "복원", restoreOf: (name) => `${name} 복원`,

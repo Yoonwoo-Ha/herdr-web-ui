@@ -275,4 +275,24 @@ export const ACCOUNT_WAYS: Ways = {
     await page.reload();
     await byLink(7);
   } },
+
+  "the accounts of a service have the order that somebody gives them, and one that is hidden from the usage says so and is shown again": { ...DESKTOP, async walk({ page, pc, open }) {
+    has(pc, account("claude", "work"), account("claude", "home"), account("codex", "one"));
+    // as the earlier screens left it
+    pc.preferences = { showUsage: true, usageOrder: ["claude:home", "claude:work", "claude:gone"], usageHidden: ["claude:home"] };
+    await open("/settings/usage");
+    const list = card(page), button = (name: string): Locator => list.getByRole("button", { name, exact: true }), names = async (): Promise<string[]> => (await list.getByText(/@example\.com$/).allTextContents());
+    await until(async () => (await names()).join() === "home@example.com,work@example.com,one@example.com");
+    await see(list.getByText("Claude · max · Hidden in the usage · Signed in", { exact: true }));
+    // none goes to another service, and one alone goes nowhere
+    deepEqual([await button("Move Claude · home@example.com up").isDisabled(), await button("Move Claude · work@example.com down").isDisabled(), await button("Move Codex · one@example.com up").count()], [true, true, 0]);
+    await button("Move Claude · home@example.com down").click();
+    await until(async () => (await names()).join() === "work@example.com,home@example.com,one@example.com");
+    await until(() => JSON.stringify(pc.preferences["usageOrder"]) === JSON.stringify(["claude:work", "claude:home", "codex:one", "claude:gone"]));
+    const shows = button("Show Claude · home@example.com in the usage");
+    equal(await shows.getAttribute("aria-pressed"), "false");
+    await shows.click();
+    await until(() => JSON.stringify(pc.preferences["usageHidden"]) === "[]");
+    equal(await shows.getAttribute("aria-pressed"), "true");
+  } },
 };

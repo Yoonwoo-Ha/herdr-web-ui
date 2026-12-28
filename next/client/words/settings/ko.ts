@@ -61,6 +61,7 @@ export const words: SettingsWords = {
     },
   },
   about: {
+    noTimings: "아직 잰 것이 없어요", timed: (n) => `잰 횟수 ${n}회`, firstScreen: (ms) => `첫 화면까지 보통 ${ms}ms`,
     version: "Ovis", running: (v) => `${v} 실행 중`, versionHelp: "이 PC에서 실행 중인 Ovis 버전입니다. '업데이트하고 다시 시작'은 표시된 버전을 설치한 뒤 Ovis를 다시 시작합니다.", latest: "최신 상태입니다.", newer: (v) => `${v} 버전이 나왔습니다.`, check: "업데이트 확인", updateHerdr: "herdr 업데이트", updatingHerdr: "herdr 업데이트 중…", herdrFailed: "herdr를 업데이트하지 못했어요. 이유가 출력되지 않았어요.",
     herdrHelp: "이 앱이 실행되는 PC에 최신 herdr를 설치하고, 실행 중인 패널을 새 버전으로 옮깁니다. 패널과 에이전트는 계속 실행되고, 열려 있는 터미널은 다시 연결됩니다.",
     herdrStale: (installed, running) => `herdr ${installed}이 설치되어 있지만 실행 중인 서버는 ${running}입니다. 업데이트하면 패널이 설치된 버전으로 옮겨집니다.`,
@@ -177,6 +178,7 @@ export const words: SettingsWords = {
     speed: { label: "이 기기의 응답 속도" },
   },
   old: {
+    installApp: "Ovis를 앱으로 설치", installHelp: "자기 창과 아이콘이 생깁니다.",
     sidebar: "사이드바", fileFormat: "파일 형식", import: "가져오기", record: "키 입력", resetShortcuts: "단축키 초기화", editKeyBar: "키 바 편집", sendTest: "테스트 보내기", copy: "복사", install: "설치",
     offHere: "이 기기에서 꺼짐", alertsOff: "알림 꺼짐", sent: "테스트 알림을 보냈습니다. 이 기기에 알림이 도착했는지 확인하세요.", sendFailed: "테스트 알림을 보내지 못했습니다. 다시 시도하세요.", missing: "이 기기의 푸시 구독이 없습니다. 알림을 다시 켜세요.",
     gone: "이 기기의 알림 연결이 만료됐습니다.", onAgain: "알림 다시 켜기", onlyWatches: "이 기기는 보기만 할 수 있습니다.", sending: "보내는 중…",

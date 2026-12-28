@@ -1,7 +1,8 @@
 import { X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import type { Notices } from "../protocol/v1.ts";
 import { alertTrouble, appAlerts, TURNED, turnOn, turnOnAnew, turnsHere } from "./alerts.ts";
+import { install, installedNow, offerNow, onOffer } from "./install-app.ts";
 import { useAsks } from "./asks.ts";
 import { useMeant } from "./card.tsx";
 import { settingsLink, TOOL } from "./parts.tsx";
@@ -28,6 +29,7 @@ const WORDS = {
     logout: "Agents and terminals stop when the last login to this account ends. To keep them, run on the PC: ",
     refused: "The push service refused the last alert to this device. Turn alerts on again to get another address there.",
     version: (name: string | null) => name === null ? "An Ovis update is available." : `Ovis v${name} is available.`,
+    installs: "Install",
     install: { ios: "To get alerts on this device, add Ovis to its Home Screen: Share > Add to Home Screen.", android: "Install Ovis as an app, with alerts and a window of its own: browser menu > Install app." },
     older: "Ovis was updated. This page is still the old version.", reload: "Load again",
     devices: "Connect devices", again: "Turn alerts on again", turning: "Turning alerts on…", alerts: "Alerts", news: "What's new",
@@ -46,6 +48,7 @@ const WORDS = {
     logout: "このアカウントの最後のログインが終わると、エージェントとターミナルも停止します。動かし続けるには、PC で次を実行してください: ",
     refused: "このデバイスへの前回の通知が、プッシュサービスに拒否されました。通知をもう一度オンにすると、新しい宛先が登録されます。",
     version: (name: string | null) => name === null ? "Ovis の更新があります。" : `Ovis v${name} が公開されました。`,
+    installs: "インストール",
     install: { ios: "このデバイスで通知を受け取るには、Ovis をホーム画面に追加してください: 共有 > ホーム画面に追加。", android: "Ovis をアプリとしてインストールすると、通知を受け取れ、専用のウィンドウで使えます: ブラウザーのメニュー > アプリをインストール。" },
     older: "Ovis は更新されましたが、このページはまだ古いバージョンです。", reload: "再読み込み",
     devices: "デバイスを接続", again: "通知をもう一度オンにする", turning: "通知をオンにしています…", alerts: "通知", news: "更新内容",
@@ -64,6 +67,7 @@ const WORDS = {
     logout: "此账户的最后一个登录会话结束时，Agent 和终端都会停止。要让它们继续运行，请在电脑上执行：",
     refused: "推送服务拒绝了发往此设备的上一条提醒。请重新开启提醒以获取新的推送地址。",
     version: (name: string | null) => name === null ? "Ovis 有可用更新。" : `Ovis v${name} 已发布。`,
+    installs: "安装",
     install: { ios: "要在此设备上接收提醒，请将 Ovis 添加到主屏幕：共享 > 添加到主屏幕。", android: "将 Ovis 安装为应用，即可接收提醒并在独立窗口中使用：浏览器菜单 > 安装应用。" },
     older: "Ovis 已更新，但此页面仍是旧版本。", reload: "重新加载",
     devices: "连接设备", again: "重新开启提醒", turning: "正在开启提醒…", alerts: "提醒", news: "更新内容",
@@ -82,6 +86,7 @@ const WORDS = {
     logout: "이 계정의 마지막 로그인이 끝나면 에이전트와 터미널이 모두 멈춰요. 멈추지 않게 하려면 PC에서 실행하세요: ",
     refused: "푸시 서비스가 이 기기로 보낸 마지막 알림을 거부했어요. 알림을 다시 켜면 새 주소를 받아요.",
     version: (name: string | null) => name === null ? "Ovis 업데이트가 있어요." : `Ovis v${name}이 나왔어요.`,
+    installs: "설치",
     install: { ios: "이 기기에서 알림을 받으려면 Ovis를 홈 화면에 추가하세요: 공유 > 홈 화면에 추가.", android: "Ovis를 앱으로 설치하면 알림을 받고 따로 열어 쓸 수 있어요: 브라우저 메뉴 > 앱 설치." },
     older: "Ovis가 업데이트됐는데 이 화면은 아직 그 전 버전이에요.", reload: "다시 불러오기",
     devices: "기기 연결", again: "알림 다시 켜기", turning: "알림을 켜는 중…", alerts: "알림", news: "업데이트 내용",
@@ -173,6 +178,9 @@ export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
     remember(AWAY, JSON.stringify(others(putAway())));
     setAway(others);
   }, [stay]);
+  const offer = useSyncExternalStore(onOffer, offerNow), installed = useSyncExternalStore(onOffer, installedNow);
+  // nobody is told again how to do what is done
+  useEffect(() => { if (installed) { remember(HINTED, "1"); setAway((put) => [...put, INSTALL]); } }, [installed]);
   const close = (line: Line): void => { setAway((put) => [...put, line.name]); putDown(line); };
   // the line stays until one is back: another one in its place would take the link along before the browser follows it
   const settings = (words: string, page: string, line?: Omit<Line, "text">, section?: string): ReactNode => {
@@ -205,7 +213,7 @@ export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
 
   const [kind] = useState(phone);
   // this PC says nothing while it is away, and others may
-  const all: Line[] = found ? [...linesOf(found), ...kind ? [{ name: INSTALL, text: WORDS.install[kind] }] : []] : live ? [] : linesOf({ devices: [], alerts: null });
+  const all: Line[] = found ? [...linesOf(found), ...kind ? [{ name: INSTALL, text: WORDS.install[kind], does: offer && <button type="button" className={LINK} onClick={() => void install()}>{WORDS.installs}</button> }] : []] : live ? [] : linesOf({ devices: [], alerts: null });
   const open = all.find(({ stays }) => stays), line = all.find(({ name, stays }) => !stays && !away.includes(name)), { isMeant } = useMeant(line?.name);
   // a press meant for the line before it does not put this one away unread; the button is at the foot, where it stays though the next line is shorter
   return <>{open && <p role="status" className="flex-none border-t border-hair px-3 py-2 text-xs/normal text-dim wrap-anywhere">{open.text} {open.does}</p>}{line && <p role="status" className="flex flex-none items-end gap-2 border-t border-hair px-3 py-1 text-xs/normal text-dim" onClickCapture={(event) => { if (!isMeant()) { event.preventDefault(); event.stopPropagation(); } }}>

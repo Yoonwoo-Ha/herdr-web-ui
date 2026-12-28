@@ -2,6 +2,7 @@ import type { Words } from "./settings-accounts-words.ts";
 
 export const ja: Words = {
   accounts: "アカウント", signedIn: "サインイン済み", expired: "期限切れ", failed: "失敗", ofHub: "ハブ", loading: "読み込み中…", unlisted: "この PC のアカウントを読み取れませんでした。", tryAgain: "再試行", changed: "その間に変更されたため、何も削除していません。現在の状態はこのとおりです。", limitsOff: "プランの使用量を表示している間、ここに一覧が表示されます。",
+  hidden: "使用量に表示しない", showOf: (name) => `使用量に ${name} を表示`, upOf: (name) => `${name} を上へ移動`, downOf: (name) => `${name} を下へ移動`,
   removeOf: (name) => `${name} を削除`, removeTitle: (name) => `${name} を削除しますか？`, remove: "削除",
   removeBody: "このアカウントを Ovis から削除しますか？CLI のサインインと認証情報はこの PC に残り、「Ovis から削除済み」の「復元」で戻せます。",
   removed: "Ovis から削除済み", restore: "復元", restoreOf: (name) => `${name} を復元`,

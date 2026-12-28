@@ -29,6 +29,7 @@ import { HANGS, isLeft, isNear, stopRoll, useReading } from "./scroll.ts";
 import { useSteps } from "./steps.ts";
 import { useShown } from "./task.tsx";
 import { isIn, type Line, type TurnRow } from "./turns.ts";
+import { paneStands } from "../timings.ts";
 import "../written.css";
 
 const useSearch = later(() => import("./search.tsx"));
@@ -128,6 +129,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   const settled = useRef((): unknown => null), subscribe = useCallback((changed: () => void) => reader.subscribe(() => { settled.current(); changed(); }), [reader]);
   const view = useSyncExternalStore(subscribe, reader.view), has = useMemo(() => view && found(sent, view), [sent, view]);
   const conversation = view?.conversation, key = view && `${draftKey}|${conversation}`, sees = useRef(() => {}), { atEnd, onScroll, toEnd, settle, halt, onPress, toRow, isAbove: isPast, seeks, returns, under, held } = useReading(scroller, content, key, view?.round, sees), passage = usePassage();
+  useEffect(() => view ? paneStands(draftKey) : undefined, [view !== null, draftKey]);
   const wasAtEnd = useRef<{ key: string | null; atEnd: boolean }>({ key: null, atEnd: true });
   useEffect(() => {
     const moved = key !== null && wasAtEnd.current.key === key && wasAtEnd.current.atEnd !== atEnd;

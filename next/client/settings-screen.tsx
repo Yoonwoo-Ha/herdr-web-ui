@@ -1,11 +1,13 @@
-import { ALargeSmall, AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileText, FlaskConical, FoldVertical, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap } from "lucide-react";
+import { ALargeSmall, AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileText, FlaskConical, FoldVertical, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, MonitorDown, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap } from "lucide-react";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf, PREDICTIVE_ECHO_CHOICES } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
 import { alertsNow, appAlerts, canAlert, permission, type Tried, tryAlert, TURNED, turnOff, turnOn, turnOnAnew } from "./alerts.ts";
 import { Awaited } from "./awaited.tsx";
 import { chatSettings, DEFAULT_REPLIES } from "./chat/settings.ts";
+import { copyTold } from "./copy.ts";
 import { go } from "./go.ts";
+import { install, offerNow, onOffer } from "./install-app.ts";
 import { later } from "./later.ts";
 import type { ScreenProps } from "./main.tsx";
 import { ONE_SIDED } from "./one-sided.ts";
@@ -23,6 +25,8 @@ import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } fro
 import { APP, DOOR, HOME, NARROW } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
+import { report } from "./timings.ts";
+import { alongWith } from "./twin-themes.ts";
 type Group = keyof SettingsWords["groups"];
 type ThemeKey = keyof SettingsWords["themes"];
 /** The pages in the order and under the headings of today's settings. */
@@ -73,7 +77,11 @@ function ThemeStrip({ w, own, watchOnly, side, onSide }: { w: SettingsWords; own
     look();
   }, [side, active, here, brought.length]);
   useEffect(() => { if (!strip.current) return; const sizes = new ResizeObserver(look); sizes.observe(strip.current); return () => sizes.disconnect(); }, []);
-  const card = (id: ThemeKey) => cardOf(id, w.themes[id], PALETTES[`${id.replace(/-(?:latte|day)$/, "")} ${modeOf(id)}`]!.split(" "), !imported && active === id, () => set(key, id, own));
+  const card = (id: ThemeKey) => cardOf(id, w.themes[id], PALETTES[`${id.replace(/-(?:latte|day)$/, "")} ${modeOf(id)}`]!.split(" "), !imported && active === id, () => {
+    const also = typeof fields(saved("ovis:custom-themes"))[other] === "string" ? undefined : alongWith(id, side, active, chosen(other));
+    set(key, id, own);
+    if (also) set(`${other}Theme`, also, own);
+  });
   const rule = <span className="mt-1.5 mb-5 w-px flex-none bg-line-strong" aria-hidden="true" />;
   const cardOf = (id: string, name: string, [bg, panel, raised, line, accent, text, dim, primary]: readonly string[], on: boolean, choose: () => void) => {
     const bar = (background: string | undefined, width = "") => <i className={`block h-0.75 rounded-full ${width}`} style={{ background }} />;
@@ -296,10 +304,22 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
   </>;
 }
 
-function AboutPage({ w, own, watchOnly, on }: { w: SettingsWords; own: PcView; watchOnly: boolean; on: boolean }) {
+function InstallRow({ w }: { w: SettingsWords }) {
+  const offer = useSyncExternalStore(onOffer, offerNow);
+  return offer && <Row icon={MonitorDown} label={w.old.installApp} help={w.old.installHelp}><button type="button" className={BTN} aria-label={w.old.installApp} onClick={() => void install()}>{w.old.install}</button></Row>;
+}
+
+function SpeedRow({ w }: { w: SettingsWords }) {
+  const [{ count, first, text }] = useState(report);
+  return <Row icon={Gauge} label={w.rows.speed.label} state={count === 0 ? w.about.noTimings : first === null ? w.about.timed(count) : w.about.firstScreen(first)}>
+    <button type="button" className={BTN} aria-label={`${w.old.copy}: ${w.rows.speed.label}`} disabled={count === 0} onClick={() => void copyTold(text, "text")}>{w.old.copy}</button>
+  </Row>;
+}
+
+function AboutPage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; watchOnly: boolean }) {
   return <>
     <Card><VersionRow own={own} watchOnly={watchOnly} /><HerdrRow own={own} watchOnly={watchOnly} /><CountsRow own={own} watchOnly={watchOnly} /></Card>
-    <Card><Row icon={Gauge} label={w.rows.speed.label}><Leads on={on} page="about" section="about" name={`${w.old.copy}: ${w.rows.speed.label}`}>{w.old.copy}</Leads></Row>{([[Globe, w.about.website, "https://ovis.sh/", w.about.openSite], [Code, w.about.source, "https://github.com/ovis-sh/ovis", w.about.starGithub], [MessagesSquare, w.about.community, "https://ovis.sh/discord", w.about.joinDiscord]] as const).map(([icon, label, href, text]) => <Row key={href} icon={icon} label={label}><a className={BTN} href={href} target="_blank" rel="noreferrer">{text}</a></Row>)}</Card>
+    <Card><SpeedRow w={w} />{([[Globe, w.about.website, "https://ovis.sh/", w.about.openSite], [Code, w.about.source, "https://github.com/ovis-sh/ovis", w.about.starGithub], [MessagesSquare, w.about.community, "https://ovis.sh/discord", w.about.joinDiscord]] as const).map(([icon, label, href, text]) => <Row key={href} icon={icon} label={label}><a className={BTN} href={href} target="_blank" rel="noreferrer">{text}</a></Row>)}</Card>
   </>;
 }
 
@@ -348,10 +368,10 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
     : id === "alerts" ? <AlertsPage w={w} own={own} pcs={pcs} />
     : id === "shortcuts" ? <Shortcuts w={w} />
     : id === "devices" ? <LazyDevices pcs={pcs} watchOnly={watchOnly} ofAccount={at["page"] === "account" && !sought} load={<Card group="remote-more"><SwitchRow label={w.appearance.pcLoad} note={w.help.pcLoad} usual checked={settings.pcLoad} onChange={(v) => set("pcLoad", v, own)} /></Card>}>
-      <Card group="phone-more" title={w.sections.thisDevice}><SwitchRow label={w.chat.keepScreenOn} note={w.help.keepScreenOn} usual={false} checked={settings.staysLit} onChange={(v) => set("keepScreenOn", v, own)} /></Card>
+      <Card group="phone-more" title={w.sections.thisDevice}><InstallRow w={w} /><SwitchRow label={w.chat.keepScreenOn} note={w.help.keepScreenOn} usual={false} checked={settings.staysLit} onChange={(v) => set("keepScreenOn", v, own)} /></Card>
     </LazyDevices>
     : id === "github" ? <LazyGitHub pcs={pcs} watchOnly={watchOnly} />
-    : id === "about" ? <AboutPage w={w} own={own} watchOnly={watchOnly} on={on} />
+    : id === "about" ? <AboutPage w={w} own={own} watchOnly={watchOnly} />
     : agentsMod ? <agentsMod.AgentSettingsPages page={id as Parameters<typeof agentsMod.AgentSettingsPages>[0]["page"]} pcs={pcs} own={own} watchOnly={watchOnly} said={w} /> : <p className="px-4 py-3 text-xs text-dim" role="status">…</p>;
   const line = narrow ? "min-h-12 gap-3 pr-3 pl-4 text-base" : "min-h-8.5 gap-3 rounded-md px-3 text-sm touch:min-h-11", size = narrow ? 18 : 16;
   const inside = (Icon: LucideIcon, text: string, here = false) => <><Icon size={size} className={`flex-none ${here ? "text-accent" : "text-dim"}`} aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{text}</span>{narrow && <ChevronRight size={16} className="flex-none text-dim" aria-hidden="true" />}</>;

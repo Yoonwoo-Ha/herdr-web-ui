@@ -39,6 +39,7 @@ import { HiddenLine, InputLine, type Line as TypedLine } from "./lines.tsx";
 import { Marks, PlainText } from "./marks.tsx";
 import { quoted } from "./quote.ts";
 import { colorsNow, keepLine, terminalSettings as settings } from "./settings.ts";
+import { paneStands } from "../timings.ts";
 import "./terminal.css";
 
 export { fontsReady, forget } from "./box.ts";
@@ -85,6 +86,7 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
   const [box, setBox] = useState<TerminalBox | null>(null), [finding, find] = useState(0), [round, anew] = useState(0);
   // herdr 1 finds it for all who look, and does nothing for who may only look
   const [shown, line] = useBox(box), { broken, ready } = shown, { types } = line, finds = keeps || types;
+  useEffect(() => ready ? paneStands(`${address}|${id}`) : undefined, [ready, address, id]);
   const atNewest = ready && !shown.above && ((line.state === "live" && line.caught) || line.state === "exited" || line.state === "ended");
   useEffect(() => {
     if (!ends || !atNewest) return;

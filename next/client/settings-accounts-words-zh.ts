@@ -2,6 +2,7 @@ import type { Words } from "./settings-accounts-words.ts";
 
 export const zh: Words = {
   accounts: "账号", signedIn: "已登录", expired: "已过期", failed: "失败", ofHub: "中心", loading: "正在加载…", unlisted: "无法读取此电脑的账号。", tryAgain: "重试", changed: "期间内容已被更改，因此没有移除任何账号。这是现在的状态。", limitsOff: "显示套餐用量时，账号会列在这里。",
+  hidden: "未在用量中显示", showOf: (name) => `在用量中显示 ${name}`, upOf: (name) => `上移 ${name}`, downOf: (name) => `下移 ${name}`,
   removeOf: (name) => `移除 ${name}`, removeTitle: (name) => `移除 ${name}？`, remove: "移除",
   removeBody: "要从 Ovis 移除此账号吗？CLI 登录状态和凭据会保留在此电脑上，可在“已从 Ovis 移除”中点击“恢复”找回。",
   removed: "已从 Ovis 移除", restore: "恢复", restoreOf: (name) => `恢复 ${name}`,

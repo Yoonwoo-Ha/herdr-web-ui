@@ -177,6 +177,29 @@ it("keeps alertInput and alertDone device-only (no /api/preferences PUT, works w
   expect(settingsMod.alertsOf.question).toBe(true);
 });
 
+it("keeps what two devices changed of the order and the hidden accounts of the usage", async () => {
+  let rev = 1, there: Record<string, unknown> = { usageOrder: ["a", "b", "c"], usageHidden: ["a"] };
+  const own = { address: "", watch: false }, asked: unknown[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if ((init?.method ?? "GET") !== "PUT") return new Response(JSON.stringify({ revision: rev, settings: there }), { status: 200 });
+    const body = JSON.parse(typeof init!.body === "string" ? init!.body : "") as { settings: Record<string, unknown>; expected_revision?: number };
+    if (rev === 1) {
+      // another device shows the first again and has a new account at the end
+      rev = 2; there = { usageOrder: ["a", "b", "c", "d"], usageHidden: [] };
+      return new Response(JSON.stringify(preferencesConflict({ revision: rev, settings: there })), { status: 409 });
+    }
+    asked.push(body.expected_revision);
+    rev++; there = { ...there, ...body.settings };
+    return new Response(JSON.stringify({ revision: rev, settings: there }), { status: 200 });
+  }) as unknown as typeof fetch;
+  settingsMod.said.byPc = { ...there };
+  settingsMod.set("usageHidden", ["a", "b"], own);
+  settingsMod.set("usageOrder", ["b", "a", "c"], own);
+  await advance(700);
+  expect(there).toMatchObject({ usageOrder: ["b", "a", "c", "d"], usageHidden: ["b"] });
+  expect(asked).toEqual([2]);
+});
+
 it("debounces rapid edits, skips pending keys in take(), and merges quickReplies on 409 revision_conflict", async () => {
   const puts: { settings: Record<string, unknown>; expected_revision?: number }[] = [];
   let rev = 1;

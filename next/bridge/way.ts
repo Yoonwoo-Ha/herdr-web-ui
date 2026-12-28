@@ -8,9 +8,6 @@ import { ready } from "./ready.ts";
 import { ITSELF, says, type Shown, until } from "./shown.ts";
 import { LateSocket } from "./socket.ts";
 
-// Chrome is not to offer by itself, in a bar over the page, to install it
-window.addEventListener("beforeinstallprompt", (event) => { event.preventDefault(); });
-
 /** How long an address that a tab was given stays, for a browser that begins to read it only later. */
 const HELD_MS = 60_000;
 

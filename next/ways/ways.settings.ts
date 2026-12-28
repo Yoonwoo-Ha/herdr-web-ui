@@ -877,4 +877,65 @@ export const SETTINGS_WAYS: Ways = {
     equal(await limits.isVisible(), true);
     equal(await limits.evaluate((one) => one.contains(document.activeElement)), true);
   } },
+
+
+  "how long this device took is measured, stands in the settings and is copied out of them": { size: { width: 1100, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/pane/pay/chat");
+    const box = page.getByRole("combobox"), kept = (): Promise<{ samples: Record<string, number[]> }[]> => page.evaluate("JSON.parse(localStorage.getItem('ovis:device-timings') ?? '[]')"), has = (kind: string, n: number): Promise<void> => until(async () => (await kept())[0]?.samples[kind]?.length === n);
+    await see(box);
+    await has("first screen", 1);
+    await page.locator("[data-tab='export-tab']").getByRole("link").click();
+    await has("pane open", 2);
+    // of a terminal too, once its first screen stands there
+    await page.evaluate("history.pushState(null, '', '/pane/retry/terminal'); dispatchEvent(new PopStateEvent('popstate'))");
+    await has("pane open", 3);
+    await page.locator("[data-tab='pay-tab']").getByRole("link").click();
+    await has("pane open", 4);
+    await box.fill("How long?");
+    await box.press("Enter");
+    await has("send", 1);
+    await page.evaluate("navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }");
+    await page.evaluate("history.pushState(null, '', '/settings/about'); dispatchEvent(new PopStateEvent('popstate'))");
+    await see(page.getByText(/^First screen: usually \d+ ms$/));
+    await page.getByRole("button", { name: "Copy: This device's speed" }).click();
+    await until(() => page.evaluate("globalThis.copied !== undefined"));
+    match(await page.evaluate<string>("globalThis.copied"), /^Build [\w-]+: first screen median \d+ ms \(p90 \d+, n=1\)\nBuild [\w-]+: pane open median \d+ ms \(p90 \d+, n=\d+\)\nBuild [\w-]+: send median \d+ ms \(p90 \d+, n=1\)$/);
+  } },
+
+  "a dark theme brings its light twin along, unless somebody chose the light one": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    tells(pc, { theme: "dark", darkTheme: "codex", lightTheme: "codex" });
+    await open("/settings/appearance");
+    const choose = (name: string): Promise<void> => sheet(page).getByRole("radio", { name, exact: true }).click(), has = (dark: string, light: string): Promise<void> => until(() => pc.preferences["darkTheme"] === dark && pc.preferences["lightTheme"] === light);
+    await choose("Tokyo Night");
+    await has("tokyo-night", "tokyo-night-day");
+    await choose("Catppuccin");
+    await has("catppuccin", "catppuccin-latte");
+    await sheet(page).getByRole("button", { name: "Show light themes" }).click();
+    await choose("Charcoal");
+    await has("catppuccin", "charcoal");
+    await sheet(page).getByRole("button", { name: "Show dark themes" }).click();
+    await choose("Tokyo Night");
+    await has("tokyo-night", "charcoal");
+  } },
+
+  "Ovis is installed as an app from the settings, only where the browser offers it": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/settings/devices");
+    const install = sheet(page).getByRole("button", { name: "Install Ovis as an app" });
+    await sheet(page).getByText("More settings").click();
+    await see(sheet(page).getByText("This device", { exact: true }));
+    equal(await install.count(), 0);
+    const kept = await page.evaluate(() => {
+      const offer = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => { (globalThis as { asked?: number }).asked = ((globalThis as { asked?: number }).asked ?? 0) + 1; }, userChoice: Promise.resolve({ outcome: "accepted" }) });
+      dispatchEvent(offer);
+      return offer.defaultPrevented;
+    });
+    // the browser asks nobody by itself
+    equal(kept, true);
+    await install.click();
+    await gone(install);
+    equal(await page.evaluate("globalThis.asked"), 1);
+  } },
 };

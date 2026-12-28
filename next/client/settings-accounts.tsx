@@ -1,4 +1,4 @@
-import { Network, Plus, Trash2, UserPlus } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Network, Plus, Trash2, UserPlus } from "lucide-react";
 import { type ComponentProps, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ACCOUNT_NAME, type Hub, isOfHub, SEVERAL, type UsageAccount, type UsageReport } from "../protocol/usage.ts";
 import { serviceOf } from "./allowance.ts";
@@ -7,6 +7,8 @@ import { Mark, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { cw } from "./settings-accounts-words.ts";
 import { AlertBox, BTN, BTN_GHOST, BTN_PRIMARY, Card, INPUT, readError, Row, Segmented } from "./settings-parts.tsx";
+import { set, settingsVersion, subscribeSettings } from "./settings.ts";
+import { sharedValue } from "./settings-sync.ts";
 import { SignIn, type Whose } from "./signin.tsx";
 import { Sure } from "./sure.tsx";
 import { useTold } from "./told.ts";
@@ -69,11 +71,26 @@ export function Accounts({ own: { address, connection }, watchOnly, lists }: { o
   const close = (): void => setDoing(null), idle = busy || off;
   /** `shown`: what somebody said yes to. The PC takes nothing else off its list. */
   const list = (one: UsageAccount, method: "DELETE" | "POST"): Promise<void> => run(() => ask(`${address}/api/usage/accounts`, method, { account: one.key, ...method === "DELETE" && one.whose !== undefined && { shown: one.whose } }));
+  const strings = (key: string): string[] => { const all = sharedValue(key); return Array.isArray(all) ? all.filter((one): one is string => typeof one === "string") : []; };
+  useSyncExternalStore(subscribeSettings, settingsVersion);
+  const order = strings("usageOrder"), away = strings("usageHidden"), rank = ({ key }: UsageAccount): number => { const at = order.indexOf(key); return at < 0 ? order.length : at; };
+  // those of one service stand together, as in the usage card, and each keeps the place it was given among them
+  const services = [...new Set(report?.providers.map(({ id }) => id))], shown = services.flatMap((id) => report!.providers.filter((one) => one.id === id).sort((a, b) => rank(a) - rank(b)));
+  const pc = { address, watch: watchOnly };
+  const move = (one: UsageAccount, by: 1 | -1): void => {
+    const keys = shown.map(({ key }) => key), at = keys.indexOf(one.key);
+    [keys[at], keys[at + by]] = [keys[at + by]!, keys[at]!];
+    set("usageOrder", [...keys, ...order.filter((key) => !keys.includes(key))], pc);
+  };
   const face = (one: UsageAccount) => ({ mark: <Mark agent={{ id: agentOf(one.id), name: serviceNow(one) }} size={16} />, label: one.account ?? serviceNow(one) });
   return <>
     <Card group="accounts" title={cw.accounts}>
       {lists && !report && !unlisted && !off && <p className="px-4 py-3 text-xs text-dim" role="status">{cw.loading}</p>}
-      {report?.providers.map((one) => <Row key={one.key} {...face(one)} note={[serviceNow(one), one.plan, isOfHub(one) && cw.ofHub, one.problem === "expired" ? cw.expired : one.problem ? cw.failed : one.recorded?.signed_in !== false && cw.signedIn].filter(Boolean).join(" · ")}>
+      {shown.map((one, i) => <Row key={one.key} {...face(one)} wide={!watchOnly && shown.filter(({ id }) => id === one.id).length > 1} note={[serviceNow(one), one.plan, away.includes(one.key) && cw.hidden, isOfHub(one) && cw.ofHub, one.problem === "expired" ? cw.expired : one.problem ? cw.failed : one.recorded?.signed_in !== false && cw.signedIn].filter(Boolean).join(" · ")}>
+        {!watchOnly && <>
+          {([[-1, ArrowUp, cw.upOf], [1, ArrowDown, cw.downOf]] as const).map(([by, Icon, says]) => shown.filter(({ id }) => id === one.id).length > 1 && <button key={by} type="button" className={`${TOOL} text-dim disabled:opacity-50`} aria-label={says(nameOf(one))} title={says(nameOf(one))} disabled={idle || shown[i + by]?.id !== one.id} onClick={() => move(one, by)}><Icon size={16} aria-hidden="true" /></button>)}
+          <button type="button" className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.showOf(nameOf(one))} title={cw.showOf(nameOf(one))} aria-pressed={!away.includes(one.key)} disabled={idle} onClick={() => set("usageHidden", away.includes(one.key) ? away.filter((key) => key !== one.key) : [...away, one.key], pc)}>{away.includes(one.key) ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
+        </>}
         {!watchOnly && !isOfHub(one) && <>
           {one.problem === "expired" && SEVERAL.some((id) => id === one.id) && <button type="button" className={BTN} aria-label={t.signInAgainTo(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "sign", agent: one.id, whose: { account: one.key } })}>{t.signInAgain}</button>}
           <button type="button" className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.removeOf(nameOf(one))} title={cw.removeOf(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "remove", one })}><Trash2 size={16} aria-hidden="true" /></button>
