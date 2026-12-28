@@ -51,6 +51,8 @@ export class ScriptedPc {
   answering: Promise<void> = Promise.resolve();
   /** The panes in whose queue messages wait. */
   readonly waits = new Set<string>();
+  /** The panes in which a command for a new conversation waits: what is sent there is held on the PC. */
+  readonly clears = new Set<string>();
   /** By pane, when its agent is told to go on after a limit, as somebody asked for; null where it does so by itself. */
   readonly later = new Map<string, number | null>();
   /** By pane, what its record tells to wait. */
@@ -1060,7 +1062,7 @@ export class ScriptedPc {
     return Response.json({
       from: "record", conversation, fresh: before === null && after === null, entries: all.slice(start, end),
       before: after === null && start > 0 ? String(start) : null, after: before === null ? String(open < 0 ? all.length : open) : null,
-      ...this.waits.has(pane) && { waits: true }, ...this.#queued.get(pane), ...this.later.has(pane) && { later: this.later.get(pane)! }, ...this.runs.has(pane) && { runs: this.runs.get(pane) }, ...this.models.has(pane) && { program: `p${this.entities.has(`pane:${pane}`) ? (this.entities.get(`pane:${pane}`) as Pane).agent?.id : ""}` }, ...helper !== null && { helper }, ...task && { task },
+      ...this.waits.has(pane) && { waits: true }, ...this.clears.has(pane) && { clears: true }, ...this.#queued.get(pane), ...this.later.has(pane) && { later: this.later.get(pane)! }, ...this.runs.has(pane) && { runs: this.runs.get(pane) }, ...this.models.has(pane) && { program: `p${this.entities.has(`pane:${pane}`) ? (this.entities.get(`pane:${pane}`) as Pane).agent?.id : ""}` }, ...helper !== null && { helper }, ...task && { task },
     });
   }
 

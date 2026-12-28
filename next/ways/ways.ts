@@ -3083,6 +3083,22 @@ export const WAYS: Ways = {
     await gone(missing);
   } },
 
+  "a message behind a /new that waits says so, and is with the PC, so that nobody takes it back": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.clears.add("pay");
+    pc.change("pay", { status: "working", since: Date.now() });
+    await open();
+    await see(box(page));
+    const row = page.locator(".mine");
+    pc.delayMs = 6_000;
+    await write(page, "Begin with the tests");
+    await until(async () => await row.getByRole("status").textContent() === "Waits for the one before it");
+    equal(await row.getByRole("button", { name: "Cancel" }).count(), 0);
+    pc.delayMs = 0;
+    await until(() => pc.typed.length === 1);
+    deepEqual(pc.typed, ["pay gets Begin with the tests"]);
+  } },
+
   "a message says when it takes long and what it waits for, and the last of those that wait for the agent how many they are": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working", since: Date.now() });

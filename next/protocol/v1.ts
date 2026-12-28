@@ -205,6 +205,8 @@ export const Chat = z.object({
   waits: z.optional(z.literal(true)),
   /** The messages that wait for the agent, whoever sent them, where its record tells: the oldest first. */
   queue: z.optional(z.array(z.string())),
+  /** A command waits in the agent's own queue that has it begin a new conversation: what is sent behind it is held on the PC until that is there. */
+  clears: z.optional(z.literal(true)),
   /** They can be read at once, with /v1/panes/:pane/now. */
   now: z.optional(z.literal(true)),
   /** When its agent is told to go on, as somebody asked for at /v1/panes/:pane/later; null where its program says that it goes on by itself once the limit is over. */

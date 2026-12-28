@@ -2,12 +2,12 @@ import type { Press } from "../agents/agent.ts";
 import { effortsNow } from "../protocol/models.ts";
 import { asWords, mayRun, whoRuns } from "../agents/index.ts";
 import { type AllowsChange, type Answer, type ConversationChange, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../protocol/v1.ts";
-import type { Chats } from "./chats.ts";
+import { type Chats, clearing } from "./chats.ts";
 import type { Begins } from "./counts.ts";
 import { alike, type Look, type Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import type { Input, Runtime } from "./runtime.ts";
-import type { Turns } from "./turns.ts";
+import { Turns } from "./turns.ts";
 
 /** How long an answer may take from its first key to its last, and how long a program may take to draw what a key did. */
 const ANSWER_MS = 10_000, DRAWN_MS = 1_000, TAKEN_MS = 3_000, LOOK_MS = 30;
@@ -43,6 +43,14 @@ const STAYS_EMPTY = 10;
 const STILL_MS = 500;
 /** So long it is tried to have an agent read what waits: of a command that has just begun Claude says only after a moment that it can go on without it, and that hint stands for the record that was read just before. */
 const NOW_MS = 3_000, HINT_MS = 2_000;
+/** So long an agent may take from a command that begins a new conversation until that is there, and so long after it words written for the one before are meant for the new one: whoever wrote them had asked for it. How often that is looked at. */
+const CLEARS_MS = 5_000, CLEARED_MS = 30_000, CLEARING_MS = 200;
+/** So long the program may take to name it once somebody has spoken there. */
+const NAMED_MS = 2_000;
+/** Of a message, how many had come with it, and whether it was held back already. */
+interface Behind { came: number; waited: boolean }
+/** Of a message that waits for that: nothing was typed yet, and nobody is told so. */
+const HELD: Result = { result: "refused", why: "failed" };
 
 /** What the line for messages holds, as `Agent.input` tells it; undefined for an agent that cannot tell. */
 const line = ({ agent, screen }: Look): "empty" | "draft" | null | undefined => agent?.input?.(screen);
@@ -128,6 +136,12 @@ export class Talk {
   #pressed(pane: string): readonly number[] { return this.#stopped.get(pane) ?? []; }
   /** By pane, what was sent there in this turn, in order: an agent that is stopped may put some of it back into its line. `before` is the resting mark before a message that was delivered before the runtime reported working. */
   #said = new Map<string, { before: string | null; at: number; items: readonly Said[] }>();
+  /** By pane, the conversation that a command to begin a new one was sent in, when that waited last, and in which run of the runtime. `done`: the new one that came of it, null while that has no name. `failed`: it came to nothing, as this many messages had come. */
+  #clears = new Map<string, { from: string | null; at: number; run: string | undefined; done?: string | null; failed?: number }>();
+  /** Those that are held back go one after the other, without holding up a stop or an answer. */
+  readonly #held = new Turns();
+  /** How many messages have come. */
+  #came = 0;
   /** By pane, what it put back there, at which stop. */
   #put = new Map<string, { stop: string; line: Held }>();
   /** By pane, what stood there as somebody was last asked whether it may go: they were shown it as `draft`, where a run of blanks is one. */
@@ -154,7 +168,85 @@ export class Talk {
 
   /** Into the terminal at once: what works on something else puts it into its own queue. */
   message(pane: string, given: Message, access?: AbortSignal, begins?: Begins): Promise<Receipt> {
-    return this.#once(pane, given.request, () => this.#message(pane, given, access), begins);
+    return this.receipts.once(given.request, async () => {
+      // if it is held, a pane of another run may have its id by the time it goes
+      const came = ++this.#came, pinned = { ...given, run: given.run ?? this.run() };
+      const tries = async (waited: boolean): Promise<Result> => {
+        const since = Date.now(), result = await this.#counted(() => this.#message(pane, waited ? pinned : given, access, false, undefined, { came, waited }), begins), noted = this.#clears.get(pane);
+        // it was the first one there: only now the new conversation gets a name, and nobody else has the turn until then
+        if (result.result === "delivered" && noted?.done === null && !given.text.startsWith("/")) for (const end = (noted.at = Date.now()) + NAMED_MS; noted.done === null && Date.now() < end; await Bun.sleep(LOOK_MS)) {
+          const current = await this.#begunWith(pane, given.text, since).catch(() => null);
+          if (current !== noted.from) noted.done = current;
+        }
+        return result;
+      };
+      const first = await this.turns.take(pane, async (): Promise<{ result: Result } | { later: Promise<Result> }> => {
+        // behind those that are held already
+        const result = this.#held.isTaken(pane) ? HELD : await tries(false);
+        if (result !== HELD) return { result };
+        // its place is taken before the next one has its turn
+        return { later: this.#held.take(pane, async () => {
+          for (;; await Bun.sleep(CLEARING_MS)) {
+            const result = await this.turns.take(pane, async (): Promise<Result> => this.#ended || access?.aborted ? { result: "refused", why: "failed" } : tries(true));
+            if (result !== HELD) return result;
+          }
+        }) };
+      });
+      return "later" in first ? first.later : first.result;
+    });
+  }
+
+  /**
+   * What a command to begin a new conversation that was sent before it means for a message: it goes as it is, or into the
+   * new one, or not yet, or not at all. One that has `waited` goes nowhere but into the one that came of that command.
+   */
+  async #past(pane: string, { agent, screen, state, question }: Look, { conversation }: Message, { came, waited }: Behind): Promise<"goes" | { into: string | null } | Result> {
+    if (!agent?.clears) return "goes";
+    const run = this.run(), noted = this.#clears.get(pane), last = noted && noted.run === run && Date.now() - noted.at < CLEARED_MS ? noted : undefined;
+    // nothing waits for an agent at rest: then these are words that it has shown
+    if (!rests(state) && clearing(agent, screen)) {
+      if (last?.from && last.from === conversation && last.done === undefined && last.failed === undefined) last.at = Date.now();
+      else {
+        const current = await this.#inNow(pane), look = await this.questions.look(pane);
+        // carried out meanwhile: `current` may be the new one
+        if (!look || !clearing(agent, look.screen)) return HELD;
+        if (conversation != null && current && current !== conversation) return { result: "refused", why: "conversation" };
+        const from = current ?? last?.from;
+        if (from) this.#clears.set(pane, { from, at: Date.now(), run });
+      }
+      return HELD;
+    }
+    // nobody could tell which conversation it was
+    if (!last) return waited ? { result: "refused", why: "failed" } : "goes";
+    if (conversation != null && conversation !== last.from) return "goes";
+    // those that waited behind it are refused as the first of them was; one that is sent since then is another matter
+    if (last.failed !== undefined) return came <= last.failed ? { result: "refused", why: "failed" } : "goes";
+    // a question covers what waits
+    if (question && Date.now() - last.at < CLEARS_MS) { last.at = Date.now(); return HELD; }
+    const current = await this.#inNow(pane);
+    // the one in which nobody has spoken yet is what the command made, as long as that has no name
+    if (current === null && !last.done) { last.done = null; return { into: null }; }
+    if (current && current === last.done) return { into: current };
+    // somebody went on to another one, or back
+    if (current !== undefined && (last.done || current !== last.from)) return waited ? { result: "refused", why: "conversation" } : "goes";
+    // it is not there yet, or its program still names the one before for a moment
+    if (Date.now() - last.at < CLEARS_MS) return HELD;
+    last.failed = this.#came;
+    return { result: "refused", why: "failed" };
+  }
+
+  /** The conversation that surely is in the pane, if `text` is all that was said there, and not before `since`: somebody may have gone on to another one. */
+  async #begunWith(pane: string, text: string, since: number): Promise<string | null> {
+    const { chat } = await this.chats.find(pane, "", true), page = chat?.sure ? await chat.records.read(chat.record) : null;
+    const [first, ...more] = page?.entries.flatMap((entry) => entry.type === "user" ? [entry] : []) ?? [];
+    // some records tell whole seconds alone
+    return page?.before === null && first && more.length === 0 && bare(first.text).includes(bare(text)) && (first.at === null || first.at > since - 1_000) ? chat!.conversation : null;
+  }
+
+  /** The conversation that surely is in the pane; null for one in which nobody has spoken yet, undefined where that is not known. */
+  async #inNow(pane: string): Promise<string | null | undefined> {
+    const { unsaid, begun, chat } = await this.chats.find(pane, "", true);
+    return unsaid ? null : begun ?? (chat?.sure ? chat.conversation : undefined);
   }
 
   /** What became of the first message that a new agent was started with: whoever sends the same one hears it, and nothing is typed for it. */
@@ -273,11 +365,12 @@ export class Talk {
     return this.receipts.once(request, () => this.#inTurn(pane, act, begins));
   }
   #inTurn(pane: string, act: () => Promise<Result>, begins?: Begins): Promise<Result> {
-    return this.turns.take(pane, async () => {
-      const ends = begins?.(), result = await act();
-      ends?.(result);
-      return result;
-    });
+    return this.turns.take(pane, () => this.#counted(act, begins));
+  }
+  async #counted(act: () => Promise<Result>, begins?: Begins): Promise<Result> {
+    const ends = begins?.(), result = await act();
+    ends?.(result);
+    return result;
   }
 
   async #answer(pane: string, { conversation, question: id, options, text, over }: Answer, access?: AbortSignal): Promise<Result> {
@@ -347,20 +440,28 @@ export class Talk {
   }
 
   /** `atRest`: only there. */
-  async #message(pane: string, given: Message, access?: AbortSignal, atRest = false, firstProgram?: string): Promise<Result> {
-    const { request, conversation, text, files } = given;
+  async #message(pane: string, given: Message, access?: AbortSignal, atRest = false, firstProgram?: string, behind?: Behind): Promise<Result> {
+    const { request, text, files } = given;
+    let { conversation } = given;
     let typed = false, place: Place;
     try {
       if (!await this.#isKnown(given.run, access)) return { result: "refused", why: "failed" };
       if (this.#isAnother(given.run)) return { result: "refused", why: "conversation" };
       let before = await this.#look(pane);
+      const past = before && behind ? await this.#past(pane, before, given, behind) : "goes";
+      if (typeof past === "object" && "result" in past) return past;
+      const anew = past === "goes" ? undefined : past.into;
+      if (anew !== undefined) { conversation = null; before = await this.#look(pane); }
       // each file on a line of its own: its path, which every agent reads, as this one takes it in by itself
       const said = (own = text.trimEnd()): string => [own, ...files.map((line) => line.replace(/^(Image \d+: )?(.*)$/s, (_, number = "", path) => number + (before?.agent?.names?.(path) ?? path)))].filter(Boolean).join("\n");
       // an agent that draws itself anew has no line for a moment
       if (before && !before.question && line(before) === null) before = (await this.#see(pane, (now) => !now || now.question !== null || line(now) !== null, 1)).look;
       if (before && !before.question && conversation !== undefined) {
-        if (conversation === null && !firstProgram) place = await this.#placeIn(pane).catch(() => undefined);
-        else if (await this.chats.hasLeft(pane, conversation, "", { program: firstProgram })) return { result: "refused", why: "conversation" };
+        if (conversation === null && !firstProgram) {
+          place = await this.#placeIn(pane).catch(() => undefined);
+          // somebody went on to another one just now
+          if (anew !== undefined && (anew === null ? (place?.after ?? null) !== null : place?.conversation !== anew)) return HELD;
+        } else if (await this.chats.hasLeft(pane, conversation, "", { program: firstProgram })) return { result: "refused", why: "conversation" };
         // reading the records takes long enough for somebody to type something
         before = await this.#look(pane);
       }
@@ -442,6 +543,7 @@ export class Talk {
         const now = await this.questions.look(pane);
         if (!ready(now)) return await stopped(now);
       }
+      if (agent?.clears?.(words)) this.#clears.set(pane, { from: into, at: Date.now(), run: this.run() });
       await this.#press(pane, state.status === "working" && agent?.queueKey || "enter", access, given.run);
 
       let empty = 0;

@@ -5,7 +5,7 @@ import { commands } from "./commands.ts";
 import { limits } from "./limits.ts";
 import { models, runs } from "./models.ts";
 import { records } from "./records.ts";
-import { asides, covers, input, isBeside, isUp, leaves, press, question, recap, unsaid, written } from "./screen.ts";
+import { asides, covers, input, isBeside, isUp, leaves, press, question, recap, unsaid, waiting, written } from "./screen.ts";
 import { tells } from "./tells.ts";
 
 const WORKS = /^[•◦] .+ • esc to interrupt\)/;
@@ -23,7 +23,7 @@ export const codex: Agent = {
   signIn: ["codex", "login"],
   question, press, input, asides, unsaid, isUp, isBeside, leaves, written, compacts: says(/^[•◦] Compacting context \(.* • esc to interrupt\)/), turn: turnOn(WORKS, /^(?:■ Conversation|• Model) interrupted /, covers), steady: steadyOn(WORKS),
   runs: (screen, recorded) => ({ ...runs(screen, recorded), recap: recap(screen) }), models, shell: " ", commands, limits, aside, records, tells, staysAtWork: true,
-  queueKey: "tab",
+  queueKey: "tab", waiting, clears: (words) => /^\/(?:new|clear)(?:\s|$)/.test(words),
   // "<name> | <folder>", or the folder alone; and in turns "[ ! ] Action Required" and "[ . ] Action Required"
   topic(title) {
     if (/^\[ [!.] \] /.test(title)) return undefined;

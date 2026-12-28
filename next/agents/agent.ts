@@ -64,6 +64,10 @@ export interface Agent {
    * nothing waits, or that would cut off what it writes. `calls`: the tools that have not answered yet, by its record.
    */
   readsNow?(screen: Screen, calls: readonly string[]): string | null;
+  /** What waits in its own queue as its screen shows that, the oldest first, for an agent whose record does not tell: of each its first line. */
+  waiting?(screen: Screen): string[];
+  /** Whether these words have it begin a new conversation. What waits behind them in its own queue is gone with the old one: it is held back until the new one is there. */
+  clears?(words: string): boolean;
   /**
    * How a message names a file that goes along, so that the agent has it before it begins: a model that is told the path
    * alone has to read it first, and may not. Without this that is all it gets.

@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { codex } from "./agent.ts";
-import { asides, input, isBeside, isUp, leaves, press, question, recap } from "./screen.ts";
+import { asides, input, isBeside, isUp, leaves, press, question, recap, waiting, written } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/0.179.0-${name}.ansi`, import.meta.url), "utf8");
 const option = (id: string): Choice => ({ options: [id], text: null });
@@ -14,6 +14,22 @@ it("knows that Codex makes its conversation shorter by its own line, and not by 
   // Codex 0.179.0 at `/compact`
   const at = (line: string): string => `• Two of four are done.\n\n${line}\n  └ Making room to continue.\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop\n`;
   expect(["• Compacting context (4s • esc to interrupt)", "◦ Compacting context (1m 4s • esc to interrupt)", "• Working (4s • esc to interrupt)", "• Context compacted", "• Compacting context is what it does then"].map((line) => codex.compacts!(at(line)))).toEqual([true, true, false, false, false]);
+});
+
+it("finds the line for messages of a new conversation under the dots that drift over it, and what somebody wrote there", () => {
+  // Codex 0.180.0 after `/new`
+  const at = (line: string): string => `  >_ OpenAI Codex (v0.180.0)\n     ~/shop\n     ⠈⠙⠛⠿\n\n\x1b[1m›\x1b[0m\x1b[2m⠁\x1b[0m${line}  \x1b[2m⠈       ⠂\x1b[0m\n   \x1b[2m⠠\x1b[0m\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
+  expect(input(at("\x1b[2mAsk Codex to do anything\x1b[0m"))).toBe("empty");
+  expect(input(at("fix it"))).toBe("draft");
+  expect(written(at("fix it"))).toBe("fix it");
+  // what waits there is found as well
+  expect(waiting(at("").replace("     ⠈⠙⠛⠿\n", "• Queued follow-up inputs \x1b[2m⠁\x1b[0m\n  ↳ /new\n"))).toEqual(["/new"]);
+  // what somebody wrote in the same signs stays, whether the terminal knows its colours or not
+  const own = (dot: string, words: string): string => `  >_ OpenAI Codex (v0.180.0)\n     ${dot}\n\n${words}\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
+  expect(written(own("\x1b[2m⠈⠙\x1b[0m", "\x1b[1m›\x1b[0m real ⠁ draft \x1b[2m⠂\x1b[0m"))).toBe("real ⠁ draft");
+  expect(written(own("\x1b[38;2;58;64;74m⠈⠙\x1b[0m", "\x1b[38;2;255;255;255m\x1b[48;2;65;69;76m› real ⠁ draft\x1b[0m\x1b[38;2;58;64;74m⠂\x1b[0m"))).toBe("real ⠁ draft");
+  // its name in an answer is no new conversation: the signs in the line are somebody's
+  expect(written("• It says >_ OpenAI Codex (v0.180.0) there.\n\n› real ⠁ draft\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n")).toBe("real ⠁ draft");
 });
 
 it("knows by its own count that commands run on", () => {
@@ -133,4 +149,10 @@ it("reads what Codex wrote for whoever comes back, only right over its line for 
   const under = "\n\n› Ask Codex to do anything\n\n  gpt-6 · ~/shop\n", told = "  ↳ Recap: The report includes\n           the latest results.\n           Next: Review it.";
   expect(recap(`• Ready.\n\n${told}${under}`)).toBe("The report includes the latest results. Next: Review it.");
   for (const other of [`${told}\n\n› And now?\n\n• The figures match.${under}`, `${told}\n  Another line${under}`, `• Ready.${under}`]) expect(recap(other)).toBeNull();
+});
+
+it("tells what waits in its queue, and takes nothing that it says for that", () => {
+  expect(waiting(recorded("input-queued"))).toEqual(["queued words"]);
+  const at = (rows: string): string => `› Run it\n\n${rows}\n• Working (2s • esc to interrupt)\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
+  for (const none of ["", "  • Queued follow-up inputs\n  ↳ /new\n"]) expect(waiting(at(none))).toEqual([]);
 });

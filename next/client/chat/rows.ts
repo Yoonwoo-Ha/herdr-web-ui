@@ -17,7 +17,7 @@ export type Row =
 /** `took`: how long it was from what stands before it until what stands after it; null while it goes on, and where nobody can tell. `turn`, with the last of a turn that took much longer: how long all of that did. */
 export type WorkRow = { kind: "work"; id: string; of: string; entries: Extract<Entry, { type: "tool" | "thinking" }>[]; took: number | null; turn?: number };
 /** `waits`: at the last of the messages that wait for the agent. `unread`: it is one of those that by its record it has not read. `behind`: it goes only after another one that is on its way. */
-type SentRow = { kind: "sent"; id: string; sent: Sent; unread?: true; waits?: Waits; behind?: true; /** A command of which only the terminal has an answer. */ silent?: boolean };
+type SentRow = { kind: "sent"; id: string; sent: Sent; unread?: true; waits?: Waits; behind?: true; /** Its PC holds it until the new conversation is there that was asked for before it. */ held?: true; /** A command of which only the terminal has an answer. */ silent?: boolean };
 /** How many they are, and since when. */
 interface Waits { n: number; since: number }
 /** Below those that are `unread`, what is said of all of them. `now`: they can be read at once. */
@@ -33,7 +33,7 @@ export type UnreadRow = { kind: "unread"; id: "unread"; now: boolean } & Waits;
  * with what was not sent from here; `has` tells which of it was (`found`), `back` of what waits no more though nobody read it,
  * and `now` whether it can be read at once, null while nobody knows what became of it.
  */
-export function rowsOf(entries: readonly Entry[], sent: readonly Sent[], { resting, thinking, begun = true, waits = null, above, queue = [], has, back, now = null }: { resting: boolean; thinking: boolean; begun?: boolean; waits?: number | null; above?: ReadonlyMap<string, string> | undefined; queue?: readonly string[] | undefined; has?: Places | null; back?: ReadonlySet<string>; now?: boolean | null }): Row[] {
+export function rowsOf(entries: readonly Entry[], sent: readonly Sent[], { resting, thinking, begun = true, waits = null, above, clears, queue = [], has, back, now = null }: { resting: boolean; thinking: boolean; begun?: boolean; waits?: number | null; above?: ReadonlyMap<string, string> | undefined; clears?: true | undefined; queue?: readonly string[] | undefined; has?: Places | null; back?: ReadonlySet<string>; now?: boolean | null }): Row[] {
   const answers = sent.filter(({ what }) => what.kind === "answer").sort((a, b) => askedAt(a) - askedAt(b));
   const rows: Row[] = [];
   let own = sent.filter(({ what }) => what.kind === "message").map(row);
@@ -106,6 +106,8 @@ export function rowsOf(entries: readonly Entry[], sent: readonly Sent[], { resti
   const count = (all: SentRow[], since: (sent: Sent) => number): void => { const last = all.at(-1); if (last) last.waits = { n: all.length, since: since(all[0]!.sent) }; };
   const here = own.filter(({ sent }) => isOpen(sent)), first = here.find(({ sent }) => sent.turn) ?? here[0];
   for (const one of here) if (one !== first) one.behind = true;
+  // while its files are on their way, or no try of it can have come there, its words are still here
+  if (clears) for (const one of here) if (one.sent.turn && (one.sent.state === "sending" || one.sent.unsure) && (one.sent.went || one.sent.what.kind !== "message" || one.sent.what.files.length === 0)) one.held = true;
   if (waits !== null && queue.length === 0) count(own.filter(({ sent }) => sent.state === "delivered" && !sent.opened && !isUnwritten(sent) && !back?.has(sent.request)).slice(waits), ({ settled }) => settled!);
   return [...retried(rows), ...news];
 }
