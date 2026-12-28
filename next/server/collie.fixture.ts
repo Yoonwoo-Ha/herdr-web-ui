@@ -1,8 +1,9 @@
-import { appendFileSync, closeSync, constants, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Change } from "../protocol/v1.ts";
 import type { Reading, Runtime } from "./runtime.ts";
+import { NEVER } from "./speaks-claude.ts";
 
 /** When a process began, to a second. */
 export const born = (pid: number): number | null => Date.parse(Bun.spawnSync(["ps", "-o", "lstart=", "-p", `${pid}`], { env: { ...process.env, LC_ALL: "C" } }).stdout.toString()) || null;
@@ -21,6 +22,8 @@ export function collieFolder() {
   const ends = (): void => { if (isOpen) closeSync(pipe); isOpen = false; };
   const begins = (): void => {
     mkdirSync(run(), { recursive: true });
+    // what this Ovis starts one with, where it did not write that itself
+    if (!existsSync(join(run(), "settings.json"))) writeFileSync(join(run(), "settings.json"), JSON.stringify({ permissions: { deny: NEVER } }));
     rmSync(join(run(), "in"), { force: true });
     if (Bun.spawnSync(["mkfifo", join(run(), "in")]).exitCode !== 0) throw new Error("No pipe was made");
     pipe = openSync(join(run(), "in"), constants.O_RDWR | constants.O_NONBLOCK);

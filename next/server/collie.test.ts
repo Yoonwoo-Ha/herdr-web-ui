@@ -8,6 +8,7 @@ import { collieFolder, runtimeFor, runtimeOf, until } from "./collie.fixture.ts"
 import { createNext } from "./index.ts";
 import { Receipts } from "./receipts.ts";
 import type { Runtime } from "./runtime.ts";
+import { NEVER } from "./speaks-claude.ts";
 import { Turns } from "./turns.ts";
 
 // it runs in a pipe with a name, which Windows has otherwise
@@ -489,7 +490,7 @@ function two() {
   const left: string[] = [];
   const homes = join(first.home, "../ovis-collies"), others: Others = { list, homes, home: (of) => of === id ? other.home : join(first.home, "..", of), make: (of) => { if (of === "collie-00000000") throw new Error(`${of} is no folder`); return { folder: other.folder, home: other.home }; } };
   // as they are started: with the home of the other one closed
-  for (const [one, its] of [[first, other], [other, first]] as const) writeFileSync(join(one.run(), "settings.json"), JSON.stringify({ permissions: { deny: [its.home, ...strangers(homes, one.home)].map((path) => `Read(/${path}/**)`) } }));
+  for (const [one, its] of [[first, other], [other, first]] as const) writeFileSync(join(one.run(), "settings.json"), JSON.stringify({ permissions: { deny: [...NEVER, ...[its.home, ...strangers(homes, one.home)].map((path) => `Read(/${path}/**)`)] } }));
   const row = { id, name: "Shop", about: "Orders and refunds", face: "tan", at: 1, state: "there", request: "one" };
   writeFileSync(list, JSON.stringify({ others: [row] }));
   const anew = (runtime: Runtime = runtimeOf([first.called(), first.home], [other.called(), other.home])) => { const collies = new Collies(runtime, first.place, () => { if (existsSync(list)) left.push(readFileSync(list, "utf8")); }, others); open.push(() => collies.stop()); return { collies, talk: collies.talk(collies.runtime, collies.questions, collies.chats, new Receipts(null), new Turns()) }; };
@@ -540,6 +541,19 @@ runs("starts one anew with its next message where it began before there was anot
   expect(readFileSync(join(other.run(), "settings.json"), "utf8")).toContain(`Read(/${first.home}/**)`);
   // the first one is as it was
   expect((await collies.runtime.read()).panes.map(({ id }) => id)).toEqual([COLLIE, id]);
+}, 20_000);
+
+runs("starts one anew with its next message that knows an older list of the places of keys", async () => {
+  for (const [deny, is] of [[NEVER, []], [NEVER.slice(1), ["close_workspace", "new_workspace"]], [NEVER.toReversed(), ["close_workspace", "new_workspace"]]] as const) {
+    const { program, collie } = there(), own = runtimeFor(program);
+    own.workspaces.push([program.called(), program.home]);
+    await collie.stop();
+    writeFileSync(join(program.run(), "settings.json"), JSON.stringify({ permissions: { deny } }));
+    const next = new Collies(own, program.place);
+    open.push(() => next.stop());
+    expect(await next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns()).message(COLLIE, { request: "say", text: "Count the orders", files: [] })).toMatchObject({ result: "delivered" });
+    expect(own.did.map((change) => change.do)).toEqual([...is]);
+  }
 }, 20_000);
 
 runs("puts one away only at rest, ends its program and leaves all it wrote, and an Ovis that starts anew knows", async () => {

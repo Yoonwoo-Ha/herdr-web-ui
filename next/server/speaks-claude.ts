@@ -1,11 +1,13 @@
 import { basename } from "node:path";
 import * as z from "zod/mini";
-import { SECRETS } from "./allows.ts";
+import { KEY_NAMES, SECRETS } from "./allows.ts";
 import { HAND_ON, TOOL } from "./hands.ts";
 import { type Heard, quoted, type Speaks, type Voice } from "./speaks.ts";
 
 /** All it may use, by name: of a tool that a later version adds no rule below would say that it asks. */
 const TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "AskUserQuestion"];
+/** What it may read nowhere, whichever Collie it is. */
+export const NEVER = [...SECRETS, ...KEY_NAMES].map((path) => `Read(${path})`);
 /**
  * It reads by itself, never where keys and passwords lie or in `closed`, and asks before anything else. An `ask` for one file does
  * not hold where a search comes from above, which shows what is in it; what is under `deny` such a search leaves out. Both go
@@ -14,7 +16,7 @@ const TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", 
  * by its documentation lets nothing through by itself here.
  */
 const settings = (closed: readonly string[]): object => ({
-  permissions: { allow: ["Read", "Grep", "Glob"], ask: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", HAND_ON], deny: [...SECRETS, ...closed.map((folder) => `/${folder}/**`)].map((path) => `Read(${path})`) },
+  permissions: { allow: ["Read", "Grep", "Glob"], ask: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", HAND_ON], deny: [...NEVER, ...closed.map((folder) => `Read(/${folder}/**)`)] },
   sandbox: { autoAllowBashIfSandboxed: false }, disableAllHooks: true, autoMemoryEnabled: false,
 });
 /** What Ovis tells every Collie in the same words, whatever agent it is. */
@@ -105,7 +107,8 @@ export const CLAUDE_SPEAKS: Speaks = {
     files: { "settings.json": JSON.stringify(settings(closed)) },
     with: `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""}`,
   }),
-  isShut: (closed, read) => { const told = read("settings.json"); return closed.every((path) => told.includes(JSON.stringify(`Read(/${path}/**)`))); },
+  // one that an Ovis before this began may know less of them
+  isShut: (closed, read) => { const told = read("settings.json"); return told.includes(JSON.stringify(NEVER).slice(1, -1)) && closed.every((path) => told.includes(JSON.stringify(`Read(/${path}/**)`))); },
   home: (about) => ({ "AGENTS.md": AGENTS, ...about && { "ABOUT.md": aboutFile(about) }, "CLAUDE.md": about ? "@AGENTS.md\n\n@ABOUT.md\n\n@MEMORY.md\n" : CLAUDE }),
   isLost: (errors) => /No conversation found/.test(errors),
   voice: () => VOICE,
