@@ -17,12 +17,12 @@ import { ownOf, pcOf } from "./pcs.ts";
 import { recall } from "./remember.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Chip, Chips, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, SwitchRow, useSought, Words } from "./settings-parts.tsx";
 import { HerdrRow } from "./settings-herdr.tsx";
-import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, subscribeSettings, touch, uiSize } from "./settings.ts";
+import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, RENDERER_CHOICES, RENDERER_KEY, retrySave, storedRenderer, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
 import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
-import { DOOR, HOME, NARROW } from "./way.ts";
+import { DOOR, HOME, NARROW, reloadLanguage } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 import { report } from "./timings.ts";
@@ -146,7 +146,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
     <Card group="interface">
       <Row icon={Rows3} label={a.density} help={w.help.density} wide undo={all["density"] === "compact" && (() => set("density", "comfortable", own))}><Segmented label={a.density} value={all["density"] === "compact" ? "compact" : "comfortable"} onChange={(v) => set("density", v, own)} options={[{ value: "comfortable", label: a.comfortable }, { value: "compact", label: a.compact }]} /></Row>
       <Row icon={MousePointer2} label={w.rows.agentMoves.label} help={w.rows.agentMoves.help} wide undo={settings.agentMoves !== "full" && (() => set("agentMoves", "full", own))}><Segmented label={w.rows.agentMoves.label} value={settings.agentMoves} onChange={(v) => set("agentMoves", v, own)} options={(["full", "quiet", "off"] as const).map((value) => ({ value, label: w.rows.agentMoves.options[value] }))} /></Row>
-      <Row icon={Languages} label={a.language} help={w.help.language} undo={!watchOnly && !!settings.language && (() => set("language", "system", own))} state={isOutdated() && <span className="inline-flex items-center gap-2 text-accent">{w.reloadLanguage}<button type="button" className="underline" onClick={() => location.reload()}>{w.reload}</button></span>}><Choice label={a.language} value={here} disabled={watchOnly} onChange={(v) => set("language", v, own)} options={[{ value: "system", label: a.system }, { value: "en", label: "English" }, { value: "ko", label: "한국어" }, { value: "ja", label: "日本語" }, { value: "zh", label: "简体中文" }]} /></Row>
+      <Row icon={Languages} label={a.language} help={w.help.language} undo={!watchOnly && !!settings.language && (() => set("language", "system", own))} state={isOutdated() && <span className="inline-flex items-center gap-2 text-accent">{w.reloadLanguage}<button type="button" className="underline" onClick={() => reloadLanguage(speaks())}>{w.reload}</button></span>}><Choice label={a.language} value={here} disabled={watchOnly} onChange={(v) => set("language", v, own)} options={[{ value: "system", label: a.system }, { value: "en", label: "English" }, { value: "ko", label: "한국어" }, { value: "ja", label: "日本語" }, { value: "zh", label: "简体中文" }]} /></Row>
     </Card>
     <SidebarCard w={w} order={orderNow()} />
     <Fold title={w.more}><Card group="sidebar-more" title={o.sidebar}>

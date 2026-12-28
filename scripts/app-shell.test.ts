@@ -131,22 +131,22 @@ describe("the app's pages as the app carries them", () => {
   }));
 });
 
-describe("the hosted page's typeface on the app's own pages", () => {
-  it("points each chunk of upstream's stylesheet at the file the demo carries, and fails for one it does not", () => withTempDir("pretendard-", (dir) => {
-    mkdirSync(join(dir, "demo/assets"), { recursive: true });
-    for (const file of ["PretendardVariable.subset.1-Ab12_x.woff2", "PretendardVariable.subset.10-Zz9.woff2", "index-Q1.js"]) writeFileSync(join(dir, "demo/assets", file), "");
-    const face = (n: number) => `@font-face { src: url(./woff2-dynamic-subset/PretendardVariable.subset.${n}.woff2) format('woff2-variations'); }\n`;
+describe("the demo's typeface on the app's own pages", () => {
+  it("points each chunk of the client stylesheet at the file the demo carries, and fails for one it does not", () => withTempDir("pretendard-", (dir) => {
+    mkdirSync(join(dir, "demo"), { recursive: true });
+    for (const file of ["hangul-1-Ab12_x.woff2", "hangul-10-Zz9.woff2", "index-Q1.js"]) writeFileSync(join(dir, "demo", file), "");
+    const face = (n: number) => `@font-face { src: url("./hangul-${n}.woff2") format('woff2-variations'); }\n`;
     writeFileSync(join(dir, "source.css"), face(1) + face(10));
     expect(pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toBe(
-      "@font-face { src: url(./demo/assets/PretendardVariable.subset.1-Ab12_x.woff2) format('woff2-variations'); }\n" +
-      "@font-face { src: url(./demo/assets/PretendardVariable.subset.10-Zz9.woff2) format('woff2-variations'); }\n");
+      "@font-face { src: url(./demo/hangul-1-Ab12_x.woff2) format('woff2-variations'); }\n" +
+      "@font-face { src: url(./demo/hangul-10-Zz9.woff2) format('woff2-variations'); }\n");
     writeFileSync(join(dir, "source.css"), face(2));
-    expect(() => pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toThrow("the demo carries no PretendardVariable.subset.2.woff2");
+    expect(() => pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toThrow("the demo carries no hangul-2.woff2");
   }));
 
   it("is linked by the connect page, which carries the stack's first family", () => {
     expect(readFileSync(join(import.meta.dir, "../apps/mobile/web/index.html"), "utf8")).toContain('<link rel="stylesheet" href="pretendard.css">');
-    expect(readFileSync(join(import.meta.dir, "../apps/mobile/web/shell.css"), "utf8")).toContain('--font-ui: "Pretendard Variable"');
+    expect(readFileSync(join(import.meta.dir, "../apps/mobile/web/shell.css"), "utf8")).toContain('--font-ui: "Ovis Sans"');
   });
 });
 

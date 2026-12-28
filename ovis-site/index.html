@@ -1666,6 +1666,7 @@ fetch('https://api.github.com/repos/ovis-sh/ovis').then((r) => r.ok ? r.json() :
     lang = Object.hasOwn(HTML_LANG, next) ? next : 'en';
     for (const b of blocks) { const html = lang === 'en' ? b.en : (DICT[norm(b.en)] || {})[lang]; if (html && b.html !== html) { b.el.innerHTML = html; b.html = html; if (lang === 'zh' || lang === 'ja') keepWords(b.el, lang); } }
     for (const x of attrs) x.el.setAttribute(x.a, t(x.en));
+    document.querySelectorAll('a[href^="https://ovis.sh/demo/"]').forEach((a) => { a.href = 'https://ovis.sh/demo/?lang=' + lang; });
     // the privacy and support pages are in English and Korean, the beta page in all four languages
     document.querySelectorAll('a[href^="/"]').forEach((a) => { const m = /^\/(?:(?:zh|ja|ko)\/)?(privacy|support|beta)\/(#[\w-]+)?$/.exec(a.getAttribute('href')); if (m) a.setAttribute('href', (lang === 'ko' || (lang !== 'en' && m[1] === 'beta') ? '/' + lang : '') + '/' + m[1] + '/' + (m[2] || '')); });
     document.querySelectorAll('[data-copy]').forEach((copy) => { copy.dataset.tipDefault = t('Copy install command'); });

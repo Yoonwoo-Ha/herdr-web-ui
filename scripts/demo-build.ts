@@ -1,3 +1,5 @@
+/** Private fixture for the earlier screen regressions and render benchmark only.
+ * The public site and phone apps build next/demo/build.ts. */
 import { cpSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 

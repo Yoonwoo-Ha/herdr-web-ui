@@ -10,6 +10,10 @@ permissions:
 concurrency:
   group: pages
   cancel-in-progress: false
+# Keep the public interactive demo on the 0.5.19 build until 0.6 or the owner's explicit go-ahead.
+# Change this one switch to "1" when the new demo may be published.
+env:
+  OVIS_SITE_DEMO_NEW: "0"
 jobs:
   validate:
     name: Validate source
@@ -53,6 +57,25 @@ jobs:
         run: bun scripts/release-guards.ts --gates-at "$SHA" --artifact site
       - run: bun install --frozen-lockfile
       - run: bun scripts/build-site.ts
+      # The public demo stays on the last release while the new client is being reviewed. This checkout
+      # has no credentials and uses its own frozen lockfile. Set OVIS_SITE_DEMO_NEW to "1" above to skip it.
+      - name: Check out v0.5.19 for the public demo
+        if: env.OVIS_SITE_DEMO_NEW != '1'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 4f89e4a9521010953ed981c41ba93e6733f4ded4 # v0.5.19
+          path: .legacy-demo
+          persist-credentials: false
+      - name: Build the last release's public demo
+        if: env.OVIS_SITE_DEMO_NEW != '1'
+        run: |
+          set -euo pipefail
+          cd .legacy-demo
+          bun install --frozen-lockfile
+          bun run build:site
+          cd ..
+          rm -rf _site/demo
+          cp -a .legacy-demo/_site/demo _site/demo
       - id: source
         name: Record built SHA
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

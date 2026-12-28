@@ -42,6 +42,8 @@ preview address. Cloudflare serves `404.html` for a missing page and `/privacy` 
 to it, and it fetches those from the demo built into GitHub Pages (`https://herdrweb.dev/demo/`,
 `.github/workflows/pages.yml`), so the demo opens at `ovis.sh/demo/` instead of redirecting to the
 old domain. Every other path is a static file, with `_redirects` and `_headers` applied as before.
+The static demo for both the site and phone apps is built with `bun next/demo/build.ts <dir>`.
+For the site, `bun run build:site` puts it at `_site/demo/`. The old `/demo/app/` address redirects there.
 A preview deploy serves it too, so a pull request can check `/demo/` on its preview address.
 
 ## For search and answer engines
@@ -106,7 +108,7 @@ A preview deploy serves it too, so a pull request can check `/demo/` on its prev
   of marketing.
 - The support page names app labels (**Scan QR code**, **Forget**, **Change PC**) and Ovis server
   settings (**Settings → PCs & devices**, **Settings → About**); keep them matching the app.
-- The screenshots in `assets/demo/` come from the demo build (`bun scripts/demo-build.ts <dir>`),
+- The screenshots in `assets/demo/` came from the earlier client fixture,
   never from a real session: English, light and dark theme, desktop at 1440×900 and phone at
   390×844, both at 2× (`chat`: the checkout-api chat, `approve`: the Codex approval, `terminal`:
   the release shell, `plan`: the plan panel, `workspaces`: the phone's workspace list).

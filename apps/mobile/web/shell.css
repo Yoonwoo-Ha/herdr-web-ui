@@ -30,7 +30,7 @@
   --scrim: rgba(26, 28, 31, 0.35);
 
   /* src/styles.css :root: type, weight, space, radius, sizes (a coarse pointer's control height) */
-  --font-ui: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --font-ui: "Ovis Sans", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Malgun Gothic", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --fs-xs: 12px;
   --fs-sm: 13px;

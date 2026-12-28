@@ -1,0 +1,23 @@
+<style>
+  /* The header and the phone's fixed workspace list (including the portal) share this inset.
+     Native status icons take their contrast from the client's --chrome colour. */
+  body { --top: calc(38px + env(safe-area-inset-top, 0px)); }
+  #demo {
+    position: absolute; inset: 0 0 auto; z-index: 1;
+    display: flex; gap: 12px; align-items: center; height: var(--top);
+    padding: calc(var(--top) - 38px) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+    background: var(--chrome); color: var(--text); border-bottom: 1px solid var(--hair-strong);
+    font-size: 13px; white-space: nowrap;
+  }
+  #demo b, #demo a, #demo button { color: var(--accent); font-weight: 600; }
+  #demo select { margin-left: auto; cursor: pointer; }
+  #demo option { color: #201c16; background: white; }
+  #demo small { display: none; font-size: inherit; }
+  @media (max-width: 800px) { #demo span { display: none; } #demo small { display: block; } }
+  @media (max-width: 375px) { #demo { gap: 6px; font-size: 12px; } }
+</style>
+<div id="demo" role="banner">
+  <b></b><span></span><small></small>
+  <select><option value="en">English</option><option value="ko">한국어</option><option value="ja">日本語</option><option value="zh">简体中文</option></select>
+  <a href="https://ovis.sh/" hidden></a><button type="button" hidden></button>
+</div>

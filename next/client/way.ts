@@ -55,6 +55,8 @@ export interface Way {
    * files are called is not theirs to read. What is kept on the device is kept by the address of its PC, and not by this.
    */
   readonly home: string;
+  /** A page with no persistent preferences carries the chosen language in its address across a reload. */
+  reloadLanguage?: (language: string) => void;
   /** The app this client stands in, as the counts name its screens (`ios-app`). A browser's page has none, and tells itself what it is. */
   readonly app?: string;
   /** A PC hands out this page: its worker brings the alerts, and a page that a program there serves is under the same name. */
@@ -185,11 +187,13 @@ export async function styleIn(file: string): Promise<string> {
 export const NARROW = "(max-width: 640px)";
 export const width = (): "narrow" | "wide" => matchMedia(NARROW).matches ? "narrow" : "wide";
 
+export const reloadLanguage = way.reloadLanguage ?? (() => location.reload());
+
 /** The address of the screen that `href` leads to, which begins with HOME; `location.href` has that of the one shown. */
 export function screenAt(href: string): string {
-  const { pathname, hash } = new URL(href, location.href);
+  const { pathname, search, hash } = new URL(href, location.href);
   // what a link says of new work stands behind a `?` there too (new-link.ts)
-  return HOME.includes("#") ? pathname + (hash.replace(/\?.*$/, "") || "#/") : pathname;
+  return HOME.includes("#") ? pathname + (HOME.includes("?") ? search : "") + (hash.replace(/\?.*$/, "") || "#/") : pathname;
 }
 
 /** Where the PC stands that the page belongs to. */

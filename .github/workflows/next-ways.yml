@@ -10,6 +10,7 @@ on:
       - 'next/bridge/**'
       - '!next/bridge/lib/**'
       - 'next/client/**'
+      - 'next/demo/**'
       - 'next/protocol/**'
       - 'next/ways/**'
       # what the client is built from beside its own folders. Of what it shares with today's client (next/bridge/lib) only what a page has

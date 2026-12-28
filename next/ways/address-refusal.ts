@@ -1,9 +1,13 @@
 import { BlockList, isIP } from "node:net";
 
-/** What is never another PC's Ovis: link-local, unspecified, multicast and broadcast addresses. */
-const NEVER = new BlockList();
-for (const [net, bits] of [["0.0.0.0", 8], ["169.254.0.0", 16], ["224.0.0.0", 4], ["255.255.255.255", 32]] as const) NEVER.addSubnet(net, bits, "ipv4");
-for (const [net, bits] of [["::", 128], ["fe80::", 10], ["ff00::", 8]] as const) NEVER.addSubnet(net, bits, "ipv6");
+/** Built when the ways check an address. The demo uses the same scripted PCs without pairing devices. */
+function forbidden(): BlockList {
+  const NEVER = new BlockList();
+  for (const [net, bits] of [["0.0.0.0", 8], ["169.254.0.0", 16], ["224.0.0.0", 4], ["255.255.255.255", 32]] as const) NEVER.addSubnet(net, bits, "ipv4");
+  for (const [net, bits] of [["::", 128], ["fe80::", 10], ["ff00::", 8]] as const) NEVER.addSubnet(net, bits, "ipv6");
+  return NEVER;
+}
+let never: BlockList | undefined;
 
 /**
  * Why POST /api/machines/address takes no such address or code, null where it goes on to ask that PC. The ways' PC answers
@@ -17,5 +21,5 @@ export function addressRefusal(address: unknown, code: unknown): "address" | "co
   if (username || password || search || hash || (pathname !== "/" && pathname !== "")) return "address";
   if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) return "code";
   const host = hostname.replace(/^\[|\]$/g, ""), family = isIP(host);
-  return family !== 0 && NEVER.check(host, family === 4 ? "ipv4" : "ipv6") ? "target" : null;
+  return family !== 0 && (never ??= forbidden()).check(host, family === 4 ? "ipv4" : "ipv6") ? "target" : null;
 }
