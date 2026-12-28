@@ -5,7 +5,7 @@
  * read and written through the object, so that every part sees the one in use.
  */
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
@@ -69,13 +69,28 @@ export interface Seeded { server_id: string; server_public_key: string; name: st
 export interface Opened { context: BrowserContext; page: Page; bridge: Bridge }
 
 /** The shared servers, relay, built shell and page helpers, started in the order the checks rely on. */
-export async function relayShellHarness(tree: RelayServerTree) {
+/** `next`: the shell has the new screens in it (OVIS_NEXT_SHELL=1), which the one that a lane built has not. */
+export async function relayShellHarness(tree: RelayServerTree, { next = false }: { next?: boolean } = {}) {
   const { createServer, RelayService } = tree;
   const repo = join(import.meta.dir, "..");
   const evidence = process.env["UI_EVIDENCE_DIR"] || null;
   if (evidence) mkdirSync(evidence, { recursive: true });
   const keep = (name: string, text: string): void => { if (evidence) writeFileSync(join(evidence, name), text); };
   const shot = async (page: Page, name: string): Promise<void> => { if (evidence) await page.screenshot({ path: join(evidence, `task-16-${name}.png`) }); };
+
+  const shellDir = mkdtempSync(join(tmpdir(), "ovis-relay-shell-qa-site-"));
+  // the hosted shell a lane built for this run and names (SHELL_DIR) is this same build: a copy of it, which the script
+  // removes with its folder. Run by itself the script builds its own: a dist-shell/ left in the checkout may be old
+  const laneShell = process.env["SHELL_DIR"];
+  if (!next && laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
+  else {
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit", env: { ...process.env, ...next && { OVIS_NEXT_SHELL: "1" } } });
+    // nothing else runs yet that would have to be ended
+    if (built.exitCode !== 0) {
+      rmSync(shellDir, { recursive: true, force: true });
+      throw new Error(`the shell build failed with exit code ${built.exitCode}`);
+    }
+  }
 
   const RELAY = "wss://relay.test";
   const OTHER_KEY = generateKeyPair().publicKey;
@@ -138,20 +153,14 @@ export async function relayShellHarness(tree: RelayServerTree) {
     await bounded(synced.promise, "the PC reconnected to the restarted relay", 45_000);
   };
 
-  const shellDir = mkdtempSync(join(tmpdir(), "ovis-relay-shell-qa-site-"));
-  // the hosted shell a lane built for this run and names (SHELL_DIR) is this same build: a copy of it, which the script
-  // removes with its folder. Run by itself the script builds its own: a dist-shell/ left in the checkout may be old
-  const laneShell = process.env["SHELL_DIR"];
-  if (laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
-  else {
-    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
-    if (built.exitCode !== 0) throw new Error(`the shell build failed with exit code ${built.exitCode}`);
-  }
   const hostRequests: string[] = [];
+  /** The same with all of their headers. */
+  const hostHeard: string[] = [];
   const site = servePagesSite(shellDir, 0, "127.0.0.1", (request) => {
     const url = new URL(request.url);
     const referer = request.headers.get("referer");
     hostRequests.push(`${request.method} ${url.pathname}${url.search}${referer ? ` referer=${referer}` : ""}`);
+    hostHeard.push([`${request.method} ${url.pathname}${url.search}`, ...[...request.headers].map(([name, value]) => `${name}: ${value}`)].join("\n"));
   });
   const origin = `http://127.0.0.1:${site.port}`;
   const pages = loadPagesSite(shellDir);
@@ -373,7 +382,7 @@ export async function relayShellHarness(tree: RelayServerTree) {
 
 
   return {
-    tree, createServer, RelayService, repo, evidence, keep, shot, RELAY, OTHER_KEY, OTHER_ID, relayUrl, synced, stateDir, herdrConfigPath, service, pcConnections, app, base, devices, startPcRelay, stopPcRelay, restartRelay, shellDir, hostRequests, site, origin, pages, serverOffer, offerUrl, scopeOf, bridgeRelay, scriptedPc, stateDir2, service2, app2, base2, fakes, fakePushManager, csp, report, started, note, seed, saved, open, state, inApp, pairedStraightIn, pairFrom,
+    tree, createServer, RelayService, repo, evidence, keep, shot, RELAY, OTHER_KEY, OTHER_ID, relayUrl, synced, stateDir, herdrConfigPath, service, pcConnections, app, base, devices, startPcRelay, stopPcRelay, restartRelay, shellDir, hostRequests, hostHeard, site, origin, pages, serverOffer, offerUrl, scopeOf, bridgeRelay, scriptedPc, stateDir2, service2, app2, base2, fakes, fakePushManager, csp, report, started, note, seed, saved, open, state, inApp, pairedStraightIn, pairFrom,
     get relay(): BunRelay | null { return relay; },
     set relay(value: BunRelay | null) { relay = value; },
     get synced2() { return synced2; },
