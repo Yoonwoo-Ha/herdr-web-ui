@@ -32,7 +32,7 @@ import { fetch } from "../way.ts";
 import { t } from "./words.ts";
 import { KeyBar, NoKeys } from "./bar.tsx";
 import { fontsReady, type Opened, type Shown, TerminalBox } from "./box.ts";
-import { asText, type Line } from "./connection.ts";
+import { asText, type Line, SAY_MS } from "./connection.ts";
 import { FindBar } from "./find.tsx";
 import { keyboardIsUp, toggleKeyboard, useKeyboardHeld } from "./keyboard.ts";
 import { HiddenLine, InputLine, type Line as TypedLine } from "./lines.tsx";
@@ -92,15 +92,15 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
     return () => ends(null);
   }, [ends, atNewest]);
   const input = line.unsure !== null ? t.checkInput : line.held !== null ? t.inputHeld : line.confirming ? t.confirmInput : "";
-  const opening = line.state === "opening" || line.state === "live" && (!ready || !line.caught);
-  const status = broken ? t.notDrawn : input || (line.state === "lost" ? t.comesBack
-    : line.state === "opening" || line.state === "live" ? "" : t[line.state]);
+  const status = broken ? t.notDrawn : input || (line.state === "opening" || line.state === "live" || line.state === "lost" ? "" : t[line.state]);
+  /** What is said once it lasts. A terminal that stood here already is not being opened. */
+  const wait = status || (line.state === "live" && ready && line.caught) ? "" : ready ? t.comesBack : t.opensTerminal;
   useLayoutEffect(() => {
     if (!front || !terminalStatus) return;
-    const later = !status && opening ? setTimeout(() => terminalStatus(t.opensTerminal), SAY_MS) : undefined;
+    const later = wait ? setTimeout(() => terminalStatus(wait), SAY_MS) : undefined;
     terminalStatus(status);
     return () => { clearTimeout(later); terminalStatus(""); };
-  }, [front, terminalStatus, status, opening]);
+  }, [front, terminalStatus, status, wait]);
   useKey("find", box && offer && finds ? () => find((asked) => asked + 1) : undefined);
   useKey("up", box && front ? () => box.turnPage(-1) : undefined);
   useKey("down", box && front ? () => box.turnPage(1) : undefined);
@@ -213,8 +213,7 @@ function Over({ box, at, quote, again, trouble, children }: { box: TerminalBox; 
 const Said = ({ children }: { children: ReactNode }) =>
   <div className="pointer-events-auto flex flex-wrap items-center gap-x-1 gap-y-1 rounded-lg border border-hair-strong bg-raised py-1.5 pr-1.5 pl-3 text-sm shadow-card in-data-notice:min-w-0 in-data-notice:flex-1 in-data-notice:flex-nowrap in-data-notice:border-0 in-data-notice:bg-transparent in-data-notice:p-0 in-data-notice:pl-1 in-data-notice:text-strong in-data-notice:shadow-none" role="status">{children}</div>;
 
-/** A short cut is over before anybody could read of it. */
-const SAY_MS = 1_500, DIM_MS = 4_000;
+const DIM_MS = 4_000;
 
 /** What stands between a person and the terminal, over its first lines, one under another: nothing here moves it. `notes` and what is wrong with the line stand `at` another place where there is one. */
 function Notices({ at, notes, children, ...given }: Parameters<typeof said>[0] & { at: HTMLElement | null | undefined; notes: ReactNode; children: ReactNode }) {

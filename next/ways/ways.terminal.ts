@@ -786,6 +786,29 @@ export const TERMINAL_WAYS: Ways = {
     equal(terminal.typed, "");
   } },
 
+  "a line that is back within a moment is told by no word, and the terminal stands as it did": { size: { width: 1200, height: 800 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), lost = page.getByText("Connection lost. Coming back…"), start = new Date("2026-12-28T00:00:00Z");
+    await page.clock.install({ time: start });
+    terminal.print("$ here");
+    await open(TERMINAL);
+    await shows(page, "$ here");
+    await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+    // the page itself begins it anew as somebody comes back to it, and the PC answers late
+    terminal.misses = true;
+    const { opened } = terminal;
+    await page.evaluate("dispatchEvent(new Event('online'))");
+    await until(() => terminal.opened > opened);
+    await page.clock.runFor(2_500);
+    equal(await lost.count(), 0);
+    await shows(page, "$ here");
+    await page.clock.runFor(700);
+    await see(lost.first());
+    terminal.misses = false;
+    terminal.cut();
+    await until(async () => { await page.clock.runFor(500); return await lost.count() === 0; });
+    await shows(page, "$ here");
+  } },
+
   "a terminal waits for the PC to confirm input even with a live list": { size: { width: 1200, height: 800 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     const start = new Date("2026-12-28T00:00:00Z");
@@ -797,7 +820,9 @@ export const TERMINAL_WAYS: Ways = {
     await until(async () => { await page.clock.runFor(20); return terminal.opened > 0; });
     const footStatus = page.locator("footer");
     await see(footStatus.getByText("Connected", { exact: true }));
-    await page.clock.runFor(1_600);
+    await page.clock.runFor(2_500);
+    equal(await page.getByText("Opening the terminal…").count(), 0);
+    await page.clock.runFor(700);
     await see(footStatus.getByText("Opening the terminal…", { exact: true }));
     terminal.redraw();
     await page.clock.resume();
