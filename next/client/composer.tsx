@@ -3,7 +3,7 @@ import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useCallback, u
 import { COLLIE, Commands, NamedFiles, type Pane, type Question, type Receipt } from "../protocol/v1.ts";
 import { nameOf } from "./box/files.ts";
 import { askedIn, useMeant } from "./card.tsx";
-import { cardOf } from "./chat/card.tsx";
+import { cardOf, nameOf as nameOfOption, shownName } from "./chat/card.tsx";
 import { goWith, MOST, useComments, usePassage, went, withComments } from "./chat/comments.ts";
 import { isPicture } from "./chat/rows.ts";
 import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "./coming.ts";
@@ -101,10 +101,16 @@ export type Back = NonNullable<Extract<Receipt, { result: "delivered" }>["back"]
 /** The question above the box, which then takes its answer: a number, or words where the question takes some. */
 interface Asked { question: Question; answered: Sent | undefined; answer: (options: string[], text: string | null) => void }
 
-/** The options that `text` names by their numbers, or null when it is something else. */
-function numbered({ options, many }: Question, text: string): string[] | null {
-  const picked = text.trim().split(/[\s,]+/).map((word) => /^\d+$/.test(word) ? options[Number(word) - 1]?.id : undefined);
-  return picked.length > 0 && picked.every((id) => id !== undefined) && (many || picked.length === 1) ? [...new Set(picked)] as string[] : null;
+/** As two names are compared. */
+const plainly = (name: string): string => name.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+/** The options that `text` names, by their numbers or else by the whole name of one as the card shows it, or null when it is something else. A name that several have is none. */
+function numbered(question: Question, text: string): string[] | null {
+  const { options, many } = question, picked = text.trim().split(/[\s,]+/).map((word) => /^\d+$/.test(word) ? options[Number(word) - 1]?.id : undefined);
+  if (picked.length > 0 && picked.every((id) => id !== undefined) && (many || picked.length === 1)) return [...new Set(picked)] as string[];
+  // one may show its "(Recommended)" as a part of its name, and of another it stands beside that
+  const bare = (name: string): string => plainly(nameOfOption(name.trim()).name), like = (as: (name: string) => string): string[] => options.flatMap((option) => as(shownName(question, option)) === as(text) ? [option.id] : []);
+  const whole = like(plainly), named = whole.length > 0 ? whole : like(bare);
+  return named.length === 1 ? named : null;
 }
 
 /** On a phone the end of the chat runs on under the box, `--over` deep, which lets it through like frosted glass; not with anything between them. */

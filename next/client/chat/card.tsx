@@ -13,7 +13,7 @@ import { TOOL } from "../parts.tsx";
 import { clock } from "../words.ts";
 import { Unfolded } from "./code.tsx";
 import { Drawing } from "./drawing.tsx";
-import { Markdown, Words } from "./markdown.tsx";
+import { Markdown, textOf, Words } from "./markdown.tsx";
 import { chatSettings as settings } from "./settings.ts";
 
 /** What stands with a command: the agent's words, which may have the command in them too, and apart from them what the program itself says, as a warning. */
@@ -29,7 +29,11 @@ const GIVES = "flex basis-[content] flex-col", ASKED = `${GIVES} shrink-[99999] 
 const useKeyed = later(() => import("../keyed.tsx"));
 
 /** What an option is called, without the "(Recommended)" that Claude Code writes into its own pick: that is shown beside it. */
-const nameOf = (label: string): { name: string; pick: boolean } => { const name = label.replace(/^\(recommended\)\s+|\s*\(recommended\)$/i, ""); return { name: name || label, pick: name !== "" && name !== label }; };
+export const nameOf = (label: string): { name: string; pick: boolean } => { const name = label.replace(/^\(recommended\)\s+|\s*\(recommended\)$/i, ""); return { name: name || label, pick: name !== "" && name !== label }; };
+
+const isMarked = (question: Question, text: string): boolean => question.prose === true && /[*`]/.test(text);
+/** What an option is called as the card shows it, without the signs of Markdown. */
+export const shownName = (question: Question, option: Question["options"][number]): string => { const { name } = nameOf(labelOf(question, option)); return isMarked(question, name) ? textOf(name) : name; };
 
 /** The label of what was answered, or the key that was pressed in a dialog that nobody can read. */
 export const answerOf = ({ question, options, text }: Extract<Sent["what"], { kind: "answer" }>): string =>
@@ -49,7 +53,7 @@ export const cardOf = (chat: string): string => `${chat}|card`;
  * The question of a pane and its answers. `sent` is the last answer given to it, which the outbox keeps, so the card
  * may close and open again and still says what was pressed. Give it the question's id as `key`: another question is another card.
  */
-export function Card({ address, question, behind, sent, drafts, answer, watch, terminal }: {
+export function Card({ address, question, behind, sent, drafts, answer: say, watch, terminal }: {
   address: string; question: Question; /** Something covers it: nobody has read it before that is gone. */ behind: boolean; sent: Sent | undefined; drafts: Drafts; answer: (options: string[], text: string | null) => void; /** Nobody can answer from here. */ watch: boolean; terminal: ReactNode;
 }) {
   const { text, about, command, plan, topic, place: nth, sends, options, many, write, optional, prose, screen, ends, given: before } = question, keyed = useKeyed(screen !== undefined), place = cardOf(`${address}|${question.pane}`);
@@ -81,6 +85,7 @@ export function Card({ address, question, behind, sent, drafts, answer, watch, t
     if (drafts.of(place).text === own) drafts.write(place, { text: "", files: [] });
     answer(many ? chosen.filter((id) => options.some((option) => option.id === id)) : [], words);
   };
+  const answer = (ids: string[], words: string | null): void => { setTurned(null); say(ids, words); };
   const turn = async (): Promise<void> => {
     if (!isMeant() || still) return;
     setTurned("sending");
@@ -91,11 +96,11 @@ export function Card({ address, question, behind, sent, drafts, answer, watch, t
   };
   /** What stands over the question, while there is room for both. */
   const head = folded ? undefined : plan ? t.planReady : topic, dot = <i className="size-1.75 flex-none rounded-full bg-accent" />, count = nth && <small className="flex-none text-xs text-dim tabular-nums">{nth}</small>;
-  const said = sent && saidOf(sent) || turned && { sending: t.sending, lost: t.connection.lost, unclear: t.notBack }[turned];
+  const said = turned ? { sending: t.sending, lost: t.connection.lost, unclear: t.notBack }[turned] : sent && saidOf(sent);
 
   const ticked = out?.options ?? (many ? chosen : before?.options ?? []), kinds = grants(options.map(({ label }) => label));
   const [told, warned] = about && command ? besides(about, command) : [];
-  const panel = "rounded-xl border border-hair bg-frame shadow-edge", aside = "px-2 text-xs break-words whitespace-pre-line text-dim", /** A file's name such as __init__.py stays as it is. */ inWords = (text: string): ReactNode => prose && /[*`]/.test(text) ? <Words text={text} /> : text;
+  const panel = "rounded-xl border border-hair bg-frame shadow-edge", aside = "px-2 text-xs break-words whitespace-pre-line text-dim", /** A file's name such as __init__.py stays as it is. */ inWords = (text: string): ReactNode => isMarked(question, text) ? <Words text={text} /> : text;
   return (
     <section className="card mx-auto mb-2 flex max-h-[max(60%,min(85%,32rem))] w-[calc(100%-1.5rem)] max-w-(--chat-width) flex-col gap-2 overflow-y-auto overscroll-contain rounded-2xl border border-hair-strong bg-well p-2 shadow-card" aria-label={t.question} {...begins}>
       <div className={folded ? "flex-none" : ASKED}><header className={`flex items-start gap-2 pl-2 [--fades:3rem] ${folded ? "" : SCROLLS}`}>

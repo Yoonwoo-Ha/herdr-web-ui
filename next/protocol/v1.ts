@@ -127,9 +127,11 @@ export const Entry = z.discriminatedUnion("type", [
    *   output   what a command printed that the person ran
    *   stop     the person ended the turn
    *   cut      the program ended in the middle of the turn, of which nothing more comes
+   *   recap    what the agent wrote for whoever comes back after a while: what was done, and what comes next
    * `limit`: what the account may use up is used up, until it `opens` again; null where nothing says when.
+   * `tokens`: of a summary, how many the conversation took before it and after it, where its record says both.
    */
-  z.object({ type: z.literal("note"), id, at: z.nullable(time), text: z.string(), failed: z.optional(z.literal(true)), of: z.optional(word(["session", "task", "summary", "output", "stop", "cut"], undefined)), title: z.optional(z.string()), ended: z.optional(word(["failed", "cancelled"], "failed")), limit: z.optional(z.object({ opens: z.nullable(time) })) }),
+  z.object({ type: z.literal("note"), id, at: z.nullable(time), text: z.string(), failed: z.optional(z.literal(true)), of: z.optional(word(["session", "task", "summary", "output", "stop", "cut", "recap"], undefined)), title: z.optional(z.string()), ended: z.optional(word(["failed", "cancelled"], "failed")), limit: z.optional(z.object({ opens: z.nullable(time) })), tokens: z.optional(z.object({ before: z.number(), after: z.number() })) }),
 ]);
 export type Entry = z.infer<typeof Entry>;
 /** The entries of a chat. One this version does not know stands there as a note, with its text where it has one. */
@@ -155,13 +157,14 @@ export const isWord = (entry: Entry): boolean => entry.type === "user" || (entry
  * What a program runs: the model by the name it takes itself and as a person reads it, and how hard it thinks, null where
  * nothing says so. `context`: how many tokens the conversation takes of the `window` there is for it, null where
  * that is not known now. `plans`: it is in plan mode, where it changes nothing. `over`: its record says that its turn has
- * ended, which its status tells a little later; only of a program that writes down where each one begins and ends. What is
+ * ended, which its status tells a little later; only of a program that writes down where each one begins and ends. `recap`:
+ * what a note of that kind has, of a program that only shows it on its screen, for as long as it does. What is
  * left out is not known or, after `after`, as it was.
  */
 export const Runs = z.object({
   model: z.optional(z.object({ id: z.string(), name: z.string() })), effort: z.optional(z.nullable(z.string())),
   context: z.optional(z.nullable(z.object({ used: z.number(), window: z.number() }))), plans: z.optional(z.boolean()),
-  over: z.optional(z.boolean()),
+  over: z.optional(z.boolean()), recap: z.optional(z.nullable(z.string())),
 });
 export type Runs = z.infer<typeof Runs>;
 
@@ -172,6 +175,9 @@ export const Task = z.object({
   talks: z.optional(z.literal(true)),
   /** The tool such a helper called last. */
   step: z.optional(z.string()),
+  kind: z.optional(word(["helper", "command", "monitor", "workflow"], undefined)),
+  /** The model of a helper as a person reads it, and how many tokens its last request held. */
+  model: z.optional(z.string()), tokens: z.optional(z.number()),
 });
 export type Task = z.infer<typeof Task>;
 
@@ -279,11 +285,30 @@ export type NamedFiles = z.infer<typeof NamedFiles>;
 /** A step of the plan an agent keeps: still open, what it does now, or done. */
 export const Step = z.object({ title: z.string(), state: word(["open", "now", "done", "unknown"], "unknown"), began: z.nullable(time), ended: z.nullable(time) });
 export type Step = z.infer<typeof Step>;
+export const Goal = z.object({ text: z.string(), state: word(["active", "paused", "blocked", "limited", "done", "unknown"], "unknown") });
+export type Goal = z.infer<typeof Goal>;
+/**
+ * A task that the agent of one pane gave to that of another. `out`: this pane gave it away, and `pane` has it; else that one gave it.
+ * `ended`: how it ended nobody can tell. `released`: whoever gave it waits for it no longer, and the other one was left at it.
+ *
+ * POST /v1/panes/:pane/handed takes one back: one that was not typed yet never is.
+ */
+export const Handed = z.object({ id, out: z.boolean(), pane: id, agent: z.nullable(z.object({ id, name: z.string() })), title: z.string(), state: word(["sent", "runs", "asks", "done", "failed", "cancelled", "released", "ended"], "ended"), began: time, ended: z.nullable(time) });
+export type Handed = z.infer<typeof Handed>;
+export const TakeBack = z.object({ task: id });
 /** A page that an agent has put on the web. */
 export const Page = z.object({ url: z.string(), title: z.nullable(z.string()), at: z.nullable(time) });
 export type Page = z.infer<typeof Page>;
-/** GET /v1/panes/:pane/work, what the pane's agent has beside its answer, as its own record tells it: what runs, then what ended last, and its plan, both empty where nothing says so; with `?pages`, for which more is read, also those it has put on the web, the last one first. With `?steps` those that run and talk have their `step`, for which more is read. */
-export const Work = z.object({ tasks: z.array(Task), plan: z.array(Step), pages: z.optional(z.array(Page)) });
+/** GET /v1/panes/:pane/work, what the pane's agent has beside its answer, as its own record tells it: what runs, then what ended last, and its plan, both empty where nothing says so; with `?pages`, for which more is read, also those it has put on the web, the last one first. With `?steps` those that talk have their `model` and `tokens`, and while they run their `step`, for which more is read. */
+export const Work = z.object({
+  tasks: z.array(Task), plan: z.array(Step), pages: z.optional(z.array(Page)),
+  /** What it was told to go on for by itself until it is reached. */
+  goal: z.optional(Goal),
+  /** For how many milliseconds it has been at its turns, `whole` where all of them are known, and how many bytes its record has, where that is a file of its own. */
+  spent: z.optional(z.object({ worked: z.number(), whole: z.boolean(), bytes: z.optional(z.number()) })),
+  /** What agents of this PC handed to each other here, with `?handed`. */
+  handed: z.optional(z.array(Handed)),
+});
 export type Work = z.infer<typeof Work>;
 
 /** GET /v1/panes/:pane/chat/:entry/:n?conversation= is the picture `n` of an entry that has `pictures`: a PNG, a JPEG, a GIF or a WebP. */

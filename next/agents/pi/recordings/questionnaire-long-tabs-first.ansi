@@ -1,0 +1,25 @@
+[36m────────────────────────────[0m
+ ← [44m[39m □ Implementation
+ [44mcompatibility scope [49m[0m [36m □
+ [36mVerification expectations
+ [36m [0m [2m ✓ Submit [0m →
+
+ [39mWhich implementation scope
+ should we use for this
+ change?[0m
+
+[36m> [0m[36m1. 连续不断的中文答案需要
+  [36m在很窄的终端中自动换行并且
+  [36m保持正确的选项编号[0m
+     [36mReuse the existing
+     [36mprompt card and guarded
+     [36manswer route.[0m
+  [39m2. Larger follow-up[0m
+     [36mKeep this as a separate
+     [36mfuture project.[0m
+  [39m3. Type something.[0m
+
+ [2mTab/←→ navigate • ↑↓ select
+ [2m• Enter confirm • Esc
+ [2mcancel[0m
+[36m────────────────────────────[0m

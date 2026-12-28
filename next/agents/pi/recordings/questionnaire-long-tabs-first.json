@@ -1,0 +1,25 @@
+{
+ "question": {
+  "text": "Which implementation scope should we use for this change?",
+  "about": null,
+  "many": false,
+  "write": true,
+  "prose": true,
+  "topic": "Implementation compatibility scope",
+  "place": "1/2",
+  "options": [
+   {
+    "id": "1",
+    "label": "连续不断的中文答案需要在很窄的终端中自动换行并且保持正确的选项编号",
+    "detail": "Reuse the existing prompt card and guarded answer route."
+   },
+   {
+    "id": "2",
+    "label": "Larger follow-up",
+    "detail": "Keep this as a separate future project."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

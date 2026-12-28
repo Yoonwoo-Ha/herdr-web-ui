@@ -1,6 +1,7 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
 import { joined, linesOf, paragraphs, unwrapped } from "../screen.ts";
 import { type Dialog, dialogOn as asksOn } from "./ask.ts";
+import { dialogOn as questionsOn } from "./questionnaire.ts";
 
 /** Its rule may say what goes on: ` ── ⠸ Working ────`. */
 const RULE = /^ ?─{2}.*─{2}$/;
@@ -69,7 +70,7 @@ function dialog(words: Pick<Asked, "text" | "about">, rows: readonly { pointer: 
   return { asked: { ...words, many: false, write: false, options }, cursor: rows.findIndex(({ pointer }) => pointer === "→"), own: null };
 }
 
-const on = (screen: Screen): Dialog | null => dialogOn(screen) ?? asksOn(screen);
+const on = (screen: Screen): Dialog | null => dialogOn(screen) ?? asksOn(screen) ?? questionsOn(screen);
 
 export const question = (screen: Screen): Asked | null => on(screen)?.asked ?? null;
 

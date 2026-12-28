@@ -1045,6 +1045,20 @@ export const WAYS: Ways = {
     await see(card(page).locator(".option[aria-pressed=true]").nth(1));
   } },
 
+  "an answer can also be typed by its name, and a name that two have is one's own words": { async walk({ page, pc, open }) {
+    const asks = (id: string, labels: string[]): Question => inWords({ id, write: true, options: labels.map((label, i) => ({ id: String(i + 1), label, detail: null })) });
+    pc.put(asks("q1", ["Postgres (Recommended)", "SQLite"]));
+    await open();
+    for (const [id, words, answer, labels] of [["q1", "sqlite", "2", []], ["q2", " postgres ", "1", ["**Postgres** (Recommended)", "SQLite"]], ["q3", "Plain", "Plain", ["**[Plain](https://example.com)**", "plain"]], ["q4", "Plain", "Plain", ["***Plain***", "plain"]], ["q5", "2", "2", ["2", "4"]], ["q6", "4", "2", ["2", "4"]], ["q7", "Plain", "Plain", ["Plain", "**[plain](https://example.com \"Docs\")**"]], ["q8", "init.py", "init.py", ["__init__.py", "main.py"]], ["q9", "__init__.py", "1", ["__init__.py", "main.py"]], ["q10", "A & B", "A & B", ["A & B", "**A &amp; B**"]], ["q11", "user_id", "1", ["user_id", "userid"]], ["q12", "SQLite", "SQLite", ["[SQLite](https://example.com)", "Postgres"]], ["q13", "Postgres (Recommended)", "2", ["Postgres", "**Postgres (Recommended)**"]], ["q14", "logo.png", "logo.png", ["logo.png", "**![](logo.png)**"]]] as const) {
+      if (id !== "q1") pc.put(asks(id, [...labels]));
+      await see(card(page));
+      await ready(option(page, 1));
+      await write(page, words);
+      await gone(card(page));
+      equal(pc.typed.at(-1), `pay answers ${id}: ${answer}`);
+    }
+  } },
+
   "nothing typed in the box allows an agent anything": { async walk({ page, pc, open }) {
     await open();
     await ready(option(page, 1));
@@ -5231,6 +5245,58 @@ export const WAYS: Ways = {
     equal(await page.locator(".composer").getByRole("button", { name: /Background|Plan/ }).count(), 0);
   } },
 
+  "what an agent wrote for whoever comes back stands there whole, and its goal, its time and what its helpers run at the box": { async walk({ page, pc, open }) {
+    const now = Date.now(), text = "Double payments are stopped: the same key gets the first answer. Next: push the branch and open the pull request.";
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    pc.chats.set("pay", talk({ type: "user", text: "Stop the double payments" }, { type: "text", text: "Done.", ends: true }, { type: "note", of: "recap", text }));
+    pc.work.set("pay", { plan: [], goal: { text: "Nobody pays twice", state: "active" }, spent: { worked: 78_000, whole: true, bytes: 327_680 }, tasks: [{ id: "h1", title: "Read the till", state: "runs", began: now - 5_000, ended: null, talks: true, kind: "helper", model: "Opus 5.6", tokens: 41_200 }] });
+    await open();
+    const recap = page.getByRole("region", { name: "Recap" });
+    await see(recap.getByText(text));
+    ok(await recap.getByText(text).evaluate((words) => words.scrollWidth <= words.clientWidth), "it is cut off");
+    await tap(page.locator(".composer").getByRole("button", { name: "1 background task · Goal: in progress" }));
+    const all = page.getByRole("dialog", { name: "Background tasks" });
+    await see(all.getByText("Nobody pays twice"));
+    await see(all.getByText(/helper · Opus 5\.6 · 41k tokens/));
+    await see(all.getByText("Worked 1m 18s · Transcript 320 KB"));
+    // where there is nothing else to list too
+    pc.work.set("pay", { plan: [], tasks: [], spent: { worked: 78_000, whole: true, bytes: 327_680 } });
+    await open();
+    await tap(page.locator(".composer").getByRole("button", { name: "Worked 1m 18s · Transcript 320 KB" }));
+    await see(page.getByRole("dialog").getByText("Worked 1m 18s · Transcript 320 KB"));
+    // the size is not known of a conversation that has no file of its own
+    pc.work.set("pay", { plan: [], tasks: [], spent: { worked: 78_000, whole: true } });
+    await open();
+    await see(page.locator(".composer").getByRole("button", { name: "Worked 1m 18s", exact: true }));
+  } },
+
+  "a task that was handed to another agent is listed for who turned that on, leads there, and is taken back with one press": { async walk({ page, pc, open }) {
+    const now = Date.now(), task = { out: true, agent: { id: "codex", name: "Codex" }, pane: "export", began: now - 60_000 };
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    pc.work.set("pay", { plan: [], tasks: [], handed: [{ ...task, id: "d1", title: "Write the export", state: "runs", ended: null }, { ...task, id: "d2", title: "Test the export", state: "done", ended: now }] });
+    await open();
+    await see(box(page));
+    await until(() => pc.worked > 0);
+    equal(await page.locator(".composer").getByRole("button", { name: /delegated/ }).count(), 0);
+    // turned on in another tab it comes to the chat that is open here
+    const other = await page.context().newPage();
+    await other.goto(new URL("/settings/chat", page.url()).href);
+    await tap(other.getByRole("switch", { name: "Show delegated tasks" }));
+    await until(async () => await other.evaluate(`localStorage["ovis:show-delegated-tasks"]`) === "true");
+    await other.close();
+    await tap(page.locator(".composer").getByRole("button", { name: "1 delegated, 1 ended" }));
+    const all = page.getByRole("dialog", { name: "Delegated tasks" });
+    await see(all.getByText("Delegated to Codex · working"));
+    equal(await all.getByRole("button", { name: /^Cancel task/ }).count(), 1);
+    await tap(all.getByRole("button", { name: "Cancel task: Write the export" }));
+    await see(all.getByText(/^Delegated to Codex · no longer waited for/));
+    deepEqual(pc.typed, ["pay takes back d1"]);
+    await tap(all.getByRole("link", { name: /Test the export/ }));
+    await until(() => new URL(page.url()).pathname === "/pane/export");
+  } },
+
   "on a PC what runs beside the answer opens over the box and goes with Escape": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working", background: true });
@@ -5346,7 +5412,7 @@ export const WAYS: Ways = {
 
   "the pages Claude put on the web are a button of the box for who turned that on, and each opens in a tab of its own": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    pc.work.set("pay", { tasks: [], plan: [], pages: [{ url: "https://claude.ai/code/artifact/a-1", title: "The plan", at: Date.now() - 3.5 * 3_600_000 }, { url: "https://claude.ai/artifact/b_2", title: null, at: null }] });
+    pc.work.set("pay", { tasks: [], plan: [], pages: [{ url: "https://claude.ai/code/artifact/a-1", title: "The plan", at: Date.now() - 3.5 * 3_600_000 }, { url: "https://claude.ai/artifact/b_2", title: null, at: null }], spent: { worked: 78_000, whole: true } });
     await open();
     await see(box(page));
     const chip = page.locator(".composer").getByRole("button", { name: "2 artifacts" }), all = page.getByRole("dialog", { name: "Artifacts" });
@@ -5357,6 +5423,8 @@ export const WAYS: Ways = {
     await page.reload();
     await tap(chip);
     await see(all.getByText("3h ago"));
+    // on a phone the time has no room of its own beside them
+    await see(all.getByText("Worked 1m 18s"));
     const link = all.getByRole("link", { name: "The plan" });
     deepEqual([await link.getAttribute("href"), await link.getAttribute("target")], ["https://claude.ai/code/artifact/a-1", "_blank"]);
     await see(all.getByRole("link", { name: "https://claude.ai/artifact/b_2" }));
@@ -7402,8 +7470,9 @@ export const WAYS: Ways = {
       { type: "note", id: "n2", at, of: "task", title: "Check the prices", text: report },
       { type: "note", id: "n3", at, of: "task", title: "Read the old code", text: "It hit its limit.", ended: "failed" },
       { type: "note", id: "n4", at, of: "stop", text: "Conversation interrupted" },
-      { type: "note", id: "n5", at, of: "summary", text: "## The work so far\n\nAll of it." });
+      { type: "note", id: "n5", at, of: "summary", text: "## The work so far\n\nAll of it.", tokens: { before: 371_576, after: 18_093 } });
     await open();
+    await see(page.getByText("Conversation compacted · 372k → 18k tokens"));
     const peer = page.locator(".told", { hasText: "Message from another session: ovis-refactor 10-boxes" }), last = peer.getByText("Nothing else changed.");
     await see(peer.getByText("#7803 is in main.").first());
     equal(await last.isVisible(), false);
@@ -12483,19 +12552,20 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     let offline = false;
     pc.fetch = async (request, path, query, behind) => offline && path.endsWith("/chat") ? new Response("offline", { status: 503 }) : fetch(request, path, query, behind);
     const log = page.getByRole("log"), mark = log.getByText(/^Turn 20\./);
-    const scrollUp = async (): Promise<void> => {
+    // it is written with each page that comes in above, and the last of those has all of the chat
+    const scrollUp = async (all: number): Promise<void> => {
       await until(async () => {
         await log.evaluate((el) => { el.scrollBy(0, -el.scrollHeight); });
         return await mark.count() > 0;
       });
       await mark.evaluate((el) => el.scrollIntoView());
       await until(() => inView(mark));
-      await until(async () => (await keptOf(page, "chat:|pay|left")).length >= 100);
+      await until(async () => (await keptOf(page, "chat:|pay|left")).length === all);
     };
     await open();
     await see(log.getByText(/^Turn 119\./));
     // 1. return via "New below" button after scrolled-up reads
-    await scrollUp();
+    await scrollUp(120);
     const putsBeforeButton = await page.evaluate(() => (window as unknown as { __chatPuts: number }).__chatPuts);
     for (let i = 0; i < 5; i += 1) pc.say("pay", { type: "text", id: `btn-${i}`, at: Date.now() + i, text: `Button ${i}.` });
     await until(async () => await log.getByText("Button 4.").count() === 1);
@@ -12510,7 +12580,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     offline = false;
     await page.reload();
     await see(log.getByText("Button 4."));
-    await scrollUp();
+    await scrollUp(125);
     const putsBeforeManual = await page.evaluate(() => (window as unknown as { __chatPuts: number }).__chatPuts);
     for (let i = 0; i < 5; i += 1) pc.say("pay", { type: "text", id: `man-${i}`, at: Date.now() + 100 + i, text: `Manual ${i}.` });
     await until(async () => await log.getByText("Manual 4.").count() === 1);
@@ -14435,7 +14505,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.addInitScript(`localStorage.setItem("ovis:pc-order", '["mini","gone","local"]'); localStorage.setItem("ovis:hidden-pcs", '["attic"]'); localStorage.setItem("ovis:pc-collapsed:hatch", "1")`);
     await open("/");
     await see(page.getByText("cli-tools").first());
-    deepEqual(await page.locator(".pc h3 button .truncate").allTextContents(), ["맥미니", "쓰래드리퍼 · 0105a", "호스트해치", "쓰래드리퍼 · 0105b"]);
+    // one that is still on its way says so beside its name
+    await until(async () => (await page.locator(".pc h3 button .truncate").allTextContents()).join("|") === "맥미니|쓰래드리퍼 · 0105a|호스트해치|쓰래드리퍼 · 0105b");
     equal(await page.getByText("landing").count(), 0);
     // its own question, and one on each of the other two
     await until(async () => await page.title() === "(3) Ovis");

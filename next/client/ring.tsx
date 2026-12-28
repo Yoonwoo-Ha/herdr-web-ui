@@ -13,7 +13,7 @@ const WORDS = {
   ko: { plans: "계획 모드", left: (left: number, used: string, window: string) => `컨텍스트 ${left}% 남음 · ${window} 토큰 중 ${used}` },
 }[language];
 
-const short = (tokens: number): string => tokens < 1_000 ? String(Math.round(tokens)) : tokens < 999_500 ? `${Math.round(tokens / 1_000)}k` : `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+export const short = (tokens: number): string => tokens < 1_000 ? String(Math.round(tokens)) : tokens < 999_500 ? `${Math.round(tokens / 1_000)}k` : `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 const RADIUS = 6, ROUND = 2 * Math.PI * RADIUS;
 
 /** How much is left, in words: the list has them too, for its number. */

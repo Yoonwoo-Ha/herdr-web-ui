@@ -54,3 +54,36 @@ it("answers the question extension: one, several, or own words", () => {
 it("types no message where a note or a list has the keys", () => {
   for (const name of ["ask-2.13.9-notes.txt", "1.4.0-settings.ansi", "1.4.0-trust.ansi"]) expect(input(recorded(name))).toBeNull();
 });
+
+it("reads the questions of pi's own example extension, and answers them: one, own words, and several before they go", () => {
+  const at = (name: string): string => recorded(`questionnaire-${name}.ansi`);
+  expect(question(at("single"))).toEqual({
+    text: "Which implementation scope should we use for this change?", about: null, many: false, write: true, prose: true,
+    options: [{ id: "1", label: "Small compatibility fix", detail: "Reuse the existing prompt card and guarded answer route." }, { id: "2", label: "Larger follow-up", detail: "Keep this as a separate future project." }],
+  });
+  expect(question(at("single-narrow"))).toEqual(question(at("single")));
+  expect(question(at("multi-first"))).toMatchObject({ topic: "Scope", place: "1/2" });
+  expect(question(at("multi-second"))).toMatchObject({ topic: "Verification", place: "2/2", back: "left", write: false });
+  expect(question(at("review"))).toMatchObject({ sends: true, about: "Scope: Small compatibility fix\nVerification: Focused tests" });
+  expect(question(at("long-tabs-first"))).toMatchObject({ options: [{ label: "连续不断的中文答案需要在很窄的终端中自动换行并且保持正确的选项编号", detail: "Reuse the existing prompt card and guarded answer route." }, { label: "Larger follow-up" }] });
+  // pi's own two lines may stand under it, and nothing else: then it is an old one
+  expect(question(`${at("single")}\n~/shop\n0.0%/200k (auto)`)).toEqual(question(at("single")));
+  for (const under of ["Done.", "$ ls", "~/shop\n> next"]) expect(question(`${at("single")}\n${under}`)).toBeNull();
+  // an option of the same name, which its Enter would take
+  expect(question(at("single").replace("3. Type something.\x1b[0m\n", "3. Type something.\x1b[0m\n     A line of your own.\n"))).toMatchObject({ write: false, options: [{}, {}, { label: "Type something.", detail: "A line of your own." }] });
+  // nothing would come of its Enter
+  expect(question(at("review-missing"))).toBeNull();
+  expect(press(at("single"), option("1"))).toMatchObject({ key: "enter", last: true });
+  expect(press(at("single"), option("2"))).toMatchObject({ key: "down" });
+  expect(press(at("single"), option("3"))).toBeNull();
+  expect(press(at("multi-second"), own("both"))).toBeNull();
+  expect(press(at("review"), option("1"))).toMatchObject({ key: "enter", last: true });
+  expect(press(at("single"), own("both"))).toMatchObject({ key: "down" });
+  const opens = press(at("other"), own("both"));
+  expect(opens).toMatchObject({ key: "enter" });
+  expect(opens).not.toHaveProperty("last");
+  expect(press(at("input-empty"), own("both"))).toMatchObject({ text: "both" });
+  expect(press(at("input-text"), own("custom response"))).toMatchObject({ key: "enter", last: true });
+  expect(press(at("input-text"), own("both"))).toBeNull();
+  for (const name of ["single", "input-empty", "review"]) expect(input(at(name))).toBeNull();
+});

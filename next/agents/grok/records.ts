@@ -2,7 +2,7 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Records } from "../agent.ts";
-import { beside, type Json, jsonlRecords, patched, type Told } from "../jsonl.ts";
+import { beside, type Json, jsonlRecords, patched, shortenedBy, type Told } from "../jsonl.ts";
 
 const HOME = process.env["GROK_HOME"] || join(homedir(), ".grok");
 
@@ -56,7 +56,7 @@ function tell(line: Json): Told[] {
     // what the model's service answered in the place of a reply
     case "retry_state": return update["type"] === "failed" && typeof update["message"] === "string" && update["message"] ? [{ type: "note", at, text: update["message"].trim(), failed: true }] : [];
     case "turn_completed": return [...update["stop_reason"] === "cancelled" ? [{ type: "note" as const, at, text: "Turn cancelled", of: "stop" as const }] : [], { type: "over" }];
-    case "auto_compact_completed": return [{ type: "note", at, text: String(update["summary_preview"] ?? "").trim(), of: "summary" }];
+    case "auto_compact_completed": return [{ type: "note", at, text: String(update["summary_preview"] ?? "").trim(), of: "summary", ...shortenedBy(update["tokens_before"], update["tokens_after"]) }];
     default: return [];
   }
 }

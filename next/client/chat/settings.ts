@@ -20,6 +20,8 @@ export const chatSettings = {
   /** What the models thought is shown among their work, and opened at once. */
   get thinking() { return all["showThinking"] === true; },
   get thoughtsOpen() { return saved("ovis:expand-thinking") === true; },
+  /** What agents hand to each other is listed there too. */
+  get handed() { return saved("ovis:show-delegated-tasks") === true; },
   /** The pages that Claude put on the web are listed at the message box. */
   get artifacts() { return saved("ovis:composer-artifacts") === true; },
 };

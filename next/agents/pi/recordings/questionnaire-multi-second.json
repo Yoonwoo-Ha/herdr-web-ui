@@ -1,0 +1,26 @@
+{
+ "question": {
+  "text": "How should we verify the implementation?",
+  "about": null,
+  "many": false,
+  "write": false,
+  "prose": true,
+  "topic": "Verification",
+  "place": "2/2",
+  "back": "left",
+  "options": [
+   {
+    "id": "1",
+    "label": "Focused tests",
+    "detail": "Use synthetic fixtures only."
+   },
+   {
+    "id": "2",
+    "label": "Full checks",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

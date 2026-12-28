@@ -1,4 +1,4 @@
-import type { Answer, Commands, Detail, Entry, Limit, Page, Question, Runs } from "../protocol/v1.ts";
+import type { Answer, Commands, Detail, Entry, Limit, Page, Question, Runs, Task } from "../protocol/v1.ts";
 import type { ModelChoice } from "./models.ts";
 import type { Work } from "./work.ts";
 
@@ -262,19 +262,23 @@ export interface Records {
    */
   read(record: string, from?: ({ before?: string } | { after: string }) & { files?: boolean }): Promise<Stretch | null>;
   /** What goes on beside its answers, since its last turn began, or with `far` as far back as somebody looks. It may be asked every few seconds: who is asked again reads only what is new. */
-  work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made" | "calls" | "queue" | "rings" | "activity">>;
+  work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made" | "calls" | "queue" | "rings" | "goal" | "worked" | "whole" | "activity">>;
   /** Whether it left commands running, since then, whose end it does not tell: only that nobody knows. */
   leaves?(record: string, since: number): Promise<boolean>;
   /** The pages it has put on the web, the last one first. All of a record is read for them, once. */
   pages?(record: string): Promise<Page[]>;
   /** The record of the helper that one of these tasks is: `read`, and all that reads a record, takes it too. null for a task that is none, or has none yet. */
   helper?(record: string, task: string): Promise<string | null>;
+  /** The model of its last answer and how many tokens that had to read, where `read` tells no `runs`. */
+  ran?(record: string): Promise<Pick<Task, "model" | "tokens">>;
   /** All of an entry whose `detail` is true: what a tool was given, and what it answered. */
   detail(record: string, entry: string): Promise<Detail | null>;
   /** The picture `n` of an entry that has `pictures`, which only such records tell. */
   picture?(record: string, entry: string, n: number): Promise<Picture | null>;
   /** Another one whenever the record has changed: cheap enough to ask of every candidate, every second. */
   mark(record: string): Promise<string>;
+  /** How many bytes it has, where it is a file of its own. */
+  size?(record: string): Promise<number>;
   /** What a person knows the conversation by who wants to go on with it; null for one nobody said anything in, or a helper's. */
   about(record: string): Promise<About | null>;
   /** What a person said first in it as its chat has it: without what somebody went back from, and what a program wrote in their place. null where that is not certain, as in a record too long to be read whole for it. */

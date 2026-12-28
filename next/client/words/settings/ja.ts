@@ -32,7 +32,7 @@ export const words: SettingsWords = {
   },
   chat: {
     defaultView: "ペインを開く表示", auto: "自動", chat: "チャット", terminal: "ターミナル", thinking: "思考を表示", hidden: "非表示", folded: "折りたたみ", expanded: "展開",
-    width: "チャットの幅", narrow: "狭い", wide: "広い", full: "全幅", keepScreenOn: "画面をオンのままにする", enterSends: "Enter で送信", returnNewLine: "Return で改行",
+    width: "チャットの幅", handed: "委任したタスクを表示", narrow: "狭い", wide: "広い", full: "全幅", keepScreenOn: "画面をオンのままにする", enterSends: "Enter で送信", returnNewLine: "Return で改行",
     composerButtons: "入力欄のボタン", artifacts: "アーティファクト（Claude Code）", suggestion: "提案", longPaste: "長い貼り付けをファイルにする", showReplies: "入力欄の上に表示",
     addReply: "返信を追加", restoreReplies: "既定に戻す", reply: (n) => `クイック返信 ${n}`, removeReply: (n) => `クイック返信 ${n} を削除`, wrapCode: "長い行を折り返す",
   },
@@ -86,6 +86,7 @@ export const words: SettingsWords = {
     language: "アプリの表示言語です。「システム」はブラウザーごとにそのブラウザーの言語に合わせ、ここで言語を選ぶとすべてのデバイスに反映されます。",
     defaultView: "このデバイスで、ペインを最初に開いたときにチャットとターミナルのどちらを表示するかです。「自動」はタッチ画面でエージェントのペインをチャットで、それ以外はターミナルで開きます。シェルのペインは常にターミナルで開きます。自分で切り替えたペインはそのまま残り、この選択を変えるとすべてのペインがこの選択に戻ります。",
     thinking: "チャットでのエージェントの思考を、表示しない、1 行に折りたたむ、開いて表示する、から選びます。表示するかどうかはすべてのデバイスに、折りたたむか開くかはこのデバイスだけに適用されます。",
+    handed: "このエージェントがほかのペインのエージェントに委任した、または受け取ったタスクを、入力欄のタスク一覧に表示します。",
     chatWidth: "大きな画面で、会話とメッセージ入力欄が広がれる最大の幅です。それより狭いペインには影響しません。",
     keepScreenOn: "ターミナルやチャットのペインを開いていて、アプリが前面にある間、このデバイスの画面が消えないようにします。",
     returnNewLine: "オンのとき、このデバイスでは Return で改行し、送信ボタンで送信します。オフのとき、Return でそのまま送信します。",

@@ -1,0 +1,19 @@
+{
+ "question": {
+  "text": "Submit these answers?",
+  "sends": true,
+  "many": false,
+  "write": false,
+  "about": "Scope: Small compatibility fix\nVerification: Focused tests",
+  "back": "left",
+  "options": [
+   {
+    "id": "1",
+    "label": "Submit answers",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

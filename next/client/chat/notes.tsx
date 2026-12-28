@@ -1,7 +1,8 @@
-import { Bell, ChevronRight, CircleAlert, GitBranch, type LucideIcon } from "lucide-react";
+import { Bell, ChevronRight, CircleAlert, GitBranch, History, type LucideIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { type Entry, limitIn } from "../../protocol/v1.ts";
 import { later } from "../later.ts";
+import { short } from "../ring.tsx";
 import { clock } from "../words.ts";
 import { t } from "./words.ts";
 import { isDrawing } from "./drawing.tsx";
@@ -38,7 +39,7 @@ export const Tries = ({ of }: { of: readonly Failed[] }) => (
 
 /** What no person and no model said: a line across the chat where it is short, else one that opens to all of it. */
 export function NoteRow({ note }: { note: Note }) {
-  const { of, text, title, ended, failed, at } = note, time = at !== null && <span className="flex-none tabular-nums">{clock(at)}</span>;
+  const { of, text, title, ended, failed, at, tokens } = note, compacted = tokens ? `${t.compacted} · ${t.shortened(short(tokens.before), short(tokens.after))}` : t.compacted, time = at !== null && <span className="flex-none tabular-nums">{clock(at)}</span>;
   const part = useLimit(note.limit !== undefined), isLate = useLimit.useFailed(), limits = useContext(Limits);
   if (note.limit && !isLate) return part ? <part.Limit note={note} opens={note.limit.opens} /> : <div className={limitIn(limits?.reader.view()?.entries ?? [])?.id === note.id ? "my-2 min-h-32" : "min-h-8.5"} />;
   if (of === "cut") return <p className="my-2 flex min-h-8.5 w-fit max-w-full items-center gap-2 rounded-md border border-blocked bg-raised px-3 py-1 text-xs"><CircleAlert size={14} className="flex-none text-blocked" />{t.cutHere}</p>;
@@ -50,12 +51,16 @@ export function NoteRow({ note }: { note: Note }) {
   );
   if (of === "output") return <pre className={`${WORDS} ${wraps(text)} ml-auto max-h-[60vh] w-fit max-w-full rounded-lg bg-code forced-colors:border px-3 py-2 wide:max-w-[80%]`} tabIndex={0}><Linked text={text} /></pre>;
   if (of === "summary" && text) return (
-    <Folded look="my-2" words={text} line={<summary className={`${RULED} cursor-pointer list-none touch:min-h-11`}><span>{t.compacted}{time && <> · {time}</>}</span><span className="flex-none text-text group-open:hidden">{t.showSummary}</span><span className="flex-none text-text not-group-open:hidden">{t.hideSummary}</span></summary>}>
+    <Folded look="my-2" words={text} line={<summary className={`${RULED} cursor-pointer list-none touch:min-h-11`}><span>{compacted}{time && <> · {time}</>}</span><span className="flex-none text-text group-open:hidden">{t.showSummary}</span><span className="flex-none text-text not-group-open:hidden">{t.hideSummary}</span></summary>}>
       <div className="says py-1 text-dim [--chat-size:calc(.8125rem*var(--chat))]"><Markdown text={text} /></div>
     </Folded>
   );
+  if (of === "recap") return <section className="my-2 rounded-xl border border-hair-strong bg-raised px-3.5 py-2.5" aria-label={t.recap}>
+    <p className="flex items-center gap-2 text-xs text-dim"><History size={13} className="flex-none" /><b className="flex-1 font-medium">{t.recap}</b>{time}</p>
+    <div className="says mt-1 text-text [--chat-size:calc(.875rem*var(--chat))]"><Markdown text={text} /></div>
+  </section>;
   if (of === "stop" || of === "summary" || (!of && text && !text.includes("\n") && text.length <= 160))
-    return <p className={RULED}><span className="min-w-0 text-center">{of === "stop" ? t.stoppedHere : of ? t.compacted : text}{time && <> · {time}</>}</span></p>;
+    return <p className={RULED}><span className="min-w-0 text-center">{of === "stop" ? t.stoppedHere : of ? compacted : text}{time && <> · {time}</>}</span></p>;
 
   // of a newer PC, which has more kinds of entries
   if (!of && !text) return <p className={RULED}><span className="min-w-0 text-center">{t.newerEntry}{time && <> · {time}</>}</span></p>;

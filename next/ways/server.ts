@@ -8,7 +8,7 @@ import type { Hub, UsageAccount, UsageReport } from "../protocol/usage.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, LockChange, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, LockChange, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, TakeBack, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
 import { type Browsing, ScriptedBrowser } from "./browser.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 import { accessOf, createDevicesState, handleDevicesApi } from "./server-devices.ts";
@@ -498,7 +498,7 @@ export class ScriptedPc {
     if (path === "/v1/page") return this.pageHost();
     if (path === "/v1/pages") return Response.json({ pages: this.held } satisfies HeldPages);
     if (path === "/v1/files") return this.#file(request, query);
-    const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|(?:browser\/)?pieces|chat|commands|aside|seen|changes|model|later|find|work|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
+    const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|(?:browser\/)?pieces|chat|commands|aside|seen|changes|model|later|find|work|handed|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
     if (!what) return new Response(null, { status: 404 });
     const pane = decodeURIComponent(id!);
     if (this.delayMs) await Bun.sleep(this.delayMs);
@@ -531,9 +531,15 @@ export class ScriptedPc {
     }
     if (what === "files" && request.method === "GET") { const named = (query.get("named") ?? "").toLowerCase(), below = `${query.get("below") ?? "/home/me/shop"}/`; return Response.json({ files: [...this.files.keys()].filter((path) => path.startsWith(below)).map((path) => path.slice(below.length)).filter((path) => path.toLowerCase().includes(named) && !(query.has("plain") && /(?:^|\/)\./.test(path))) } satisfies NamedFiles); }
     if (what === "work") {
-      const { pages, plan, tasks } = this.work.get(pane) ?? { tasks: [], plan: [] };
+      const { pages, plan, tasks, handed, ...rest } = this.work.get(pane) ?? { tasks: [], plan: [] };
       this.worked += 1;
-      return Response.json({ plan, tasks: tasks.map(({ step, ...task }) => ({ ...task, ...query.has("steps") && { step } })), ...query.has("pages") && { pages } } satisfies Work);
+      return Response.json({ plan, tasks: tasks.map(({ step, ...task }) => ({ ...task, ...query.has("steps") && { step } })), ...rest, ...query.has("pages") && { pages }, ...query.has("handed") && { handed } } satisfies Work);
+    }
+    if (what === "handed") {
+      const { task } = TakeBack.parse(await request.json()), work = this.work.get(pane)!;
+      this.typed.push(`${pane} takes back ${task}`);
+      this.work.set(pane, { ...work, handed: work.handed!.map((one) => one.id === task ? { ...one, state: "released", ended: Date.now() } : one) });
+      return new Response(null, { status: 204 });
     }
     if (what === "commands") return Response.json({ commands: this.commands } satisfies Commands);
     if (what === "view") return Response.json({ view: this.viewing.has(pane), ...this.lines.has(pane) && { draft: true as const } } satisfies OfView);

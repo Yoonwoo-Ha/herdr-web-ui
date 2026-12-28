@@ -30,6 +30,10 @@ function endIn(raw: string): number {
 const read = (text: string): ReactNode => inline(reader.Lexer.lexInline(text, reader.defaults));
 /** A few words on something that is pressed itself: no link is in them. */
 export const Words = ({ text }: { text: string }) => <Within.Provider value>{read(text)}</Within.Provider>;
+/** What `Words` shows of it, as one reads it. */
+export const textOf = (text: string): string => shownOf(reader.Lexer.lexInline(text, reader.defaults));
+const shownOf = (tokens: readonly Token[]): string => tokens.map((token): string => token.type === "image" ? token["text"] || token["href"] : "tokens" in token && token.tokens ? shownOf(token.tokens)
+  : token.type === "text" ? plain(token["text"]) : token.type === "codespan" || token.type === "escape" ? token["text"] : token.type === "br" ? " " : token.raw).join("");
 
 // what draws comes with the first thing to draw, and until then its text stands there
 const useShots = later(() => import("./shots.tsx"));

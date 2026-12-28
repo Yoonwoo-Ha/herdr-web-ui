@@ -22,6 +22,13 @@ it("tells a call again once its answer has come, and nothing of what was taken b
   const first = (await records.read(record))!;
   expect(first.entries).toMatchObject([{ id: "1.0", at: 1798047244500, text: "build it" }, { id: "2.0", text: "I will." }, { id: "2.1", summary: "make", ok: null }]);
   row("tool", JSON.stringify({ output: "no rule", exit_code: 2, error: null }), "a");
+  expect(await records.first!(record)).toBe("build it");
+  store.run("UPDATE messages SET content = '/model opus' WHERE id = 1");
+  expect(await records.first!(record)).toBeNull();
+  row("user", "Build the cart");
+  expect(await records.first!(record)).toBe("Build the cart");
+  store.run("DELETE FROM messages WHERE content = 'Build the cart'");
+  store.run("UPDATE messages SET content = 'build it' WHERE id = 1");
   const next = (await records.read(record, { after: first.after }))!;
   expect(next.entries.at(-1)).toMatchObject({ id: "2.1", ok: false });
   expect(await records.detail(record, "2.1")).toEqual({ given: { command: "make" }, answer: "no rule" });

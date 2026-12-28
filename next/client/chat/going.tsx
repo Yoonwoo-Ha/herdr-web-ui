@@ -1,48 +1,56 @@
 /** What an agent works through beside its answer, at the message box: the plan it keeps, what it started in the background, and the pages it put on the web. The looks are the old client's. */
 import { Popover } from "@base-ui/react/popover";
-import { AppWindow, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleSlash, CircleX, ExternalLink, Layers, ListChecks, type LucideIcon } from "lucide-react";
+import { AppWindow, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleSlash, CircleX, Clock, ExternalLink, Forward, Layers, ListChecks, type LucideIcon, Target, X } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { type Page, type Pane, type Step, type Task, Work } from "../../protocol/v1.ts";
+import { type Handed, type Page, type Pane, type Step, type Task, Work } from "../../protocol/v1.ts";
 import { handy, useBack } from "../back.ts";
+import { bytes } from "../load.tsx";
 import { within } from "../outbox.ts";
-import { StatusSign, useNarrow, useNow } from "../parts.tsx";
+import { shortOf, StatusSign, useNarrow, useNow } from "../parts.tsx";
+import { short } from "../ring.tsx";
 import { chatSettings as settings } from "./settings.ts";
 import { Sheet } from "../sheet.tsx";
 import { fetch, HOME } from "../way.ts";
 import { since } from "../words.ts";
 import { more } from "./more-words.ts";
 import { goesOn, Stands, useShown } from "./task.tsx";
-import { t } from "./words.ts";
+import { spent, t } from "./words.ts";
 
 /** So long at least between two looks, as an agent at work writes all the time; and until the next one where no answer came. */
 const PAUSE_MS = 2_000, AGAIN_MS = 10_000, PATIENCE_MS = 20_000;
 
-/** What goes on there, read again when the record has grown or the agent does something else, as long as `asks`; null where nobody knows, as from an Ovis of before. With `steps` also what its helpers do now, of which nothing says that it is another. */
-function useWork(at: string, { chat, status, background }: Pane, asks: boolean, steps: boolean): Work | null {
-  const [work, setWork] = useState<Work | null>(null), look = useRef(() => {});
+/** What goes on there, read again when the record has grown or the agent does something else, as long as `asks`; null where nobody knows, as from an Ovis of before. With `steps` also what its helpers do now, of which nothing says that it is another. Nor does anything say that a task was handed to another pane, or how it stands with that: who wants to know has it asked now and then. The second one has it read now. */
+function useWork(at: string, { chat, status, background }: Pane, asks: boolean, steps: boolean): [Work | null, () => void] {
+  const [work, setWork] = useState<Work | null>(null), look = useRef(() => {}), { handed } = settings;
   useEffect(() => () => setWork(null), [at]);
   useEffect(() => {
     if (!asks) return;
     const over = new AbortController();
     let busy = false, wanted = false, timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (): Promise<void> => {
+      clearTimeout(timer);
       busy = true;
       wanted = false;
       // a PC that cannot be reached answers too, by whoever stands before it
-      const told = await fetch(`${at}/work?${[...steps ? ["steps"] : [], ...settings.artifacts ? ["pages"] : []].join("&")}`, { signal: within(PATIENCE_MS, over.signal) }).then(async (answer) => answer.ok ? Work.safeParse(await answer.json()).data ?? null : answer.status === 404 ? null : undefined).catch(() => undefined);
+      const told = await fetch(`${at}/work?${[...steps ? ["steps"] : [], ...settings.artifacts ? ["pages"] : [], ...handed ? ["handed"] : []].join("&")}`, { signal: within(PATIENCE_MS, over.signal) }).then(async (answer) => answer.ok ? Work.safeParse(await answer.json()).data ?? null : answer.status === 404 ? null : undefined).catch(() => undefined);
       if (over.signal.aborted) return;
       if (told !== undefined) setWork(told);
       // one that does not know what is asked will not learn it on the way
       if (told === null) return;
       if (!told || (steps && told.tasks.some((task) => task.talks && goesOn(task)))) wanted = true;
-      timer = setTimeout(() => { busy = false; if (wanted) void read(); }, told ? PAUSE_MS : AGAIN_MS);
+      const some = told?.handed?.some(isOpen);
+      timer = setTimeout(() => { busy = false; if (wanted) void read(); else if (handed) timer = setTimeout(() => void read(), steps && some ? 0 : AGAIN_MS); }, told ? PAUSE_MS : AGAIN_MS);
     };
     look.current = () => { if (busy) wanted = true; else void read(); };
     return () => { over.abort(); clearTimeout(timer); look.current = () => {}; };
-  }, [at, asks, steps]);
-  useEffect(() => { look.current(); }, [at, chat, status, background, asks, steps]);
-  return work;
+  }, [at, asks, steps, handed]);
+  useEffect(() => { look.current(); }, [at, chat, status, background, asks, steps, handed]);
+  return [work, () => look.current()];
 }
+/** Whoever gave it away still waits for it. */
+const isOpen = ({ ended }: Handed): boolean => ended === null;
+
+const totalOf = ({ worked, whole, bytes: size }: NonNullable<Work["spent"]>): string => [more.worked(spent(worked), whole), ...size === undefined ? [] : [more.transcript(bytes(size))]].join(" · ");
 
 type State = Task["state"] | Step["state"];
 /** Where the conversation of a helper is shown. */
@@ -56,26 +64,33 @@ const SIGNS: Readonly<Record<State, [LucideIcon, string]>> = {
 /** How far the plan is and how many run in the background, and beside it how many pages were put on the web, for who wants to know. A press shows all of it. `seen`: this chat is on the screen. `live`: its PC is there. */
 export function Going({ address, pane, seen, live }: { address: string; pane: Pane; seen: boolean; live: boolean }) {
   const its = encodeURIComponent(pane.id), [open, setOpen] = useState(false);
-  const { tasks, plan, pages = [] } = useWork(`${address}/v1/panes/${its}`, pane, useShown() && seen && live, open) ?? { tasks: [], plan: [] };
-  const listed = settings.artifacts && pages.length > 0;
+  const at = `${address}/v1/panes/${its}`, [work, again] = useWork(at, pane, useShown() && seen && live, open);
+  const { tasks, plan, pages = [], goal, spent: long } = work ?? { tasks: [], plan: [] }, handed = settings.handed && work?.handed || [], some = tasks.length + plan.length + handed.length > 0 || goal !== undefined;
+  const listed = settings.artifacts && pages.length > 0, total = long && long.worked > 0 && totalOf(long);
   return <>
-    {tasks.length + plan.length > 0 && <Beside tasks={tasks} plan={plan} pane={pane} seen={seen} tight={listed} talkOf={(task) => `${HOME}${address}/pane/${its}/helper/${encodeURIComponent(task)}`} onOpen={setOpen} />}
-    {listed && <Chip label={more.pages} says={more.pagesOf(pages.length)} look={`text-dim hover:bg-hover ${tasks.length + plan.length > 0 ? "@max-[17.5rem]:hidden" : ""}`} seen={seen} inside={(ref) => <Pages ref={ref} pages={pages} />}>
+    {some && <Beside {...{ tasks, plan, goal, handed, at, again }} spent={long} paneAt={(id) => `${HOME}${address}/pane/${encodeURIComponent(id)}`} pane={pane} seen={seen} tight={listed} talkOf={(task) => `${HOME}${address}/pane/${its}/helper/${encodeURIComponent(task)}`} onOpen={setOpen} />}
+    {listed && <Chip label={more.pages} says={more.pagesOf(pages.length)} look={`text-dim hover:bg-hover ${some ? "@max-[17.5rem]:hidden" : ""}`} seen={seen} inside={(ref) => <Pages ref={ref} pages={pages} total={!some && total} />}>
       <AppWindow size={14} className="flex-none" /><span><span className="@min-[28rem]:hidden">{pages.length}</span><span className="hidden @min-[28rem]:inline">{more.pagesOf(pages.length)}</span></span></Chip>}
+    {total && <span className="hidden flex-none text-xs text-dim tabular-nums @min-[44rem]:inline" title={total}>{spent(long.worked)}{long.bytes !== undefined && ` · ${bytes(long.bytes)}`}</span>}
+    {total && !some && <Chip label={total} says={total} look={`text-dim hover:bg-hover @min-[44rem]:hidden ${listed ? "@max-[24rem]:hidden" : ""}`} seen={seen} inside={(ref) => <div ref={ref} tabIndex={-1} className={LIST}><p className="px-2 py-2 text-sm tabular-nums">{total}</p></div>}><Clock size={14} className="flex-none" />{spent(long.worked)}</Chip>}
   </>;
 }
 
+type What = Pick<Work, "tasks" | "plan" | "goal" | "spent"> & { handed: readonly Handed[]; /** The address of the pane at its PC, where one is taken back. */ at: string; again: () => void; paneAt: (pane: string) => string };
 /** `tight`: another one stands beside it, and the name of the model has its place too. */
-function Beside({ tasks, plan, pane, seen, tight, talkOf, onOpen }: Pick<Work, "tasks" | "plan"> & { pane: Pane; seen: boolean; tight: boolean; talkOf: TalkOf; onOpen: (open: boolean) => void }) {
+function Beside({ pane, seen, tight, talkOf, onOpen, ...what }: What & { pane: Pane; seen: boolean; tight: boolean; talkOf: TalkOf; onOpen: (open: boolean) => void }) {
+  const { tasks, plan, goal, handed } = what, gave = handed.filter(isOpen).length, hands = handed.length > 0 && more.handedMany(gave, handed.length - gave);
   const run = tasks.filter(goesOn).length, done = plan.filter(({ state }) => state === "done").length, current = plan.find(({ state }) => state === "now")?.title;
-  const works = pane.status === "working" && !pane.background, left = run > 0 || done < plan.length;
-  const label = plan.length === 0 ? more.behind : tasks.length === 0 ? more.plan : more.planAndBehind;
-  const says = [...plan.length > 0 ? [`${more.plan}: ${more.doneOf(done, plan.length)}`] : [], ...current ? [current] : [], ...run > 0 ? [more.run(run)] : plan.length === 0 ? [more.behind] : []].join(" · ");
-  return <Chip label={label} says={says} look={!left ? "text-dim hover:bg-hover" : pane.status === "blocked" ? "bg-blocked-soft text-blocked" : works ? "bg-working-soft text-working" : "bg-pill text-text"} seen={seen} onOpen={onOpen} inside={(ref, close) => <All ref={ref} tasks={tasks} plan={plan} done={done} talkOf={talkOf} close={close} />}>
+  const works = pane.status === "working" && !pane.background, left = run > 0 || gave > 0 || done < plan.length || goal?.state === "active", bare = plan.length + tasks.length === 0;
+  const label = bare ? goal ? more.goal : more.handed : plan.length === 0 ? more.behind : tasks.length === 0 ? more.plan : more.planAndBehind;
+  const says = [...plan.length > 0 ? [`${more.plan}: ${more.doneOf(done, plan.length)}`] : [], ...current ? [current] : [], ...run > 0 ? [more.run(run)] : plan.length === 0 && !bare ? [more.behind] : [], ...goal ? [`${more.goal}: ${more.goalIs[goal.state]}`] : [], ...hands ? [hands] : []].join(" · ");
+  return <Chip label={label} says={says} look={!left ? "text-dim hover:bg-hover" : pane.status === "blocked" ? "bg-blocked-soft text-blocked" : works ? "bg-working-soft text-working" : "bg-pill text-text"} seen={seen} onOpen={onOpen} inside={(ref, close) => <All ref={ref} {...what} done={done} talkOf={talkOf} close={close} />}>
     {plan.length > 0 && <><ListChecks size={14} className="hidden flex-none @min-[24rem]:block" /><span className="flex-none"><span className="hidden @min-[28rem]:inline">{more.plan} </span>{done}/{plan.length}</span>{current && <span className={`hidden max-w-56 truncate ${tight ? "@min-[48rem]:block" : "@min-[40rem]:block"}`}>· {current}</span>}</>}
     {plan.length > 0 && run > 0 && <i className="hidden h-4 w-px flex-none bg-current opacity-40 @min-[24rem]:block" />}
-    {(run > 0 || plan.length === 0) && <>{run > 0 ? <StatusSign status="working" background={!works} /> : <Layers size={14} className="flex-none" />}
+    {bare && goal && <><Target size={14} className="flex-none" /><span className="hidden @min-[28rem]:inline">{more.goal}</span></>}
+    {(run > 0 || (plan.length === 0 && !bare)) && <>{run > 0 ? <StatusSign status="working" background={!works} /> : <Layers size={14} className="flex-none" />}
       <span className={`flex-none ${plan.length > 0 ? "hidden @min-[24rem]:block" : ""}`}>{run > 0 && <span className={plan.length > 0 ? "" : "@min-[28rem]:hidden"}>{run}</span>}{plan.length === 0 && <span className="hidden @min-[28rem]:inline">{run > 0 ? more.run(run) : more.behind}</span>}</span></>}
+    {hands && <><Forward size={14} className="flex-none" /><span className="flex-none">{bare ? <><span className="@min-[28rem]:hidden">{gave || handed.length}</span><span className="hidden @min-[28rem]:inline">{hands}</span></> : gave || handed.length}</span></>}
   </Chip>;
 }
 
@@ -102,44 +117,74 @@ function Chip({ label, says, look, seen, onOpen, inside, children }: { label: st
 
 const HEAD = "flex items-baseline gap-2 px-2 pt-2 pb-1 text-xs font-medium text-dim", LIST = "min-h-0 overflow-y-auto overscroll-contain p-1 outline-none max-wide:px-2 max-wide:pb-4 [scrollbar-width:thin]";
 
-function All({ ref, tasks, plan, done, talkOf, close }: Pick<Work, "tasks" | "plan"> & { ref: Ref<HTMLDivElement>; done: number; talkOf: TalkOf; close: () => void }) {
+function All({ ref, tasks, plan, goal, handed, spent: long, at, again, paneAt, done, talkOf, close }: What & { ref: Ref<HTMLDivElement>; done: number; talkOf: TalkOf; close: () => void }) {
   const run = tasks.filter(goesOn), ended = tasks.filter((task) => !goesOn(task)), failed = ended.filter(({ state }) => state === "failed" || state === "lost").length;
   const talk = ({ id, talks }: Task) => talks && { href: talkOf(id), close };
-  const [unfolded, unfold] = useState(run.length + plan.length === 0), Fold = unfolded ? ChevronDown : ChevronRight;
+  const [unfolded, unfold] = useState(run.length + plan.length + handed.length === 0 && !goal), Fold = unfolded ? ChevronDown : ChevronRight;
   return (
     // its beginning is what whoever opens it reads first, and not what could be pressed at its end
     <div ref={ref} tabIndex={-1} className={LIST}>
+      {goal && <section aria-label={more.goal} className={plan.length > 0 ? "mb-1 border-b border-hair pb-1" : ""}>
+        <h3 className={HEAD}>{more.goal}<span className="font-normal">{more.goalIs[goal.state]}</span></h3>
+        <p className="max-h-32 overflow-y-auto px-2 pb-1 text-sm wrap-anywhere whitespace-pre-wrap">{goal.text}</p>
+      </section>}
       {plan.length > 0 && <section aria-label={more.plan}>
         <h3 className={HEAD}>{more.plan}<span className="font-normal tabular-nums">{more.doneOf(done, plan.length)}</span></h3>
         <i className="mx-2 mb-1.5 block h-1 overflow-hidden rounded-full bg-key"><i className={`block h-full rounded-full ${done === plan.length ? "bg-done" : "bg-working"}`} style={{ width: `${done / plan.length * 100}%` }} /></i>
         <ol>{plan.map((step, i) => <Row key={i} {...step} />)}</ol>
       </section>}
-      {tasks.length > 0 && <section aria-label={more.behind} className={plan.length > 0 ? "mt-1 border-t border-hair" : ""}>
+      {tasks.length > 0 && <section aria-label={more.behind} className={plan.length > 0 || goal ? "mt-1 border-t border-hair" : ""}>
         <h3 className={HEAD}>{more.behind}</h3>
         {run.length > 0 ? <ul>{run.map((task) => <Row key={task.id} {...task} talk={talk(task)} />)}</ul> : <p className="px-2 py-1 text-sm text-dim">{more.noneRuns}</p>}
         {ended.length > 0 && <><button type="button" aria-expanded={unfolded} className="flex min-h-8 w-full items-center gap-1 rounded-md px-2 text-left text-xs text-dim tabular-nums hover:bg-hover hover:text-text touch:min-h-11" onClick={() => unfold(!unfolded)}>
           <Fold size={14} className="flex-none" />{more.ended(ended.length)}{failed > 0 && <span className="text-blocked">· {t.failedOnes(failed)}</span>}</button>
           {unfolded && <ul>{ended.map((task) => <Row key={task.id} {...task} talk={talk(task)} />)}</ul>}</>}
       </section>}
+      {handed.length > 0 && <section aria-label={more.handed} className={tasks.length + plan.length > 0 || goal ? "mt-1 border-t border-hair" : ""}>
+        <h3 className={HEAD}>{more.handed}</h3>
+        <ul>{handed.map((task) => <Hand key={task.id} task={task} at={at} again={again} href={paneAt(task.pane)} close={close} />)}</ul>
+      </section>}
+      {long && long.worked > 0 && <Total>{totalOf(long)}</Total>}
     </div>
   );
 }
 
 /** A press on a helper opens what it says. */
-function Row({ title, state, began, ended, step, talk }: Pick<Task, "title" | "began" | "ended" | "step"> & { state: State; talk?: { href: string; close: () => void } | undefined }) {
-  const [Sign, tint] = SIGNS[state], look = "flex gap-2 px-2 py-1";
+function Row({ title, state, began, ended, step, kind, model, tokens, talk }: Pick<Task, "title" | "began" | "ended" | "step" | "kind" | "model" | "tokens"> & { state: State; talk?: { href: string; close: () => void } | undefined }) {
+  const [Sign, tint] = SIGNS[state], look = "flex gap-2 px-2 py-1", about = [...kind ? [more.kinds[kind]] : [], ...model ? [model] : [], ...tokens ? [more.tokens(short(tokens))] : []];
   const said = <><Sign size={14} className={`mt-0.75 flex-none ${tint}`} aria-hidden />
     <span className="flex min-w-0 flex-1 flex-col text-sm"><span className={`wrap-anywhere ${state === "open" ? "text-dim" : ""}`}>{title}</span>
-      <span className="flex text-xs text-dim tabular-nums"><span className="flex-none"><Stands of={{ state, began, ended }} /></span>{step && <span className="min-w-0 truncate whitespace-pre"> · {step}</span>}</span></span></>;
+      <span className="flex text-xs text-dim tabular-nums max-wide:flex-wrap"><span className="min-w-0"><Stands of={{ state, began, ended }} />{about.map((part) => ` · ${part}`)}</span>{step && <span className="min-w-0 truncate whitespace-pre"> · {step}</span>}</span></span></>;
   return <li data-state={state} className={talk ? "" : look}>{talk ? <a href={talk.href} className={`${look} rounded-md hover:bg-hover touch:min-h-11`} onClick={talk.close}>{said}<ChevronRight size={14} className="flex-none self-center text-dim" aria-hidden /></a> : said}</li>;
 }
 
+/** A press opens the other pane, and one that was given away here can be taken back until it is over. */
+function Hand({ task: { id, out, agent, title, state, began, ended }, at, again, href, close }: { task: Handed; at: string; again: () => void; href: string; close: () => void }) {
+  const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), name = agent ? shortOf(agent) : more.anAgent;
+  const [Sign, tint] = SIGNS[state === "sent" || state === "asks" ? "runs" : state === "released" || state === "ended" ? "unknown" : state];
+  const takeBack = async (): Promise<void> => {
+    setBusy(true);
+    const done = await fetch(`${at}/handed`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task: id }), signal: within(PATIENCE_MS) }).then(({ ok }) => ok, () => false);
+    setBusy(false);
+    setFailed(!done);
+    again();
+  };
+  return <li data-state={state} className="flex items-center"><a href={href} className="flex min-w-0 flex-1 gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11" onClick={close}><Sign size={14} className={`mt-0.75 flex-none ${tint}`} aria-hidden />
+    <span className="flex min-w-0 flex-1 flex-col text-sm"><span className="wrap-anywhere">{title}</span><span className="text-xs text-dim tabular-nums">{(out ? more.handedTo : more.handedBy)(name)} · {more.handedIs[state]}{ended !== null && <> · {spent(ended - began)}</>}</span>
+      {failed && <span className="text-xs text-blocked" role="alert">{more.notTakenBack}</span>}</span><ChevronRight size={14} className="flex-none self-center text-dim" aria-hidden /></a>
+    {out && ended === null && <button type="button" className="grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-text disabled:opacity-50 touch:size-11" disabled={busy} aria-label={`${more.takeBack}: ${title}`} title={more.takeBack} onClick={() => void takeBack()}><X size={14} /></button>}</li>;
+}
+
+/** At the foot of a list. */
+const Total = ({ children }: { children: ReactNode }) => <p className="mt-1 flex items-center gap-1.5 border-t border-hair px-2 pt-2 pb-1 text-xs text-dim tabular-nums"><Clock size={13} className="flex-none" />{children}</p>;
+
 /** Each by its title, with when it was put there last. */
-function Pages({ ref, pages }: { ref: Ref<HTMLDivElement>; pages: readonly Page[] }) {
+function Pages({ ref, pages, total }: { ref: Ref<HTMLDivElement>; pages: readonly Page[]; total: ReactNode }) {
   const now = useNow(60_000);
   return <div ref={ref} tabIndex={-1} className={LIST}>
     <h3 className={HEAD}>{more.pages}</h3>
     <ul>{pages.map(({ url, title, at }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="flex gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11">
       <AppWindow size={14} className="mt-0.75 flex-none text-dim" aria-hidden /><span className="flex min-w-0 flex-1 flex-col text-sm"><span className="wrap-anywhere">{title ?? url}</span>{at !== null && <span className="text-xs text-dim">{since(at, now)}</span>}</span><ExternalLink size={14} className="flex-none self-center text-dim" aria-hidden /></a></li>)}</ul>
+    {total && <Total>{total}</Total>}
   </div>;
 }

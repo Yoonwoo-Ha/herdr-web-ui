@@ -1,5 +1,5 @@
 import type { Records } from "../agent.ts";
-import { endedOf, type Json, type Told, unescaped } from "../jsonl.ts";
+import { endedOf, goalIn, type Json, type Told, unescaped } from "../jsonl.ts";
 import { ended, note, piRecords, tell, textOf, timeOf, user } from "../pi/records.ts";
 
 /** OmO wakes itself with lines it hides, as they are written for the model. What they tell of its tasks and its goal is told. */
@@ -7,7 +7,7 @@ function own(line: Json): Told[] {
   if (line["type"] === "custom_message") switch (line["customType"]) {
     case "goal-continuation": {
       const goal = /<untrusted_objective>([^]*?)<\/untrusted_objective>/.exec(textOf(line["content"]))?.[1] ?? "";
-      return note(line, `Goal continues: ${unescaped(goal).trim()}`);
+      return [...note(line, `Goal continues: ${unescaped(goal).trim()}`), ...goalIn({ objective: unescaped(goal), status: "active" })];
     }
     case "omo-senpi:wake": {
       const { details } = line, groups: Json[] = Array.isArray(details) ? details : details?.producerDetails ?? [];
@@ -22,7 +22,9 @@ function own(line: Json): Told[] {
     case "senpi-task.send-outcome": return line["details"]?.kind === "revived" ? [{ type: "began", at: timeOf(line), tasks: [{ id: line["details"].task_id, title: line["details"].task_id }] }] : [];
     case "extension-user-message": return answered(line, line["content"]) ?? tell(line);
   }
-  return (line["message"]?.role === "user" ? answered(line, line["message"].content) : null) ?? tell(line);
+  const { role, toolName, details }: Json = line["message"] ?? {};
+  if (role === "toolResult" && /^(?:create|update|get)_goal$/.test(toolName) && details?.goal !== undefined) return [...tell(line), ...goalIn(details.goal)];
+  return (role === "user" ? answered(line, line["message"].content) : null) ?? tell(line);
 }
 
 /** An answer that came while the agent went on stands in a frame, and words of the person's own under it, each behind its name. */

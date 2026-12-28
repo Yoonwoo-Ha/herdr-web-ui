@@ -87,6 +87,7 @@ import { openAccountMove } from "./account/account-move-open.ts";
 import { openPcAccountSocket } from "./account/recovery-server.ts";
 import { JoinNotices } from "./services/access/join-notices.ts";
 import { nextCounts } from "./services/next-counts.ts";
+import { nextTasks } from "./services/next-handed.ts";
 import { nextSettings } from "./services/next-settings.ts";
 import { carryPin, lockedBefore, nextPins } from "./services/next-pins.ts";
 import { nextStopped } from "./services/next-stopped.ts";
@@ -757,6 +758,7 @@ export function createServer(
       ...options.telemetry ? { counts: nextCounts(options.telemetry, (visit) => core.countVisit(undefined, visit)) } : {},
       finish: (pane) => core.workers.alertOf(pane),
       starter: (pane) => core.started.starterOf(pane),
+      tasks: nextTasks(core.delegations),
       context(pane) {
         const context = core.contextOf(pane);
         return context?.window ? { used: context.used, window: context.window } : undefined;

@@ -246,6 +246,13 @@ it("knows which of a person's words Claude has not read yet, and which tools hav
   expect(await left(out("two"), taken)).toEqual([]);
 });
 
+it("tells how much shorter a conversation became, where its record says it", async () => {
+  const boundary = (more: Json): Json => line({ type: "system", subtype: "compact_boundary", content: "Conversation compacted", compactMetadata: { trigger: "auto", ...more } }), summary = (uuid: string): Json => user("The gist", { uuid, isCompactSummary: true });
+  expect((await shown(boundary({ preTokens: 371_576, postTokens: 18_093, preservedSegment: { anchorUuid: "s1" } }), user("between", { isMeta: true }), summary("s1"), boundary({ preTokens: 160_000 }), summary("s2"))).notes)
+    .toMatchObject([{ of: "summary", tokens: { before: 371_576, after: 18_093 } }, { of: "summary" }]);
+  expect((await shown(summary("s3"))).notes[0]).not.toHaveProperty("tokens");
+});
+
 it("takes the word that there is no such command for what the command printed", async () => {
   expect((await shown(line({ type: "system", subtype: "informational", content: "Unknown command: /cmpt. Did you mean /copy?" }))).notes).toMatchObject([{ of: "output" }]);
 });
@@ -267,6 +274,44 @@ it("knows that a turn is over, and that another one began of which nothing is to
   expect(await over(says("thinking", { thinking: "" }))).toBeUndefined();
   // somebody stopped it
   expect(await over(user("[Request interrupted by user]"))).toBe(true);
+});
+
+it("tells what Claude wrote for whoever comes back, without how that is turned off, and for how long it worked", async () => {
+  const file = join(folder, `${crypto.randomUUID()}.jsonl`), at = (seconds: number): string => new Date(Date.UTC(2026, 11, 28) + seconds * 1_000).toISOString();
+  const asks = (seconds: number): Json => user("go", { timestamp: at(seconds), promptSource: "typed", permissionMode: "default" }), answers = (seconds: number): Json => line({ type: "assistant", timestamp: at(seconds), message: { stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] } });
+  writeFileSync(file, [asks(0), answers(18), line({ type: "system", subtype: "away_summary", timestamp: at(900), content: "It is done. Next: push it. (turn off recaps in /config)" }), asks(2_000), answers(2_060)].map((value) => `${JSON.stringify(value)}\n`).join(""));
+  expect((await records.read(file))!.entries.filter(({ type }) => type === "note")).toMatchObject([{ of: "recap", text: "It is done. Next: push it." }]);
+  const { worked, whole } = await records.work!(file, true);
+  expect({ worked, whole }).toEqual({ worked: 78_000, whole: true });
+  // nobody works while a person is asked
+  const other = join(folder, `${crypto.randomUUID()}.jsonl`), asked = line({ type: "assistant", timestamp: at(10), message: { content: [{ type: "tool_use", id: "q", name: "AskUserQuestion", input: {} }, { type: "tool_use", id: "r", name: "Read", input: {} }] } });
+  writeFileSync(other, [asks(0), asked, answers(3_610), line({ type: "assistant", timestamp: at(3_620), message: { stop_reason: "end_turn", content: [{ type: "text", text: "All of it." }] } })].map((value) => `${JSON.stringify(value)}\n`).join(""));
+  expect((await records.work!(other, true)).worked).toBeLessThan(21_000);
+  // and it goes on with their answer
+  const told = join(folder, `${crypto.randomUUID()}.jsonl`);
+  writeFileSync(told, [asks(0), asked, line({ type: "user", timestamp: at(20), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "q", content: "Red" }] } }), answers(80)].map((value) => `${JSON.stringify(value)}\n`).join(""));
+  expect((await records.work!(told, true)).worked).toBeWithin(69_000, 72_000);
+  // also where what was called beside it is written down a moment later
+  const beside = join(folder, `${crypto.randomUUID()}.jsonl`), calls = (seconds: number, id: string, name: string): Json => line({ type: "assistant", timestamp: at(seconds), message: { content: [{ type: "tool_use", id, name, input: {} }] } });
+  writeFileSync(beside, [asks(0), calls(10, "q", "AskUserQuestion"), calls(11, "r", "Read"), line({ type: "user", timestamp: at(3_600), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "q", content: "Red" }] } }), answers(3_660)].map((value) => `${JSON.stringify(value)}\n`).join(""));
+  expect((await records.work!(beside, true)).worked).toBeWithin(69_000, 72_000);
+  // of two that are asked together the wait lasts until both are answered
+  const two = join(folder, `${crypto.randomUUID()}.jsonl`), says = (seconds: number, id: string): Json => line({ type: "user", timestamp: at(seconds), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Red" }] } });
+  writeFileSync(two, [asks(0), calls(10, "q", "AskUserQuestion"), calls(10, "r", "AskUserQuestion"), says(1_800, "q"), says(3_600, "r"), answers(3_660)].map((value) => `${JSON.stringify(value)}\n`).join(""));
+  expect((await records.work!(two, true)).worked).toBeWithin(69_000, 72_000);
+});
+
+it("counts no pause as work, between commands that Claude answers itself, before the next message or after a turn that was cut off", async () => {
+  const at = (seconds: number): string => new Date(Date.UTC(2026, 11, 28, 2) + seconds * 1_000).toISOString(), says = (seconds: number, stop: string | null, text: string): Json => line({ type: "assistant", timestamp: at(seconds), message: { stop_reason: stop, content: [{ type: "text", text }] } });
+  const asks = (seconds: number): Json => user("go", { timestamp: at(seconds), promptSource: "typed", permissionMode: "default" }), effort = (seconds: number): Json[] => ["<command-name>/effort</command-name>\n<command-args>medium</command-args>", "<local-command-stdout>Set effort level to medium</local-command-stdout>"].map((text) => user(text, { timestamp: at(seconds) }));
+  const worked = async (...lines: Json[]): Promise<number> => { const file = join(folder, `${crypto.randomUUID()}.jsonl`); writeFileSync(file, lines.map((value) => `${JSON.stringify(value)}\n`).join("")); return (await records.work!(file, true)).worked; };
+  const turn = [asks(0), says(14, "end_turn", "Done.")], commands = [1_161, 1_170, 3_390, 11_580].flatMap(effort);
+  expect(await worked(...turn, ...commands)).toBe(14_000);
+  expect(await worked(...turn, ...commands, asks(20_000), says(20_005, "end_turn", "Done."))).toBe(19_000);
+  // one on the way of a turn takes nothing of that away
+  expect(await worked(asks(0), says(5, null, "First."), ...effort(8), says(20, "end_turn", "Done."))).toBe(20_000);
+  // the program went in the midst of its turn
+  expect(await worked(asks(0), says(5, null, "First."), ...effort(9_000), ...effort(9_900), asks(10_000), says(10_002, "end_turn", "Done."))).toBe(7_000);
 });
 
 it("reads what a conversation is called once while its record stands as it did, and anew once it has more or was written anew", async () => {

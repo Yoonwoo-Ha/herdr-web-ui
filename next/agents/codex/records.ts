@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import type { Records, Running } from "../agent.ts";
 import { type Home, homesFor } from "../homes.ts";
 import { modelOf } from "./models.ts";
-import { type Json, jsonlRecords, newestOf, patched, pictureOf, picturesOf, planOf, titled, type Told, unescaped } from "../jsonl.ts";
+import { goalIn, type Json, jsonlRecords, newestOf, patched, pictureOf, picturesOf, planOf, titled, type Told, unescaped } from "../jsonl.ts";
 import { patchedIn } from "../summary.ts";
 
 /** Codex's own list of its conversations in this home; null where there is none yet. */
@@ -92,8 +92,8 @@ const GOAL = /^<codex_internal_context source="user_goal">\s*(?:User set the goa
 function goalOf(text: string, at: number | null): Told[] | undefined {
   const [is, set, status, cleared] = GOAL.exec(text) ?? [];
   if (!is) return undefined;
-  if (cleared || status === "paused") return [{ type: "note", at, text: cleared ? "Goal cleared" : "Goal paused" }];
-  if (status) return status === "active" ? [{ type: "user", at, text: "/goal resume", files: [] }] : [];
+  if (cleared || status === "paused") return [{ type: "note", at, text: cleared ? "Goal cleared" : "Goal paused" }, { type: "goal", goal: cleared ? null : "paused" }];
+  if (status) return status === "active" ? [{ type: "user", at, text: "/goal resume", files: [] }, { type: "goal", goal: "active" }] : [];
   // one that was left out stands in the event after it
   try { return [{ type: "user", at, text: `/goal ${JSON.parse(set!) as string}`, files: [] }]; } catch { return []; }
 }
@@ -118,13 +118,13 @@ const editedBy = (changes: Record<string, Json>): Told[] => [{ type: "edited", e
 
 /** What it says of a helper, that goes by its path among them. A mere word to it is told like more work for it. */
 const helping = (at: number | null, { kind, agent_path: path, id: call }: Json): Told[] =>
-  kind === "started" || kind === "interacted" ? [{ type: "began", at, tasks: [{ id: path, title: basename(path) }], ...kind === "interacted" && { by: { call, name: "followup_task" } } }]
+  kind === "started" || kind === "interacted" ? [{ type: "began", at, tasks: [{ id: path, title: basename(path), kind: "helper" }], ...kind === "interacted" && { by: { call, name: "followup_task" } } }]
     : kind === "completed" || kind === "interrupted" ? [{ type: "ended", background: path, at, how: kind === "completed" ? "done" : "cancelled" }] : [];
 /** With some models a helper has no path, and goes by the id of its conversation. How it ends its own record says. */
 function helpingBy(at: number | null, { tool, prompt, receiver_agents: agents, agents_states: states }: Json): Told[] {
   if (tool !== "spawn_agent" && tool !== "send_input") return [];
   const title = String(prompt ?? "").trim().split("\n")[0], those = (agents as Json[]).filter(({ thread_id: id }) => states[id] !== "not_found");
-  return [{ type: "began", at, tasks: those.map(({ thread_id: id, agent_nickname: name }) => ({ id, title: title || name || id })) }];
+  return [{ type: "began", at, tasks: those.map(({ thread_id: id, agent_nickname: name }) => ({ id, title: title || name || id, kind: "helper" as const })) }];
 }
 
 const planning = (mode: unknown): Told[] => typeof mode === "string" ? [{ type: "runs", runs: { plans: mode === "plan" } }] : [];
@@ -157,7 +157,7 @@ function tell(line: Json): Told[] {
     }
     case "thread_goal_updated": {
       const { objective, status }: Json = payload["goal"] ?? {};
-      return !payload["turnId"] && status === "active" && Buffer.byteLength(JSON.stringify(objective)) > GOAL_BYTES ? [{ type: "user", at, text: `/goal ${objective}`, files: [] }] : [];
+      return [...!payload["turnId"] && status === "active" && Buffer.byteLength(JSON.stringify(objective)) > GOAL_BYTES ? [{ type: "user" as const, at, text: `/goal ${objective}`, files: [] }] : [], ...goalIn(payload["goal"] ?? {})];
     }
     // a goal, for one, begins a turn without a word of anybody
     case "task_started": return [...planning(payload["collaboration_mode_kind"]), turnIs(false)];

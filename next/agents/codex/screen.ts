@@ -164,6 +164,15 @@ export function covers(screen: Screen): boolean {
   return lines.slice(from, rule).some((line, i) => /^› /.test(line) && (!styled || cells(raw[from + i]!).some(({ inverse }) => inverse)));
 }
 
+/** What it wrote for whoever comes back stands right over its line for messages, and in no record: `  ↳ Recap: …`, each further line set in under its words. */
+export function recap(terminal: string): string | null {
+  const lines = linesOf(terminal), [at] = composer(lines) ?? [];
+  if (at === undefined || dialogOn(terminal)) return null;
+  const over = lines.slice(0, at).join("\n").replace(/\n─+$/, "").trimEnd();
+  const [, first, more = ""] = /(?:^|\n) {2}↳ Recap: (\S.*)((?:\n {11}\S.*)*)$/.exec(over) ?? [];
+  return first === undefined ? null : joined([first, ...more.split("\n")].filter(Boolean));
+}
+
 /** Where the composer begins and ends. */
 function composer(lines: readonly string[]): [from: number, to: number] | null {
   const isRule = (line: string | undefined): boolean => /^─+$/.test(line ?? "");

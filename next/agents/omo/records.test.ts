@@ -61,3 +61,11 @@ it("tells the plan as it was written last, without what was dropped", async () =
   const todo = (...tasks: [string, string][]): Json => answered("todo", { phases: [{ name: "One", tasks: tasks.map(([content, status]) => ({ content, status })) }] });
   expect(await told("omo", todo(["Read", "pending"]), todo(["Read", "completed"], ["Mend", "in_progress"], ["Paint", "dropped"], ["Sweep", "blocked"]))).toEqual(["Read done", "Mend now", "Sweep open"]);
 });
+
+it("tells OmO's goal as it stands, and what kind of work and model a task has", async () => {
+  const goal = (toolName: string, goal: Json | null): Json => answered(toolName, { goal }), work = async (...lines: Json[]) => { const file = join(folder, crypto.randomUUID()); writeFileSync(file, lines.map((line) => `${JSON.stringify(line)}\n`).join("")); return await records.work!(file, true); };
+  const set = goal("create_goal", { objective: "All tests pass", status: "active" });
+  expect((await work(set)).goal).toEqual({ text: "All tests pass", state: "active" });
+  expect((await work(set, goal("update_goal", { objective: "All tests pass", status: "complete" }))).goal).toEqual({ text: "All tests pass", state: "done" });
+  expect((await work(set, goal("get_goal", null), answered("task", { task_id: "st_1", status: "running", task_summary: "Read", resolved_model: { model_id: "gpt-6.3-astra" } }))).tasks()).toMatchObject([{ kind: "helper", model: "gpt-6.3-astra" }]);
+});

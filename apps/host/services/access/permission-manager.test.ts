@@ -32,7 +32,7 @@ it("applies the same watch policy to this host, its local alias and a different 
 it("shows a watching device the new Ovis's list and chats, and nothing else of the PC", () => {
   for (const path of ["events", "limits", "load", "panes/p/chat", "panes/p/chat/e1", "panes/p/terminal", "panes/p/browser"]) expect([path, refusal(watch, `/v1/${path}`)]).toEqual([path, undefined]);
   for (const path of ["files", "pages", "panes/p/commands", "chat", "whatever/comes/next"]) expect([path, refusal(watch, `/v1/${path}`)]).toEqual([path, "read_only"]);
-  expect(refusal(watch, "/v1/panes/p/answer", "POST")).toBe("read_only");
+  for (const what of ["answer", "handed"]) expect(refusal(watch, `/v1/panes/p/${what}`, "POST")).toBe("read_only");
 });
 
 it("lets a window nobody signed in to read files of the new Ovis and not write them", () => {

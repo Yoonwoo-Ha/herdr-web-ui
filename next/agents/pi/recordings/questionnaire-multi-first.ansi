@@ -1,0 +1,13 @@
+[36m────────────────────────────────────────────────────────────────────────────────[0m
+ ← [44m[39m □ Scope [49m[0m [36m □ Verification [0m [2m ✓ Submit [0m →
+
+ [39mWhich implementation scope should we use for this change?[0m
+
+[36m> [0m[36m1. Small compatibility fix[0m
+     [36mReuse the existing prompt card and guarded answer route.[0m
+  [39m2. Larger follow-up[0m
+     [36mKeep this as a separate future project.[0m
+  [39m3. Type something.[0m
+
+ [2mTab/←→ navigate • ↑↓ select • Enter confirm • Esc cancel[0m
+[36m────────────────────────────────────────────────────────────────────────────────[0m

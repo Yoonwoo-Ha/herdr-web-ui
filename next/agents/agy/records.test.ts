@@ -276,6 +276,16 @@ it("reads macOS presence locks from lsof -Fn, shares in-flight calls, keeps answ
   } finally { forgetPresenceCache(); }
 });
 
+it("counts no pause after a bare compact as work, whose end no line of the record tells", async () => {
+  const at = (seconds: number): string => new Date(Date.UTC(2026, 11, 28) + seconds * 1_000).toISOString(), asks = (seconds: number, content: string): Json => ({ type: "USER_INPUT", status: "DONE", created_at: at(seconds), content }), says = (seconds: number): Json => ({ type: "PLANNER_RESPONSE", status: "DONE", created_at: at(seconds), content: "Done." });
+  const worked = async (...lines: Json[]): Promise<number> => { const file = join(folder, crypto.randomUUID()); writeFileSync(file, lines.map((line) => `${JSON.stringify(line)}\n`).join("")); return (await records.work!(file, true)).worked; };
+  const compacts = (seconds: number): Json[] => [asks(seconds, "/compact"), { type: "CHECKPOINT", status: "DONE", created_at: at(seconds + 3) }];
+  expect(await worked(asks(0, "go"), says(14), ...compacts(1_000), ...compacts(5_000))).toBe(14_000);
+  expect(await worked(asks(0, "go"), says(14), ...compacts(1_000), asks(9_000, "and on"), says(9_002))).toBe(16_000);
+  // a command that sets the model to work counts from itself
+  expect(await worked(asks(0, "/review"), says(30))).toBe(30_000);
+});
+
 it("ends a bare compact at its checkpoint, and no later turn at one in its middle", async () => {
   const compact = async (...lines: Json[]): Promise<boolean[]> => {
     const file = join(folder, crypto.randomUUID());

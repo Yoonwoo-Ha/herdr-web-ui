@@ -32,7 +32,7 @@ export const words: SettingsWords = {
   },
   chat: {
     defaultView: "패널을 열 때 보기", auto: "자동", chat: "채팅", terminal: "터미널", thinking: "생각 표시", hidden: "숨김", folded: "접어서", expanded: "펼쳐서",
-    width: "채팅 너비", narrow: "좁게", wide: "넓게", full: "전체", keepScreenOn: "화면 켜짐 유지", enterSends: "Enter로 보내기", returnNewLine: "Return으로 줄바꿈",
+    width: "채팅 너비", handed: "맡긴 일 표시", narrow: "좁게", wide: "넓게", full: "전체", keepScreenOn: "화면 켜짐 유지", enterSends: "Enter로 보내기", returnNewLine: "Return으로 줄바꿈",
     composerButtons: "입력칸 버튼", artifacts: "생성한 페이지 목록 (Claude Code)", suggestion: "제안", longPaste: "긴 붙여넣기를 파일로 첨부", showReplies: "빠른 답장 표시",
     addReply: "답장 추가", restoreReplies: "기본값으로 되돌리기", reply: (n) => `빠른 답장 ${n}`, removeReply: (n) => `빠른 답장 ${n} 삭제`, wrapCode: "긴 줄 바꿈",
   },
@@ -85,6 +85,7 @@ export const words: SettingsWords = {
     language: "앱에 표시되는 언어입니다. 시스템은 브라우저마다 그 브라우저의 언어를 따르고, 여기서 언어를 고르면 모든 기기에 함께 적용됩니다.",
     defaultView: "이 기기에서 패널을 처음 열 때 채팅과 터미널 중 무엇을 보여 줄지 정합니다. 자동은 터치 화면에서 에이전트 패널을 채팅으로, 그 밖에는 터미널로 열며, 셸 패널은 항상 터미널로 엽니다. 직접 바꾼 패널은 바꾼 그대로 유지되고, 이 선택을 바꾸면 모든 패널이 다시 이 선택을 따릅니다.",
     thinking: "채팅에서 에이전트의 생각 과정을 빼거나, 한 줄로 접거나, 펼쳐서 보여 줍니다. 숨길지 여부는 모든 기기에 함께, 접을지 펼칠지는 이 기기에만 적용됩니다.",
+    handed: "이 에이전트가 다른 패널의 에이전트에게 맡기거나 받은 일을 입력창의 작업 목록에 보여 줍니다.",
     chatWidth: "큰 화면에서 대화와 메시지 입력창이 차지할 수 있는 최대 너비입니다. 패널이 그보다 좁으면 영향이 없습니다.",
     keepScreenOn: "터미널이나 채팅 패널이 열려 있고 앱이 화면에 보이는 동안, 이 기기의 화면이 꺼지지 않게 합니다.",
     returnNewLine: "켜면 이 기기에서 Return은 줄을 바꾸고, 보내기 버튼으로 보냅니다. 끄면 Return으로 바로 보냅니다.",

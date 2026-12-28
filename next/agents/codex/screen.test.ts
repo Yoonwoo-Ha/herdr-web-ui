@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { codex } from "./agent.ts";
-import { asides, input, isBeside, isUp, leaves, press, question } from "./screen.ts";
+import { asides, input, isBeside, isUp, leaves, press, question, recap } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/0.179.0-${name}.ansi`, import.meta.url), "utf8");
 const option = (id: string): Choice => ({ options: [id], text: null });
@@ -127,4 +127,10 @@ it("tells a conversation that is scrolled up, and a side chat that fills the ter
   for (const side of [`${tabs}\n${line}`, `${tabs.slice(0, -1)}\n${line}`, "Done.\n\n› Ask a follow-up question\n\n  gpt-6\n  ← for agents", under("  ← for agents · Side from main thread · ^/ to switch · ^c to archive  ⚠ 1 · f2"), under("  Side 1/1 from main · main finished · ^/ to cycle\n")]) expect(isBeside(side), side).toBe(true);
   // beside the conversation, and what is only told of one
   for (const main of [`› Go on                │${tabs}\n${line}`, `It draws\n  ${tabs}\n${line}`, `› Ask a follow-up question\n\nWhich?\n${line}`, under("  ? for shortcuts      │  Side from main thread · ^/ to switch"), `  Side from main thread · ^/ to switch\n${line}`]) expect(isBeside(main), main).toBe(false);
+});
+
+it("reads what Codex wrote for whoever comes back, only right over its line for messages", () => {
+  const under = "\n\n› Ask Codex to do anything\n\n  gpt-6 · ~/shop\n", told = "  ↳ Recap: The report includes\n           the latest results.\n           Next: Review it.";
+  expect(recap(`• Ready.\n\n${told}${under}`)).toBe("The report includes the latest results. Next: Review it.");
+  for (const other of [`${told}\n\n› And now?\n\n• The figures match.${under}`, `${told}\n  Another line${under}`, `• Ready.${under}`]) expect(recap(other)).toBeNull();
 });

@@ -18,7 +18,11 @@
    "type": "note",
    "at": 1791648438000,
    "text": "",
-   "of": "summary"
+   "of": "summary",
+   "tokens": {
+    "before": 984,
+    "after": 984
+   }
   }
  ],
  "shown": [

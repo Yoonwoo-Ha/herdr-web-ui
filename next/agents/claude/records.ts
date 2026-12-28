@@ -7,7 +7,7 @@ import type { Records, Running } from "../agent.ts";
 import { type Home, homedir, homesFor, readJson } from "../homes.ts";
 import { modelOf, runsAfter } from "./models.ts";
 import { pagesIn } from "./pages.ts";
-import { endedOf, type Json, jsonlRecords, type NoteKind, picturesOf, planOf, stepIs, type Told } from "../jsonl.ts";
+import { endedOf, type Json, jsonlRecords, type NoteKind, picturesOf, planOf, shortenedBy, stepIs, type Told } from "../jsonl.ts";
 
 const homesOf = (running: Parameters<typeof homesFor>[0]): Promise<Home[]> =>
   homesFor(running, ".claude", "CLAUDE_CONFIG_DIR", async (at) => (await Promise.all(running.processes.map(({ pid }) => noteOf([{ at }], pid)))).some(Boolean));
@@ -116,8 +116,11 @@ function hand(name: string, now: NoteKind & { text?: string }): NoteKind & { tex
   return now;
 }
 
+/** By summary, how much shorter it made the conversation: that stands on a line some way before it. */
+const shortened = new Map<string, Pick<NoteKind, "tokens">>();
+
 /** Whether it is one of those lines. */
-const leans = (told: readonly Told[]): boolean => told.some((item) => item.type === "ended" || (item.type === "note" && item.same?.startsWith("task.")));
+const leans = (told: readonly Told[]): boolean => told.some((item) => item.type === "ended" || (item.type === "note" && (item.same?.startsWith("task.") || (item.of === "summary" && !item.tokens))));
 
 /** What a line says to a person. Claude keeps much more in it: its reminders to itself, its subagents' talk, its counts. */
 function tell(line: Json): Told[] {
@@ -178,7 +181,7 @@ function tell(line: Json): Told[] {
   if (line["isSidechain"]) return [];
   const content = line["message"]?.content;
   const blocks: Json[] = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
-  if (line["isCompactSummary"]) return note(textOf(content), { of: "summary" });
+  if (line["isCompactSummary"]) return note(textOf(content), { of: "summary", ...shortened.get(line["uuid"]) });
   const isText = ({ type }: Json): boolean => type === "text";
   switch (line["type"]) {
     case "user":
@@ -188,7 +191,7 @@ function tell(line: Json): Told[] {
         // they stand with the first of its words
         if (block["type"] !== "tool_result") return isText(block) ? said(block["text"], line["origin"], blocks.findIndex(isText) === i ? picturesOf(blocks) : {}) : [];
         const ok = block["is_error"] !== true, result = ok ? line["toolUseResult"] : undefined;
-        return [{ type: "answer", call: block["tool_use_id"], ok, text: textOf(block["content"]), ...picturesOf(block["content"]), background: startedBy(result), edits: editedBy(result) }, ...changedBy(result, at), ...ok ? scheduledBy(textOf(block["content"]), at) : []];
+        return [{ type: "answer", call: block["tool_use_id"], at, ok, text: textOf(block["content"]), ...picturesOf(block["content"]), background: startedBy(result), edits: editedBy(result) }, ...changedBy(result, at), ...ok ? scheduledBy(textOf(block["content"]), at) : []];
       });
     // a message that was sent while Claude worked
     case "attachment": {
@@ -217,7 +220,14 @@ function tell(line: Json): Told[] {
     }), ...ranOn(line)];
     // where a conversation is shortened its summary follows
     // whether it goes on by itself then its screen tells, as long as that is so
-    case "system": return /^(?:Usage limit reached(?: again)? · set to continue automatically|Automatic continue cancelled)\b/.test(line["content"]) ? [] : line["subtype"] === "local_command" ? answered(line["content"]) : line["subtype"] === "compact_boundary" ? [{ type: "runs", runs: { context: null } }] : note(line["content"], /^Unknown command: /.test(line["content"]) ? { of: "output" } : {});
+    case "system":
+      if (line["subtype"] === "compact_boundary") {
+        const { preTokens, postTokens, preservedSegment, preservedMessages }: Json = line["compactMetadata"] ?? {}, summary = (preservedSegment ?? preservedMessages)?.anchorUuid;
+        if (shortened.size > 1_000) shortened.clear();
+        if (summary) shortened.set(summary, shortenedBy(preTokens, postTokens));
+        return [{ type: "runs", runs: { context: null } }];
+      }
+      return /^(?:Usage limit reached(?: again)? · set to continue automatically|Automatic continue cancelled)\b/.test(line["content"]) ? [] : line["subtype"] === "local_command" ? answered(line["content"]) : line["subtype"] === "away_summary" ? note(line["content"]?.replace(/\s*\(turn off recaps in \/config\)\s*$/, ""), { of: "recap" }) : note(line["content"], /^Unknown command: /.test(line["content"]) ? { of: "output" } : {});
     default: return [];
   }
 }

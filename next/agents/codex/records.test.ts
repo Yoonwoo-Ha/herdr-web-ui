@@ -72,6 +72,11 @@ it("says of a question that Codex goes on without that it is one", async () => {
   const file = join(folder, "aside.jsonl");
   writeFileSync(file, `${JSON.stringify({ type: "response_item", payload: { type: "function_call", call_id: "c1", name: "request_user_input_async", arguments: JSON.stringify({ questions: [{ title: "Which colour?", options: ["Red", "Blue"] }] }) } })}\n`);
   expect((await records.read(file))!.entries).toMatchObject([{ type: "text", text: "Which colour?\n- Red\n- Blue", asks: true }]);
+  // nobody works while it waits for that
+  const waits = join(folder, "aside-waits.jsonl"), call = { type: "function_call", call_id: "c1", name: "request_user_input_async", arguments: JSON.stringify({ questions: [{ title: "Which colour?" }] }) };
+  writeFileSync(waits, [event("task_started", 0), lined("response_item", { type: "message", role: "user", content: [{ type: "input_text", text: "Paint it" }] }, { at: 0 }), lined("response_item", call, { at: 10 }), lined("response_item", { type: "message", role: "assistant", content: [{ type: "output_text", text: "Red it is." }] }, { at: 3_610 }), event("task_complete", 3_611)].join(""));
+  const { worked } = await records.work!(waits, true);
+  expect([worked >= 10_000, worked < 20_000]).toEqual([true, true]);
 });
 
 it("tells where a turn ends, and that one began since, though nobody has said a word", async () => {
@@ -110,6 +115,15 @@ it("gives nobody the words that Codex tells the model in their place, and them w
     ...Array(2).fill("user: Look for new issues, not in <instructions>x</instructions>."), `user: ${schedule}`, "user: Is a < b?", "user: Thanks\nBye", `user: ${asks}`, `user: ${asks}`, "user: Look",
     `user: ${pasted}`, "user: <project>\nmine\n</project>",
   ]);
+});
+
+it("tells how it stands with a goal, also where only its words to the model say that", async () => {
+  const file = join(folder, "goal.jsonl"), says = (text: string): string => lined("response_item", { type: "message", role: "user", content: [{ type: "input_text", text: `<codex_internal_context source="user_goal">\n${text}\n</codex_internal_context>` }] });
+  const goal = async (more: string): Promise<unknown> => { appendFileSync(file, more); return (await records.work!(file, true)).goal; };
+  expect(await goal(event("thread_goal_updated", 0, { goal: { objective: "All tests pass", status: "active" } }))).toEqual({ text: "All tests pass", state: "active" });
+  expect(await goal(says('User set goal status: "paused".'))).toEqual({ text: "All tests pass", state: "paused" });
+  expect(await goal(says('User set goal status: "active".'))).toEqual({ text: "All tests pass", state: "active" });
+  expect(await goal(says("User cleared the goal."))).toBeUndefined();
 });
 
 it("reads a heartbeat that never ends at once", async () => {

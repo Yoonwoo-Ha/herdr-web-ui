@@ -51,7 +51,7 @@ export class Chats {
   /** By pane, the end of its record as it was read last. */
   #ends = new Map<string, { mark: string; entries: Entry[]; wrote?: number | null | undefined }>();
   /** By the record of a helper. */
-  #steps = new Map<string, { mark: string; step: string | undefined }>();
+  #steps = new Map<string, { mark: string; does: Pick<Task, "step" | "model" | "tokens"> }>();
   #starts = new Map<string, { pids: string; at: number }>();
   #watched: string[] = [];
   /** By its record, the text that an agent is writing and that is not there yet, where the agent tells it. */
@@ -339,17 +339,17 @@ export class Chats {
     return queue.length === 0 ? {} : { queue, ...sure && agent!.readsNow!(end, [...told!.calls.values()]) && { now: true as const } };
   }
 
-  /** What its agent has beside its answer, by its record; with `pages` also those it put on the web, and with `steps` what its helpers do now. What ended a day ago nobody asks for. */
+  /** What its agent has beside its answer, by its record; with `pages` also those it put on the web, and with `steps` what its helpers run and do now. What ended a day ago nobody asks for. */
   async work(pane: string, { pages: wanted = false, steps = false } = {}): Promise<Work> {
     const { processes, chat } = await this.find(pane), told = chat?.sure && await chat.records.work?.(chat.record, true), now = Date.now();
     if (!chat || !told) return { tasks: [], plan: [] };
     const tasks = (await this.#tasksOf(pane, processes, chat)).filter(({ state, ended }) => state === "runs" || (ended ?? now) > now - RECENT_MS);
-    const pages = wanted ? await chat.records.pages?.(chat.record) ?? [] : [];
-    return { ...pages.length > 0 && { pages }, plan: told.plan, tasks: await Promise.all(tasks.map(async (task): Promise<Task> => {
+    const pages = wanted ? await chat.records.pages?.(chat.record) ?? [] : [], bytes = await chat.records.size?.(chat.record);
+    return { ...pages.length > 0 && { pages }, ...told.goal && { goal: told.goal }, ...(bytes !== undefined || told.worked > 0) && { spent: { worked: told.worked, whole: told.whole, ...bytes !== undefined && { bytes } } }, plan: told.plan, tasks: await Promise.all(tasks.map(async (task): Promise<Task> => {
       const { records } = chat, record = await records.helper?.(chat.record, task.id);
       if (!record) return task;
-      const step = steps && task.state === "runs" ? await this.#stepOf(records, record).catch(() => undefined) : undefined;
-      return { ...task, talks: true, ...step !== undefined && { step } };
+      const { step, ...runs } = steps ? await this.#does(records, record).catch(() => ({ step: undefined })) : { step: undefined };
+      return { ...task, talks: true, ...runs, ...step !== undefined && task.state === "runs" && { step } };
     })) };
   }
 
@@ -358,14 +358,15 @@ export class Chats {
     return told?.tasks(told.tasks().some(({ state }) => state === "runs") ? await this.#startOf(pane, processes) : 0) ?? [];
   }
 
-  /** The tool that was called last in a record, read again only once that has changed. */
-  async #stepOf(records: Records, record: string): Promise<string | undefined> {
+  /** The tool that was called last in the record of a helper, and what runs there, read again only once that has changed. */
+  async #does(records: Records, record: string): Promise<Pick<Task, "step" | "model" | "tokens">> {
     const mark = await records.mark(record), kept = this.#steps.get(record);
-    if (kept?.mark === mark) return kept.step;
-    const tool = (await records.read(record))?.entries.findLast((entry) => entry.type === "tool"), step = tool && (tool.summary || tool.name);
+    if (kept?.mark === mark) return kept.does;
+    const { entries = [], runs } = await records.read(record) ?? {}, tool = entries.findLast((entry) => entry.type === "tool"), step = tool && (tool.summary || tool.name), used = runs?.context?.used;
+    const does = { ...await records.ran?.(record), ...step && { step }, ...runs?.model && { model: runs.model.name }, ...used !== undefined && { tokens: used } };
     if (this.#steps.size > 200) this.#steps.clear();
-    this.#steps.set(record, { mark, step });
-    return step;
+    this.#steps.set(record, { mark, does });
+    return does;
   }
 
   /** When the first of the pane's programs began, asked once for each: what goes on in the background ends with it. 0 where nobody tells. */

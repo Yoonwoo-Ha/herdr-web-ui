@@ -16,7 +16,7 @@ const WORDS = {
 
 const EVERY_MS = 5_000;
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
-function bytes(size: number): string {
+export function bytes(size: number): string {
   let unit = 0;
   for (; size >= 1024 && unit < UNITS.length - 1; unit++) size /= 1024;
   return `${unit === 0 || size >= 10 ? Math.round(size) : size.toFixed(1)} ${UNITS[unit]}`;

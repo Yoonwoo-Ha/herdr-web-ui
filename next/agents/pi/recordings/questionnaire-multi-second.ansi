@@ -1,0 +1,11 @@
+[36m────────────────────────────────────────────────────────────────────────────────[0m
+ ← [36m □ Scope [0m [44m[39m □ Verification [49m[0m [2m ✓ Submit [0m →
+
+ [39mHow should we verify the implementation?[0m
+
+[36m> [0m[36m1. Focused tests[0m
+     [36mUse synthetic fixtures only.[0m
+  [39m2. Full checks[0m
+
+ [2mTab/←→ navigate • ↑↓ select • Enter confirm • Esc cancel[0m
+[36m────────────────────────────────────────────────────────────────────────────────[0m
