@@ -1641,7 +1641,7 @@ export const WAYS: Ways = {
     await sends(other);
     await andThen("The last one");
     deepEqual(pc.typed, ["pay gets Read this /shop/.ovis/report.pdf", "pay gets The last one"]);
-    // of a file alone it hears first that its mark is gone, and only then that the file is
+    // of a file alone it hears that its mark is gone, and not yet that the file is
     await anew();
     await page.locator("input[type=file]").setInputFiles({ name: "alone.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
     await both("", 1, "message");
@@ -1650,6 +1650,14 @@ export const WAYS: Ways = {
     await sends(other);
     await andThen("Behind the file");
     deepEqual(pc.typed.slice(2), ["pay gets  /shop/.ovis/alone.pdf", "pay gets Behind the file"]);
+    // one that was put aside meanwhile, and comes back by Back, asks what there is
+    await anew();
+    await page.locator("input[type=file]").setInputFiles({ name: "aside.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
+    await both("", 1);
+    await sends(page);
+    await until(() => pc.typed.length === 5);
+    await other.evaluate("globalThis.deaf = false; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))");
+    await until(async () => await other.getByRole("button", { name: /^Remove / }).count() === 0);
   } },
 
   "with two windows open a file goes over the line once, and where the one that sends it is closed the other goes on": { on: "chromium", async walk({ page, pc, open }) {
@@ -2618,6 +2626,104 @@ export const WAYS: Ways = {
     await page.getByRole("button", { name: "Send", exact: true }).tap();
     await until(() => pc.typed.length === before + 2);
     deepEqual(pc.typed.slice(before), ["pay clears Theirs", "pay gets Theirs"]);
+  } },
+
+  "words in the box are there again after a reload, though neither the store had them by then nor what the PC runs was written down": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    pc.back.push({ request: crypto.randomUUID(), text: "Theirs" });
+    await unknownRun(page);
+    await open("/pane/pay");
+    await see(box(page));
+    const other = await page.context().newPage(), has = (words: string, on = page): Promise<void> => until(async () => await box(on).inputValue() === words);
+    for (const [does, words] of [[() => page.getByRole("button", { name: "Stop" }).tap(), "Theirs"], [() => box(page).fill("Theirs and mine"), "Theirs and mine"], [() => box(page).fill("Mine alone"), "Mine alone"]] as const) {
+      await blocks(other);
+      await does();
+      await has(words);
+      await page.reload();
+      await letsGo(other);
+      await has(words);
+    }
+    // a window beside it has them too, though the first one has gone before the store had them; and where the store says nothing they do not wait for it
+    const stays = await page.context().newPage();
+    await stays.goto(page.url());
+    await has("Mine alone", stays);
+    await blocks(other);
+    await box(page).fill("Said early");
+    await has("Said early", stays);
+    await page.reload();
+    await has("Said early");
+    // that window writes on, and the store has only what was before that
+    await box(stays).fill("Said there");
+    await has("Said there");
+    await letsGo(other);
+    for (const on of [page, stays]) { await storeSaid(on); equal(await box(on).inputValue(), "Said there"); }
+    // one that is just being opened puts nothing old over what is written meanwhile, and what is written on in it stands there once
+    await blocks(other);
+    await page.reload({ waitUntil: "commit" });
+    await box(stays).fill("And written on");
+    await has("And written on");
+    await box(page).fill("And written on, and more");
+    await letsGo(other);
+    for (const on of [page, stays]) { await has("And written on, and more", on); await storeSaid(on); equal(await box(on).inputValue(), "And written on, and more"); }
+    await stays.close();
+    // and what was taken out of it does not come back
+    await blocks(other);
+    await box(page).fill("");
+    await page.reload();
+    await letsGo(other);
+    await see(box(page));
+    await storeSaid(page);
+    equal(await box(page).inputValue(), "");
+  } },
+
+  "where the browser has no more room the words before stay until the store has the new ones, and words that were sent do not come back": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await unknownRun(page);
+    await open("/pane/pay");
+    await see(box(page));
+    const other = await page.context().newPage(), full = (): Promise<void> => page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("No room", "QuotaExceededError"); }; });
+    await blocks(other);
+    await box(page).fill("The first words");
+    await full();
+    await box(page).fill("The first words, and more");
+    await page.reload();
+    await until(async () => await box(page).inputValue() === "The first words");
+    await letsGo(other);
+    await storeSaid(page);
+    equal(await box(page).inputValue(), "The first words");
+    await blocks(other);
+    await box(page).fill("Said once");
+    await full();
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await until(() => pc.typed.length === 1);
+    await page.reload();
+    await letsGo(other);
+    await see(box(page));
+    await storeSaid(page);
+    equal(await box(page).inputValue(), "");
+    await write(page, "And then this");
+    await until(() => pc.typed.includes("pay gets And then this"));
+    deepEqual(pc.typed, ["pay gets Said once", "pay gets And then this"]);
+  } },
+
+  "words that a browser keeps nowhere are in the box still when somebody comes back by Back": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(`{
+      const refuses = () => { throw new DOMException("No room", "QuotaExceededError"); }, put = IDBObjectStore.prototype.put;
+      Storage.prototype.setItem = refuses;
+      IDBObjectStore.prototype.put = function (value, key) { return key.startsWith("draft:") ? refuses() : put.call(this, value, key); };
+    }`);
+    await open("/pane/pay");
+    await see(box(page));
+    await box(page).fill("Kept nowhere");
+    await page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))");
+    await storeSaid(page);
+    equal(await box(page).inputValue(), "Kept nowhere");
+    // it is not only what the field holds
+    await write(page, "Kept nowhere, and sent");
+    await until(() => pc.typed.length === 1);
+    deepEqual(pc.typed, ["pay gets Kept nowhere, and sent"]);
   } },
 
   "what a stop gave back goes from the line of the agent with a message that waited for it, also once the page was loaded again": { async walk({ page, pc, open }) {
@@ -17015,6 +17121,13 @@ const blocks = async (on: Page): Promise<unknown> => (on.url() === "about:blank"
   const all = target.result.transaction("kept", "readwrite").objectStore("kept"), more = () => { begun(); if (!ends) all.get("none").onsuccess = more; };
   more();
 }; })`)), letsGo = (on: Page): Promise<unknown> => on.evaluate("ends = true");
+/** Once the store has answered all that this page has asked of it, and what it asks for then, and that is drawn. */
+const storeSaid = (on: Page): Promise<unknown> => on.evaluate(`(async () => { for (let i = 0; i < 2; i += 1) {
+  await new Promise((done) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => { const all = target.result.transaction("kept", "readwrite"); all.objectStore("kept").get("none"); all.oncomplete = () => { target.result.close(); done(); }; }; });
+  await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+} })()`);
+/** What the PC runs is written down nowhere, as while the part that does so is on its way: then words stand in no place of the earlier client. */
+const unknownRun = (page: Page): Promise<unknown> => page.context().addInitScript(`{ const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (!key.startsWith("ovis:pane-lifetime:")) set.call(this, key, value); }; }`);
 /** The messages of this tab go out by another one that is open: its own never leave it. */
 const handsNothingOver = (page: Page): Promise<unknown> => page.evaluate("{ const { fetch } = window; window.fetch = (to, ...how) => /\\/message$/.test(String(to)) ? new Promise(() => {}) : fetch(to, ...how); }");
 /** Another window beside `page`, and what is done with both. From `both` on, which writes a draft that both show, it hears nothing of the first one until it is loaded anew: as in the moment before it is told. */
@@ -17022,7 +17135,7 @@ async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; anew
   const other = await page.context().newPage();
   await other.addInitScript(`for (const type of ["storage", "message"]) for (const at of [window, BroadcastChannel.prototype]) {
     const add = at.addEventListener;
-    at.addEventListener = function (kind, does, ...rest) { return add.call(this, kind, kind === type && typeof does === "function" ? (event) => { if (globalThis.deaf !== true && globalThis.deaf !== type) does(event); } : does, ...rest); };
+    at.addEventListener = function (kind, does, ...rest) { return add.call(this, kind, kind === type && typeof does === "function" ? (event) => { if (globalThis.deaf !== true && globalThis.deaf !== type && !(globalThis.deaf && /draft-words/.test(event.key))) does(event); } : does, ...rest); };
   }`);
   await other.goto(page.url());
   await see(box(other));
