@@ -12861,6 +12861,104 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await first.count() + await model.count(), 0);
   } },
 
+  "new work: what is typed right after Start goes into the shell that is begun, a Tab too, in its order": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/new");
+    await picks(page, "Shell");
+    const start = page.getByRole("button", { name: "Start", exact: true }), had = pc.layouts.length;
+    await until(() => start.isEnabled());
+    // the PC takes a while to make it, as a real one does
+    pc.delayMs = 1_200;
+    await start.click();
+    await until(async () => !await page.getByRole("button", { name: "Start", exact: true }).isEnabled());
+    await page.keyboard.type("ls sr", { delay: 40 });
+    await page.keyboard.press("Tab");
+    await until(() => pc.layouts.length > had);
+    await until(() => /\/pane\/[^/]+(?:\/terminal)?$/.test(page.url()));
+    pc.delayMs = 0;
+    const pane = decodeURIComponent(/\/pane\/([^/]+)/.exec(page.url())![1]!);
+    await until(() => page.evaluate("document.activeElement?.matches('.terminal textarea') === true"));
+    await page.keyboard.type("x");
+    await until(() => pc.terminal(pane).typed.endsWith("x"));
+    deepEqual([pc.terminal(pane).typed, pc.terminal("pay").typed], ["ls sr\tx", ""]);
+  } },
+
+  "new work: what is typed for a second start is kept from the answer to the first one, which somebody had left, and goes into its own shell": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const start = page.getByRole("button", { name: "Start", exact: true }), ahead = page.locator("body > textarea.opacity-0"), shown = (): string | undefined => /\/pane\/([^/]+)/.exec(page.url())?.[1], goes = (path: string): Promise<unknown> => page.evaluate((path) => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }, path);
+    await open("/pane/pay/terminal");
+    await goes("/new");
+    await picks(page, "Shell");
+    await until(() => start.isEnabled());
+    // the first is refused, but its answer comes once something is typed for the second, which waits for that
+    const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+    const fetch = pc.fetch.bind(pc), answered = Promise.withResolvers<void>();
+    let begun = 0;
+    pc.fetch = async (request, path, query, behind) => {
+      if (path !== "/v1/layout") return fetch(request, path, query, behind);
+      if (++begun > 1) { await second.promise; return fetch(request, path, query, behind); }
+      await first.promise;
+      answered.resolve();
+      return Response.json({ error: { code: "failed", message: "There is no room for it" } }, { status: 409 });
+    };
+    await start.click();
+    await until(async () => await ahead.count() === 1);
+    await page.keyboard.type("old", { delay: 20 });
+    await goes("/pane/pay/terminal");
+    await until(async () => await ahead.count() === 0);
+    await goes("/new");
+    await picks(page, "Shell");
+    await until(() => start.isEnabled());
+    await start.click();
+    await until(async () => await ahead.count() === 1);
+    await page.keyboard.type("ls", { delay: 20 });
+    first.resolve();
+    await answered.promise;
+    await Bun.sleep(400);
+    equal(await ahead.inputValue(), "ls");
+    second.resolve();
+    await until(() => shown() !== undefined && shown() !== "pay");
+    const shell = decodeURIComponent(shown()!);
+    await until(() => pc.terminal(shell).typed !== "");
+    deepEqual([pc.terminal(shell).typed, pc.terminal("pay").typed], ["ls", ""]);
+  } },
+
+  "new work: what is typed after a Start that the PC refuses goes nowhere, and none of it into the shell of the next one, nor into an agent": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const start = page.getByRole("button", { name: "Start", exact: true }), /** What takes the keys until the shell is there. */ ahead = page.locator("body > textarea.opacity-0"), typing = (): Promise<unknown> => page.evaluate("document.activeElement?.matches('.terminal textarea') === true"), shown = (): string | undefined => /\/pane\/([^/]+)/.exec(page.url())?.[1];
+    await open("/new");
+    await picks(page, "Shell");
+    await until(() => start.isEnabled());
+    pc.delayMs = 900;
+    pc.refuses = "There is no room for it";
+    await start.click();
+    await page.keyboard.type("rm -r old", { delay: 20 });
+    await see(page.getByText("There is no room for it"));
+    // nor does it go on taking what one types
+    equal(await ahead.count(), 0);
+    pc.refuses = null;
+    await start.click();
+    await until(async () => await ahead.count() === 1);
+    await page.keyboard.type("ls", { delay: 20 });
+    await until(() => shown() !== undefined);
+    const shell = decodeURIComponent(shown()!);
+    await until(async () => await typing() === true && pc.terminal(shell).typed !== "");
+    equal(pc.terminal(shell).typed, "ls");
+    // an agent has a field for what it is to hear, and may ask something first
+    pc.delayMs = 0;
+    await open("/new");
+    await picks(page, "Claude Code");
+    await until(() => start.isEnabled());
+    pc.delayMs = 900;
+    await start.click();
+    await page.keyboard.type("y", { delay: 20 });
+    equal(await ahead.count(), 0);
+    await until(() => shown() !== undefined);
+    const agent = decodeURIComponent(shown()!);
+    await Bun.sleep(600);
+    deepEqual([agent === shell, pc.terminal(agent).typed, pc.terminal(shell).typed, pc.terminal("pay").typed], [false, "", "ls", ""]);
+  } },
+
   "what an agent was started with is there in its terminal once it ended before anybody saw it take that": { async walk({ page, pc, open }) {
     const [claude, ...others] = pc.agents;
     pc.agents = [{ ...claude!, first: true }, ...others];

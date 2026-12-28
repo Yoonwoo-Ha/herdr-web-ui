@@ -556,6 +556,29 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.layouts[2], { do: "open_worktree", workspace: "checkout", path: "/home/me/old" });
   } },
 
+  "what is typed as a worktree is opened that has an agent in it already goes to no agent": { ...PC, async walk({ page, pc, open }) {
+    withTrees(pc);
+    pc.gone("question:q1");
+    pc.terminal("export").print("> ");
+    await open("/pane/pay");
+    await menuOf(page, row(page, "workspace", "|checkout"));
+    await entry(page, "Open worktree…").click();
+    const tree = page.getByRole("button", { name: /^Detached HEAD/ }), goes = Promise.withResolvers<void>();
+    await see(tree);
+    // the PC names the pane that stands there, as it makes no other
+    const fetch = pc.fetch.bind(pc);
+    let asked = 0;
+    pc.fetch = async (request, path, query, behind) => { if (path !== "/v1/layout") return fetch(request, path, query, behind); asked++; await goes.promise; return Response.json({ pane: "export" }); };
+    await tree.click();
+    await until(() => asked === 1);
+    await page.keyboard.type("y", { delay: 20 });
+    const taken = await page.locator("body > textarea.opacity-0").count();
+    goes.resolve();
+    await until(() => page.url().includes("/pane/export"));
+    await Bun.sleep(700);
+    deepEqual([taken, pc.terminal("export").typed, pc.terminal("pay").typed, pc.typed], [0, "", "", []]);
+  } },
+
   "whoever chose a worktree in a menu is not asked once more what it is to be, and whoever comes for a new tab still is": { ...PC, async walk({ page, pc, open }) {
     withTrees(pc);
     await open("/pane/pay");

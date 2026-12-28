@@ -17,6 +17,7 @@ import { assign, goneIn, groupIn, keepGroup } from "./group-edit.ts";
 import { groupsNow, machineOf } from "./groups.ts";
 import { Held } from "./held.tsx";
 import { composes } from "./keys.ts";
+import { later } from "./later.ts";
 import { type Linked, linkedIn, linkTaken, saidBy } from "./new-link.ts";
 import { onceWhole } from "./once-whole.ts";
 import { change as ask } from "./layout.ts";
@@ -29,7 +30,7 @@ import { agentsFace, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, pan
 import { recall, remember } from "./remember.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
 import { startsWith } from "./starts.ts";
-import { fetch, HOME, isOwn, NARROW, SERVED, today } from "./way.ts";
+import { fetch, HOME, isOwn, NARROW, screenAt, SERVED, today } from "./way.ts";
 import { language, t } from "./words.ts";
 import { used } from "./used.ts";
 import { viewed } from "./workspaces.ts";
@@ -189,12 +190,16 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   // the one that was started last may not be on this PC, and then it is a plain terminal, as in today's Ovis; null until that is known
   const agent = picked === "" ? "" : agents === null ? null : agents.some(({ id }) => id === picked) ? picked : "";
   // `maybe`: what nobody answered for. It is begun once more only as it was, and by somebody who was told
-  const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; failed?: string; maybe?: Change }>({});
+  const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; /** The start that what was typed since is for. */ as?: string | undefined; failed?: string; maybe?: Change }>({});
   /** What was begun here before may have been: whoever begins now is told so first, also in a form that was opened anew. */
   const unsure = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && one.of === subject(writtenIn(begun)))), before = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && !one.told));
   /** Somebody waits in it for the answer, and so writes nothing else there. */
   const waiting = useRef(false);
   useLayoutEffect(() => { waiting.current = open; return () => { waiting.current = false; }; }, [open]);
+  // what is typed since a shell was asked for goes into that. An agent may ask something first, and has a field of its own for what it is to hear
+  const ahead = useAhead(), begunAs = useRef("");
+  // whoever has left finds it in the list, and what they typed goes nowhere
+  useEffect(() => { const gone = (): void => ahead?.letGo(begunAs.current); if (!open) gone(); return gone; }, [ahead, open]);
   const { pane: made = null, failed } = state, starting = state.sending || (made !== null && isOn(pc)), stands = made !== null && paneOf(pc, made) !== undefined;
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // that of the last work in this folder, until somebody chose here
@@ -218,14 +223,15 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   useEffect(() => {
     if (!open || !stands) return;
     if (state.agent) beginsIn(pc.address, made!);
-    go(linkTo(pc, made!, state.agent ? agentsFace() : undefined), true, false, undefined, true);
+    const link = linkTo(pc, made!, state.agent ? agentsFace() : undefined);
+    go(link, true, state.as !== undefined && ahead?.leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made!)}`, state.as, screenAt(link)) === false, undefined, true);
   });
   // whoever waits for the answer sees it, as in today's Ovis: only Back leads away before
   useLayoutEffect(() => { setBusy(starting); return () => setBusy(false); }, [starting]);
   // one that ended at once is never told of
   useEffect(() => {
     if (made === null || stands || !live) return;
-    const timer = setTimeout(() => setState({ failed: t.startedAndGone }), 10_000);
+    const timer = setTimeout(() => { ahead?.letGo(begunAs.current); setState({ failed: t.startedAndGone }); }, 10_000);
     return () => clearTimeout(timer);
   }, [made, stands, live]);
 
@@ -264,6 +270,9 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     const change: Change = asked === maybe && "start" in asked && asked.start?.first ? { ...asked, start: { ...asked.start, first: { ...asked.start.first, request: uuid() } } } : asked;
     unname(() => null);
     setState({ sending: true });
+    // each start has its own: the answer to one that was left says nothing of what is typed for the next. A worktree may be open already, with an agent in it
+    const as = change.do === "open_worktree" || ("start" in change && change.start !== undefined) ? undefined : begunAs.current = uuid();
+    if (as) ahead?.typeAhead(as);
     // what may have been started once may be so still, whatever comes of this
     const again = asked === maybe ? { maybe } : {}, wanted = resumed(change), path = talksIn(folder);
     // it may be open by now, where another device went on with it or an agent changed to it
@@ -277,11 +286,12 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
       if (wrote?.first?.trim()) write(begun, wordsOf(wrote));
       return setState({ pane: open.pane! });
     }
-    await sends(take(begun, agent), draftOf(begun), change, again);
+    await sends(take(begun, agent), draftOf(begun), change, again, as);
   };
   /** Asks the PC for what was taken, unless it failed before that, and writes down what came of it. */
-  const sends = async (taken: Taken, drafted: Tree | undefined, wanted: Change | { failed: string }, again: { maybe?: Change } = {}): Promise<void> => {
+  const sends = async (taken: Taken, drafted: Tree | undefined, wanted: Change | { failed: string }, again: { maybe?: Change } = {}, as?: string): Promise<void> => {
     const gone = groups ? goneIn(pcs) : [], outcome: Awaited<ReturnType<typeof ask>> = "failed" in wanted ? wanted : await ask(pc.address, wanted), change = wanted as Change;
+    if (as && !("pane" in outcome && outcome.pane)) ahead?.letGo(as);
     if ("pane" in outcome) {
       if ((asks || git !== null) && "folder" in change && change.folder) rememberFolder(pc, change.folder);
       if (outcome.pane && groups && change.do !== "open_worktree") {
@@ -300,7 +310,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     // but for what was written since, by somebody who came back meanwhile
     const kept = "pane" in outcome && draftOf(begun);
     if (kept && change.do === "new_worktree" && git === null) { if (kept.branch.trim() === change.branch) keepDraft(begun, null); } else if (kept && kept === drafted) keepDraft(begun, { ...kept, agent: undefined });
-    setState("unsure" in outcome ? { maybe: change } : "failed" in outcome ? { failed: treeWords.whyNot[outcome.code ?? ""] ?? outcome.failed, ...again } : { pane: outcome.pane ?? "", agent: "start" in change && change.start !== undefined });
+    setState("unsure" in outcome ? { maybe: change } : "failed" in outcome ? { failed: treeWords.whyNot[outcome.code ?? ""] ?? outcome.failed, ...again } : { pane: outcome.pane ?? "", agent: "start" in change && change.start !== undefined, as });
   };
   const begin = (chosen: Start | undefined): void => void start({ ...from && tree ? { do: "new_worktree", workspace: from.id, branch: planned.branch.trim(), ...planned.base.trim() && { base: planned.base.trim() } } : workspace ? { do: "new_tab", workspace: workspace.id, ...folder ? { folder } : {} } : { do: "new_workspace", folder }, ...(tree ? treeName(planned) : name).trim() ? { name: (tree ? treeName(planned) : name).trim() } : {}, ...chosen ? { start: chosen } : {} });
 
@@ -409,6 +419,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   );
 }
 
+const useAhead = later(() => import("./typed-ahead.ts"));
 /** So many recent folders stand in one line, and on a phone in as many lines as their names need. */
 const FOLDERS = 4;
 
