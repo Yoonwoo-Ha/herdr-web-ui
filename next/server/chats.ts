@@ -369,12 +369,13 @@ export class Chats {
   }
 
   /** What its agent has beside its answer, by its record; with `pages` also those it put on the web, and with `steps` what its helpers run and do now. What ended a day ago nobody asks for. */
-  async work(pane: string, { pages: wanted = false, steps = false } = {}): Promise<Work> {
+  async work(pane: string, { pages: wanted = false, steps = false, sides: asked = false } = {}): Promise<Work> {
     const { processes, chat } = await this.find(pane), told = chat?.sure && await chat.records.work?.(chat.record, true), now = Date.now();
     if (!chat || !told) return { tasks: [], plan: [] };
     const tasks = (await this.#tasksOf(pane, processes, chat)).filter(({ state, ended }) => state === "runs" || (ended ?? now) > now - RECENT_MS);
     const pages = wanted ? await chat.records.pages?.(chat.record) ?? [] : [], bytes = await chat.records.size?.(chat.record);
-    return { ...pages.length > 0 && { pages }, ...told.goal && { goal: told.goal }, ...(bytes !== undefined || told.worked > 0) && { spent: { worked: told.worked, whole: told.whole, ...bytes !== undefined && { bytes } } }, plan: told.plan, tasks: await Promise.all(tasks.map(async (task): Promise<Task> => {
+    const sides = asked ? await chat.records.sides?.(chat.record) : undefined;
+    return { ...pages.length > 0 && { pages }, ...sides && (sides.sides.length > 0 || sides.more) && { sides }, ...told.goal && { goal: told.goal }, ...(bytes !== undefined || told.worked > 0) && { spent: { worked: told.worked, whole: told.whole, ...bytes !== undefined && { bytes } } }, plan: told.plan, tasks: await Promise.all(tasks.map(async (task): Promise<Task> => {
       const { records } = chat, record = await records.helper?.(chat.record, task.id);
       if (!record) return task;
       const { step, ...runs } = steps ? await this.#does(records, record).catch(() => ({ step: undefined })) : { step: undefined };

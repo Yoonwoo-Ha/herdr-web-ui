@@ -11,6 +11,7 @@ export const ja: Words = {
   copyMarkdown: "Markdown としてコピー", copyPlain: "プレーンテキストとしてコピー", plain: "プレーンテキスト", copyMessage: "メッセージをコピー", copyTable: "表を Markdown でコピー", copyCsv: "表を CSV でコピー", notCopied: "コピーできませんでした。テキストを選択して手動でコピーしてください。", yesterdayAt: (time) => `昨日 ${time}`,
   picture: "画像", pictureOf: (n, all) => all === 1 ? "画像" : `画像 ${n}/${all}`, diagram: "図", enlarge: "図を拡大", larger: "拡大", smaller: "縮小", fit: "画面に合わせる", unchanged: (names) => `このブラウザーは HEIC を JPEG に変換できないため、そのまま送信します: ${names}。撮影場所の情報が残っている場合があります。`,
   pages: "アーティファクト", pagesOf: (n) => `アーティファクト ${n} 件`,
+  sides: "サイド会話", sidesOf: (n) => `サイド会話 ${n} 件`, followUps: (n) => `追加の質問 ${n} 件`, sideIs: { running: "回答中", cancelled: "キャンセル", interrupted: "中断", error: "失敗" }, sidesLeft: "一部のサイド会話は表示されていません。ターミナルではすべて表示されます。",
   plan: "計画", behind: "バックグラウンドタスク", planAndBehind: "計画とバックグラウンドタスク", doneOf: (done, all) => `${all} 件中 ${done} 件完了`, run: (n) => `バックグラウンドタスク ${n} 件`,
   noneRuns: "現在実行中のものはありません", ended: (n) => `最近終了 ${n} 件`, states: { runs: "実行中", now: "進行中", open: "待機中", done: "完了", failed: "失敗", cancelled: "キャンセル", lost: "消失", unknown: "状態不明" },
   goal: "目標", goalIs: { active: "進行中", paused: "一時停止", blocked: "停滞中", limited: "上限に到達", done: "達成", unknown: "状態不明" }, kinds: { helper: "ヘルパー", command: "コマンド", monitor: "監視", workflow: "ワークフロー" }, tokens: (n) => `${n} トークン`,

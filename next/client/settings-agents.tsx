@@ -1,10 +1,11 @@
-import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, Monitor, MousePointer2, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags } from "lucide-react";
+import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags } from "lucide-react";
 import { type ComponentProps, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../protocol/preferences.ts";
 import type { MovePlanResponse } from "../protocol/runtime-move.ts";
 import { AGENT_PERMISSIONS, agentDisplayName, ALL_USAGE_MACHINES, CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, MIN_HC_VERSION, MODEL_ALIASES, MODEL_NAME, modelCapability, PERMISSION_ON, skipPermission, SUPPORTED_AGENT_KINDS, supportedHcVersion, type AgentCatalogResponse, type AgentCatalogRow, type AgentIntegration, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
 import type { Limit } from "../protocol/v1.ts";
 import { Awaited } from "./awaited.tsx";
+import { chatSettings } from "./chat/settings.ts";
 import { copy } from "./copy.ts";
 import { agentRuns, InstallButton, InstallTile, NotInstalled, useInstalls } from "./install.tsx";
 import { later, useStands } from "./later.ts";
@@ -470,6 +471,7 @@ function ExperimentalPage({ own, watchOnly, said, w }: { own: PcView; watchOnly:
       <SwitchRow icon={MousePointer2} label={said.terminal.codexDrag} help={said.help.codexDrag} usual={false} checked={terminalSettings.codexDrag} onChange={(v) => set("codexDrag", v, own)} />
     </Card>
     <Card group="experimental-agents" title={said.groups.agents}>
+      <SwitchRow icon={MessagesSquare} label={e.ompSides} help={e.ompSidesDesc} usual={false} checked={chatSettings.sides} onChange={(v) => set("composerBtw", v, own)} />
       {shared(Bot, e.opencodeParentEnds, e.opencodeParentEndsDesc, "opencodeParentEnds")}
       {shared(MessageSquare, e.ompHeldFiles, e.ompHeldFilesDesc, "ompHeldFiles")}
     </Card>

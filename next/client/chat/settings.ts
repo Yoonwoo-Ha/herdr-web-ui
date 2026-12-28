@@ -24,6 +24,8 @@ export const chatSettings = {
   get handed() { return saved("ovis:show-delegated-tasks") === true; },
   /** The pages that Claude put on the web are listed at the message box. */
   get artifacts() { return saved("ovis:composer-artifacts") === true; },
+  /** What was asked omp beside its conversation is listed there. */
+  get sides() { return saved("ovis:composer-btw") === true; },
 };
 
 /** What says which buttons stand over the message box. */

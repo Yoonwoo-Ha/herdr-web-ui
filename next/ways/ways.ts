@@ -5717,6 +5717,50 @@ export const WAYS: Ways = {
     await see(all.getByRole("link", { name: "The till" }));
   } },
 
+  "what was asked omp beside its conversation is a list at its box for who turned that on in the settings, and no other agent is asked for it": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const now = Date.now(), pane = pc.entities.get("pane:pay") as Pane, side = { answer: "It rounds **once**.", state: "complete" as const, at: now - 3.5 * 3_600_000 };
+    pc.work.set("pay", { tasks: [], plan: [], sides: { sides: [
+      { ...side, id: "a", title: null, question: "Is the till open?", answer: "", state: "error", error: "The model refused", at: now - 90 * 60_000, more: [] },
+      { ...side, id: "b", title: "Rounding", question: "Where does it round?", more: [{ ...side, question: "And the refund?", answer: "", state: "running" }] },
+    ] } });
+    await open("/settings/experimental");
+    await tap(page.getByRole("switch", { name: "OMP: side conversations chip" }));
+    await until(async () => await page.evaluate("localStorage['ovis:composer-btw']") === "true");
+    // this one is of Claude
+    await open("/pane/pay");
+    await see(box(page));
+    const chip = page.locator(".composer").getByRole("button", { name: "2 side conversations" }), all = page.getByRole("dialog", { name: "Side conversations" });
+    const before = pc.worked;
+    pc.change("pay", { status: "working" });
+    await until(() => pc.worked > before);
+    equal(await chip.count(), 0);
+    pc.put({ ...pane, agent: { id: "omp", name: "omp" } });
+    await tap(chip);
+    await see(all.getByText("1h ago · failed: The model refused"));
+    await see(all.getByText("3h ago · 1 follow-up · answering"));
+    equal(await all.getByText("Where does it round?").count(), 0);
+    const one = all.getByRole("button", { name: /^Rounding/ });
+    await tap(one);
+    await see(all.getByText("Where does it round?"));
+    await see(all.locator("strong", { hasText: "once" }));
+    await see(all.getByText("And the refund?"));
+    // omp keeps an answer without a word in the conversation: the open list has it all the same
+    const work = pc.work.get("pay")!, [first, second] = work.sides!.sides;
+    pc.work.set("pay", { ...work, sides: { sides: [first!, { ...second!, more: [{ ...second!.more[0]!, answer: "The refund too.", state: "complete" }] }], more: true } });
+    await see(all.getByText("The refund too."));
+    await see(all.getByText("Some side conversations are left out. The terminal shows them all."));
+    await tap(one);
+    await gone(all.getByText("Where does it round?"));
+    await page.keyboard.press("Escape");
+    await gone(all);
+    // another agent begins in that pane, and nothing more is told of it
+    pc.work.delete("pay");
+    await page.route(/\/work\?/, (route) => route.abort());
+    pc.put({ ...pane, agent: { id: "codex", name: "Codex" } });
+    await gone(chip);
+  } },
+
   "many models are found by a word, and those with a star are the old client's": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     const names = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-5.6-luna", "gpt-5.6", "gpt-5.5", "gpt-5.4", "gpt-5.3", "anthropic/claude-opus-5-6"], models = names.map((id) => ({ id, name: id, efforts: ["low", "high"], usual: null }));
     pc.gone("question:q1");

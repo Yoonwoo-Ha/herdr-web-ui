@@ -318,7 +318,14 @@ export const TakeBack = z.object({ task: id });
 /** A page that an agent has put on the web. */
 export const Page = z.object({ url: z.string(), title: z.nullable(z.string()), at: z.nullable(time) });
 export type Page = z.infer<typeof Page>;
-/** GET /v1/panes/:pane/work, what the pane's agent has beside its answer, as its own record tells it: what runs, then what ended last, and its plan, both empty where nothing says so; with `?pages`, for which more is read, also those it has put on the web, the last one first. With `?steps` those that talk have their `model` and `tokens`, and while they run their `step`, for which more is read. */
+/** Something that somebody asked an agent beside its conversation, and what it said, as it keeps that itself. `error`: what went wrong. */
+const beside = { question: z.string(), answer: z.string(), state: word(["running", "complete", "cancelled", "error", "interrupted"], "complete"), at: time, error: z.optional(z.string()) };
+export const Side = z.object(beside);
+export type Side = z.infer<typeof Side>;
+/** The newest first, each with what was asked after it. `more`: there are others, too many or too long to be told. */
+export const Sides = z.object({ sides: z.array(z.object({ ...beside, id, title: z.nullable(z.string()), more: z.array(Side) })), more: z.optional(z.boolean()) });
+export type Sides = z.infer<typeof Sides>;
+/** GET /v1/panes/:pane/work, what the pane's agent has beside its answer, as its own record tells it: what runs, then what ended last, and its plan, both empty where nothing says so; with `?pages`, for which more is read, also those it has put on the web, the last one first, and with `?sides` what was asked beside the conversation. With `?steps` those that talk have their `model` and `tokens`, and while they run their `step`, for which more is read. */
 export const Work = z.object({
   tasks: z.array(Task), plan: z.array(Step), pages: z.optional(z.array(Page)),
   /** What it was told to go on for by itself until it is reached. */
@@ -327,6 +334,7 @@ export const Work = z.object({
   spent: z.optional(z.object({ worked: z.number(), whole: z.boolean(), bytes: z.optional(z.number()) })),
   /** What agents of this PC handed to each other here, with `?handed`. */
   handed: z.optional(z.array(Handed)),
+  sides: z.optional(Sides),
 });
 export type Work = z.infer<typeof Work>;
 

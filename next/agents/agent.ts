@@ -1,4 +1,4 @@
-import type { Answer, Commands, Detail, Entry, Limit, Page, Question, Runs, Task } from "../protocol/v1.ts";
+import type { Answer, Commands, Detail, Entry, Limit, Page, Question, Runs, Sides, Task } from "../protocol/v1.ts";
 import type { ModelChoice } from "./models.ts";
 import type { Work } from "./work.ts";
 
@@ -281,6 +281,8 @@ export interface Records {
   leaves?(record: string, since: number): Promise<boolean>;
   /** The pages it has put on the web, the last one first. All of a record is read for them, once. */
   pages?(record: string): Promise<Page[]>;
+  /** What somebody asked it beside the conversation, where it keeps that itself. */
+  sides?(record: string): Promise<Sides>;
   /** The record of the helper that one of these tasks is: `read`, and all that reads a record, takes it too. null for a task that is none, or has none yet. */
   helper?(record: string, task: string): Promise<string | null>;
   /** The model of its last answer and how many tokens that had to read, where `read` tells no `runs`. */

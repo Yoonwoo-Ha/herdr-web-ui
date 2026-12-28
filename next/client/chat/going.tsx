@@ -1,8 +1,8 @@
-/** What an agent works through beside its answer, at the message box: the plan it keeps, what it started in the background, and the pages it put on the web. The looks are the old client's. */
+/** What an agent works through beside its answer, at the message box: the plan it keeps, what it started in the background, the pages it put on the web, and what was asked beside the conversation. The looks are the old client's. */
 import { Popover } from "@base-ui/react/popover";
-import { AppWindow, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleSlash, CircleX, Clock, ExternalLink, Forward, Layers, ListChecks, type LucideIcon, Target, X } from "lucide-react";
+import { AppWindow, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleSlash, CircleX, Clock, ExternalLink, Forward, Layers, ListChecks, type LucideIcon, MessagesSquare, Target, X } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { type Handed, type Page, type Pane, type Step, type Task, Work } from "../../protocol/v1.ts";
+import { type Handed, type Page, type Pane, type Side, type Sides, type Step, type Task, Work } from "../../protocol/v1.ts";
 import { handy, useBack } from "../back.ts";
 import { bytes } from "../load.tsx";
 import { within } from "../outbox.ts";
@@ -12,6 +12,7 @@ import { chatSettings as settings } from "./settings.ts";
 import { Sheet } from "../sheet.tsx";
 import { fetch, HOME } from "../way.ts";
 import { since } from "../times.ts";
+import { Markdown } from "./markdown.tsx";
 import { more } from "./more-words.ts";
 import { goesOn, Stands, useShown } from "./task.tsx";
 import { spent, t } from "./words.ts";
@@ -19,9 +20,9 @@ import { spent, t } from "./words.ts";
 /** So long at least between two looks, as an agent at work writes all the time; and until the next one where no answer came. */
 const PAUSE_MS = 2_000, AGAIN_MS = 10_000, PATIENCE_MS = 20_000;
 
-/** What goes on there, read again when the record has grown or the agent does something else, as long as `asks`; null where nobody knows, as from an Ovis of before. With `steps` also what its helpers do now, of which nothing says that it is another. Nor does anything say that a task was handed to another pane, or how it stands with that: who wants to know has it asked now and then. The second one has it read now. */
-function useWork(at: string, { chat, status, background }: Pane, asks: boolean, steps: boolean): [Work | null, () => void] {
-  const [work, setWork] = useState<Work | null>(null), look = useRef(() => {}), { handed } = settings;
+/** What goes on there, read again when the record has grown or the agent does something else, as long as `asks`; null where nobody knows, as from an Ovis of before. With `steps` also what its helpers do now, of which nothing says that it is another. Nor does anything say that a task was handed to another pane, or how it stands with that, nor that something was asked beside the conversation: who wants to know has it asked now and then. The second one has it read now. `reads`: somebody has the list of the latter open. */
+function useWork(at: string, { agent, chat, status, background }: Pane, asks: boolean, steps: boolean, reads: boolean): [Work | null, () => void] {
+  const [work, setWork] = useState<Work | null>(null), look = useRef(() => {}), { handed } = settings, sides = settings.sides && agent?.id === "omp";
   useEffect(() => () => setWork(null), [at]);
   useEffect(() => {
     if (!asks) return;
@@ -32,21 +33,23 @@ function useWork(at: string, { chat, status, background }: Pane, asks: boolean, 
       busy = true;
       wanted = false;
       // a PC that cannot be reached answers too, by whoever stands before it
-      const told = await fetch(`${at}/work?${[...steps ? ["steps"] : [], ...settings.artifacts ? ["pages"] : [], ...handed ? ["handed"] : []].join("&")}`, { signal: within(PATIENCE_MS, over.signal) }).then(async (answer) => answer.ok ? Work.safeParse(await answer.json()).data ?? null : answer.status === 404 ? null : undefined).catch(() => undefined);
+      const told = await fetch(`${at}/work?${[...steps ? ["steps"] : [], ...settings.artifacts ? ["pages"] : [], ...handed ? ["handed"] : [], ...sides ? ["sides"] : []].join("&")}`, { signal: within(PATIENCE_MS, over.signal) }).then(async (answer) => answer.ok ? Work.safeParse(await answer.json()).data ?? null : answer.status === 404 ? null : undefined).catch(() => undefined);
       if (over.signal.aborted) return;
       if (told !== undefined) setWork(told);
       // one that does not know what is asked will not learn it on the way
       if (told === null) return;
       if (!told || (steps && told.tasks.some((task) => task.talks && goesOn(task)))) wanted = true;
       const some = told?.handed?.some(isOpen);
-      timer = setTimeout(() => { busy = false; if (wanted) void read(); else if (handed) timer = setTimeout(() => void read(), steps && some ? 0 : AGAIN_MS); }, told ? PAUSE_MS : AGAIN_MS);
+      timer = setTimeout(() => { busy = false; if (wanted) void read(); else if (handed || sides) timer = setTimeout(() => void read(), (steps && some) || (sides && reads) ? 0 : AGAIN_MS); }, told ? PAUSE_MS : AGAIN_MS);
     };
     look.current = () => { if (busy) wanted = true; else void read(); };
     return () => { over.abort(); clearTimeout(timer); look.current = () => {}; };
-  }, [at, asks, steps, handed]);
-  useEffect(() => { look.current(); }, [at, chat, status, background, asks, steps, handed]);
+  }, [at, asks, steps, handed, sides, reads]);
+  useEffect(() => { look.current(); }, [at, chat, status, background, asks, steps, handed, sides, reads]);
   return [work, () => look.current()];
 }
+/** What was asked in it last. */
+const lastOf = (side: Sides["sides"][number]): Side => side.more.at(-1) ?? side;
 /** Whoever gave it away still waits for it. */
 const isOpen = ({ ended }: Handed): boolean => ended === null;
 
@@ -61,18 +64,20 @@ const SIGNS: Readonly<Record<State, [LucideIcon, string]>> = {
   failed: [CircleX, "text-blocked"], lost: [CircleAlert, "text-blocked"], cancelled: [CircleSlash, "text-dim"],
 };
 
-/** How far the plan is and how many run in the background, and beside it how many pages were put on the web, for who wants to know. A press shows all of it. `seen`: this chat is on the screen. `live`: its PC is there. */
+/** How far the plan is and how many run in the background, and beside it how many pages were put on the web and how much was asked beside the conversation, for who wants to know. A press shows all of it. `seen`: this chat is on the screen. `live`: its PC is there. */
 export function Going({ address, pane, seen, live }: { address: string; pane: Pane; seen: boolean; live: boolean }) {
-  const its = encodeURIComponent(pane.id), [open, setOpen] = useState(false);
-  const at = `${address}/v1/panes/${its}`, [work, again] = useWork(at, pane, useShown() && seen && live, open);
+  const its = encodeURIComponent(pane.id), [open, setOpen] = useState(false), [reads, setReads] = useState(false);
+  const at = `${address}/v1/panes/${its}`, [work, again] = useWork(at, pane, useShown() && seen && live, open, reads);
   const { tasks, plan, pages = [], goal, spent: long } = work ?? { tasks: [], plan: [] }, handed = settings.handed && work?.handed || [], some = tasks.length + plan.length + handed.length > 0 || goal !== undefined;
-  const listed = settings.artifacts && pages.length > 0, total = long && long.worked > 0 && totalOf(long);
+  const listed = settings.artifacts && pages.length > 0, sides = settings.sides && pane.agent?.id === "omp" ? work?.sides : undefined, total = long && long.worked > 0 && totalOf(long);
   return <>
-    {some && <Beside {...{ tasks, plan, goal, handed, at, again }} spent={long} paneAt={(id) => `${HOME}${address}/pane/${encodeURIComponent(id)}`} pane={pane} seen={seen} tight={listed} talkOf={(task) => `${HOME}${address}/pane/${its}/helper/${encodeURIComponent(task)}`} onOpen={setOpen} />}
+    {some && <Beside {...{ tasks, plan, goal, handed, at, again }} spent={long} paneAt={(id) => `${HOME}${address}/pane/${encodeURIComponent(id)}`} pane={pane} seen={seen} tight={listed || sides !== undefined} talkOf={(task) => `${HOME}${address}/pane/${its}/helper/${encodeURIComponent(task)}`} onOpen={setOpen} />}
     {listed && <Chip label={more.pages} says={more.pagesOf(pages.length)} look={`text-dim hover:bg-hover ${some ? "@max-[17.5rem]:hidden" : ""}`} seen={seen} inside={(ref) => <Pages ref={ref} pages={pages} total={!some && total} />}>
       <AppWindow size={14} className="flex-none" /><span><span className="@min-[28rem]:hidden">{pages.length}</span><span className="hidden @min-[28rem]:inline">{more.pagesOf(pages.length)}</span></span></Chip>}
+    {sides && <Chip label={more.sides} says={more.sidesOf(sides.sides.length)} look={`text-dim hover:bg-hover ${some ? "@max-[17.5rem]:hidden" : ""}`} seen={seen} onOpen={setReads} inside={(ref) => <Asked ref={ref} {...sides} />}>
+      <MessagesSquare size={14} className="flex-none" /><span><span className="@min-[28rem]:hidden">{sides.sides.length}</span><span className="hidden @min-[28rem]:inline">{more.sidesOf(sides.sides.length)}</span></span></Chip>}
     {total && <span className="hidden flex-none text-xs text-dim tabular-nums @min-[44rem]:inline" title={total}>{spent(long.worked)}{long.bytes !== undefined && ` · ${bytes(long.bytes)}`}</span>}
-    {total && !some && <Chip label={total} says={total} look={`text-dim hover:bg-hover @min-[44rem]:hidden ${listed ? "@max-[24rem]:hidden" : ""}`} seen={seen} inside={(ref) => <div ref={ref} tabIndex={-1} className={LIST}><p className="px-2 py-2 text-sm tabular-nums">{total}</p></div>}><Clock size={14} className="flex-none" />{spent(long.worked)}</Chip>}
+    {total && !some && <Chip label={total} says={total} look={`text-dim hover:bg-hover @min-[44rem]:hidden ${listed || sides ? "@max-[24rem]:hidden" : ""}`} seen={seen} inside={(ref) => <div ref={ref} tabIndex={-1} className={LIST}><p className="px-2 py-2 text-sm tabular-nums">{total}</p></div>}><Clock size={14} className="flex-none" />{spent(long.worked)}</Chip>}
   </>;
 }
 
@@ -186,5 +191,25 @@ function Pages({ ref, pages, total }: { ref: Ref<HTMLDivElement>; pages: readonl
     <ul>{pages.map(({ url, title, at }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="flex gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11">
       <AppWindow size={14} className="mt-0.75 flex-none text-dim" aria-hidden /><span className="flex min-w-0 flex-1 flex-col text-sm"><span className="wrap-anywhere">{title ?? url}</span>{at !== null && <span className="text-xs text-dim">{since(at, now)}</span>}</span><ExternalLink size={14} className="flex-none self-center text-dim" aria-hidden /></a></li>)}</ul>
     {total && <Total>{total}</Total>}
+  </div>;
+}
+
+/** Each by its title, with when it was asked; a press shows what was asked and said in it. */
+function Asked({ ref, sides, more: others }: Sides & { ref: Ref<HTMLDivElement> }) {
+  const now = useNow(60_000), [shown, show] = useState<string | null>(null);
+  const stands = ({ state, error }: Side): string[] => state === "complete" ? [] : [[more.sideIs[state], ...state === "error" && error ? [error] : []].join(": ")];
+  return <div ref={ref} tabIndex={-1} className={LIST}>
+    <h3 className={HEAD}>{more.sides}</h3>
+    {others && <p className="px-2 pb-1 text-xs text-dim">{more.sidesLeft}</p>}
+    <ul>{sides.map((side) => { const open = shown === side.id, Fold = open ? ChevronDown : ChevronRight; return <li key={side.id}>
+      <button type="button" aria-expanded={open} className="flex w-full gap-2 rounded-md px-2 py-1 text-left hover:bg-hover touch:min-h-11" onClick={() => show(open ? null : side.id)}>
+        <Fold size={14} className="mt-0.75 flex-none text-dim" aria-hidden /><span className="flex min-w-0 flex-1 flex-col text-sm"><span className={open ? "wrap-anywhere" : "line-clamp-2 wrap-anywhere"}>{side.title ?? side.question}</span>
+          <span className="text-xs text-dim">{[since(side.at, now), ...side.more.length > 0 ? [more.followUps(side.more.length)] : [], ...stands(lastOf(side))].join(" · ")}</span></span></button>
+      {open && <div className="mt-1 mr-2 mb-2 ml-3.5 flex flex-col gap-2 border-l border-hair pl-3.5 text-sm">{[side, ...side.more].map((one, i) => <div key={i} className="flex min-w-0 flex-col gap-1">
+        <p className="font-semibold wrap-anywhere whitespace-pre-wrap text-strong">{one.question}</p>
+        {one.answer.trim() && <div className="says [--chat-size:calc(.875rem*var(--chat))]"><Markdown text={one.answer} /></div>}
+        {stands(one).map((said) => <p key={said} className="text-xs text-dim">{said}</p>)}
+      </div>)}</div>}
+    </li>; })}</ul>
   </div>;
 }

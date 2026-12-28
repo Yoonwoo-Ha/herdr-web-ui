@@ -584,9 +584,9 @@ export class ScriptedPc {
       const timed = files.filter((path) => at(path) !== undefined).sort((one, other) => at(other)! - at(one)!);
       return Response.json((query.has("documents") && this.written.size > 0 ? { files: [...timed, ...files.filter((path) => at(path) === undefined)], changed: timed.map((path) => at(path)!) } : { files }) satisfies NamedFiles); }
     if (what === "work") {
-      const { pages, plan, tasks, handed, ...rest } = this.work.get(pane) ?? { tasks: [], plan: [] };
+      const { pages, plan, tasks, handed, sides, ...rest } = this.work.get(pane) ?? { tasks: [], plan: [] };
       this.worked += 1;
-      return Response.json({ plan, tasks: tasks.map(({ step, ...task }) => ({ ...task, ...query.has("steps") && { step } })), ...rest, ...query.has("pages") && { pages }, ...query.has("handed") && { handed } } satisfies Work);
+      return Response.json({ plan, tasks: tasks.map(({ step, ...task }) => ({ ...task, ...query.has("steps") && { step } })), ...rest, ...query.has("pages") && { pages }, ...query.has("sides") && { sides }, ...query.has("handed") && { handed } } satisfies Work);
     }
     if (what === "handed") {
       const { task } = TakeBack.parse(await request.json()), work = this.work.get(pane)!;
