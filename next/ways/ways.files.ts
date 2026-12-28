@@ -325,6 +325,41 @@ export const FILE_WAYS: Ways = {
     equal(await box.getByRole("combobox", { name: "Compare with branch" }).count(), 0);
   } },
 
+  "the list of files has a sign for each kind, and tells which stand open and which one is in sight": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
+    for (const name of ["one.md", "two.md"]) pc.files.set(`${SHOP}/docs/${name}`, `# ${name}`);
+    pc.files.set(`${SHOP}/logo.svg`, "<svg/>"); pc.files.set(`${SHOP}/.env.local`, "A=1");
+    await open(`/pane/pay/file/${encodeURIComponent(`${SHOP}/docs/one.md`)}`);
+    await see(page.locator("[data-box]").getByRole("heading", { name: "one.md" }));
+    const at = (name: string) => page.locator("[data-box]:not([hidden]) li a", { hasText: name }).first();
+    await open(`/pane/pay/file/${encodeURIComponent(SHOP)}`);
+    await page.getByRole("button", { name: "Keep it here" }).last().click();
+    await see(at("logo.svg"));
+    // which one each has is told in kinds.test.ts
+    equal(new Set(await Promise.all(["logo.svg", "package.json", "README.md"].map((name) => at(name).locator("svg").first().innerHTML()))).size, 3);
+    await page.getByRole("button", { name: "docs", exact: true }).click();
+    await until(async () => await at("one.md").getAttribute("aria-current") === "true");
+    equal(await at("two.md").getAttribute("data-open"), null);
+    await at("two.md").click();
+    await until(async () => await at("two.md").getAttribute("aria-current") === "true");
+    deepEqual([await at("one.md").getAttribute("aria-current"), await at("one.md").getAttribute("data-open")], [null, ""]);
+    // however its path is written, and at whichever line
+    await open(`/pane/pay/file/${encodeURIComponent("~/shop/src/../README.md#L1")}`);
+    await until(async () => await at("README.md").getAttribute("aria-current") === "true");
+    // the same file for another pane stands there twice: it is in sight in whichever of the two is
+    await open(`/pane/export/file/${encodeURIComponent(`${SHOP}/README.md`)}`);
+    await until(async () => await page.getByRole("navigation", { name: "Open files" }).getByRole("button", { name: "README.md", exact: true }).count() === 2);
+    for (const nth of [0, 1]) { await page.getByRole("navigation", { name: "Open files" }).getByRole("button", { name: "README.md", exact: true }).nth(nth).click(); await until(async () => await at("README.md").getAttribute("aria-current") === "true"); }
+  } },
+  "a text that is too long for its colours says so": { async walk({ page, pc, open }) {
+    pc.files.set(`${SHOP}/long.ts`, "const a = 1;\n".repeat(6_000)); pc.files.set(`${SHOP}/short.ts`, "const a = 1;\n");
+    const said = page.getByText("This is too long to be shown in colours."), go = async (name: string, words: string): Promise<void> => { await open(`/pane/pay/file/${encodeURIComponent(`${SHOP}/${name}`)}`); await see(page.getByText(words).first()); };
+    await go("long.ts", "const a = 1;");
+    await see(said);
+    await go("short.ts", "const");
+    await see(page.locator(".c-kwd").first());
+    equal(await said.count(), 0);
+  } },
+
   "a link to a file in a tab of its own leads to the page of its PC where that has an Ovis from before these screens, and says where it opens where there is none": { async walk({ page, pc, pcs, open }) {
     pcs.get("hatch")!.old = true;
     pc.dev.addresses = { hatch: "https://hatch.example" };

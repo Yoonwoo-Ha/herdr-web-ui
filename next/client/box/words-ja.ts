@@ -10,6 +10,7 @@ export const ja: Words = {
   notMade: "作成できませんでした。", noneNamed: "一致するファイルはありません。", severalNamed: (name, isFolder) => `${name} という名前の${isFolder ? "フォルダー" : "ファイル"}が複数あります:`, moreNamed: "ほかにもあります。", bestNamed: (n) => `一致度の高い ${n} 件だけを調べています。名前をもっと入力してください。`, emptyFolder: "空",
   openFile: (name) => `${name} を開く`, notCommitted: "作業ツリー", comparedWith: (main) => `${main} との比較`, viewed: "確認済み", viewedFile: (name) => `確認済み: ${name}`, seenOf: (n, all) => `${all} 件中 ${n} 件を確認済み`, nothingChanged: "変更はありません。", reading: "読む", source: "ソース", contents: "目次", longToRead: "レイアウトに時間がかかりすぎるため、ソースを表示しています。", noWrap: "行を折り返さない",
   page: "ページ", scriptsOff: "このページのスクリプトはオフです。", scriptsSend: "実行中は、このページがその内容やフォルダー内のファイルを外部に送信できます。", runScripts: "スクリプトを実行", tookKeyboard: "このページがキーボード入力を奪ったため、スクリプトを再びオフにしました。",
+  longToColour: "長すぎるため、色を付けずに表示しています。",
   onlyBeginning: (here, all) => `${megabytes(all, Math.ceil)} のうち最初の ${megabytes(here, Math.round)} だけを表示しています。すべて読むにはファイルをダウンロードしてください。`,
   noLine: (line, all) => `このファイルは ${all} 行です。${line} 行目はありません。`, notShownHere: (line) => `${line} 行目は、ここに表示されている部分にはありません。`,
   pageOf: (n, all) => `${n}/${all} ページ`, goToPage: (n) => `${n} ページへ移動`, firstPages: (n) => `最初の ${n} ページだけを表示しています。`, pictureLeftOut: "このページの画像は大きすぎて表示できません。", pageNotShown: "このページは表示できません。",

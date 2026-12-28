@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import type { PointerEventHandler, ReactNode } from "react";
+import { createContext, type PointerEventHandler, type ReactNode } from "react";
 import type { Pane } from "../../protocol/v1.ts";
 import { CARD, SMALL } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
@@ -25,6 +25,9 @@ export interface Ends {
 
 /** On a phone the page is the box, and its tools are those of a header. */
 export const TOOL = `${SMALL} max-wide:size-8.5 max-wide:text-text`;
+
+/** The files that stand in the boxes of this workspace, by their paths, and whether each is in sight. */
+export const OpenFiles = createContext<ReadonlyMap<string, boolean>>(new Map());
 
 /** `covered`: something lies over it, as the open list on a phone. */
 export interface BoxProps { pc: PcView; pane: Pane; ends: Ends; covered?: boolean }

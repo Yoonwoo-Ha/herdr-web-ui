@@ -1,5 +1,5 @@
 import { Bot, ChevronLeft, PanelRight, Pin, X } from "lucide-react";
-import { type RefObject, useCallback, useRef } from "react";
+import { type RefObject, useCallback, useMemo, useRef } from "react";
 import type { Pane } from "../../protocol/v1.ts";
 import { Broken } from "../broken.tsx";
 import { Edge } from "../edge.tsx";
@@ -14,10 +14,11 @@ import { goneOf, isHeld, linkTo, paneOf } from "../pcs.ts";
 import { HOME } from "../way.ts";
 import { t } from "./words.ts";
 import { FileBox } from "./file.tsx";
-import { fixed, nameOf as fileName, placed } from "./files.ts";
+import { oneWay } from "./first.ts";
+import { fixed, nameOf as fileName, placed, wholePath } from "./files.ts";
 import { ChangesBox } from "./changes.tsx";
 import { Awaited } from "../awaited.tsx";
-import { type BoxProps, type Ends, Frame, Note, TOOL } from "./frame.tsx";
+import { type BoxProps, type Ends, Frame, Note, OpenFiles, TOOL } from "./frame.tsx";
 import { withBack, withNext } from "./back.ts";
 import { boxWidth, BROWSER, change, frontOf, type Open, type Place, tabsIn, thingAt, withFront, withOpen } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
@@ -51,7 +52,18 @@ export function ToSide({ pc, pane, workspace, at, covered }: Pick<BoxProps, "pc"
 /** The boxes beside a pane, one under the other, and the edge between them and it. `size`: how wide that one is to be. */
 export function Boxes({ pc, pane: beside, workspace, boxes, agent, busy, size, resize }: { /** What an agent's box shows. */ agent: (box: Open) => Beside | undefined; pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>>; size: number | null; resize: (size: number | null) => void }) {
   const tabs = tabsIn(boxes), front = frontOf(boxes);
-  return <>
+  const open = useMemo(() => {
+    const all = new Map<string, boolean>();
+    for (const box of boxes) {
+      const thing = thingAt(box.at);
+      if (!thing.startsWith("file/")) continue;
+      // one file may stand in two of them, by two of its names or for two panes
+      const pane = paneOf(pc, box.pane) ?? beside, path = oneWay(wholePath(pane, placed(decodeURIComponent(thing.slice("file/".length))).path), pane.folder);
+      all.set(path, all.get(path) || box === front || !tabs.includes(box));
+    }
+    return all;
+  }, [boxes]);
+  return <OpenFiles.Provider value={open}>
     <Edge way="across" label={t.widthOfBoxes} size={size} least={(room) => room / 4} most={(room) => room * 3 / 4} resize={resize}
       className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
     {/* a page in a box would take the pointer from the edge */}
@@ -59,7 +71,7 @@ export function Boxes({ pc, pane: beside, workspace, boxes, agent, busy, size, r
       {boxes.map((box, at) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} beside={agent(box)} stays={(was) => agent({ ...box, ...was, run: was.run }) !== undefined} busy={busy}
         tabs={tabs.includes(box) ? tabs : null} on={box === front || !tabs.includes(box)} order={tabs.includes(box) ? boxes.indexOf(tabs[0]!) : at} />)}
     </div>
-  </>;
+  </OpenFiles.Provider>;
 }
 
 /** The files that stand in one place, by their names. */

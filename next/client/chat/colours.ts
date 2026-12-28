@@ -15,6 +15,8 @@ export const MOST = 60_000;
 
 export interface Token { text: string; type: string | undefined }
 
+/** Whether code like this has any colours; so much of it tells. The highlighter takes a language it does not know as well, and gives it none. */
+export const hasColours = async (code: string, language: string): Promise<boolean> => (await coloured(code.trimStart().slice(0, 10_000), language))?.some(({ type }) => type) ?? false;
 /** Null for code that is too long for colours. */
 export async function coloured(code: string, language: string): Promise<Token[] | null> {
   if (code.length > MOST) return null;

@@ -5,7 +5,7 @@ import type { PcView } from "../pc.ts";
 // it belongs to a browser: what it reads of one while it loads
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-const { addressOf, alike, fixed, folderOf, isIn, linkToFile, nameOf, placed, wholePath, withoutPart } = await import("./files.ts"), { read } = await import("./read.ts");
+const { oneWay } = await import("./first.ts"), { addressOf, alike, fixed, folderOf, isIn, linkToFile, nameOf, placed, wholePath, withoutPart } = await import("./files.ts"), { read } = await import("./read.ts");
 
 const asked = spyOn(globalThis, "fetch");
 afterEach(() => { asked.mockReset(); });
@@ -128,4 +128,10 @@ it("knows the folder that a file is in, however Windows or a person writes the w
   const within = ([folder, path]: readonly [string, string]): boolean => isIn(folder, path);
   expect(([["/srv/shop", "/srv/shop/a.md"], ["/srv/shop/", "/srv/shop"], ["/", "/a.md"], ["C:\\Repo", "c:/repo/docs\\a.md"], ["/home/me/shop", "~/shop/a.md"], ["C:\\Users\\Me\\Shop", "~/shop/a.md"], ["/root", "~/a.md"], ["C:\\Users\\me\\repo", "~\\repo\\a.md"], ["\\\\wsl$\\Ubuntu\\srv", "//WSL$/ubuntu/srv/a.md"], ["/srv/shop", "/srv/shop/docs/../src/./a.ts"], ["/srv", "/srv/shop/../../srv/a.md"], ["C:\\Repo", "C:\\repo\\docs\\..\\a.md"], ["/", "/../a.md"]] as const).map(within)).toEqual(Array(13).fill(true));
   expect(([["/srv/shop", "/srv/shopping/a.md"], ["", "/a.md"], ["/srv/Shop", "/srv/shop/a.md"], ["/home/me/shop", "~/other/a.md"], ["C:\\repo", "D:\\repo\\a.md"], ["/srv/shop/docs", "/srv/shop/docs/../src/a.ts"], ["C:\\repo\\docs", "C:\\repo\\docs\\..\\a.md"], ["/home/me/shop", "~/../shop/a.md"]] as const).map(within)).toEqual(Array(8).fill(false));
+});
+
+it("knows one file by every way to write its path", () => {
+  for (const [one, ...others] of [["/home/me/shop/a.ts", "~/shop/a.ts", "/home/me/shop/src/../a.ts", "/home/me/shop//a.ts"], ["C:\\Users\\me\\a.ts", "c:/users/Me/A.ts", "~\\a.ts"]] as const) expect(others.map((other) => oneWay(other))).toEqual(others.map(() => oneWay(one)));
+  expect([oneWay("~/Shop/A.ts", "C:\\Users\\me"), oneWay("//nas/Shop/a.ts", "C:\\Users\\me")]).toEqual([oneWay("C:\\Users\\me\\shop\\a.ts"), oneWay("\\\\nas\\shop\\a.ts")]);
+  expect(oneWay("/srv/A.ts")).not.toBe(oneWay("/srv/a.ts"));
 });

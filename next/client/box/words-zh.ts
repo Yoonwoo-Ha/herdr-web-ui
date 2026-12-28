@@ -10,6 +10,7 @@ export const zh: Words = {
   notMade: "无法创建。", noneNamed: "没有匹配的文件。", severalNamed: (name, isFolder) => `有多个名为 ${name} 的${isFolder ? "文件夹" : "文件"}：`, moreNamed: "还有更多。", bestNamed: (n) => `只查看最匹配的 ${n} 个。请输入更多名称内容。`, emptyFolder: "空",
   openFile: (name) => `打开 ${name}`, notCommitted: "工作区更改", comparedWith: (main) => `与 ${main} 比较`, viewed: "已查看", viewedFile: (name) => `已查看：${name}`, seenOf: (n, all) => `已查看 ${n} / ${all}`, nothingChanged: "没有任何更改。", reading: "阅读", source: "源代码", contents: "目录", longToRead: "排版耗时过长，因此显示源文本。", noWrap: "不自动换行",
   page: "页面", scriptsOff: "此页面的脚本已关闭。", scriptsSend: "脚本运行时，此页面可以把自身内容及其文件夹中的文件发送出去。", runScripts: "运行脚本", tookKeyboard: "此页面抢占了键盘输入，脚本已再次关闭。",
+  longToColour: "内容过长，未以颜色显示。",
   onlyBeginning: (here, all) => `仅显示 ${megabytes(all, Math.ceil)} 中的前 ${megabytes(here, Math.round)}。要阅读全部内容，请下载文件。`,
   noLine: (line, all) => `此文件共 ${all} 行，没有第 ${line} 行。`, notShownHere: (line) => `第 ${line} 行不在这里显示的部分中。`,
   pageOf: (n, all) => `第 ${n}/${all} 页`, goToPage: (n) => `转到第 ${n} 页`, firstPages: (n) => `仅显示前 ${n} 页。`, pictureLeftOut: "此页上的一张图片太大，无法显示。", pageNotShown: "无法显示此页。",
