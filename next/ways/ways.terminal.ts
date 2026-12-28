@@ -42,7 +42,7 @@ const marked = (page: Page, word: string): Promise<string | null> => face(page).
   }
   return null;
 }, word);
-const typing = async (page: Page): Promise<boolean> => await page.locator("textarea.xterm-helper-textarea:focus").count() > 0;
+export const typing = async (page: Page): Promise<boolean> => await page.locator("textarea.xterm-helper-textarea:focus").count() > 0;
 const shows = (page: Page, text: string): Promise<void> => until(async () => (await face(page).textContent())!.includes(text));
 
 type At = [x: number, y: number];
@@ -117,7 +117,7 @@ export const keyboard = (page: Page, up: boolean): Promise<void> => page.evaluat
   visualViewport!.dispatchEvent(new Event("resize"));
 }, up);
 /** With `ovis:settings` and other settings of the old client, by their keys. */
-const chosen = (page: Page, all: Record<string, unknown>): Promise<unknown> => page.addInitScript((all) => { for (const [key, value] of Object.entries(all)) localStorage.setItem(`ovis:${key}`, JSON.stringify(value)); }, all);
+export const chosen = (page: Page, all: Record<string, unknown>): Promise<unknown> => page.addInitScript((all) => { for (const [key, value] of Object.entries(all)) localStorage.setItem(`ovis:${key}`, JSON.stringify(value)); }, all);
 /** A finger that stays on a word, and lets go. */
 const hold = async (page: Page, word: string): Promise<void> => fingers(page, [{ 1: await wordAt(page, word) }], 700);
 
@@ -4792,88 +4792,6 @@ export const TERMINAL_WAYS: Ways = {
       await page.goBack();
       await gone(menu);
     }
-  } },
-
-  "who asked for it is led to the pane that herdr's own window has in front, and nobody who types, has something open or made it here": { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    await chosen(page, { settings: { releasePaneAway: true, followHerdrFocus: true } });
-    const at = (): string => new URL(page.url()).pathname.split("/pane/")[1]!.split("/")[0]!, front = (pane: string): Pc => ({ ...pc.entities.get("pc") as Pc, front: pane });
-    const rests = (): Promise<void> => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    let told = 0;
-    /** Herdr has `pane` in front, and this page has heard of that. */
-    const focus = async (pane: string): Promise<void> => {
-      const title = `Heard ${++told}`;
-      pc.put(front(pane));
-      pc.change("refund", { title });
-      // also under what lies open
-      await until(async () => await page.locator(".agents").getByText(title).count() > 0);
-    };
-    pc.put(front("pay"));
-    await open("/pane/pay/chat");
-    await see(page.locator(".composer"));
-    await rests();
-    await focus("export");
-    await until(() => at() === "export");
-    // one that has only just been made
-    const home = pc.entities.get("workspace:checkout") as Workspace;
-    await rests();
-    pc.put({ ...pc.entities.get("pane:log") as Pane, id: "fresh", title: "Fresh" }, { kind: "tab", id: "fresh-tab", name: null, shape: { pane: "fresh" }, alone: null }, { ...home, panes: [...home.panes, "fresh"], tabs: [...home.tabs, "fresh-tab"] }, front("fresh"));
-    await until(() => at() === "fresh");
-    await focus("retry");
-    await until(() => at() === "retry");
-    // who types stays, and is not led away later either
-    await page.locator(".composer textarea, textarea.xterm-helper-textarea").first().focus();
-    await focus("count");
-    equal(at(), "retry");
-    await rests();
-    await focus("count");
-    equal(at(), "retry");
-    // nor who has something open
-    await page.keyboard.press("ControlOrMeta+Shift+Comma");
-    await see(page.getByRole("dialog", { name: "Settings", exact: true }));
-    await focus("export");
-    await page.keyboard.press("Escape");
-    await gone(page.getByRole("dialog", { name: "Settings", exact: true }));
-    equal(at(), "retry");
-    // nor with a PC that has begun anew
-    await rests();
-    pc.put({ ...front("count"), run: "second" });
-    await focus("count");
-    equal(at(), "retry");
-    // nor where it is seen already, beside that one
-    await page.locator('.agents [data-menu="agent:|refund"]').first().click({ button: "right" });
-    await page.getByRole("menuitem").filter({ hasText: "Open beside" }).click();
-    await see(page.locator('[data-agent-box="|refund"]'));
-    await rests();
-    await focus("refund");
-    equal(at(), "retry");
-    // herdr goes on by itself from one that ends
-    await page.locator(".composer textarea, textarea.xterm-helper-textarea").first().focus();
-    await focus("count");
-    await rests();
-    pc.ends("count");
-    await focus("pay");
-    equal(at(), "retry");
-    // a tab that was made here is opened as one: the keyboard goes there too
-    pc.onChange = (change) => {
-      if (change.do !== "new_tab") return null;
-      const now = pc.entities.get("workspace:checkout") as Workspace;
-      pc.put({ ...pc.entities.get("pane:log") as Pane, id: "made", title: "Made" }, { kind: "tab", id: "made-tab", name: null, shape: { pane: "made" }, alone: null }, { ...now, panes: [...now.panes, "made"], tabs: [...now.tabs, "made-tab"] }, front("made"));
-      return "made";
-    };
-    await page.getByRole("button", { name: "New tab", exact: true }).first().click();
-    await until(() => at() === "made");
-    await until(() => typing(page));
-    // nor is anybody led to one whose answer was lost, once the PC has made it after all
-    pc.loseNext = 1;
-    pc.onChange = () => null;
-    await page.getByRole("button", { name: "New tab", exact: true }).first().click();
-    await see(page.getByText("No answer from the PC."));
-    const last = pc.entities.get("workspace:checkout") as Workspace;
-    pc.put({ ...pc.entities.get("pane:log") as Pane, id: "late", title: "Late" }, { kind: "tab", id: "late-tab", name: null, shape: { pane: "late" }, alone: null }, { ...last, panes: [...last.panes, "late"], tabs: [...last.tabs, "late-tab"] });
-    await rests();
-    await focus("late");
-    equal(at(), "made");
   } },
 
   "a press on a row of a phone's menu is for that row, though others come in the middle of it": { async walk({ page, pc, open }) {
