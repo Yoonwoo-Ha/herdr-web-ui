@@ -124,7 +124,7 @@ async function omoEffort({ page, pc, open }: Way): Promise<void> {
 export const AGENT_WAYS: Ways = {
   "OmO shows its thoughts and keeps the chosen effort at the box and in the picker on a phone": { walk: omoEffort },
   "OmO shows its thoughts and keeps the chosen effort at the box and in the picker on a PC": { ...DESK, walk: omoEffort },
-  "a resting agent has a separate background count, a blue sign and no Stop until it wakes": { ...DESK, async walk({ page, pc, open }) {
+  "an agent at rest whose jobs go on in the background is shown as done, with no other sign, and has no Stop until it wakes": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.another("pay", [{ type: "user", id: "ask", at: Date.now(), text: "Watch the build", files: [] }]);
     pc.change("pay", { agent: { id: "omo", name: "OmO" }, status: "working", since: Date.now() });
@@ -136,10 +136,11 @@ export const AGENT_WAYS: Ways = {
     pc.change("pay", { status: "done", since: Date.now(), backgroundCount: 2 });
     await gone(stop);
     await gone(line);
-    await see(row.getByText("2", { exact: true }));
-    await see(row.getByRole("img", { name: "Background" }));
-    await see(tabs.getByRole("img", { name: "Background" }));
     await gone(row.getByRole("img", { name: "Working", exact: true }));
+    // nor how many: in its row, over the pane and in its tab stands what stands there without them
+    for (const on of [row, tabs, page.locator("main")]) equal(await on.getByRole("img", { name: "Background" }).count(), 0);
+    equal(await row.getByText("2", { exact: true }).count(), 0);
+    equal(await tabs.getByText("2", { exact: true }).count(), 0);
     await gone(page.locator('.agents section[aria-label="Working"]').getByText("결제 중복 막기"));
     pc.change("pay", { status: "working", since: Date.now(), backgroundCount: 1 });
     await see(stop);
