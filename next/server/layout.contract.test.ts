@@ -348,3 +348,51 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: makes a wor
     if (home === undefined) delete process.env["HOME"]; else process.env["HOME"] = home;
   }
 }, 60_000);
+
+for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: deletes no worktree under an agent that was moved to another workspace, also where it is told to, and says who is there`, async () => {
+  await using live = await start();
+  const { runtime, root, socket } = live, stays = new AbortController().signal, home = process.env["HOME"], shop = join(root, "shop");
+  const git = (...args: string[]): void => void Bun.spawnSync(["git", "-C", shop, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  const act = (wanted: Change) => begin(runtime, wanted, new Turns(), stays), said = (wanted: Change) => act(wanted).then(() => "done", (error: Error) => error.message);
+  const of = async (pane: string) => (await runtime.read()).workspaces.find(({ panes }) => panes.includes(pane))!;
+  mkdirSync(shop);
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  process.env["HOME"] = root;
+  try {
+    const main = (await act({ do: "new_workspace", folder: shop }))!, till = (await act({ do: "new_workspace", folder: root, name: "Till" }))!;
+    const pane = (await act({ do: "new_worktree", workspace: (await of(main)).id, branch: "fix/pay" }))!, tree = await of(pane), folder = join(root, ".herdr/worktrees/shop/fix-pay");
+    await runtime.type(pane, { command: "while sleep 0.1; do date > at-work; done" });
+    await until(() => existsSync(join(folder, "at-work")));
+    writeFileSync(join(folder, "notes.md"), "kept nowhere else");
+    // the worktree's workspace stays, with a shell of its own
+    await act({ do: "new_tab", workspace: tree.id });
+    await act({ do: "name", pane, name: "Backup" });
+    await act({ do: "to_workspace", pane, workspace: (await of(till)).id });
+    if (runtime.kind === "herdr") await ask(socket, "pane.report_agent", { pane_id: runtime.own!(pane), source: "test", agent: "claude", state: "working" });
+    const remove = { do: "delete_worktree", workspace: tree.id, folder } as const;
+    expect(await said({ ...remove, force: true })).toMatch(runtime.kind === "herdr" ? /also open in Till \(Backup\)\. Close that first$/ : /also open in Till\b/);
+    // nobody is asked first whether its changes may go
+    if (runtime.kind === "herdr") expect(await said(remove)).toMatch(/also open in Till/);
+    else expect(await said(remove)).not.toBe("done");
+    rmSync(join(folder, "at-work"));
+    await until(() => existsSync(join(folder, "at-work")));
+    expect(existsSync(join(folder, "notes.md"))).toBe(true);
+    // a shell that waits there for a program which is elsewhere
+    const waits = (await act({ do: "new_tab", workspace: tree.id }))!;
+    await runtime.type(waits, { command: `(cd / && echo > ${join(root, "elsewhere")} && exec sleep 600)` });
+    await until(() => existsSync(join(root, "elsewhere")));
+    await act({ do: "to_workspace", pane: waits, workspace: (await of(till)).id });
+    await act({ do: "close", pane });
+    await until(async () => !(await runtime.read()).panes.some(({ id }) => id === pane));
+    if (runtime.kind === "herdr") await until(async () => (await runtime.read()).panes.find(({ id }) => id === waits)?.folder === "/");
+    expect(await said({ ...remove, force: true })).toMatch(/also open in Till\. Close that first$/);
+    expect(existsSync(join(folder, "notes.md"))).toBe(true);
+    // once all have gone the folder may
+    await act({ do: "close", pane: waits });
+    await until(async () => await said({ ...remove, force: true }) === "done");
+    expect(existsSync(folder)).toBe(false);
+  } finally {
+    if (home === undefined) delete process.env["HOME"]; else process.env["HOME"] = home;
+  }
+}, 60_000);

@@ -130,6 +130,17 @@ export async function open(workspace: Workspace, path: string, workspaces: reado
   return (await shownIn(repository, workspaces)).get(path) ?? await under(repository, workspace, await opens(repository, path, found.branch === null ? folderName(path) : calledAfter(found.branch)));
 }
 
+/** Refuses where somebody in another workspace is in the checkout of this one, as an agent that was moved there: they would be left in a folder that is gone. */
+export async function leavesNobody(workspace: string, checkout: string, { workspaces, panes }: Pick<Reading, "workspaces" | "panes">): Promise<void> {
+  const folder = await real(checkout), holds = async (at: string | undefined): Promise<boolean> => !!at && isIn(folder, await real(at));
+  const inside = (await Promise.all(panes.map(async (pane) => await holds(pane.folder) || await holds(pane.shellIn) ? [pane] : []))).flat();
+  const others = await Promise.all(workspaces.filter(({ id }) => id !== workspace).map(async (one) => {
+    const there = inside.filter(({ id }) => one.panes.includes(id)), agents = there.flatMap(({ agent, given, titled }) => agent ? [given ?? titled ?? agent.name] : []);
+    return there.length > 0 || await holds(one.folder) ? [agents.length > 0 ? `${one.name} (${agents.join(", ")})` : one.name] : [];
+  }));
+  if (others.flat().length > 0) throw new Error(`${folder} is also open in ${others.flat().join(", ")}. Close that first`);
+}
+
 /**
  * Deletes the checkout of a workspace, but for `force` none with changes that are saved nowhere else. It is moved aside in
  * one step and is deleted there, as by today's Ovis: git would stop halfway where a program still writes into it. `look`
@@ -147,11 +158,7 @@ export async function remove(workspace: Workspace, { folder, force }: Extract<Ch
     // what was committed in a submodule may be kept only there
     if (await there("modules") || /^160000 /m.test(await git(folder, ["ls-files", "--stage"]))) throw new Error(`There are Git submodules in ${folder}, and what was committed in them may be nowhere else`);
   }
-  const { workspaces, panes } = await look();
-  const inside = new Set((await Promise.all(panes.map(async (pane) => isIn(folder, await real(pane.folder)) ? [pane.id] : []))).flat());
-  const others = await Promise.all(workspaces.filter(({ id }) => id !== workspace.id).map(async (one) => one.panes.some((pane) => inside.has(pane)) || (one.folder && isIn(folder, await real(one.folder))) ? [one.name] : []));
-  // they would be left in a folder that is gone
-  if (others.flat().length > 0) throw new Error(`${folder} is also open in ${others.flat().join(", ")}. Close that first`);
+  await leavesNobody(workspace.id, folder, await look());
   await close();
   const trash = `.ovis-trash-${process.pid}-${crypto.randomUUID()}`, aside = join(dirname(folder), trash), forgotten = join(id, trash);
   await rename(folder, aside);

@@ -12,6 +12,7 @@ import { herdrTerminal } from "./herdr-terminal.ts";
 import { movesTo } from "./moves.ts";
 import { Homes, pasted, type Runtime } from "./runtime.ts";
 import type { Grid } from "./terminal.ts";
+import { leavesNobody } from "./worktrees.ts";
 
 const text = z.nullish(z.string());
 /** The conversation, where the agent has a hook that tells herdr. */
@@ -135,7 +136,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
   /** So many changes have herdr's own focus for a moment. */
   let borrows = 0;
   const layout = async (pane_id: string) => Layout.parse(await ask("pane.layout", { pane_id })).layout;
-  return {
+  const runtime: Runtime = {
     kind: "herdr",
     ...windows && { console: true },
     async read() {
@@ -166,7 +167,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
           const own = ids.own(pane.pane_id), folder = pane.foreground_cwd || pane.cwd || "", runs = agents.find(({ pane_id }) => pane_id === pane.pane_id);
           return {
             kind: "pane", id: pane.pane_id, ...own !== pane.pane_id ? { own } : {}, term: pane.terminal_id, agent, status: ended.has(pane.pane_id) ? "done" : pane.agent_status, folder,
-            given: pane.label || null, ...pane.label ? { named: true as const } : {}, titled: pane.title || pane.terminal_title || null, terminal: `${runs?.terminal_id}.${runs?.agent_session?.value}`,
+            given: pane.label || null, ...pane.label ? { named: true as const } : {}, titled: pane.title || pane.terminal_title || null, terminal: `${runs?.terminal_id}.${runs?.agent_session?.value}`, shellIn: pane.cwd ?? undefined,
             ...agent && pane.scroll?.max_offset_from_bottom === 0 ? { whole: true } : {}, ...pane.restore_error ? { unrestored: pane.restore_error } : {},
           };
         })),
@@ -298,6 +299,8 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
         case "delete_worktree": {
           const { workspaces } = Snapshot.parse(await act("session.snapshot", {})).snapshot, shown = workspaces.find(({ workspace_id }) => workspace_id === change.workspace);
           if (shown?.worktree?.checkout_path !== change.folder) throw new Error(`${shown?.label ?? "This workspace"} is not on a worktree at ${change.folder} any more`);
+          // herdr itself looks at nobody else
+          await leavesNobody(change.workspace, change.folder, await runtime.read());
           await byGit("worktree.remove", { force: change.force ?? false });
           break;
         }
@@ -339,4 +342,5 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
     find: (pane, asked, access) => find((method, params) => ask(method, params, access), pane, asked),
     lines: (pane, asked, access) => lines((method, params) => ask(method, params, access), pane, asked),
   };
+  return runtime;
 }

@@ -69,7 +69,7 @@ function paneOf(terminal: Terminal, first: FirstTurns): Found {
   const background = agent && report?.state === "working" && agentOf(agent.id)?.background?.told?.(report.msg ?? "");
   // Antigravity leaves its terminal the shell's title and names its conversation in its reports. Where it is known what an agent's title says, that counts
   const known = agent && agentOf(agent.id), named = agent && report?.title?.trim(), titled = !known?.topic && named || title;
-  return { kind: "pane", id, term: id, agent, status: statusOf(terminal, report?.state, first), folder, given: labels["ovis.pane"] || name || null, ...labels["ovis.pane"] ? { named: true as const } : {}, titled: titled || null, ...known?.reportsTopic && named ? { reported: named } : {}, terminal: `${id}.${foreground?.pid}`, made: terminal.created_ms ?? undefined, ...background ? { background } : since ? { since } : {}, ...agent && report?.state === "error" ? { failed: true as const } : {} };
+  return { kind: "pane", id, term: id, agent, status: statusOf(terminal, report?.state, first), folder, given: labels["ovis.pane"] || name || null, ...labels["ovis.pane"] ? { named: true as const } : {}, titled: titled || null, ...known?.reportsTopic && named ? { reported: named } : {}, terminal: `${id}.${foreground?.pid}`, shellIn: terminal.cwd, made: terminal.created_ms ?? undefined, ...background ? { background } : since ? { since } : {}, ...agent && report?.state === "error" ? { failed: true as const } : {} };
 }
 
 /** null for a terminal without an agent. */
