@@ -1,0 +1,42 @@
+import { useEffect, useRef } from "react";
+
+/** Text that is marked on the page, and not in a terminal, lies under the pointer. */
+export function onMarked({ clientX: x, clientY: y }: MouseEvent): boolean {
+  const selection = getSelection();
+  return selection !== null && !selection.isCollapsed && [...selection.getRangeAt(0).getClientRects()].some(({ left, right, top, bottom }) => left <= x && x <= right && top <= y && y <= bottom);
+}
+
+/**
+ * What asks for a menu (asked.tsx) before the part that has it is here: at a first visit that comes seconds after the first picture. The press is
+ * kept, the part is asked for at once, and hears of it as if it came only now. Any other press meanwhile takes its place.
+ * `ownerOf`: the PC and its run that a `data-menu` is of now. Under another one the same name is something else, and nothing is asked for.
+ */
+export function useEarlyMenu(isHere: boolean, get: () => Promise<unknown>, ownerOf: (menu: string) => string, ...kinds: readonly string[]): void {
+  const owner = useRef(ownerOf), kept = useRef<{ target: Element; of: string; owner: string; clientX: number; clientY: number; button: number } | null>(null);
+  owner.current = ownerOf;
+  useEffect(() => {
+    if (isHere) {
+      // the part listens by now: what is within it has run first
+      const press = kept.current;
+      kept.current = null;
+      // its row may have been drawn anew meanwhile
+      const stands = press?.target.isConnected && press.target.closest<HTMLElement>("[data-menu]")?.dataset["menu"] === press.of;
+      if (press && press.owner === ownerOf(press.of)) (stands ? press.target : document.querySelector(`[data-menu="${CSS.escape(press.of)}"]`))?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: press.clientX, clientY: press.clientY, button: press.button }));
+      return;
+    }
+    const over = new AbortController(), early = { capture: true, signal: over.signal };
+    let byMouse = false;
+    document.addEventListener("pointerdown", ({ pointerType }) => { kept.current = null; byMouse = pointerType === "mouse"; }, early);
+    // what a key asks for begins at its first row, which a press would not
+    document.addEventListener("keydown", () => { kept.current = null; byMouse = false; }, early);
+    document.addEventListener("contextmenu", (event) => {
+      const at = event.target instanceof Element ? event.target : null, on = at?.closest<HTMLElement>("[data-menu]");
+      // where one types, and over marked text, the browser has its own
+      if (!on || !byMouse || !kinds.some((kind) => on.dataset["menu"]!.startsWith(`${kind}:`)) || at!.closest("input, textarea:not(.xterm-helper-textarea), [contenteditable]") || onMarked(event)) return;
+      event.preventDefault();
+      kept.current = { target: at!, of: on.dataset["menu"]!, owner: owner.current(on.dataset["menu"]!), clientX: event.clientX, clientY: event.clientY, button: event.button };
+      get().catch(() => {});
+    }, early);
+    return () => over.abort();
+  }, [isHere]);
+}

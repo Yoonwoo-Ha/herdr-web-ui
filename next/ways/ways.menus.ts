@@ -39,12 +39,33 @@ async function sendsKorean(page: Page, field: Locator): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
-/** Holds back the part of the page that draws a chat, until what it gives is called, which is over once the page has asked for it. */
-async function chatHeld(page: Page): Promise<() => Promise<void>> {
+/** Asks for the menu of `of` while `part` of the page, that has it, is still on its way. `anew`: its terminals begin anew meanwhile, and that menu is asked for again. */
+const early = (part: string, of: (page: Page) => Locator, says: string, anew = false): Ways[string]["walk"] => async ({ page, pc, open }) => {
+  pc.gone("question:q1");
+  const letGo = await held(page, new RegExp(`/assets/${part}-[^/]+\\.js$`));
+  await open("/pane/pay/terminal");
+  await see(page.locator("section.terminal .pane-canvas"));
+  await of(page).click({ button: "right" });
+  await page.waitForTimeout(200);
+  equal(await menu(page).count(), 0);
+  // what was pressed is drawn anew meanwhile, as a list or a row of tabs may be
+  await of(page).evaluate((on) => { const row = on.closest<HTMLElement>("[data-menu]")!; if (row.matches("[data-tab]")) row.replaceWith(row.cloneNode(true)); });
+  if (anew) await beginsAnew(page, pc, "second");
+  await letGo();
+  if (anew) {
+    await come(page);
+    await page.waitForTimeout(300);
+    equal(await menu(page).count(), 0);
+    await of(page).click({ button: "right" });
+  }
+  await see(entry(page, says));
+};
+/** Holds back a part of the page, that which draws a chat without `part`, until what it gives is called, which is over once the page has asked for it. */
+async function held(page: Page, part = /\/assets\/face-[^/]+\.js$/): Promise<() => Promise<void>> {
   const asked = Promise.withResolvers<void>(), given = Promise.withResolvers<void>();
   // the worker of the page would give the part past this
   await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
-  await page.context().route(/\/assets\/face-[^/]+\.js$/, async (route) => { asked.resolve(); await given.promise; await route.continue(); });
+  await page.context().route(part, async (route) => { asked.resolve(); await given.promise; await route.continue(); });
   return async () => { await asked.promise; given.resolve(); };
 }
 /** The menus come after the first picture. */
@@ -1201,7 +1222,7 @@ export const MENU_WAYS: Ways = {
 
   "a menu that is open as the chat comes keeps the keyboard, and its rows stand where they stood": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    const letGo = await chatHeld(page), more = page.getByRole("button", { name: "More", exact: true }), rows = (): Promise<[string | null, number][]> => menu(page).getByRole("menuitem").evaluateAll((all) => all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)]));
+    const letGo = await held(page), more = page.getByRole("button", { name: "More", exact: true }), rows = (): Promise<[string | null, number][]> => menu(page).getByRole("menuitem").evaluateAll((all) => all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)]));
     await open("/pane/pay/chat");
     await more.click();
     await see(entry(page, "Web page"));
@@ -1220,7 +1241,7 @@ export const MENU_WAYS: Ways = {
 
   "the message box takes no keyboard as a button was pressed before it came, and has it at once in the next chat": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    const letGo = await chatHeld(page), box = page.locator(".composer textarea"), has = (): Promise<boolean> => box.evaluate((box) => box === document.activeElement);
+    const letGo = await held(page), box = page.locator(".composer textarea"), has = (): Promise<boolean> => box.evaluate((box) => box === document.activeElement);
     await open("/pane/pay/chat");
     // Safari gives a button no keyboard, so nothing else tells of it
     await page.getByRole("button", { name: "More", exact: true }).dispatchEvent("pointerdown", { button: 0, isPrimary: true, pointerId: 1 });
@@ -1396,6 +1417,63 @@ export const MENU_WAYS: Ways = {
     if (still > 0) { await field.fill("for this one"); await field.press("Enter"); }
     await Bun.sleep(500);
     deepEqual([still, mini.layouts], [0, []]);
+  } },
+
+  "the right button on an agent opens its menu also before the part that has it is here, at the first visit": { ...PC, walk: early("list-menu", (page) => page.locator('.agents [data-menu="agent:|refund"]').first(), "Open beside") },
+  "the right button on an agent, pressed before the part that has its menu is here, opens none on what has its number in the next run": { ...PC, walk: early("list-menu", (page) => page.locator('.agents [data-menu="agent:|refund"]').first(), "Open beside", true) },
+  "the right button on a tab, pressed before the part that has its menu is here, opens none on what has its number in the next run": { ...PC, walk: early("pane-menu", (page) => row(page, "tab", "export-tab"), "Close tab", true) },
+  "the right button on a tab opens its menu also before the part that has it is here, at the first visit": { ...PC, walk: early("pane-menu", (page) => row(page, "tab", "export-tab"), "Close tab") },
+  "the right button in a terminal opens its menu also before the part that has it is here, at the first visit": { ...PC, walk: early("pane-menu", (page) => page.locator("section[data-menu='pane:pay']").first(), "Rename pane") },
+
+  "a menu that was asked for before its part was here does not come once somebody has pressed elsewhere": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const letGo = await held(page, /\/assets\/list-menu-[^/]+\.js$/);
+    await open("/pane/pay/terminal");
+    await see(page.locator("section.terminal .pane-canvas"));
+    // text that is marked somewhere else keeps nobody from a menu
+    await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector(".pane header, main header")!); getSelection()!.addRange(range); });
+    const agent = page.locator('.agents [data-menu="agent:|refund"]').first(), isOurs = (): Promise<boolean> => agent.evaluate((on) => new Promise((done) => { on.addEventListener("contextmenu", (event) => { setTimeout(() => { done(event.defaultPrevented); }); }, { once: true }); }));
+    const ours = isOurs();
+    await agent.click({ button: "right" });
+    equal(await ours, true);
+    await page.locator("section.terminal .pane-canvas").first().click();
+    // and what a key asks for is not taken for a press
+    const keys = isOurs();
+    await agent.focus();
+    await page.keyboard.press("ContextMenu");
+    await agent.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 0 });
+    equal(await keys, false);
+    await letGo();
+    await page.waitForTimeout(700);
+    equal(await menu(page).count(), 0);
+  } },
+
+  "whoever writes in the search of the list as the chat comes goes on writing there, and nothing of it is in the message box": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const letGo = await held(page), search = page.locator(".list").getByRole("searchbox"), box = page.locator(".composer textarea");
+    await open("/pane/pay/chat");
+    await search.click();
+    await page.keyboard.type("re");
+    await letGo();
+    await see(box);
+    await page.waitForTimeout(300);
+    await page.keyboard.type("fund");
+    deepEqual([await search.inputValue(), await box.inputValue()], ["refund", ""]);
+  } },
+
+  "a folder that is opened beside a pane has the keyboard, though the chat of that comes before it": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const letGo = await held(page), comes = await held(page, /\/assets\/boxes-[^/]+\.js$/), find = page.locator("[data-box]").getByRole("searchbox", { name: "Find a file by its name" });
+    await open("/pane/pay/chat");
+    await page.getByRole("link", { name: "Files", exact: true }).click();
+    // the chat first, and what was asked for only after that
+    await letGo();
+    await see(page.locator(".composer textarea"));
+    await comes();
+    await until(() => find.evaluate((find) => find === document.activeElement));
+    await page.waitForTimeout(500);
+    await page.keyboard.type("pay");
+    deepEqual([await find.inputValue(), await page.locator(".composer textarea").inputValue()], ["pay", ""]);
   } },
 
   "a tab that somebody chose not to close takes the keyboard nowhere when it goes later, and is asked about by the name it has": { ...PC, async walk({ page, pc, open }) {

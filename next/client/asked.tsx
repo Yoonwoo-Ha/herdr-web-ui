@@ -1,5 +1,6 @@
 import { type MouseEvent as Press, type ReactNode, useEffect, useRef, useState } from "react";
 import { asksMenu } from "./keys.ts";
+import { onMarked } from "./early.ts";
 import { type Choice, inside, row, useMenu, useSheet } from "./more.tsx";
 import { useNarrow } from "./parts.tsx";
 
@@ -14,12 +15,6 @@ export interface Asked { key: string; agent?: string | undefined; on: Element; x
 /** A finger rests at a place for as long as a menu takes. Whoever keeps this from going on has it, and calls for the `menu` or not (screens/order-rows.ts). */
 export const RESTS = "ovis:rests";
 export interface Rests { x: number; y: number; menu: () => void }
-
-/** Text that is marked on the page, and not in a terminal, lies under the pointer. */
-function onMarked({ clientX: x, clientY: y }: MouseEvent): boolean {
-  const selection = getSelection();
-  return selection !== null && !selection.isCollapsed && [...selection.getRangeAt(0).getClientRects()].some(({ left, right, top, bottom }) => left <= x && x <= right && top <= y && y <= bottom);
-}
 
 /**
  * The menu that is asked for over an element whose `data-menu` begins with one of `kinds`: by the right button, by the
