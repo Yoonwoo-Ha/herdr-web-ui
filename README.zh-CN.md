@@ -43,7 +43,7 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 2. **打开：** http://127.0.0.1:7317（有桌面的电脑上，安装程序会替你打开）。
 3. **运行时：** 在 Linux 和 macOS 上全新安装时安装并使用 herdr-core（有 Herdr 应用时用它自带的）；只要已有 herdr 或以前装过的 Ovis 插件，就继续用 herdr。有 Herdr 应用但它的 herdr-core 没有响应时也用 herdr，不会去下载 herdr-core。在 Windows 上，除非装了 herdr-core 而没有 herdr，安装程序都用 herdr，用其他方式启动的 Ovis 也用 herdr。在 **设置 > 运行时** 里可以看到当前用的是哪一个，在受支持的版本上也可以更改。
 
-**在手机上：** iPhone 应用已在 [App Store](https://apps.apple.com/app/id6824664162) 上架，Android 应用已在 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) 上架（也可通过签名的 [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play) 安装）。打开应用就是 **连接电脑** 页面。[手机设置 →](docs/guide.md#on-your-phone)
+**在手机上：** iPhone 应用已在 [App Store](https://apps.apple.com/app/id6824664162) 上架，Android 应用已在 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) 上架（也可通过签名的 [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play) 安装）。打开应用就是 **连接你的电脑** 页面。[手机设置 →](docs/guide.md#on-your-phone)
 
 <a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-zh.svg" alt="在 App Store 下载" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-zh.svg" alt="去 Google Play 商店下载" height="48"></a>
 
@@ -51,9 +51,9 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 
 用 GitHub、Google 或 Apple 登录你的 Ovis 账户（第一次登录即创建账户），账户里的电脑就会出现在你的其他设备上：iPhone 和 Android 应用，以及任意打开 [app.ovis.sh](https://app.ovis.sh) 的浏览器。应用与电脑在同一 Wi-Fi 或 Tailscale 上时直接连接；否则以及在浏览器中，通过端到端加密的 Ovis 中继连接，网络上无需任何设置。[账户如何工作 →](docs/guide.md#through-an-account)
 
-- **添加电脑。** 在这台电脑上打开 **设置 → 电脑和设备 → 添加连接 → Ovis 中继**，登录并选择 **将此电脑添加到我的账号**（同时会开启中继）。
-- **添加手机或其他设备。** 在该设备上登录同一账户并打开电脑。无需批准，登录就是钥匙。丢失的设备可在 **设置 → 电脑和设备 → 管理账号 → 设备 → 断开连接** 中从所有电脑移除。
-- **不用账户。** 也可以用 Tailscale、同一 Wi-Fi 或 SSH：在手机上选 **连接电脑** 中的 **Tailscale** 或 **SSH** 标签，在桌面上选 **添加连接 → 地址**。Android 应用可以自己通过 SSH 连接电脑，还能在那里安装 Ovis。[远程电脑 →](docs/guide.md#remote-pcs)
+- **添加电脑。** 在这台电脑上打开 **设置 → 电脑和设备 → 添加连接**，开启 Ovis 中继，然后在 **账号** 中登录并选择 **添加这台电脑**。
+- **添加手机或其他设备。** 在该设备上登录同一账户并打开电脑。无需批准，登录就是钥匙。丢失的设备可在 **设置 → 电脑和设备 → 管理账号** 中用 **移除** 从账号的所有电脑移除。用配对码建立的配对需在那台电脑上移除。
+- **不用账户。** 也可以用 Tailscale 或同一 Wi-Fi：在手机首页的 **电脑的链接或地址** 中输入地址，在桌面上选 **添加连接 → 按地址添加电脑**。[远程电脑 →](docs/guide.md#remote-pcs)
 
 ## 功能
 

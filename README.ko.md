@@ -43,7 +43,7 @@ Ovis는 에이전트가 돌아가는 바로 그 컴퓨터에서 실행되고, �
 2. **열기:** http://127.0.0.1:7317 (화면이 있는 PC라면 설치 프로그램이 대신 열어 줍니다).
 3. **런타임:** Linux와 macOS에 새로 설치하면 herdr-core를 설치해 씁니다(Herdr 앱이 있으면 그 앱의 것을 씁니다). herdr나 예전에 설치한 Ovis 플러그인이 있으면 herdr를 그대로 씁니다. Herdr 앱이 있어도 그 herdr-core가 응답하지 않으면 herdr를 쓰고, herdr-core를 내려받지 않습니다. Windows에서는 herdr-core만 있고 herdr가 없을 때를 빼고 herdr를 쓰며, 다른 방법으로 시작한 Ovis도 herdr를 씁니다. 어느 쪽인지는 **설정 > 런타임**에서 보고, 지원하는 릴리스에서는 바꿀 수 있습니다.
 
-**휴대폰에서:** iPhone 앱은 [App Store](https://apps.apple.com/app/id6824664162)에, Android 앱은 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app)에 있습니다(또는 서명된 [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play)). 앱을 열면 **PC 연결** 화면이 나옵니다. [휴대폰 설정 →](docs/guide.md#on-your-phone)
+**휴대폰에서:** iPhone 앱은 [App Store](https://apps.apple.com/app/id6824664162)에, Android 앱은 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app)에 있습니다(또는 서명된 [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play)). 앱을 열면 **내 PC 연결** 화면이 나옵니다. [휴대폰 설정 →](docs/guide.md#on-your-phone)
 
 <a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-ko.svg" alt="App Store에서 다운로드하기" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-ko.svg" alt="Google Play에서 다운로드" height="48"></a>
 
@@ -51,9 +51,9 @@ Ovis는 에이전트가 돌아가는 바로 그 컴퓨터에서 실행되고, �
 
 GitHub, Google, Apple 중 하나로 Ovis 계정에 로그인하세요(처음 로그인하면 계정이 만들어집니다). 그러면 계정에 든 컴퓨터가 내 다른 기기에 나타납니다. iPhone과 Android 앱, 그리고 [app.ovis.sh](https://app.ovis.sh)를 연 아무 브라우저에요. 앱은 컴퓨터와 같은 Wi-Fi나 Tailscale에 있으면 바로 연결되고, 그렇지 않을 때와 브라우저에서는 종단 간 암호화된 Ovis 릴레이를 거칩니다. 네트워크에는 따로 설정할 것이 없습니다. [계정이 하는 일 →](docs/guide.md#through-an-account)
 
-- **컴퓨터 추가.** 그 컴퓨터에서 **설정 → PC와 기기 → 연결 추가 → Ovis 릴레이**를 열어 로그인하고 **이 PC를 내 계정에 추가**를 고르세요(릴레이도 함께 켜집니다).
-- **휴대폰이나 다른 기기 추가.** 그 기기에서 같은 계정으로 로그인하고 컴퓨터를 여세요. 승인할 것은 없습니다. 로그인이 곧 열쇠입니다. 잃어버린 기기는 **설정 → PC와 기기 → 계정 관리 → 기기 → 연결 끊기**로 모든 컴퓨터에서 빼냅니다.
-- **계정 없이.** Tailscale, 같은 Wi-Fi, SSH로도 됩니다. 휴대폰에서는 **PC 연결**의 **Tailscale** 또는 **SSH** 탭, 데스크톱에서는 **연결 추가 → 주소**를 고르세요. Android 앱은 SSH로 컴퓨터에 직접 접속하고, 그 컴퓨터에 Ovis를 설치할 수도 있습니다. [원격 PC →](docs/guide.md#remote-pcs)
+- **컴퓨터 추가.** 그 컴퓨터에서 **설정 → PC와 기기 → 연결 추가**를 열어 Ovis 릴레이를 켠 다음, **계정**에서 로그인하고 **이 PC 추가**를 누르세요.
+- **휴대폰이나 다른 기기 추가.** 그 기기에서 같은 계정으로 로그인하고 컴퓨터를 여세요. 승인할 것은 없습니다. 로그인이 곧 열쇠입니다. 잃어버린 기기는 **설정 → PC와 기기 → 계정 관리**의 **제거**로 계정의 모든 컴퓨터에서 빼냅니다. 코드로 한 페어링은 그 컴퓨터에서 따로 제거합니다.
+- **계정 없이.** Tailscale이나 같은 Wi-Fi로도 됩니다. 휴대폰에서는 첫 화면의 **PC의 링크나 주소**에 주소를 넣고, 데스크톱에서는 **연결 추가 → 주소로 PC 추가**를 고르세요. [원격 PC →](docs/guide.md#remote-pcs)
 
 ## 기능
 

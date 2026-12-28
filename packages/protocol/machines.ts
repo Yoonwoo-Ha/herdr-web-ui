@@ -256,7 +256,7 @@ export interface MachineSettings {
 }
 /**
  * A device lost its access: revoked on this PC (`by` "pc", or the device that revoked it; docs/relay.md, "Ending access"),
- * or removed by an account record (`by` the member that signed it; docs/account.md, "Disconnect is the one control").
+ * or removed by an account record (`by` the member that signed it; docs/account.md, "Remove is the one control").
  * Told to driving streams only.
  */
 export interface DeviceRemovedEvent {
