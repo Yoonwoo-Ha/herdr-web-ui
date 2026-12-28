@@ -164,7 +164,7 @@ jobs:
       # CI verdict reads the pull request's current title (none in this run, but the called job asks for it)
       pull-requests: read
   render:
-    name: Demo render performance
+    name: Terminal render performance
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Setup and measurement trouble are diagnostic. Only an explicit slowdown can veto CI's verdict.
@@ -196,7 +196,7 @@ jobs:
           [[ "$baseline" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "tag=$baseline" >> "$GITHUB_OUTPUT"
       - id: measure
-        name: Compare with the last published Ovis release
+        name: Measure this commit, beside the last published Ovis release
         env:
           BASELINE: ${{ steps.baseline.outputs.tag }}
         run: |
@@ -207,15 +207,21 @@ jobs:
           git fetch --no-tags --depth=1 origin "refs/tags/$baseline"
           mkdir "$scratch/src"
           git archive FETCH_HEAD | tar -x -C "$scratch/src"
-          (
-            cd "$scratch/src"
-            bun install --frozen-lockfile
-            bun scripts/demo-build.ts "$scratch/demo"
-          )
+          beside=()
+          # v0.5.19 and older have none of these screens: then only this commit's own limit counts
+          if [ -d "$scratch/src/next/client" ]; then
+            (
+              cd "$scratch/src"
+              bun install --frozen-lockfile
+              bun run build
+            )
+            beside=("$scratch/src/dist" "$baseline")
+          fi
           bun install --frozen-lockfile
+          bun run build
           chrome=$(bash scripts/ci-chromium.sh)
           code=0
-          CHROME_PATH="$chrome" DEBUG=pw:browser bun scripts/render-bench.ts "$scratch/demo" "$baseline" || code=$?
+          CHROME_PATH="$chrome" DEBUG=pw:browser bun scripts/render-bench.ts dist "${beside[@]}" || code=$?
           if [ "$code" = 3 ]; then
             echo 'regressed=true' >> "$GITHUB_OUTPUT"
           fi
@@ -223,7 +229,7 @@ jobs:
       - name: Report when no measurement was possible
         if: ${{ always() && steps.measure.outcome != 'success' && steps.measure.outputs.regressed != 'true' }}
         run: |
-          printf '%s\n' '## Demo rendering' '' \
+          printf '%s\n' '## Terminal rendering' '' \
             '| Scene | Metric | Baseline median | Candidate median | Ratio |' \
             '| --- | --- | ---: | ---: | ---: |' \
             '| Inconclusive | No comparison | — | — | — |' \
@@ -277,7 +283,7 @@ jobs:
           UPGRADE_RESULT: ${{ needs.upgrade.result }}
         run: |
           if [ "$RENDER_REGRESSED" = true ]; then
-            echo '::error::Demo rendering regressed against the previous published release; see the render performance summary.' >&2
+            echo '::error::Terminal rendering is over its limit or regressed against the previous published release; see the render performance summary.' >&2
             exit 1
           fi
           if [ "$UPGRADE_RESULT" != success ]; then

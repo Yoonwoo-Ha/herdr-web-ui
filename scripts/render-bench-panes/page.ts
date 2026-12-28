@@ -1,7 +1,6 @@
-// The render bench's page: N real terminals in a 16:9 grid, made with the app's own options (useTerminalMount.ts) and
+// The render bench's page: N real terminals in a 16:9 grid, made with the app's own options (packages/terminal/index.ts) and
 // fed through write() as the attach stream feeds them. It uses only the terminal's constructor, open, fit, write and
 // onRender, so the same file measures the base revision too (render-bench.yml copies it there).
-import { measurableFontStack, openingFontStack, TERMINAL_FONT_STACK } from "../../apps/web/src/lib/fontFamily.ts";
 import { GhosttyTerminal } from "../../packages/terminal/ghostty/terminal.ts";
 
 export interface StreamResult {
@@ -66,7 +65,8 @@ async function setup(panes: number): Promise<void> {
     grid.append(host);
     const term = new GhosttyTerminal({
       cursorStyle: "block", cursorBlink: true, scrollback: 0, fontSize: 13,
-      fontFamily: measurableFontStack(openingFontStack(TERMINAL_FONT_STACK)),
+      // as next/client/terminal/settings.ts has it, without the client's own Latin and Korean faces, which this page has not
+      fontFamily: '"Ovis Powerline", "Symbols Nerd Font Mono", ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK KR", "D2Coding", monospace, "Malgun Gothic"',
       theme: {}, minimumContrastRatio: 4.5, macOptionClickForcesSelection: true,
     });
     term.open(host);

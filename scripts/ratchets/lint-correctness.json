@@ -431,7 +431,6 @@
   "scripts/release-asset.test.ts": 11,
   "scripts/release-assets.ts": 1,
   "scripts/release-ci-reuse.test.ts": 1,
-  "scripts/render-bench-page.ts": 1,
   "scripts/render-bench.ts": 1,
   "scripts/replay-clipboard-demo-regression.ts": 1,
   "scripts/repo-diff-browser-qa.ts": 3,
