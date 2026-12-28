@@ -5613,11 +5613,13 @@ export const WAYS: Ways = {
     for (const pane of ["pay", "export", "retry"]) pc.terminal(pane).print("$ ");
     const goes = (path: string): Promise<unknown> => page.evaluate((path) => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }, path);
     const leads = (pane: string): Promise<string[]> => page.locator(`a[href$='/pane/${pane}'], a[href$='/pane/${pane}/terminal']`).evaluateAll((all) => [...new Set(all.map((a) => new URL((a as HTMLAnchorElement).href).pathname))]);
+    // the list marks the pane that is drawn, with the face it is drawn with: a page that is slow to begin has not drawn each one it was led past
+    const isDrawn = (path: string): Promise<void> => see(page.locator(`.agents a[aria-current=page][href$='${path}']`));
     await open("/pane/pay/chat");
+    await isDrawn("/pane/pay/chat");
     for (const path of ["/pane/pay/terminal", "/pane/export/chat", "/pane/export/terminal", "/pane/retry/chat"]) {
       await goes(path);
-      await until(() => page.url().endsWith(path));
-      await Bun.sleep(200);
+      await isDrawn(path);
     }
     for (const pane of ["pay", "export"]) await until(async () => JSON.stringify(await leads(pane)) === JSON.stringify([`/pane/${pane}/terminal`]));
     await goes("/settings/chat");
@@ -5626,7 +5628,7 @@ export const WAYS: Ways = {
     for (const pane of ["pay", "export"]) await until(async () => JSON.stringify(await leads(pane)) === JSON.stringify([`/pane/${pane}`]));
     // one that is switched after that stays as it was left
     await goes("/pane/export/terminal");
-    await Bun.sleep(200);
+    await isDrawn("/pane/export/terminal");
     await goes("/pane/retry/chat");
     await until(async () => JSON.stringify(await leads("export")) === JSON.stringify(["/pane/export/terminal"]));
   } },
