@@ -8,7 +8,7 @@ const en = {
   cleared: "This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.",
   link: "Link or address of a PC", how: "On your PC open Settings → PCs & devices → Add a connection. Scan the QR code with this phone's camera, or paste its link here. For a six-digit code open the address of the PC, which asks for it.",
   howApp: "On your PC open Settings → PCs & devices → Add a connection, and scan the QR code. For a six-digit code type the address of the PC, which asks for it.",
-  open: "Open", scan: "Scan a QR code", point: "Point at the QR code on the PC's screen", others: "Other PCs",
+  open: "Open", on: "On", off: "Off", scan: "Scan a QR code", point: "Point at the QR code on the PC's screen", others: "Other PCs",
   pair: (name: string) => `Connect this device to “${name}”?`, pcId: (id: string) => `PC ID: ${id}`, only: "Go on only if you made this link or QR code yourself, or know who did. This device can then use the PC as you do there.",
   alone: "This device gets a key of its own for that PC.", needsAccount: "This PC joins an Ovis account with it. Sign in first.", toAccount: (by: string, id: string) => `The PC and this device join your account: ${by}, ${id}.`, yes: "Connect", pairing: "Connecting…",
   blocked: {
@@ -31,7 +31,7 @@ const ko: typeof en = {
   cleared: "이 브라우저에 Ovis 로그인과 페어링이 더 이상 없어요. 브라우저가 사이트 데이터를 지우기도 해요. PC와 세션은 그대로이니 다시 로그인하거나 페어링하세요.",
   link: "PC의 링크나 주소", how: "PC에서 설정 → PC와 기기 → 연결 추가를 여세요. QR 코드를 휴대폰 카메라로 스캔하거나 링크를 여기에 붙여 넣으세요. 6자리 코드는 PC 주소를 열면 물어봐요.",
   howApp: "PC에서 설정 → PC와 기기 → 연결 추가를 열고 QR 코드를 스캔하세요. 6자리 코드가 있으면 PC 주소를 입력하세요. 그 화면에서 물어봐요.",
-  open: "열기", scan: "QR 코드 스캔", point: "PC 화면의 QR 코드를 비추세요", others: "다른 PC",
+  open: "열기", on: "켜짐", off: "꺼짐", scan: "QR 코드 스캔", point: "PC 화면의 QR 코드를 비추세요", others: "다른 PC",
   pair: (name) => `이 기기를 “${name}”에 연결할까요?`, pcId: (id) => `PC ID: ${id}`, only: "직접 만든 링크나 QR 코드이거나, 누가 만들었는지 알 때만 계속하세요. 연결하면 이 기기에서 그 PC를 똑같이 쓸 수 있어요.",
   alone: "이 기기에 그 PC용 키가 따로 만들어져요.", needsAccount: "이 PC는 연결하면서 Ovis 계정에 추가돼요. 먼저 로그인하세요.", toAccount: (by, id) => `PC와 이 기기가 내 계정에 추가돼요: ${by}, ${id}.`, yes: "연결", pairing: "연결하는 중…",
   blocked: {
@@ -54,7 +54,7 @@ const ja: typeof en = {
   cleared: "このブラウザーにはOvisのサインインとペアリングが残っていません。ブラウザーはサイトのデータを消すことがあります。PCとセッションはそのままなので、もう一度サインインするかペアリングしてください。",
   link: "PC のリンクまたはアドレス", how: "PC で 設定 → PCとデバイス → 接続を追加 を開きます。QR コードをスマートフォンのカメラで読み取るか、リンクをここに貼り付けてください。6 桁のコードは、PC のアドレスを開くと入力できます。",
   howApp: "PC で 設定 → PCとデバイス → 接続を追加 を開き、QR コードを読み取ってください。6 桁のコードがある場合は PC のアドレスを入力してください。開いた画面で入力できます。",
-  open: "開く", scan: "QR コードを読み取る", point: "PC の画面の QR コードに向けてください", others: "ほかの PC",
+  open: "開く", on: "オン", off: "オフ", scan: "QR コードを読み取る", point: "PC の画面の QR コードに向けてください", others: "ほかの PC",
   pair: (name) => `このデバイスを「${name}」に接続しますか?`, pcId: (id) => `PC の ID: ${id}`, only: "自分で作ったリンクや QR コード、または作った人がわかる場合だけ続けてください。接続すると、このデバイスからその PC を同じように使えます。",
   alone: "このデバイスに、その PC 専用の鍵が作られます。", needsAccount: "この PC は接続と同時に Ovis アカウントに追加されます。先にサインインしてください。", toAccount: (by, id) => `PC とこのデバイスがアカウントに追加されます: ${by}、${id}。`, yes: "接続", pairing: "接続しています…",
   blocked: {
@@ -77,7 +77,7 @@ const zh: typeof en = {
   cleared: "此浏览器中已没有你的 Ovis 登录和配对：浏览器有时会清除网站数据。你的电脑和会话都未受影响，请重新登录或配对。",
   link: "电脑的链接或地址", how: "在电脑上打开 设置 → 电脑和设备 → 添加连接。用手机相机扫描二维码，或将链接粘贴到此处。如果是六位代码，请打开电脑的地址，那里会要求输入。",
   howApp: "在电脑上打开 设置 → 电脑和设备 → 添加连接，然后扫描二维码。如果是六位代码，请输入电脑的地址，那里会要求输入。",
-  open: "打开", scan: "扫描二维码", point: "对准电脑屏幕上的二维码", others: "其他电脑",
+  open: "打开", on: "在线", off: "离线", scan: "扫描二维码", point: "对准电脑屏幕上的二维码", others: "其他电脑",
   pair: (name) => `将此设备连接到“${name}”？`, pcId: (id) => `电脑 ID：${id}`, only: "仅当链接或二维码是你自己创建的，或你知道是谁创建的，才继续。连接后，此设备可以像你在那里一样使用那台电脑。",
   alone: "此设备会获得一个专用于那台电脑的密钥。", needsAccount: "这台电脑会在连接时加入 Ovis 账号。请先登录。", toAccount: (by, id) => `这台电脑和此设备将加入你的账号：${by}，${id}。`, yes: "连接", pairing: "正在连接…",
   blocked: {

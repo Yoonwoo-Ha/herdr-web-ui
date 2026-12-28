@@ -28,7 +28,7 @@ import { carry, fitting } from "../upload.ts";
 import { afresh, whole } from "../whole.ts";
 import { type Use, used } from "../used.ts";
 import { brought, useViewEnds } from "../view.ts";
-import { fetch } from "../way.ts";
+import { APP, fetch } from "../way.ts";
 import { t } from "./words.ts";
 import { KeyBar, NoKeys } from "./bar.tsx";
 import { fontsReady, type Opened, type Shown, TerminalBox } from "./box.ts";
@@ -267,6 +267,12 @@ function said({ box, line: { state, since, held, secret, unsure, caught, confirm
 
 const CONTROL = /\p{Cc}/u;
 
+/** Whether the browser keeps the clipboard from this page and will not ask about it again: only its settings change that. Firefox and Safari do not tell, and an app has no such settings. */
+const isShut = async (): Promise<boolean> => {
+  // an older browser has no permissions, and some that have them do not know this one, which one of them says before it answers
+  try { return !APP && (await navigator.permissions.query({ name: "clipboard-read" as PermissionName })).state === "denied"; } catch { return false; }
+};
+
 /** What the clipboard has: pictures only where there is no text, as one from a page brings its address along. */
 async function copied(): Promise<{ text: string; pictures: File[] }> {
   const { clipboard } = navigator;
@@ -399,7 +405,7 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
   };
   const paste = async (): Promise<void> => {
     let text: string, pictures: File[];
-    try { ({ text, pictures } = await copied()); } catch { return box?.note(t.cannotPaste); }
+    try { ({ text, pictures } = await copied()); } catch { return box?.note(await isShut() ? t.clipboardShut : t.cannotPaste); }
     // as it is by now, and not before the browser had asked for its permission
     if (pictures.length > 0) void files.current(pictures, to);
     else if (text) put.current(text, to);

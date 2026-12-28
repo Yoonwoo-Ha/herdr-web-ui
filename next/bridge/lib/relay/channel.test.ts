@@ -344,7 +344,7 @@ it("ends a relay probe within its offline grace once the relay says no PC is con
     socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), ...assigned }));
     for (let ms = 0; ms <= 8_000; ms += 250) {
       await flush();
-      if (found !== null) return { ms, kind: (found as { kind: string }).kind };
+      if (found !== null) return { ms, ...(found as Awaited<ReturnType<typeof probePc>>) };
       jest.advanceTimersByTime(250);
     }
     return null;
@@ -360,7 +360,7 @@ it("ends a relay probe within its offline grace once the relay says no PC is con
   }).toEqual({
     skipped: { ms: 0, kind: "silent" },
     lastCandidate: { ms: 2_000, kind: "silent" },
-    pcThere: { ms: 8_000, kind: "silent" },
+    pcThere: { ms: 8_000, kind: "silent", pcOnline: true },
     oldRelay: { ms: 8_000, kind: "silent" },
     noGraceAsked: { ms: 8_000, kind: "silent" },
     direct: { ms: 8_000, kind: "silent" },

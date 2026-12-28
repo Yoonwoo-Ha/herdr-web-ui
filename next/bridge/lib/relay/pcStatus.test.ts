@@ -52,6 +52,11 @@ describe("checking a saved PC", () => {
     expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "silent" } }).probe)).toEqual({ kind: "offline", reason: "relay", relayAnswered: true, at: expect.any(Number) });
   });
 
+  it("says so where a relay has the PC connected and it only did not answer in time", async () => {
+    for (const [first, second] of [[{ kind: "silent", pcOnline: true }, { kind: "silent" }], [{ kind: "silent" }, { kind: "silent", pcOnline: true }]] as const)
+      expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": first, "wss://relay.ovis.sh": second }).probe)).toEqual({ kind: "offline", reason: "pc", pcOnline: true, at: expect.any(Number) });
+  });
+
   it("passes a relay's refusal on as a refusal, not as a relay this device could not reach", async () => {
     expect(await checkPc(device({ relay: "wss://relay.example" }), { relay: socket }, probes({ "wss://relay.example": { kind: "refused" } }).probe)).toEqual({ kind: "offline", reason: "refused", at: expect.any(Number) });
   });

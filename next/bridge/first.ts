@@ -16,9 +16,10 @@ import { trySignInKey } from "./lib/account/signInKey.ts";
 import { appShell, STORE_PAGES } from "./lib/appShell.ts";
 import { callNative, hasNativeMethod, hasNativePlugin, inNativeApp } from "./lib/nativeApp.ts";
 import { thisDeviceLabel } from "./lib/phone.ts";
+import { nativeDirectSocket } from "./lib/relay/directSocket.ts";
 import { clearPcRefusal } from "./lib/relay/pcRefusals.ts";
 import { firstTabVisit, markTabVisited } from "./lib/relay/shellRoute.ts";
-import { iosBrowserTab, shellEntry, signInEntry } from "./lib/relay/shellState.ts";
+import { iosBrowserTab, keyIdOf, shellEntry, signInEntry } from "./lib/relay/shellState.ts";
 import { asOf } from "./joins.ts";
 import { lasts } from "./lasting.ts";
 import { PhonePcs } from "./pcs.ts";
@@ -112,6 +113,19 @@ async function visit(id: string, signal: AbortSignal, again = false): Promise<Re
   return visit(id, signal, true);
 }
 
+/** Its word at the handshake, before anybody signs in there: a PC that lets this device in no more is on as well. */
+async function isOn(id: string, signal: AbortSignal): Promise<boolean | null> {
+  const pc = await until(pcs.find(id), signal);
+  if (!pc) return null;
+  const { server_id, name, relay, browser, saved } = pc.candidate, key = browser?.serverPublicKey ?? saved?.serverPublicKey, direct = nativeDirectSocket();
+  // one whose key is not the one that its id names is nobody to ask
+  if (key === undefined || keyIdOf(key) !== server_id) return null;
+  const { checkPc } = await import("./lib/relay/pcStatus.ts");
+  const found = await checkPc({ server_id, server_public_key: key, relay, ...name !== null && { name }, ...saved?.direct && { direct: saved.direct } }, { signal, relay: (url) => new WebSocket(url), ...direct && { direct } });
+  // without a relay that answered nobody knows, nor where one says that it is there and it only did not answer in time
+  return found.kind === "answered" ? true : found.reason === "pc" && !found.pcOnline ? false : null;
+}
+
 const who = async (): Promise<AccountSession | null> => await indexedAccountService.session() ?? null;
 async function pair(as: string | null, signal: AbortSignal): Promise<Refused | Blocked | null> {
   if (!asked) return "unknown";
@@ -185,7 +199,7 @@ async function start(): Promise<void> {
     drop: () => { asked = null; },
     pcs: () => shown.list().flatMap(({ server, name }) => server ? [{ id: server, name: name || server.slice(0, 8) }] : []),
     follow: (changed) => { shown.follow(changed); },
-    visit, pair, open,
+    isOn, visit, pair, open,
     ...platform && { store: STORE_PAGES[platform] },
     ...hasNativePlugin(SCANNER) && { scan },
   });

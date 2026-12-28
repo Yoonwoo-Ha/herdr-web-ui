@@ -4458,6 +4458,21 @@ export const TERMINAL_WAYS: Ways = {
     notEqual(terminal.typed, "\x03");
   } },
 
+  "a paste that the browser refuses says so, and where it will not ask again, that its settings allow it": { async walk({ page, pc, open }) {
+    await page.addInitScript(`globalThis.state = "denied"; const refuses = async () => { throw new DOMException("no", "NotAllowedError"); };
+      Object.defineProperty(navigator, "clipboard", { value: { read: refuses, readText: refuses } }); navigator.permissions.query = async () => ({ state });`);
+    pc.terminal("pay").print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    const paste = page.getByRole("button", { name: "Paste", exact: true });
+    await tap(paste);
+    await see(page.getByText("Not pasted: the browser blocks the clipboard here. Allow it in this site's settings."));
+    await page.evaluate("state = 'prompt'");
+    await tap(paste);
+    await see(page.getByText("Not pasted: the browser did not allow it"));
+    equal(pc.terminal("pay").typed, "");
+  } },
+
   "where herdr itself copies no mark, to let go of one copies nothing, and it stays until Ctrl+C has": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     await page.addInitScript("globalThis.taken = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { taken.push(text); } } })");
     pc.gone("question:q1");

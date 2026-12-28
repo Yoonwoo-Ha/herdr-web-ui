@@ -84,7 +84,9 @@ async function oldShell(): Promise<string> {
   return into;
 }
 const now = servePagesSite(shell, 0), old = servePagesSite(await oldShell(), 0);
-let site = now, carries = false, edits = false, changed = 0, sockets = 0;
+let site = now, carries = false, edits = false, changed = 0;
+/** The addresses at which the relay was asked for a PC, each of which names it. */
+const dialled: string[] = [];
 // what a route below does not answer finds no address: a browser asks for where it was sent on to by itself
 const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"] });
 const faults: string[] = [], sent: string[] = [], logged: string[] = [];
@@ -109,7 +111,7 @@ async function device(more: Parameters<typeof browser.newContext>[0] = {}): Prom
     await route.fulfill({ status: answer.status, headers: { ...Object.fromEntries(answer.headers), "access-control-allow-origin": APP }, body: Buffer.from(await answer.arrayBuffer()) });
   });
   await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => {
-    sockets += 1;
+    dialled.push(ws.url());
     // as a relay does that writes into what the two agree on: the PC reads the same, and has got other bytes
     const edited = new Proxy(ws, { get: (from, key) => key !== "onMessage" ? Reflect.get(from, key, from).bind(from) : (hears: (message: string | Buffer) => void) => { from.onMessage((message) => {
       const text = message.toString();
@@ -189,13 +191,14 @@ try {
     await page.getByRole("alert").getByText(words).waitFor();
   }
   const forged = { ...second, server_public_key: first.server_public_key };
-  const opened = sockets;
+  /** The list looks whether the PCs that are known answer, but for nobody else. */
+  const isDialled = (): boolean => dialled.some((url) => url.includes(second.server_id));
   await page.getByLabel("Link or address of a PC").fill(links(forged));
   await button(page, "Open").tap();
   await read(page);
   await button(page, "Connect").tap();
   await page.getByRole("alert").getByText("The key in this link is not that PC's.").waitFor();
-  assert.deepEqual([enrolled(laptop), sockets], [0, opened], "nothing is paired, nor is anybody asked");
+  assert.deepEqual([enrolled(laptop), isDialled()], [0, false], "nothing is paired, nor is anybody asked");
   await button(page, "Cancel").tap();
   await page.getByLabel("Link or address of a PC").fill(links(second));
   await button(page, "Open").tap();
@@ -203,13 +206,23 @@ try {
   await read(page);
   await button(page, "Connect").tap();
   await inNew(page, second.server_id);
-  assert.equal(enrolled(laptop), 1);
+  assert.deepEqual([enrolled(laptop), isDialled()], [1, true]);
   note("a pasted link pairs the second PC, and what is no such link, is damaged or forged pairs nothing");
 
   await page.goto(`${APP}/#pcs`);
   await button(page, "Laptop").waitFor();
+  /** What the list says of one, beside its name. */
+  const isSaid = (name: string, word: string) => page.getByRole("listitem").filter({ hasText: name }).getByRole("status").filter({ hasText: word });
+  for (const name of ["Desk", "Laptop"]) await isSaid(name, "On").waitFor({ timeout: 30_000 });
   await shot(page, "pcs");
   await laptop.off();
+  // a PC is asked once in a minute, whichever page of this browser asks
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (/^ovis:first-on:|^ovis-pc-check-opened$/.test(key)) localStorage.removeItem(key); });
+  await page.reload();
+  await isSaid("Laptop", "Off").waitFor({ timeout: 60_000 });
+  await isSaid("Desk", "On").waitFor({ timeout: 30_000 });
+  await shot(page, "pcs-one-off");
+  note("the list says which PC is on");
   await button(page, "Laptop").tap();
   await page.getByRole("alert").getByText("The PC does not answer.").waitFor({ timeout: 60_000 });
   await shot(page, "off");
