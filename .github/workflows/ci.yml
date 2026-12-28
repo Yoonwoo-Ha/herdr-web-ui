@@ -67,7 +67,26 @@ jobs:
             # a queue run whose pull request cannot be named would pass CI verdict unchecked: it fails instead
             echo "::error::merge queue ref $GITHUB_REF names no pull request"; exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # It takes some 10 s. Twice GitHub sent nothing more in the midst of it, until the job's five minutes were over, and
+      # all behind it was skipped: git gives up after 20 s of silence, and it is made once more.
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
+        continue-on-error: true
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '20'
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - if: steps.checkout.outcome != 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '20'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
