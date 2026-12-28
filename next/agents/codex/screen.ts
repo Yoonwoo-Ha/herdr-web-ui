@@ -105,9 +105,12 @@ function columns(rows: readonly Row[], pane: number): Asked["options"] | null {
 export const question = (screen: Screen): Asked | null | false =>
   dialogOn(screen)?.asked ?? (asides(screen) ? false : null);
 
+/** Under its name Codex 0.180 lets dots of Braille drift over a new conversation for a quarter of a minute, also through its input line, which takes words all the while. */
+const withoutDots = (screen: Screen): Screen => />_ OpenAI Codex \(v\d/.test(Bun.stripANSI(screen)) ? screen.replace(/[\u2801-\u28ff]/g, " ") : screen;
+
 /** Those that wait beside its work: the same words further up are somebody's. */
-export function asides(screen: Screen): number | null {
-  const lines = linesOf(screen), at = dialogOn(screen) || input(screen) === null ? undefined : composer(lines)?.[0];
+export function asides(given: Screen): number | null {
+  const screen = withoutDots(given), lines = linesOf(screen), at = dialogOn(screen) || input(screen) === null ? undefined : composer(lines)?.[0];
   if (at === undefined) return null;
   const over = lines.slice(0, at).filter((line, row) => line && !(row === at - 1 && /^─+$/.test(line)));
   // its key stands under them, where there is one
@@ -139,8 +142,8 @@ export function press(screen: Screen, { options, text, over }: Choice): Press | 
  * The composer stands over the line with the model and the folder, between two rules, or on a background of its own
  * where the terminal has told Codex its colours. Its own words in it are grey; without colours nobody can tell.
  */
-export function input(screen: Screen): "empty" | "draft" | null {
-  const raw = screen.split(/\r?\n/), lines = linesOf(screen), [at] = composer(lines) ?? [];
+export function input(given: Screen): "empty" | "draft" | null {
+  const screen = withoutDots(given), raw = screen.split(/\r?\n/), lines = linesOf(screen), [at] = composer(lines) ?? [];
   if (at === undefined) return null;
   const [mark, ...typed] = cells(raw[at]!).filter(({ char }) => char.trim());
   if (mark!.char === "!") return "draft";
@@ -150,13 +153,13 @@ export function input(screen: Screen): "empty" | "draft" | null {
 }
 
 export function written(screen: Screen): string | null {
-  const lines = linesOf(screen), at = composer(lines);
+  const lines = linesOf(withoutDots(screen)), at = composer(lines);
   return at && lines.slice(...at).join("\n").replace(/^[^!]/, "").trim();
 }
 
 /** Whether a recognised list or view covers part of the screen and takes the first Esc. */
-export function covers(screen: Screen): boolean {
-  const raw = screen.split(/\r?\n/), lines = linesOf(screen), at = composer(lines);
+export function covers(given: Screen): boolean {
+  const screen = withoutDots(given), raw = screen.split(/\r?\n/), lines = linesOf(screen), at = composer(lines);
   if (!at) return /\b(?:esc|q) (?:to )?(?:back|cancel|close|exit|dismiss|skip)\b/i.test(joined(lines.filter(Boolean).slice(-3)));
   const rule = at[0] - 1;
   if (!/^─+$/.test(lines[rule] ?? "")) return false;

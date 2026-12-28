@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { codex } from "./agent.ts";
-import { asides, input, isBeside, isUp, leaves, press, question, recap } from "./screen.ts";
+import { asides, input, isBeside, isUp, leaves, press, question, recap, written } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/0.179.0-${name}.ansi`, import.meta.url), "utf8");
 const option = (id: string): Choice => ({ options: [id], text: null });
@@ -14,6 +14,14 @@ it("knows that Codex makes its conversation shorter by its own line, and not by 
   // Codex 0.179.0 at `/compact`
   const at = (line: string): string => `• Two of four are done.\n\n${line}\n  └ Making room to continue.\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop\n`;
   expect(["• Compacting context (4s • esc to interrupt)", "◦ Compacting context (1m 4s • esc to interrupt)", "• Working (4s • esc to interrupt)", "• Context compacted", "• Compacting context is what it does then"].map((line) => codex.compacts!(at(line)))).toEqual([true, true, false, false, false]);
+});
+
+it("finds the line for messages of a new conversation under the dots that drift over it, and what somebody wrote there", () => {
+  // Codex 0.180.0 after `/new`
+  const at = (line: string): string => `  >_ OpenAI Codex (v0.180.0)\n     ~/shop\n     ⠈⠙⠛⠿\n\n\x1b[1m›\x1b[0m\x1b[2m⠁\x1b[0m${line}  \x1b[2m⠈       ⠂\x1b[0m\n   \x1b[2m⠠\x1b[0m\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
+  expect(input(at("\x1b[2mAsk Codex to do anything\x1b[0m"))).toBe("empty");
+  expect(input(at("fix it"))).toBe("draft");
+  expect(written(at("fix it"))).toBe("fix it");
 });
 
 it("knows by its own count that commands run on", () => {
