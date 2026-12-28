@@ -474,7 +474,8 @@ export const PAGE_WAYS: Ways = {
     await linesOf(page).evaluate((box) => { box.dataset["was"] = "here"; });
     pc.off = true;
     pc.cut();
-    await see(page.getByText(/Reconnecting|Not connected|Cannot reach|Connection lost|Offline/).first());
+    // said of the PC: a terminal says that it lost its line only where it had one
+    await see(page.getByText("No connection", { exact: true }).first());
     const stands = (): Promise<unknown[]> => inBox.locator("pre.lines").evaluate((box) => [box.dataset["was"], box.scrollTop, box.textContent]);
     equal(JSON.stringify(await stands()), JSON.stringify(["here", place, pc.files.get(path)]));
     pc.off = false;

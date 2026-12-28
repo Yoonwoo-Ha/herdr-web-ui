@@ -12357,6 +12357,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
       globalThis.going = new Set();
       IDBDatabase.prototype.transaction = function (...asked) {
         const all = transaction.apply(this, asked);
+        // what this device knows of its PCs and accounts stands in another one, which is read for a moment and holds up no chat
+        if (this.name !== "ovis-next") return all;
         going.add(all);
         all.addEventListener("complete", () => going.delete(all));
         return all;
@@ -18140,14 +18142,18 @@ export async function openList(page: Page, open: Way["open"]): Promise<void> {
 }
 /** Writes down where the paragraph that begins so stands in each picture of the page, once that is drawn: what a script still mends before nobody sees. */
 const framesOf = (page: Page, begins: string): Promise<unknown> => page.addInitScript((begins) => {
-  const frames: { top: number; width: number }[] = [], { port1: drawn, port2: next } = new MessageChannel();
+  const frames: { top: number; width: number }[] = [];
   Object.assign(globalThis, { frames });
-  drawn.onmessage = () => {
+  // what it says first of each is how that stands in the very picture that is drawn then. Whoever looks by themselves may do so when letters have come and the page has not gone by them yet
+  const look = (): void => {
     const box = document.querySelector(".chat .scroller"), p = box && [...box.querySelectorAll("p")].find((one) => one.textContent.startsWith(begins));
-    if (box && p) frames.push({ top: p.getBoundingClientRect().top, width: Math.round(box.clientWidth) });
-    requestAnimationFrame(() => { next.postMessage(0); });
+    if (box && p) {
+      const { clientWidth } = box, seen = new IntersectionObserver(([one]) => { seen.disconnect(); frames.push({ top: one!.boundingClientRect.top, width: Math.round(clientWidth) }); });
+      seen.observe(p);
+    }
+    requestAnimationFrame(look);
   };
-  next.postMessage(0);
+  look();
 }, begins);
 /** Whether the settings stand at `group`, to which a link led: at the top of what scrolls, or as far up as the end of the page lets it, and with the keyboard. */
 async function standsAt(page: Page, group: string): Promise<void> {
