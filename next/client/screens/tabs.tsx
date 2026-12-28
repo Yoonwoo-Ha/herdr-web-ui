@@ -9,10 +9,12 @@ import { go } from "../go.ts";
 import { useNeedsList } from "../list-live.ts";
 import { composes, written } from "../keys.ts";
 import { later } from "../later.ts";
+import { bringKeys, isPassed, leadTo, letGo, typeAhead } from "../keys-ahead.ts";
 import { change as ask, type Outcome } from "../layout.ts";
 import type { ScreenProps } from "../main.tsx";
 import { type Choice, More, useKept } from "../more.tsx";
 import { joins } from "../moves.ts";
+import { uuid } from "../outbox.ts";
 import { Mark, SMALL, StatusSign, TOOL, useNarrow } from "../parts.tsx";
 import { isLocked, lock, lockedBy, useLocks } from "../locks.ts";
 import type { PcView } from "../pc.ts";
@@ -29,7 +31,6 @@ import { lastOf, viewed } from "../workspaces.ts";
 import type { Onto } from "./draw.ts";
 
 const useSure = later(() => import("../sure.tsx"));
-const useAhead = later(() => import("../typed-ahead.ts"));
 export function Ask(asked: ComponentProps<NonNullable<ReturnType<typeof useSure>>["Sure"]>) {
   const part = useSure();
   useBackMeanwhile(asked.onClose, !part);
@@ -67,29 +68,31 @@ export interface Layout {
 
 /** `own`: the PC the page belongs to, which keeps the pins of the tabs. */
 export function useLayout(own: PcView, pc: PcView | undefined, workspace: Workspace | undefined, shown: Pane | undefined, drafts: Drafts): Layout {
-  const [made, setMade] = useState<{ pane: string; from: string } | null>(null), [named, setNamed] = useState<{ key: string; count: string } | null>(null);
+  const [made, setMade] = useState<{ pane: string; from: string; as: string } | null>(null), [named, setNamed] = useState<{ key: string; count: string } | null>(null);
   /** This PC as it counts now: in its next run its tabs and panes are others. */
   const count = `${pc?.address}|${pc && countOf(pc)}`, naming = named?.count === count ? named.key : null, name = (key: string | null): void => setNamed(key === null ? null : { key, count });
   const [failed, setFailed] = useState<string | null>(null), [asked, setAsked] = useState<{ tab: Tab; pane: string | undefined; ending: string; text: string; /** It says what an agent does there: the PC need not look once more. */ told: boolean; /** What was looked at then. */ on: string | undefined } | null>(null);
   /** What is being closed, tabs and panes, by its PC: it does not count for what is left. */
-  const [going, setGoing] = useState<readonly string[]>([]), ahead = useAhead();
+  const [going, setGoing] = useState<readonly string[]>([]);
+  useEffect(bringKeys, []);
   useSyncExternalStore(placings.subscribe, placings.now);
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // the pane it made is opened as soon as the PC tells of it, for somebody who still is where it was asked for
   useEffect(() => {
     if (!made || !pc || (made.from === screenAt(location.href) && !paneOf(pc, made.pane))) return;
     setMade(null);
-    if (made.from !== screenAt(location.href)) return ahead?.letGo(made.from);
+    if (made.from !== screenAt(location.href)) return letGo(made.as);
+    if (isPassed(made.as)) return;
     const link = linkTo(pc, made.pane, "terminal");
-    go(link, true, ahead?.leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made.pane)}`, made.from, screenAt(link)) === false);
+    go(link, true, leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made.pane)}`, made.as, screenAt(link)) === false);
   });
   // one that ended at once is never told of
   const live = pc?.connection === "live";
   useEffect(() => {
     if (!made || !live) return;
-    const timer = setTimeout(() => { setMade(null); ahead?.letGo(made.from); setFailed(t.startedAndGone); }, 10_000);
+    const timer = setTimeout(() => { setMade(null); letGo(made.as); setFailed(t.startedAndGone); }, 10_000);
     return () => clearTimeout(timer);
-  }, [made, live, ahead]);
+  }, [made, live]);
   /** What is looked at: two PCs may count their panes alike, and one that begins anew counts them from the first again. */
   const at = shown && `${count}|${shown.id}`, now = useRef(at), stands = `${count}|${workspace?.id}`, there = useRef(stands), open = useRef(false);
   there.current = stands;
@@ -98,11 +101,13 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
 
   const send = async (what: Change): Promise<Outcome> => {
     setFailed(null);
-    const from = screenAt(location.href), makes = what.do === "new_tab" || what.do === "split";
-    if (makes) ahead?.typeAhead(from);
+    const from = screenAt(location.href), as = uuid(), makes = what.do === "new_tab" || what.do === "split";
+    if (makes) typeAhead(as);
     const outcome = await ask(pc!.address, what);
-    if (makes && !("pane" in outcome && outcome.pane)) ahead?.letGo(from);
-    if ("pane" in outcome && outcome.pane !== null) setMade({ pane: outcome.pane, from });
+    if (makes && !("pane" in outcome && outcome.pane)) letGo(as);
+    // the answer to an earlier one may come last
+    const passed = isPassed(as);
+    if ("pane" in outcome && outcome.pane !== null) { const { pane } = outcome; setMade((later) => passed && later ? later : { pane, from, as }); }
     return outcome;
   };
   const change = async (what: Change): Promise<boolean | null> => {

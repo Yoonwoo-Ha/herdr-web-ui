@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { go } from "../go.ts";
-import { later } from "../later.ts";
+import { isPassed, leadTo, letGo, typeAhead } from "../keys-ahead.ts";
 import { change as ask } from "../layout.ts";
+import { uuid } from "../outbox.ts";
 import type { PcView } from "../pc.ts";
 import { linkTo, paneOf } from "../pcs.ts";
 import { runOf } from "../run.ts";
@@ -11,14 +12,14 @@ import { folderFor } from "./new-space-parts.ts";
 import type { NewSpace } from "./plus.tsx";
 import { Failed } from "./tabs.tsx";
 
-const useAhead = later(() => import("../typed-ahead.ts"));
-
 interface Pending {
   /** Once the PC has answered. */
   pane?: string;
   /** What the PC ran as it was asked for: a later run gives the ids of its panes out again. */
   run: string | undefined;
   from: string;
+  /** What is typed for it goes by this. */
+  as: string;
   op: number;
   /** Somebody went elsewhere since they asked for it, also if they came back. */
   left: boolean;
@@ -44,7 +45,6 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
   /** Global type-ahead ownership token only; never suppresses another PC's pending navigation. */
   const latestOpRef = useRef(0);
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const ahead = useAhead();
 
   // Open a newly created terminal once its PC reports it (including exact-pane late arrivals), and clean up removed PCs.
   useEffect(() => {
@@ -63,12 +63,12 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
           map.delete(address);
           if (!isLate) madeChanged = true;
           else { uncertainRef.current.delete(address); setNotice((current) => current && current.pc === address ? null : current); }
-          if (!isLate && entry.op === latestOpRef.current) ahead?.letGo(entry.from);
+          if (!isLate && entry.op === latestOpRef.current) letGo(entry.as);
           continue;
         }
         if (!entry.left && entry.from !== now) {
           entry.left = true;
-          if (!isLate && entry.op === latestOpRef.current) ahead?.letGo(entry.from);
+          if (!isLate && entry.op === latestOpRef.current) letGo(entry.as);
         }
         if (entry.pane === undefined || !paneOf(target, entry.pane)) continue;
         map.delete(address);
@@ -77,11 +77,11 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
           uncertainRef.current.delete(address);
           setNotice((current) => current && current.pc === address ? null : current);
         }
-        if (!opened && !entry.left && entry.from === now) {
+        if (!opened && !entry.left && entry.from === now && !isPassed(entry.as)) {
           opened = true;
           const link = linkTo(target, entry.pane, "terminal");
           const quiet = !isLate && entry.op === latestOpRef.current
-            ? ahead?.leadTo(`${target.address}/v1/panes/${encodeURIComponent(entry.pane)}`, entry.from, screenAt(link)) === false
+            ? leadTo(`${target.address}/v1/panes/${encodeURIComponent(entry.pane)}`, entry.as, screenAt(link)) === false
             : false;
           go(link, false, quiet);
         }
@@ -113,7 +113,7 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
         if (!current || current.op !== op) return;
         madeRef.current.delete(address);
         setMade(new Map(madeRef.current));
-        if (current.op === latestOpRef.current) ahead?.letGo(current.from);
+        if (current.op === latestOpRef.current) letGo(current.as);
         if (!current.left) {
           lateRef.current.set(address, current);
           uncertainRef.current.add(address);
@@ -128,7 +128,7 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
     timersRef.current.clear();
   }, []);
 
-  const start = async (pc: PcView): Promise<void> => {
+  const start = async (pc: PcView, given?: string): Promise<void> => {
     const address = pc.address;
     if (madeRef.current.has(address)) return;
     // Retain ambiguity on an uncertain or timed-out create until the exact pane arrives or the user dismisses the warning.
@@ -146,10 +146,10 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
     }
     setNotice((current) => current && current.pc === address ? null : current);
     const op = ++latestOpRef.current;
-    const from = screenAt(location.href), entry: Pending = { run: runOf(pc), from, op, left: false }, told = (): void => setMade(new Map(madeRef.current));
+    const from = screenAt(location.href), as = given ?? uuid(), entry: Pending = { run: runOf(pc), from, as, op, left: false }, told = (): void => setMade(new Map(madeRef.current));
     madeRef.current.set(address, entry);
     told();
-    ahead?.typeAhead(from);
+    if (given === undefined) typeAhead(as);
     const outcome = await ask(address, { do: "new_workspace", folder: folderFor(pc, chosen) });
     // the PC has left the list, or runs something else
     if (madeRef.current.get(address) !== entry) return;
@@ -159,7 +159,7 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
     }
     madeRef.current.delete(address);
     told();
-    if (op === latestOpRef.current) ahead?.letGo(from);
+    if (op === latestOpRef.current) letGo(as);
     if ("unsure" in outcome) {
       uncertainRef.current.add(address);
       setNotice({ pc: address, why: t.maybeDone, uncertain: true });
@@ -169,7 +169,7 @@ export function NewSpaces({ pcs, chosen, tell }: { pcs: readonly PcView[]; chose
   const latest = useRef(start);
   useLayoutEffect(() => { latest.current = start; });
   const now = useMemo((): NewSpace => ({
-    start: (pc) => void latest.current(pc),
+    start: (pc, given) => void latest.current(pc, given),
     busy: (pc) => made.has(pc.address),
     said: notice !== null && <Failed why={notice.why} onClose={() => {
       if (notice.uncertain) {

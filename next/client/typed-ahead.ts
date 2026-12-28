@@ -1,14 +1,13 @@
 import { composes, MAC } from "./keys.ts";
+import { dropKeys, takeKeys, type Taken, takesOver } from "./keys-ahead.ts";
 import { touch } from "./settings.ts";
 import { screenAt } from "./way.ts";
 
-/** So long at most a menu that closes hands the keyboard on by itself. */
-const CLOSES_MS = 500;
 /** A Hangul syllable may go on for as long as nobody pauses: Safari does not say while one is written, and elsewhere the last one of a word stays open until another key. */
 const PAUSE_MS = 1_000, SYLLABLE = /[\u3131-\u318e\uac00-\ud7a3]$/;
 
-/** `from`: the screen it was asked for at. `leads`: the pane it is for, by its address at its PC, once that is known, and `to` the screen that shows it. */
-interface Ahead { field: HTMLTextAreaElement; from: string; leads?: string; to?: string; composes: boolean; put: number; /** Who had the keyboard before. */ before: Element | null; over: AbortController; /** Somebody went on elsewhere: what was typed still goes where it was meant for, but not the keyboard. */ left: boolean; give?: () => void }
+/** `as`: a name for what was asked for, another one with each press. `leads`: the pane it is for, by its address at its PC, once that is known, and `to` the screen that shows it. */
+interface Ahead extends Taken { as: string; leads?: string; to?: string; put: number; /** Somebody went on elsewhere: what was typed still goes where it was meant for, but not the keyboard. */ left: boolean; give?: () => void }
 let ahead: Ahead | undefined;
 
 function end(): void { const own = ahead; ahead = undefined; own?.over.abort(); own?.field.remove(); }
@@ -33,20 +32,16 @@ function bytesOf({ key, keyCode, ctrlKey, altKey, shiftKey, metaKey }: KeyboardE
 }
 
 /**
- * Takes the keyboard while a terminal is made that somebody asked for at the screen `from`. What they type went into the
+ * Takes the keyboard while a terminal is made that somebody asked for, `as` that. What they type went into the
  * one they looked at or to the button, which a space or Enter pressed once more. The field is out of sight, and what
- * is typed there is mended by the shell itself.
+ * is typed there is mended by the shell itself. `given`: it has the keyboard already.
  */
-export function typeAhead(from: string): void {
+export function typeAhead(as: string, given?: Taken): void {
   end();
-  const field = document.createElement("textarea"), over = new AbortController(), { signal } = over, before = document.activeElement;
-  const own: Ahead = ahead = { field, from, composes: false, put: 0, before, over, left: false };
-  field.className = "fixed size-px opacity-0";
-  // the keyboard of a touch screen stays if it is there, and else none comes
-  field.inputMode = before instanceof HTMLTextAreaElement ? before.inputMode : "none";
-  for (const [name, value] of [["autocapitalize", "none"], ["autocorrect", "off"], ["spellcheck", "false"]] as const) field.setAttribute(name, value);
+  const taken = given ?? takeKeys(), { field } = taken;
+  const own: Ahead = ahead = Object.assign(taken, { as, put: performance.now(), left: document.activeElement !== field });
   // where the keys end that are no text. Safari deletes within a syllable first and tells of the key afterwards, or the other way round
-  let keysEnd = 0, pressed = false, deleted = false;
+  let keysEnd = field.value.search(/[^\t\n]*$/), pressed = false, deleted = false;
   field.addEventListener("keydown", (event) => {
     const late = deleted && event.key === "Backspace";
     deleted = false;
@@ -67,38 +62,27 @@ export function typeAhead(from: string): void {
     event.preventDefault();
     field.setRangeText(" ", selectionEnd, selectionEnd, "end");
   });
-  // each line of it would be a command at once, that nobody has seen there
-  field.addEventListener("paste", (event) => { if (/[\r\n]/.test(event.clipboardData?.getData("text/plain") ?? "")) event.preventDefault(); });
-  field.addEventListener("compositionstart", () => { own.composes = true; });
-  field.addEventListener("compositionend", () => { own.composes = false; });
   field.addEventListener("input", (event) => { own.put = performance.now(); deleted = !pressed && (event as InputEvent).inputType === "deleteContentBackward"; pressed = false; });
-  // whoever presses or clicks something since may go elsewhere with it. Before that it is the menu this was chosen in, which
-  // hands the keyboard back to where it was; and a window that comes to the front again gives it back here
-  const began = performance.now();
-  let used = false;
-  for (const type of ["keydown", "pointerdown"]) document.addEventListener(type, () => { used = true; }, { capture: true, signal });
   field.addEventListener("blur", () => {
     if (ahead !== own || !document.hasFocus()) return;
-    if (!used && performance.now() - began <= CLOSES_MS) return queueMicrotask(() => { if (ahead === own) { own.before = document.activeElement; field.focus({ preventScroll: true }); } });
+    if (own.closes()) return;
     if (own.leads === undefined) return end();
     own.left = true;
     own.give?.();
   });
-  document.body.append(field);
-  field.focus({ preventScroll: true });
 }
 
-/** No terminal comes of what was asked for at `from`, or not to where somebody is now. What was typed goes nowhere, and who has typed nothing has the keyboard where it was. */
-export function letGo(from: string): void {
-  if (ahead?.from !== from || ahead.leads !== undefined) return;
-  const { before, field } = ahead, back = field.value === "" && document.activeElement === field;
-  end();
-  if (back) (before as HTMLElement | null)?.focus({ preventScroll: true });
+/** No terminal comes of what was asked for `as` this, or not to where somebody is now. What was typed goes nowhere, and who has typed nothing has the keyboard where it was. */
+export function letGo(as: string): void {
+  if (ahead?.as !== as || ahead.leads !== undefined) return;
+  const own = ahead;
+  ahead = undefined;
+  dropKeys(own, own.before);
 }
 
-/** `pane` is the one that was asked for at `from`, shown at the screen `to`. Whether it may have the keyboard: somebody may type elsewhere by now. */
-export function leadTo(pane: string, from: string, to: string): boolean {
-  if (ahead?.from === from) Object.assign(ahead, { leads: pane, to });
+/** `pane` is the one that was asked for `as` this, shown at the screen `to`. Whether it may have the keyboard: somebody may type elsewhere by now. */
+export function leadTo(pane: string, as: string, to: string): boolean {
+  if (ahead?.as === as) Object.assign(ahead, { leads: pane, to });
   return ahead !== undefined || !document.activeElement?.matches("input, textarea, [contenteditable]");
 }
 export const typesAhead = (pane: string): boolean => ahead?.leads === pane;
@@ -123,3 +107,5 @@ export function handOver(ready: () => boolean, take: (typed: string, keyboard: b
   give();
   return () => clearTimeout(timer);
 }
+
+takesOver({ typeAhead, letGo, leadTo, leave, taking: () => ahead?.as });

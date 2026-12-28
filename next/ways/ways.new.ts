@@ -1,6 +1,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
-import type { Pc, Workspace } from "../protocol/v1.ts";
+import type { Pane, Pc, Workspace } from "../protocol/v1.ts";
+import type { ScriptedPc } from "./server.ts";
 import { talk } from "./shop.ts";
 import { box, gone, leftBelow, openList, picks, see, tap, until, type Ways } from "./ways.ts";
 import { entry, menuOf, row, withTrees } from "./ways.menus.ts";
@@ -9,6 +10,33 @@ import { fingers } from "./ways.terminal.ts";
 /** New work lies over the screen it was asked for from, as today's does. */
 const PC = { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } };
 const path = (page: Page): string => new URL(page.url()).pathname;
+/** A shell in a workspace of its own, which the PC tells of as it answers. */
+function shellIn(pc: ScriptedPc): string {
+  const now = pc.entities.get("pc") as Pc;
+  pc.terminal("fresh").print("$ ");
+  pc.put({ ...now, workspaces: [...now.workspaces, "w-fresh"] }, { kind: "workspace", id: "w-fresh", name: "fresh", folder: "/home/me/shop", panes: ["fresh"], tabs: ["fresh"] }, { kind: "pane", id: "fresh", title: "zsh", agent: null, folder: "/home/me/shop", status: "idle" } as Pane, { kind: "tab", id: "fresh", name: null, shape: { pane: "fresh" }, alone: null });
+  return "fresh";
+}
+/** These parts of the page do not come until what this answers is called. */
+async function holdsBack(page: Page, parts: RegExp): Promise<() => void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  await page.addInitScript("delete Navigator.prototype.serviceWorker");
+  await page.route(parts, async (route) => { await promise; await route.continue(); });
+  return resolve;
+}
+/** Text, a letter taken back, and the keys that lead out of a field or end its line elsewhere. */
+async function typesAll(page: Page): Promise<void> {
+  await page.keyboard.type("ls sx");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("r");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+}
+async function goesInto(page: Page, pc: ScriptedPc): Promise<void> {
+  await until(() => path(page) === "/pane/fresh/terminal");
+  await until(() => pc.terminal("fresh").typed === "ls sr\t\r").catch(() => equal(pc.terminal("fresh").typed, "ls sr\t\r"));
+  equal(pc.terminal("pay").typed, "");
+}
 const field = (page: Page, name: string): Locator => page.getByRole("textbox", { name, exact: true });
 const agent = (page: Page): Locator => page.getByRole("combobox", { name: "Agent", exact: true });
 /** The PC has told of its agents, and this one is chosen. */
@@ -1156,6 +1184,195 @@ export const NEW_WAYS: Ways = {
     await until(async () => !await plus.isDisabled());
     equal(pc.layouts.length, 0);
     ok(path(page).startsWith("/pane/export"));
+  } },
+
+  "what is typed after the plus goes into the new shell also where the part that takes it was still on its way as somebody pressed": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.onChange = () => shellIn(pc);
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
+    const asked = Promise.withResolvers<void>(), comes = Promise.withResolvers<void>();
+    await page.route(/\/typed-ahead-[^/]*\.js/, async (route) => { asked.resolve(); await comes.promise; await route.continue(); });
+    await openList(page, open);
+    const plus = page.locator(".list").getByRole("button", { name: "New workspace", exact: true });
+    await see(plus);
+    await asked.promise;
+    await tap(plus);
+    comes.resolve();
+    await until(() => pc.layouts.length === 1);
+    await page.keyboard.type("ls -l");
+    await until(() => pc.terminal("fresh").typed === "ls -l");
+    equal(path(page), "/pane/fresh/terminal");
+  } },
+
+  "what is typed from the press of a plus on goes into the new shell, though nothing that makes it or takes the keys has come yet": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.onChange = () => shellIn(pc);
+    const comes = await holdsBack(page, /\/(?:typed-ahead|new-space)-[^/]*\.js/);
+    await openList(page, open);
+    await tap(page.locator(".list").getByRole("button", { name: "New workspace", exact: true }));
+    await typesAll(page);
+    comes();
+    await goesInto(page, pc);
+  } },
+
+  "what is typed from the press of the plus of the tabs on goes into the new tab, though what takes the keys has not come yet": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const comes = await holdsBack(page, /\/typed-ahead-[^/]*\.js/), answers = Promise.withResolvers<void>();
+    pc.onChange = async () => { await answers.promise; return shellIn(pc); };
+    await open("/pane/pay");
+    await page.getByRole("button", { name: "New tab", exact: true }).click();
+    await typesAll(page);
+    comes();
+    answers.resolve();
+    await goesInto(page, pc);
+    equal(pc.layouts.length, 1);
+  } },
+
+  "new work: what is typed from the press of Start on goes into the shell, though what takes the keys has not come yet": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const comes = await holdsBack(page, /\/typed-ahead-[^/]*\.js/), answers = Promise.withResolvers<void>();
+    pc.onChange = async () => { await answers.promise; return shellIn(pc); };
+    await open("/new");
+    await picks(page, "Shell");
+    const start = page.getByRole("button", { name: "Start", exact: true });
+    await until(() => start.isEnabled());
+    await start.click();
+    await typesAll(page);
+    comes();
+    answers.resolve();
+    await goesInto(page, pc);
+  } },
+
+  ...Object.fromEntries(["is made first", "is refused"].map((how): [string, Ways[string]] => [`what is typed for a new tab goes into that, though a workspace that was asked for before it ${how}`, { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const answers = Promise.withResolvers<void>(), tab = Promise.withResolvers<void>();
+    pc.onChange = async ({ do: what }) => {
+      if (what === "new_tab") { await tab.promise; return shellIn(pc); }
+      await answers.promise;
+      if (how === "is refused") return null;
+      pc.terminal("early").print("$ ");
+      const now = pc.entities.get("pc") as Pc;
+      pc.put({ ...now, workspaces: [...now.workspaces, "w-early"] }, { kind: "workspace", id: "w-early", name: "early", folder: "/srv", panes: ["early"], tabs: ["early"] }, { kind: "pane", id: "early", title: "bash", agent: null, folder: "/srv", status: "idle" } as Pane, { kind: "tab", id: "early", name: null, shape: { pane: "early" }, alone: null });
+      return "early";
+    };
+    await open("/pane/pay/terminal");
+    await until(() => page.evaluate<boolean>("document.activeElement?.closest('.terminal') !== null"));
+    const plus = page.getByRole("button", { name: "New workspace", exact: true });
+    await plus.click();
+    await page.getByRole("button", { name: "New tab", exact: true }).click();
+    await until(() => pc.layouts.length === 2);
+    await typesAll(page);
+    answers.resolve();
+    // it is through with that one
+    await until(async () => !await plus.isDisabled());
+    tab.resolve();
+    await goesInto(page, pc);
+    equal(pc.terminal("early").typed, "");
+  } }])),
+
+  "where what takes the keys never comes, nothing holds the keyboard once somebody has left the new tab, and nothing they typed goes elsewhere": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.onChange = () => shellIn(pc);
+    const comes = await holdsBack(page, /\/typed-ahead-[^/]*\.js/), field = page.locator("body > textarea");
+    await open("/pane/pay");
+    await see(box(page));
+    await page.getByRole("button", { name: "New tab", exact: true }).click();
+    await typesAll(page);
+    await until(() => path(page) === "/pane/fresh/terminal");
+    // it waits there with what was typed
+    await page.keyboard.type("x");
+    equal(await field.inputValue(), "ls sr\t\nx");
+    await row(page, "agent", "|pay").click();
+    await until(() => path(page).startsWith("/pane/pay"));
+    await until(async () => await field.count() === 0);
+    await see(box(page));
+    comes();
+    await box(page).click();
+    await page.keyboard.type("for the agent");
+    await until(async () => await box(page).inputValue() === "for the agent");
+    deepEqual([pc.terminal("fresh").typed, pc.terminal("pay").typed, pc.typed], ["", "", []]);
+  } },
+
+  "what is typed for a new tab goes into that, though the answer to one that was asked for before it comes later": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+    let asked = 0;
+    pc.onChange = async () => {
+      if ((asked += 1) === 1) { await first.promise; return "early"; }
+      await second.promise;
+      return "fresh";
+    };
+    let answered = 0;
+    page.on("requestfinished", (request) => { if (request.method() === "POST" && request.url().includes("/layout")) answered += 1; });
+    await open("/pane/pay");
+    const plus = page.getByRole("button", { name: "New tab", exact: true });
+    await plus.click();
+    await until(() => pc.layouts.length === 1);
+    await plus.click();
+    await until(() => pc.layouts.length === 2);
+    await typesAll(page);
+    second.resolve();
+    await until(() => answered === 1);
+    first.resolve();
+    await until(() => answered === 2);
+    // the PC tells of it after both answers
+    await page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+    shellIn(pc);
+    await goesInto(page, pc);
+  } },
+
+  "a plus that is pressed before what makes the workspace has come holds the keyboard no more once somebody goes back by the keyboard": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const comes = await holdsBack(page, /\/new-space-[^/]*\.js/), field = page.locator("body > textarea");
+    await open("/pane/count/terminal");
+    await row(page, "agent", "|pay").click();
+    await until(() => path(page).startsWith("/pane/pay"));
+    await page.getByRole("button", { name: "New workspace", exact: true }).click();
+    await until(async () => await field.count() === 1);
+    await page.goBack();
+    await until(() => path(page).startsWith("/pane/count"));
+    await until(async () => await field.count() === 0);
+    comes();
+    await until(async () => !await page.getByRole("button", { name: "New workspace", exact: true }).isDisabled());
+    deepEqual(pc.layouts, []);
+  } },
+
+  "a Tab in the middle of a word that is composed is left to what composes it, also before what takes the keys has come": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.onChange = () => new Promise(() => {});
+    await holdsBack(page, /\/typed-ahead-[^/]*\.js/);
+    await open("/pane/pay");
+    await page.getByRole("button", { name: "New tab", exact: true }).click();
+    const field = page.locator("body > textarea");
+    await until(async () => await field.count() === 1);
+    deepEqual(await field.evaluate((field: HTMLTextAreaElement) => [field.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", isComposing: true, bubbles: true, cancelable: true })), field.value]), [true, ""]);
+  } },
+
+  "what takes the keys and comes just as somebody has left the new tab holds the keyboard no more either": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.onChange = () => shellIn(pc);
+    // nobody looks where one is by now until this is over
+    await page.addInitScript("{ const { setInterval } = globalThis; globalThis.setInterval = (does, ms, ...rest) => setInterval((...all) => { if (!globalThis.holdsLooks) does(...all); }, ms, ...rest); }");
+    let part = "";
+    page.on("request", (request) => { if (/\/typed-ahead-[^/]*\.js/.test(request.url())) part = request.url(); });
+    const comes = await holdsBack(page, /\/typed-ahead-[^/]*\.js/), field = page.locator("body > textarea");
+    await open("/pane/pay");
+    await see(box(page));
+    await page.getByRole("button", { name: "New tab", exact: true }).click();
+    await typesAll(page);
+    await until(() => path(page) === "/pane/fresh/terminal");
+    await page.evaluate("globalThis.holdsLooks = true");
+    await row(page, "agent", "|pay").click();
+    await until(() => path(page).startsWith("/pane/pay"));
+    comes();
+    // it has run by then
+    await page.evaluate(`import(${JSON.stringify(part)}).then(() => {})`);
+    await page.evaluate("globalThis.holdsLooks = false");
+    await until(async () => await field.count() === 0);
+    await box(page).click();
+    await page.keyboard.type("for the agent");
+    await until(async () => await box(page).inputValue() === "for the agent");
+    deepEqual([pc.terminal("fresh").typed, pc.terminal("pay").typed, pc.typed], ["", "", []]);
   } },
 
   "a finger has the plus too, and a device that only watches has none": { async walk({ page, pc, pcs, open }) {

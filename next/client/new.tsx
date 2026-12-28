@@ -17,7 +17,7 @@ import { assign, goneIn, groupIn, keepGroup } from "./group-edit.ts";
 import { groupsNow, machineOf } from "./groups.ts";
 import { Held } from "./held.tsx";
 import { composes } from "./keys.ts";
-import { later } from "./later.ts";
+import { bringKeys, leadTo, letGo, typeAhead } from "./keys-ahead.ts";
 import { type Linked, linkedIn, linkTaken } from "./new-link.ts";
 import { onceWhole } from "./once-whole.ts";
 import { change as ask } from "./layout.ts";
@@ -200,9 +200,10 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const waiting = useRef(false);
   useLayoutEffect(() => { waiting.current = open; return () => { waiting.current = false; }; }, [open]);
   // what is typed since a shell was asked for goes into that. An agent may ask something first, and has a field of its own for what it is to hear
-  const ahead = useAhead(), begunAs = useRef("");
+  const begunAs = useRef("");
+  useEffect(bringKeys, []);
   // whoever has left finds it in the list, and what they typed goes nowhere
-  useEffect(() => { const gone = (): void => ahead?.letGo(begunAs.current); if (!open) gone(); return gone; }, [ahead, open]);
+  useEffect(() => { const gone = (): void => letGo(begunAs.current); if (!open) gone(); return gone; }, [open]);
   const { pane: made = null, failed } = state, starting = state.sending || (made !== null && isOn(pc)), stands = made !== null && paneOf(pc, made) !== undefined;
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // that of the last work in this folder, until somebody chose here
@@ -227,7 +228,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     if (!open || !stands) return;
     if (state.agent) beginsIn(pc.address, made!);
     const link = linkTo(pc, made!, state.agent ? agentsFace() : undefined);
-    go(link, true, state.as !== undefined && ahead?.leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made!)}`, state.as, screenAt(link)) === false, undefined, true);
+    go(link, true, state.as !== undefined && leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made!)}`, state.as, screenAt(link)) === false, undefined, true);
   });
   // a runtime that was started anew may have given its id to another one
   const count = countOf(pc), isOver = state.open !== undefined && state.run !== undefined && count !== undefined && count !== state.run;
@@ -237,7 +238,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   // one that ended at once is never told of
   useEffect(() => {
     if (made === null || stands || !live) return;
-    const timer = setTimeout(() => { ahead?.letGo(begunAs.current); setState({ failed: t.startedAndGone }); }, 10_000);
+    const timer = setTimeout(() => { letGo(begunAs.current); setState({ failed: t.startedAndGone }); }, 10_000);
     return () => clearTimeout(timer);
   }, [made, stands, live]);
 
@@ -278,7 +279,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     setState({ sending: true });
     // each start has its own: the answer to one that was left says nothing of what is typed for the next. A worktree may be open already, with an agent in it
     const as = change.do === "open_worktree" || ("start" in change && change.start !== undefined) ? undefined : begunAs.current = uuid();
-    if (as) ahead?.typeAhead(as);
+    if (as) typeAhead(as);
     // what may have been started once may be so still, whatever comes of this
     const again = asked === maybe ? { maybe } : {}, wanted = resumed(change), path = talksIn(folder);
     // it may be open by now, where another device went on with it or an agent changed to it
@@ -297,7 +298,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   /** Asks the PC for what was taken, unless it failed before that, and writes down what came of it. */
   const sends = async (taken: Taken, drafted: Tree | undefined, wanted: Change | { failed: string }, again: { maybe?: Change } = {}, as?: string): Promise<void> => {
     const gone = groups ? goneIn(pcs) : [], outcome: Awaited<ReturnType<typeof ask>> = "failed" in wanted ? wanted : await ask(pc.address, wanted), change = wanted as Change;
-    if (as && !("pane" in outcome && outcome.pane)) ahead?.letGo(as);
+    if (as && !("pane" in outcome && outcome.pane)) letGo(as);
     if ("pane" in outcome) {
       if ((asks || git !== null) && "folder" in change && change.folder) rememberFolder(pc, change.folder);
       if (outcome.pane && groups && change.do !== "open_worktree") {
@@ -425,7 +426,6 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   );
 }
 
-const useAhead = later(() => import("./typed-ahead.ts"));
 /** So many recent folders stand in one line, and on a phone in as many lines as their names need. */
 const FOLDERS = 4;
 
