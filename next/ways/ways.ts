@@ -7234,6 +7234,34 @@ export const WAYS: Ways = {
     await stays("file box opened beside chat");
   } },
 
+  "a phone turned while the paragraph that is read is drawn anew, or goes elsewhere, keeps the answer where it was": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.chats.set("pay", talk({ type: "user", text: "Explain everything." }, { type: "text", text: Array.from({ length: 60 }, (_, i) => `Line ${i + 1}: ${"words of an answer that is read on a phone ".repeat(3)}`).join("\n\n"), ends: true }));
+    const answer = page.locator(".chat .row", { hasText: "Line 60:" }), top = async (): Promise<number> => (await answer.boundingBox())!.y;
+    for (const goes of [false, true]) {
+      await open("/pane/pay");
+      const line = page.locator(".chat").getByText(/^Line 30:/);
+      await see(line);
+      await line.evaluate((one) => { one.scrollIntoView({ block: "start" }); });
+      await rest(line);
+      const at = await top();
+      // its height first, as a phone may tell of it, and what is read is not in the answer any more before its width comes
+      await page.evaluate(async (goes) => {
+        const { style } = document.getElementById("root")!, drawn = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+        style.height = "390px";
+        await drawn();
+        const rows = [...document.querySelectorAll(".chat .row")], own = rows.find((one) => one.textContent.includes("Line 60:"))!;
+        if (goes) rows.find((one) => one !== own)!.append([...own.querySelectorAll("p")].find((one) => one.textContent.startsWith("Line 30:"))!);
+        else for (const one of own.querySelectorAll("p")) one.replaceWith(one.cloneNode(true));
+        await drawn();
+        style.width = "300px";
+        await drawn();
+      }, goes);
+      ok(await page.locator(".chat .scroller").evaluate((box) => box.clientWidth <= 300));
+      ok(Math.abs(await top() - at) <= 2, `${goes ? "gone" : "drawn anew"}: the answer begins at ${await top()}, and not at ${at}`);
+    }
+  } },
+
   "a phone turned over the words of a point that has points of its own keeps these at the upper edge, whichever of its sizes comes first": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const words = "and more words that need several lines on a phone held upright, and fewer on one that lies on its side ".repeat(5).trim();
@@ -8055,21 +8083,69 @@ export const WAYS: Ways = {
     await ends();
   } },
 
+  "a chat read deep in a long answer keeps its place over a reload while the letters of the page come late, and as they come": { size: { width: 1000, height: 800 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // each ninety later is as long
+    const says = (many: number): void => { pc.chats.set("pay", talk({ type: "user", text: "Explain everything." }, { type: "text", text: Array.from({ length: many }, (_, i) => `Line ${i + 1}: ${"long wrapped words that take more than one line of a chat ".repeat(4)}`.slice(0, 100 + i * 7 % 90)).join("\n\n") }, { type: "user", text: "Thanks." }, { type: "text", text: "Done." })); };
+    says(90);
+    // letters of the chat that come when this says so, and others until then that are much wider. The page's own may be kept by the browser
+    let come: Promise<void> | undefined;
+    await page.route("**/late-letters.woff2*", async (route) => { await come; await route.fulfill({ path: join(import.meta.dirname, "../client/fonts/sans/latin.woff2"), contentType: "font/woff2" }); });
+    await page.addInitScript(() => {
+      // the chat that this device keeps is as long as it was, and would be put back first
+      if (sessionStorage.getItem("forgets")) indexedDB.deleteDatabase("ovis-next");
+      document.fonts.add(new FontFace("Late", `url(/late-letters.woff2?${Math.random()})`));
+      new MutationObserver((_, seen) => {
+        if (!document.head) return;
+        seen.disconnect();
+        document.head.append(Object.assign(document.createElement("style"), { textContent: ".chat p { font-family: Late, monospace !important }" }));
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await framesOf(page, "Line 49:");
+    await open("/pane/pay");
+    const line = page.locator(".chat").getByText(/^Line 49:/), late = (): Promise<boolean> => page.evaluate(() => [...document.fonts].some(({ family, status }) => family === "Late" && status === "loaded"));
+    const high = (): Promise<number> => line.evaluate((one) => one.closest(".row")!.getBoundingClientRect().height), top = async (): Promise<number> => (await line.boundingBox())!.y;
+    await until(late);
+    // its beginning at the edge, somewhere within it, and in an answer that is longer by the time they come back: another one stands as far from its end
+    for (const [by, many] of [[0, 90], [20, 90], [20, 180]] as const) {
+      await line.evaluate((one, by) => { one.scrollIntoView({ block: "start" }); one.closest(".scroller")!.scrollTop += by; }, by);
+      const at = await rest(line), own = await high();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      come = promise;
+      says(many);
+      if (many > 90) await page.evaluate(() => { sessionStorage.setItem("forgets", "1"); });
+      // a worker that has the page asks for them past the route
+      await page.evaluate(async () => { for (const one of await navigator.serviceWorker.getRegistrations()) await one.unregister(); });
+      await page.reload({ waitUntil: "commit" });
+      if (many > 90) {
+        await until(async () => await page.locator(".chat p").count() > 90 && await page.evaluate(() => document.fonts.status === "loading"));
+        await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+        ok(!await late(), "the letters were there");
+        resolve();
+        await until(late);
+        ok(Math.abs(await rest(line) - at) <= 2, `in the longer answer it stands at ${await top()}, and not at ${at}`);
+        continue;
+      }
+      await see(line);
+      let without = NaN;
+      await until(async () => { const was = without; without = await top(); return without === was; });
+      ok(!await late() && await high() - own > 500, "these letters are not wider");
+      // of one that began above the edge as much is out of sight as before, in letters that take more lines
+      ok(Math.abs(without - at) <= 20, `in other letters it stands at ${without}, and not at ${at}`);
+      resolve();
+      await until(late);
+      await until(async () => Math.abs(await high() - own) < 1);
+      ok(Math.abs(await rest(line) - at) <= 2, `it ended at ${await top()}, and not at ${at}`);
+      const tops = [...new Set((await page.evaluate<{ top: number }[]>("frames")).map(({ top }) => Math.round(top)))];
+      ok(tops.length > 0 && tops.every((one) => Math.abs(one - at) <= 20), `it went from ${Math.round(at)}: ${tops.join(", ")}`);
+    }
+  } },
+
   "a chat read deep in a long answer beside a box keeps its place and width over a reload while the box comes late": { size: { width: 1000, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const longAnswer = Array.from({ length: 90 }, (_, i) => `Line ${i + 1}: ${"long wrapped words in a narrow chat beside a box ".repeat(2)}`).join("\n\n");
     pc.chats.set("pay", talk({ type: "user", text: "Explain everything." }, { type: "text", text: longAnswer }, { type: "user", text: "Thanks." }, { type: "text", text: "Done." }));
-    await page.addInitScript(() => {
-      const frames: { top: number; width: number }[] = [];
-      Object.assign(globalThis, { frames });
-      const look = (): void => {
-        const box = document.querySelector(".chat .scroller");
-        const p = box && [...box.querySelectorAll("p")].find((el) => el.textContent?.startsWith("Line 49:"));
-        if (box && p) frames.push({ top: p.getBoundingClientRect().top, width: Math.round(box.clientWidth) });
-        requestAnimationFrame(look);
-      };
-      look();
-    });
+    await framesOf(page, "Line 49:");
     await open("/pane/pay/file/README.md");
     await see(page.locator("[data-box]").getByText("checkout-api"));
     const line = page.locator(".chat").getByText(/^Line 49:/), scroller = page.locator(".chat .scroller");
@@ -16660,6 +16736,17 @@ export async function openList(page: Page, open: Way["open"]): Promise<void> {
   await page.evaluate(() => { window.name = "anew"; });
   await open("/");
 }
+/** Writes down where the paragraph that begins so stands in each picture of the page, once that is drawn: what a script still mends before nobody sees. */
+const framesOf = (page: Page, begins: string): Promise<unknown> => page.addInitScript((begins) => {
+  const frames: { top: number; width: number }[] = [], { port1: drawn, port2: next } = new MessageChannel();
+  Object.assign(globalThis, { frames });
+  drawn.onmessage = () => {
+    const box = document.querySelector(".chat .scroller"), p = box && [...box.querySelectorAll("p")].find((one) => one.textContent.startsWith(begins));
+    if (box && p) frames.push({ top: p.getBoundingClientRect().top, width: Math.round(box.clientWidth) });
+    requestAnimationFrame(() => { next.postMessage(0); });
+  };
+  next.postMessage(0);
+}, begins);
 /** Whether the settings stand at `group`, to which a link led: at the top of what scrolls, or as far up as the end of the page lets it, and with the keyboard. */
 async function standsAt(page: Page, group: string): Promise<void> {
   const there = page.locator(`[data-group="${group}"]`);
