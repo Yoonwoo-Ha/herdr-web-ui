@@ -31,12 +31,20 @@ function file(path: string): Promise<void> {
   return on;
 }
 
+/** What the parts wait for that are asked for just now. */
+let holding: Promise<unknown> | undefined;
+/** What `load` imports in this moment is fetched at once, and run only when `until` is over: nothing of it is where that fails. */
+export function heldUntil<T>(until: Promise<unknown>, load: () => Promise<T>): Promise<T> {
+  holding = until;
+  try { return load(); } finally { holding = undefined; }
+}
+
 /**
  * Imports a part of the client that is loaded later, once all its files are here: next/client/vite.config.ts puts this around
  * each `import()`. Safari never asks again for a module that another one needs and that did not come once, before 27 for none, and Chrome
  * did not before 156: the part would stay away until the page is loaded anew.
  */
 export async function bring<T>(load: () => Promise<T>, paths: readonly string[]): Promise<T> {
-  await Promise.all(paths.filter((path) => !isHere(path)).map(file));
+  await Promise.all([holding, ...paths.filter((path) => !isHere(path)).map(file)]);
   return load();
 }

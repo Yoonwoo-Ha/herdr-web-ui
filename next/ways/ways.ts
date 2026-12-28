@@ -1712,6 +1712,8 @@ export const WAYS: Ways = {
     await see(settings.getByText("Opening…"));
     await Bun.sleep(600);
     equal(await settings.locator("nav").count(), 0);
+    // though it is on its way beside its style
+    ok(pc.parts.some((path) => path.includes("/settings-dialog-")));
     comes();
     await see(settings.locator("nav").getByText("Appearance"));
     await until(() => page.evaluate("styled > 0"));
