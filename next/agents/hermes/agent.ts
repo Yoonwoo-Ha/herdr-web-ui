@@ -8,7 +8,7 @@ export const hermes: Agent = {
   id: "hermes", name: "Hermes",
   start: ({ model, resume }) => ["hermes", ...model ? ["--model", model] : [], ...resume ? ["--resume", resume] : []],
   efforts: option("--reasoning", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"),
-  shell: UNSEEN, question, press, input, commands, stop,
+  shell: UNSEEN, question, press, input, commands, stop, entersAfter: 100,
   // before 0.23 it stays in the line: only `/queue` keeps one there
   queueKey: "tab", records,
   // "<name> · <model> · <folder>"

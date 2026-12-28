@@ -302,6 +302,19 @@ it("knows a message that went into a queue which shows only how many there are",
   }
 }, 15_000);
 
+it("presses Enter for Hermes only a moment after the words, as it loses one that comes together with them", async () => {
+  const [idle, draft] = await Promise.all(["idle", "draft-56"].map((name) => recorded(`hermes/recordings/0.21.5-${name}.ansi`)));
+  let now = 1_790_000_000_000;
+  using _slept = spyOn(Bun, "sleep").mockImplementation(async (ms) => { now += Number(ms); setSystemTime(now); });
+  setSystemTime(now);
+  try {
+    const at: number[] = [], isTaken = (): boolean => at.length > 1 && at[1]! - at[0]! >= 50;
+    const { message, typed } = pane("hermes", (after) => after === 0 || isTaken() ? idle! : draft!, () => ({ mark: isTaken() ? "3" : "1" }), undefined, { key: 0, look: 0, waits: () => { at.push(Date.now()); } });
+    expect(await message("for later")).toBe("delivered");
+    expect(typed).toEqual([{ text: "for later" }, { key: "enter" }]);
+  } finally { setSystemTime(); }
+});
+
 it("presses no Enter where somebody typed into the line just before the words went in", async () => {
   const [start, draft] = await Promise.all(["start", "draft"].map((name) => recorded(`opencode/recordings/2.2.2-${name}.ansi`)));
   const list = "---\nnext", rowed = (first: string): string => `${first}\n  ┃  next`;

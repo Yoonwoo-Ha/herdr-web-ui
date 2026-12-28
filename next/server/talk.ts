@@ -420,7 +420,8 @@ export class Talk {
         }
         return holds === null ? tail(words) !== "" && squeezed(now.screen).endsWith(tail(words)) : held === undefined;
       };
-      if (held === undefined) await Bun.sleep(PASTE_MS);
+      const wait = held === undefined ? PASTE_MS : agent?.entersAfter;
+      if (wait) await Bun.sleep(wait);
       const ready = (now: Look | null): boolean => now !== null && now.agent === agent && !now.question && !now.early && stands(now);
       // A retry would paste twice where the program cannot tell us that its line still holds the first paste.
       const stopped = async (now: Look | null): Promise<Result> => {

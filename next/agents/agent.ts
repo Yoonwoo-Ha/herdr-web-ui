@@ -151,6 +151,9 @@ export interface Agent {
   /** How it is asked something beside its conversation. */
   aside?: Aside;
 
+  /** It loses an Enter that comes sooner after the words than this, in ms, though it shows them already. */
+  entersAfter?: number;
+
   /** What makes words of a message that starts with "!", which many run in the shell of their pane and ask nobody; "" where it is words by itself. Tried with the program: without this nobody knows, and none is sent. */
   shell?: string;
 
