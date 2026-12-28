@@ -38,6 +38,7 @@ const opensToday = (serverId: string, blocked?: "relay" | "network"): void => {
 let typed = false;
 window.addEventListener("input", () => { typed = true; }, { capture: true, once: true });
 const pcs = import("./pcs.ts").then(({ PhonePcs, loadedAnew }) => new PhonePcs(shown, opensToday, undefined, undefined, (serverId, version) => serverId === page && !leaving && !typed && loadedAnew(serverId, version, () => typed)));
+void import("./lasting.ts").then(({ lasts }) => lasts()).catch((error: unknown) => { console.warn("Ovis: the browser was not asked to keep what this device saved", error); });
 // this device may have been told to forget the PC since
 void pcs.then((all) => all.find(page)).then((pc) => { if (!pc) opensToday(page); }, () => { opensToday(page); });
 /** Whether another PC is connected on the first page of these screens. */

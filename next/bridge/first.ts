@@ -18,8 +18,9 @@ import { callNative, hasNativeMethod, hasNativePlugin, inNativeApp } from "./lib
 import { thisDeviceLabel } from "./lib/phone.ts";
 import { clearPcRefusal } from "./lib/relay/pcRefusals.ts";
 import { firstTabVisit, markTabVisited } from "./lib/relay/shellRoute.ts";
-import { shellEntry, signInEntry } from "./lib/relay/shellState.ts";
+import { iosBrowserTab, shellEntry, signInEntry } from "./lib/relay/shellState.ts";
 import { asOf } from "./joins.ts";
+import { lasts } from "./lasting.ts";
 import { PhonePcs } from "./pcs.ts";
 import { Shown, until } from "./shown.ts";
 import { sleep } from "./ready.ts";
@@ -177,6 +178,8 @@ async function start(): Promise<void> {
     blocked,
     account: account((act) => pcs.each(act), () => asked instanceof URL ? undefined : asked ?? undefined).catch(() => null),
     begins: provider, ended, damaged,
+    cleared: lasts().catch((error: unknown) => { warn("what this browser saved could not be read", error); return false; }),
+    mayClear: iosBrowserTab({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints, standalone: "standalone" in navigator && navigator.standalone === true }),
     here: serverId === null ? last !== undefined && await pcs.find(last) ? last : null : !asked && !damaged && (blocked || mayVisit(serverId)) ? serverId : null,
     asked: () => asked instanceof URL ? { name: addressLabel(asked), id: null, wantsAccount: false } : asked && { name: nameOf(asked.offer), id: asked.offer.server_id, wantsAccount: asked.offer.admission === 1 },
     drop: () => { asked = null; },
