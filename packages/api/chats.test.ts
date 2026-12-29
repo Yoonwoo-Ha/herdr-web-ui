@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, it, setSystemTime, spyOn } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -61,6 +61,27 @@ it("takes a program that is not seen for a moment for the same one, and another 
     for (pid of [2 ** 30, undefined, 2 ** 30, 2 ** 30 + 1]) left.push(await chats.hasLeft("p", conversation));
     expect(left).toEqual([false, false, false, true]);
   } finally { Object.assign(agent, { records: original }); }
+});
+
+it("goes on in the file that a conversation has since somebody went back in it, before anything new is said there", async () => {
+  const agent = agentOf("codex")!, original = agent.records!, all = ["Look at the login page", "It has two forms now", "Look at the invoice page", "It has one form now"];
+  // the folder is a link, as of two accounts that share their conversations: the new file is named by where it really is
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "chats-"))), name = "sessions/2026/12/29/rollout-2026-12-29T12-00-00-01a2bafa-662b-77b2-8bff-916be58afbb1", root = join(home, "team", `${name}.jsonl`), since = join(home, "own", `${name}_01a2bfd6-4a2b-7fd0-a521-000000000001.jsonl`);
+  mkdirSync(dirname(since), { recursive: true });
+  symlinkSync(join(home, "own"), join(home, "team"));
+  for (const path of [root, since]) writeFileSync(path, "");
+  let record = root;
+  const of = (path: string): string[] => path === root ? all : all.slice(0, 2);
+  Object.assign(agent, { records: { of: async () => [record], mark: async () => "1", read: async (path: string) => ({ entries: of(path).map((text, at) => ({ type: "text" as const, id: String(at), at: null, text })), shown: of(path), before: null, after: "1" }) } });
+  try {
+    const chats = new Chats({
+      kind: "herdr-core", state: async () => ({ agent: "codex", status: "idle", mark: record, since: 1 }), history: async () => of(record).join("\n"),
+      running: async () => ({ folder: "/shop", processes: [], session: null }),
+    } as unknown as Runtime), before = await chats.read("p");
+    record = since;
+    const { from, conversation, entries } = await chats.read("p");
+    expect([before.entries.length, from, conversation !== null, entries.length]).toEqual([4, "record", true, 2]);
+  } finally { Object.assign(agent, { records: original }); rmSync(home, { recursive: true }); }
 });
 
 it("gives a conversation to the pane that goes on with it once the agent of the one before has ended, though nobody looked there since", async () => {

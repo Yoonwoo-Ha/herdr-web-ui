@@ -6,6 +6,7 @@ import { type Home, homesFor } from "../homes.ts";
 import { modelOf } from "./models.ts";
 import { goalIn, type Json, jsonlRecords, newestOf, patched, pictureOf, picturesOf, planOf, titled, type Told, unescaped } from "../jsonl.ts";
 import { patchedIn } from "../summary.ts";
+import { homeAt, joined } from "./segments.ts";
 
 /** Codex's own list of its conversations in this home; null where there is none yet. */
 function threads(home: string): Database | null {
@@ -67,7 +68,6 @@ export async function homeOf(processes: Running["processes"], record?: string): 
   return homes[last.indexOf(Math.max(...last))]!;
 }
 
-const homeAt = (record: string): string => /^(.*)[\\/](?:archived_)?sessions[\\/]/s.exec(record)?.[1] ?? "";
 const about: Records["about"] = (record) => {
   // an older Codex has no names
   const row = listed(homeAt(record), record), title: string | undefined = row?.["name"] || row?.["title"] || row?.["first_user_message"];
@@ -147,7 +147,7 @@ function tell(line: Json): Told[] {
   const note = (text: unknown): Told[] => typeof text === "string" && text ? [{ type: "note", at, text }] : [];
   const text = (type: "text" | "thinking", words: string, update = false): Told[] => words.trim() ? [type === "text" && update ? { type, at, text: words.trim(), update } : { type, at, text: words.trim() }] : [];
   if (line["type"] === "compacted") return [{ type: "note", at, text: "", of: "summary" }];
-  // going back to an earlier message goes on in a new file, which begins there
+  // going back to an earlier message goes on in a new file, which begins there (segments.ts)
   if (line["type"] === "session_meta") return payload["history_base"] ? note("Conversation reverted to this point") : [];
   if (line["type"] === "turn_context") return [{ type: "runs", runs: { model: modelOf(payload["model"]), effort: payload["effort"] ?? null } }];
   switch (payload["type"]) {
@@ -344,7 +344,7 @@ async function standsOf(helper: string): Promise<Stands | undefined> {
 }
 
 export const records: Records = {
-  ...kept, about, anywhere: true, helper: helperOf,
+  ...kept, ...joined({ ...kept, known: kept.known!, picture: kept.picture! }), about, anywhere: true, helper: helperOf,
   async own(running, records) {
     const id = await shownBy(running.processes);
     if (!id) return id === "" ? null : undefined;

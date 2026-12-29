@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import type { Agent, Claim, Picture, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
 import { KNOWN, typedByCore } from "../agents/jsonl.ts";
@@ -147,7 +147,8 @@ export class Chats {
       if (record && newest()) this.#known.set(pane, { ...now, record, sure });
       return { terminal, folder: running.folder, processes: running.processes, agent, program, chat: record ? { conversation: nameOf(record), records, record, agrees: sure, sure } : null };
     }
-    const paths = among ? [...among] : [...new Set([...await records.of(running), ...known ? [known] : []])];
+    // a conversation that somebody went back in goes on in another file: the one before it is no other conversation
+    const listed = [...new Set(among ?? await records.of(running))], paths = known && !among && !listed.includes(known) && !await goesOnIn(known, listed) ? [...listed, known] : listed;
     const lines = await Promise.all(paths.map(async (path) => [...await this.#linesOf(records, path), ...this.writes.get(path)?.split("\n") ?? []]));
     // where nobody has said anything since it started, what stands further up is of another conversation
     const since = agent.unsaid?.(terminal) ?? null;
@@ -509,6 +510,12 @@ async function ownerOf(agent: Agent, records: Records, running: Running, fresh: 
   const report = running.report;
   if (!report || report.agent !== agent.id || report.source !== `herdr:${agent.id}` || !report.value) return;
   return records.reported?.(running, report);
+}
+
+/** Whether one of `records` is of the same conversation, wherever a link leads to its folder: Codex names a new file by where that really is. */
+async function goesOnIn(record: string, records: readonly string[]): Promise<boolean> {
+  const [own, ...others] = await Promise.all([record, ...records].map(async (path) => nameOf(await realpath(path).catch(() => path))));
+  return others.includes(own!);
 }
 
 /** A page of a record, as somebody who has `conversation` asks for it. */
