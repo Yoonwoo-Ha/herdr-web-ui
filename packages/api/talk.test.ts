@@ -934,7 +934,7 @@ function clearing() {
   let old: string | undefined;
   const known = { of: async () => [...records.keys()].map((one) => `/tmp/rollout-${one}.jsonl`), mark: async (path: string) => String(records.get(path.slice(13, -6))?.length), read: async (path: string) => { const all = records.get(path.slice(13, -6)) ?? []; return { entries: all.map((text, at) => ({ type: "user", id: String(at), at: null, text, files: [] })), shown: all, before: null, after: String(all.length) }; } };
   const send = async (text: string, conversation: string | null, named: string | undefined = run) => (await talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation, run: named || undefined })).result;
-  return { known, chats, send, talk, fails: () => { fails = 1; }, turns, sees: (as: typeof seen) => { seen = as; }, opens: (other: string) => { id = other; works = false; mark += 1; }, of: (other: string) => records.get(other), namesLate: (conversation: string) => { old = conversation; late = 2; }, resumes: (other: string, said = ["Another"]) => { records.set(other, said); id = other; works = false; mark += 1; }, queue: () => queue, anew: () => { run = "second"; }, ends: () => { works = false; mark += 1; const next = queue.shift(); if (next !== undefined) say(next); }, all: () => [records.get(OLD)!.slice(1), records.get(NEW) ?? [], queue] };
+  return { known, chats, send, talk, begins: (other: string, ...said: string[]) => { records.set(other, said); }, fails: () => { fails = 1; }, turns, sees: (as: typeof seen) => { seen = as; }, opens: (other: string) => { id = other; works = false; mark += 1; }, of: (other: string) => records.get(other), namesLate: (conversation: string) => { old = conversation; late = 2; }, resumes: (other: string, said = ["Another"]) => { records.set(other, said); id = other; works = false; mark += 1; }, queue: () => queue, anew: () => { run = "second"; }, ends: () => { works = false; mark += 1; const next = queue.shift(); if (next !== undefined) say(next); }, all: () => [records.get(OLD)!.slice(1), records.get(NEW) ?? [], queue] };
 }
 async function cleared(walk: (codex: ReturnType<typeof clearing>, old: string) => Promise<void>): Promise<void> {
   const agent = agentOf("codex")!, original = agent.records!, codex = clearing();
@@ -952,6 +952,12 @@ it("holds a message back while a /new waits before it, and says it in the new co
   ends();
   await sent;
   expect([told, all()]).toEqual(["delivered", [[], ["the first"], []]]);
+}), 30_000);
+
+it("queues a /new in a turn that is the first of its conversation too, though another one began with the same words", () => cleared(async ({ begins, send, queue }, old) => {
+  // with "/new" in its line the screen has what somebody said once alone: that is no new conversation, and no other one
+  begins(THIRD, "Run it");
+  expect([await send("/new", old), queue()]).toEqual(["delivered", ["/new"]]);
 }), 30_000);
 
 it("says several behind a /new in their order, each once", () => cleared(async ({ send, ends, all }, old) => {
