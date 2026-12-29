@@ -1,5 +1,5 @@
 /**
- * A Chrome of the person's own, on another computer of theirs (own-far.ts), from when they have it connected until they end that.
+ * A Chrome of the person's own, on this PC or another computer of theirs (own-far.ts), from when they have it connected until they end that.
  *
  * What connecting it leaves is the key that Microsoft's extension has for whoever they said yes to (own-extension.ts). The connection
  * itself is there only while it is used: it is made as a page is wanted there, and goes with the last one. Where an agent may still

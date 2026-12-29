@@ -308,6 +308,7 @@ describe("herdr socket", () => {
     [`${host}/services/machines/runtime-move-lock.ts`]: "the herdr-core move's own lock socket, not herdr's: asks which Ovis server holds it",
     [`${host}/agents/omo/omo-control.ts`]: "OmO's own terminal-control socket, the one the pane's OmO process listens on, not herdr's: one request per connection",
     [`${host}/pane-models/pi-model.ts`]: "Ovis's pi extension's own socket in the pane's pi process, not herdr's: one model change per connection, told to the ledger once connected",
+    [`${host}/services/browser/own-far.ts`]: "Ovis's own socket for the extension in a Chrome of this PC, not herdr's: a port of 127.0.0.1 leads to it, as ssh makes one on another computer",
   };
 
   it(`opens herdr's socket only in ${host}/herdr/legacy/socket.ts`, () => {

@@ -1,16 +1,19 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { hostname, networkInterfaces, userInfo } from "node:os";
 import { join } from "node:path";
 import { BROWSER_CONTROL_END_REASONS, BROWSER_REFUSALS } from "../../../../packages/protocol/browser-panel.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { privateStateFs } from "../../platform/private-state.ts";
+import { sshCandidates } from "../machines/ssh-candidates.ts";
 import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
 import type { WAITS } from "./own-chrome.ts";
 import { OWN_CHROMES_FILE, OwnChromes } from "./own-chromes.ts";
 import { Computer, until, WARNED } from "./own-computer.test-helpers.ts";
 import { door } from "./own-extension.ts";
+import { THIS_PC } from "./own-far.ts";
 import { ownChromes } from "./own-reached.ts";
 import { sites } from "./own-sites.ts";
 import { conversation, pane, pc, talks } from "./roster.test-helpers.ts";
@@ -75,10 +78,56 @@ const run = (does: (given: Awaited<ReturnType<typeof ovis>> & { id: string; dir:
 });
 
 describe("an agent asks for the person's own Chrome", () => {
-  test("of the computers to choose from those that are on now stand first", () => withTempDir("ovis-own-", async (dir) => {
-    const one = (name: string, tailnet?: string) => ({ name, destination: name, detail: null, source: "ssh_config" as const, ...tailnet !== undefined && { tailnet } }), laptop = "laptop.example.ts.net";
-    const own = ownChromes(dir, { list: () => [], listSshCandidates: async () => [one("build-1"), one("build-2"), one("my-mac", laptop), one("build-3"), one("laptop", laptop)] }, () => undefined, {}, "linux");
-    expect((await own!.computers()).map(({ at }) => at)).toEqual(["my-mac", "laptop", "build-1", "build-2", "build-3"]);
+  /** what they may choose from, where ssh knows those, and whether there is a Chrome on this PC */
+  const choice = (hosts: string, { status = null, here = false }: { status?: string | null; here?: boolean } = {}) => withTempDir("ovis-own-", async (dir) => {
+    const program = join(dir, "chrome");
+    writeFileSync(join(dir, "config"), hosts);
+    if (here) writeFileSync(program, "", { mode: 0o755 });
+    const own = ownChromes(dir, { list: () => [], listSshCandidates: () => sshCandidates({ sshDir: dir, home: dir, readStatus: async () => status, resolve: async () => [] }) }, () => undefined, { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: join(dir, "profiles") }, "linux");
+    return own!.computers();
+  });
+  const tailnet = (...names: string[]): string => JSON.stringify({ BackendState: "Running", Self: { UserID: 1 }, Peer: Object.fromEntries(names.map((name, i) => [name, { DNSName: `${name}.example.ts.net.`, UserID: 1, Online: true, OS: "macOS", TailscaleIPs: [`100.64.0.${i + 1}`] }])) });
+  test("of the computers to choose from those that are known to be on stand first, and this PC before all where it has a Chrome", async () => {
+    const hosts = "Host build-1 build-2\nHost my-mac\n  HostName 100.64.0.1\nHost build-3\n", status = tailnet("laptop", "studio");
+    const all = [{ at: "my-mac", name: "my-mac", detail: "100.64.0.1", on: true }, { at: "studio.example.ts.net", name: "studio", detail: "studio.example.ts.net", on: true }, ...["build-1", "build-2", "build-3"].map((name) => ({ at: name, name, detail: null }))];
+    expect(await choice(hosts, { status })).toEqual(all);
+    expect(await choice(hosts, { status, here: true })).toEqual([{ at: THIS_PC, name: hostname(), detail: null, here: true, on: true }, ...all]);
+    expect(await choice("")).toEqual([]);
+  });
+  test("one computer stands there once, under each name that ssh has for it: the same user, address and port. Of one that is behind another nobody knows that", async () => {
+    const twice = `Host office-mac\n  HostName 100.64.0.1\n  User their\nHost other\n  HostName 100.64.0.1\n  User root\nHost notebook nb\n  HostName 100.64.0.1\n  User their\n  IdentityFile ~/.ssh/mac\nHost box\n  HostName 100.64.0.1\n  User their\n  Port 2222\nHost plain\nHost me\n  HostName plain\n  User ${userInfo().username}\n`;
+    const behind = "Host a\n  HostName 10.0.0.5\n  ProxyJump gate\nHost b\n  HostName 10.0.0.5\n  ProxyJump door\n";
+    const names = (all: Awaited<ReturnType<typeof choice>>): unknown[] => all.map(({ at, name, detail }) => [at, name, detail]);
+    const all = [["office-mac", "office-mac", "notebook, nb, their@100.64.0.1"], ["other", "other", "root@100.64.0.1"], ["box", "box", "their@100.64.0.1"], ["plain", "plain", "me"], ["a", "a", "10.0.0.5"], ["b", "b", "10.0.0.5"]];
+    expect(names(await choice(twice + behind))).toEqual(all);
+    // and so where its tailnet says that it is on
+    expect(names(await choice(twice + behind, { status: tailnet("laptop") }))).toEqual(all);
+    // nor does this PC by its own ssh, as it is there by itself
+    const { address } = Object.values(networkInterfaces()).flatMap((one) => one ?? [])[0]!;
+    expect(names(await choice(`Host itself\n  HostName ${address}\nHost localhost ${hostname()}\nHost root\n  HostName ${address}\n  User ${userInfo().username}-\nHost box\n  HostName ${address}\n  Port 2222\n`))).toEqual([["root", "root", `${userInfo().username}-@${address}`], ["box", "box", address]]);
+    // nor is there one that ssh would take for an option, or that stands for this PC here
+    expect(names(await choice(`Host ${THIS_PC} -v mac\n  HostName 100.64.0.1\n`))).toEqual([["mac", "mac", "100.64.0.1"]]);
+  });
+  test("where the key of one of its names is not taken there, or ssh does not know the computer by it, the others are tried: one of them stands there alone", () => withTempDir("ovis-own-", async (dir) => {
+    const { PATH } = process.env, bin = join(dir, "bin"), tried = join(dir, "tried"), one = (name: string) => ({ name, destination: name, detail: "their@100.64.0.1", source: "ssh_config" as const, user: "their" });
+    mkdirSync(bin);
+    writeFileSync(join(bin, "ssh"), `#!/bin/sh
+for of; do case $of in 127.0.0.1:0:*) socket=\${of#127.0.0.1:0:} ;; office-mac | nb | notebook | lost) echo $of >> '${tried}'; name=$of ;; esac; done
+case $name in office-mac) echo 'their@100.64.0.1: Permission denied (publickey).' >&2; exit 255 ;; nb) echo 'Host key verification failed.' >&2; exit 255 ;; lost) echo 'ssh: connect to host 100.64.0.1 port 22: Operation timed out' >&2; exit 255 ;; esac
+echo "Allocated port 4711 for remote forward to $socket:-2" >&2
+exec /bin/sh
+`, { mode: 0o755 });
+    process.env["PATH"] = `${bin}:${PATH}`;
+    try {
+      for (const [names, why, ...asked] of [[["office-mac", "nb", "notebook"], "none", "office-mac", "nb", "notebook"], [["office-mac", "nb"], "key", "office-mac", "nb"], [["lost", "notebook"], "silent", "lost"], [["office-mac", THIS_PC], "key", "office-mac"]] as const) {
+        rmSync(tried, { force: true });
+        const own = ownChromes(dir, { list: () => [], listSshCandidates: async () => names.map(one) }, () => undefined, { OVIS_OWN_CHROME: "/nowhere/chrome", OVIS_OWN_CHROME_DATA: "/nowhere" }, "linux")!;
+        await own.begins(names[0]);
+        await until(() => own.shown()[0]!.is === "stopped");
+        expect([own.shown()[0]!.why, readFileSync(tried, "utf8").trim().split("\n")]).toEqual([why, asked]);
+        await own.stop();
+      }
+    } finally { process.env["PATH"] = PATH; }
   }));
   test("a trial says both where its Chrome is and where that has its profiles: with one of them alone, or empty, it would come into the person's own", () => withTempDir("ovis-own-", async (dir) => {
     const given = (OVIS_OWN_CHROME?: string, OVIS_OWN_CHROME_DATA?: string) => (): unknown => ownChromes(dir, { list: () => [], listSshCandidates: async () => [] }, () => undefined, { OVIS_OWN_CHROME, OVIS_OWN_CHROME_DATA }, "linux");
@@ -517,6 +566,32 @@ describe("before each thing that an agent does there it is looked at who is in i
     }, {}, { looks: async ({ panes: [first, ...rest], ...more }, id) => conversation({ ...more, panes: [{ ...first!, ...talks(inIt) }, ...rest] }, id) })();
   });
 
+  test("the one before, which nobody could tell, asked for a page by the yes to its turn, and that is heard only once they are asked for the next one: that question stands", () => {
+    const { promise: heard, resolve } = Promise.withResolvers<void>();
+    let is: "early" | "asked" | "held" = "early";
+    return run(async ({ chromes, controls, begins, roster, starts, answers, let: lets, is: shown }) => {
+      roster(its({ agent_session: null, agent_status: "working" }));
+      await lets(ONE);
+      is = "asked";
+      const before = starts(ONE);
+      await until(() => is === "held");
+      begins(its(talks("another")));
+      const next = starts(ONE, OTHER), { id } = await until(() => chromes.asked(ONE));
+      resolve();
+      // its own page may have closed by then, as another one is there
+      await refusal(before);
+      expect(chromes.asked(ONE)?.id).toBe(id);
+      await answers(ONE, true);
+      const now = await next;
+      expect([await refusal(controls.act(now.panel, now.key, types)), shown()!.panes]).toEqual(["it did", [ONE]]);
+    }, { answer: 5_000 }, { looks: async (...given) => {
+      const found = await conversation(...given);
+      if (is !== "asked") return found;
+      is = "held";
+      await heard;
+      return found;
+    } })();
+  });
   for (const [what, does] of [["asked where its page is", "state"], ["gave its page up", "end"]] as const) for (const [when, first] of [["have let the next one in", true], ["are asked for the next one", false]] as const) {
     test(`the one before ${what}, and who that was is heard only once they ${when}: that one works there by their yes`, () => {
       const { promise: heard, resolve } = Promise.withResolvers<void>();

@@ -810,6 +810,7 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
       if (window === main) return exit(barred);
       pages.delete(targetId);
       void window.ends();
+      if (barred) notes.tells({ kind: barred });
       // what it opened last may still come
       setTimeout(() => known.delete(targetId), ASKED_MS);
       turns();

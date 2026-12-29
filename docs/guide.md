@@ -304,7 +304,8 @@ See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP
 ### An agent in your own Chrome
 
 In the new screens an agent can work in your own Chrome, with the sites you are signed in to. That Chrome
-is on a Mac or a Linux computer that this PC reaches over SSH without a password.
+is on this PC, or on another computer that this PC reaches over SSH without a password. Each of them has to
+be a Mac or run Linux.
 
 1. Open **Settings → Browser → My Chrome**, press **Connect** and choose the computer. Ovis puts nothing on it.
 2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. Choose no tab in the window
@@ -314,10 +315,13 @@ is on a Mac or a Linux computer that this PC reaches over SSH without a password
    once more.
 
 The agent gets only the tabs that Ovis opened for it, in a window of their own: no other tab, no cookies, no
-files of that computer, and nothing but sites of the internet. What it does there is done as you: what a site lets
-you do without asking again, it lets the agent do. **Take over** gives you the page, and the agent sees nothing of
-it until you press **Give back**. In the settings, **Take back** ends it for one conversation and **Disconnect**
-for all of them.
+files, and nothing but sites of the internet. What it does there is done as you: what a site lets you do without
+asking again, it lets the agent do. **Take over** gives you the page, and the agent sees nothing of it until you
+press **Give back**. In the settings, **Take back** ends it for one conversation and **Disconnect** for all of
+them.
+
+An agent runs as you on its PC, so all this is a rule that Ovis keeps, not a lock: a program that runs there as you
+could get at that Chrome without Ovis, on the same PC or over the same SSH.
 
 Sign in to a site in that Chrome yourself before an agent works there. A password manager that opens its menu
 beside a field makes Chrome let go of the tab, and the page ends in Ovis.

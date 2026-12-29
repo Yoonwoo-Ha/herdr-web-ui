@@ -41,7 +41,7 @@ export const OWN_CHROME_WAYS: Ways = {
     equal(await connects.getByText(/knows no computer/).count(), 0);
     await button(connects, "Try again").click();
     // what Chrome is going to say is said before anything is pressed
-    await see(connects.getByText(/It can, but Ovis gives an agent only the tabs that Ovis opened/));
+    await see(connects.getByText(/It can, but Ovis gives an agent only the tabs that Ovis opened.* this is a rule that Ovis keeps, not a lock\.$/));
     await button(connects, "Connect: macbook").click();
     for (const [is, says] of [["reaching", "Connect to macbook"], ["extension", "Add the extension"], ["allow", "Press “Allow”"]] as const) {
       chrome(pc, is);
@@ -59,6 +59,62 @@ export const OWN_CHROME_WAYS: Ways = {
     await gone(done);
     await see(page.getByText("No conversation may use it now"));
     deepEqual(pc.chromed, [{ do: "begin", at: "macbook" }, { do: "again", chrome: "mac" }]);
+  } },
+
+  "the computer with their own Chrome among a hundred: those that are on stand first, the PC of the agents before all, the others are folded, and a field finds one by any of its names": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    chrome(pc);
+    const studio = { at: "-", name: "studio", detail: null, here: true, on: true }, laptop = { at: "laptop", name: "laptop", detail: "notebook, me@laptop.example.net", on: true }, attic = { at: "attic", name: "attic", detail: "old-pc, me@192.0.2.7" };
+    const servers = Array.from({ length: 12 }, (_, n) => ({ at: `web-${n}`, name: `web-${n}`, detail: `deploy@web-${n}.example.net` }));
+    const connects = window(page, "Connect my Chrome"), finds = connects.getByRole("searchbox", { name: "Find a computer" }), isOn = connects.getByText("On now", { exact: true });
+    /** Those that stand there to be pressed, from above. */
+    const stand = async (): Promise<string[]> => (await connects.getByRole("button", { name: /^Connect: / }).evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")!.slice("Connect: ".length))));
+    const opens = async (computers: ScriptedPc["computers"]): Promise<void> => {
+      pc.computers = computers;
+      await button(page, "Connect").click();
+      await see(button(connects, `Connect: ${computers[0]!.name}`));
+    };
+    await open(SETTINGS);
+    await opens([studio, laptop, ...servers, attic]);
+    await see(isOn);
+    await see(connects.getByText("Where your agents run", { exact: true }));
+    deepEqual(await stand(), ["studio", "laptop"]);
+    await connects.getByText("13 other computers", { exact: true }).click();
+    await until(async () => (await stand()).length === 15);
+    deepEqual((await stand()).slice(1, 3), ["laptop", "web-0"]);
+    await connects.getByText("13 other computers", { exact: true }).click();
+    // by another of its names, and what is folded opens for that
+    for (const [words, found] of [["NOTEBOOK", ["laptop"]], ["pc old", ["attic"]], ["agents", ["studio"]], ["example web-1", ["web-1", "web-10", "web-11"]], ["nowhere", []]] as const) {
+      await finds.fill(words);
+      await until(async () => JSON.stringify(await stand()) === JSON.stringify(found));
+      equal(await connects.getByText("Nothing found.").count(), found.length === 0 ? 1 : 0);
+    }
+    // the first Escape ends the search alone
+    await page.keyboard.press("Escape");
+    await until(async () => (await stand()).length === 2);
+    equal(await finds.inputValue(), "");
+    await finds.fill("web-7");
+    await button(connects, "Connect: web-7").click();
+    await until(() => pc.chromed.length === 1);
+    deepEqual(pc.chromed, [{ do: "begin", at: "web-7" }]);
+    await page.keyboard.press("Escape");
+    await gone(connects);
+    // of none it is known that it is on: some stand there for all that
+    await opens(servers);
+    deepEqual(await stand(), servers.slice(0, 10).map(({ name }) => name));
+    equal(await isOn.count(), 0);
+    // also with a mouse in a narrow window, which can be pulled down where nothing in it has to scroll
+    await page.setViewportSize({ width: 390, height: 1600 });
+    await connects.getByText("2 other computers", { exact: true }).click();
+    await until(async () => (await stand()).length === 12);
+    await page.setViewportSize(PC.size);
+    await page.keyboard.press("Escape");
+    await gone(connects);
+    // a few are seen at once
+    await opens([studio, attic]);
+    await see(isOn);
+    await see(connects.getByText("1 other computer", { exact: true }));
+    deepEqual([await stand(), await finds.count()], [["studio", "attic"], 0]);
   } },
 
   "one that is not connected yet is left with its window, and stands in the settings for whoever closed only the page": { ...PC, async walk({ page, pc, open }) {

@@ -25,6 +25,7 @@ const en = {
     saving: ({ name }: Did) => `Saving ${name}…`, saved: ({ name, folder, pc }: Did) => `${name} is saved ${folder && `in ${folder} `}on ${pc}`, unsaved: ({ name, pc }: Did) => `${name} could not be saved on ${pc}`,
     large: ({ name, most }: Did) => `${name} is larger than ${most / 2 ** 30} GB and was not saved`, many: ({ most }: Did) => `A page may save ${most} files at a time. For more, press there again`,
     windows: ({ most }: Did) => `A page may have ${most} windows open. Close one before it opens another`, anew: ({ pc }: Did) => `The Ovis browser on ${pc} has a new profile. Sign in to your sites once more`,
+    near: () => "A window was closed: in your own Chrome Ovis opens sites of the internet alone", warned: ({ pc }: Did) => `A window was closed: the Chrome on ${pc} warns of its site. Only you can go on there, in that Chrome itself`,
   },
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }: PageAct): string => {
     const what = name ? `“${name}”` : "";
@@ -73,6 +74,7 @@ const ko: Words = {
     saving: ({ name }) => `${name} 파일을 저장하는 중…`, saved: ({ name, folder, pc }) => `${name} 파일을 ${pc}${folder && `의 ${folder}`}에 저장했어요`, unsaved: ({ name, pc }) => `${name} 파일을 ${pc}에 저장하지 못했어요`,
     large: ({ name, most }) => `${name} 파일은 ${most / 2 ** 30}GB보다 커서 저장하지 않았어요`, many: ({ most }) => `페이지는 파일을 한 번에 ${most}개까지 저장할 수 있어요. 더 받으려면 페이지에서 다시 눌러 주세요`,
     windows: ({ most }) => `페이지는 창을 ${most}개까지 열 수 있어요. 더 열려면 먼저 하나를 닫아 주세요`, anew: ({ pc }) => `${pc}의 Ovis 브라우저를 새로 만들었어요. 로그인해 둔 사이트에는 한 번 더 로그인해 주세요`,
+    near: () => "창 하나를 닫았어요. 내 Chrome에서는 인터넷에 있는 사이트만 열 수 있어요", warned: ({ pc }) => `${pc}의 Chrome이 경고한 사이트라서 창 하나를 닫았어요. 꼭 필요하면 그 Chrome에서 직접 열어 주세요`,
   },
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
     const what = name ? `‘${name}’` : "";

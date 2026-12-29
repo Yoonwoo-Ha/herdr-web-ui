@@ -939,6 +939,8 @@ export const BROWSER_WAYS: Ways = {
     await says({ kind: "many", name: "11.txt", most: 10 }, "A page may save 10 files at a time. For more, press there again");
     await says({ kind: "windows", most: 5 }, "A page may have 5 windows open. Close one before it opens another");
     await says({ kind: "anew" }, "The Ovis browser on 쓰래드리퍼 has a new profile. Sign in to your sites once more");
+    await says({ kind: "near" }, "A window was closed: in your own Chrome Ovis opens sites of the internet alone");
+    await says({ kind: "warned" }, "A window was closed: the Chrome on 쓰래드리퍼 warns of its site. Only you can go on there, in that Chrome itself");
     // what only a newer PC has words for
     browser.put({ note: { id: "9", kind: "moved" as "saved", name: "report.pdf" } });
     await gone(read);

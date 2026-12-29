@@ -5,15 +5,20 @@
  *
  * It is the person's own way there: their ssh with their configuration and their keys, as `ssh <name>` in a terminal of theirs. Nobody
  * is asked for a password, and no key of a computer is taken that ssh does not know.
+ *
+ * This PC may have their Chrome, too. The shell and the port are here then, and all else is the same.
  */
-import { isIP } from "node:net";
+import { type AddressInfo, createConnection, createServer, isIP, type Server } from "node:net";
 import * as z from "zod/mini";
 import { inTime } from "./chrome-cdp.ts";
 import { EXTENSION } from "./own-extension.ts";
 import type { Place } from "./own-sites.ts";
 
+/** This PC itself among the computers: no ssh would take that for a name. */
+export const THIS_PC = "-";
+
 export interface FarOptions {
-  /** as ssh knows it */
+  /** as ssh knows it, or THIS_PC */
   readonly host: string;
   /** the socket here */
   readonly socket: string;
@@ -57,7 +62,7 @@ export interface Far extends Place {
   hands(args: readonly string[]): Promise<void>;
   /** Opens it as they would, and in front of nothing. */
   opens(): Promise<void>;
-  /** the program there that keeps this connection */
+  /** the program there that keeps this connection, if there is one */
   readonly self: string;
   /** the connection has ended */
   readonly ended: Promise<void>;
@@ -113,11 +118,15 @@ Darwin)
   [ "$program" ] || program=/opt/google/chrome/google-chrome
   [ "$data" ] || data="\${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome" ;;
 esac
+# its lock says which program has it: one that has crashed leaves that behind, and another program may have the number since
+opened() { [ -S "$data/SingletonSocket" ] && lock=$(readlink "$data/SingletonLock") && case $(ps -o comm= -p "\${lock##*-}") in *[Cc]hrome*) ;; *) false ;; esac; }
+# On Linux their desktop tells their own services which one is their screen. A trial's program knows that itself
+screen() { case $system in Darwin) [ "$(stat -f %Su /dev/console)" = "$(id -un)" ] ;; *) [ "$own" ] || opened || systemctl --user show-environment | grep -qE '^(WAYLAND_)?DISPLAY=.' ;; esac; }
 look() {
   echo "system $system"
   [ -x "$program" ] && echo there
-  [ -S "$data/SingletonSocket" ] && lock=$(readlink "$data/SingletonLock") && kill -0 "\${lock##*-}" && echo open
-  { [ "$system" != Darwin ] || [ "$(stat -f %Su /dev/console)" = "$(id -un)" ]; } && echo screen
+  opened && echo open
+  screen && echo screen
   echo "version $(cat "$data/Last Version")"
   echo "last $(grep -o '"last_used":"[^"]*"' "$data/Local State" | head -n 1 | cut -d '"' -f 4)"
   # what the profiles are called, without the addresses of their accounts. Some an echo makes other signs of a backslash
@@ -126,9 +135,19 @@ look() {
   networks
 }
 networks() { echo networks; if [ "$system" = Darwin ]; then ifconfig; else ip -o address; fi; }
-hand() { plain "$1" | nc -U -w 5 "$(readlink "$data/SingletonSocket")"; }
+# not every Linux has nc
+hand() {
+  at=$(readlink "$data/SingletonSocket")
+  if command -v nc >/dev/null; then plain "$1" | nc -U -w 5 "$at"
+  else plain "$1" | python3 -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1]); s.sendall(sys.stdin.buffer.read()); print(s.recv(99).decode())' "$at"; fi
+}
 start() {
-  if [ "$system" = Darwin ] && [ -z "$own" ]; then open -g -a "Google Chrome"; else nohup "$program" "--user-data-dir=$data" >/dev/null 2>&1 </dev/null & fi
+  if [ "$own" ]; then nohup "$program" "--user-data-dir=$data" >/dev/null 2>&1 </dev/null &
+  # that hands on the environment that it has itself
+  elif [ "$system" = Darwin ]; then env -i /usr/bin/open -g -a "Google Chrome"
+  # by what starts their own services: so it has their screen and their keyring, and does not end with whoever asks for it here. In a scope
+  # it lasts as long as any program of it, as Chrome starts itself anew for an update
+  else systemd-run --user --collect -p StandardOutput=null -p StandardError=null systemd-run --user --scope --collect "$program"; fi
 }
 name() { if [ "$system" = Darwin ]; then dscacheutil -q host -a name "$1" | sed -n 's/^ip.*_address: //p'; else getent ahosts "$1" | cut -d ' ' -f 1; fi; }
 self "$its" | says 0
@@ -155,11 +174,22 @@ function whyNot(said: string, code: number | null): Unreached {
   return /^(?:ssh: connect to .*: Connection refused|\w+_exchange_identification: |Connection (?:closed by|reset by|timed out during banner) )/m.test(said) && !said.includes(" UNKNOWN port ") ? "login" : "silent";
 }
 
+/** A port of this PC's own 127.0.0.1 that leads to the socket, as ssh makes one on another. */
+async function leads(socket: string): Promise<Server> {
+  const server = createServer({ allowHalfOpen: true }, (from) => {
+    const to = createConnection({ path: socket, allowHalfOpen: true });
+    for (const [one, other] of [[from, to], [to, from]] as const) one.on("error", () => { other.destroy(); }).pipe(other);
+  });
+  await new Promise<void>((done, fails) => { server.once("error", fails).listen(0, "127.0.0.1", done); });
+  return server;
+}
+
 /** Fails with NotReached. */
 export async function far({ host, socket, config, program, data, before }: FarOptions): Promise<Far> {
-  if (host.startsWith("-")) throw new NotReached("silent", "that is no name of a computer");
+  const here = host === THIS_PC;
+  if (!here && host.startsWith("-")) throw new NotReached("silent", "that is no name of a computer");
   const mark = crypto.randomUUID(), port = Promise.withResolvers<number>(), waits = new Map<number, ReturnType<typeof Promise.withResolvers<string>>>();
-  const ssh = Bun.spawn([
+  const ssh = Bun.spawn(here ? ["/bin/sh"] : [
     "ssh", ...config === undefined ? [] : ["-F", config], "-T", "-a", "-x",
     ...["BatchMode=yes", "StrictHostKeyChecking=yes", "UpdateHostKeys=no", "ControlMaster=no", "ControlPath=none", "RemoteCommand=none", "PermitLocalCommand=no", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=4", "ExitOnForwardFailure=no", "LogLevel=INFO"].flatMap((one) => ["-o", one]),
     "-R", `127.0.0.1:0:${socket}`, "--", host, "/bin/sh",
@@ -196,6 +226,10 @@ export async function far({ host, socket, config, program, data, before }: FarOp
     for (const one of waits.values()) one.reject(new NotReached(stood ? "silent" : whyNot(said, ssh.exitCode), said.trim().split("\n").at(-1)!));
     waits.clear();
   });
+  if (here) leads(socket).then((server) => {
+    port.resolve((server.address() as AddressInfo).port);
+    void ended.then(() => { server.close(); });
+  }, (error: unknown) => { port.reject(new NotReached("port", String(error))); });
   /** One that has just gone is told nothing: Bun says so by throwing, or by a promise that fails. Whoever waits for its answer hears of the end. */
   const sends = (given: string): void => {
     const { stdin } = ssh;
@@ -222,7 +256,7 @@ export async function far({ host, socket, config, program, data, before }: FarOp
   /** what is looked up just now */
   const looking = new Map<string, Promise<string[]>>();
   try {
-    const [its, self] = await Promise.all([inTime(port.promise, ANSWERS_MS), asks(shell(mark, ...[program, data, before].map((one = "") => coded(one, "utf8", "base64"))))]);
+    const [its, self] = await Promise.all([inTime(port.promise, ANSWERS_MS), asks(shell(mark, ...[program, data, here ? "" : before].map((one = "") => coded(one, "utf8", "base64"))))]);
     const looks = async (): Promise<Found> => {
       const all = isIn(await asks("look")), one = (word: string): string | undefined => all.find((line) => line.startsWith(`${word} `))?.slice(word.length + 1).trim() || undefined;
       return {
@@ -231,7 +265,8 @@ export async function far({ host, socket, config, program, data, before }: FarOp
       };
     };
     return {
-      port: its, self: self.trim(), looks, ended, close,
+      // here it would be the ssh by which somebody has started Ovis itself
+      port: its, self: here ? "" : self.trim(), looks, ended, close,
       async hands(args) {
         const said = await asks("hand", coded(["START", "/", "chrome", ...args].join("\0"), "utf8", "base64"));
         if (!said.startsWith("ACK")) throw new Error("their Chrome does not answer");

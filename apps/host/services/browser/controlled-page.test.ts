@@ -34,6 +34,17 @@ it("drives a page of whichever browser has it, by its protocol alone: what it sh
   expect([left, ends, browser.tabs.size, browser.exits.size]).toEqual([[2], ["closed"], 0, 0]);
 });
 
+it("says why a window of its own was closed, where that led to what may not be there, and nothing where that has ended as any does", async () => {
+  const { browser, tells } = browserOf(), page = await openTab(browser, { onFrame: () => undefined, onExit: () => { throw new Error("the page is there still"); } }, false, () => undefined);
+  const closes = (barred?: string): string | undefined => {
+    comes(browser, { targetId: "window", sessionId: "on window", openerId: "page" });
+    tells("Target.targetDestroyed", { targetId: "window", ...barred && { barred } });
+    expect([page.front(), page.windows()]).toEqual([page, []]);
+    return page.note()?.kind;
+  };
+  expect([closes(), closes("near"), closes("warned")]).toEqual([undefined, "near", "warned"]);
+});
+
 it("hears once that its browser is gone", async () => {
   const { browser } = browserOf(), ends: string[] = [];
   await openTab(browser, { onFrame: () => undefined, onExit: () => ends.push("gone") }, false, () => ends.push("closed"));

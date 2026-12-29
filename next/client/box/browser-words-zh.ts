@@ -17,6 +17,7 @@ export const zh: Words = {
     saving: ({ name }) => `正在保存 ${name}…`, saved: ({ name, folder, pc }) => `${name} 已保存到 ${pc}${folder && ` 的 ${folder}`}`, unsaved: ({ name, pc }) => `无法将 ${name} 保存到 ${pc}`,
     large: ({ name, most }) => `${name} 超过 ${most / 2 ** 30} GB，未保存`, many: ({ most }) => `页面一次最多可以保存 ${most} 个文件。要继续保存，请在页面上再按一次`,
     windows: ({ most }) => `页面最多可以打开 ${most} 个窗口。要再打开，请先关闭一个`, anew: ({ pc }) => `${pc} 的 Ovis 浏览器已重新设置。之前登录过的网站，请再登录一次`,
+    near: () => "已关闭一个窗口：在你自己的 Chrome 中只能打开互联网上的网站", warned: ({ pc }) => `已关闭一个窗口：${pc} 上的 Chrome 对该网站发出警告。如确有需要，请直接在那个 Chrome 中打开`,
   },
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
     const what = name ? `“${name}”` : "";

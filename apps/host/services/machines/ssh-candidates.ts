@@ -65,6 +65,8 @@ export interface SshCandidate {
   user?: string | null;
   /** the Port the config sets for it, when it sets one */
   port?: number;
+  /** set when ssh goes there by way of another computer, or when where it goes is not known here: two of one address may be two PCs */
+  indirect?: true;
 }
 
 export interface SshCandidatesOptions {
@@ -141,6 +143,7 @@ async function listCandidates(options: SshCandidatesOptions): Promise<SshCandida
       ...(peer === undefined ? {} : { tailnet: peer.dnsName }),
       ...(user !== null ? { user } : host.userUnknown === true ? { user: null } : {}),
       ...(host.port === undefined ? {} : { port: host.port }),
+      ...(host.proxied === true || host.undetermined === true ? { indirect: true } : {}),
     });
   }
   const fromTailnet: SshCandidate[] = peers

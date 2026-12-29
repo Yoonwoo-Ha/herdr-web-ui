@@ -70,7 +70,7 @@ export type EndReason = typeof BROWSER_CONTROL_END_REASONS[keyof typeof BROWSER_
 export interface OwnChromesOptions extends Omit<ChromeOptions, "changed" | "ended" | "awaited"> {
   readonly stateDir: string;
   readonly machines: () => readonly Machine[];
-  /** those that this PC reaches by its own ssh */
+  /** this PC, and those that it reaches by its own ssh */
   readonly computers: () => Promise<ChromeComputers["computers"]>;
   /** The pages there are over, of the agent in that terminal or of anybody. */
   readonly over: (chrome: string, why: EndReason, terminal?: string) => void;
@@ -216,7 +216,8 @@ export class OwnChromes {
     if (!this.options.sites({ resolve: async () => [], networks: () => [] }).named(url)) throw new BrowserPanelRefused("browser_own_address");
     // one that nobody can tell opens another page by the yes to its turn
     if (!yes || (who.conversation === null ? !yes.turn || (yes.turn !== "on" && yes.about !== url) || isOther(yes, who) : !isSame(yes, who))) await this.asks(one, who, url, gone);
-    else if (asking) this.drops(asking);
+    // what they are asked for another conversation stands: this one may be heard of late
+    else if (asking && (asking.conversation ?? who.conversation) === who.conversation) this.drops(asking);
     return one.chrome.id;
   }
   /**

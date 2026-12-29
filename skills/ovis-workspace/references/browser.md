@@ -139,10 +139,11 @@ still there, so do not open its address anew. The question stands for ten minute
 seconds, and says `browser_own_asked` where there is none by then.
 
 Everything else goes by the steps above, but where a file goes that the page saves (step 3): that is with the other files
-that their Chrome has saved, on its computer, and never on this PC. Do not look for it here: tell them that it is there. You
-have that one page, and the windows that it opens: none of their other tabs, no cookies, no files of that computer, and no
-`cdp`. What you do there is done in their name, so step 4 holds as written. Name `own` each time that you start there, and end
-it once you are done (step 6): the page closes when nobody has used it for some ten minutes.
+that their Chrome has saved, on its computer. Do not look for it: tell them that it is there. You have that one page, and the
+windows that it opens: none of their other tabs, no cookies, no files, and no `cdp`. Leave that Chrome's program and its profile
+alone, on this PC and over SSH: they let you into this one page, and into nothing else of it. What you do there is done in their
+name, so step 4 holds as written. Name `own` each time that you start there, and end it once you are done (step 6): the page
+closes when nobody has used it for some ten minutes.
 
 **Ovis's own browser is no stand-in for theirs**: they are signed in to nothing there. Whatever keeps you out of their Chrome,
 stop, say so and why, and go on in the other one only if they tell you to.

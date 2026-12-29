@@ -1,10 +1,10 @@
-import { AppWindow, Check, LoaderCircle, LockKeyhole, Monitor, Unplug } from "lucide-react";
+import { AppWindow, Check, LoaderCircle, LockKeyhole, Monitor, Search, Unplug } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChromeBegun, type ChromeChange, ChromeComputers, chromesIn, type OwnChrome } from "../protocol/v1.ts";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { paneOf, pcOf } from "./pcs.ts";
-import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Row } from "./settings-parts.tsx";
+import { BTN, BTN_GHOST, BTN_PRIMARY, Card, Fold, folded, INPUT, Row, says, Sought } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
 import { fetch } from "./way.ts";
 import { Window } from "./window.tsx";
@@ -25,6 +25,30 @@ function Step({ n, is, title, children }: { n: number; is: number; title: string
   </li>;
 }
 const Spins = ({ size = 14 }: { size?: number }) => <LoaderCircle size={size} className="mt-px flex-none animate-spin text-accent" aria-hidden />;
+
+type Computer = ChromeComputers["computers"][number];
+/** With more of them a field finds one, and those of which nobody knows whether they are on are folded: somebody may have a hundred servers in there. */
+const FEW = 10;
+/** The computers that may have it, first those that are on. `press`: what stands beside each. */
+function Computers({ all, press }: { all: readonly Computer[]; press: (one: Computer) => ReactNode }) {
+  const [text, setText] = useState(""), words = folded(text).split(/\s+/).filter(Boolean), more = ({ here, detail }: Computer): string | null => here ? t.here : detail;
+  const on = all.filter((one) => one.on), first = on.length > 0 ? on : all.slice(0, FEW), rest = all.filter((one) => !first.includes(one));
+  const card = (some: readonly Computer[], title?: string): ReactNode => <Card title={title}><ul className="divide-y divide-hair">{some.map((one) => <li key={one.at} className="flex min-h-12.5 items-center gap-3 px-4 py-2 touch:min-h-14.5">
+    <Monitor size={16} className="flex-none text-dim" aria-hidden />
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5"><b className="truncate text-sm font-medium text-strong">{one.name}</b>{more(one) && more(one) !== one.name && <span className="truncate text-xs text-dim">{more(one)}</span>}</span>
+    {press(one)}
+  </li>)}</ul></Card>;
+  const found = words.length > 0 && all.filter((one) => says(words, one.name, more(one)));
+  // what is looked for in the settings behind this is not looked for here
+  return <Sought.Provider value={[]}>
+    {all.length > FEW && <span className="relative flex flex-none items-center"><Search size={16} className="pointer-events-none absolute left-3 text-dim" aria-hidden /><input type="search" className={`${INPUT} w-full pl-9`} value={text} placeholder={t.find} aria-label={t.find} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => { if (event.key === "Escape" && text !== "" && !event.nativeEvent.isComposing) { event.stopPropagation(); setText(""); } }} /></span>}
+    {found ? found.length > 0 ? card(found) : <p role="status" className="text-sm text-text">{t.nothingFound}</p> : <>
+      {card(first, on.length > 0 && rest.length > 0 ? t.isOn : undefined)}
+      {rest.length > 0 && (all.length > FEW ? <Fold title={t.rest(rest.length)}>{card(rest)}</Fold> : card(rest, t.rest(rest.length)))}
+    </>}
+  </Sought.Provider>;
+}
 
 /** The way to a Chrome of the person's own: they say which computer has it, and what is waited for there its PC tells. `begun`: one that is on its way already. */
 export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnChrome | null; onClose: () => void }) {
@@ -47,7 +71,7 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
     const its = id === undefined ? undefined : now.current(id);
     if (id !== undefined && !(its && isConnected(its))) void ask(pc, { do: "leave", chrome: id }).catch(() => {});
   };
-  const alert = failed && <p role="alert" className="text-xs text-blocked">{t.notDone}</p>, only = <p className="flex gap-2.5 border-t border-hair pt-4 text-xs text-dim"><LockKeyhole size={14} className="mt-px flex-none" aria-hidden /><span className="min-w-0">{t.only}</span></p>;
+  const alert = failed && <p role="alert" className="text-xs text-blocked">{t.notDone}</p>, only = <p className="flex gap-2.5 border-t border-hair pt-4 text-xs text-dim"><LockKeyhole size={14} className="mt-px flex-none" aria-hidden /><span className="min-w-0">{t.only(host)}</span></p>;
   return <Window title={!mine ? t.heading : stopped ? t.stopped : at === STEPS.length ? t.done(mine.name) : t.heading} wide onClose={() => { closed.current = true; leave(); onClose(); }}
     foot={stopped ? <><button type="button" className={BTN} onClick={() => { leave(); setMine(null); }}>{t.other}</button><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void act({ do: "again", chrome: one.id }, one.id)}>{t.again}</button></> : at === STEPS.length && <button type="button" className={BTN_PRIMARY} onClick={onClose}>{t.close}</button>}>
     <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
@@ -55,11 +79,7 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
         <p className="text-text">{t.lead}</p>
         <p className="text-xs text-dim">{t.does}</p>
         {!computers ? <Spins size={18} /> : computers === "failed" ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-blocked"><span>{t.unlooked}</span><button type="button" className={BTN} onClick={() => { setComputers(null); setLooks((n) => n + 1); }}>{t.again}</button></div>
-          : computers.length === 0 ? <p className="text-sm text-text">{t.none(host)}</p> : <ul className={CARD}>{computers.map(({ at: way, name, detail }) => <li key={way} className="flex min-h-12.5 items-center gap-3 px-4 py-2 touch:min-h-14.5">
-          <Monitor size={16} className="flex-none text-dim" aria-hidden />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5"><b className="truncate text-sm font-medium text-strong">{name}</b>{detail && detail !== name && <span className="truncate text-xs text-dim">{detail}</span>}</span>
-          <button type="button" className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name }); })}>{busy === way && <Spins />}{t.connect}</button>
-        </li>)}</ul>}
+          : computers.length === 0 ? <p className="text-sm text-text">{t.none(host)}</p> : <Computers all={computers} press={({ at: way, name }) => <button type="button" className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name }); })}>{busy === way && <Spins />}{t.connect}</button>} />}
         {alert}
         <p className="text-xs text-dim">{t.others(host)}</p>
         {only}

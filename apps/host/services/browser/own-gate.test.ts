@@ -579,6 +579,7 @@ describe("a window that a page opens", () => {
       stand.navigates("window", url);
       stand.says("Page.screencastFrame", { data: "a picture" }, "pw-window");
       await settles();
+      if (!may) expect(stand.told.at(-1)!.params).toEqual({ targetId: "window", barred: "near" });
       // of the last one nobody has seen where it comes from
       expect([url, stand.events().map(([method]) => method), stand.heard()]).toEqual(may ? [url, ["Page.frameNavigated", "Page.screencastFrame", "Target.targetInfoChanged"], []] : [url, ["Target.targetDestroyed"], ["Target.closeTarget"]]);
     }

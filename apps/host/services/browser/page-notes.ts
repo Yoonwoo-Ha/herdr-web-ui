@@ -4,9 +4,10 @@ export interface PageNote {
   readonly id: string;
   /**
    * It is `saving` a file, has `saved` it or has not (`unsaved`), as that is too `large` or its files were too `many` at once; or it
-   * opened too many `windows`. `anew`: the browser has a new profile, in which nobody is signed in to any site.
+   * opened too many `windows`. `anew`: the browser has a new profile, in which nobody is signed in to any site. In the person's own
+   * Chrome one of its windows was closed: that led into their networks (`near`), or Chrome `warned` of its site.
    */
-  readonly kind: "saving" | "saved" | "unsaved" | "large" | "many" | "windows" | "anew";
+  readonly kind: "saving" | "saved" | "unsaved" | "large" | "many" | "windows" | "anew" | "near" | "warned";
   readonly name?: string;
   /** where that is by now, as somebody at the PC writes it */
   readonly folder?: string;
