@@ -1,6 +1,6 @@
 /**
  * The pull request of a workspace's branch, as the PC that runs the workspace reads it through its
- * own `gh` sign-in (GET /api/workspace/pr, /api/workspace/pr/log; POST /api/workspace/pr/merge).
+ * own `gh` sign-in (GET /api/workspace/pr, /api/workspace/pr/log; GET/POST /api/workspace/pr/merge).
  */
 
 /** How a check stands: `fail` covers failed, timed out, cancelled and action required. */
@@ -33,6 +33,14 @@ export interface PullRequestThread {
 
 /** GitHub's merge methods; a merge uses the repository's default for the signed-in user. */
 export type PullRequestMergeMethod = "merge" | "squash" | "rebase";
+
+/** Result of the agent-facing merge coordinator. `enqueued` means GitHub will finish it later. */
+export interface PullRequestMergeResult {
+  state: "enqueued" | "merged" | "closed" | "superseded" | "failed";
+  operation_id?: string;
+  merge_commit?: string;
+  detail?: string;
+}
 
 /** GET /api/workspace/pr */
 export interface PullRequestView {

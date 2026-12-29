@@ -587,7 +587,7 @@ const OWN: Record<string, Record<string, string>> = {
   "/api/sessions/history": { agent: "claude" }, "/api/pane/find": { direction: "forward" }, "/api/pane/side-question": { question: "x" },
   "/api/pane/move": { side: "right" }, "/api/pane/model": { model: "opus" },
 };
-const NOT_WALKED = /^(?:(?:GET|POST|PUT) \/api\/(?:usage\/login|workspace\/github\/(?:status|sign-in)|agent-catalog\/(?:install|sign-in)|fs\/favicon|workspace\/directories|agent\/commands)|PUT \/api\/fs\/text|POST \/api\/(?:layout\/ratio|pane\/image|pane\/prompt\/answer|pane\/scroll|pane\/swap|tab\/move|workspace\/move|workspace\/pr\/merge|workspace\/clone|workspace\/git-resolve|worktree\/create|worktree\/open|tab\/create|workspace\/create|sessions\/resume)|(?:GET|POST|PUT) \/api\/pane\/(?:selection|conversation\/image)|GET \/api\/plugin\/action)(?:$|\?|\/)/;
+const NOT_WALKED = /^(?:(?:GET|POST|PUT) \/api\/(?:usage\/login|workspace\/github\/(?:status|sign-in)|agent-catalog\/(?:install|sign-in)|fs\/favicon|workspace\/directories|agent\/commands)|PUT \/api\/fs\/text|POST \/api\/(?:layout\/ratio|pane\/image|pane\/prompt\/answer|pane\/scroll|pane\/swap|tab\/move|workspace\/move|workspace\/pr\/merge|workspace\/clone|workspace\/git-resolve|worktree\/create|worktree\/open|tab\/create|workspace\/create|sessions\/resume)|GET \/api\/workspace\/pr\/merge|(?:GET|POST|PUT) \/api\/pane\/(?:selection|conversation\/image)|GET \/api\/plugin\/action)(?:$|\?|\/)/;
 
 async function walk(ask: (path: string, init: RequestInit) => Promise<Response>, calls: () => number) {
   const answers: { route: string; status: number; code: string | null; text: string; headers: string; reached: boolean }[] = [];

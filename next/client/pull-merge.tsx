@@ -15,7 +15,7 @@ export interface Stands { title: string; state: "open" | "closed" | "merged"; dr
 function whyNot({ state, draft, merge_queue: queue, merge_state: how, mergeable }: Stands): string | null {
   if (mergeable) return null;
   const { not } = pw;
-  return state !== "open" ? not[state] : draft ? not.draft : queue ? not.queue : how === "blocked" || how === "behind" || how === "dirty" || how === "unknown" ? not[how] : not.other;
+  return state !== "open" ? not[state] : draft ? not.draft : how === "blocked" || how === "behind" || how === "dirty" || how === "unknown" ? not[how] : queue ? not.queue : not.other;
 }
 
 /** Whether the two are one and the same thing to merge. */
@@ -62,6 +62,11 @@ export function Merge({ pc, number, repo, asks, view, anew, look }: { pc: PcView
     try {
       const answer = await fetch(at, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ ...from, number, repo, head_oid, base_ref, method }), signal: within(90_000) });
       if (!answer.ok) { const { code, message } = await readError(answer, pw.refused); failed = code === "pull_request_changed" ? pw.changed : code === "merge_queue" ? pw.not.queue : message; }
+      else {
+        const result = await answer.json() as { state?: string };
+        if (result.state === "enqueued") failed = pw.queued;
+        else if (result.state !== undefined && result.state !== "merged") failed = pw.refused;
+      }
     } catch { failed = t.maybeDone; }
     going.current = false;
     if (!here.current) return;

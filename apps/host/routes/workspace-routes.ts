@@ -23,7 +23,7 @@ import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { GitStartError, cloneRepository, fetchRefInRepo, listOpenPullRequests, resolveGitTarget, type OpenWorkspaceContext } from "../services/files/git-start.ts";
 import { readWorkspaceSessionPrRefs, type SessionConversationReader } from "../services/files/session-prs.ts";
-import { PullRequestError, githubCliStatus, isValidPullRequestRepo, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
+import { PullRequestError, githubCliStatus, isValidPullRequestRepo, mergeInputOf, mergePullRequest, mergeRequestStatus, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
 import { GITHUB_SIGN_IN_COMMAND, type GitHubSignInStarted } from "../../../packages/protocol/pull-request.ts";
 import { inputController, ovisWriter } from "../terminal/input-ledger.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
@@ -238,14 +238,33 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
   // The branch's pull request, through this PC's own gh sign-in: read like the changes, merged only on a POST
   if (pathname === "/api/workspace/pr" || pathname === "/api/workspace/pr/log" || pathname === "/api/workspace/pr/merge") {
     setRequestRoute(pathname);
-    const merging = pathname.endsWith("/merge");
-    if (request.method !== (merging ? "POST" : "GET")) return badRequest("method_not_allowed", merging ? "use POST" : "use GET");
+    const mergeRoute = pathname.endsWith("/merge");
+    const merging = mergeRoute && request.method === "POST";
+    const mergeStatus = mergeRoute && request.method === "GET";
+    if (!mergeRoute && request.method !== "GET") return badRequest("method_not_allowed", "use GET");
+    if (mergeRoute && !merging && !mergeStatus) return badRequest("method_not_allowed", "use POST");
     // review comments and job logs are the repository's contents: this app reads them, another site's page does not
     if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "A pull request is read from this app" } }, 403);
     let paneId = url.searchParams.get("pane_id");
     let directory = (url.searchParams.get("directory") ?? "").trim();
     let merge = null;
+    if (mergeStatus) {
+      bunServer.timeout(request, 100);
+      const operationId = url.searchParams.get("operation_id") ?? "";
+      if (operationId === "") return badRequest("invalid_operation", "operation_id is invalid");
+      paneId = url.searchParams.get("pane_id");
+      directory = (url.searchParams.get("directory") ?? "").trim();
+      const cwd = paneId || directory ? await routeFolder(paneId, directory) : homedir();
+      if (cwd instanceof Response) return cwd;
+      try {
+        return jsonResponse(await mergeRequestStatus(cwd, operationId), 200, { "cache-control": "private, no-store" });
+      } catch (error) {
+        if (error instanceof PullRequestError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
+        return errorResponse(error);
+      }
+    }
     if (merging) {
+      bunServer.timeout(request, 100);
       const payload = await readJsonObject<Record<string, unknown>>(request);
       if (payload instanceof Response) return payload;
       merge = mergeInputOf(payload);
@@ -257,8 +276,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     if (cwd instanceof Response) return cwd;
     try {
       if (merge !== null) {
-        await mergePullRequest(cwd, merge);
-        return jsonResponse({ ok: true });
+        return jsonResponse(await mergePullRequest(cwd, merge), 200, { "cache-control": "private, no-store" });
       }
       let prNumber: number | undefined;
       let prRepo: string | undefined;

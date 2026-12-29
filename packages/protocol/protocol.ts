@@ -493,12 +493,12 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         (the last lines of that Actions job's log, timestamps and colour codes removed, asked of
  *         the pull request's host: github.com when absent; optional `pr_repo` scopes the repository
  *         for fork/explicit PRs; 400 invalid_job / invalid_host / invalid_pr_repo)
- *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method, repo? } -> { ok: true }
- *         (`gh pr merge --<method> --match-head-commit <head_oid>`: only the head the view showed is
- *         merged, into the base it showed (read again first: 409 pull_request_changed), the branch
- *         is kept; optional `repo` targets the selected repository with `-R`; 400 invalid_body,
- *         409 merge_queue (a base merged through a merge queue, where gh would only queue it),
- *         409 merge_refused with GitHub's reason)
+ *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method, repo? } -> PullRequestMergeResult
+ *         (the installed merge coordinator queues through home-server when available, otherwise the
+ *         old pinned `gh pr merge` path is used; 400 invalid_body, 409 pull_request_changed or
+ *         merge_refused)
+ *  GET    /api/workspace/pr/merge?operation_id=&pane_id=&directory= -> PullRequestMergeResult
+ *         (recovers a coordinator operation after the caller exits; 400 invalid_operation)
  *  GET    /api/pane/prompt?pane_id=     -> PanePromptResponse
  *         (the agent's TUI question/approval menu currently on screen, parsed from the visible pane
  *         text; with no menu, the next prompt Claude Code suggests, grey in its empty input box, and

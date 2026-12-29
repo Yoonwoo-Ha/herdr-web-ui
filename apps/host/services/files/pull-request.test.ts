@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceStore } from "../access/devices.ts";
@@ -253,6 +253,15 @@ describe("a failing check's log", () => {
 });
 
 describe("merging", () => {
+  it("uses the coordinator for an explicit repository without a local gh merge", async () => {
+    const command = join(scratch, "merge-request-central.sh"), calls = join(scratch, "merge-request-central.calls");
+    writeFileSync(command, `#!/bin/bash\nprintf '%s\\n' "$*" > ${JSON.stringify(calls)}\nprintf '%s\\n' '{"state":"enqueued","operation_id":"mr-20261229000000-12-${"a".repeat(12)}-1"}'\n`);
+    chmodSync(command, 0o755);
+    const result = await mergePullRequest(scratch, { number: 12, head_oid: HEAD, base_ref: "main", method: "squash", repo: "acme/widgets" }, { mergeRequest: [command] });
+    expect(result).toEqual({ state: "enqueued", operation_id: `mr-20261229000000-12-${"a".repeat(12)}-1` });
+    expect(readFileSync(calls, "utf8")).toContain(`enqueue 12 -R acme/widgets --head ${HEAD} --base main`);
+  });
+
   it("merges the head that was shown, with the method shown, and keeps the branch", async () => {
     const fake = fakeGh({ "pr view": { stdout: JSON.stringify({ baseRefName: "main", headRefOid: HEAD, url: "https://github.com/acme/widgets/pull/12" }) }, graphql: { stdout: graphqlJson() }, "pr merge": { stdout: "" } });
     await mergePullRequest(scratch, { number: 12, head_oid: HEAD, base_ref: "main", method: "rebase" }, { gh: fake.gh });
@@ -402,6 +411,31 @@ describe("the /api/workspace/pr routes", () => {
       const response = await fetch(`${base}/api/workspace/pr/merge`, { method: "POST", headers: { ...owner, "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify(body) });
       expect([body, response.status]).toEqual([body, 400]);
       expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid_body");
+    }
+  });
+
+  it("returns the coordinator enqueue result and recovers its status over HTTP", async () => {
+    const bin = mkdtempSync(join(scratch, "merge-request-bin-")), command = join(bin, "merge-request");
+    writeFileSync(command, `#!/bin/bash
+case "$1" in
+  enqueue) printf '%s\\n' '{"state":"enqueued","operation_id":"mr-20261229000000-12-aaaaaaaaaaaa-1"}' ;;
+  status) printf '%s\\n' '{"state":"merged","operation_id":"mr-20261229000000-12-aaaaaaaaaaaa-1","merge_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}' ;;
+esac
+`);
+    chmodSync(command, 0o755);
+    const oldPath = process.env.PATH;
+    const oldCommand = process.env.MERGE_REQUEST_COMMAND;
+    process.env.PATH = `${bin}:${oldPath ?? ""}`;
+    process.env.MERGE_REQUEST_COMMAND = command;
+    try {
+      const queued = await fetch(`${base}/api/workspace/pr/merge`, { method: "POST", headers: { ...owner, "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ directory: scratch, number: 12, head_oid: HEAD, base_ref: "main", method: "squash", repo: "acme/widgets" }) });
+      expect([queued.status, await queued.json()]).toEqual([200, { state: "enqueued", operation_id: "mr-20261229000000-12-aaaaaaaaaaaa-1" }]);
+      const status = await fetch(`${base}/api/workspace/pr/merge?operation_id=mr-20261229000000-12-aaaaaaaaaaaa-1`, { headers: owner });
+      expect([status.status, await status.json()]).toEqual([200, { state: "merged", operation_id: "mr-20261229000000-12-aaaaaaaaaaaa-1", merge_commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }]);
+    } finally {
+      process.env.PATH = oldPath;
+      if (oldCommand === undefined) delete process.env.MERGE_REQUEST_COMMAND;
+      else process.env.MERGE_REQUEST_COMMAND = oldCommand;
     }
   });
 

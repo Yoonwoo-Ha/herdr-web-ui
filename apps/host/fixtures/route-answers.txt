@@ -1015,8 +1015,8 @@ workspace/pr/merge  POST
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use POST"
-  beside 79 80 80 83 2 2 1 1 14 80 80 2 82 82 80
+  wrong  GET: 400 invalid_operation "operation_id is invalid" | HEAD PUT PATCH DELETE OPTIONS: 400 method_not_allowed "use POST"
+  beside 79 80 80 83 2 2 1 1 14 80 80 2 84 84 80
 
 workspace/prs  GET
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -1411,3 +1411,4 @@ The answers by their number:
   81 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET a route
   82 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 method_not_allowed "use POST"
   83 pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s, POST sent 75s | server GET a route
+  84 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 invalid_operation "operation_id is invalid"
