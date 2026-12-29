@@ -116,6 +116,8 @@
 /* the name and not all of it: behind the folders before it a line may end */
 .file > .name { position: relative; padding-left: 1.35em; }
 .name > .kind { position: absolute; top: .05em; left: 0; }
+/* such a sign is no part of what is copied: standing apart from the words, it would give a line of its own there in Firefox */
+.name > .kind, .web > svg, .web > .site { -webkit-user-select: none; user-select: none; }
 .says .file { color: var(--file); text-decoration: none; }
 .says a.file:is(:hover, :focus-visible) { text-decoration: underline; }
 .says hr { width: 32%; margin: 1rem auto; border-top: 1px solid var(--line); }
