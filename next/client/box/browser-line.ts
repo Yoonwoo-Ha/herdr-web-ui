@@ -30,6 +30,8 @@ export interface Shown {
   /** There is no connection, and not only for a moment. */
   lost: boolean;
   failed: Said<"failed">["why"] | null;
+  /** The browser that did not start, where that failed. */
+  browser?: string | undefined;
 }
 
 /** As a terminal's connection has it (terminal/connection.ts): the PC is asked after so long without a word, and has so long to answer. */
@@ -219,13 +221,13 @@ export class BrowserLine {
       return;
     }
     if (word?.type === "failed") {
-      const { why, file = this.#gave } = word;
+      const { why, file = this.#gave, name } = word;
       if (why === "file") {
         // what became of files that were given before the last ones, or before another field asked, is nothing to that one
         if (file !== this.#gave || this.#asksElse(this.#shown.page)) return;
         this.#given = null;
       }
-      this.#show({ failed: why });
+      this.#show({ failed: why, browser: name });
     }
     if (word?.type !== "page") return;
     if (word.page?.file?.id !== this.#given?.file) this.#given = null;

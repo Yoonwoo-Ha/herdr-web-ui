@@ -24,8 +24,9 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { CONTROL_VIEWPORT } from "../../../../packages/protocol/browser-control.ts";
+import { BROWSER_NAMES } from "../../../../packages/protocol/browser-panel.ts";
 import { type Cdp, overPipe } from "./chrome-cdp.ts";
-import { type Browser, type Came, comes, type Made, type OpenPage, openTab, type Screen, type Tab } from "./controlled-page.ts";
+import { type Browser, type Came, comes, type Made, NotStarted, type OpenPage, openTab, type Screen, type Tab } from "./controlled-page.ts";
 import { Downloads, downloadsFolder } from "./page-downloads.ts";
 
 /** The agent profile's folder, in Ovis's state folder. */
@@ -70,16 +71,23 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env): string | null 
  */
 const OFF = ["WebUIReloadButton", "WebUIOmniboxPopup", "msImplicitSignin", "msAutoToggleAADPrtSSOForNonAADProfile", "msAutoToggleMSAPrtSSOForNonMSAProfile", "msEnableAADSignInOnLinux"];
 
+/** Which of them a program is, by the name of its file or of the one that a link leads to, which the link's may say nothing of. */
+function kindOf(program: string): keyof typeof BROWSER_NAMES | undefined {
+  let file = program;
+  try { file = realpathSync(program); } catch { /* as it is named */ }
+  const files = `${basename(program)} ${basename(file)}`.toLowerCase();
+  return (Object.keys(BROWSER_NAMES) as (keyof typeof BROWSER_NAMES)[]).find((one) => files.includes(one));
+}
+/** As people know it; one of another name by that of its file. */
+const nameOf = (program: string): string => { const kind = kindOf(program); return kind ? BROWSER_NAMES[kind] : basename(program); };
+
 /**
  * The folder of its profile: the one that all of them share, but for Edge, and for each of them where Edge has had that. It may stand
  * signed in there with that account, from before this was off: so that one stays as it is, and nobody uses it any more. Whoever has
  * begun one of its own stays there, also once the other is deleted.
  */
 function folderOf(program: string, shared: string): string {
-  let file = program;
-  // the name of a link may say nothing of whom it leads to
-  try { file = realpathSync(program); } catch { /* as it is named */ }
-  const files = `${basename(program)} ${basename(file)}`.toLowerCase(), name = ["edge", "brave", "chromium"].find((one) => files.includes(one)) ?? "chrome", own = `${shared}-${name}`;
+  const name = kindOf(program) ?? "chrome", own = `${shared}-${name}`;
   if (name === "edge" || existsSync(own)) return own;
   // in what a browser keeps of itself there, Edge has a part of that name
   try { if ("edge" in (JSON.parse(readFileSync(join(shared, "Local State"), "utf8")) as object)) return own; } catch { /* none has run there */ }
@@ -160,8 +168,7 @@ class OwnScreen implements Screen {
 }
 
 /** The browser `chrome` on its profile, in the folder `shared` or beside that, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
-async function startBrowser(chrome: string | null, shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
-  if (chrome === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+async function startBrowser(chrome: string, shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
   const profile = folderOf(chrome, shared), read = join(profile, READ);
   // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
   mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -192,7 +199,8 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
   }
   let said = "";
   child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (chunk: string) => { said = (said + chunk).slice(-4_000); });
+  // why it cannot start stands first; at length where in itself that was follows
+  child.stderr?.on("data", (chunk: string) => { said = (said + chunk).slice(0, 4_000); });
   const saidAll = new Promise<void>((resolve) => { if (child.stderr) child.stderr.once("end", () => resolve()); else resolve(); });
   const cdp = overPipe(output as Writable, input as Readable);
   const exits = new Set<() => void>();
@@ -246,7 +254,7 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
       // ended (clearLock): the lock on the profile is that browser's. Without the code a lock there says nothing: one
       // a browser of this PC left behind gives way to the next start, and is still there if that start failed first
       const theirs = code === PROFILE_IN_USE ? linkIn(profile, PROFILE_LOCK) : null;
-      throw new Error(theirs === null ? "the browser ended as it started" : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
+      throw new Error(theirs === null ? `the browser ended as it started. It said: ${said.trim().slice(0, 500)}` : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
     }
     // each by itself: one that it does not take keeps out no other
     await Promise.all(cookies.map((cookie) => cdp.call("Storage.setCookies", { cookies: [cookie] }).catch(() => undefined)));
@@ -340,7 +348,11 @@ export class AgentBrowser {
 
   private running(): Promise<Running> {
     if (this.current === null) {
-      const starting = this.previous.then(() => startBrowser(this.finds(), this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten));
+      const starting = this.previous.then(async () => {
+        const program = this.finds();
+        if (program === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+        try { return await startBrowser(program, this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten); } catch (error) { throw new NotStarted(nameOf(program), error); }
+      });
       this.current = starting;
       // from here on it knows better: a sign-in that ended there does not come back, though it crashes
       void starting.then(() => { this.forgotten = []; }, () => undefined);

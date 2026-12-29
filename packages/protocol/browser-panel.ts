@@ -136,6 +136,18 @@ export const BROWSER_CONTROL_END_REASONS = {
   ownDisconnected: "The person has disconnected their own Chrome from Ovis, and the page is closed.",
 } as const;
 
+/** The browsers that Ovis can run for the pages of a PC (apps/host/services/browser/headless-page.ts), as people know them, each by what is in the name of its file. */
+export const BROWSER_NAMES = { edge: "Edge", brave: "Brave", chromium: "Chromium", chrome: "Chrome" } as const;
+const KNOWN: readonly string[] = Object.values(BROWSER_NAMES);
+
+/**
+ * What `browser_control_unavailable` says instead where there is a browser and it did not start. Any that is not one of BROWSER_NAMES
+ * has no name here: that is text of the PC, which the SDK shows to nobody.
+ */
+export const browserNotStarted = (name: string): string => `Pages of this PC open in ${KNOWN.includes(name) ? name : "the browser that OVIS_CHROME_PATH names"}, which did not start. Tell the person which one that is, and that Ovis's log on this PC says why.`;
+/** Every one of those sentences. */
+export const BROWSER_NOT_STARTED: readonly string[] = [...KNOWN, ""].map(browserNotStarted);
+
 export const isBrowserRefusal = (code: unknown): code is BrowserRefusal => typeof code === "string" && Object.hasOwn(BROWSER_REFUSALS, code);
 
 const LOOPBACK_HOST = /^(?:localhost|[^.]+(?:\.[^.]+)*\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\])$/i;

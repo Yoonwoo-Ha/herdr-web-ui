@@ -1,18 +1,18 @@
-import { describe, expect, it, jest } from "bun:test";
+import { describe, expect, it, jest, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { KEY_HEADER, PERSON_HOLD_MS, type AgentAction, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
-import { BROWSER_CONTROL_END_REASONS, BROWSER_REFUSALS } from "../../../../packages/protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, BROWSER_REFUSALS, browserNotStarted } from "../../../../packages/protocol/browser-panel.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../../packages/protocol/opencode-session.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { CLOSE_ENDED, fromElsewhere } from "./agent-cdp-server.ts";
 import { ActionFailed, BrowserControls } from "./browser-control.ts";
-import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
-import { type ControlledPage, IsFile, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
+import { type BrowserPanelRefused, BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
+import { type ControlledPage, IsFile, NotStarted, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import type { InputCall } from "./page-input.ts";
 import { coming, fakePage, fakeWire, inputLines } from "./page-wire.test-helpers.ts";
@@ -264,6 +264,23 @@ describe("starting a control", () => {
     console.warn = () => {};
     try { await refused(failing.start(panelId, "w1:p1"), "browser_control_unavailable"); } finally { console.warn = warn; }
     expect(fake.opened).toHaveLength(0);
+  }));
+
+  it("tells an agent by its name which browser did not start, after one try, and keeps nothing of it", () => withTempDir("ovis-control-", async (dir) => {
+    let tries = 0, why: Error = new NotStarted("Brave", new Error("the browser ended as it started. It said: a secret of the PC"));
+    const { controls, panelId } = await setup(dir, async () => { tries += 1; throw why; }), warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    const refusal = (): Promise<BrowserPanelRefused | null> => controls.start(panelId, "w1:p1").then(() => null, (error: unknown) => error as BrowserPanelRefused);
+    try {
+      const failure = await refusal();
+      expect([failure?.code, failure?.status, tries, controls.drivenBy("w1:p1")]).toEqual(["browser_control_unavailable", 501, 1, undefined]);
+      expect(failure?.message).toBe(browserNotStarted("Brave"));
+      // why it did not is in the log alone
+      expect(failure?.message).not.toContain("secret");
+      expect(warn.mock.calls.flat().join()).toContain("Brave did not start: the browser ended as it started. It said: a secret of the PC");
+      // a PC without any has no name to tell
+      why = new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+      expect((await refusal())?.message).toBe(BROWSER_REFUSALS.browser_control_unavailable.message);
+    } finally { warn.mockRestore(); }
   }));
 });
 

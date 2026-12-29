@@ -38,6 +38,7 @@ export const zh: Words = {
   pageClosed: "此页面已关闭。", onlyWatches: "此设备只能查看，因此不显示页面。",
   keysGoThere: (key) => `页面。你的按键会发送到页面，按 ${key} 转到地址栏`,
   lost: "连接已断开。正在恢复…",
+  notStarted: (name) => `无法在那台电脑上启动 ${name}。原因记录在那台电脑的 Ovis 日志中。`,
   failed: {
     browser: "无法在那台电脑上启动浏览器。请检查是否安装了 Chrome、Edge 或 Brave。", full: "那台电脑打开的页面已达上限。请先关闭一个。", address: "这不是网页地址。例如 example.com。",
     gone: "页面已关闭。", stuck: "页面没有响应，因此暂时不再向它发送内容。", file: "未能把该文件交给页面。请检查文件是否存在，以及 Ovis 是否可以打开它。", chrome: "你自己的 Chrome 暂时没有响应。原因可在 Ovis 的设置中查看。", near: "在你自己的 Chrome 中只能打开互联网上的网站，不会打开你的电脑或网络中的地址。", failed: "未能成功。请重试。",

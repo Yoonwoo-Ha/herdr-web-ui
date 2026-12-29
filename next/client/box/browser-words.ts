@@ -46,6 +46,7 @@ const en = {
   pageClosed: "This page is closed.", onlyWatches: "This device may only watch, and is not shown the page.",
   keysGoThere: (key: string) => `The page. What you type goes there, and ${key} leads to its address`,
   lost: "Connection lost. Coming back…",
+  notStarted: (name: string) => `${name} did not start on that PC. Ovis's log there says why.`,
   failed: {
     browser: "No browser started there. Check that Chrome, Edge or Brave is installed on that PC.", full: "That PC has as many pages open as it can. Close one first.", address: "This is no address of a web page. One is example.com.",
     gone: "The page was closed.", stuck: "The page does not answer, so nothing more is sent to it just now.", file: "The page did not get that file. Check that it is there and that Ovis may open it.", chrome: "Your own Chrome does not answer just now. The settings of Ovis say why.", near: "In your own Chrome Ovis opens sites of the internet alone, and nothing on your PCs or in your networks.", failed: "That did not work. Try again.",
@@ -95,6 +96,7 @@ const ko: Words = {
   pageClosed: "닫힌 페이지예요.", onlyWatches: "이 기기는 보기만 할 수 있어서 페이지를 보여 주지 않아요.",
   keysGoThere: (key) => `페이지. 누르는 키는 페이지로 가고, ${key}은 주소로 가요`,
   lost: "연결이 끊겼어요. 다시 잇는 중…",
+  notStarted: (name) => `그 PC에서 ${name} 브라우저를 시작하지 못했어요. 이유는 그 PC의 Ovis 로그에 있어요.`,
   failed: {
     browser: "그 PC에서 브라우저를 시작하지 못했어요. Chrome, Edge, Brave 중 하나가 설치되어 있는지 확인해 주세요.", full: "그 PC에서 열 수 있는 페이지를 다 썼어요. 먼저 다른 페이지를 닫아 주세요.", address: "웹 페이지의 주소가 아니에요. 예: example.com",
     gone: "페이지가 닫혔어요.", stuck: "페이지가 대답하지 않아서 지금은 더 보내지 않아요.", file: "페이지에 그 파일을 주지 못했어요. 파일이 있는지, Ovis가 열 수 있는 파일인지 확인해 주세요.", chrome: "내 Chrome이 지금 대답하지 않아요. 왜 그런지는 Ovis 설정에 있어요.", near: "내 Chrome에서는 인터넷에 있는 사이트만 열 수 있어요. 내 PC나 집 네트워크의 주소는 열지 않아요.", failed: "하지 못했어요. 다시 해 보세요.",

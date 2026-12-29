@@ -4,15 +4,15 @@ import type { BrowserInput, BrowserWord } from "../../../next/protocol/v1.ts";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
 import { KEY_HEADER, type BrowserControl, type ControlFrame, type ControlState, type PageDialog } from "../../../packages/protocol/browser-control.ts";
-import { BROWSER_CONTROL_END_REASONS, BROWSER_PANELS_PATH } from "../../../packages/protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, BROWSER_PANELS_PATH, browserNotStarted } from "../../../packages/protocol/browser-panel.ts";
 import { withEnv, withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
-import { createHttpTransport, createNativeClient, type NativeClient } from "../../../packages/sdk/core.ts";
+import { createHttpTransport, createNativeClient, type NativeClient, type OvisError, toSafeErrorPayload } from "../../../packages/sdk/core.ts";
 import { createHostClient, routeMissing } from "../../../packages/sdk/host.ts";
 import { invokeSurface } from "../../../packages/sdk/surface.ts";
 import { startCoreWire } from "../herdr-core/core-wire.ts";
 import { withTestServer } from "../server-test-helpers.ts";
 import { BrowserControls } from "../services/browser/browser-control.ts";
-import type { ControlledPage } from "../services/browser/controlled-page.ts";
+import { type ControlledPage, NotStarted } from "../services/browser/controlled-page.ts";
 import type { OwnChromes } from "../services/browser/own-chromes.ts";
 import { fakePage } from "../services/browser/page-wire.test-helpers.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
@@ -311,6 +311,15 @@ it("has an agent's control routes on the server as it is made, refusing what nam
     ])).toEqual([
       { status: 404, code: "browser_control_ended" }, { status: 404, code: "pane_not_found" }, { status: 403, code: "browser_control_person_only" },
     ]);
+  }));
+
+it("tells an agent which browser did not start, as the server wrote it", () =>
+  served(async ({ sdk, context }) => {
+    const { panel } = await sdk.browser.open("t1", PAGE), warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    context.services.browserControls!["options"].openPage = async () => { throw new NotStarted("Brave", "it ended at once"); };
+    const failure = await sdk.browser.control(panel.id, "t1").then(() => null, (error: unknown) => toSafeErrorPayload(error as OvisError));
+    warn.mockRestore();
+    expect(failure).toMatchObject({ kind: "unsupported", code: "browser_control_unavailable", status: 501, message: browserNotStarted("Brave") });
   }));
 
 /** Who asks about a control. What a case leaves out is a program on this PC that sends the server's token and nothing else. */

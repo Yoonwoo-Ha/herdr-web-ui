@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createHostClient } from "@ovis/sdk/host";
-import { BROWSER_REFUSALS, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
+import { BROWSER_NAMES, BROWSER_REFUSALS, browserNotStarted, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { KEY_HEADER, NO_REASON, type BrowserControl } from "../protocol/browser-control.ts";
 import { createNativeClient } from "./core.ts";
 import { createOvisClient } from "./index.ts";
@@ -110,6 +110,16 @@ describe("client.browser", () => {
       expect(safe.code).toBe(code);
       expect(`${error!.message}\n${safe.message}`).not.toContain("private");
     }
+  });
+
+  it("names the browser that did not start, and none that a host adds or calls otherwise", async () => {
+    const named = Object.values(BROWSER_NAMES).map(browserNotStarted), other = browserNotStarted("a secret of the PC"), code = "browser_control_unavailable", general = BROWSER_REFUSALS[code].message;
+    const said = [...named, other, `${named[0]} a secret of the PC`, other.replace("the browser that OVIS_CHROME_PATH names", "a secret of the PC")];
+    const { sdk } = fixture(...said.map((message) => Response.json({ error: { code, message } }, { status: 501 })));
+    const heard: string[] = [];
+    for (const _ of said) heard.push(await sdk().control(PANEL.id, "w1:p1").then(() => "", (failure: OvisError) => toSafeErrorPayload(failure).message));
+    expect(heard).toEqual([...named, other, general, general]);
+    expect([named.map((one) => /open in (\w+), which did not start/.exec(one)?.[1]), other]).toEqual([["Edge", "Brave", "Chromium", "Chrome"], expect.not.stringContaining("secret")]);
   });
 
   it("sends nothing for a call it can tell is wrong", async () => {

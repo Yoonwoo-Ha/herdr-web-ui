@@ -429,8 +429,10 @@ it("waits for no copy any more once it has its answer, or its box goes", async (
 
 it("says what could not be done until somebody goes on, and that the page does not answer until it does", async () => {
   const press = { type: "key", do: "down", key: "a", code: "KeyA", number: 65 } as const;
+  last().says({ type: "failed", why: "browser", name: "Brave" });
+  expect(line.now()).toMatchObject({ failed: "browser", browser: "Brave" });
   last().says({ type: "failed", why: "full" });
-  expect(line.now().failed).toBe("full");
+  expect(line.now()).toMatchObject({ failed: "full", browser: undefined });
   line.say({ type: "pointer", do: "move", x: 0, y: 0, buttons: 0 });
   expect(line.now().failed).toBe("full");
   line.say(press);

@@ -137,6 +137,11 @@ export interface PageOptions {
 
 export type OpenPage = (events: PageEvents, options?: PageOptions) => Promise<ControlledPage>;
 
+/** The browser of that name, in which a page was to open, did not start. */
+export class NotStarted extends Error {
+  constructor(readonly browser: string, why: unknown) { super(`${browser} did not start: ${why instanceof Error ? why.message : String(why)}`, { cause: why }); }
+}
+
 const LOAD_WAIT_MS = 30_000;
 /**
  * How long the acknowledgement of a frame is held back. Chrome sends FRAMES_AHEAD frames that wait for theirs and drops

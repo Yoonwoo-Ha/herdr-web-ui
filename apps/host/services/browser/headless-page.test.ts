@@ -6,7 +6,7 @@ import type { ControlFrame } from "../../../../packages/protocol/browser-control
 import { withEnv, withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { AgentCdp } from "./agent-cdp.ts";
 import type { CdpReply } from "./chrome-cdp.ts";
-import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.ts";
+import { type ControlledPage, IsFile, NotStarted, type PageWindow } from "./controlled-page.ts";
 import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
@@ -26,10 +26,10 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
     chmodSync(profile, 0o755);
     const browser = new AgentBrowser(profile);
     const exits: string[] = [];
-    const open = () => browser.openPage({ onFrame: () => undefined, onExit: () => exits.push("exit") }).then(() => null, (error: unknown) => error as Error & { cause?: { code?: string } });
+    const open = () => browser.openPage({ onFrame: () => undefined, onExit: () => exits.push("exit") }).then(() => null, (error: unknown) => error as NotStarted);
     for (const failure of [await open(), await open()]) {
-      expect(failure?.message).toBe("the browser could not be started (EACCES)");
-      expect(failure?.cause?.code).toBe("EACCES");
+      expect(failure).toBeInstanceOf(NotStarted);
+      expect([failure?.browser, failure?.message]).toEqual(["Chrome", "Chrome did not start: the browser could not be started (EACCES)"]);
     }
     expect(exits).toEqual([]);
     // the agent's sign-ins are this user's alone
@@ -96,8 +96,8 @@ const links = ["SingletonLock", "SingletonSocket", "SingletonCookie"];
 note("args " + JSON.stringify(process.argv.slice(2)));
 note("locale " + ["LC_ALL", "LC_CTYPE", "LANG"].flatMap((name) => process.env[name] ? [name + "=" + process.env[name]] : []).join(" "));
 note("found " + JSON.stringify({ profile: readdirSync(profile).filter((name) => links.includes(name)), temp: readdirSync(temp) }));
-if (how === "no-sandbox") { process.stderr.write("[1:1:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox!\n"); process.exit(1); }
-if (how === "leaves") process.exit(0);
+if (how === "no-sandbox") { process.stderr.write("[1:1:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox!\n" + "#0 0x5623a43b76f2 base::debug::CollectStackTrace()\n".repeat(200)); process.exit(1); }
+if (how === "leaves") { process.stderr.write("Failed to create a lock: Permission denied (13)\n"); process.exit(0); }
 const runs = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 let held = null;
 try { held = readlinkSync(join(profile, "SingletonLock")); } catch {}
@@ -1926,10 +1926,9 @@ for (const [whose, theirs] of [
   expect(lock()).toBe(theirs);
 }));
 
-it.skipIf(process.platform === "win32")("does not blame a lock that lies on the profile for a start that failed for another reason", () => withFakeBrowser("leaves", async ({ browser, lock, hold }) => {
+it.skipIf(process.platform === "win32")("does not blame a lock that lies on the profile for a start that failed for another reason, and tells what the browser said", () => withFakeBrowser("leaves", async ({ browser, lock, hold }) => {
   hold("another-pc-4242");
   const failure = await browser.openPage(EVENTS).then(() => null, (error: unknown) => error as Error);
-  expect(failure).toBeInstanceOf(Error);
-  expect(failure?.message).not.toContain("another-pc-4242");
+  expect(failure?.message).toBe("Chrome did not start: the browser ended as it started. It said: Failed to create a lock: Permission denied (13)");
   expect(lock()).toBe("another-pc-4242");
 }));

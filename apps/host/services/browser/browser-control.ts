@@ -56,14 +56,14 @@ import {
   type ActionResult, type AgentAction, type BrowserControl, type ControlAction, type ControlFrame,
   type ControlHolder, type ControlStarted, type ControlState, type PageRead, type PersonInput,
 } from "../../../../packages/protocol/browser-control.ts";
-import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, browserNotStarted } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { AgentCdp, type CdpSocket } from "./agent-cdp.ts";
 import { AgentCdpServer, type CdpConnection } from "./agent-cdp-server.ts";
 import { BrowserPanelRefused, type BrowserPanels, type PanelPages } from "./browser-panels.ts";
 import { aside, inTime } from "./chrome-cdp.ts";
-import { type ControlledPage, IsFile, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
+import { type ControlledPage, IsFile, NotStarted, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { agentIn, type InPane, inPane, sameAgent, terminalOf } from "./in-pane.ts";
 import { type ActFacts, type GoingAct, PageActs, siteOf } from "./page-acts.ts";
 import type { Asked, PageBeside } from "./page-beside.ts";
@@ -441,8 +441,8 @@ export class BrowserControls implements PanelPages {
     } catch (error) {
       if (this.controls.get(panelId) === control) this.end(control);
       if (error instanceof BrowserPanelRefused) throw error;
-      console.warn(`Could not start a browser for a page: ${error instanceof Error ? error.message : String(error)}`);
-      throw new BrowserPanelRefused("browser_control_unavailable");
+      console.warn(`Could not open a page for a pane: ${error instanceof Error ? error.message : String(error)}`);
+      throw error instanceof NotStarted ? new BrowserPanelRefused("browser_control_unavailable", browserNotStarted(error.browser), { cause: error }) : new BrowserPanelRefused("browser_control_unavailable");
     }
     if (control.ended) {
       page.close();

@@ -1,4 +1,4 @@
-import { expect, it, jest } from "bun:test";
+import { expect, it, jest, spyOn } from "bun:test";
 import { join } from "node:path";
 import { OWN_CHROME, type OwnChrome, type Question } from "../../../../next/protocol/v1.ts";
 import type { Deed, Pages } from "../../../../next/server/browser.ts";
@@ -7,7 +7,7 @@ import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { chromesAs, pagesAs } from "../../herdr-core/next.ts";
 import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels } from "./browser-panels.ts";
-import type { ControlledPage, OpenPage, PageWindow } from "./controlled-page.ts";
+import { type ControlledPage, NotStarted, type OpenPage, type PageWindow } from "./controlled-page.ts";
 import { inputOf, nextPages } from "./next-pages.ts";
 import type { OpenField, PagePick } from "./page-fields.ts";
 import type { InputCall } from "./page-input.ts";
@@ -86,6 +86,16 @@ async function pcOf(dir: string, open?: OpenPage) {
 /** Why it could not be done; anything else that was answered as it was. */
 const why = async (pages: Pages, deed: Deed, pane = "w1:p1", within?: string, by: object = pages) => { const answer = await pages.does(pane, deed, by, within); return answer?.type === "failed" ? answer.why : answer; };
 const turns = async (): Promise<void> => { for (let turn = 0; turn < 50; turn++) await Promise.resolve(); };
+
+it("tells a person by its name which browser did not start, and names none where there is none", () => withTempDir("ovis-pages-", async (dir) => {
+  const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    for (const [at, error, name] of [["one", new NotStarted("Brave", "it ended at once"), { name: "Brave" }], ["none", new Error("no Chrome, Chromium, Edge or Brave found"), {}]] as const) {
+      const { pages } = await pcOf(join(dir, at), async () => { throw error; });
+      expect(await pages.does("w1:p1", { type: "open", url: SITE }, pages)).toEqual({ type: "failed", why: "browser", ...name });
+    }
+  } finally { warn.mockRestore(); }
+}));
 
 it("shows the page beside a pane as it is, its picture once for all, and one that is being opened as on its way", () => withTempDir("ovis-pages-", async (dir) => {
   const opening = Promise.withResolvers<ControlledPage>();
