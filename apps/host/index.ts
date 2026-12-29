@@ -112,7 +112,7 @@ import { defaultCodexHome } from "./agents/codex/codex-home.ts";
 import { holdOpenCodeNative } from "./panes/opencode-native.ts";
 import { holdCommandHistory } from "./agents/claude/claude-command-history.ts";
 import { holdFilePool } from "./platform/file-pool.ts";
-import { alertAccess, choicesOf, deviceOf, wishesOf } from "./routes/next-routes.ts";
+import { accessEnds, alertAccess, choicesOf, deviceOf, wishesOf } from "./routes/next-routes.ts";
 import { handleRequest, type RequestServices, type ServerContext } from "./routes/dispatch.ts";
 import type { ServerOptions } from "./routes/server-options.ts";
 import { catalogLocate, startSideQuestions } from "./panes/side-question.ts";
@@ -748,6 +748,7 @@ export function createServer(
         return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
       },
       access: alertAccess(devices),
+      accessEnds: accessEnds(devices),
       // asked for once the runtime has answered, so the socket that is there now is that of the one which did
       run() { const identity = core.sessions.lifetime.observe(); return identity === null ? undefined : herdrLifetime(identity); },
       muted: (pane, pc = LOCAL_MACHINE) => paneAlertsMuted(preferences.get().muted_panes, pc, pane),

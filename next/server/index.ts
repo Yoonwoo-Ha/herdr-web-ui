@@ -37,6 +37,7 @@ import type { Runtime } from "./runtime.ts";
 import { Talk } from "./talk.ts";
 import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
+import { Passed } from "./passed.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
 import { keep, Lent, Pieces } from "./upload.ts";
 import { baseOf, PULLED, standsAt } from "./worktrees.ts";
@@ -81,6 +82,8 @@ export interface Host {
   kept: readonly string[];
   /** What the owner of a device may do now. */
   access(owner: string | null): Access;
+  /** Has `end` called once what the owner may do is over, at once where it is already. Answers how to stop waiting for that. */
+  accessEnds?(owner: string | null, end: () => void): () => void;
   /** Nobody wants to hear of this pane, on this PC or on another one. */
   muted(pane: string, pc?: string): boolean;
   /** Keeps whether that is so, by the id today's Ovis has for the pane. When it cannot, the error says why. */
@@ -126,7 +129,7 @@ export interface Host {
   /** Whether this agent, which does everything without asking by itself, is to ask. Where nobody says so it is. */
   asks?(agent: string): boolean;
   /** The agents a restart ended. Today's Ovis keeps that record, and which of them were started again since: both offer the same ones, and none is started twice. */
-  stopped?: { offers(): Stopped | undefined; again(asked: Again): Promise<Begun> };
+  stopped?: { offers(): Stopped | undefined; /** Starts none any more once `access` has ended. */ again(asked: Again, access?: AbortSignal): Promise<Begun> };
   /** Installed agent binaries and versions the host already detected, reused by agent update checks. */
   installedAgents?: () => Promise<readonly DetectedAgent[]>;
   /** The alerts of the earlier screens. They know every device, and tell it what these do not know of. `told`: one was told there of the question that the pane asks now; `tell`: it was here. `busy`: somebody uses those screens. */
@@ -153,6 +156,12 @@ function refusal(error: unknown): Response {
   if (isMissing(error)) return failure(404, "not_found", MISSING);
   if (code === "EACCES" || code === "EPERM" || code === "EROFS") return failure(403, "not_allowed", "This PC does not allow it");
   return failure(500, "failed", "This could not be read or written");
+}
+
+/** Does what somebody asked for, and tells it when their right to that ends. */
+async function whileMay(until: Until | undefined, act: (access: AbortSignal) => Promise<Response>): Promise<Response> {
+  const access = new AbortController(), over = until?.(() => access.abort());
+  try { return await act(access.signal); } finally { over?.(); }
 }
 
 /** What everybody may know of the pages that a person has though their pane is gone: that they are there. */
@@ -194,7 +203,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   const firstsIn = folder && join(folder, "next-first");
   if (firstsIn) sweepFirsts(firstsIn);
   const receipts = new Receipts(folder && join(folder, "next-requests.jsonl")), typed = [runtime, questions, chats, receipts, turns, (pane: string) => host?.typed(pane), () => host?.run()] as const, talk = collie ? collie.talk(...typed) : new Talk(...typed);
-  const later = new Later(chats, talk, receipts, turns, folder && join(folder, "next-later.json"), (owner) => !host || host.access(owner) === "all");
+  const later = new Later(chats, talk, receipts, turns, folder && join(folder, "next-later.json"), (owner) => !host || host.access(owner) === "all", (owner, end) => host?.accessEnds?.(owner, end) ?? (() => {}));
   const agentUpdates = new AgentUpdatesService(host?.installedAgents ? { detect: host.installedAgents } : {});
   /** What types: each checks its body, and answers with a receipt. */
   const acts: Record<string, (pane: string, body: unknown, access: AbortSignal, request: Request, owner: string | null, person: boolean) => Promise<Receipt> | null> = {
@@ -330,6 +339,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     changing = done.catch(() => {});
     return done;
   } };
+  const passed = new Passed();
   let isOver = false;
   collie?.hands(async ({ name, agent, folder: place, text }) => {
     const never = new AbortController().signal, first = { request: crypto.randomUUID(), text };
@@ -409,11 +419,12 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   }
 
   /** Starts agents again that a restart ended, or lets them be. */
-  async function again(request: Request): Promise<Response> {
+  async function again(request: Request, access: AbortSignal): Promise<Response> {
     const asked = Again.safeParse(await request.json().catch(() => null));
     if (!asked.success) return failure(400, "invalid", "This names no agents to start again");
     if (!host?.stopped) return failure(404, "not_found", "Nobody here knows what a restart ended");
-    const done = await host.stopped.again(asked.data);
+    if (access.aborted) return refusal(revoked());
+    const done = await host.stopped.again(asked.data, access);
     if (!asked.data.counted && done.panes.some(({ result }) => result === "started")) counts?.used(request, ["stopped_restore"]);
     void list.refresh();
     return Response.json(done satisfies Begun);
@@ -622,14 +633,15 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       return what === "terminal" ? terminals.connect(decodeURIComponent(pane!), searchParams, types, until)
         : what === "browser" ? browsers?.connect(decodeURIComponent(pane!), searchParams, types, until) ?? null : null;
     },
-    async fetch(request, until, owner = null, types = true, person = false) {
-      const { pathname, searchParams } = new URL(request.url);
+    async fetch(request, ends, owner = null, types = true, person = false) {
+      const { pathname, searchParams } = new URL(request.url), until = passed.until(ends, owner, searchParams.get("access"));
       if (!pathname.startsWith("/v1/")) return null;
       const use = (method: string): Response | null => request.method === method ? null : failure(405, "method_not_allowed", `Use ${method}`);
       if (pathname === "/v1/events") return use("GET") ?? news(searchParams, until, owner, types);
       if (pathname === "/v1/mute") return use("POST") ?? mute(request);
       if (pathname === "/v1/lock") return use("POST") ?? lock(request);
       if (pathname === "/v1/pin") return use("POST") ?? pin(request);
+      if (pathname === "/v1/access/ended") return use("POST") ?? (passed.ended(owner, searchParams.get("access") ?? "") ? new Response(null, { status: 204 }) : failure(400, "invalid", "Say with `access` whose"));
       if (pathname === "/v1/look") return use("POST") ?? look(request, owner);
       if (pathname === "/v1/pages") return use("POST") ?? Response.json({ pages: host?.pages?.left().map(({ id, url, title }) => ({ id, url, title })) ?? [] } satisfies HeldPages, { headers: { "cache-control": "no-store" } });
       if (pathname === "/v1/chromes") {
@@ -643,7 +655,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       }
       if (runtime.elsewhere && DISK.test(pathname) && !(there && pathname === "/v1/files" && request.method === "GET")) return failure(404, "elsewhere", "The files of that machine are not on this PC");
       if (pathname === "/v1/layout") return use("POST") ?? change(request, until);
-      if (pathname === "/v1/stopped") return use("POST") ?? again(request);
+      if (pathname === "/v1/stopped") return use("POST") ?? whileMay(until, (access) => again(request, access));
       if (pathname === "/v1/limits") return use("GET") ?? list.readLimits().then(() => new Response(null, { status: 204 }));
       if (pathname === "/v1/load") return use("GET") ?? Response.json(await load() satisfies Load, { headers: { "cache-control": "no-store" } });
       if (pathname === "/v1/updates") {
@@ -714,23 +726,26 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       const refused = use("POST");
       if (refused) return refused;
       if (what === "files") {
-        const path = await runtime.running(pane).then(({ folder }) => keep(folder, searchParams.get("name") ?? "", request.body)).catch(() => undefined);
-        return path ? Response.json({ path } satisfies Uploaded)
-          : path === null ? failure(413, "too_large", "A file may have 32 MB") : failure(500, "failed", "The file could not be kept");
+        return whileMay(until, async (access) => {
+          const path = await runtime.running(pane).then(({ folder }) => keep(folder, searchParams.get("name") ?? "", request.body, access)).catch(() => undefined);
+          return path ? Response.json({ path } satisfies Uploaded)
+            : path === null ? failure(413, "too_large", "A file may have 32 MB") : access.aborted ? refusal(revoked()) : failure(500, "failed", "The file could not be kept");
+        });
       }
       if (what === "pieces" || what === "browser/pieces") {
         const [name, of, by, sum] = ["name", "of", "by", "sum"].map((key) => searchParams.get(key) ?? "") as [string, string, string, string], at = Number(searchParams.get("at")), size = Number(searchParams.get("size")), wrong = (): Response => failure(400, "invalid", "This is no piece of a file");
         if (size > MOST_BYTES) return failure(413, "too_large", "A file may have 32 MB");
         if (!/^[\w-]{8,100}$/.test(of) || !/^\w{0,20}$/.test(sum) || !Number.isInteger(size) || !Number.isInteger(at) || at < 0) return wrong();
         if (what === "browser/pieces") lent!.stays(of);
-        const ends = pieces.begins(of, by), waits = typeof ends === "number" ? { waits: ends } : {};
-        try {
-          const piece = typeof ends === "number" || !searchParams.has("at") ? null : new Uint8Array(await request.arrayBuffer());
+        const turn = pieces.begins(of, by), waits = typeof turn === "number" ? { waits: turn } : {};
+        return whileMay(until, async (access) => { try {
+          const piece = typeof turn === "number" || !searchParams.has("at") ? null : new Uint8Array(await request.arrayBuffer());
           if (at + (piece?.byteLength ?? 0) > size) return wrong();
-          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keep((await runtime.running(pane)).folder, name, whole) : lent!.keep(name, whole, of)) : pieces.there(of, sum, size));
+          if (piece && access.aborted) return refusal(revoked());
+          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keep((await runtime.running(pane)).folder, name, whole, access) : lent!.keep(name, whole, of, access), access) : pieces.there(of, sum, size));
           if (there !== null) return Response.json((typeof there === "number" ? { there, ...waits } : { there: size, path: there }) satisfies Piece);
-        } catch { /* as where it is not kept */ } finally { if (typeof ends === "function") ends(); }
-        return failure(500, "failed", "The file could not be kept");
+        } catch { /* as where it is not kept */ } finally { if (typeof turn === "function") turn(); }
+        return access.aborted ? refusal(revoked()) : failure(500, "failed", "The file could not be kept"); });
       }
       if (what === "seen") {
         const given = Seen.safeParse(await request.json().catch(() => null));

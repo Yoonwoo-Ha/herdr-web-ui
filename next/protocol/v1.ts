@@ -423,6 +423,12 @@ export const Conversations = z.object({ conversations: z.array(Conversation) });
 export type Conversations = z.infer<typeof Conversations>;
 
 /**
+ * POST /v1/access/ended?access=NAME, by an Ovis that passes requests on for its own devices: whoever asked for the request with
+ * `access=NAME` in its address may do nothing more here. What is still to be done for it is not done, also where it comes
+ * only after this. 404 of an Ovis that does not know it yet.
+ */
+
+/**
  * POST /v1/stopped: starts agents that `Pc.stopped` offers, each anew in its own terminal, or offers them no more. Each
  * is started once, whoever asks: `refused` says `why` and stays offered, and of one that is `unsure` nobody knows. A start
  * can take a minute, so a device asks for one after the other; `counted`: one of the same press has started already.

@@ -340,7 +340,7 @@ export class Talk {
   }
 
   /** For ./later.ts, that has the pane's turn already: the same message, but to nobody who is at work by now. */
-  goOn(pane: string, given: Message): Promise<Result> { return this.#message(pane, given, undefined, true); }
+  goOn(pane: string, given: Message, access?: AbortSignal): Promise<Result> { return this.#message(pane, given, access, true); }
 
   /** For the same: keeps the program from going on by itself once its limit is over. `enough`: it need not be about to. */
   async staysPut(pane: string, enough: boolean, access?: AbortSignal): Promise<Result> {

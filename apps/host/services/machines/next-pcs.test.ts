@@ -1,7 +1,13 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { OWN_CHROME } from "../../../../next/protocol/v1.ts";
+import type { MachineEvent } from "../../../../packages/protocol/machines.ts";
+import { createNext } from "../../../../next/server/index.ts";
+import type { Runtime } from "../../../../next/server/runtime.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
 import { openAddressPcForward, PERSON_HEADER } from "./address-pc.ts";
 import { passOn, passOnSocket } from "./next-pcs.ts";
@@ -81,7 +87,7 @@ it("lets the answer to a side question take longer than any other answer of a PC
     says = () => { answer.enqueue('{"answer":"Yes"}'); answer.close(); };
   } })) }), limit = new AbortController(), limited = spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
   cleanup.push(() => there.stop(true), () => limited.mockRestore());
-  const machines = { endpoint: () => ({ url: there.url.origin, token: "fictional-token" }), kindOf: () => "hc", stateOf: () => "connected", retryNow: () => undefined } satisfies Parameters<typeof passOn>[0];
+  const machines = { endpoint: () => ({ url: there.url.origin, token: "fictional-token" }), kindOf: () => "hc", stateOf: () => "connected", retryNow: () => undefined, subscribe: news().subscribe } satisfies Parameters<typeof passOn>[0];
   const ask = async (what: string) => {
     const answer = await passOn(machines, "b", `/v1/panes/p/${what}`, new Request("http://pc/", { method: "POST", body: "{}" }), false), reader = answer.body!.getReader();
     // the first of the blanks that go ahead of it is here
@@ -102,7 +108,7 @@ it("tells another PC that a person asks where that is sure, and takes nobody's o
   const forward = openAddressPcForward(there.url.origin, "fictional-device-token", () => undefined);
   cleanup.push(() => forward.close());
   for (const endpoint of [{ url: there.url.origin, token: "fictional-token" }, forward.endpoint]) {
-    const machines = { endpoint: () => endpoint, kindOf: () => "address", stateOf: () => "connected", retryNow: () => undefined } satisfies Parameters<typeof passOn>[0];
+    const machines = { endpoint: () => endpoint, kindOf: () => "address", stateOf: () => "connected", retryNow: () => undefined, subscribe: news().subscribe } satisfies Parameters<typeof passOn>[0];
     for (const person of [true, false]) await (await passOn(machines, "b", "/v1/panes/p/message", new Request("http://pc/", { method: "POST", headers: { [PERSON_HEADER]: "1" }, body: "{}" }), false, undefined, person)).text();
     expect(heard.splice(0)).toEqual(["1", null]);
   }
@@ -111,7 +117,7 @@ it("tells another PC that a person asks where that is sure, and takes nobody's o
 it("passes on nothing of a program that only a person says of a Chrome of theirs: a PC that the relay reaches could not tell them apart", async () => {
   const heard: string[] = [], there = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (request) => { heard.push(`${request.method} ${new URL(request.url).pathname} ${await request.text()}`); return new Response(); } });
   cleanup.push(() => there.stop(true));
-  const machines = { endpoint: () => ({ url: there.url.origin, token: "fictional-token" }), kindOf: () => "relay", stateOf: () => "connected", retryNow: () => undefined } satisfies Parameters<typeof passOn>[0];
+  const machines = { endpoint: () => ({ url: there.url.origin, token: "fictional-token" }), kindOf: () => "relay", stateOf: () => "connected", retryNow: () => undefined, subscribe: news().subscribe } satisfies Parameters<typeof passOn>[0];
   const asks = async (person: boolean, method: string, path: string, body: string | null = null) => { const { status } = await passOn(machines, "b", path, new Request("http://pc/", { method, body }), false, undefined, person); return [status, heard.splice(0)]; };
   const change = '{"do":"leave","chrome":"c"}', answer = "/v1/panes/p/answer", says = (question: string): string => JSON.stringify({ request: "r", question, options: ["yes"], text: null });
   for (const [path, body] of [["/v1/chromes", change], ["/v1/chromes?", change], [answer, says(`${OWN_CHROME} 1`)]] as const) {
@@ -122,6 +128,96 @@ it("passes on nothing of a program that only a person says of a Chrome of theirs
   expect(await asks(false, "POST", answer, says("another"))).toEqual([200, [`POST ${answer} ${says("another")}`]]);
   expect(await asks(false, "POST", "/v1/panes/p/message", "{}")).toEqual([200, ["POST /v1/panes/p/message {}"]]);
   expect(await asks(false, "GET", "/v1/chromes")).toEqual([200, ["GET /v1/chromes "]]);
+});
+
+/** Who hears of the PCs: at once how they are, and then with each `tell`. */
+function news() {
+  const all = new Set<(event: MachineEvent) => void>(), event: MachineEvent = { type: "machines", machines: [] };
+  return { subscribe: (listener: (event: MachineEvent) => void) => { all.add(listener); listener(event); return () => { all.delete(listener); }; }, tell: () => { for (const one of [...all]) one(event); }, listens: () => all.size };
+}
+
+/** A PC that `answers` a request, and what it hears of the end of an access: the names it was told, and those of the requests. */
+function hears(answers: (request: Request) => Response | Promise<Response>, deaf = 0) {
+  const named: (string | null)[] = [], ended: (string | null)[] = [], ends = new Set<() => void>();
+  const pcs = news();
+  let tries = 0;
+  const there = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
+    const { pathname, searchParams } = new URL(request.url), name = searchParams.get("access");
+    if (pathname !== "/v1/access/ended") { named.push(name); return answers(request); }
+    if (tries++ < deaf) return new Response(null, { status: 502 });
+    ended.push(name);
+    return new Response(null, { status: 204 });
+  } });
+  cleanup.push(() => there.stop(true));
+  const forward = openAddressPcForward(there.url.origin, "fictional-device-token", () => undefined);
+  cleanup.push(() => forward.close());
+  const machines = { endpoint: () => forward.endpoint, kindOf: () => "address", stateOf: () => "connected", retryNow: () => undefined, subscribe: pcs.subscribe } satisfies Parameters<typeof passOn>[0];
+  const asks = (path: string, method = "POST") => passOn(machines, "b", path, new Request("http://pc/", { method, body: method === "GET" ? null : "{}" }), false, (end) => { ends.add(end); return () => { ends.delete(end); }; }, true);
+  return { named, ended, asks, pcs, tries: () => tries, listens: () => ends.size, end: () => { for (const end of [...ends]) end(); } };
+}
+
+for (const deaf of [0, 1]) it(`tells another PC that the access of who asked has ended while it still works on that${deaf ? ", again where it did not hear it" : ""}`, async () => {
+  const { promise, resolve } = Promise.withResolvers<Response>(), { named, ended, asks, end, pcs, tries } = hears(() => promise, deaf);
+  // a name that a device brings is not the one it goes by
+  const answer = asks("/v1/panes/p/message?access=of-another-request");
+  await until(() => named.length > 0);
+  end();
+  expect((await answer).status).toBe(502);
+  // nobody asks it again and again: it is told as the PCs are heard of the next time
+  await until(() => tries() > 0);
+  if (deaf) expect(ended).toEqual([]);
+  await until(() => { if (deaf) pcs.tell(); return ended.length > 0; });
+  resolve(new Response());
+  await until(() => pcs.listens() === 0);
+  expect(pcs.listens()).toBe(0);
+  expect(named[0]).toMatch(/^[\w-]{36}$/);
+  expect(ended).toEqual([named[0]!]);
+});
+
+it("has a file kept on another PC for who still has access as it gets there, and for nobody else", async () => {
+  for (const ends of [false, true]) {
+    const root = mkdtempSync(join(tmpdir(), "ovis-next-pcs-")), asked = Promise.withResolvers<void>(), free = Promise.withResolvers<void>();
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+    const runtime = { kind: "herdr", read: async () => ({ version: "1", workspaces: [], tabs: [], panes: [], marks: new Map() }), running: async () => { asked.resolve(); await free.promise; return { folder: root, processes: [], session: null }; } } as unknown as Runtime;
+    const next = createNext(runtime), over = new Set<() => void>(), done = Promise.withResolvers<void>(), told = Promise.withResolvers<void>();
+    cleanup.push(() => next.stop());
+    const there = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(request) {
+      const isFile = new URL(request.url).pathname.endsWith("/files"), answer = await next.fetch(request, undefined, "this PC");
+      (isFile ? done : told).resolve();
+      return answer!;
+    } });
+    cleanup.push(() => there.stop(true));
+    const forward = openAddressPcForward(there.url.origin, "fictional-device-token", () => undefined);
+    cleanup.push(() => forward.close());
+    const machines = { endpoint: () => forward.endpoint, kindOf: () => "address", stateOf: () => "connected", retryNow: () => undefined, subscribe: news().subscribe } satisfies Parameters<typeof passOn>[0];
+    const answer = passOn(machines, "b", "/v1/panes/p/files?name=a.txt", new Request("http://pc/", { method: "POST", body: "one" }), false, (end) => { over.add(end); return () => { over.delete(end); }; }, true);
+    await asked.promise;
+    if (ends) { for (const end of over) end(); await told.promise; }
+    free.resolve();
+    await done.promise;
+    expect([ends, (await answer).status, existsSync(join(root, ".ovis")) ? readdirSync(join(root, ".ovis")).filter((name) => name.endsWith("a.txt")).length : 0]).toEqual(ends ? [true, 502, 0] : [false, 200, 1]);
+  }
+});
+
+it("goes on listening for that where the answer was lost, or something is still to come after it, and else not", async () => {
+  const lost = hears(() => new Response(null, { status: 200 })), layout = hears(() => Response.json({ pane: "p" }));
+  await (await lost.asks("/v1/panes/p/message")).text();
+  await (await lost.asks("/v1/events", "GET")).text();
+  expect([lost.listens(), lost.named]).toEqual([0, [expect.any(String), null]]);
+  await (await layout.asks("/v1/layout")).text();
+  expect(layout.listens()).toBe(1);
+  layout.end();
+  await until(() => layout.ended.length > 0);
+  expect(layout.ended).toEqual(layout.named);
+  const limit = new AbortController(), limited = spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal), slow = hears(() => new Promise<Response>(() => {}));
+  const answer = slow.asks("/v1/panes/p/message");
+  await until(() => slow.named.length > 0);
+  limit.abort(new DOMException("too long", "TimeoutError"));
+  expect((await answer).status).toBe(504);
+  limited.mockRestore();
+  slow.end();
+  await until(() => slow.ended.length > 0);
+  expect(slow.ended).toEqual(slow.named);
 });
 
 it("counts what keeping a message costs too, however small it is", async () => {

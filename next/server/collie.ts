@@ -391,9 +391,9 @@ class CollieTalk extends Talk {
     const one = this.of(pane);
     return one ? this.#once(given.request, () => this.#say(one, given, access), begins) : super.message(pane, given, access, begins);
   }
-  override async goOn(pane: string, given: Message): Promise<Result> {
+  override async goOn(pane: string, given: Message, access?: AbortSignal): Promise<Result> {
     const one = this.of(pane);
-    return !one ? super.goOn(pane, given) : one.channel.status === "working" ? { result: "refused", why: "working" } : this.#say(one, given);
+    return !one ? super.goOn(pane, given, access) : one.channel.status === "working" ? { result: "refused", why: "working" } : this.#say(one, given, access);
   }
   override stop(pane: string, given: Stop, access?: AbortSignal, begins?: Begins): Promise<Receipt> {
     const one = this.of(pane);

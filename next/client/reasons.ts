@@ -129,6 +129,8 @@ const SENTENCES: readonly (readonly [RegExp, string, string, string])[] = [
     "その間に herdr が変わりました。一覧を読み込み直してください。", "herdr 刚刚发生了变化。请重新读取列表。"],
   [/^This Ovis server is stopping: nothing was started\.$/, "Ovis 서버가 멈추는 중이라 시작하지 않았어요.",
     "Ovis サーバーが停止しようとしているため、何も開始しませんでした。", "Ovis 服务器正在停止，因此没有启动任何内容。"],
+  [/^This device has no access any more: nothing was started\.$/, "이 기기의 접근이 끝나서 시작하지 않았어요.",
+    "このデバイスのアクセス権がなくなったため、何も開始しませんでした。", "此设备已没有访问权限，因此没有启动任何内容。"],
   [/^This pane is not offered any more\.$/, "그사이 이 패널의 복원은 끝났어요.",
     "このペインの復元は、もう行えません。", "此窗格已不能再恢复。"],
   // a PC behind this one

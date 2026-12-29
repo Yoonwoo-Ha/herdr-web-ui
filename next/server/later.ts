@@ -29,8 +29,8 @@ export class Later {
   #timer: Timer | undefined;
   #stopped = false;
 
-  /** `may`: whether that owner may type now. One that came in with this PC's token or a login has no name here (null), and cannot be told from this PC itself. */
-  constructor(private readonly chats: Pick<Chats, "limit" | "later">, private readonly talk: Pick<Talk, "goOn" | "staysPut">, private readonly receipts: Receipts, private readonly turns: Turns, private readonly file: string | null = null, private readonly may: (owner: string | null) => boolean = () => true) {
+  /** `may`: whether that owner may type now, and `ends` says when that is over, until what it answers is called. One that came in with this PC's token or a login has no name here (null), and cannot be told from this PC itself. */
+  constructor(private readonly chats: Pick<Chats, "limit" | "later">, private readonly talk: Pick<Talk, "goOn" | "staysPut">, private readonly receipts: Receipts, private readonly turns: Turns, private readonly file: string | null = null, private readonly may: (owner: string | null) => boolean = () => true, private readonly ends: (owner: string | null, end: () => void) => () => void = () => () => {}) {
     if (file) try { this.#kept = new Map(Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, Kept>)); } catch { /* none yet */ }
     this.#tell();
   }
@@ -39,7 +39,8 @@ export class Later {
   wish(pane: string, wish: Wish, owner: string | null, access?: AbortSignal): Promise<Receipt> {
     return this.receipts.once(wish.request, () => this.turns.take(pane, async () => {
       try {
-        if (!("off" in wish)) return await this.#keep(pane, wish, owner);
+        access?.throwIfAborted();
+        if (!("off" in wish)) return await this.#keep(pane, wish, owner, access);
         const kept = this.#kept.has(pane);
         if (kept) this.#put(pane, null);
         // it may have met the limit again since, and be about to go on by itself now
@@ -49,8 +50,9 @@ export class Later {
     }));
   }
 
-  async #keep(pane: string, { conversation, entry, text }: Exclude<Wish, { off: true }>, owner: string | null): Promise<Result> {
+  async #keep(pane: string, { conversation, entry, text }: Exclude<Wish, { off: true }>, owner: string | null, access?: AbortSignal): Promise<Result> {
     const limit = await this.chats.limit(pane);
+    access?.throwIfAborted();
     if (limit?.conversation !== conversation || limit.entry !== entry) return { result: "refused", why: "conversation" };
     // it goes on by itself, or nobody knows when it could
     if (limit.itself || limit.opens === null) return { result: "refused", why: limit.itself ? "working" : "failed" };
@@ -93,14 +95,15 @@ export class Later {
     // the next Ovis says it
     if (this.#stopped || (limit === undefined && looks <= LOOKS)) return;
     this.#saying.set(pane, kept);
+    const access = new AbortController(), over = this.ends(owner, () => access.abort());
     try {
       this.#put(pane, null);
       // one that it met since then may last longer. A question, or words in its line, keep this from being typed as they do with every message
       if (limit?.conversation !== conversation || limit.itself || (limit.opens ?? Infinity) >= at || !this.may(owner)) return;
-      const done = await this.talk.goOn(pane, { request: crypto.randomUUID(), conversation, text, files: [] });
+      const done = await this.talk.goOn(pane, { request: crypto.randomUUID(), conversation, text, files: [] }, access.signal);
       // nothing was typed, as the runtime gave no answer
-      if (done.result === "refused" && done.why === "failed" && looks <= LOOKS) this.#put(pane, kept);
-    } finally { this.#saying.delete(pane); this.#tell(); }
+      if (!access.signal.aborted && done.result === "refused" && done.why === "failed" && looks <= LOOKS) this.#put(pane, kept);
+    } finally { over(); this.#saying.delete(pane); this.#tell(); }
   }
 
   stop(): void { this.#stopped = true; clearInterval(this.#timer); }

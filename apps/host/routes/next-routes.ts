@@ -31,6 +31,10 @@ export const wishesOf = ({ input, permission = input, done, error = true, worker
 export const alertAccess = (devices: Pick<DeviceStore, "gated" | "failsClosed" | "has" | "canDrive">) => (owner: string | null): "all" | "watch" | null =>
   owner === null || (owner === OPEN && !devices.gated) ? "all" : owner === OPEN || devices.failsClosed || !devices.has(owner) ? null : devices.canDrive(owner) ? "all" : "watch";
 
+/** Calls once what the owner of an alert may do is over, for next/server. Who signed in with the token of this PC keeps it. */
+export const accessEnds = (devices: Pick<DeviceStore, "onRevoke" | "endWithGate">) => (owner: string | null, end: () => void): (() => void) =>
+  owner === null ? () => {} : owner === OPEN ? devices.endWithGate(end) : devices.onRevoke(owner, () => end());
+
 /**
  * The one door from this host to the new Ovis (next/server), of this PC or behind `/pc/:id` of another one. Who may come
  * in is decided before it, as for every route here; next/ itself knows neither devices nor tokens.
@@ -57,7 +61,7 @@ export function nextRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnsw
   if (pc !== null) {
     // a device of this PC is called by this PC, about every PC of the list: another one does not know whom to stop calling, who is here, nor what it counts
     // /v1/way: one that still runs a build with keep/tailcat-line would let this PC in there by a key that whoever asks has brought
-    if (path === "/v1/way" || path === "/v1/alerts" || path === "/v1/here" || path === "/v1/look" || path === "/v1/mute" || path === "/v1/pin" || path === "/v1/counts" || path === "/v1/alerts/opened" || path === "/v1/notices" || !machines) return failure(404, "not_found", "Only this PC itself has that");
+    if (path === "/v1/way" || path === "/v1/alerts" || path === "/v1/here" || path === "/v1/look" || path === "/v1/mute" || path === "/v1/pin" || path === "/v1/counts" || path === "/v1/alerts/opened" || path === "/v1/notices" || path === "/v1/access/ended" || !machines) return failure(404, "not_found", "Only this PC itself has that");
     return passOn(machines, pc, path + url.search, request, permissions.readOnly, until, person);
   }
   if (path === "/v1/notices" && request.method === "GET") return jsonResponse(notices(route), 200, { "cache-control": "no-store" });

@@ -574,6 +574,9 @@ it("types nothing that still waits for its runtime as the access of who sent it 
   const line = (words: string): string => draft.replace("leftover 글", words), request = () => crypto.randomUUID();
   const ends = (screen: string, status: State["status"]) => { const over = new AbortController(), one = pane("claude", () => screen, () => ({ status }), undefined, { key: 0, look: 0, waits: () => { over.abort(new Error("no access")); } }); return { ...one, access: over.signal }; };
   const sends = ends(line(""), "idle"), picks = ends(asks, "blocked"), goesBack = ends(back, "blocked");
+  // nor what it was to be told once its limit is over
+  const goesOn = ends(line(""), "idle");
+  expect([await goesOn.talk.goOn("p", { request: request(), text: "Go on", files: [] }, goesOn.access), goesOn.typed]).toEqual([{ result: "refused", why: "failed" }, []]);
   const results = [
     await sends.talk.message("p", { request: request(), text: "Go on", files: [], conversation: null }, sends.access),
     await picks.talk.answer("p", { request: request(), question: await picks.asked(), text: null, options: ["1"] }, picks.access),

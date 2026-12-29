@@ -148,7 +148,7 @@ function there(answer: (request: Request) => Response) {
   });
   const forward = openAddressPcForward(`http://127.0.0.1:${pc.port}`, "fictional-device-token", () => {});
   cleanup.push(() => { forward.close(); return pc.stop(true); });
-  return { asked, heard, socket: sockets.promise, closed: closed.promise, machines: { endpoint: () => forward.endpoint, kindOf: () => "address" as const, stateOf: () => "connected" as const, retryNow: () => {} } };
+  return { asked, heard, socket: sockets.promise, closed: closed.promise, machines: { endpoint: () => forward.endpoint, kindOf: () => "address" as const, stateOf: () => "connected" as const, retryNow: () => {}, subscribe: () => () => {} } };
 }
 
 it("edits a file there with the tag it was read with, and says no word of who asks", async () => {

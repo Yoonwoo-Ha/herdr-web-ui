@@ -339,9 +339,10 @@ export class StoppedSessions {
   }
 
   /** Sets the panes named aside: they are offered no more, by any server of this runtime, and nothing is started. */
-  async dismiss(restartId: string, paneIds: readonly string[]): Promise<StoppedSessionsOutcome> {
+  async dismiss(restartId: string, paneIds: readonly string[], access?: AbortSignal): Promise<StoppedSessionsOutcome> {
     return this.serial(async () => {
       const { roster, restart, path, settling } = await this.settledLook();
+      if (access?.aborted) return { results: paneIds.map((pane_id) => ended(pane_id)) };
       const ledger = path === null ? null : readLedger(path);
       if (path === null || ledger === null || ledger === "foreign" || roster?.lifetime !== restartId || settling > 0) return { results: paneIds.map((pane_id) => changed(pane_id)) };
       // every pane of this restart already answered: nothing is offered any more
@@ -355,13 +356,13 @@ export class StoppedSessions {
     });
   }
 
-  /** Starts each pane named that is still offered, once, fresh in its own pane and folder, under the runtime `restartId` names. */
-  async restore(restartId: string, paneIds: readonly string[]): Promise<StoppedSessionsOutcome> {
+  /** Starts each pane named that is still offered, once, fresh in its own pane and folder, under the runtime `restartId` names, and none any more once `access` has ended. */
+  async restore(restartId: string, paneIds: readonly string[], access?: AbortSignal): Promise<StoppedSessionsOutcome> {
     return this.serial(async () => {
       if (this.stopped) return { results: paneIds.map((pane_id) => stopping(pane_id)) };
       const { roster, restart, path, settling } = await this.settledLook();
       const runtime = this.ports.current(restartId);
-      const current = runtime === null ? null : () => !this.stopped && runtime();
+      const current = runtime === null ? null : () => !this.stopped && !access?.aborted && runtime();
       let ledger = path === null ? null : readLedger(path);
       if (roster === null || path === null || current === null || roster.lifetime !== restartId || ledger === null || ledger === "foreign" || settling > 0) {
         return { results: paneIds.map((pane_id) => changed(pane_id)) };
@@ -373,7 +374,7 @@ export class StoppedSessions {
         if (offer === undefined) { results.push(notOffered(paneId)); continue; }
         const now = await this.ports.pane(paneId).catch(() => null);
         const busy = refusal(offer, now);
-        if (busy !== null || !current()) { results.push({ pane_id: paneId, outcome: "refused", error: busy ?? (this.stopped ? stopping(paneId) : changed(paneId)).error! }); continue; }
+        if (busy !== null || !current()) { results.push({ pane_id: paneId, outcome: "refused", error: busy ?? (this.stopped ? stopping(paneId) : access?.aborted ? ended(paneId) : changed(paneId)).error! }); continue; }
         // claimed before the start, among this runtime's servers and in this one's file: none is started twice
         const ours = this.ports.claims.claim(offer.origin, paneId);
         ledger = withStopped(ledger, ledger.restart!.stopped.filter((candidate) => candidate !== offer));
@@ -415,5 +416,7 @@ const changed = (pane_id: string): StoppedSessionResult =>
   ({ pane_id, outcome: "refused", error: { code: "restart_changed", message: "The runtime changed since this list: read it again." } });
 const stopping = (pane_id: string): StoppedSessionResult =>
   ({ pane_id, outcome: "refused", error: { code: "server_stopping", message: "This Ovis server is stopping: nothing was started." } });
+const ended = (pane_id: string): StoppedSessionResult =>
+  ({ pane_id, outcome: "refused", error: { code: "access_ended", message: "This device has no access any more: nothing was started." } });
 const notOffered = (pane_id: string): StoppedSessionResult =>
   ({ pane_id, outcome: "refused", error: { code: "not_offered", message: "This pane is not offered any more." } });

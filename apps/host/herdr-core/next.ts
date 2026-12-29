@@ -76,8 +76,8 @@ export const stoppedAs = (stopped: NonNullable<Host["stopped"]>, runtime: Pick<R
     const all = stopped.offers();
     return all && { ...all, panes: all.panes.flatMap((one) => { const pane = runtime.told ? runtime.told(one.pane) : one.pane; return pane === undefined ? [] : [{ ...one, pane }]; }) };
   },
-  async again(asked) {
-    const ids = new Map(asked.panes.map((pane) => [runtime.own?.(pane) ?? pane, pane])), done = await stopped.again({ ...asked, panes: [...ids.keys()] });
+  async again(asked, access) {
+    const ids = new Map(asked.panes.map((pane) => [runtime.own?.(pane) ?? pane, pane])), done = await stopped.again({ ...asked, panes: [...ids.keys()] }, access);
     return { panes: done.panes.map((one) => ({ ...one, pane: ids.get(one.pane) ?? one.pane })) };
   },
 });

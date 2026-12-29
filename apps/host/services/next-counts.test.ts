@@ -101,13 +101,13 @@ test("agents started again after a restart count once for a press, and only when
 });
 
 test("an agent that a restart ended is offered at its pane though that went to another workspace", async () => {
-  const asked: string[] = [], one = (pane: string) => ({ pane, agent: { id: "claude", name: "Claude Code" }, at: 1 });
-  const ids: Record<string, string> = { "w1:p1": "w2:p5" }, stopped = stoppedAs({ offers: () => ({ restart: "r", panes: [one("w2:p5"), one("w1:p1"), one("w1:p2")] }), again: async ({ panes }) => { asked.push(...panes); return { panes: panes.map((pane) => ({ pane, result: "started" })) }; } },
+  const access = new AbortController().signal, heard: unknown[] = [], asked: string[] = [], one = (pane: string) => ({ pane, agent: { id: "claude", name: "Claude Code" }, at: 1 });
+  const ids: Record<string, string> = { "w1:p1": "w2:p5" }, stopped = stoppedAs({ offers: () => ({ restart: "r", panes: [one("w2:p5"), one("w1:p1"), one("w1:p2")] }), again: async ({ panes }, access) => { heard.push(access); asked.push(...panes); return { panes: panes.map((pane) => ({ pane, result: "started" })) }; } },
     { own: (pane) => ids[pane] ?? pane, told: (own) => own === "w2:p5" ? "w1:p1" : own === "w1:p1" ? undefined : own });
   // another one has that id at herdr now, and is told by none yet
   expect(stopped.offers()?.panes.map(({ pane }) => pane)).toEqual(["w1:p1", "w1:p2"]);
-  expect(await stopped.again({ restart: "r", do: "start", panes: ["w1:p1"] })).toEqual({ panes: [{ pane: "w1:p1", result: "started" }] });
-  expect(asked).toEqual(["w2:p5"]);
+  expect(await stopped.again({ restart: "r", do: "start", panes: ["w1:p1"] }, access)).toEqual({ panes: [{ pane: "w1:p1", result: "started" }] });
+  expect([asked, heard]).toEqual([["w2:p5"], [access]]);
 });
 
 test("nothing is kept once it is off, and nobody is asked where the environment forbids it", () => {

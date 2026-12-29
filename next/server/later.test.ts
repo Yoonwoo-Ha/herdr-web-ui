@@ -192,3 +192,21 @@ it("begins with none where its file cannot be read", async () => {
   await later.look(DUE);
   expect(said).toEqual([]);
 });
+
+it("tells it to nobody where the access of who wished it ends in the moment it is said, and does not try again", async () => {
+  const chats = pane(), said: (boolean | undefined)[] = [], over: string[] = [];
+  let ends = (): void => {};
+  const talk = { ...chats.talk, goOn: async (_: string, __: unknown, access?: AbortSignal) => { ends(); said.push(access?.aborted); return { result: "refused", why: "failed" }; } };
+  const later = new Later(chats.chats as never, talk as never, new Receipts(null), new Turns(), file, () => true, (owner, end) => { ends = end; return () => { over.push(String(owner)); }; });
+  open.push(later);
+  await later.wish("p", { request: crypto.randomUUID(), conversation: "c", entry: "e", text: "Go on" }, "phone");
+  await later.look(DUE);
+  await later.look(DUE + 15_000);
+  expect([said, over, readFileSync(file, "utf8"), chats.chats.later.size]).toEqual([[true], ["phone"], "{}", 0]);
+});
+
+it("keeps no wish of who has no access any more by the time it could", async () => {
+  const { later, chats } = pane(), access = new AbortController(), wish = later.wish("p", { request: crypto.randomUUID(), conversation: "c", entry: "e", text: "Go on" }, "phone", access.signal);
+  access.abort();
+  expect([await wish, chats.later.size, existsSync(file)]).toMatchObject([{ result: "refused", why: "failed" }, 0, false]);
+});

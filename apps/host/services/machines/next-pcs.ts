@@ -23,6 +23,9 @@ const ANSWERED = ["content-type", "content-range", "content-disposition", "accep
 /** An answer that is still not there; the browser's own connection would end after 60 seconds without a word. */
 const ANSWER_MS = 55_000;
 
+/** So long the end of an access is still told of a request that may be under way there without an answer here: a message waits there for its pane, and the first one of a new agent for its line. */
+const LISTENS_MS = 10 * 60_000;
+
 /** The other PCs as today's list names and orders them. */
 const nextPcs = (machines: Pick<MachineManager, "list">): OtherPc[] =>
   machines.list().filter(({ id }) => id !== LOCAL_MACHINE).map((machine) => {
@@ -56,8 +59,40 @@ async function byProgram(request: Request, path: string): Promise<Request["body"
   return String(said?.question).startsWith(OWN_CHROME) ? undefined : JSON.stringify(said);
 }
 
+/** Tells a PC that who asked for the request of that name has no access any more: at once, and as long as it did not hear it with each news of the PCs in which it is connected. One from before this answers that it does not know it. */
+function tellEnded(machines: Pick<MachineManager, "endpoint" | "stateOf" | "subscribe">, id: string, name: string): void {
+  let isTelling = false, isDue = false, isOver = false, leave = (): void => {};
+  const late = setTimeout(() => { isOver = true; leave(); }, LISTENS_MS).unref();
+  const tell = async (): Promise<void> => {
+    isTelling = true;
+    while (isDue && !isOver) {
+      isDue = false;
+      const there = machines.endpoint(id);
+      const answer = there && await fetch(`${there.url}/v1/access/ended?access=${name}`, { method: "POST", headers: { authorization: `Bearer ${there.token}` }, redirect: "error", signal: AbortSignal.timeout(OPENS_MS) }).catch(() => null);
+      await answer?.body?.cancel().catch(() => {});
+      if (answer && answer.status < 500) { isOver = true; clearTimeout(late); leave(); }
+    }
+    isTelling = false;
+  };
+  // it says at once how they are
+  leave = machines.subscribe(({ type }) => {
+    if (type !== "machines" || machines.stateOf(id) !== "connected") return;
+    isDue = true;
+    if (!isTelling) void tell();
+  }, { internal: true });
+}
+
+/** The path with the name of the request, and never one that who asks has given it. */
+function named(path: string, name: string | null): string {
+  const [at = "", query = ""] = path.split(/\?(.*)/s), asked = new URLSearchParams(query);
+  if (name === null && !asked.has("access")) return path;
+  asked.delete("access");
+  if (name !== null) asked.set("access", name);
+  return asked.size > 0 ? `${at}?${asked}` : at;
+}
+
 /** Passes a request on to `path` (`/v1/…`, with its query) of a PC, `until` the right to it ends. `watches`: who asks may only watch, and does not hurry a PC that is off. `person`: they are a person for sure. */
-export async function passOn(machines: Pick<MachineManager, "endpoint" | "kindOf" | "stateOf" | "retryNow">, id: string, path: string, request: Request, watches: boolean, until?: Until, person = false): Promise<Response> {
+export async function passOn(machines: Pick<MachineManager, "endpoint" | "kindOf" | "stateOf" | "retryNow" | "subscribe">, id: string, path: string, request: Request, watches: boolean, until?: Until, person = false): Promise<Response> {
   if (machines.kindOf(id) === undefined) return fail(404, "not_found", "There is no such PC here");
   const there = machines.endpoint(id);
   if (!there) {
@@ -69,14 +104,22 @@ export async function passOn(machines: Pick<MachineManager, "endpoint" | "kindOf
   if (person) headers.set(PERSON_HEADER, "1");
   // a stream of events and a file go on as long as somebody reads them, and a side question has a longer limit of its own there (next/server/aside.ts)
   const lasts = (request.method === "GET" ? /^\/v1\/(?:events|files|panes\/[^/]+\/writing)(?:\?|$)/ : /^\/v1\/panes\/[^/]+\/aside$/).test(path);
-  const access = new AbortController(), over = until?.(() => access.abort()) ?? (() => {});
+  // what only reads ends with its connection. Anything else is done there also without one
+  const name = until && request.method !== "GET" ? crypto.randomUUID() : null;
+  const access = new AbortController(), over = until?.(() => {
+    if (name !== null) tellEnded(machines, id, name);
+    access.abort();
+  }) ?? (() => {});
+  const listens = (): void => { if (name === null || access.signal.aborted) over(); else setTimeout(over, LISTENS_MS).unref(); };
+  // a new agent is told its first message after the answer
+  const answered = /^\/v1\/layout(?:\?|$)/.test(path) ? listens : over;
   try {
     const body = request.method === "GET" ? null : person ? request.body : await byProgram(request, path);
     if (body === undefined) {
       over();
       return fail(403, "person_only", "Only a person says that, in a window of Ovis");
     }
-    const answer = await fetch(there.url + path, {
+    const answer = await fetch(there.url + named(path, name), {
       method: request.method, headers, body, redirect: "error",
       signal: AbortSignal.any([request.signal, access.signal, ...lasts ? [] : [AbortSignal.timeout(ANSWER_MS)]]),
     });
@@ -85,7 +128,7 @@ export async function passOn(machines: Pick<MachineManager, "endpoint" | "kindOf
     const instead = answer.ok && type.startsWith("text/html") ? fail(409, "pc_update_required", "Update Ovis on that PC to see it here.")
       : answer.status === 401 ? refused() : null;
     if (instead || !answer.body) {
-      over();
+      answered();
       await answer.body?.cancel();
       if (instead) return instead;
     }
@@ -95,16 +138,16 @@ export async function passOn(machines: Pick<MachineManager, "endpoint" | "kindOf
     passed.set("cross-origin-resource-policy", "same-origin");
     if (type !== "application/pdf") passed.set("content-security-policy", FILE_POLICY);
     if (type.startsWith("text/event-stream")) passed.set("x-accel-buffering", "no");
-    return new Response(answer.body && ending(answer.body, over), { status: answer.status, headers: passed });
+    return new Response(answer.body && ending(answer.body, answered, listens), { status: answer.status, headers: passed });
   } catch (error) {
-    over();
+    listens();
     return error instanceof DOMException && error.name === "TimeoutError" ? fail(504, "machine_timeout", "The PC did not answer in time")
       : fail(502, "machine_unavailable", "The connection to the PC was interrupted");
   }
 }
 
-/** The same body, and `over` once it came to its end, broke or is not wanted any more. */
-function ending(body: ReadableStream<Uint8Array>, over: () => void): ReadableStream<Uint8Array> {
+/** The same body, and `over` once it came to its end, or `cut` once it broke or is not wanted any more. */
+function ending(body: ReadableStream<Uint8Array>, over: () => void, cut: () => void): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   return new ReadableStream({
     async pull(stream) {
@@ -113,9 +156,9 @@ function ending(body: ReadableStream<Uint8Array>, over: () => void): ReadableStr
         if (!done) return stream.enqueue(value);
         over();
         stream.close();
-      } catch (error) { over(); stream.error(error); }
+      } catch (error) { cut(); stream.error(error); }
     },
-    cancel(why) { over(); return reader.cancel(why); },
+    cancel(why) { cut(); return reader.cancel(why); },
   }, { highWaterMark: 0 });
 }
 
