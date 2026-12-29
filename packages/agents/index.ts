@@ -55,7 +55,7 @@ export function agentNamed(name: string): { id: string; name: string } {
 export function sameQuestion(one: Asked, other: Asked): boolean {
   const same = (a: string | null, b: string | null): boolean => a === b || (a !== null && b !== null && (begins(a, b) || begins(b, a)));
   const flat = (text: string | null): string | null | undefined => one.prose && other.prose ? text?.replace(/\s+/g, " ") : text;
-  return flat(one.text) === flat(other.text) && flat(one.about) === flat(other.about) && one.command === other.command && (one.place ?? other.place) === (other.place ?? one.place) && one.many === other.many && one.write === other.write && one.options.length === other.options.length
+  return flat(one.text) === flat(other.text) && flat(one.about) === flat(other.about) && one.command === other.command && (one.place ?? other.place) === (other.place ?? one.place) && (one.many === other.many || (other.writing === true && !one.writing && one.write)) && one.write === other.write && one.options.length === other.options.length
     && one.options.every(({ label, detail }, at) => same(label, other.options[at]!.label) && same(detail, other.options[at]!.detail));
 }
 

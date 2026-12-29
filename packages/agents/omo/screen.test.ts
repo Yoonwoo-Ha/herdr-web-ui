@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
+import { sameQuestion } from "../index.ts";
 import { omo } from "./agent.ts";
 import { input, press, question } from "./screen.ts";
 
@@ -29,6 +30,32 @@ it("writes own words in their line only, and hands in what stands there", () => 
   const long = recorded("own-long-56");
   expect(press(long, own("by sea, then on foot over the hill and through the long tunnel"))).toMatchObject({ key: "enter", last: true });
   expect(press(long, own("by sea"))).toBeNull();
+});
+
+it("takes own words beside the answers of a question that takes several, and hands both in", () => {
+  const both = (text: string | null, ...options: string[]): Choice => ({ options, text, many: true }), ticked = recorded("several-ticked"), row = "   Type your own answer...";
+  const at = (screen: string): string => screen.replace(/ → 1\. /, "   1. ").replace(row, " → Type your own answer...");
+  const [plain, several] = [ticked, recorded("several")].map((screen) => Bun.stripANSI(screen)) as [string, string];
+  expect(question(plain)).toMatchObject({ many: true, write: true });
+  // the ticks first: its line takes numbers for words
+  expect([press(several, both("문서도", "1", "3")), press(plain, both("문서도", "1", "3")), press(at(plain), both("문서도", "1", "3"))]).toMatchObject([{ key: "1" }, { key: "down" }, { key: "enter" }]);
+  expect(press(plain, both("문서도"))).toMatchObject({ key: "1" });
+  const line = (words: string, before = ""): string => plain.replace(/ → 1\. /, "   1. ").replace(row, `${row}${before && `: ${before}`}\n Your answer (enter to save, ↑↓ back to options, esc to discard)\n> ${words}`).replace(/ ↑↓ move .*/, " enter save and next  ↑↓ back to options  tab next question  esc discard");
+  expect([press(line(""), both("문서도", "1", "3")), press(line("문서도"), both("문서도", "1", "3"))]).toMatchObject([{ text: "문서도" }, { key: "enter", last: true }]);
+  // other ticks, or words that somebody is writing there, are not handed in; those from before give way
+  expect([press(line(""), both("문서도", "2")), press(line("not"), both("문서도", "1", "3"))]).toEqual([null, null]);
+  expect(press(line("before", "before"), both("문서도", "1", "3"))).toMatchObject({ key: "ctrl+u" });
+  // and none of them go along with ticks alone
+  const left = plain.replace(row, `${row}: before`);
+  expect([question(left), press(left, both(null, "1", "3"))]).toMatchObject([{ many: true, write: true }, { key: "backspace" }]);
+  // with its line open it does not say that it takes several, and is the question it was
+  expect([question(line("")), sameQuestion(question(plain)!, question(line(""))!), sameQuestion(question(line(""))!, question(plain)!)]).toMatchObject([{ many: false, writing: true }, true, false]);
+});
+
+it("reads a question for own words alone", () => {
+  const form = Bun.stripANSI(recorded("one-56")).replace(/\n → 1\. [^]*?\n {3}Type your own/, "\n → Type your own");
+  expect(question(form)).toMatchObject({ many: false, write: true, options: [] });
+  expect([press(form, own("배로")), press(form, option("1"))]).toMatchObject([{ key: "enter" }, null]);
 });
 
 it("begins with an empty chat, also where it warns of something as it starts, and shows what went wrong", () => {

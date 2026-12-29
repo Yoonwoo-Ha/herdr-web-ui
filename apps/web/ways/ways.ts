@@ -1001,6 +1001,35 @@ export const WAYS: Ways = {
     deepEqual(pc.typed, ["pay answers q1: 3 1", "pay answers q2: none of them"]);
   } },
 
+  "a question for own words alone has their line and its button from the start, and one that takes none has no line": { size: { width: 360, height: 660 }, async walk({ page, pc, open }) {
+    pc.put(inWords());
+    await open();
+    await see(option(page, 3));
+    equal(await card(page).getByRole("textbox").count(), 0);
+    pc.gone("question:q1");
+    pc.put(inWords({ id: "q2", write: true, options: [] }));
+    const own = card(page).getByRole("textbox"), send = card(page).getByRole("button", { name: "Send answer" });
+    await see(send);
+    equal(await send.getAttribute("aria-disabled"), "true");
+    // over the keyboard of a phone both are in sight
+    await own.focus();
+    await page.setViewportSize({ width: 360, height: 360 });
+    await until(async () => (await Promise.all([own, send].map((one) => one.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; })))).every(Boolean));
+    await page.keyboard.insertText("월간 보고서");
+    // a look elsewhere takes nothing of it, and it goes once
+    await page.setViewportSize({ width: 360, height: 660 });
+    await written(page);
+    await open("/pane/pay/terminal");
+    await open("/pane/pay");
+    await until(async () => await own.inputValue() === "월간 보고서");
+    await ready(send);
+    await send.tap();
+    await gone(card(page));
+    pc.put(inWords({ id: "q3", write: true, options: [] }));
+    await see(send);
+    deepEqual([await own.inputValue(), await box(page).inputValue(), pc.typed], ["", "", ["pay answers q2: 월간 보고서"]]);
+  } },
+
   "with a keyboard Enter sends one's own words from the card too, and Shift with it makes a line": { device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.put({ ...push(), write: true });
     await open();
