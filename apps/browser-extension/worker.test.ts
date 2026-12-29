@@ -145,7 +145,8 @@ test("the worker of the extension: what an earlier one has left, who is let in, 
   await until(() => shown()?.[0]?.pages === 1);
   expect(chrome.storage.session.all["tabs"]).toEqual([]);
   is.full = false;
-  chrome.alarms.onAlarm.comes();
+  // also as this computer is in a network again
+  dispatchEvent(new Event("online"));
   await until(() => (chrome.storage.session.all["tabs"] as unknown[]).length > 0);
   told.length = 0;
   chrome.runtime.onUpdateAvailable.comes();

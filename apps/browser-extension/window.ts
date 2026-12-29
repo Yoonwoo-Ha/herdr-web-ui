@@ -5,7 +5,7 @@ import { aside } from "../../packages/browser/cdp.ts";
 import { whereIs } from "./near.ts";
 import type { Failed, FromWindow, FromWorker, Shown } from "./said.ts";
 
-type Word = "begin" | "how1" | "how2" | "how3" | "ask" | "gives" | "keeps" | "at" | "code" | "same" | "as" | "connect" | "notNow" | "reaching" | "here" | "away" | "pages" | "stop" | "leave" | Exclude<Failed, "unknown">;
+type Word = "begin" | "how1" | "how2" | "how3" | "ask" | "gives" | "keeps" | "at" | "code" | "same" | "as" | "connect" | "notNow" | "reaching" | "here" | "far" | "away" | "pages" | "stop" | "leave" | Exclude<Failed, "unknown">;
 const word = (name: Word, given?: string): string => chrome.i18n.getMessage(name, given === undefined ? [] : [given]);
 /** Whatever is said by another side goes in as text. */
 function el<Name extends keyof HTMLElementTagNameMap>(name: Name, more: Partial<HTMLElementTagNameMap[Name]> = {}, ...within: (Node | string)[]): HTMLElementTagNameMap[Name] {
@@ -69,8 +69,8 @@ function offer({ offer, at, code }: Offered): Node[] {
   ];
 }
 
-function one({ key, name, at, is, why, pages }: Shown): Node {
-  const state = is === "here" ? el("p", { className: "here" }, word("here")) : el("p", {}, word(why === "extension" || why === "ovis" ? why : is));
+function one({ key, name, at, is, why, isFar, pages }: Shown): Node {
+  const state = is === "here" ? el("p", { className: "here" }, word(isFar ? "far" : "here")) : el("p", {}, word(why === "extension" || why === "ovis" ? why : is));
   return el("section", {}, el("h1", {}, name), el("p", { className: "dim" }, at), state, ...pages > 0 ? [el("p", {}, word("pages", String(pages)))] : [],
     el("div", { className: "does" }, ...pages > 0 ? [el("button", { type: "button", onclick: () => { asks({ do: "stop", key }); } }, word("stop"))] : [], el("button", { type: "button", onclick: () => { asks({ do: "leave", key }); } }, word("leave"))));
 }

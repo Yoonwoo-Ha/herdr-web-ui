@@ -13,6 +13,7 @@ import * as z from "zod/mini";
 import { signingBytes } from "../crypto/account-records.ts";
 import { fromBase64Url, toBase64Url } from "../crypto/base64url.ts";
 import { pairFingerprint } from "../protocol/pair-fingerprint.ts";
+import { SERVER_ID_PATTERN } from "../protocol/relay-id.ts";
 import type { Message } from "./cdp.ts";
 import { isScript, scriptOf } from "./page-scripts.ts";
 
@@ -36,8 +37,11 @@ export const Hello = z.object({
   line: z.optional(Heard),
 });
 export type Hello = z.infer<typeof Hello>;
-/** It is one that Ovis knows. `name`: of the PC. `line`: the one from before goes on where it is that, and else a new one begins. */
-const Welcome = z.object({ type: z.literal("welcome"), speaks: z.int(), name, line: Heard });
+/** Where the PC is reached from outside: a relay, and the name that it has there. The channel is the same, and so is who opens it. */
+const ByRelay = z.object({ at: z.string().check(z.maxLength(255), z.regex(/^wss:\/\/[a-z0-9.-]+(?::\d+)?$/)), id: z.string().check(z.regex(SERVER_ID_PATTERN)) });
+export type ByRelay = z.infer<typeof ByRelay>;
+/** It is one that Ovis knows. `name`: of the PC. `line`: the one from before goes on where it is that, and else a new one begins. A `relay` that cannot be read here is as none: the direct way needs it not. */
+const Welcome = z.object({ type: z.literal("welcome"), speaks: z.int(), name, line: Heard, relay: z.catch(z.optional(ByRelay), undefined) });
 /** Why not: Ovis does not know it, or not any more (`unknown`), as it may say later too; its offer was used, or is over (`late`); or one of the two is too old for the other (`extension`, `ovis`). */
 const Refused = z.object({ type: z.literal("refused"), why: z.enum(["unknown", "late", "extension", "ovis"]) });
 export const Answer = z.discriminatedUnion("type", [Welcome, Refused]);

@@ -1,6 +1,7 @@
 import { importPublicKey, importSecretKey, openDaemonCarrier, retireCarrier, retiredClose } from "../../../packages/mux/relay-e2ee.ts";
 import type { SecureChannel, Transport } from "../../../packages/mux/relay-e2ee.ts";
 import type { MuxClock } from "../../../packages/mux/relay-mux-engine.ts";
+import type { Talk } from "../services/browser/own-bridge.ts";
 import type { RequestServices } from "../routes/dispatch.ts";
 import type { RelayIdentity } from "./identity.ts";
 import { RelaySession } from "./session.ts";
@@ -100,6 +101,11 @@ interface DataConnection {
   readonly socket: WebSocket;
   cancelTimeout: () => void;
   session?: RelaySession;
+  /** What becomes of the client's first word: a session of a device, or else a Chrome of the person's own. */
+  begins?: (first: string | ArrayBuffer) => void;
+  /** A Chrome of the person's own (services/browser/own-bridge.ts). Once it is let in it holds a place of this link as a device does, and none of those that the PC has for devices (admissions.ts). */
+  chrome?: Talk | undefined;
+  stays?: true;
   cancelKeepalive?: () => void;
   /** Set once the client signed in or paired; until then the connection holds no session place. */
   deviceId?: string | undefined;
@@ -404,7 +410,7 @@ export class RelayLink {
     if (this.stopped || this.data.has(id)) return false;
     // a client still signing in holds no session place and is closed at its deadline (serveData)
     if (this.data.size >= MAX_SESSIONS + MAX_PENDING) return false;
-    return [...this.data.values()].filter((entry) => entry.deviceId).length < MAX_SESSIONS;
+    return [...this.data.values()].filter((entry) => entry.deviceId || entry.stays).length < MAX_SESSIONS;
   }
 
   private openData(id: string): void {
@@ -498,7 +504,7 @@ export class RelayLink {
     // of clients that never sign in would turn everyone away. Keep a place free: the oldest client not
     // signed in gives way to a new one. A signed-in session is never evicted.
     if (this.data.size >= MAX_SESSIONS) {
-      const oldest = [...this.data].find(([other, candidate]) => other !== id && !candidate.deviceId);
+      const oldest = [...this.data].find(([other, candidate]) => other !== id && !candidate.deviceId && !candidate.stays);
       if (oldest) {
         this.data.delete(oldest[0]);
         oldest[1].retire();
@@ -522,6 +528,9 @@ export class RelayLink {
     socket.onclose = socketHandler((event: CloseEvent) => {
       entry.cancelTimeout();
       entry.cancelKeepalive?.();
+      entry.chrome?.ends();
+      // it has gone without a word: nobody has taken its key over
+      if (!entry.session) resumeKey?.fill(0);
       // a session held for a resume keeps its place: it is released when the session ends (onClose below)
       transport.onclose?.(event.code, event.reason);
       if (this.data.get(id) === entry) this.data.delete(id);
@@ -544,7 +553,12 @@ export class RelayLink {
       },
       ...(this.options.suites ? { suites: this.options.suites } : {}),
       events: {
-        onmessage: (data) => { if (!this.stopped) entry.session?.receive(data); },
+        onmessage: (data) => {
+          if (this.stopped) return;
+          if (entry.chrome) entry.chrome.hears(data);
+          else if (entry.session) entry.session.receive(data);
+          else entry.begins?.(data);
+        },
         onerror: (error) => secure?.close(...retiredClose(error, 1011, "Relay data connection failed")),
       },
       ...table ? {
@@ -569,7 +583,7 @@ export class RelayLink {
       if (channel === null) return;
       if (this.stopped || this.data.get(id) !== entry || !channel.isOpen()) { resumeKey?.fill(0); channel.close(); return; }
       secure = channel;
-      entry.session = new RelaySession({
+      const sits = (): RelaySession => new RelaySession({
         channel, services: this.options.services, port: this.options.port, serverId: this.options.identity.server_id,
         ...table && resumeKey ? { resumeTable: table, resumeKey } : {},
         onClose: () => entry.release?.(),
@@ -582,7 +596,22 @@ export class RelayLink {
         ...(this.options.relayHints ? { relayHints: this.options.relayHints } : {}),
         websocket: this.options.services.core.socketHandlers,
       });
-      entry.session.carriedBy(this.owned);
+      entry.begins = (first) => {
+        // a device speaks in frames alone
+        if (typeof first === "string") {
+          entry.chrome = this.options.services.chromes?.talks(channel, () => {
+            entry.cancelTimeout();
+            entry.stays = true;
+          });
+          if (entry.chrome) {
+            resumeKey?.fill(0);
+            return entry.chrome.hears(first);
+          }
+        }
+        entry.session = sits();
+        entry.session.carriedBy(this.owned);
+        entry.session.receive(first);
+      };
     }).catch(() => retire());
   }
 

@@ -172,8 +172,12 @@ describe("who is let in", () => {
     // of one address three wait at most: nobody else gives way for the fourth
     for (let nth = 10; nth < 14; nth += 1) comes(nth, "10.0.0.7");
     expect(closed).toEqual([0, 1, 2, 3, 7, 10]);
+    // whoever comes from outside takes no place from those
+    const outside: number[] = [];
+    for (let nth = 0; nth < 9; nth += 1) bridge.talks({ isOpen: () => true, send: async () => undefined, close: () => { outside.push(nth); } }, true);
+    expect([closed.length, outside]).toEqual([6, [0]]);
     jest.advanceTimersByTime(10_000);
-    expect(closed.toSorted((one, other) => one - other)).toEqual(Array.from({ length: 14 }, (_, nth) => nth));
+    expect([closed.toSorted((one, other) => one - other), outside]).toEqual([Array.from({ length: 14 }, (_, nth) => nth), [0, 1, 2, 3, 4, 5, 6, 7, 8]]);
   });
 
   test("one that had to give way before its socket was there is closed as that comes", async () => {
@@ -506,6 +510,49 @@ describe("the way to Ovis", () => {
     starts();
     await until(() => hellos.length === 2);
     expect([there.ovis.is, hellos[1]!.secret]).toEqual(["away", undefined]);
+  });
+
+  test("as another way takes over, nothing is lost of what holds, and nothing is said twice", async () => {
+    const { there, says, heard, way } = await brokenInto(), relay = { at: "wss://relay.test", id: "0".repeat(32) }, direct = there.is.dials;
+    // the same Ovis behind a relay, which has a word of its own first and answers what it is asked by itself
+    const far = (): WebSocket => {
+      const inner = direct(AT), socket = { binaryType: "blob", onopen: null, onmessage: null, onclose: null, close: (code?: number, reason?: string) => { inner.close(code, reason); }, send: (data: string | ArrayBuffer) => { if (data === '{"type":"ping"}') socket.onmessage?.({ data: '{"type":"pong"}' } as MessageEvent); else inner.send(data); } } as unknown as WebSocket;
+      inner.onopen = () => { socket.onmessage?.({ data: JSON.stringify({ type: "assigned", connection_id: "1".repeat(32), pc_online: true }) } as MessageEvent); };
+      inner.onmessage = (event) => { socket.onmessage?.(event); };
+      inner.onclose = (event) => { socket.onclose?.(event); };
+      return socket;
+    };
+    let isHome = false;
+    there.is.dials = (address) => { if (address.startsWith("wss://relay.test")) return far(); if (!isHome) throw new Error("not in this network"); return direct(address); };
+    there.ovis.known = { ...there.ovis.known, relay };
+    way.wires[0]!.cuts();
+    await until(() => there.ovis.is === "here" && there.ovis.isFar);
+    const all = Array.from({ length: 300 }, (_, nth) => nth + 1), answers: (number | undefined)[] = [];
+    isHome = true;
+    there.ovis.moves();
+    for (const id of all) {
+      says({ id, method: "Page.reload" });
+      if (id % 3 === 0) answers.push(...(await heard(1)).map((said) => "cdp" in said ? said.cdp.id : undefined));
+    }
+    while (answers.length < all.length) answers.push(...(await heard(1)).map((said) => "cdp" in said ? said.cdp.id : undefined));
+    expect(answers).toEqual(all);
+    expect([there.ovis.isFar, there.ovis.is]).toEqual([false, "here"]);
+  });
+
+  test("a relay that says that the PC is not there is not waited at", async () => {
+    let asked = 0;
+    const relay = { at: "wss://relay.test", id: "0".repeat(32) }, there = await extension({ its: identity(), way: { dials: (address) => {
+      if (address.startsWith("ws:")) throw new Error("not in this network");
+      asked += 1;
+      const socket = { binaryType: "blob", onopen: null, onmessage: null, onclose: null, send() { /* nobody hears it */ }, close() { /* nor that */ } } as unknown as WebSocket;
+      setImmediate(() => { socket.onmessage?.({ data: JSON.stringify({ type: "assigned", connection_id: "1".repeat(32), pc_online: false }) } as MessageEvent); });
+      return socket;
+    } } }, undefined, undefined, { answers: 60_000, near: 5 });
+    there.ovis.known = { ...there.ovis.known, relay };
+    there.ovis.goes();
+    // it tries again and again, and has nothing to wait for in between
+    await until(() => asked >= 3);
+    there.ovis.ends();
   });
 
   test("whoever connects it hears why it was not let in, and not that nobody answers", async () => {

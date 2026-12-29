@@ -64,7 +64,7 @@ export interface RequestServices {
   /** the new Ovis (next/), served beside this one */
   readonly next: Next;
   /** the Chromes of the person's own; null where this PC has none */
-  readonly chromes: Pick<OwnChromes, "comes"> | null;
+  readonly chromes: Pick<OwnChromes, "comes" | "talks"> | null;
   readonly runtimeMove: MoveService | null;
   /** the agents a restart of this PC's runtime stopped; null where the server keeps no record of them */
   readonly stoppedSessions: StoppedSessions | null;

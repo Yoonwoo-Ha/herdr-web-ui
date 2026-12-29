@@ -53,6 +53,15 @@ describe("who comes", () => {
     expect(agreed([4, 3], [2, 1])).toBe("ovis");
     expect(Answer.parse({ type: "refused", why: "ovis" })).toEqual({ type: "refused", why: "ovis" });
   });
+  test("is let in wherever that PC has its relay, and knows of none where that cannot be read here", () => {
+    const welcome = { type: "welcome", speaks: 1, name: "home-pc", line: { id: "x", heard: 0 } } as const, id = "0".repeat(32);
+    // as long as one may be (mux/relay-offer.ts)
+    for (const at of ["wss://relay.test", "wss://relay.test:8443", `wss://${"a".repeat(244)}.test`]) expect(Answer.parse({ ...welcome, relay: { at, id } })).toEqual({ ...welcome, relay: { at, id } });
+    for (const relay of [undefined, null, "wss://relay.test", { at: "wss://relay.test" }, { at: "ws://relay.test", id }, { at: "wss://relay.test/else", id }, { at: "wss://me@relay.test", id }, { at: "wss://relay.test", id: "home-pc" }]) {
+      const { relay: known, ...its } = Answer.parse({ ...welcome, relay }) as Answer & { type: "welcome" };
+      expect([its, known]).toEqual([welcome, undefined]);
+    }
+  });
 });
 
 describe("what is said on the line", () => {

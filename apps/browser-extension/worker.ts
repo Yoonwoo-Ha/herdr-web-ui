@@ -38,7 +38,7 @@ function only(name: string, value: unknown, does: () => Promise<unknown>): void 
 
 /** The one that keeps the window is none of them. */
 const pagesOf = (ovis: Ovis): number => [...visits.values()].flatMap(({ of, tabs }) => of === ovis ? tabs.filter(({ keeps }) => !keeps) : []).length;
-const shown = (): FromWorker => ({ ovises: [...all.values()].map((ovis) => ({ ...ovis.known, is: ovis.is, ...ovis.why && { why: ovis.why }, pages: pagesOf(ovis) })) });
+const shown = (): FromWorker => ({ ovises: [...all.values()].map((ovis) => ({ at: ovis.known.at, key: ovis.known.key, name: ovis.known.name, as: ovis.known.as, is: ovis.is, ...ovis.why && { why: ovis.why }, ...ovis.isFar && { isFar: true as const }, pages: pagesOf(ovis) })) });
 
 /** Something is another, that is kept or shown. Much of it changes at once. */
 function tells(): void {
@@ -132,22 +132,23 @@ const begun = (): Promise<void> => beginning ??= begins().catch((error: unknown)
   beginning = undefined;
   throw error;
 });
-const goes = (): void => {
+const each = (does: (ovis: Ovis) => void): void => {
   aside(async () => {
     await begun();
-    for (const ovis of all.values()) ovis.goes();
+    for (const ovis of all.values()) does(ovis);
     // and what could not be written down may be by now
     tells();
   });
 };
+const goes = (): void => { each((ovis) => { ovis.goes(); }); };
 goes();
 
 // with each of these Chrome wakes this, and has it go on
 chrome.runtime.onStartup.addListener(goes);
 chrome.runtime.onInstalled.addListener(goes);
 chrome.alarms.onAlarm.addListener(goes);
-// it is in a network again
-addEventListener("online", goes);
+// it is in a network again, which may be another one
+addEventListener("online", () => { each((ovis) => { ovis.moves(); }); });
 chrome.runtime.onUpdateAvailable.addListener(() => {
   updates = true;
   aside(async () => { await begun(); tells(); });

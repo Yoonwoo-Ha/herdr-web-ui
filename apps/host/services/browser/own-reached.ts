@@ -43,7 +43,7 @@ const oneEach = (all: readonly SshCandidate[]): Computers => named(all)
   .map(([{ destination, name, detail, tailnet }, ...others]) => ({ at: destination, name, detail: [...others.map((other) => other.name), ...detail ? [detail] : []].join(", ") || null, ...tailnet !== undefined && { on: true } }))
   .sort((a, b) => Number(b.on ?? false) - Number(a.on ?? false));
 
-export function ownChromes(stateDir: string, machines: Pick<MachineManager, "list" | "listSshCandidates">, over: OwnChromesOptions["over"], env: Record<string, string | undefined> = process.env, platform = process.platform): OwnChromes | undefined {
+export function ownChromes(stateDir: string, machines: Pick<MachineManager, "list" | "listSshCandidates">, over: OwnChromesOptions["over"], env: Record<string, string | undefined> = process.env, platform = process.platform, relay: () => string | undefined = () => undefined): OwnChromes | undefined {
   if (platform === "win32") return undefined;
   const { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: data, OVIS_OWN_CHROME_SSH: config, OVIS_OWN_CHROME_ALLOWS: allows, OVIS_OWN_CHROME_EXTENSION: extension } = env;
   if ((program !== undefined || data !== undefined) && !(program && data)) throw new Error("OVIS_OWN_CHROME and OVIS_OWN_CHROME_DATA are given together: with one alone, or an empty one, this would reach the person's own profile");
@@ -56,7 +56,7 @@ export function ownChromes(stateDir: string, machines: Pick<MachineManager, "lis
   };
   return new OwnChromes({
     stateDir, over, door, machines: () => machines.list(),
-    ...extension === "1" && { bridge: { identity: () => loadRelayIdentity(stateDir), name: () => machines.list().find(({ id }) => id === LOCAL_MACHINE)?.name || hostname() } },
+    ...extension === "1" && { bridge: { identity: () => loadRelayIdentity(stateDir), name: () => machines.list().find(({ id }) => id === LOCAL_MACHINE)?.name || hostname(), relay: () => { const at = relay(); return at === undefined ? undefined : { at, id: loadRelayIdentity(stateDir).server_id }; } } },
     far: async (options) => {
       const reaches = (host: string): Promise<Far> => far({ ...options, host, config, program, data });
       try { return await reaches(options.host); } catch (error) {

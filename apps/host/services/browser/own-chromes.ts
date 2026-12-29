@@ -27,7 +27,7 @@ import { BrowserPanelRefused } from "./browser-panels.ts";
 import { aside, inTime } from "./chrome-cdp.ts";
 import type { OpenPage } from "./controlled-page.ts";
 import { type InPane, inPane } from "./in-pane.ts";
-import { Bridge, BridgedChrome, type BridgeOptions, type Comer, KeptBridged, OFFER_MS } from "./own-bridge.ts";
+import { Bridge, BridgedChrome, type BridgeOptions, type Comer, KeptBridged, OFFER_MS, type Talk } from "./own-bridge.ts";
 import { type ChromeOptions, KeptChrome, NoChrome, PersonsChrome, WAITS } from "./own-chrome.ts";
 
 export const OWN_CHROMES_FILE = "own-chromes.json";
@@ -78,7 +78,7 @@ export interface OwnChromesOptions extends Omit<ChromeOptions, "changed" | "ende
   /** this PC, and those that it reaches by its own ssh */
   readonly computers: () => Promise<ChromeComputers["computers"]>;
   /** as whom this PC is known to an extension that comes here */
-  readonly bridge?: Pick<BridgeOptions, "identity" | "name">;
+  readonly bridge?: Pick<BridgeOptions, "identity" | "name" | "relay">;
   /** The pages there are over, of the agent in that terminal or of anybody. */
   readonly over: (chrome: string, why: EndReason, terminal?: string) => void;
 }
@@ -219,7 +219,10 @@ export class OwnChromes {
     return { chrome, ...offer, ms: OFFER_MS };
   }
   /** Somebody has come from that address to where Ovis's own extension does: what is to have their socket, if anybody may come now. */
-  comes(from: string): Comer | undefined { return this.bridge?.comes(this.left.size > 0 || [...this.all.values()].some(({ chrome }) => chrome instanceof BridgedChrome), from); }
+  comes(from: string): Comer | undefined { return this.bridge?.comes(this.awaits(), from); }
+  /** Somebody has come over the relay, and has an open channel with this PC. */
+  talks(...[channel, isIn]: [Parameters<Bridge["talks"]>[0], () => void]): Talk | undefined { return this.bridge?.talks(channel, this.awaits(), undefined, isIn); }
+  private awaits(): boolean { return this.left.size > 0 || [...this.all.values()].some(({ chrome }) => chrome instanceof BridgedChrome); }
   /** That offer is over, if nobody has come by it. */
   withdraws(id: string): boolean { return this.bridge?.withdraws(id) ?? false; }
 

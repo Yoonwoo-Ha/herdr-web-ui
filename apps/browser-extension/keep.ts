@@ -7,7 +7,7 @@ import { toBase64Url } from "../../packages/crypto/base64url.ts";
 import type { Known } from "./ovis.ts";
 import type { Standing } from "./tabs.ts";
 
-const Kept = z.array(z.object({ at: z.string(), key: z.string(), name: z.string(), as: z.string() }));
+const Kept = z.array(z.object({ at: z.string(), key: z.string(), name: z.string(), as: z.string(), relay: z.exactOptional(z.object({ at: z.string(), id: z.string() })) }));
 const Tabs = z.array(z.object({ id: z.number(), group: z.optional(z.number()), keeps: z.optional(z.literal(true)) }));
 const OVISES = "ovises", TABS = "tabs", KEYS = "keys";
 

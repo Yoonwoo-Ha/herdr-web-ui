@@ -3,7 +3,7 @@
  * connected: that Ovis need not reach this computer, nor know where it is. What its agents ask goes to a visit (visit.ts), which stands
  * through a cut for a while, and so does the line to it.
  */
-import { Answer, type FromChrome, fromOvis, HEARD, type Hello, proofOf, SPEAKS, written } from "../../packages/browser/bridge.ts";
+import { Answer, type ByRelay, type FromChrome, fromOvis, HEARD, type Hello, proofOf, SPEAKS, written } from "../../packages/browser/bridge.ts";
 import { aside, inTime } from "../../packages/browser/cdp.ts";
 import { Line, watches } from "../../packages/browser/line.ts";
 import { channelBinding, openClientSecureChannel, type SecureChannel, type Transport } from "../../packages/mux/relay-e2ee.ts";
@@ -11,7 +11,7 @@ import { EXTENSION_PATH } from "../../packages/protocol/browser-control.ts";
 import type { Visit, VisitOptions } from "./visit.ts";
 
 /** What is kept of it: the address at which its settings stand, the key by which it is known, how it calls itself, and how the person calls this computer. */
-export interface Known { readonly at: string; readonly key: string; readonly name: string; readonly as: string }
+export interface Known { readonly at: string; readonly key: string; readonly name: string; readonly as: string; /** where it is reached from outside, as it has said itself */ readonly relay?: ByRelay }
 type Refused = (Answer & { type: "refused" })["why"];
 
 export interface OvisOptions {
@@ -33,6 +33,8 @@ export const WAITS = {
   asks: 5_000, rarely: 15_000,
   /** it has so long to say so */
   hears: 8_000,
+  /** So long it has to answer by itself before the relay is asked, too; the relay is asked so often whether it is there; and so often it is looked whether it answers by itself again. */
+  near: 1_500, beats: 20_000, looks: 5 * 60_000,
   /** its pages stay so long for one that is away */
   gives: 15 * 60_000,
   /** it has so long to hear that it is disconnected here */
@@ -42,7 +44,12 @@ export const WAITS = {
 const LONGEST = 16 * 1024 * 1024, MOST = 64 * 1024 * 1024;
 
 /** One way by which it is reached just now. */
-interface Carrier { readonly sends: (piece: Uint8Array<ArrayBuffer>) => void; readonly closes: () => void; /** says that it has heard that it is known there no more, and closes */ readonly goes: () => void }
+interface Carrier { readonly isFar: boolean; readonly sends: (piece: Uint8Array<ArrayBuffer>) => void; readonly closes: () => void; /** says that it has heard that it is known there no more, and closes */ readonly goes: () => void }
+/** One on which nobody has said yet who they are: what comes on it, and its end, are for whoever takes it. */
+interface Way { readonly isFar: boolean; hears: (data: string | ArrayBuffer) => void; ends: () => void; readonly closes: () => void }
+interface Opening { readonly way: Way; readonly opened: Promise<SecureChannel | undefined> }
+/** What a relay is asked, and answers by itself (apps/relay/README.md, Keepalive). */
+const PING = '{"type":"ping"}', PONG = '{"type":"pong"}';
 
 export class Ovis {
   is: "reaching" | "here" | "away" = "reaching";
@@ -59,6 +66,9 @@ export class Ovis {
   /** has the next try begin now */
   private wakes: () => void = () => { /* nothing waits */ };
 
+  /** It is reached over the relay just now. */
+  get isFar(): boolean { return this.carrier?.isFar ?? false; }
+
   constructor(public known: Known, private readonly options: OvisOptions) { this.waits = { ...WAITS, ...options.waits }; }
 
   private tells(is: Ovis["is"], why?: Refused): void {
@@ -71,6 +81,11 @@ export class Ovis {
   goes(): void {
     this.wakes();
     if (!this.trying && !this.carrier && !this.ended) aside(() => this.tries(0));
+  }
+  /** This computer is in another network by now. */
+  moves(): void {
+    if (this.carrier?.isFar) aside(() => this.nears());
+    else this.goes();
   }
   private async tries(first = this.waits.again[0]!): Promise<void> {
     if (this.trying) return;
@@ -95,60 +110,140 @@ export class Ovis {
     if (said === "welcome") this.goes();
     return said;
   }
-  /** Goes there once. */
-  private async comes(secret?: string): Promise<"welcome" | "silent" | Refused> {
-    const { at, key: daemonPublicKeyB64, as: name } = this.known, { dials, keys, about } = this.options, url = new URL(EXTENSION_PATH, at);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const said = Promise.withResolvers<"welcome" | "silent" | Refused>();
-    let channel: SecureChannel | undefined, socket: WebSocket | undefined;
-    const carrier: Carrier = {
-      sends: (piece) => { channel!.send(piece.buffer).catch(carrier.closes); },
-      closes: () => { if (channel) channel.close(); else socket?.close(); this.cut(carrier); said.resolve("silent"); },
-      goes: () => { void channel!.send(HEARD).catch(() => undefined).then(carrier.closes); },
+  /** Opens a channel to it by that address, over a relay (`isFar`) or not: none where nobody answers there who has its key. */
+  private opens(address: string, isFar: boolean): Opening {
+    const opened = Promise.withResolvers<SecureChannel | undefined>(), way: Way = { isFar, hears: () => undefined, ends: () => undefined, closes: () => { if (channel) channel.close(); else socket?.close(); ends(); } };
+    let channel: SecureChannel | undefined, socket: WebSocket | undefined, beats: ReturnType<typeof setTimeout> | undefined;
+    const ends = (): void => {
+      clearTimeout(late);
+      clearTimeout(beats);
+      opened.resolve(undefined);
+      way.ends();
+    }, late = setTimeout(way.closes, this.waits.answers);
+    /** The relay answers by itself, and wakes nobody for that. Chrome ends a worker that hears of nothing for 30 s. */
+    let heard = true;
+    const beat = (): void => {
+      if (!heard) return way.closes();
+      heard = false;
+      socket!.send(PING);
+      beats = setTimeout(beat, this.waits.beats);
     };
-    const late = setTimeout(carrier.closes, this.waits.answers);
-    try {
-      socket = dials(String(url));
-      const transport: Transport = {
-        onmessage: null, onclose: null, onerror: null, send(data) { socket!.send(data); },
-        // a page may say no others
-        close(code = 1000, reason) { socket!.close(code === 1000 || code >= 3_000 ? code : 4_000, reason); },
-      };
-      socket.binaryType = "arraybuffer";
-      socket.onclose = ({ code, reason }) => { transport.onclose?.(code, reason); carrier.closes(); };
-      socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => { transport.onmessage?.({ data, isBinary: typeof data !== "string" }); };
-      await Promise.race([new Promise((opens) => { socket!.onopen = opens; }), said.promise]);
+    const transport: Transport = {
+      onmessage: null, onclose: null, onerror: null, send(data) { socket!.send(data); },
+      // a page may say no others
+      close(code = 1000, reason) { socket!.close(code === 1000 || code >= 3_000 ? code : 4_000, reason); },
+    };
+    const speaks = async (): Promise<void> => {
       const ready = Promise.withResolvers<void>();
-      channel = await openClientSecureChannel(transport, {
-        daemonPublicKeyB64, hybrid: true,
-        events: {
-          onopen: ready.resolve, onclose: carrier.closes,
-          onmessage: (data) => {
-            if (typeof data !== "string") return this.line?.line.takes(new Uint8Array(data));
-            const answer = Answer.safeParse(JSON.parse(data)).data;
-            // a version that says something else by now is not spoken here. This goes first: one that is not let in closes the way with that
-            said.resolve(answer?.type === "refused" ? answer.why : answer ? "welcome" : "extension");
-            if (answer?.type === "welcome") this.welcome(carrier, answer);
-            else if (answer) this.refused(carrier, answer.why);
-          },
-        },
-      });
-      await Promise.race([ready.promise, said.promise]);
-      const channelled = channelBinding(channel);
-      if (channelled) {
-        const known = await Promise.race([Promise.all([keys(), about()]), said.promise]), { line } = this;
-        // or its time was up before that
-        if (typeof known !== "string") {
-          const [{ own, key }, its] = known;
-          await channel.send(JSON.stringify({ type: "hello", speaks: [...SPEAKS], key, proof: await proofOf(own, channelled), ...secret !== undefined && { secret }, name, ...its, ...line && { line: { id: line.id, heard: line.line.heard } } } satisfies Hello));
+      channel = await openClientSecureChannel(transport, { daemonPublicKeyB64: this.known.key, hybrid: true, events: { onopen: ready.resolve, onclose: () => { way.closes(); }, onmessage: (data) => { way.hears(data); } } });
+      await ready.promise;
+      clearTimeout(late);
+      opened.resolve(channel);
+    };
+    try {
+      socket = this.options.dials(address);
+      socket.binaryType = "arraybuffer";
+      socket.onclose = ({ code, reason }) => { transport.onclose?.(code, reason); way.closes(); };
+      // the relay says first of all that it has taken this one in
+      let isTaken = !isFar;
+      socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+        heard = true;
+        if (isTaken) {
+          if (data !== PONG) transport.onmessage?.({ data, isBinary: typeof data !== "string" });
+          return;
         }
-      }
-    } catch { carrier.closes(); }
-    return said.promise.finally(() => { clearTimeout(late); });
+        isTaken = true;
+        // it knows whether the PC is there at all
+        if (typeof data === "string" && (JSON.parse(data) as { pc_online?: boolean }).pc_online === false) return way.closes();
+        beat();
+        speaks().catch(way.closes);
+      };
+      if (!isFar) socket.onopen = () => { speaks().catch(way.closes); };
+    } catch { way.closes(); }
+    return { way, opened: opened.promise };
+  }
+  /** The first way there on which somebody answers who has its key: the one over the relay has to wait a moment for the other. */
+  private async first(): Promise<{ readonly way: Way; readonly channel: SecureChannel } | undefined> {
+    const { at, relay } = this.known, url = new URL(EXTENSION_PATH, at);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const near = this.opens(String(url), false);
+    if (!relay) return near.opened.then((channel) => channel && { way: near.way, channel });
+    if (await inTime(near.opened, this.waits.near).catch(() => undefined) === undefined) {
+      const far = this.opens(`${relay.at}/v1/ws?server_id=${relay.id}&role=client&v=1`, true);
+      const won = await new Promise<Opening | undefined>((is) => {
+        void Promise.all([near, far].map((one) => one.opened.then((channel) => { if (channel) is(one); }))).then(() => { is(undefined); });
+      });
+      for (const one of [near, far]) if (one !== won) one.way.closes();
+      const channel = await won?.opened;
+      return won && channel && { way: won.way, channel };
+    }
+    const channel = await near.opened;
+    return channel && { way: near.way, channel };
   }
 
+  /** Goes there once. */
+  private async comes(secret?: string): Promise<"welcome" | "silent" | Refused> {
+    const found = await this.first();
+    return found ? this.greets(found, secret) : "silent";
+  }
+  /** Says who this is, in a channel that is open, and waits for the answer. */
+  private async greets({ way, channel }: { readonly way: Way; readonly channel: SecureChannel }, secret?: string): Promise<"welcome" | "silent" | Refused> {
+    const { keys, about } = this.options, said = Promise.withResolvers<"welcome" | "silent" | Refused>();
+    const carrier: Carrier = { isFar: way.isFar, sends: (piece) => { channel.send(piece.buffer).catch(way.closes); }, closes: way.closes, goes: () => { void channel.send(HEARD).catch(() => undefined).then(way.closes); } };
+    way.ends = () => { this.cut(carrier); said.resolve("silent"); };
+    way.hears = (data) => {
+      if (typeof data !== "string") return this.line?.line.takes(new Uint8Array(data));
+      const answer = Answer.safeParse(JSON.parse(data)).data;
+      // a version that says something else by now is not spoken here. This goes first: one that is not let in closes the way with that
+      said.resolve(answer?.type === "refused" ? answer.why : answer ? "welcome" : "extension");
+      if (answer?.type === "welcome") this.welcome(carrier, answer);
+      else if (answer) this.refused(carrier, answer.why);
+    };
+    const late = setTimeout(way.closes, this.waits.answers);
+    try {
+      const channelled = channelBinding(channel);
+      if (!channelled || this.ended) way.closes();
+      else {
+        const makes = async () => {
+          const [{ own, key }, its] = await Promise.all([keys(), about()]);
+          return { key, its, proof: await proofOf(own, channelled) };
+        }, made = await Promise.race([makes(), said.promise]);
+        // or its time was up before that: another way that it has goes on
+        if (typeof made !== "string") {
+          const { key, its, proof } = made, { carrier: before, line } = this;
+          // where it had another way that one is over with this, as how much was heard on it is said now
+          if (before) {
+            this.loses();
+            before.closes();
+          }
+          await channel.send(JSON.stringify({ type: "hello", speaks: [...SPEAKS], key, proof, ...secret !== undefined && { secret }, name: this.known.as, ...its, ...line && { line: { id: line.id, heard: line.line.heard } } } satisfies Hello));
+        }
+      }
+    } catch { way.closes(); }
+    return said.promise.finally(() => { clearTimeout(late); });
+  }
+  /** It is reached over the relay: whether it is by itself again, as this computer is home again, is looked at now and then, and as the network is another one. */
+  private async nears(): Promise<void> {
+    clearTimeout(this.looks);
+    if (!this.carrier?.isFar || this.trying) return;
+    this.trying = true;
+    try {
+      const { at } = this.known, url = new URL(EXTENSION_PATH, at);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      const { way, opened } = this.opens(String(url), false), channel = await opened;
+      if (channel && this.carrier?.isFar) await this.greets({ way, channel });
+      else way.closes();
+    } finally {
+      this.trying = false;
+      if (this.carrier?.isFar) this.looks = setTimeout(() => { aside(() => this.nears()); }, this.waits.looks);
+      // it may have had neither for a moment
+      else this.goes();
+    }
+  }
+  private looks: ReturnType<typeof setTimeout> | undefined;
+
   /** It has let this one in. */
-  private welcome(carrier: Carrier, { name, line: { id, heard } }: Answer & { type: "welcome" }): void {
+  private welcome(carrier: Carrier, { name, line: { id, heard }, relay = this.known.relay }: Answer & { type: "welcome" }): void {
     if (this.ended) return carrier.closes();
     clearTimeout(this.gone);
     if (this.line?.id !== id || !this.line.line.fits(heard)) {
@@ -159,8 +254,11 @@ export class Ovis {
     const { line } = this.line;
     this.carrier = carrier;
     if (!line.goes(carrier.sends, heard)) return this.fails(line);
-    this.watched = watches(line, () => this.visit ? this.waits.asks : this.waits.rarely, carrier.closes, this.waits.hears);
-    if (name !== this.known.name) this.known = { ...this.known, name };
+    // the relay is asked by itself (`beat`), and the PC only for the sake of a page
+    this.watched = watches(line, () => this.visit ? this.waits.asks : carrier.isFar ? this.waits.looks : this.waits.rarely, carrier.closes, this.waits.hears);
+    clearTimeout(this.looks);
+    if (carrier.isFar) this.looks = setTimeout(() => { aside(() => this.nears()); }, this.waits.looks);
+    if (name !== this.known.name || relay?.at !== this.known.relay?.at || relay?.id !== this.known.relay?.id) this.known = { ...this.known, name, ...relay && { relay } };
     this.tells("here");
     this.options.changed();
   }
@@ -180,13 +278,18 @@ export class Ovis {
   }
   private cut(carrier: Carrier): void {
     if (carrier !== this.carrier) return;
+    this.loses();
+    if (!this.ended) aside(() => this.tries());
+  }
+  /** It is not reached any more. The pages stand as they stood, for a while. */
+  private loses(): void {
     this.carrier = undefined;
     this.watched();
     this.line?.line.cut();
     if (this.ended) return;
     this.tells("away");
+    clearTimeout(this.gone);
     if (this.visit) this.gone = setTimeout(() => { aside(() => this.closes()); }, this.waits.gives);
-    aside(() => this.tries());
   }
 
   private lines(): Line<FromChrome> {
@@ -262,6 +365,7 @@ export class Ovis {
     if (this.ended) return;
     this.ended = true;
     aside(() => this.closes());
+    clearTimeout(this.looks);
     this.wakes();
     this.carrier?.closes();
     this.options.over();

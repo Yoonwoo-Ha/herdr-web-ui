@@ -8,7 +8,7 @@
 import { timingSafeEqual } from "node:crypto";
 import * as z from "zod/mini";
 import type { OwnChrome } from "../../../../next/protocol/v1.ts";
-import { agreed, type Answer, codeOf, fromChrome, type FromOvis, HEARD, Hello, type Offer, offered, proves, written } from "../../../../packages/browser/bridge.ts";
+import { agreed, type Answer, type ByRelay, codeOf, fromChrome, type FromOvis, HEARD, Hello, type Offer, offered, proves, written } from "../../../../packages/browser/bridge.ts";
 import { Line, watches } from "../../../../packages/browser/line.ts";
 import { toBase64Url } from "../../../../packages/crypto/base64url.ts";
 import { channelBinding, importPublicKey, importSecretKey, openDaemonSecureChannel, type SecureChannel, type Transport } from "../../../../packages/mux/relay-e2ee.ts";
@@ -165,7 +165,7 @@ export class BridgedChrome {
   }
 
   /** The extension is here, by that carrier alone from now on. */
-  comes({ name, mac, line: had }: Hello, carrier: Carrier, speaks: number, pc: string): void {
+  comes({ name, mac, line: had }: Hello, carrier: Carrier, speaks: number, pc: { readonly name: string; readonly relay?: ByRelay | undefined }): void {
     const before = this.carrier;
     this.carrier = undefined;
     before?.closes();
@@ -175,7 +175,7 @@ export class BridgedChrome {
     if (!goesOn) this.over();
     const { id, line } = this.line ??= { id: crypto.randomUUID(), line: this.lines() };
     this.carrier = carrier;
-    void carrier.answers({ type: "welcome", speaks, name: pc, line: { id, heard: line.heard } });
+    void carrier.answers({ type: "welcome", speaks, name: pc.name, line: { id, heard: line.heard }, ...pc.relay && { relay: pc.relay } });
     line.goes(carrier.sends, goesOn ? had!.heard : 0);
     this.watched = watches(line, () => this.own ? this.waits.asks : this.waits.rarely, carrier.closes, this.waits.hears);
     this.own?.gate.goesOn();
@@ -302,6 +302,8 @@ export interface BridgeOptions {
   /** this Ovis, as its relay and each of its devices know it, and how its PC is called */
   readonly identity: () => RelayIdentity;
   readonly name: () => string;
+  /** where this PC is reached from outside, if it is */
+  readonly relay?: (() => ByRelay | undefined) | undefined;
   /** the one that is connected by that key */
   readonly knows: (key: string) => BridgedChrome | undefined;
   /** the one with that key is told that it is not known here: what this answers is called once it has heard that */
@@ -318,11 +320,14 @@ export interface Comer {
   close(code?: number, reason?: string): void;
 }
 
+/** Whoever has an open channel here: what they say in it, and that it is over. */
+export interface Talk { hears(data: string | ArrayBuffer): void; ends(): void }
+
 /** Whoever comes, and what is offered to them. */
 export class Bridge {
   private offer: { readonly id: string; readonly secret: string; readonly over: ReturnType<typeof setTimeout> } | undefined;
-  /** those that have not said yet who they are, the first one first, each with the address that it comes from */
-  private readonly coming = new Map<() => void, string>();
+  /** those that have not said yet who they are, the first one first, each with the address that it comes from at home: one from outside has none */
+  private readonly coming = new Map<() => void, string | undefined>();
   private stopped = false;
 
   constructor(private readonly options: BridgeOptions) {}
@@ -351,54 +356,86 @@ export class Bridge {
     for (const leaves of [...this.coming.keys()]) leaves();
   }
 
-  /** Whoever has just come, from that address: what the server's socket is to go to. `known`: somebody may be about to come at all. */
-  comes(known: boolean, from: string): Comer | undefined {
-    if (this.stopped || !(known || this.offer)) return undefined;
-    // whoever has waited for longest gives way: of one address, so that nobody takes the place of the others, and of all
-    const all = [...this.coming.keys()], same = all.filter((one) => this.coming.get(one) === from), [first] = same.length >= MOST_FROM_ONE ? same : all.length >= MOST_COMING ? all : [];
+  /** Whether anybody may come now at all. `known`: one that is connected may. */
+  private isOpen(known: boolean): boolean { return !this.stopped && (known || this.offer !== undefined); }
+  /** One more has come, and has not said who it is: `leaves` ends that where it takes too long, or as too many wait. The function returned is told once it is let in, or gone. */
+  private waits(leaves: () => void, from: string | undefined): () => void {
+    // whoever has waited for longest gives way: of one address, so that nobody takes the place of the others, and of all. Those from outside take none of those at home
+    const all = [...this.coming].flatMap(([goes, one]) => (one === undefined) === (from === undefined) ? [goes] : []), same = from === undefined ? [] : all.filter((goes) => this.coming.get(goes) === from);
+    const [first] = same.length >= MOST_FROM_ONE ? same : all.length >= MOST_COMING ? all : [];
     first?.();
-    let isOver = false;
-    let channel: SecureChannel | undefined, chrome: BridgedChrome | undefined, /** it is told that it is not known, and says that it has heard so */ hasHeard: (() => void) | undefined, ends: (code?: number, reason?: string) => void = () => { /* it is not there yet */ }, greeted = false;
+    const over = (): void => {
+      this.coming.delete(goes);
+      clearTimeout(late);
+    }, goes = (): void => {
+      over();
+      leaves();
+    }, late = setTimeout(goes, PROVES_MS);
+    this.coming.set(goes, from);
+    return over;
+  }
+
+  /**
+   * Somebody has an open channel with this PC, wherever that goes, and is nobody still. `known`: one may come that is connected already;
+   * `isIn` is told once it is let in. `from`: the address at home that they come from. Without one they come from outside, where an offer
+   * is not for anybody: a Chrome is connected in the person's own network, and comes back from wherever it is.
+   */
+  talks(channel: Pick<SecureChannel, "send" | "close" | "isOpen">, known: boolean, from?: string, isIn: () => void = () => undefined): Talk | undefined {
+    const isFar = from === undefined;
+    if (!(isFar ? known && !this.stopped : this.isOpen(known))) return undefined;
+    let chrome: BridgedChrome | undefined, /** it is told that it is not known, and says that it has heard so */ hasHeard: (() => void) | undefined, greeted = false, gone = false;
+    const leaves = (): void => {
+      over();
+      gone = true;
+      if (channel.isOpen()) channel.close(1008, "not let in");
+    }, over = this.waits(leaves, from), carrier: Carrier = {
+      sends: (piece) => { channel.send(piece.buffer).catch(carrier.closes); },
+      answers: (answer) => channel.send(JSON.stringify(answer)).catch(carrier.closes),
+      // one that says nothing any more does not say either that it is gone
+      closes: () => { channel.close(1000, "over"); chrome?.cut(carrier); },
+    };
+    return {
+      hears: (data) => {
+        if (data === HEARD && hasHeard) {
+          hasHeard();
+          return leaves();
+        }
+        if (chrome) return typeof data !== "string" ? chrome.hears(carrier, new Uint8Array(data)) : data === HEARD ? chrome.knows(carrier) : undefined;
+        // it says who it is, once, and waits for the answer
+        if (greeted || typeof data !== "string") return leaves();
+        greeted = true;
+        aside(async () => {
+          const its = await this.lets(channel as SecureChannel, data, () => !gone, isFar).catch(() => undefined);
+          if (gone) return;
+          if (!its) return leaves();
+          if ("why" in its) {
+            // it is waited for until it has heard that, as long as for one that says nothing
+            if (its.why === "unknown") hasHeard = this.options.tells(its.key);
+            return void carrier.answers({ type: "refused", why: its.why }).then(() => { if (!hasHeard) leaves(); });
+          }
+          over();
+          chrome = its.chrome;
+          isIn();
+          chrome.comes(its.hello, carrier, its.speaks, { name: this.name(), relay: this.options.relay?.() });
+        });
+      },
+      ends: () => {
+        over();
+        gone = true;
+        chrome?.cut(carrier);
+      },
+    };
+  }
+
+  /** Whoever has just come to the door, from that address: what the server's socket is to go to. `known`: somebody may be about to come at all. */
+  comes(known: boolean, from: string): Comer | undefined {
+    if (!this.isOpen(known)) return undefined;
+    let talk: Talk | undefined, isOver = false, ends: (code?: number, reason?: string) => void = () => { /* it is not there yet */ };
     const early: (string | ArrayBuffer)[] = [], transport: Transport = { onmessage: null, onclose: null, onerror: null, send() { /* it is not there yet */ }, close: (code, reason) => { ends(code, reason); } };
     const leaves = (): void => {
       isOver = true;
-      this.coming.delete(leaves);
-      clearTimeout(late);
-      if (channel?.isOpen()) channel.close(1008, "not let in");
-      else ends(1008, "not let in");
-    };
-    const late = setTimeout(leaves, PROVES_MS), carrier: Carrier = {
-      sends: (piece) => { channel!.send(piece.buffer).catch(carrier.closes); },
-      answers: (answer) => channel!.send(JSON.stringify(answer)).catch(carrier.closes),
-      // one that says nothing any more does not say either that it is gone
-      closes: () => { channel?.close(1000, "over"); chrome?.cut(carrier); },
-    };
-    const hears = (data: string | ArrayBuffer): void => {
-      if (!channel) return void early.push(data);
-      if (data === HEARD && hasHeard) {
-        hasHeard();
-        return leaves();
-      }
-      if (chrome) return typeof data !== "string" ? chrome.hears(carrier, new Uint8Array(data)) : data === HEARD ? chrome.knows(carrier) : undefined;
-      // it says who it is, once, and waits for the answer
-      if (greeted || typeof data !== "string") return leaves();
-      greeted = true;
-      aside(async () => {
-        const its = await this.lets(channel!, data, () => this.coming.has(leaves)).catch(() => undefined);
-        if (!this.coming.has(leaves)) return;
-        if (!its) return leaves();
-        if ("why" in its) {
-          // it is waited for until it has heard that, as long as for one that says nothing
-          if (its.why === "unknown") hasHeard = this.options.tells(its.key);
-          return void carrier.answers({ type: "refused", why: its.why }).then(() => { if (!hasHeard) leaves(); });
-        }
-        this.coming.delete(leaves);
-        clearTimeout(late);
-        chrome = its.chrome;
-        chrome.comes(its.hello, carrier, its.speaks, this.name());
-      });
-    };
-    this.coming.set(leaves, from);
+      ends(1008, "not let in");
+    }, opened = this.waits(leaves, from);
     return {
       stranger: true,
       bind: (client) => {
@@ -408,31 +445,38 @@ export class Bridge {
         transport.send = (data) => { if (client.send(typeof data === "string" ? data : new Uint8Array(data)) === 0) ends(1011, "it does not go through"); };
         // a key that cannot be read lets nobody in, and is no end of this server
         const opens = async (): Promise<void> => {
-          const { public_key, secret_key } = this.options.identity();
-          channel = await openDaemonSecureChannel(transport, { daemonKeyPair: { publicKey: importPublicKey(public_key), secretKey: importSecretKey(secret_key) }, suites: () => pcSuites(), events: { onmessage: hears, onclose: () => { chrome?.cut(carrier); } } });
-          for (const data of early.splice(0)) hears(data);
+          const { public_key, secret_key } = this.options.identity(), channel = await openDaemonSecureChannel(transport, {
+            daemonKeyPair: { publicKey: importPublicKey(public_key), secretKey: importSecretKey(secret_key) }, suites: () => pcSuites(),
+            events: { onmessage: (data) => { if (talk) talk.hears(data); else early.push(data); }, onclose: () => { talk?.ends(); } },
+          });
+          opened();
+          // it had to give way, or has gone, as that was opened
+          if (isOver) return channel.close(1008, "not let in");
+          talk = this.talks(channel, known, from);
+          if (!talk) return leaves();
+          for (const data of early.splice(0)) talk.hears(data);
         };
-        opens().catch(leaves);
+        opens().catch(() => { opened(); leaves(); });
       },
       message: (raw) => { transport.onmessage?.({ data: typeof raw === "string" ? raw : new Uint8Array(raw).buffer, isBinary: typeof raw !== "string" }); },
       close: (code = 1006, reason = "") => {
         ends = () => { /* it is gone */ };
-        this.coming.delete(leaves);
-        clearTimeout(late);
-        chrome?.cut(carrier);
+        isOver = true;
+        opened();
+        talk?.ends();
         transport.onclose?.(code, reason);
       },
     };
   }
 
   /** Who that is, or why it is not let in. Nothing is said to one that does not prove its key, and nothing is changed for one that is gone by then. */
-  private async lets(channel: SecureChannel, text: string, isHere: () => boolean): Promise<{ readonly chrome: BridgedChrome; readonly hello: Hello; readonly speaks: number } | { readonly why: (Answer & { type: "refused" })["why"]; readonly key: string } | undefined> {
+  private async lets(channel: SecureChannel, text: string, isHere: () => boolean, isFar: boolean): Promise<{ readonly chrome: BridgedChrome; readonly hello: Hello; readonly speaks: number } | { readonly why: (Answer & { type: "refused" })["why"]; readonly key: string } | undefined> {
     const said = Hello.safeParse(JSON.parse(text)).data, at = channelBinding(channel);
     if (!said || !at || !await proves(said, at) || !isHere()) return undefined;
     const speaks = agreed(said.speaks), hello = { ...said, name: said.name.trim() || "Chrome" }, { key, secret, name, mac } = hello;
     if (typeof speaks === "string") return { why: speaks, key };
     const known = this.options.knows(key), { offer } = this;
-    if (secret !== undefined && offer && timingSafeEqual(Buffer.from(secret), Buffer.from(offer.secret))) {
+    if (secret !== undefined && offer && !isFar && timingSafeEqual(Buffer.from(secret), Buffer.from(offer.secret))) {
       this.withdraws();
       return { chrome: this.options.adds({ id: offer.id, name, extension: key, mac }), hello, speaks };
     }

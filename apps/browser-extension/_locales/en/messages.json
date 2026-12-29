@@ -55,6 +55,9 @@
   "here": {
     "message": "Connected"
   },
+  "far": {
+    "message": "Connected from outside your network, over Ovis's relay. The relay cannot read any of it."
+  },
   "away": {
     "message": "Not reached just now. It is tried again by itself."
   },

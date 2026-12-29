@@ -30,6 +30,8 @@ The gate between an agent and the browser is in the extension, not in the server
   internet, too (IPv6), and Chrome does not tell an extension which: so a page from such an address is let through only with https.
 - It is connected only to an Ovis that answers from the person's own network ([near.ts](near.ts)). From then on it goes by the
   key of that Ovis: whoever else answers at its address is told nothing.
+- Away from that network it comes back over Ovis's relay, where the PC has one on. What goes through is encrypted from the
+  extension to the PC, and the relay has no key for it. By the relay nobody can connect a Chrome that was not connected before.
 
 What it cannot hold back: a server that somebody has broken into can still have pages opened there in which the person is
 signed in, and read them. The question whether an agent may do that is asked in Ovis, not here.
@@ -54,7 +56,7 @@ and cannot be read, not even by the extension.
 | File | What it is |
 | --- | --- |
 | [worker.ts](worker.ts) | The life of the extension: every Ovis that it is connected to |
-| [ovis.ts](ovis.ts) | One of them, and the way there, which goes on after a cut |
+| [ovis.ts](ovis.ts) | One of them, and the ways there, which go on after a cut: by itself, or over the relay |
 | [visit.ts](visit.ts), [tabs.ts](tabs.ts) | What agents have open, and Chrome's tabs as the gate has them |
 | [window.ts](window.ts) | The window behind the button |
 | [packages/browser/bridge.ts](../../packages/browser/bridge.ts) | All that Ovis and the extension say to each other, by version |
