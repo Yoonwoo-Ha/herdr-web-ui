@@ -16,8 +16,9 @@ import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { deviceAuthorizationValue } from "../services/access/auth.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
-import { ActionFailed, type BrowserControls } from "../services/browser/browser-control.ts";
+import type { BrowserControls } from "../services/browser/browser-control.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "../services/browser/browser-panels.ts";
+import { ActionFailed } from "../services/browser/page-acts.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
 const NO_STORE = { "cache-control": "no-store" };

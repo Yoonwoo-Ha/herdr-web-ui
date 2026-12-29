@@ -20,6 +20,8 @@ export const clicked = (x: number, y: number): InputCall[] =>
 export const wheeled = (x: number, y: number, deltaX: number, deltaY: number): InputCall => mouse("mouseWheel", x, y, { deltaX, deltaY });
 /** The wheel over the middle of a page. */
 export const scrolled = (page: { size(): { width: number; height: number } }, dx: number, dy: number): InputCall => wheeled(page.size().width / 2, page.size().height / 2, dx, dy);
+/** In so many steps it goes that far, 120 pixels at once: the person's input is honoured between two of them. */
+export const stepsOf = (dx: number, dy: number): number => Math.min(100, Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 120)));
 export const typed = (text: string): InputCall => ["Input.insertText", { text }];
 /** Whether a key has a name there, and is no character. */
 export const isNamed = (key: string): boolean => Object.hasOwn(KEYS, key);

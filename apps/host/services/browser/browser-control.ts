@@ -47,7 +47,7 @@
  * address its agent starts anew, and the browser keeps the sign-ins.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { PageAct, PageEnded } from "../../../../next/protocol/v1.ts";
+import type { PageEnded } from "../../../../next/protocol/v1.ts";
 import type { OwnChromes } from "./own-chromes.ts";
 import { isKept } from "./own-sites.ts";
 import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";
@@ -65,16 +65,14 @@ import { BrowserPanelRefused, type BrowserPanels, type PanelPages } from "./brow
 import { aside, inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, IsFile, NotStarted, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { agentIn, type InPane, inPane, sameAgent, terminalOf } from "./in-pane.ts";
-import { type ActFacts, type GoingAct, PageActs, siteOf } from "./page-acts.ts";
-import type { Asked, PageBeside } from "./page-beside.ts";
+import { type ActFacts, ActionFailed, type GoingAct, PageActs, siteOf } from "./page-acts.ts";
+import { type Asked, isPast, type PageBeside } from "./page-beside.ts";
 import { DialogOpen } from "./page-dialogs.ts";
-import { clicked, type InputCall, isNamed, pressed, scrolled, typed } from "./page-input.ts";
+import { clicked, type InputCall, isNamed, pressed, scrolled, stepsOf, typed } from "./page-input.ts";
 import { findElementScript, focusedScript, readPageScript } from "./page-scripts.ts";
 
-/** Characters typed at once, and pixels scrolled at once: the person's input is honoured between two of them. */
+/** Characters typed at once: the person's input is honoured between two of them. */
 const TYPE_CHUNK = 32;
-const SCROLL_STEP = 120;
-const MAX_SCROLL_STEPS = 100;
 /** How long the page has to take what an agent sent it, or today's screen. */
 const TAKES_MS = 30_000;
 /** How long it has to say where the keyboard is, for whoever is shown that. */
@@ -113,8 +111,6 @@ export interface BrowserControlsOptions {
 
 interface Control extends InPane {
   readonly panelId: string;
-  /** whether the kept roster has shown the agent pane since this control began */
-  paneSeenInRoster: boolean;
   /** an empty profile of its own instead of the agent profile */
   readonly fresh: boolean;
   /** the person's own Chrome that it is in, if it is */
@@ -170,8 +166,6 @@ type Asks = <T>(ask: (page: PageWindow) => Promise<T>) => Promise<T>;
 interface Watched extends Pick<PageBeside, "drawnAt" | "drawnIn" | "drawnOf"> { seq: number; frame: ControlFrame | null; waiters: Set<() => void> }
 
 const hash = (key: string): Buffer => createHash("sha256").update(key).digest();
-/** Whether a picture is `drawnOf` a document that is not the one in `front` any more. */
-const isPast = (drawnOf: string | undefined, front: PageWindow | undefined): boolean => drawnOf !== undefined && front !== undefined && drawnOf !== front.document();
 /** The window that stands in front of the page, if one does. */
 const windowOf = (page: ControlledPage | null): PageWindow | undefined => page?.front() === page ? undefined : page?.front();
 /**
@@ -189,11 +183,6 @@ const taken = ({ personUntil }: Control): boolean => personUntil === Infinity;
 /** Why its agent handed the page over and when, for as long as the person has it: one they took themselves has no reason. */
 const asked = ({ lastAction }: Control): Asked | undefined => lastAction?.kind === "hand-over" ? { at: lastAction.at, reason: lastAction.reason ?? "" } : undefined;
 
-/** What an action could not do (`browser_action_failed`), in this server's words: the page's are not repeated. */
-export class ActionFailed extends Error {
-  /** `why`, for whoever is shown the page, where it is one of these */
-  constructor(message: string, readonly why?: PageAct["why"]) { super(message); }
-}
 const GONE = "That dialog is not open any more. browser.state says what is.";
 
 export class BrowserControls implements PanelPages {
@@ -293,16 +282,30 @@ export class BrowserControls implements PanelPages {
   /** The control's pane as this PC's roster has it by now: as it moved it may have got another ID. */
   private paneOf(control: Control): HerdrPane | undefined {
     const found = this.local()?.snapshot?.panes.find((candidate) => sameAgent(control.agent, agentIn(candidate)));
-    if (found) control.paneSeenInRoster = true;
+    if (found) control.rosterSeen = true;
     return found;
   }
 
   private paneId(control: Control): string { return (this.paneOf(control) ?? control.agent).pane_id; }
 
-  /** Whether the pane is gone from this PC's roster. A roster not read counts as still there. */
+  /** Whether the pane is gone from this PC's roster. A roster not read counts as still there, and so does one that may not know the pane yet. */
   private paneLeft(control: Control): boolean {
     const local = this.local();
-    return local?.state === "connected" && local.snapshot !== null && control.paneSeenInRoster && this.paneOf(control) === undefined;
+    return local?.state === "connected" && local.snapshot !== null && this.paneOf(control) === undefined && control.rosterSeen;
+  }
+
+  /** Reads the roster anew where the kept one has not shown the pane of a control yet: one that this does not have either is gone. */
+  private async asksAnew(): Promise<void> {
+    const unseen = [...this.controls.values()].filter((control) => !this.paneOf(control) && !control.rosterSeen).map((control) => ({ control, agent: control.agent }));
+    const roster = unseen.length > 0 ? await this.options.localSnapshot?.().catch(() => undefined) : undefined;
+    if (!roster) return;
+    // another agent may go on in it since, which this one does not have to know
+    for (const { control, agent } of unseen) if (control.agent === agent && !roster.panes.some((pane) => sameAgent(agent, agentIn(pane)))) {
+      control.rosterSeen = true;
+      // one that a person has stays, and is `left` from now on
+      this.changed(control.panelId);
+    }
+    this.observe();
   }
 
   /** Whether the panel or the agent's pane is gone. */
@@ -397,7 +400,7 @@ export class BrowserControls implements PanelPages {
   /** A control kept before anything is waited for: whoever asks for the panel meanwhile finds it there. */
   private keep(panelId: string, pane: InPane, given: Partial<Control>): Control {
     const control: Control = {
-      panelId, ...pane, paneSeenInRoster: pane.rosterSeen, fresh: false, own: undefined, keyHash: null, opened: null, listed: true, startedAt: this.now(), page: null, window: null, seen: CONTROL_VIEWPORT, holder: "agent", personUntil: 0, heldAt: this.changes + 1,
+      panelId, ...pane, fresh: false, own: undefined, keyHash: null, opened: null, listed: true, startedAt: this.now(), page: null, window: null, seen: CONTROL_VIEWPORT, holder: "agent", personUntil: 0, heldAt: this.changes + 1,
       lastAction: null, unused: 0, called: false, lane: Promise.resolve(), sent: Promise.resolve(), turn: 0, inflight: null, acts: new PageActs(this.now, () => this.changed(panelId), () => ++this.acted), going: null, lastAct: null, ended: false, endedReason: null, release: undefined, cdp: new Map(), ...given,
     };
     this.endedReasons.delete(panelId);
@@ -415,6 +418,7 @@ export class BrowserControls implements PanelPages {
   }
 
   private look(): void {
+    void this.asksAnew();
     for (const control of [...this.controls.values()]) {
       control.unused = this.used(control) ? 0 : control.unused + 1;
       if (control.unused >= (control.own !== undefined && control.keyHash === null ? MOST_LEFT : MOST_UNUSED)) this.end(control, BROWSER_CONTROL_END_REASONS[control.own === undefined ? "unused" : "ownClosed"]);
@@ -868,7 +872,7 @@ export class BrowserControls implements PanelPages {
       case "scroll": {
         const dx = action.dx ?? 0;
         knows({ across: dx, down: action.dy });
-        const steps = Math.min(MAX_SCROLL_STEPS, Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(action.dy)) / SCROLL_STEP)));
+        const steps = stepsOf(dx, action.dy);
         for (let step = 0; step < steps && !whole.dialog(); step++) await send(scrolled(page, dx / steps, action.dy / steps));
         this.did(control, act, "scroll");
         return done();

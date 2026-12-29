@@ -1,8 +1,11 @@
 /** What is told of a page that stands beside a pane (browser-control.ts), to whoever shows it there. */
 import type { PageAct } from "../../../../next/protocol/v1.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
-import type { ControlledPage } from "./controlled-page.ts";
+import type { ControlledPage, PageWindow } from "./controlled-page.ts";
 import type { OwnChromes } from "./own-chromes.ts";
+
+/** Whether a picture is `drawnOf` a document that is not the one in `front` any more. */
+export const isPast = (drawnOf: string | undefined, front: PageWindow | undefined): boolean => drawnOf !== undefined && front !== undefined && drawnOf !== front.document();
 
 /** What an agent waits for in a page that it handed over: its own words, and since when. */
 export interface Asked { readonly at: number; readonly reason: string }

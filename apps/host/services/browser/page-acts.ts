@@ -10,6 +10,12 @@ const MOST_ACTS = 10;
 /** A tool of the agent's own turns the wheel in steps: those within so long of the first are one act. */
 const SAME_MS = 1_000;
 
+/** What an action could not do (`browser_action_failed`), in this server's words: the page's are not repeated. */
+export class ActionFailed extends Error {
+  /** `why`, for whoever is shown the page, where it is one of these */
+  constructor(message: string, readonly why?: PageAct["why"]) { super(message); }
+}
+
 export type ActKind = NonNullable<PageAct["kind"]>;
 export type ActFacts = Omit<PageAct, "n" | "at" | "kind" | "ends" | "why">;
 

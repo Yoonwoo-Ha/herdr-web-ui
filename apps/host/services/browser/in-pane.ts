@@ -13,7 +13,7 @@ export interface InPane {
   conversation: string | null;
   /** The same as the roster names it: this server's own look (browser-control.ts) may have another name for it. */
   named: string | null;
-  /** whether the kept roster has shown this pane, so a stale kept roster cannot prove that it closed */
+  /** whether the kept roster has shown this pane, or one read for it no longer does (`asksAnew`): until then the kept one may be behind, and proves nothing */
   rosterSeen: boolean;
 }
 
