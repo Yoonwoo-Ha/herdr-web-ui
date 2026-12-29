@@ -19,8 +19,8 @@ const useHandle = later(() => import("./handle.tsx"));
 export const css = ({ left, top, width, height }: Area) => ({ left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` });
 
 /**
- * The panes of a tab as they stand in it, each under its `head`. Without heads, as on a phone, the one the address
- * names, `shown`, has all the room. `face` draws what is in a pane. What is `beside` shares the room of its pane and
+ * The panes of a tab as they stand in it, each under its `head`. Without heads, as on a phone or over a single pane,
+ * the one the address names, `shown`, has all the room. `face` draws what is in a pane. What is `beside` shares the room of its pane and
  * takes nothing from the others: of the last of those it was opened `from` that is in sight, else of the first agent.
  * What is only shown stands `around` all of them, as the places of its shape say, and never between them; `home` is the
  * workspace of the tab, where something may be shown there. `inTab`: somebody is in the tab, and not in that.

@@ -20,7 +20,7 @@ function placeOf({ folder, title }: Pane, { branch, folder: opened }: Workspace)
 /** The buttons that go last where the name has no room beside them. */
 const LAST = "@max-[17rem]:hidden touch:@max-[26rem]:hidden";
 
-/** The head of a pane on a PC: what it is, where, how it stands, and what is done with it. One that is alone in its tab has it too, with the same at the same places. */
+/** The head of a pane on a PC when more than one stands on the screen: what it is, where, how it stands, and what is done with it. */
 export function Head({ pc, workspace, tab, pane, on, status, turn, layout, asks, tell }: { /** Whom it tells where its terminal has room for a note, on a touch screen. */ tell: Parameters<typeof NoticePlace>[0]["tell"] | undefined; pc: PcView; workspace: Workspace; tab: Tab; pane: Pane; on: boolean; /** How it stands for who looks at it; null where nobody can say. */ status: Pane["status"] | null; /** To its other face. */ turn: ReactNode; layout: Layout; /** The menu of a pane is here, with all that can be done with it. */ asks: boolean }) {
   useLocks();
   const key = `pane:${pane.id}`, only = "pane" in tab.shape, whole = tab.alone !== null, place = placeOf(pane, workspace), all = useWhole(asks);

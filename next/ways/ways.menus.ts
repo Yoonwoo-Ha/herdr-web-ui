@@ -2077,6 +2077,8 @@ export const MENU_WAYS: Ways = {
   } },
 
   "the Enter that ends a syllable saves no name that is written in its place": { ...PC, async walk({ page, pc, open }) {
+    pc.put({ kind: "tab", id: "pay-tab", name: null, shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "retry" } }, alone: null }, { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "retry", "export"], tabs: ["pay-tab", "export-tab"] });
+    pc.gone("tab:retry-tab");
     pc.onChange = () => null;
     await open("/pane/pay");
     const places = [[row(page, "tab", "pay-tab"), "Rename tab"], [row(page, "workspace", "|checkout"), "Rename workspace"], [row(page, "pc", "/pc/mini|"), "Rename…"], [page.locator('[data-menu="pane:pay"] header').first(), "Rename pane"]] as const;

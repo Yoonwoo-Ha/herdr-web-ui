@@ -76,8 +76,6 @@ export function Going({ address, pane, seen, live }: { address: string; pane: Pa
       <AppWindow size={14} className="flex-none" /><span><span className="@min-[28rem]:hidden">{pages.length}</span><span className="hidden @min-[28rem]:inline">{more.pagesOf(pages.length)}</span></span></Chip>}
     {sides && <Chip label={more.sides} says={more.sidesOf(sides.sides.length)} look={`text-dim hover:bg-hover ${some ? "@max-[17.5rem]:hidden" : ""}`} seen={seen} onOpen={setReads} inside={(ref) => <Asked ref={ref} {...sides} />}>
       <MessagesSquare size={14} className="flex-none" /><span><span className="@min-[28rem]:hidden">{sides.sides.length}</span><span className="hidden @min-[28rem]:inline">{more.sidesOf(sides.sides.length)}</span></span></Chip>}
-    {total && <span className="hidden flex-none text-xs text-dim tabular-nums @min-[44rem]:inline" title={total}>{spent(long.worked)}{long.bytes !== undefined && ` · ${bytes(long.bytes)}`}</span>}
-    {total && !some && <Chip label={total} says={total} look={`text-dim hover:bg-hover @min-[44rem]:hidden ${listed || sides ? "@max-[24rem]:hidden" : ""}`} seen={seen} inside={(ref) => <div ref={ref} tabIndex={-1} className={LIST}><p className="px-2 py-2 text-sm tabular-nums">{total}</p></div>}><Clock size={14} className="flex-none" />{spent(long.worked)}</Chip>}
   </>;
 }
 

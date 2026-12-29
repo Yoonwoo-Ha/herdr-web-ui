@@ -5660,15 +5660,16 @@ export const WAYS: Ways = {
     await see(all.getByText("Nobody pays twice"));
     await see(all.getByText(/helper · Opus 5\.6 · 41k tokens/));
     await see(all.getByText("Worked 1m 18s · Transcript 320 KB"));
-    // where there is nothing else to list too
+    // time and size stay out of the message box row itself
+    equal(await page.locator(".composer").getByText(/1m 18s|320 KB/).count(), 0);
+    // and where there is nothing else to list, nothing stands in the row for them either
+    const asked = pc.worked;
     pc.work.set("pay", { plan: [], tasks: [], spent: { worked: 78_000, whole: true, bytes: 327_680 } });
     await open();
-    await tap(page.locator(".composer").getByRole("button", { name: "Worked 1m 18s · Transcript 320 KB" }));
-    await see(page.getByRole("dialog").getByText("Worked 1m 18s · Transcript 320 KB"));
-    // the size is not known of a conversation that has no file of its own
-    pc.work.set("pay", { plan: [], tasks: [], spent: { worked: 78_000, whole: true } });
-    await open();
-    await see(page.locator(".composer").getByRole("button", { name: "Worked 1m 18s", exact: true }));
+    await see(box(page));
+    await until(() => pc.worked > asked);
+    equal(await page.locator(".composer").getByRole("button", { name: /Worked/ }).count(), 0);
+    equal(await page.locator(".composer").getByText(/1m 18s|320 KB/).count(), 0);
   } },
 
   "a task that was handed to another agent is listed for who turned that on, leads there, and is taken back with one press": { async walk({ page, pc, open }) {

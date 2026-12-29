@@ -50,7 +50,7 @@ const useTalks = later(() => import("./talks.tsx"));
 const useLoad = later(() => import("../load.tsx"));
 const useSteps = later(() => import("../steps.ts"));
 
-/** It has no room for a head over one pane, also where it is held on its side and is as wide as a tablet. */
+/** A phone, also where it is held on its side and is as wide as a tablet. */
 export const PHONE = Math.min(screen.width, screen.height) < 500 && matchMedia("(pointer: coarse)").matches;
 
 /** What a face of a pane is given. `front`: it is the one shown of the pane that somebody is in, and so what they type into: that of the address, or one that is only shown around its tab. `behind`: the other face covers it. `offer` puts what else can be done with it into the pane's menu. `ends` is told how to ask whether the end of what its agent said is in sight, anew whenever that may have changed, and null where nothing is there to be read. */
@@ -180,8 +180,6 @@ export function PaneScreen(props: ScreenProps) {
   useKey("reopen", !narrow && !covered && pc && loaded?.canReopen(home) ? () => loaded.reopen(home, (id) => paneOf(pc, id) !== undefined, [...busy.current]) : undefined);
   /** For what opens another face: which one, and whose. */
   const views = (face: string, of = pane) => of && use(...viewed(kind(face), "header", of.agent));
-  /** Each pane has a head of its own. A phone on its side has no room for that over a single one. */
-  const headed = !narrow && tab !== undefined && !(PHONE && "pane" in tab.shape);
   const faceShown = (one: Pane): string => one === pane ? shown : faceIn(pc!, one);
   /** What a pane shows, or why it shows nothing. `noticeAt`: where its terminal has room for a note; over itself without one, as in a box beside, which has no such head. */
   const drawn = (on: PcView, one: Pane, face: string, front: boolean, noticeAt?: HTMLElement | null): ReactNode => one.unrestored ? why ? <why.Unrestored pane={one} /> : <Awaited part={useAway} /> : <Faces {...props} terminalStatus={one === pane ? tellTerminal : undefined} noticeAt={noticeAt} pc={on} pane={one} shown={face} front={front} offer={one === pane ? offer : undefined} ends={one === its ? ends : undefined} />;
@@ -192,6 +190,8 @@ export function PaneScreen(props: ScreenProps) {
   /** What is only shown around the tab, by `address|pane`, and how all of it stands there. */
   const beside = new Map((hasBoxes ? out : []).flatMap((box) => { const it = agentOf(box); return it ? [[it.key, { box, it }] as const] : []; })), keys = [...beside.keys()].join("\n");
   const whole = useMemo(() => around(out.find((box) => box.around)?.around, keys ? keys.split("\n") : []), [out, keys]);
+  /** A pane has a head of its own whenever its tab is split (including while zoomed, so unzoom stays reachable) or another pane is shown around it. */
+  const headed = !narrow && tab !== undefined && (!("pane" in tab.shape) || !("pane" in whole));
   /** From one face of the pane one is in to the other, also of one that is only shown: that turns where it stands. Where the head is narrow `turnOf` stands for it, and the tabs keep their room. */
   const switchOf = (pc: PcView, one: Pane) => !isShell(pc.address, one) && (
     <nav {...shows("view_switch_header")} className="hidden min-w-0 gap-0.5 rounded-md bg-key p-0.5 @min-[38rem]:flex shadow-[inset_0_0_0_1px_var(--hair)]">{FACES.map(({ face, icon: Icon, label }) => { const on = face === (there ? faceIn(pc, one) : shown); return (
