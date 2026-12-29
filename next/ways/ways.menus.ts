@@ -2905,6 +2905,33 @@ export const MENU_WAYS: Ways = {
     await page.mouse.dblclick(x + width / 2, y + height / 2);
     await see(sure);
     await see(sure.getByText("GitHub merges refund-page into main as it stands now."));
+    // nor do they take the question away, where the second one comes as it is just there and lands beside it
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await gone(sure);
+    // when the question came, and when the press after that began: one that comes later than this step wants shows nothing, and is tried anew
+    await page.evaluate(`{
+      addEventListener("pointerdown", ({ timeStamp }) => { if (document.querySelector("[role=alertdialog]")) globalThis.pressedAt ??= timeStamp; }, true);
+      new MutationObserver(() => { if (document.querySelector("[role=alertdialog]")) globalThis.askedAt ??= performance.now(); }).observe(document.body, { subtree: true, childList: true });
+    }`);
+    let after = Infinity;
+    for (let tries = 0; tries < 8 && after > 300; tries++) {
+      if (await sure.isVisible()) { await page.keyboard.press("Escape"); await gone(sure); }
+      await page.evaluate("globalThis.askedAt = globalThis.pressedAt = undefined");
+      await page.mouse.click(x + width / 2, y + height / 2);
+      await sure.waitFor({ state: "attached" });
+      await page.mouse.click(x + width / 2, y + height / 2);
+      after = await page.evaluate<number>("globalThis.pressedAt - globalThis.askedAt");
+    }
+    ok(after <= 300, `the second press came ${after} ms after the question each time`);
+    await page.waitForTimeout(300);
+    ok(await sure.isVisible(), "the question has gone again");
+    await has(sure.getByRole("button", { name: "Cancel" }));
+    // once it could be read a press beside it is a no, as ever
+    await page.waitForTimeout(600);
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await gone(sure);
+    await merge.click();
+    await see(sure);
     // it is in order: nothing is said against it
     equal(await sure.getByRole("alert").count(), 0);
     await page.waitForTimeout(400);

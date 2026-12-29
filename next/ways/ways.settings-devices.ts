@@ -775,7 +775,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await see(asked);
     await isSheet(asked);
     await until(() => asked.getByRole("button", { name: "Cancel" }).evaluate((no) => no === no.ownerDocument.activeElement));
-    // beside it is no as well
+    // beside it is no as well, however soon, where the finger had not pressed before
     await page.touchscreen.tap(size.width / 2, 100);
     await gone(asked);
     await see(settings.getByText("My Phone"));

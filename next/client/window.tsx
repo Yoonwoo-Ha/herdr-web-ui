@@ -17,14 +17,18 @@ export function Window({ title, asks, wide = false, busy = false, finalFocus, be
   const narrow = useNarrow(), popup = useRef<HTMLDivElement>(null), leave = (): void | false => { if (busy) return false; onClose(); };
   useBack(leave, handy());
   useSideFree(narrow);
-  const stood = useStood(asks !== undefined);
+  const { isSecond, onClickCapture } = useStood(asks !== undefined);
   return (
-    <Drawer.Root swipeDirection="down" open onOpenChange={(open, details) => { if (!open && leave() === false) details.cancel(); }}>
+    <Drawer.Root swipeDirection="down" open onOpenChange={(open, details) => {
+      // the second of two quick presses on what asks lands beside the question, which would be gone before anybody saw it
+      if (!open && (details.reason === "outside-press" && isSecond() || leave() === false)) details.cancel();
+    }}>
       <Drawer.Portal>
         {/* Base UI leaves it out where another window is open below */}
         <Drawer.Backdrop forceRender className={`fixed inset-0 z-20 bg-scrim transition-opacity starting:opacity-0 ${EASE}`} />
-        <Drawer.Viewport className={`fixed inset-x-0 top-0 z-20 flex h-[var(--height,100dvh)] justify-center ${narrow ? "items-end pt-[max(1.5rem,var(--top))]" : "items-center p-4"}`}>
-          <Drawer.Popup ref={popup} {...asks && stood} role={asks ? "alertdialog" : "dialog"} aria-modal="true" initialFocus={asks ?? popup} finalFocus={finalFocus} {...(!narrow || busy) && { "data-base-ui-swipe-ignore": "" }} onTouchEndCapture={({ currentTarget }) => { if (narrow && isPulled(currentTarget)) leave(); }}
+        {/* a press beside a question leaves the keyboard on its no */}
+        <Drawer.Viewport onMouseDown={(event) => { if (asks && event.target === event.currentTarget) event.preventDefault(); }} className={`fixed inset-x-0 top-0 z-20 flex h-[var(--height,100dvh)] justify-center ${narrow ? "items-end pt-[max(1.5rem,var(--top))]" : "items-center p-4"}`}>
+          <Drawer.Popup ref={popup} {...asks && { onClickCapture }} role={asks ? "alertdialog" : "dialog"} aria-modal="true" initialFocus={asks ?? popup} finalFocus={finalFocus} {...(!narrow || busy) && { "data-base-ui-swipe-ignore": "" }} onTouchEndCapture={({ currentTarget }) => { if (narrow && isPulled(currentTarget)) leave(); }}
             className={`flex max-h-full w-full min-w-0 flex-col overflow-hidden border-hair-strong bg-panel text-sm text-text outline-none ${narrow ? `rounded-t-xl border-t pb-safe shadow-drawer transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] starting:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}` : `rounded-xl border shadow-dialog ${wide ? "max-w-130" : "max-w-105"}`}`}>
             {narrow && <i className="mx-auto mt-2 block h-1 w-9 flex-none rounded-full bg-line-strong" />}
             <header className={`flex flex-none items-center justify-between gap-2 pr-3 pl-5 ${asks ? "pt-4 pb-1" : "py-2"}`}>
