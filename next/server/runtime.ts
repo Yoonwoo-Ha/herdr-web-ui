@@ -80,7 +80,7 @@ export interface Runtime {
   /** Opens its terminal, in the size wanted or the one it has. `take`: from whoever has it open, where the runtime gives it to one only. */
   open(pane: string, wanted: Grid | null, take: boolean): Promise<Terminal>;
   /** Changes the tabs, and answers the pane it made. When it fails, the error says why, for a person. `access` ends when whoever wants it may not any more. */
-  change(change: Change, access?: AbortSignal): Promise<string | null>;
+  change(change: Change, access?: AbortSignal, /** Throws where another one has begun since somebody saw it: asked right before each word of a move. */ still?: () => void): Promise<string | null>;
   /** The checkouts of the repository a workspace is in. */
   worktrees?(workspace: string): Promise<Worktree[]>;
   /** The id it has for a pane itself, where that is not the one it tells. */

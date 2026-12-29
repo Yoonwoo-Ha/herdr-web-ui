@@ -37,7 +37,7 @@ it("lets a workspace go among those that stand as it does in the list, and none 
 it("takes the worktrees of a workspace along, and tells its PC of all in their new order", async () => {
   const own = pc("/pc/w1", null, "a+1 a b empty- a+2 c");
   expect(await putRow([own], own, "a", null)).toEqual({ pane: null });
-  expect(heard()).toEqual([["/pc/w1/v1/layout", { do: "order_workspaces", workspaces: ["b", "empty-", "c", "a", "a+1", "a+2"] }]]);
+  expect(heard()).toEqual([["/pc/w1/v1/layout", { request: expect.any(String), do: "order_workspaces", workspaces: ["b", "empty-", "c", "a", "a+1", "a+2"] }]]);
   // it stands so before the PC tells it, and what is moved next goes on from there
   expect(order(own)).toBe("b empty- c a a+1 a+2");
   await putRow([own], own, "a+2", "a+1");

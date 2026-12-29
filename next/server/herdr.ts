@@ -7,6 +7,7 @@ import { ask as askOne, closedFolder, Refusal } from "./ask.ts";
 import { find, lines } from "./herdr-find.ts";
 import { Ends } from "./herdr-ends.ts";
 import { PaneIds } from "./herdr-ids.ts";
+import { type Herdr, ownTab, put } from "./herdr-put.ts";
 import { attaching, controlling, sizeOf, watching } from "./herdr-holds.ts";
 import { herdrTerminal } from "./herdr-terminal.ts";
 import { movesTo } from "./moves.ts";
@@ -56,6 +57,7 @@ const Layout = z.object({ layout: z.object({ focused_pane_id: z.string(), area: 
 const Made = z.object({ pane_id: z.string(), terminal_id: z.string() });
 /** herdr answers so too where it leaves all as it is. */
 const Done = z.object({ changed: z.boolean(), reason: text });
+const Moved = z.object({ move_result: z.object({ ...Done.shape, created_tab: z.nullish(z.object({ tab_id: z.string() })), source_layout: z.nullish(z.object({ focused_pane_id: z.string() })) }) });
 type Layouts = z.infer<typeof Snapshot>["snapshot"]["layouts"];
 const markOf = ({ terminal_id, state_change_seq }: { terminal_id: string; state_change_seq: number }, change = state_change_seq): string => `${terminal_id}.${change}`;
 const Read = z.object({ read: z.object({ text: z.string() }) });
@@ -106,7 +108,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
     last = answer.catch(() => {});
     return answer;
   };
-  const snapshot = async () => ids.of(Snapshot.parse(await ask("session.snapshot")).snapshot);
+  const snapshot = async (still?: () => void) => ids.of(Snapshot.parse(await ask("session.snapshot", undefined, undefined, still)).snapshot);
   const info = async (pane_id: string) => Info.parse(await ask("pane.get", { pane_id })).pane;
   const text = async (pane_id: string, how: object): Promise<string> => Read.parse(await ask("pane.read", { pane_id, ...how })).read.text.replaceAll("\r\n", "\n");
   /** The pane's own program first, then what that runs. */
@@ -254,7 +256,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
       return z.object({ worktrees: z.array(Listed) }).parse(await ask("worktree.list", { workspace_id })).worktrees.map(({ path, branch, is_detached, is_prunable, open_workspace_id: open }) =>
         ({ path, branch: branch ?? null, ...is_detached && { detached: true as const }, ...is_prunable && { gone: true as const }, ...open && { open } }));
     },
-    async change(change, access) {
+    async change(change, access, isIt) {
       /** Not one after the other: git may take a while, and herdr answers others meanwhile. */
       const byGit = async (method: string, params: object): Promise<unknown> => { access?.throwIfAborted(); return await askOne(socket, method, { workspace_id: "workspace" in change && change.workspace, ...params }, GIT_MS); };
       const act = (method: string, params: object): Promise<unknown> => ask(method, params, access);
@@ -282,6 +284,22 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
         for (const { zoomed, focused_pane_id: pane_id } of tabs) if (zoomed) await act("pane.zoom", { pane_id, mode: "off" });
         done(z.object({ move_result: Done }).parse(await act("pane.move", { pane_id: panes[0], destination: to(...tabs), focus: false })).move_result);
       });
+      /** For what is brought to its end once it has begun, whether the device may still ask for it or not. Each word goes only to the herdr that somebody saw: another one gives the same ids to other panes. */
+      const mover: Herdr = {
+        ask: async (method, params, first) => {
+          const answer = await ask(method, params, first ? access : undefined, isIt);
+          if (method === "pane.swap") done(z.object({ swap: Done }).parse(answer).swap);
+          return answer;
+        },
+        async move(params, first) {
+          const { move_result: moved } = Moved.parse(await ask("pane.move", params, first ? access : undefined, isIt));
+          done(moved);
+          return { created_tab: moved.created_tab, source_layout: moved.source_layout && { focused_pane_id: runtime.told!(moved.source_layout.focused_pane_id) ?? moved.source_layout.focused_pane_id } };
+        },
+        async look() { const now = await snapshot(isIt); return { ...now, layouts: now.layouts.map((layout) => ({ ...layout, shape: shapeOf(layout) })) }; },
+      };
+      /** herdr's own focus is elsewhere for a moment, and nobody is told where. */
+      const lends = async (work: Promise<void>): Promise<void> => { borrows++; try { await work; } finally { borrows--; } };
       switch (change.do) {
         case "new_workspace": return made(z.object({ root_pane: Made }).parse(await act("workspace.create", { cwd: change.folder, label: change.name }).catch(closedFolder)).root_pane);
         case "close_workspace": await keepsWorktrees(({ workspace_id }) => workspace_id === change.workspace); await act("workspace.close", { workspace_id: change.workspace }); break;
@@ -328,6 +346,12 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
           break;
         }
         case "bring": await move([change.pane, change.beside], (_from, { tab_id }) => ({ type: "tab", tab_id, target_pane_id: change.beside, split: "right" })); break;
+        case "put": await lends(put(mover, change)); break;
+        case "own_tab": {
+          const { tabs } = await snapshot();
+          await lends(ownTab(mover, change, (id) => { const tab = tabs.find(({ tab_id }) => tab_id === id); return tab ? nameOf(tabs, tab) : null; }));
+          break;
+        }
         case "swap": await still([change.pane, change.with], async () => done(z.object({ swap: Done }).parse(await act("pane.swap", { source_pane_id: change.pane, target_pane_id: change.with })).swap)); break;
         case "share": await act("layout.set_split_ratio", { tab_id: change.tab, path: change.path, ratio: change.share }); break;
         case "alone": await act("pane.zoom", { pane_id: change.pane, mode: change.on ? "on" : "off" }); break;

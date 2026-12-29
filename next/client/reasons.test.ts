@@ -23,6 +23,12 @@ it("has every sentence with which this PC refuses a change of its workspaces", a
   expect(said.filter((one) => !/[一-龠]/.test(translated(one, "zh")) || /[ぁ-ん가-힣]/.test(translated(one, "zh")))).toEqual([]);
 });
 
+it("has every sentence with which herdr's panes are not moved", async () => {
+  const text = await Bun.file(join(import.meta.dirname, SERVER, "herdr-put.ts")).text(), said = [...[...text.matchAll(/export const ([A-Z]+ = "[^"]+"(?:, )?)+/g)].flatMap(([all]) => [...all.matchAll(/"([^"]+)"/g)].map(([, one]) => one!)), "The terminals did not answer", "The terminals did not answer, and it is where it was", "It went right of it, not left of", "It went under it, not above"];
+  expect(said.length).toBe(10);
+  for (const language of ["ko", "ja", "zh"] as const) expect(said.filter((one) => translated(one, language) === one)).toEqual([]);
+});
+
 it("names what the sentence names, and gives the reason behind it in Korean too", () => {
   expect(["There is no folder /home/me/$1 shop", "There is no folder /home/me/notes…", "There is no pane w1:p2", "There is no tab t1", "There is no gemini on this PC",
     "The new terminal is open, but nothing was started in it: its shell went to /srv", "The new terminal is open, but nothing was started in it: pane.read: no such pane",

@@ -345,7 +345,8 @@ export type Detail = z.infer<typeof Detail>;
 
 /**
  * POST /v1/layout: a change to the tabs and to how their panes stand, for everybody who looks at this PC. The list then
- * tells what it made. It is not to be sent again when no answer came: the list says whether it was done.
+ * tells what it made. With a number (`Numbered`) it may be sent again when no answer came: it is done once, and answered as
+ * the first was, as long as Ovis runs on and no 1,000 others were answered since. Without one it is not to be sent again: the list says whether it was done.
  *
  *   new_tab    a shell in a tab of its own, in that folder. Without one, herdr 1 starts it where it was set to
  *              (`terminal.new_cwd`: as a rule where the pane in front works), and herdr-core where the workspace works
@@ -360,6 +361,12 @@ export type Detail = z.infer<typeof Detail>;
  *   to_workspace  a pane goes into a tab of its own in another workspace, with what runs in it. The name of its tab goes
  *              along where it was alone there. The pane keeps its id
  *   bring      a pane of another tab comes right of the pane `beside`, and keeps its id too
+ *   put        a pane comes to that side of the pane `beside`, in its own tab or in another one, and gets `share` of the
+ *              room of both, else half; with `all` every pane of its tab, as they stand. Nothing ends by it
+ *   own_tab    a pane, or `all` of its tab, goes into a tab of its own in that workspace, before the tab `before` or, with
+ *              null, behind them all. A tab that goes as a whole keeps its name
+ *              Both say in which tab the person saw what they move (`from`), and `put` also that of the other pane (`in`):
+ *              where somebody has moved one of them since, nothing is done. Only a PC that `puts` knows them
  *   swap       two panes of a tab change places
  *   share      another share for one split of a tab. `path` leads to it: false for `first`, true for `second`
  *   alone      a pane gets all of its tab, or the others are shown again
@@ -376,6 +383,12 @@ export const Start = z.object({ agent: id, resume: z.optional(Resume), permissio
 export type Start = z.infer<typeof Start>;
 /** Of the new workspace or tab, where somebody gave it one. */
 const GivenName = z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(80)));
+/** Another run of the runtime (`Pc.run`) gives the ids of its panes out again, and does nothing that was meant for the one before. */
+const run = z.optional(z.string());
+export const Edge = z.enum(["left", "right", "up", "down"]);
+export type Edge = z.infer<typeof Edge>;
+/** Any change may have a number beside it. */
+export const Numbered = z.object({ request });
 export const Change = z.discriminatedUnion("do", [
   z.object({ do: z.literal("new_workspace"), folder: z.string().check(z.minLength(1)), name: GivenName, start: z.optional(Start) }),
   z.object({ do: z.literal("close_workspace"), workspace: id }),
@@ -398,6 +411,8 @@ export const Change = z.discriminatedUnion("do", [
   z.object({ do: z.literal("order_workspaces"), workspaces: z.array(id) }),
   z.object({ do: z.literal("to_workspace"), pane: id, workspace: id }),
   z.object({ do: z.literal("bring"), pane: id, beside: id }),
+  z.object({ do: z.literal("put"), pane: id, all: z.optional(z.literal(true)), beside: id, side: Edge, share: z.optional(z.number().check(z.gt(0), z.lt(1))), from: id, in: id, run }),
+  z.object({ do: z.literal("own_tab"), pane: id, all: z.optional(z.literal(true)), workspace: id, before: z.nullable(id), from: id, run }),
   z.object({ do: z.literal("swap"), pane: id, with: id }),
   z.object({ do: z.literal("share"), tab: id, path: z.array(z.boolean()), share: z.number().check(z.gt(0), z.lt(1)) }),
   z.object({ do: z.literal("alone"), pane: id, on: z.boolean() }),

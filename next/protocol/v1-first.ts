@@ -69,6 +69,8 @@ export const Pc = z.object({
   stopped: z.optional(Stopped),
   /** It looks itself whether closing something cuts anything off (`Change.resting`), which an older one does not. */
   looks: z.optional(z.literal(true)),
+  /** It puts a pane to any side of another one, and into a tab of its own (`put` and `own_tab`, v1.ts), which an older one does not. */
+  puts: z.optional(z.literal(true)),
   /** Their own Chromes, none while no such thing is connected; absent where this PC knows of none. What each is `chromesIn` (v1.ts) reads, as no list shows it. */
   chromes: z.optional(z.array(z.unknown())),
   /** It keeps itself which of its agents are locked (`Pane.locked`), which an older one does not. */

@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../protocol/context.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
 import { carried } from "./carried.ts";
 import { branches, changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd, refusesEnd, UNREAD } from "./closing.ts";
@@ -15,6 +15,7 @@ import { Alerts, type Source } from "./alerts.ts";
 import { Asides } from "./aside.ts";
 import { Browsers, type Pages } from "./browser.ts";
 import { Refusal } from "./ask.ts";
+import { ANEW } from "./herdr-put.ts";
 import { Chats } from "./chats.ts";
 import { type Chromes, chromesOf } from "./chromes.ts";
 import type { Collies } from "./collie.ts";
@@ -179,6 +180,9 @@ const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:fil
 const COLLIES = /^\/v1\/collies(?:\/([^/]+)(\/gone)?)?$/;
 /** Between two looks whether what a new agent asked is answered. */
 const ASKED_MS = 1_000;
+/** So many changes of the tabs are known by their numbers. */
+const MOST_ANSWERS = 1_000;
+const GIVEN_UP = "given up";
 const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|handed|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
 
 /**
@@ -329,16 +333,21 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return inOrder.change(tab, access);
   }
 
+  /** The pane that has the id now may be another one than somebody saw. */
+  const mayBe = (wanted: Change): void => { const now = host?.run(); if ("run" in wanted && wanted.run !== undefined && now !== undefined && wanted.run !== now) throw new Error(ANEW); };
+  /** What became of a change, by its number: the same one again is not done again. Not kept over a new start of Ovis, for a move says what the person saw. */
+  const numbers = new Map<string, Promise<Response | null>>(), /** Those that are answered, the first one first: one on its way is never forgotten. */ kept: string[] = [];
   let changing: Promise<unknown> = Promise.resolve();
   /** Changes the tabs one after the other: each change finds what the last one left. None waits for an agent that another one starts, nor for git. */
-  const inOrder: Runtime = { ...runtime, change(wanted, access) {
+  const inTurn = (wanted: Change, access?: AbortSignal, gone?: AbortSignal): Promise<string | null> => {
     if ((wanted.do === "new_worktree" || wanted.do === "new_tab") && wanted.base) return fromBase(wanted, wanted.base, access);
     if (wanted.do === "new_worktree") return runtime.change(wanted, access);
     if (wanted.do === "delete_worktree") return mayEnd(wanted, list).then(() => runtime.change(wanted, access));
-    const done = changing.then(async () => { if (access?.aborted) throw revoked(); await mayClose(wanted, runtime, list, chats, turns); await mayEnd(wanted, list); return runtime.change(wanted, access); });
+    const done = changing.then(async () => { if (access?.aborted) throw revoked(); if (gone?.aborted) throw new Refusal("Whoever asked for it has gone", GIVEN_UP); mayBe(wanted); await mayClose(wanted, runtime, list, chats, turns); await mayEnd(wanted, list); return runtime.change(wanted, access, () => mayBe(wanted)); });
     changing = done.catch(() => {});
     return done;
-  } };
+  };
+  const inOrder: Runtime = { ...runtime, change: (wanted, access) => inTurn(wanted, access) };
   const passed = new Passed();
   let isOver = false;
   collie?.hands(async ({ name, agent, folder: place, text }) => {
@@ -377,16 +386,30 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     };
     return { ...opened, told: tell(first.request) };
   }, () => host?.run());
-  async function change(request: Request, until: Until | undefined): Promise<Response> {
-    const access = new AbortController(), over = until?.(() => access.abort());
+  async function change(request: Request, access: AbortSignal, until: Until | undefined): Promise<Response> {
+    const asked: unknown = await request.json().catch(() => null), { data: numbered } = Numbered.safeParse(asked), gone = (): Response => failure(409, "not_done", "Whoever asked for it has gone");
+    if (!numbered) return await changeOnce(asked, request, access, until) ?? gone();
+    // one that was given up before its turn was not done, and begins now
+    // another change by the same number is another change
+    const number = `${numbered.request} ${Bun.hash(JSON.stringify(Change.safeParse(asked).data ?? asked))}`;
+    for (let before; (before = numbers.get(number));) { const answer = await before; if (answer) return answer.clone(); }
+    const answer = changeOnce(asked, request, access, until);
+    numbers.set(number, answer);
+    const said = await answer.catch((error: unknown) => { numbers.delete(number); throw error; });
+    if (said) { if (kept.push(number) > MOST_ANSWERS) numbers.delete(kept.shift()!); return said.clone(); }
+    numbers.delete(number);
+    return gone();
+  }
+  /** null: whoever asked had gone before its turn came, and nothing was done. */
+  async function changeOnce(asked: unknown, request: Request, access: AbortSignal, until: Until | undefined): Promise<Response | null> {
     // the workspace or the tab is there, also where no agent could be started in it
     let made: string | null = null;
-    const counted: Runtime = { ...inOrder, async change(wanted, signal) { const pane = made = await inOrder.change(wanted, signal), use = BY_CHANGE[wanted.do]; if (use) counts?.used(request, [use]); return pane; } };
+    const counted: Runtime = { ...inOrder, async change(wanted, signal) { const pane = made = await inTurn(wanted, signal, wanted.do === "put" || wanted.do === "own_tab" ? request.signal : undefined), use = BY_CHANGE[wanted.do]; if (use) counts?.used(request, [use]); return pane; } };
     try {
-      const wanted = Change.safeParse(await request.json().catch(() => null));
+      const wanted = Change.safeParse(asked);
       if (!wanted.success) return failure(400, "invalid", "This is no change of a layout");
       const firsts: Parameters<Tells["went"]>[] = [], tells: Tells = { place: firstsIn, went: (...one) => { firsts.push(one); } };
-      const pane = await begin(counted, wanted.data, turns, access.signal, asking(folder, (agent) => host?.asks?.(agent) ?? true), tells);
+      const pane = await begin(counted, wanted.data, turns, access, asking(folder, (agent) => host?.asks?.(agent) ?? true), tells);
       for (const [first, how] of pane ? firsts : []) {
         const expect = (): void => { list.expect(pane!); writing.expect(pane!); void list.refresh(); };
         if (how !== "later") talk.begun(first.request, how === "told");
@@ -400,13 +423,13 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       return Response.json({ pane } satisfies Changed);
     } catch (error) {
       if (error instanceof Refused) return refusal(error);
+      if (error instanceof Refusal && error.kind === GIVEN_UP) return null;
       if (error instanceof Refusal && error.kind === "unsure") return failure(504, "unsure", error.message);
       const cuts = error instanceof Refusal ? cutsOf(error.kind) : undefined;
       if (cuts) return failure(409, cuts, (error as Refusal).message);
       const why = (error instanceof Error ? error.message : String(error)).replace(/^worktree\.\w+: /, ""), kind = error instanceof Refusal ? error.kind : undefined;
       return failure(409, BY_GIT.find(([, words]) => words.test(why) || (kind && words.test(kind)))?.[0] ?? "not_done", why, made === null ? {} : { pane: made });
     } finally {
-      over?.();
       // what is being read since before the change does not have it
       void list.news();
     }
@@ -654,7 +677,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         } finally { done?.(); }
       }
       if (runtime.elsewhere && DISK.test(pathname) && !(there && pathname === "/v1/files" && request.method === "GET")) return failure(404, "elsewhere", "The files of that machine are not on this PC");
-      if (pathname === "/v1/layout") return use("POST") ?? change(request, until);
+      if (pathname === "/v1/layout") return use("POST") ?? whileMay(until, (access) => change(request, access, until));
       if (pathname === "/v1/stopped") return use("POST") ?? whileMay(until, (access) => again(request, access));
       if (pathname === "/v1/limits") return use("GET") ?? list.readLimits().then(() => new Response(null, { status: 204 }));
       if (pathname === "/v1/load") return use("GET") ?? Response.json(await load() satisfies Load, { headers: { "cache-control": "no-store" } });

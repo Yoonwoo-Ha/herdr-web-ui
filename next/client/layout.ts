@@ -1,6 +1,6 @@
 import { Changed } from "../protocol/v1-first.ts";
 import type { Change } from "../protocol/v1.ts";
-import { within } from "./outbox.ts";
+import { uuid, within } from "./outbox.ts";
 import { refused } from "./refused.ts";
 import { fetch, isOwn, SERVED } from "./way.ts";
 import { t } from "./words.ts";
@@ -22,7 +22,7 @@ export const isOurs = (address: string, pane: string): boolean => asked.includes
 let refuses = (_address: string, _wanted: Change): string | null => null;
 export const guardWith = (by: typeof refuses): void => { refuses = by; };
 
-/** Asks a PC for a change to its workspaces. It is never sent again by itself: the list tells what was done. */
+/** Asks a PC for a change to its workspaces. It has a number: a browser may send it again by itself where the line breaks, and it is done once. */
 export async function change(address: string, wanted: Change): Promise<Outcome> {
   // whichever way it was asked for
   const why = refuses(address, wanted);
@@ -41,7 +41,7 @@ export async function change(address: string, wanted: Change): Promise<Outcome> 
 
 async function request(address: string, wanted: Change): Promise<Outcome> {
   try {
-    const answer = await fetch(`${address}/v1/layout`, { method: "POST", body: JSON.stringify(wanted), signal: within(wanted.do.endsWith("_worktree") || "base" in wanted ? GIT_MS : PATIENCE_MS) });
+    const answer = await fetch(`${address}/v1/layout`, { method: "POST", body: JSON.stringify({ request: uuid(), ...wanted }), signal: within(wanted.do.endsWith("_worktree") || "base" in wanted ? GIT_MS : PATIENCE_MS) });
     // no PC has heard of it
     if (answer.status === 503) return { failed: t.connection.lost };
     const said: unknown = await answer.json();

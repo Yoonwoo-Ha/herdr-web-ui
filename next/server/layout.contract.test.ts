@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { agentOf } from "../agents/index.ts";
 import { panesIn } from "../protocol/shape.ts";
-import type { Change, Shape } from "../protocol/v1.ts";
+import type { Change, Edge, Shape } from "../protocol/v1.ts";
 import { ask } from "./ask.ts";
 import { LIVE, until } from "./live.fixture.ts";
 import { Repos } from "./repos.ts";
@@ -156,6 +156,79 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: panes chang
   expect((await runtime.read()).panes.find(({ id }) => id === made[2])!.own).toBe(runtime.own!(made[2]!));
   await runtime.type(made[2]!, { command: "echo $((40+2))" });
   await until(() => runtime.history(made[2]!, 50), (text) => /^42$/m.test(text));
+}, 60_000);
+
+for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: a pane goes to every side of another one and into a tab of its own, alone or with its whole tab, and what runs in each goes on`, async () => {
+  await using live = await start();
+  const { runtime, root, socket } = live, made: string[] = [], isHerdr = runtime.kind === "herdr";
+  const change = async (wanted: Change): Promise<void> => { const pane = await runtime.change(wanted); if (pane) made.push(pane); }, no = (wanted: Change): Promise<string | null> => runtime.change(wanted).then(() => null, (error: Error) => error.message);
+  const shown = async (): Promise<string> => { const { workspaces, tabs } = await runtime.read(); return workspaces.map((one) => `${one.name}: ${one.tabs.map((id) => tabs.find((tab) => tab.id === id)!).map((tab) => `${tab.name ?? ""}${draw(tab.shape, tab.alone, made)}`).join(" ")}`).join(", "); };
+  const tabOf = async (pane: string): Promise<string> => (await runtime.read()).tabs.find(({ shape }) => panesIn(shape).includes(pane))!.id, spaceOf = async (name: string): Promise<string> => (await runtime.read()).workspaces.find((one) => one.name === name)!.id;
+  const [a, b, c, d, e] = [0, 1, 2, 3, 4].map((n) => (): string => made[n]!) as [() => string, () => string, () => string, () => string, () => string];
+  const put = async (pane: string, side: Edge, beside: string, more: { all?: true; share?: number } = {}): Promise<string> => { await change({ do: "put", pane, beside, side, from: await tabOf(pane), in: await tabOf(beside), ...more }); return shown(); };
+  const own = async (pane: string, workspace: string, before: string | null = null, more: { all?: true } = {}): Promise<string> => { await change({ do: "own_tab", pane, workspace: await spaceOf(workspace), before, from: await tabOf(pane), ...more }); return shown(); };
+  const front = async (): Promise<string | null> => isHerdr ? runtime.told!((await ask(socket, "session.snapshot") as { snapshot: { focused_pane_id: string } }).snapshot.focused_pane_id) ?? null : null;
+  for (const folder of ["shop", "till"]) { mkdirSync(join(root, folder)); await change({ do: "new_workspace", folder: join(root, folder) }); }
+  await change({ do: "split", pane: a(), to: "right" });
+  for (const [n, pane] of made.entries()) await runtime.type(pane, { command: `X=${n}0` });
+  if (isHerdr) await ask(socket, "pane.focus", { pane_id: a() });
+  const [stood, run] = [await front(), (await runtime.read()).panes.map(({ id, term }) => `${id} ${term}`).sort()];
+  expect(await shown()).toBe("shop: (a|c), till: b");
+
+  // within its tab
+  for (const [side, drawn] of [["left", "(c|a)"], ["up", "(c/a)"], ["down", "(a/c)"], ["right", "(a|c)"], ["right", "(a|c)"]] as const) expect(await put(c(), side, a())).toBe(`shop: ${drawn}, till: b`);
+  expect(await put(c(), "left", a(), { share: 0.3 })).toBe("shop: (c|30a), till: b");
+  expect(await front()).toBe(stood);
+  // and beside one that has all of its tab, from another workspace, whose last one takes that along
+  await change({ do: "alone", pane: a(), on: true });
+  expect(await put(b(), "up", a())).toBe("shop: (c|30(b/a))");
+  expect((await runtime.read()).panes.map(({ id, term }) => `${id} ${term}`).sort()).toEqual(run);
+  await change({ do: "new_workspace", folder: join(root, "till") });
+  expect(await own(b(), "till")).toBe("shop: (c|30a), till: d b");
+  expect(await own(c(), "shop", await tabOf(a()))).toBe("shop: c a, till: d b");
+  await change({ do: "split", pane: d(), to: "down" });
+  await change({ do: "share", tab: await tabOf(d()), path: [], share: 0.7 });
+  await change({ do: "name_tab", tab: await tabOf(d()), name: "Logs" });
+  // a whole tab, by any of its panes
+  expect(await own(e(), "shop", await tabOf(a()), { all: true })).toBe("shop: c Logs(d/70e) a, till: b");
+  expect(await own(d(), "shop", null, { all: true })).toBe("shop: c a Logs(d/70e), till: b");
+  expect(await put(e(), "left", b(), { all: true })).toBe("shop: c a, till: ((d/70e)|b)");
+
+  expect(await own(a(), "shop", await tabOf(a()))).toBe("shop: c a, till: ((d/70e)|b)");
+
+  // what somebody else did since counts
+  const from = await tabOf(c()), at = await tabOf(a());
+  await own(a(), "till");
+  expect(await no({ do: "put", pane: c(), beside: a(), side: "left", from, in: at })).toMatch(/moved it meanwhile/);
+  expect(await no({ do: "own_tab", pane: a(), workspace: await spaceOf("shop"), before: null, from: at })).toMatch(/moved it meanwhile/);
+  expect(await no({ do: "put", pane: d(), all: true, beside: e(), side: "left", from: await tabOf(d()), in: await tabOf(d()) })).toMatch(/in that tab already/);
+  expect(await no({ do: "put", pane: "gone", beside: a(), side: "left", from, in: at })).not.toBeNull();
+  expect(await shown()).toBe("shop: c, till: ((d/70e)|b) a");
+  // two at once: whoever comes second is told, or finds it done
+  const [tab, there] = [await tabOf(c()), await tabOf(b())], both = await Promise.all((["left", "down"] as const).map((side) => no({ do: "put", pane: c(), beside: b(), side, from: tab, in: there })));
+  expect(both.filter((one) => one === null).length).toBeGreaterThan(0);
+  expect((await runtime.read()).panes.map(({ id }) => id).sort()).toEqual([...made].sort());
+  // each still has the program it had, with what was typed there
+  for (const [n, pane] of made.slice(0, 3).entries()) {
+    await runtime.type(pane, { command: "echo is $((X+1))" });
+    await until(() => runtime.history(pane, 50), (text) => text.includes(`is ${n * 10 + 1}`));
+  }
+}, 60_000);
+
+it.skipIf(!LIVE[0].here)("herdr 1: a repository's last pane that goes to another workspace leaves those of its worktrees open", async () => {
+  await using live = await LIVE[0].start();
+  const { runtime, root, socket } = live, shop = join(root, "shop");
+  await Bun.write(join(root, "config/herdr/config.toml"), "[ui]\nconfirm_close = false\n");
+  await ask(socket, "server.reload_config");
+  for (const args of [["init", "-q", shop], ["-C", shop, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"]]) Bun.spawnSync(["git", ...args]);
+  const pane = await live.open(shop, ["sh"]), till = (await runtime.change({ do: "new_workspace", folder: root, name: "Till" }))!;
+  await ask(socket, "worktree.create", { workspace_id: (await runtime.read()).workspaces[0]!.id, branch: "retry", path: join(root, "retry"), trust_repository: true });
+  const before = await until(() => runtime.read(), ({ workspaces }) => workspaces.length === 3), tab = (id: string): string => before.tabs.find(({ shape }) => panesIn(shape).includes(id))!.id;
+  await runtime.change({ do: "put", pane, beside: till, side: "left", from: tab(pane), in: tab(till) });
+  const after = await runtime.read(), tree = before.workspaces.find(({ panes }) => !panes.includes(pane) && !panes.includes(till))!;
+  expect(after.panes.map(({ id }) => id).sort()).toEqual(before.panes.map(({ id }) => id).sort());
+  expect(after.tabs.find(({ shape }) => panesIn(shape).includes(till))!.shape).toMatchObject({ split: "right", first: { pane }, second: { pane: till } });
+  expect(after.workspaces.map(({ id, panes }) => [id, panes])).toContainEqual([tree.id, tree.panes]);
 }, 60_000);
 
 it.skipIf(!LIVE[1].here)("herdr-core: a tab opens and a pane is divided where the folder is gone, in the nearest above it", async () => {

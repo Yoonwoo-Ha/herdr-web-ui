@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import { fair } from "../protocol/shape.ts";
-import type { Shape, Tab } from "../protocol/v1.ts";
+import type { Edge, Shape, Tab } from "../protocol/v1.ts";
 
 /** A workspace as a document of herdr-core says it: the Herdr app's `herdr-app`, or Ovis's own `ovis-layout` (docs/herdr-core-layout.md). */
 export interface Kept { id: string; name: string | null; folder: string | null; tabs: { id: string; name: string | null; shape: Shape | null; alone: string | null }[] }
@@ -97,6 +97,14 @@ export function withPanes(kept: Shape | null | undefined, panes: readonly string
 export function swapped(shape: Shape, one: string, other: string): Shape {
   if ("pane" in shape) return { pane: shape.pane === one ? other : shape.pane === other ? one : shape.pane };
   return { ...shape, first: swapped(shape.first, one, other), second: swapped(shape.second, one, other) };
+}
+
+/** `shape` with all of `part` at that side of `pane`, and `share` of the room of both. */
+export function putAt(shape: Shape, pane: string, part: Shape, side: Edge, share: number): Shape {
+  if (!("pane" in shape)) return { ...shape, first: putAt(shape.first, pane, part, side, share), second: putAt(shape.second, pane, part, side, share) };
+  if (shape.pane !== pane) return shape;
+  const split = side === "left" || side === "right" ? "right" : "down";
+  return side === "left" || side === "up" ? { split, share: fair(share), first: part, second: shape } : { split, share: fair(1 - share), first: shape, second: part };
 }
 
 /** `shape` with `made` right of or under `pane`, half each. */
