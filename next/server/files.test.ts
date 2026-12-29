@@ -1,5 +1,6 @@
 import { afterAll, expect, it, spyOn } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import * as disk from "node:fs/promises";
 import * as os from "node:os";
 import { join } from "node:path";
 import { Folder } from "../protocol/v1.ts";
@@ -244,4 +245,23 @@ it("stops in the middle of a film when the right to it ends", async () => {
   end();
   expect(await reader.read().catch((error: Error) => error.message)).toBe("The right to this file ended");
   expect(waits).toBe(0);
+});
+
+// whoever is root may look everywhere
+it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("opens what is on a disk that is mounted a second time where nobody may look, and still nothing in a closed folder", async () => {
+  const whole = join(root, "whole"), work = join(home, "work"), keys = join(home, "more-keys");
+  for (const folder of [work, keys]) mkdirSync(folder, { recursive: true });
+  for (const folder of ["shut/work", "shut/more-keys"]) mkdirSync(join(whole, folder), { recursive: true });
+  writeFileSync(join(work, "plan.md"), "plan\n");
+  writeFileSync(join(keys, "key.txt"), "key\n");
+  chmodSync(join(whole, "shut"), 0o000);
+  const real = disk.readFile, mounts = [["1:1", "/", "/"], ["9:9", "/", whole], ["9:9", "/shut/work", work], ["9:9", "/shut/more-keys", keys]].map(([disk, root, at], id) => `${id} 0 ${disk} ${root} ${at} rw - xfs /dev/x rw`).join("\n");
+  const read = spyOn(disk, "readFile").mockImplementation(((path: string, ...how: []) => path === "/proc/self/mountinfo" ? Promise.resolve(mounts) : real(path, ...how)) as never);
+  try {
+    const files = new Files([keys]);
+    expect(await (await files.read(join(work, "plan.md"), work)).text()).toBe("plan\n");
+    expect(await (await files.read(work, work)).json()).toMatchObject({ path: work, entries: [{ name: "plan.md" }] });
+    expect(await why(files.read(join(keys, "key.txt"), keys))).toBe("secret");
+    expect(read).toHaveBeenCalled();
+  } finally { read.mockRestore(); chmodSync(join(whole, "shut"), 0o700); }
 });

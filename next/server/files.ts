@@ -218,7 +218,8 @@ export class Files {
     const kept = await this.#kept();
     for (const name of names) {
       for (let at = name; ; at = dirname(at)) {
-        const id = await identity(at);
+        // another name of it may lie where this person may not look. Nothing is missed: a folder that is closed here is known by a name they reach, and that is one of `names` too
+        const id = await identity(at).catch((error: NodeJS.ErrnoException) => { if (name !== real && error.code === "EACCES") return null; throw error; });
         if (id && kept.has(id)) throw secret();
         if (dirname(at) === at) break;
       }
