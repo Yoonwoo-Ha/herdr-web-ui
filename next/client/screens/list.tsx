@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Download, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Smartphone, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Undo2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { COLLIE, isCollie, type Pane, type Status, type Workspace } from "../../protocol/v1-first.ts";
 import { Edge, useSize } from "../edge.tsx";
@@ -12,7 +12,6 @@ import { Clear, Mark, SEARCH, SettingsLink, TOOL, useNarrow, useSigns } from "..
 import type { PcView } from "../pc.ts";
 import { canBegin, halts, isAway, isOn, lastLooked, linkTo, ownOf, dogsOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
 import { placings } from "../placing.ts";
-import { askForPhone } from "../phone-asked.ts";
 import { PullMark } from "../pull.tsx";
 import { standOf } from "../read.ts";
 import { oldName, recall, remember } from "../remember.ts";
@@ -217,9 +216,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, h
       {collie && isCollies && <collie.Collies {...{ pcs: all, collies, sent, statusOf, chosen }} />}
       <div ref={part} {...tree && over} hidden={isCollies} className="flex min-h-0 flex-1 basis-0 flex-col" style={height && agents && tree !== "alone" ? { flex: `0 1 ${height}px` } : undefined}>
         <div className={`scrolls min-h-0 flex-1 pb-2 pl-2 ${tree && held ? "[overflow-anchor:none]" : ""}`}>
-          {(word || !many) && nothing && !pcs.some(holds) && pcs.some((pc) => pc.seen !== null && (word || !isOn(pc) || !pcOf(pc)?.problem)) && <p className="p-2 text-dim">{word ? t.nothingFound : t.nothingOpen}</p>}
-          {/* all that a first start needs */}
-          {!word && !many && nothing && plus && ([[Plus, t.newWork, "new"], [Download, t.installAgent, "settings/agents"], [Smartphone, t.connectPhone, "settings/devices"]] as const).map(([Icon, text, to]) => <a key={to} className={`${ROW} ${OPENS} min-h-7 touch:min-h-11 ${Icon === Smartphone ? "touch:hidden" : ""}`} href={`${HOME}/${to}`} onClick={Icon === Smartphone ? ({ metaKey, ctrlKey, shiftKey, altKey }) => { if (!metaKey && !ctrlKey && !shiftKey && !altKey) askForPhone(); } : undefined}><span className={SIGN}><Icon size={16} className="text-dim" /></span>{text}</a>)}
+          {word && nothing && !pcs.some(holds) && pcs.some(({ seen }) => seen !== null) && <p className="p-2 text-dim">{t.nothingFound}</p>}
           {trees.map(({ pc, branches: there }) => {
             const as = tree && heldIn(pc, there), branches = standing(pc, there, as);
             // as it was folded in the old client, until somebody turns it here

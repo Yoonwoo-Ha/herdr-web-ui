@@ -9,13 +9,12 @@ import { useStands } from "./later.ts";
 import { SMALL, TOOL, useNow } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, ownOf, pcOf } from "./pcs.ts";
-import { phoneAsked } from "./phone-asked.ts";
 import { LAST, recall, remember } from "./remember.ts";
 import { Rename } from "./rename.tsx";
 import { AccountCard } from "./settings-account.tsx";
 import { isStep, phoneAddress, type RelayStatus, relayText, RelayWay, TailscaleStep, useAccess } from "./settings-connect.tsx";
 import { dw } from "./settings-devices-words.ts";
-import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Sought, Toggle, Unreached } from "./settings-parts.tsx";
+import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, Found, INPUT, pcApi, readError, Row, Sought, Toggle, Unreached } from "./settings-parts.tsx";
 import { hideOnly, onHidden, settings } from "./settings.ts";
 import { Sure } from "./sure.tsx";
 import { letOut } from "./let-out.ts";
@@ -183,10 +182,6 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
   // what was open to change something goes, and a code in it with it. To sign out is for whoever watches as well
   useEffect(() => { if (watchOnly) { setConnectOpen(null); setRenamingDev(null); setRenamingPc(null); setPcError(null); setRelayError(null); setConfirm((c) => c?.kind === "signOut" ? c : null); } }, [watchOnly]);
   const connect = useCallback((what: "any" | "phone") => { setPairedNote(null); setConnectOpen(what); }, []);
-  /** Somebody came for a phone, and this PC does not answer yet. */
-  const comes = useRef(false);
-  // the settings may be here still, on their way out, as somebody comes back for it
-  useEffect(() => { if (phoneAsked()) comes.current = true; if (comes.current && ownLive && !watchOnly) { comes.current = false; connect("phone"); } });
   /** The PC answers before its relay is there, and one that is lost comes back by itself. */
   const asksRelay = !ownLive || !relay || relay.blocked !== null ? 0 : relay.phase === "connecting" ? 1500 : relay.phase === "error" ? 5000 : 0;
   useEffect(() => {
@@ -420,7 +415,8 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
         })}
       </>}
 
-      {watchOnly ? <p className="px-4 py-3 text-xs text-dim">{dw.devices.onPc}</p> : <div className="px-4 py-3"><button type="button" className={`${BTN_PRIMARY} w-full`} disabled={!ownLive} onClick={() => connect("any")}><Plus size={15} aria-hidden="true" />{dw.devices.addConnection}</button></div>}
+      {watchOnly ? <p className="px-4 py-3 text-xs text-dim">{dw.devices.onPc}</p> : <Found text={[dw.devices.addConnection, dw.devices.tabCode, dw.devices.tabAddress, dw.devices.connectPhone]}><div className="flex flex-col gap-2 px-4 py-3"><button type="button" className={`${BTN_PRIMARY} w-full`} disabled={!ownLive} onClick={() => connect("any")}><Plus size={15} aria-hidden="true" />{dw.devices.addConnection}</button>
+        <button type="button" className={`${BTN} w-full touch:hidden`} disabled={!ownLive} onClick={() => connect("phone")}><Smartphone size={15} aria-hidden="true" />{dw.devices.connectPhone}</button></div></Found>}
     </Card>
 
     <Fold title={dw.devices.moreSettings}>

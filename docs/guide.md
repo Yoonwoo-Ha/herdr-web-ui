@@ -6,8 +6,9 @@ Install, connect and use Ovis on your desktop and phone.
 
 ## The new screens in 0.6
 
-Open the same PC address, bookmark or home screen icon as before. A new install starts with
-**New work** and **Install an agent** in the list. On a PC you can also choose **Connect your phone**:
+Open the same PC address, bookmark or home screen icon as before. Where nothing is open the
+place beside the list is empty: **+** over the list opens a terminal. Agents are installed in
+**Settings → Agents**. On a PC, **Connect your phone** in **Settings → PCs & devices** leads a phone here:
 it shows a QR code where this PC has an address that a phone can open or its relay is on (in a
 browser on another device that is not paired yet, choose **Get a pairing code** first). Where it has
 neither, it offers to [turn on the Ovis relay](#through-the-ovis-relay), and **Use Tailscale or Wi-Fi

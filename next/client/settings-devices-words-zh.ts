@@ -31,7 +31,7 @@ export const zh: Words = {
     hiddenInSidebar: "已在侧边栏中隐藏", hcNote: "这是 herdr-core 中的机器。请用 hc machine 或在 Herdr 应用中重命名或移除。",
     renamePc: "重命名", pcName: "电脑名称", save: "保存", connect: "连接", disconnect: "断开连接", disconnected: "已断开", reconnecting: "正在重新连接…", removePc: "移除电脑",
     removePcTitle: (name) => `移除电脑 ${name}？`, removePcBody: "仅从此电脑移除。要同时取消它的访问权限，请在那台电脑的“设置”→“电脑和设备”中撤销。",
-    pcChangeFailed: "无法更改此电脑。请重试。", addConnection: "添加连接", tabCode: "用配对码配对", tabAddress: "按地址添加电脑",
+    pcChangeFailed: "无法更改此电脑。请重试。", addConnection: "添加连接", connectPhone: "连接手机", tabCode: "用配对码配对", tabAddress: "按地址添加电脑",
     getCode: "获取配对码", newCode: "新配对码", cancelCode: "取消配对码", gettingCode: "正在获取配对码…", codeExpired: "此配对码已过期。",
     enterCodeHint: "在另一台设备上打开此电脑的地址，然后输入此配对码。", expiresIn: (s) => `${s}后过期。`,
     copyLink: "复制链接", copied: "已复制",

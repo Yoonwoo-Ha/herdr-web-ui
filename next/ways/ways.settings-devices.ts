@@ -786,9 +786,12 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     bare(pc);
     pc.tailscale = "missing";
     pc.dev.relayWaits = true;
-    await open("/");
+    await open("/settings/devices");
     const sheet = page.getByRole("dialog", { name: "Add a connection" }), qr = sheet.getByRole("img", { name: "QR code that pairs a phone through the relay" }), turnOn = sheet.getByRole("button", { name: "Turn on" });
-    await page.getByRole("link", { name: "Connect your phone" }).click();
+    const search = page.getByRole("searchbox", { name: "Search settings" }), starts = page.getByRole("button", { name: "Connect your phone" });
+    for (const sought of ["phone connect", "add pc", "pair code"]) { await search.fill(sought); await see(starts); }
+    await search.fill("");
+    await starts.click();
     // what it is for, what it closes and what it may cost stand there before anything is on
     await see(sheet.getByText("Reach this PC from anywhere."));
     await see(sheet.getByText("New browsers will then need a code."));
@@ -825,8 +828,8 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     // on already, it takes no other press; and the page loaded anew asks the PC for nothing
     pc.dev.pendingCode = null;
     await page.goto("about:blank");
-    await open("/");
-    await page.getByRole("link", { name: "Connect your phone" }).click();
+    await open("/settings/devices");
+    await page.getByRole("button", { name: "Connect your phone" }).click();
     await see(qr);
     equal(await warning.count(), 0);
     const made = pc.dev.pairCounter;
@@ -839,8 +842,8 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
   "an address that Tailscale has for this PC comes first for a phone, and the relay after it": { ...DESKTOP, async walk({ page, pc, open }) {
     bare(pc);
     pc.servingUrl = "https://workstation.tail1234.ts.net";
-    await open("/");
-    await page.getByRole("link", { name: "Connect your phone" }).click();
+    await open("/settings/devices");
+    await page.getByRole("button", { name: "Connect your phone" }).click();
     const sheet = page.getByRole("dialog", { name: "Add a connection" }), qr = sheet.getByRole("img", { name: "QR code that pairs a device with this PC" });
     await see(qr);
     await see(sheet.getByText("https://workstation.tail1234.ts.net"));
@@ -861,8 +864,8 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
   "whoever wants a phone here without the relay is led through each step of Tailscale, down to a QR code": { ...DESKTOP, async walk({ page, pc, open }) {
     bare(pc);
     pc.tailscale = "missing";
-    await open("/");
-    await page.getByRole("link", { name: "Connect your phone" }).click();
+    await open("/settings/devices");
+    await page.getByRole("button", { name: "Connect your phone" }).click();
     const sheet = page.getByRole("dialog", { name: "Add a connection" });
     await sheet.getByRole("button", { name: "Use Tailscale or Wi-Fi instead" }).click();
     equal(await sheet.getByRole("link", { name: "Get Tailscale" }).getAttribute("href"), "https://tailscale.com/download/linux");
@@ -892,8 +895,8 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     pc.tailscale = "missing";
     const sheet = page.getByRole("dialog", { name: "Add a connection" }), start = async (): Promise<void> => {
       await page.goto("about:blank");
-      await open("/");
-      await page.getByRole("link", { name: "Connect your phone" }).click();
+      await open("/settings/devices");
+      await page.getByRole("button", { name: "Connect your phone" }).click();
       await see(sheet);
     };
     const code = sheet.getByRole("button", { name: "Get a pairing code" });
@@ -935,24 +938,6 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await open("/settings/devices");
     await see(page.getByText("Open Ovis on the PC itself to add a connection."));
     equal(await page.getByRole("button", { name: "Add a connection" }).count(), 0);
-  } },
-
-  "a press for a phone while this PC is away for a moment opens the window as it is back": { ...DESKTOP, async walk({ page, pc, open }) {
-    bare(pc);
-    // the settings were open before: a PC that is away gives no part of them either
-    await open("/settings/devices");
-    const link = page.getByRole("link", { name: "Connect your phone" }), sheet = page.getByRole("dialog", { name: "Add a connection" }), add = page.getByRole("button", { name: "Add a connection" });
-    await see(add);
-    await page.getByRole("button", { name: "Close settings" }).click();
-    await gone(add);
-    pc.off = true;
-    pc.cut();
-    await link.click();
-    await see(add);
-    await until(() => add.isDisabled());
-    equal(await sheet.count(), 0);
-    pc.off = false;
-    await see(sheet.getByText("Reach this PC from anywhere."));
   } },
 
   "a browser that is let in only while no device is paired stays in as the relay is turned on for a phone": { ...DESKTOP, async walk({ page, pc, open }) {

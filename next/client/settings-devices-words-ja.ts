@@ -31,7 +31,7 @@ export const ja: Words = {
     hiddenInSidebar: "サイドバーで非表示", hcNote: "herdr-core のマシンです。名前の変更と削除は、hc machine か Herdr アプリで行ってください。",
     renamePc: "名前を変更", pcName: "PC 名", save: "保存", connect: "接続", disconnect: "切断", disconnected: "切断済み", reconnecting: "再接続中…", removePc: "PC を削除",
     removePcTitle: (name) => `PC ${name} を削除しますか？`, removePcBody: "この PC からだけ削除します。アクセスも止めるには、その PC の「設定」→「PC とデバイス」で取り消してください。",
-    pcChangeFailed: "この PC を変更できませんでした。もう一度お試しください。", addConnection: "接続を追加", tabCode: "コードでペアリング", tabAddress: "アドレスで PC を追加",
+    pcChangeFailed: "この PC を変更できませんでした。もう一度お試しください。", addConnection: "接続を追加", connectPhone: "スマートフォンを接続", tabCode: "コードでペアリング", tabAddress: "アドレスで PC を追加",
     getCode: "ペアリングコードを取得", newCode: "新しいコード", cancelCode: "コードを取り消す", gettingCode: "コードを取得中…", codeExpired: "このコードは期限切れです。",
     enterCodeHint: "もう一方のデバイスでこの PC のアドレスを開き、このコードを入力してください。", expiresIn: (s) => `${s}後に期限切れになります。`,
     copyLink: "リンクをコピー", copied: "コピーしました",
