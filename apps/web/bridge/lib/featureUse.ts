@@ -12,7 +12,6 @@ export const FEATURE_REQUESTS: Readonly<Record<string, TelemetryCounter>> = {
   "/api/agent-catalog/install": "agent_install",
   "/api/agent-skills": "agent_skills",
   "/api/browser-panels/:id/control/input": "browser_takeover",
-  "/api/machines/runtime/move-all": "runtime_move",
   "/api/pane/model": "model_change",
   "/api/plugin/action": "plugin_action",
   "/api/runtime/move": "runtime_move",

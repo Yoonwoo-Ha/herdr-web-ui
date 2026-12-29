@@ -17,7 +17,6 @@ const faviconAsked: { search: string; authorization: string | null; cookie: stri
 const textAsked: { method: string; body: string; authorization: string | null; contentType: string | null }[] = [];
 const diffAsked: { path: string; search: string; authorization: string | null; cookie: string | null; forwarded: string | null }[] = [];
 const catalogAsked: string[] = [];
-const summaryAsked: { search: string; authorization: string | null }[] = [];
 const statusAsked: { search: string; authorization: string | null; cookie: string | null }[] = [];
 const sessionAsked: string[] = [];
 const SESSION = { snapshot: { workspaces: [], tabs: [], panes: [{ pane_id: "w1:p1", workspace_id: "w1", tab_id: "t1", agent: "claude", tokens: { quota: "off · private", eta: "soon" } }], agents: [] } };
@@ -84,10 +83,6 @@ const remote = Bun.serve({
       faviconAsked.push({ search: new URL(request.url).search, authorization: request.headers.get("authorization"), cookie: request.headers.get("cookie") });
       return Response.json({ icon: null });
     }
-    if (path === "/api/pane/summary") {
-      summaryAsked.push({ search: new URL(request.url).search, authorization: request.headers.get("authorization") });
-      return Response.json({ server_time: "2026-11-12T10:00:00.000Z", summaries: { "w1:p1": { role: "assistant", text: "Done.", at: "2026-11-12T09:59:00Z", asked_at: null } } }, { headers: { "cache-control": "no-store" } });
-    }
     if (path === "/api/account/status") {
       statusAsked.push({ search: new URL(request.url).search, authorization: request.headers.get("authorization"), cookie: request.headers.get("cookie") });
       return Response.json({ account: "acct_1", fresh: true });
@@ -104,7 +99,7 @@ const remote = Bun.serve({
         ? { ...PLAN_CARD, body: "4. The last step that fits the pane." }
         : { ...PLAN_CARD, id: `${PLAN_CARD.id}.0123abcd`, body: "1. A secret step from the plan file.", plan_file: "/home/u/.claude/plans/p.md" }, suggestion: null, restored: null });
     }
-    if (path.startsWith("/api/workspace/diff/") || path.startsWith("/api/workspace/git/")) {
+    if (path.startsWith("/api/workspace/diff/")) {
       diffAsked.push({ path, search: new URL(request.url).search, authorization: request.headers.get("authorization"), cookie: request.headers.get("cookie"), forwarded: request.headers.get("x-forwarded-for") });
       return Response.json({ files: [], total: 0, truncated: false }, { headers: { "set-cookie": "remote=1" } });
     }
@@ -147,19 +142,6 @@ describe("PC proxy", () => {
     expect(await unchanged.text()).toBe("");
     expect(asked).toEqual([null, "\"v1\""]);
   });
-});
-
-it("passes a pane summary request to the PC with its query, for a watching device too, and its answer back", async () => {
-  const url = "http://127.0.0.1/api/machines/pc1/pane/summary?pane_id=w1%3Ap1&pane_id=w1%3Ap2";
-  for (const readOnly of [false, true]) {
-    const response = await handleMachineRequest(new Request(url), manager, { readOnly });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ server_time: "2026-11-12T10:00:00.000Z", summaries: { "w1:p1": { role: "assistant", text: "Done.", at: "2026-11-12T09:59:00Z", asked_at: null } } });
-  }
-  expect(summaryAsked).toEqual([
-    { search: "?pane_id=w1%3Ap1&pane_id=w1%3Ap2", authorization: "Bearer remote-token" },
-    { search: "?pane_id=w1%3Ap1&pane_id=w1%3Ap2", authorization: "Bearer remote-token" },
-  ]);
 });
 
 it("suppresses profile refreshes for watching devices without suppressing them for drivers", async () => {
@@ -399,10 +381,10 @@ it("refuses a path with an empty segment instead of forwarding it as another rou
   expect(asked.length).toBe(before);
 });
 
-it("forwards a repository diff or history read with its query and the bridge's own credential, and nothing of the browser's", async () => {
+it("forwards a repository diff read with its query and the bridge's own credential, and nothing of the browser's", async () => {
   const before = diffAsked.length;
   const search = "?pane_id=w1%3Ap1&scope=commit&base=HEAD~1&path=dir%20with%20space%2Fa.txt";
-  const routes = ["diff/files", "diff/file", "diff/refs", "git/log", "git/branches", "git/show"];
+  const routes = ["diff/files", "diff/file", "diff/refs"];
   for (const route of routes) {
     const response = await handleMachineRequest(new Request(`http://127.0.0.1/api/machines/pc1/workspace/${route}${search}`, {
       headers: { cookie: "ovis_token=browser-secret; ovis_device=device-secret", authorization: "Bearer browser-secret", "x-forwarded-for": "203.0.113.9" },
@@ -414,7 +396,7 @@ it("forwards a repository diff or history read with its query and the bridge's o
   }
   expect(diffAsked.slice(before)).toEqual(routes.map((route) => ({ path: `/api/workspace/${route}`, search, authorization: "Bearer remote-token", cookie: null, forwarded: null })));
   // only the three reads are routes: nothing else under that name reaches the PC
-  for (const path of ["workspace/diff", "workspace/diff/file/extra", "workspace/diff/apply", "workspace/diffs/file", "workspace/git", "workspace/git/log/extra", "workspace/git/checkout"]) {
+  for (const path of ["workspace/diff", "workspace/diff/file/extra", "workspace/diff/apply", "workspace/diffs/file", "workspace/git", "workspace/git/log", "workspace/git/checkout"]) {
     const response = await handleMachineRequest(new Request(`http://127.0.0.1/api/machines/pc1/${path}${search}`), manager);
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: { code: "not_found" } });

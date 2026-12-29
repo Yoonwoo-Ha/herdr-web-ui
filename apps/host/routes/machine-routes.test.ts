@@ -100,7 +100,6 @@ it("refuses local-alias file routes when localFiles is false instead of reaching
     // Every OTHER_MACHINE_FILES endpoint reachable via /api/machines/local/... is refused with 501 unsupported.
     for (const [path, init] of [
       [`/api/machines/local/workspace/diff/files?directory=${q(dir)}`, {}],
-      [`/api/machines/local/workspace/git/log?directory=${q(dir)}`, {}],
       [`/api/machines/local/workspace/pr?directory=${q(dir)}`, {}],
       [`/api/machines/local/workspace/directories?path=${q(dir)}`, {}],
       ["/api/machines/local/workspace/directories", {

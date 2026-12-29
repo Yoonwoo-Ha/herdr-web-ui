@@ -1,11 +1,9 @@
-import type { MoveAllResponse, PcMoveOffer, PcMoveStatus } from "../../../../packages/protocol/machines.ts";
+import type { PcMoveOffer, PcMoveStatus } from "../../../../packages/protocol/machines.ts";
 import type { MoveUnavailable } from "../../../../packages/protocol/runtime-move.ts";
 import { isJsonObject } from "../../platform/http.ts";
-import type { MachineManager } from "./machines.ts";
-import { discard, parseJson, readCapped, REMOTE_LIMITS } from "../../platform/remote-json.ts";
+import { parseJson, readCapped, REMOTE_LIMITS } from "../../platform/remote-json.ts";
 
 export const PC_UPDATE_REQUIRED = "Update Ovis on that PC first, then move it.";
-const MOVE_UNKNOWN = "That PC did not answer in time; it may have started. Look at its move status before trying again.";
 
 export function answerCode(body: Uint8Array | null): string | null {
   if (!body || body.byteLength === 0) return null;
@@ -58,60 +56,4 @@ export async function readMoveOffer(endpoint: { url: string; token: string }): P
   const reason = answer.available === true ? null : answer.reason;
   if (status === null || reason !== null && (typeof reason !== "string" || !MOVE_REASONS.has(reason))) return null;
   return { serving: reason === "not_herdr" ? "herdr-core" : "herdr", offered: answer.available === true || answer.install !== undefined, reason: reason as MoveUnavailable | null, status };
-}
-
-type StartOutcome = { outcome: "started" } | { outcome: "refused"; code: string; message: string } | { outcome: "unknown"; message: string };
-
-async function startMove(manager: MachineManager, id: string, revision: string): Promise<StartOutcome> {
-  const machine = manager.list().find((entry) => entry.id === id);
-  if (!machine) return { outcome: "refused", code: "machine_not_found", message: "This PC is not in the list." };
-  if (machine.kind === "local") return { outcome: "refused", code: "move_unavailable", message: "Move this PC from Settings > About." };
-  if (machine.kind === "hc") return { outcome: "refused", code: "move_unavailable", message: "This PC is a machine of herdr-core: it has no herdr session to move." };
-  const endpoint = manager.endpoint(id);
-  if (!endpoint) return { outcome: "refused", code: "machine_offline", message: "This PC is disconnected." };
-  let response: Response;
-  try {
-    response = await fetch(`${endpoint.url}/api/runtime/move`, {
-      method: "POST", body: JSON.stringify({ revision }), redirect: "error", signal: AbortSignal.timeout(75_000),
-      headers: { authorization: `Bearer ${endpoint.token}`, "content-type": "application/json", "x-herdr-update": "1" },
-    });
-  } catch {
-    // the start may have reached that PC before its answer was lost: not a refusal
-    return { outcome: "unknown", message: MOVE_UNKNOWN };
-  }
-  if (response.status === 202) { await discard(response); manager.moveOfferSoon(id); return { outcome: "started" }; }
-  // a gateway between here and that PC (the relay, a tunnel) may lose the answer after the PC took the start
-  if (response.status === 502 || response.status === 504) { await discard(response); manager.moveOfferSoon(id); return { outcome: "unknown", message: MOVE_UNKNOWN }; }
-  const body = await readCapped(response, REMOTE_LIMITS.bridgeError).catch(() => null);
-  const code = answerCode(body);
-  if (tooOldToMove(response.status, code)) return { outcome: "refused", code: "pc_update_required", message: PC_UPDATE_REQUIRED };
-  let message: unknown;
-  try { message = body ? parseJson<{ error?: { message?: unknown } }>(body).error?.message : undefined; } catch { message = undefined; }
-  return {
-    outcome: "refused",
-    code: code?.slice(0, 64) ?? "move_failed",
-    message: typeof message === "string" ? message.slice(0, 300) : `That PC answered ${response.status}.`,
-  };
-}
-
-export async function moveAll(manager: MachineManager, plans: { machine_id: string; revision: string }[]): Promise<MoveAllResponse> {
-  const answers = await Promise.all(plans.map(async ({ machine_id, revision }) => ({ machine_id, ...await startMove(manager, machine_id, revision) })));
-  const answer: MoveAllResponse = { started: [], refused: [], unknown: [] };
-  for (const entry of answers) {
-    if (entry.outcome === "started") answer.started.push(entry.machine_id);
-    else if (entry.outcome === "refused") answer.refused.push({ machine_id: entry.machine_id, code: entry.code, message: entry.message });
-    else answer.unknown.push({ machine_id: entry.machine_id, message: entry.message });
-  }
-  return answer;
-}
-
-export function moveAllPlans(body: unknown, most: number): { machine_id: string; revision: string }[] | null {
-  if (!isJsonObject(body) || !Array.isArray(body.plans) || body.plans.length > most) return null;
-  const plans: { machine_id: string; revision: string }[] = [];
-  for (const plan of body.plans) {
-    if (!isJsonObject(plan) || typeof plan.machine_id !== "string" || plan.machine_id === "" || typeof plan.revision !== "string" || plan.revision === "") return null;
-    if (plans.some((seen) => seen.machine_id === plan.machine_id)) return null;
-    plans.push({ machine_id: plan.machine_id, revision: plan.revision });
-  }
-  return plans;
 }

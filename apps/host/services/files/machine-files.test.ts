@@ -169,10 +169,10 @@ describe("the files of another machine of herdr-core (#4905, #4504)", () => {
     expect(await error(await old(`/api/fs/stat?path=${q(join(folder, "a.txt"))}`))).toEqual([501, "unsupported"]);
   });
 
-  it("still refuses what is not read there yet: diffs, git, Markdown lists, searches, new folders and edits", async () => {
+  it("still refuses what is not read there yet: diffs, pull requests, Markdown lists, searches, new folders and edits", async () => {
     const ask = serve(core().hc);
     for (const [path, init] of [
-      ["/api/workspace/diff/files?pane_id=t1", {}], ["/api/workspace/git/log?pane_id=t1", {}], ["/api/workspace/pr?pane_id=t1", {}],
+      ["/api/workspace/diff/files?pane_id=t1", {}], ["/api/workspace/pr?pane_id=t1", {}],
       ["/api/pane/files?pane_id=t1", {}], ["/api/pane/docs?pane_id=t1", {}], [`/api/fs/text?pane_id=t1&path=a.txt`, {}],
       ["/api/workspace/directories", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: folder, name: "made" }) }],
     ] as const) {

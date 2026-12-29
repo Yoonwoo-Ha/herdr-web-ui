@@ -360,10 +360,6 @@ machines/legacy-relay/:id  DELETE
   wrong  405 method_not_allowed "Use GET or DELETE"
   beside 1 49 53 5 2 2 1 1 1 53 53 2 54 53 53
 
-machines/runtime/move-all  POST
-  wrong  405 method_not_allowed "Use POST"
-  beside 1 49 49 49 2 2 1 1 1 49 49 2 24 25 49
-
 machines/settings  GET
   wrong  405 method_not_allowed "Use GET"
   beside 1 49 49 5 2 2 1 1 1 49 49 2 4 5 49
@@ -606,13 +602,6 @@ pane/split  POST
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
   beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
-
-pane/summary  GET
-  lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 17 17 15
 
 pane/swap  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -958,27 +947,6 @@ workspace/git-resolve  POST
   wrong  400 method_not_allowed "use POST"
   beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
-workspace/git/branches  GET
-  lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 79 80 80 15 2 2 1 1 14 80 80 2 81 81 80
-
-workspace/git/log  GET
-  lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 79 80 80 15 2 2 1 1 14 80 80 2 81 81 80
-
-workspace/git/show  GET
-  lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 79 80 80 15 2 2 1 1 14 80 80 2 81 81 80
-
 workspace/github/sign-in  POST
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
@@ -1247,9 +1215,6 @@ No route has these paths:
   GET    404 not_found "unknown endpoint <path>"
 
 "runtime/move/other"
-  GET    404 not_found "unknown endpoint <path>"
-
-"runtime/move-all"
   GET    404 not_found "unknown endpoint <path>"
 
 "fleet"

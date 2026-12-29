@@ -1,5 +1,5 @@
 /**
- * Lightweight, read-only `.git` metadata inspection for workspace-switch endpoints (diff, log, PR,
+ * Lightweight, read-only `.git` metadata inspection for workspace-switch endpoints (diff, PR,
  * favicon). Reads `.git`, `HEAD`, `index`, and `refs/` directly from disk in ~0.1 ms with zero
  * subprocess spawns, falling back to `git` on anything non-standard (reftable, symlinks, custom
  * git binary, etc.).

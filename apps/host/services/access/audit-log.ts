@@ -171,7 +171,7 @@ function targetOf(fields: Record<string, unknown>, into: Record<string, string>)
 /** Requests that change nothing but the asking client's own bookkeeping, or only where a pane's view is scrolled to. */
 const QUIET = new Set(["/api/telemetry", "/api/connection-diagnostics", "/api/seen", "/api/devices/joins/seen", "/api/usage/statusline", "/api/pane/scroll"]);
 /** Reads of a file's or a change's contents, logged like an action. */
-const READS = new Set(["/api/fs/file", "/api/fs/text", "/api/workspace/diff/file", "/api/workspace/git/show", "/ws"]);
+const READS = new Set(["/api/fs/file", "/api/fs/text", "/api/workspace/diff/file", "/ws"]);
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const BROWSER_PANEL = /^\/api\/browser-panels\/([^/]+)/;
 

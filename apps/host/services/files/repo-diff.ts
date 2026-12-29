@@ -26,7 +26,7 @@ import { lstat, open, readlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { RepoBranchComparison, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffRepository, RepoDiffScope, RepoDiffStatus } from "../../../../packages/protocol/protocol.ts";
-import { gitEnvironment as buildGitEnvironment } from "../../../../packages/hc/worktrees.ts";
+import { gitEnvironment } from "../../../../packages/hc/worktrees.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
 import { folderToTrust, NOT_TRUSTED } from "./git-refusal.ts";
@@ -50,32 +50,25 @@ export interface RepoDiffOptions {
   maxListBytes?: number;
   maxPatchBytes?: number;
   maxRefs?: number;
-  /**
-   * Never fetch an object a partial clone is missing (git 2.44+ honours this). The history routes
-   * set it: a commit or message is there or it is not. The diff routes leave it off, as a patch of
-   * an older commit in a blobless clone needs its contents fetched.
-   */
-  noLazyFetch?: boolean;
 }
 
 /** A refusal in the API's own words: it never carries git's stderr. */
-export class RepoDiffError extends Error {
+class RepoDiffError extends Error {
   constructor(readonly code: string, message: string, readonly status: number) { super(message); }
 }
 
-export interface GitRun { code: number | null; stdout: string; overflow: boolean }
+interface GitRun { code: number | null; stdout: string; overflow: boolean }
 
-export interface Context {
+interface Context {
   git: string;
   deadlineMs: number;
   maxFiles: number;
   maxListBytes: number;
   maxPatchBytes: number;
   maxRefs: number;
-  noLazyFetch: boolean;
 }
 
-export function contextOf(options: RepoDiffOptions): Context {
+function contextOf(options: RepoDiffOptions): Context {
   return {
     git: options.git ?? "git",
     deadlineMs: options.deadlineMs ?? REPO_DIFF_DEADLINE_MS,
@@ -83,19 +76,16 @@ export function contextOf(options: RepoDiffOptions): Context {
     maxListBytes: options.maxListBytes ?? REPO_DIFF_MAX_LIST_BYTES,
     maxPatchBytes: options.maxPatchBytes ?? REPO_DIFF_MAX_PATCH_BYTES,
     maxRefs: options.maxRefs ?? REPO_DIFF_MAX_REFS,
-    noLazyFetch: options.noLazyFetch ?? false,
   };
 }
 
-const gitEnvironment = (noLazyFetch: boolean): Record<string, string> => buildGitEnvironment({ noLazyFetch });
-
 /** One git process in `cwd`: stdout up to `maxBytes`, killed at the deadline or once it prints more. */
-export async function runGit(context: Context, cwd: string, args: string[], maxBytes: number): Promise<GitRun> {
+async function runGit(context: Context, cwd: string, args: string[], maxBytes: number): Promise<GitRun> {
   // an empty core.fsmonitor turns the hook off in every git: before 2.36, `false` names a program to run
   const argv = [context.git, "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.quotePath=false", "-c", "core.fsmonitor=", "-c", "color.ui=never", "-C", cwd, ...args];
   let proc: Bun.Subprocess<"ignore", "pipe", "ignore">;
   try {
-    proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore", env: gitEnvironment(context.noLazyFetch) });
+    proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore", env: gitEnvironment() });
   } catch {
     throw new RepoDiffError("git_unavailable", "git could not be started on this PC", 503);
   }
@@ -153,7 +143,7 @@ function readUnbornBranch(gitDir: string): string | null {
   return null;
 }
 
-export async function repositoryOf(context: Context, cwd: string): Promise<RepoDiffRepository> {
+async function repositoryOf(context: Context, cwd: string): Promise<RepoDiffRepository> {
   if (context.git === "git") {
     const fast = fastGitInfo(cwd);
     if (fast !== null) return fast.repository;
@@ -182,15 +172,15 @@ export async function repositoryOf(context: Context, cwd: string): Promise<RepoD
 
 const REVISION = /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/;
 /** A full git object id: 40 hex digits (SHA-1) or 64 (SHA-256), nothing between. */
-export const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /**
  * The tree with nothing in it, in each object format git has (SHA-1, SHA-256): what a root commit's
  * changes are read against. git knows it in every repository of its format without storing it.
  */
-export const EMPTY_TREE_OIDS: readonly string[] = ["4b825dc642cb6eb9a060e54bf8d69288fbee4904", "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"];
+const EMPTY_TREE_OIDS: readonly string[] = ["4b825dc642cb6eb9a060e54bf8d69288fbee4904", "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"];
 /** A branch as the picker offers it, by its full name: one that `git check-ref-format` accepts names that ref and nothing else. */
 const FULL_REFNAME = /^refs\/(?:heads|remotes)\/[^\0-\x1f\x7f]+$/;
-export const MAX_REFNAME_BYTES = 1_024;
+const MAX_REFNAME_BYTES = 1_024;
 
 /**
  * A revision that names one commit and is no option, range or path: a short expression such as
@@ -198,7 +188,7 @@ export const MAX_REFNAME_BYTES = 1_024;
  * any length up to the cap) a short expression does not allow; git's own refname rules hold it to
  * a name, so `..`, `@{`, `~`, `^`, `:` and spaces stay refused.
  */
-export async function checkRevision(context: Context, root: string, name: string, value: string): Promise<void> {
+async function checkRevision(context: Context, root: string, name: string, value: string): Promise<void> {
   if (REVISION.test(value) && !value.includes("..")) return;
   if (FULL_REFNAME.test(value) && Buffer.byteLength(value) <= MAX_REFNAME_BYTES && (await runGit(context, root, ["check-ref-format", value], 1024)).code === 0) return;
   throw new RepoDiffError("invalid_revision", `${name} must name one commit: a hash, a branch, a tag or an expression such as HEAD~1`, 400);
@@ -211,7 +201,7 @@ async function resolveCheckedRevision(context: Context, root: string, name: stri
   return oid;
 }
 
-export async function resolveRevision(context: Context, root: string, name: string, value: string): Promise<string> {
+async function resolveRevision(context: Context, root: string, name: string, value: string): Promise<string> {
   await checkRevision(context, root, name, value);
   return resolveCheckedRevision(context, root, name, value);
 }
@@ -810,7 +800,7 @@ export async function repoDiffRefs(cwd: string, options: RepoDiffOptions = {}): 
 }
 
 /** `error` as the person is told it: git's words are dropped by `runGit`, so a repository git does not trust is asked for here. A 400 is about the request alone. */
-export async function repoRefusal(error: unknown, cwd: string): Promise<unknown> {
+async function repoRefusal(error: unknown, cwd: string): Promise<unknown> {
   if (!(error instanceof RepoDiffError) || error.status === 400 || error.code === "git_unavailable" || error.code === "git_timeout") return error;
   return await folderToTrust(cwd) === null ? error : new RepoDiffError(NOT_TRUSTED.code, NOT_TRUSTED.message, NOT_TRUSTED.status);
 }

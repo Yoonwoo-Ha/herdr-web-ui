@@ -67,7 +67,7 @@ const STRAY = [
   "pane", "pane/", "pane/other", "tab/other", "workspace/other", "workspace/diff", "workspace/diff/", "workspace/diff/other", "workspace/git", "workspace/git/other",
   "workspace/github", "workspace/github/other", "workspace/pr/other", "workspace/prs/other", "worktree/other", "fs", "fs/", "fs/other", "session-other", "sessions", "sessions/other",
   "agent/other", "agents-other", "agents/other", "integrations-other", "integrations/other", "layout/other", "commands", "commands/other", "delegations/other",
-  "plugin/other", "plugins/other", "usage/other", "relay/other", "runtime/other", "runtime/move/other", "runtime/move-all", "fleet",
+  "plugin/other", "plugins/other", "usage/other", "relay/other", "runtime/other", "runtime/move/other", "fleet",
   ...RETIRED, "account/other",
   ...[7, 8, 64, 65].flatMap((length) => [`browser-panels/${"p".repeat(length)}`, `browser-panels/${"p".repeat(length)}/control`]),
   "browser-panels/bp.0123456789", `browser-panels/${PANEL}/other`, `browser-panels/${PANEL}/control/other`,

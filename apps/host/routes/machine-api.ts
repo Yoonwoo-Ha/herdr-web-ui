@@ -12,7 +12,6 @@ import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts
 import { updateRequestAllowed } from "../services/updates/update-api.ts";
 import { crossSiteFileRead } from "../services/files/file-view.ts";
 import { withoutHiddenTokens } from "../herdr-host/herdr-sidebar.ts";
-import { moveAll, moveAllPlans } from "../services/machines/remote-move.ts";
 import { ADDRESS_PC_WORDS, AddressPcError } from "../services/machines/address-pc.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
@@ -272,16 +271,6 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       setRequestRoute("/api/machines/settings");
       if (request.method !== "GET") return fail("method_not_allowed", "Use GET", 405);
       return jsonResponse(manager.settings());
-    }
-    if (parts[0] === "runtime" && parts[1] === "move-all" && parts.length === 2) {
-      setRequestRoute("/api/machines/runtime/move-all");
-      if (readOnly) return fail("read_only", "this device can only watch", 403);
-      if (!owner) return fail("forbidden", MOVE_OWNER_ONLY, 403);
-      if (request.method !== "POST") return fail("method_not_allowed", "Use POST", 405);
-      if (!updateRequestAllowed(request)) return fail("forbidden", MOVE_FROM_PAGE, 403);
-      const plans = moveAllPlans(await request.json().catch(() => null), manager.list().length);
-      if (!plans) return fail("invalid_body", "Expected { plans: [{ machine_id, revision }] }, each PC once", 400);
-      return jsonResponse(await moveAll(manager, plans), 202);
     }
     const id = parts[0]!;
     if (parts.length === 2 && parts[1] === "update") {

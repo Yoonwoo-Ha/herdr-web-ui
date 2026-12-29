@@ -214,7 +214,7 @@ describe("verify-pending-lease enforcement", () => {
 
     const routesCaller = CALLER_PATTERNS.find((entry) => entry.file === "apps/host/routes/workspace-routes.ts")!;
     const routes = read("apps/host/routes/workspace-routes.ts");
-    expect(extractLeaseCallerSlice("apps/host/routes/workspace-routes.ts", `${routes}\nfunction extraGitRoute() { return "/api/workspace/git/log"; }\n`, routesCaller.pattern))
+    expect(extractLeaseCallerSlice("apps/host/routes/workspace-routes.ts", `${routes}\nfunction extraGitRoute() { return "/api/workspace/other"; }\n`, routesCaller.pattern))
       .toBe(extractLeaseCallerSlice("apps/host/routes/workspace-routes.ts", routes, routesCaller.pattern));
     expect(extractLeaseCallerSlice(routesCaller.file, routes.replace("ask: askFirstMessage", "ask: wrongPage"), routesCaller.pattern))
       .not.toBe(extractLeaseCallerSlice(routesCaller.file, routes, routesCaller.pattern));

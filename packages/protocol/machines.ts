@@ -134,15 +134,6 @@ export type PcMoveStatus =
   | { state: "idle" | "waiting" | "done" }
   | Extract<MoveStatus, { state: "moving" }>
   | { state: "rolled_back" | "interrupted"; left: number };
-/**
- * Its 202 answer: the PCs whose move started (each waits for its own busy panes), why the others did not,
- * and those whose answer never came: the start may have reached them, so their move status says.
- */
-export interface MoveAllResponse {
-  started: string[];
-  refused: { machine_id: string; code: string; message: string }[];
-  unknown: { machine_id: string; message: string }[];
-}
 export function pcAlertKey(machine: Pick<Machine, "name" | "relay" | "server_id">): string {
   return machine.relay?.server_id ?? machine.server_id ?? machine.name;
 }

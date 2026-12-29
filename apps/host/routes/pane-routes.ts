@@ -9,7 +9,6 @@ import { ConversationReadPending, ConversationUnavailable, HistoryChanged, toolO
 import { conversationImage } from "../panes/transcript-images.ts";
 import { unavailableReason } from "../agents/common/conversation-shared.ts";
 import { MAX_SEARCH_QUERY, searchPattern, type ConversationSearchResponse } from "../../../packages/protocol/conversation-search.ts";
-import { PANE_SUMMARY_DEADLINE_MS, PANE_SUMMARY_KEEP_MS, PANE_SUMMARY_MAX_IDS, PANE_SUMMARY_PANE_MS, summaryOf, type PaneSummaries, type PaneSummary } from "../../../packages/protocol/pane-summary.ts";
 import { searchConversationPages } from "../panes/conversation-search.ts";
 import { OPENCODE_TOOL_REF } from "../agents/opencode/opencode.ts";
 import { HerdrError, integrationList, layoutSetSplitRatio, paneClear, paneFind, paneFocus, paneGet, paneMoveBeside, paneRead, paneRename, paneResize, paneScroll, paneScrollInfo, paneSelectionRead, paneSplit, paneSwap, paneSwapWith, paneZoom } from "../herdr/client.ts";
@@ -23,44 +22,6 @@ import { ConversationDiagnostics } from "../panes/conversation-diagnostics.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
 
 const conversationDiagnostics = new ConversationDiagnostics();
-
-const PANE_SUMMARY_CONCURRENCY = 6;
-const PANE_SUMMARY_CACHE_MAX = 128;
-
-interface SummaryReadEntry {
-  read: Promise<PaneSummary | null | undefined>;
-  startedAt: number;
-  waiting: number;
-  leftBehind: boolean;
-}
-interface SummaryStore {
-  readonly reads: Map<string, SummaryReadEntry>;
-  readonly cache: Map<string, { value: PaneSummary | null; settledAt: number }>;
-}
-const summaryStores = new WeakMap<AgentController, SummaryStore>();
-
-function summaryStoreFor(agents: AgentController): SummaryStore {
-  let store = summaryStores.get(agents);
-  if (!store) {
-    store = { reads: new Map(), cache: new Map() };
-    summaryStores.set(agents, store);
-  }
-  return store;
-}
-
-function invalidatePaneSummary(agents: AgentController, paneId: string): void {
-  summaryStores.get(agents)?.cache.delete(paneId);
-}
-
-function cachePaneSummary(store: SummaryStore, paneId: string, value: PaneSummary | null, settledAt: number): void {
-  store.cache.delete(paneId);
-  store.cache.set(paneId, { value, settledAt });
-  while (store.cache.size > PANE_SUMMARY_CACHE_MAX) {
-    const oldest = store.cache.keys().next().value;
-    if (oldest === undefined) break;
-    store.cache.delete(oldest);
-  }
-}
 
 const INTEGRATION_BOUND = new Set(["opencode", "grok"]);
 const READ_AGENTS = new Set(["claude", "codex", "pi", "omp", "omo", "dsh", "dsh-tui", "grok", "agy", "opencode", "hermes"]);
@@ -338,85 +299,6 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     }
   }
 
-  if (pathname === "/api/pane/summary") {
-    setRequestRoute(pathname);
-    if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
-    const paneIds = [...new Set(url.searchParams.getAll("pane_id").filter((id) => id.trim() !== ""))];
-    if (paneIds.length === 0) return badRequest("missing_pane_id", "pane_id query parameter is required");
-    if (paneIds.length > PANE_SUMMARY_MAX_IDS) return badRequest("too_many_panes", `at most ${PANE_SUMMARY_MAX_IDS} pane_id values`);
-    // no prototype: a pane id such as `__proto__` is a key like any other
-    const summaries: PaneSummaries["summaries"] = Object.create(null);
-    const deadline = Date.now() + PANE_SUMMARY_DEADLINE_MS;
-    let leave = (): void => {};
-    const gone = new Promise<"gone">((resolve) => { leave = () => resolve("gone"); });
-    if (request.signal.aborted) leave(); else request.signal.addEventListener("abort", leave, { once: true });
-    const store = summaryStoreFor(agents);
-    const nowStart = Date.now();
-    for (const [paneId, entry] of store.cache) if (nowStart - entry.settledAt >= PANE_SUMMARY_KEEP_MS) store.cache.delete(paneId);
-    const results = new Array<PaneSummary | null | undefined>(paneIds.length);
-    let nextIndex = 0;
-    try {
-      const worker = async (): Promise<void> => {
-        for (;;) {
-          if (request.signal.aborted) return;
-          const index = nextIndex;
-          if (index >= paneIds.length) return;
-          const now = Date.now();
-          const left = deadline - now;
-          if (left <= 0) return;
-          nextIndex = index + 1;
-          const paneId = paneIds[index]!;
-          const cached = store.cache.get(paneId);
-          if (cached !== undefined) {
-            if (now - cached.settledAt < PANE_SUMMARY_KEEP_MS) {
-              store.cache.delete(paneId);
-              store.cache.set(paneId, cached);
-              results[index] = cached.value;
-              continue;
-            }
-            store.cache.delete(paneId);
-          }
-          const running = store.reads.get(paneId);
-          let entry: SummaryReadEntry;
-          if (running !== undefined && now - running.startedAt < PANE_SUMMARY_DEADLINE_MS) entry = running;
-          else {
-            const started: SummaryReadEntry = {
-              read: agents.conversation(paneId, { prompts: 1 })
-                .then((conversation) => summaryOf(conversation.turns))
-                .catch((error: unknown) => error instanceof ConversationUnavailable ? null : undefined)
-                .then((value) => {
-                  if (store.reads.get(paneId) === started) {
-                    if (value !== undefined) cachePaneSummary(store, paneId, value, Date.now());
-                    store.reads.delete(paneId);
-                  }
-                  return value;
-                }),
-              startedAt: now, waiting: 0, leftBehind: false,
-            };
-            store.reads.set(paneId, started);
-            entry = started;
-          }
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), Math.min(PANE_SUMMARY_PANE_MS, left)); });
-          entry.waiting++;
-          const summary = await Promise.race([entry.read, late, gone]);
-          entry.waiting--;
-          clearTimeout(timer);
-          if (summary === "late" || summary === "gone") entry.leftBehind = true;
-          if (summary === "gone") return;
-          if (summary === "late" || summary === undefined) continue;
-          results[index] = summary;
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(PANE_SUMMARY_CONCURRENCY, paneIds.length) }, () => worker()));
-    } finally {
-      request.signal.removeEventListener("abort", leave);
-    }
-    for (let i = 0; i < paneIds.length; i++) if (results[i] !== undefined) summaries[paneIds[i]!] = results[i]!;
-    const skipped = nextIndex < paneIds.length ? paneIds.slice(nextIndex) : undefined;
-    return jsonResponse({ server_time: new Date().toISOString(), summaries, skipped } satisfies PaneSummaries, 200, { "cache-control": "no-store" });
-  }
-
   if (pathname === "/api/pane/conversation") {
     setRequestRoute(pathname);
     const paneId = url.searchParams.get("pane_id");
@@ -485,7 +367,6 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
         if (keys.length === 1 && keys[0] === "ctrl+c") await agents.interrupt(paneId, options);
         else await agents.send(paneId, { keys }, options);
       }
-      invalidatePaneSummary(agents, paneId);
       return jsonResponse({ ok: true });
     } catch (error) {
       return errorResponse(error);
@@ -500,7 +381,6 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     if (typeof payload.pane_id !== "string" || !payload.pane_id.trim()) return badRequest("missing_pane_id", "pane_id is required");
     try {
       await agents.sessions.close({ paneId: payload.pane_id });
-      invalidatePaneSummary(agents, payload.pane_id);
       options.broadcastAll?.({ type: "session-changed" });
       return jsonResponse({ ok: true });
     } catch (error) {

@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { createSocket } from "node:dgram";
 import { bounded, deferred } from "../../../packages/protocol/time.test-helpers.ts";
-import {
-  decodeMdnsAnnouncements, decodeMdnsQuestions, DirectMdnsAdvertiser, discoverDirectMdns,
-  encodeMdnsAnnouncement, encodeMdnsQuery, instanceName, isMdnsLanIpv4, mdnsCarriersFor, OVIS_MDNS_SERVICE,
-} from "./mdns.ts";
+import { decodeMdnsQuestions, DirectMdnsAdvertiser, encodeMdnsAnnouncement, instanceName, isMdnsLanIpv4, OVIS_MDNS_SERVICE } from "./mdns.ts";
+import { decodeMdnsAnnouncements, discoverDirectMdns, encodeMdnsQuery, mdnsCarriersFor } from "./mdns.test-helpers.ts";
 
 const SERVER_ID = "0123456789abcdef0123456789abcdef";
 const OTHER_ID = "fedcba9876543210fedcba9876543210";

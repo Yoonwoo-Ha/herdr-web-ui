@@ -9,7 +9,6 @@ import type { ApiError, RepoBranchComparison, RepoDiffFileList, RepoDiffFilePatc
 import { DeviceStore } from "../access/devices.ts";
 import { createServer } from "../../index.ts";
 import { REPO_DIFF_CONTEXT_LINES, REPO_DIFF_MAX_FILES, REPO_DIFF_MAX_LIST_BYTES, REPO_DIFF_MAX_PATCH_BYTES, REPO_DIFF_MAX_REFS, clearRepoDiffCache, repoDiffFile, repoDiffFiles, repoDiffRefs, repoDiffResponse } from "./repo-diff.ts";
-import { repoLogResponse } from "./repo-log.ts";
 import { asAnotherAccounts } from "./git-refusal.fixture.ts";
 import { testGitEnv } from "../../../../scripts/test-git.ts";
 
@@ -51,10 +50,40 @@ const parsed = (patch: string | null) => parsePatchFiles(patch ?? "", { throwOnE
 
 const UNICODE = "dir with space/ünï 文件.txt";
 
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+describe("a commit's changes", () => {
+  it("are read for a root commit against the empty tree, which is a base only", async () => {
+    const root = repository("root-commit");
+    writeFileSync(join(root, "a.txt"), "root commit\n");
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "first");
+    const list = await repoDiffFiles(root, query({ scope: "commit", base: EMPTY_TREE, head: "HEAD" }));
+    expect(list.files.map((file) => [file.path, file.status])).toEqual([["a.txt", "added"]]);
+    expect((await repoDiffFile(root, query({ scope: "commit", base: EMPTY_TREE, head: "HEAD", path: "a.txt" }))).patch).toContain("\n+root commit\n");
+    await expect(repoDiffFiles(root, query({ scope: "commit", base: "HEAD", head: EMPTY_TREE }))).rejects.toMatchObject({ code: "revision_not_found" });
+  });
+
+  it("are read in a partial clone that has to fetch an older commit's contents", async () => {
+    const remote = repository("promisor");
+    for (const text of ["older", "shared"]) {
+      writeFileSync(join(remote, "a.txt"), `${text}\n`);
+      git(remote, "add", ".");
+      git(remote, "commit", "-q", "-m", text);
+    }
+    git(remote, "config", "uploadpack.allowFilter", "true");
+    git(remote, "config", "uploadpack.allowAnySHA1InWant", "true");
+    const clone = join(scratch, "partial");
+    git(scratch, "clone", "-q", "--filter=blob:none", `file://${remote}`, clone);
+    const older = await repoDiffFile(clone, query({ scope: "commit", base: "HEAD~1", head: "HEAD", path: "a.txt" }));
+    expect(older.patch).toContain("\n-older\n+shared\n");
+  });
+});
+
 describe("a repository of another account (#7535)", () => {
   const code = async (answer: Response) => ((await answer.json()) as ApiError).error?.code ?? null;
 
-  it("is told as one git does not trust, by the changes and by the history", async () => {
+  it("is told as one git does not trust, by the changes", async () => {
     const root = repository("another-accounts");
     writeFileSync(join(root, "a.txt"), "a\n");
     git(root, "add", ".");
@@ -66,7 +95,6 @@ describe("a repository of another account (#7535)", () => {
       for (const scope of ["workspace", "staged"]) expect([scope, await code(await repoDiffResponse("files", root, query({ scope })))]).toEqual([scope, "repository_not_trusted"]);
       expect(await code(await repoDiffResponse("file", root, query({ path: "a.txt" })))).toBe("repository_not_trusted");
       expect(await code(await repoDiffResponse("refs", root, query()))).toBe("repository_not_trusted");
-      for (const kind of ["log", "branches"] as const) expect([kind, await code(await repoLogResponse(kind, root, query()))]).toEqual([kind, "repository_not_trusted"]);
     });
   });
 
@@ -79,9 +107,6 @@ describe("a repository of another account (#7535)", () => {
       const said = async (answer: Response) => [answer.status, await code(answer)];
       expect(await said(await repoDiffResponse("files", root, query({ scope: "bogus" })))).toEqual([400, "invalid_scope"]);
       expect(await said(await repoDiffResponse("files", root, query({ scope: "commit", base: "a..b" })))).toEqual([400, "invalid_revision"]);
-      expect(await said(await repoLogResponse("log", root, query({ limit: "none" })))).toEqual([400, "invalid_limit"]);
-      expect(await said(await repoLogResponse("log", root, query({ oid: "abc" })))).toEqual([400, "invalid_revision"]);
-      expect(await said(await repoLogResponse("show", root, query()))).toEqual([400, "invalid_revision"]);
       // a well-formed one still hears of the repository, by a full branch name too
       for (const base of ["main", "refs/heads/main"]) expect(await said(await repoDiffResponse("files", root, query({ scope: "commit", base })))).toEqual([409, "repository_not_trusted"]);
     });

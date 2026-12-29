@@ -21,7 +21,7 @@ import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts"
 import { visitSurface } from "../services/telemetry-records.ts";
 import type { TelemetryIngress } from "../../../packages/protocol/telemetry.ts";
 
-const OTHER_MACHINE_FILES = /^\/api\/(?:fs\/|pane\/(?:files|docs|image)$|workspace\/(?:diff\/|git\/|git-resolve$|clone$|directories$|prs?$|pr\/))/;
+const OTHER_MACHINE_FILES = /^\/api\/(?:fs\/|pane\/(?:files|docs|image)$|workspace\/(?:diff\/|git-resolve$|clone$|directories$|prs?$|pr\/))/;
 
 // the panes' files are on another machine: this disk's would be shown, listed, diffed or written as theirs,
 // so what is read there is read there (herdr-core/machine-files.ts), and the rest is refused

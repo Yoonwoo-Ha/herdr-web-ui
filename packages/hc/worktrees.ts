@@ -94,8 +94,6 @@ const STRIPPED_GIT_VARS = new Set([
 export interface GitEnvironmentOptions {
   /** Set `GIT_OPTIONAL_LOCKS=0` for read-only git queries (default: true). */
   readonly optionalLocks?: boolean;
-  /** Set `GIT_NO_LAZY_FETCH=1` to avoid network fetches on partial clones. */
-  readonly noLazyFetch?: boolean;
 }
 
 /**
@@ -103,7 +101,7 @@ export interface GitEnvironmentOptions {
  * repository overrides inherited from a hook or test runner and disables interactive prompts.
  */
 export function gitEnvironment(options: GitEnvironmentOptions = {}): Record<string, string> {
-  const { optionalLocks = true, noLazyFetch = false } = options;
+  const { optionalLocks = true } = options;
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value === undefined || STRIPPED_GIT_VARS.has(name)) continue;
@@ -113,7 +111,6 @@ export function gitEnvironment(options: GitEnvironmentOptions = {}): Record<stri
     ...env,
     GIT_TERMINAL_PROMPT: "0",
     ...(optionalLocks ? { GIT_OPTIONAL_LOCKS: "0" } : {}),
-    ...(noLazyFetch ? { GIT_NO_LAZY_FETCH: "1" } : {}),
     LC_ALL: "C",
   };
 }

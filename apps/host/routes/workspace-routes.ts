@@ -27,7 +27,6 @@ import { PullRequestError, githubCliStatus, isValidPullRequestRepo, mergeInputOf
 import { GITHUB_SIGN_IN_COMMAND, type GitHubSignInStarted } from "../../../packages/protocol/pull-request.ts";
 import { inputController, ovisWriter } from "../terminal/input-ledger.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
-import { repoLogResponse } from "../services/files/repo-log.ts";
 import { leavesNobody } from "../../../packages/api/worktrees.ts";
 
 /**
@@ -169,16 +168,6 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     const cwd = await routeFolder(url.searchParams.get("pane_id"), (url.searchParams.get("directory") ?? "").trim());
     if (cwd instanceof Response) return cwd;
     return repoDiffResponse(pathname.endsWith("/files") ? "files" : pathname.endsWith("/refs") ? "refs" : "file", cwd, url.searchParams);
-  }
-
-  if (pathname === "/api/workspace/git/log" || pathname === "/api/workspace/git/branches" || pathname === "/api/workspace/git/show") {
-    setRequestRoute(pathname);
-    if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
-    // commit messages and branch names are the repository's contents, read like its changes
-    if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "A repository's history is read from this app" } }, 403);
-    const cwd = await routeFolder(url.searchParams.get("pane_id"), (url.searchParams.get("directory") ?? "").trim());
-    if (cwd instanceof Response) return cwd;
-    return repoLogResponse(pathname.endsWith("/log") ? "log" : pathname.endsWith("/branches") ? "branches" : "show", cwd, url.searchParams);
   }
 
   // Git / Issue / PR target resolution, repository cloning, and open PR overview across workspaces (#585)

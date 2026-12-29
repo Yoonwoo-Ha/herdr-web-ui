@@ -127,8 +127,5 @@ plan, wait and stops; this server forwards that PC's own `/api/runtime/move` rou
 the owner's Tailscale login, or from a device paired to drive: the plan names every pane's folder and
 conversation. An open LAN visitor and a device that only watches are refused.
 
-**Move all PCs** starts each listed PC's move at once from the plans the person previewed. A PC whose
-answer never came may still have started: look at its move status before trying again.
-
 A PC whose Ovis is too old for these routes is answered 409 `pc_update_required`: update Ovis on that
 PC first.

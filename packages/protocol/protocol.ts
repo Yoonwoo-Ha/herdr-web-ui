@@ -352,11 +352,6 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         same pages; a few pages per answer, `cursor` goes on as `before` with the answer's
  *         history_id. 409 history_changed, 503 conversation_read_pending as above; a pane with no
  *         readable store answers no matches, one that loses it after a page was read 409 history_changed.)
- *  GET    /api/pane/summary?pane_id=&pane_id=... -> PaneSummaries (each pane's last words for a
- *         list row, read pane after pane within PANE_SUMMARY_DEADLINE_MS: a pane not read by then
- *         is left out, one not reached is also listed in skipped, and one with nothing said
- *         or no readable conversation is null. 400
- *         missing_pane_id, 400 too_many_panes past PANE_SUMMARY_MAX_IDS distinct ids)
  *  POST   /api/pane/close { pane_id }         -> { ok: true } (pane.close RPC; the collector's
  *         session-changed broadcast removes it from every client's sidebar)
  *  POST   /api/pane/rename { pane_id, label } -> { ok: true } (pane.rename; empty label clears it)
@@ -463,21 +458,6 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *  GET    /api/workspace/diff/refs?pane_id=&directory= -> RepoDiffRefs (the local and remote
  *         branches of that repository, as full refnames with their commits, for choosing a base:
  *         at most `limits.max_refs`, sorted, a remote's symbolic HEAD left out; nothing is fetched)
- *  GET    /api/workspace/git/log?pane_id=&directory=&ref=&oid=&skip=&limit= -> RepoLog
- *         (packages/protocol/repo-log.ts: a page of the history of `ref`, HEAD when absent, newest first,
- *         `limit` 1..100 commits (50 by default) from `skip`; each commit carries the branches,
- *         remote branches and tags at it by full refname. Later pages pass the first page's `oid`,
- *         so commits made in between do not shift them; `next_skip` is null on the last page. An
- *         empty page before the first commit. Read like the diff routes, with their folder
- *         resolution, errors and refusals; 400 invalid_limit / invalid_skip)
- *  GET    /api/workspace/git/branches?pane_id=&directory= -> RepoBranches (the local branches,
- *         the current one first and then by last commit, each with its upstream, how far ahead
- *         and behind it is and whether the upstream is gone; at most `limits.max_branches`)
- *  GET    /api/workspace/git/show?pane_id=&directory=&rev= -> RepoCommitDetail (one commit's
- *         whole message, up to `limits.max_message_bytes`, and the `base` its changes are read
- *         against with the diff routes in the commit scope: its first parent, or the empty tree
- *         for a root commit). The three are reached on another PC under /api/machines/<id>/,
- *         as the diff routes are
  *  GET    /api/workspace/pr?pane_id=&directory=&pr_number=&pr_repo= -> PullRequestView
  *         (packages/protocol/pull-request.ts: the pull request of the branch checked out in the
  *         pane's folder or `directory`, or the specific PR selected by `pr_number` (positive
@@ -786,7 +766,6 @@ export type { PlanStep, PanePlan } from "./plans.ts";
 
 export type { ConversationSearchMatch, ConversationSearchResponse } from "./conversation-search.ts";
 
-export type { PaneSummary, PaneSummaries } from "./pane-summary.ts";
 
 /** How far a pane's plan has got, for the sidebar: `current` names the step in progress. */
 export interface PlanSummary {
@@ -802,7 +781,6 @@ export type { DirectoryListing, CreateDirectoryRequest, DirectoryCreated } from 
 export type { FileKind, FileInfo, MarkdownDocument, PaneDocuments, ProjectFavicon } from "./files.ts";
 
 export type { RepoDiffScope, RepoBranchComparison, RepoDiffRefs, RepoDiffStatus, RepoDiffRepository, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch } from "./repo-diff.ts";
-export type { RepoPerson, RepoCommit, RepoLog, RepoBranch, RepoBranches, RepoCommitDetail } from "./repo-log.ts";
 
 export type { AgentKind } from "./agents.ts";
 
