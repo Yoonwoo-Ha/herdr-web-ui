@@ -856,11 +856,12 @@ printf 'all drawn'; exec cat\n`);
       const seen = { looks: 0, frames: new Set<string>(), mixed: [] as string[] }, canvas = document.querySelector("section.terminal .pane-canvas")!;
       Object.assign(window, { seen });
       new MutationObserver(() => {
-        const frames = new Set([...canvas.querySelectorAll(".ghostty-row")].flatMap((row) => /^frame (\d+) of it/.exec(row.textContent!)?.[1] ?? []));
+        const rows = [...canvas.querySelectorAll(".ghostty-row")].flatMap((row) => /^frame (\d+) of it/.exec(row.textContent!)?.[1] ?? []), frames = new Set(rows);
         if (frames.size === 0) return;
         seen.looks += 1;
         for (const frame of frames) seen.frames.add(frame);
-        if (frames.size > 1) seen.mixed.push([...frames].join("+"));
+        // also the first of them, over rows that were empty
+        if (frames.size > 1 || rows.length !== 12) seen.mixed.push(`${[...frames].join("+")} in ${rows.length} rows`);
       }).observe(canvas, { subtree: true, childList: true, characterData: true });
     });
     step("it draws");

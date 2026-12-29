@@ -336,22 +336,30 @@ export const TERMINAL_WAYS: Ways = {
     terminal.print(`${Array.from({ length: 300 }, (_, i) => `row ${i} end\r\n`).join("")}$ `);
     await open("/pc/mini/pane/flag/terminal");
     await shows(page, "row 299 end");
-    /** How far the rows stand from where whole ones do, and how high one is. */
-    const stands = (): Promise<{ off: number; high: number }> => canvas(page).evaluate((canvas) => {
-      const { top } = canvas.querySelector(".xterm-screen")!.getBoundingClientRect(), row = [...canvas.querySelectorAll(".ghostty-row")].find((row) => row.textContent!.trim())!.getBoundingClientRect(), off = Math.abs(row.top - top) % row.height;
-      return { off: Math.min(off, row.height - off), high: row.height };
-    });
-    ok((await stands()).off < 0.6);
+    /** How far the row of that text goes from where it stands by a small move, picture by picture until it rests, and how high it is. */
+    const goes = async (text: string): Promise<{ far: number[]; rests: number; height: number }> => {
+      await page.evaluate(`{ const row = () => [...document.querySelectorAll("section.terminal .pane-canvas .ghostty-row")].find((one) => one.textContent.includes(${JSON.stringify(text)}))?.getBoundingClientRect(), { top, height } = row();
+        globalThis.went = { far: [], height, moved: 0, looks: true }; const look = () => { const by = (row()?.top ?? Infinity) - top; if (by !== went.far.at(-1)) { went.far.push(by); went.moved = performance.now(); } if (went.looks) requestAnimationFrame(look); }; look(); }`);
+      const heard = page.evaluate("new Promise((done) => addEventListener('wheel', () => done(performance.now()), { once: true }))");
+      await page.evaluate("0");
+      await page.mouse.wheel(0, -7);
+      await heard;
+      // it glides on for a moment after the last move
+      await page.waitForTimeout(400);
+      await until(() => page.evaluate<boolean>("performance.now() - went.moved > 400"));
+      const { far, height } = await page.evaluate<{ far: number[]; height: number }>("(went.looks = false, went)");
+      return { far, rests: far.at(-1)!, height };
+    };
     await canvas(page).hover();
-    await page.mouse.wheel(0, -7);
-    await until(async () => { const { off } = await stands(); return off > 2; });
+    const { far, rests, height } = await goes("row 285 end");
+    ok(Math.max(...far) > 2 && far.every((by) => by > -1 && by < height - 2), `it went ${far.join(", ")} of ${height}`);
+    // nearer to where it stood than to the next one, it rests there on a whole row
+    ok(Math.abs(rests) < 0.6, `it rests at ${rests}`);
     // a program has a screen of its own, which has no line above
     terminal.print("\x1b[?1049h\x1b[Hits own screen");
     await shows(page, "its own screen");
-    await until(async () => (await stands()).off < 0.6);
-    await page.mouse.wheel(0, -7);
     await page.waitForTimeout(300);
-    ok((await stands()).off < 0.6);
+    deepEqual((await goes("its own screen")).far, [0]);
   } },
 
   "a terminal draws the colour that a program gives a cell, and a picture where it is put, until it is taken away": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pcs, open }) {
