@@ -1,3 +1,5 @@
+import { inHand } from "../early.ts";
+
 /** So far a mouse goes before a press becomes a drag, and so near to an end of what scrolls it draws that along. */
 const SLOP = 6, EDGE = 28, STEP = 8;
 
@@ -75,4 +77,17 @@ export function draw(press: PointerEvent, one: HTMLElement, { way, scrolls, room
   for (const over of ["pointercancel", "blur"]) addEventListener(over, ({ type, target }) => { if (type !== "blur" || target === window) ends(); }, held);
   window.addEventListener("keydown", (event) => { if (frame && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); ends(); } }, held);
   return ends;
+}
+
+const heard = new WeakSet<Element>();
+/**
+ * For a hand that was faster than the part of the page that draws in `room`: `begins` hears of a press there that is still held, and what listens to the mouse
+ * then of where that is by now. Only as the part comes: it has heard of every later press itself, and what is held may be something else in the next run.
+ */
+export function takesUp(room: Element, begins: (press: PointerEvent) => void): void {
+  const [press, last] = inHand, isFirst = !heard.has(room);
+  heard.add(room);
+  if (!isFirst || !press || !room.contains(press.target as Element)) return;
+  begins(press);
+  if (last) window.dispatchEvent(new PointerEvent(last.type, last));
 }

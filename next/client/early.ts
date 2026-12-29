@@ -40,3 +40,11 @@ export function useEarlyMenu(isHere: boolean, get: () => Promise<unknown>, owner
     return () => over.abort();
   }, [isHere]);
 }
+
+/** The press that is still held, and the last that was heard of where it is by now: for the parts that draw things, which come after the first picture (`takesUp`, screens/draw.ts). */
+export let inHand: readonly PointerEvent[] = [];
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "keydown"]) addEventListener(type, (event) => {
+  const [press] = inHand, now = event as PointerEvent;
+  // a move without a button tells of a release that the page of somebody else in a box heard, and nobody here
+  inHand = type === "pointerdown" ? [now] : press && now.buttons ? [press, now] : [];
+}, true);

@@ -3,7 +3,7 @@ import type { PcView } from "../pc.ts";
 import { paneOf, workspacesOf } from "../pcs.ts";
 import { runOf } from "../run.ts";
 import { onScreen } from "../tiles/show.ts";
-import { draw, goes, NOWHERE, type Onto, type There } from "./draw.ts";
+import { draw, goes, NOWHERE, type Onto, takesUp, type There } from "./draw.ts";
 import type { Layout } from "./tabs.tsx";
 
 /** A tab of a workspace, and the pane of it that a press on it opens. */
@@ -58,11 +58,13 @@ export function orders(row: HTMLElement, put: false | ((tab: string, before: str
   }, { signal });
 
   let ends = (): void => {};
-  row.addEventListener("pointerdown", (press) => {
+  const begins = (press: PointerEvent): void => {
     const tab = (press.target as Element).closest<HTMLElement>("[data-tab]");
     if (press.pointerType !== "mouse" || press.button !== 0 || press.ctrlKey || !tab || (press.target as Element).closest("button, input")) return;
     // the room beside the last tab is after it
     ends = draw(press, tab, { way: "x", scrolls: row, room: row.parentElement!, peers: () => put ? peers(tab) : { peers: [], last: undefined }, put: ({ before }) => { if (put) put(idOf(tab)!, idOf(before), false); }, onto: ontoOf(row, tab, () => of(idOf(tab)!)) });
-  }, { signal });
+  };
+  row.addEventListener("pointerdown", begins, { signal });
+  takesUp(row, begins);
   return () => { stop.abort(); ends(); };
 }

@@ -34,6 +34,62 @@ async function draws(page: Page, what: Locator, x: number, y: number): Promise<v
   await until(() => page.evaluate(([x, y]) => { const its = document.querySelector("[data-lifted]")?.getBoundingClientRect(); return !its || x < its.left || x > its.right || y < its.top || y > its.bottom; }, to));
 }
 const drops = async (page: Page, what: Locator, x: number, y: number): Promise<void> => { await draws(page, what, x, y); await see(light(page)); await page.mouse.up(); };
+/** What is drawn, what goes with the mouse, and where it would go. */
+const inHand = (page: Page): Locator => page.locator("[data-drawn], [data-lifted], [data-lit]");
+/** The part of the page that draws what is in the list. */
+const LIST = /\/assets\/list-menu-[^/]+\.js$/;
+/** The mouse takes it as it comes to it, without a rest, and goes on to that point of the screen, before the part that draws it is here. */
+async function grabs(page: Page, what: Locator, x: number, y: number): Promise<void> {
+  await see(what);
+  const all = (await page.locator("[data-around]").boundingBox())!, from = await middle(what);
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(from[0] + 12, from[1] + 4, { steps: 4 });
+  await page.mouse.move(all.x + all.width * x, all.y + all.height * y, { steps: 14 });
+  await page.waitForTimeout(300);
+  equal(await inHand(page).count(), 0);
+}
+/** `what` leads to the pane `id`, which stays in the workspace of that name, and is shown at the right by a hand that was there before the part that draws it. */
+const taken = (watch: boolean, what: (page: Page) => Locator, id: string, workspace: string): Ways[string]["walk"] => async ({ page, pc, open }) => {
+  pc.gone("question:q1");
+  pc.change("count", { status: "working" });
+  pc.watch = watch;
+  const comes = await held(page, LIST);
+  let isAsked = false;
+  page.on("request", (request) => { if (LIST.test(request.url())) isAsked = true; });
+  await open("/pane/pay/chat");
+  await grabs(page, what(page), .9, .5);
+  // it does not wait until it would have come by itself
+  equal(isAsked, true);
+  // and the mouse goes nowhere any more
+  await comes();
+  await says(page, "Right of 결제 중복 막기", `Only shown here, it stays in ${workspace}`);
+  await page.mouse.up();
+  await stand(page, [pane(page, "pay"), 0, 0, 50, 100], [shown(page, `|${id}`), 50, 0, 50, 100]);
+  equal(await inHand(page).count(), 0);
+  equal(new URL(page.url()).pathname, "/pane/pay/chat");
+  deepEqual(pc.layouts, []);
+};
+/** What was taken is over, by what `ends` it, before the part that draws it is here. */
+const givenUp = (ends: (page: Page) => Promise<unknown>): Ways[string]["walk"] => async ({ page, pc, open }) => {
+  pc.gone("question:q1");
+  pc.change("count", { status: "working" });
+  const comes = await held(page, LIST);
+  await open("/pane/pay/chat");
+  await grabs(page, agent(page, "|count"), .9, .5);
+  await ends(page);
+  await comes();
+  await come(page);
+  equal(await inHand(page).count(), 0);
+  await page.mouse.move(...await middle(pane(page, "pay")), { steps: 4 });
+  await settles(page);
+  equal(await inHand(page).count(), 0);
+  await page.mouse.up();
+  await settles(page);
+  equal(await page.locator("[data-box='']").count(), 0);
+  equal(new URL(page.url()).pathname, "/pane/pay/chat");
+  deepEqual(pc.layouts, []);
+};
 /** The head of one, beside its buttons. */
 const head = (on: Locator): Locator => on.locator("header h2");
 /** The light says that, and nobody's hand lies on it, nor what goes along with that. */
@@ -215,6 +271,50 @@ export const TILES_WAYS: Ways = {
     await settles(page);
     equal(await has(search), false);
     deepEqual(pc.layouts, []);
+  } },
+
+  "an agent that is taken in the list before the part that draws it is here, as at the first visit, is in the hand once that comes, where the mouse is by then": { ...PC, walk: taken(false, (page) => agent(page, "|count"), "count", "brave-valley") },
+  // its link is one that the browser itself would draw, as it has no menu there
+  "a workspace that a device that may only watch takes before the part that draws it is here is in the hand once that comes": { ...PC, walk: taken(true, (page) => page.locator(".workspace a", { hasText: "환불 화면" }).first(), "refund", "환불 화면") },
+
+  "a tab that is taken before the part that draws it is here is in the hand once that comes": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const comes = await held(page, /\/assets\/order-[^/]+\.js$/);
+    await open("/pane/pay/chat");
+    const all = (await page.locator("[data-around]").boundingBox())!;
+    await tab(page, "export").hover();
+    await page.mouse.down();
+    await comes();
+    await until(() => page.evaluate<boolean>("performance.getEntriesByType('resource').some(({ name, responseEnd }) => name.includes('/order-') && responseEnd > 0)"));
+    await page.waitForTimeout(300);
+    // it is lifted only once it goes anywhere
+    equal(await inHand(page).count(), 0);
+    await page.mouse.move(all.x + all.width / 2, all.y + all.height * .9, { steps: 14 });
+    await says(page, "Under 결제 중복 막기", "Only shown here, its tab stays");
+    await page.mouse.up();
+    await stand(page, [pane(page, "pay"), 0, 0, 100, 50], [shown(page, "|export"), 0, 50, 100, 50]);
+    equal(new URL(page.url()).pathname, "/pane/pay/chat");
+    deepEqual(pc.layouts, []);
+  } },
+
+  "what was let go of before the part that draws it is here is shown nowhere as that comes": { ...PC, walk: givenUp((page) => page.mouse.up()) },
+  "what was given up with Escape before the part that draws it is here is shown nowhere as that comes": { ...PC, walk: givenUp((page) => page.keyboard.press("Escape")) },
+
+  "a press on an agent that begins before the part that draws it is here, and ends after that, opens it": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const comes = await held(page, LIST);
+    await open("/pane/pay/chat");
+    await agent(page, "|refund").hover();
+    await page.mouse.down();
+    await comes();
+    await come(page);
+    await page.mouse.up();
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/refund"));
+    equal(await inHand(page).count(), 0);
+    // and that press is over
+    await page.mouse.move(...await middle(pane(page, "refund")), { steps: 4 });
+    await settles(page);
+    equal(await inHand(page).count(), 0);
   } },
 
   "what another PC has is shown with the name of that PC, takes words there, and leaves once it has ended": { ...PC, async walk({ page, pc, pcs, open }) {

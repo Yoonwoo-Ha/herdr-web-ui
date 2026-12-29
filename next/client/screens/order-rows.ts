@@ -1,5 +1,5 @@
 import { RESTS, type Rests } from "../asked.tsx";
-import { goes, type There } from "./draw.ts";
+import { goes, takesUp, type There } from "./draw.ts";
 import { type Lifted, lift, type Out } from "./lift.ts";
 
 /** So far a mouse goes before a press draws the row, and a finger that has lifted it. */
@@ -70,7 +70,7 @@ export function ordersRows(list: HTMLElement, peers: (key: string) => readonly s
   };
   const lifts = ({ line, ...it }: Begun, at: { x: number; y: number }): Lifted => lift(line, at, { ...it, peers: among(line), put: (there) => place(line, there), gone: () => back(true) });
 
-  list.addEventListener("pointerdown", (press) => {
+  const byMouse = (press: PointerEvent): void => {
     // with one of these held it is picked, or opened in a window of its own
     const it = press.pointerType !== "mouse" || press.button !== 0 || press.ctrlKey || press.metaKey || press.shiftKey ? null : begins(press.target, false);
     if (!it) return;
@@ -91,7 +91,9 @@ export function ordersRows(list: HTMLElement, peers: (key: string) => readonly s
     }, held);
     window.addEventListener("pointerup", () => { over.abort(); drawn?.drop(); }, held);
     window.addEventListener("pointercancel", () => back(), held);
-  }, { signal });
+  };
+  list.addEventListener("pointerdown", byMouse, { signal });
+  takesUp(list, byMouse);
 
   // a finger that rests on a row lifts it: it is drawn from there, or has its menu when it is let go of
   list.addEventListener(RESTS, (event) => {
