@@ -732,8 +732,9 @@ it("tells with the end of a record in a long turn when a person wrote last, whic
 });
 
 it("looks at which record a Codex pane is in without a page of each that may be its own: of one that grew it reads what that got", async () => {
-  const home = mkdtempSync(join(tmpdir(), "chats-")), before = process.env["CODEX_HOME"], list = new Database(join(home, "state_5.sqlite"));
-  process.env["CODEX_HOME"] = home;
+  const home = mkdtempSync(join(tmpdir(), "chats-")), NAMES = ["HOME", "USERPROFILE", "CODEX_HOME"], before = NAMES.map((name) => process.env[name]), list = new Database(join(home, "state_5.sqlite"));
+  // the person's own folder too: their real rollouts would be read as well
+  for (const name of NAMES) process.env[name] = home;
   try {
     list.run("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at INTEGER)");
     const idOf = (name: string): string => `01a2a9bf-0000-7000-8000-00000000000${name}`, at = (name: string): string => join(home, `rollout-${idOf(name)}.jsonl`), line = (payload: object): string => `${JSON.stringify({ type: "response_item", payload })}\n`;
@@ -758,7 +759,7 @@ it("looks at which record a Codex pane is in without a page of each that may be 
     expect([first, await look()]).toEqual([[true, 23], [true, 2]]);
   } finally {
     list.close();
-    if (before === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = before;
+    for (const [at, name] of NAMES.entries()) if (before[at] === undefined) delete process.env[name]; else process.env[name] = before[at];
     rmSync(home, { recursive: true, force: true });
   }
 });

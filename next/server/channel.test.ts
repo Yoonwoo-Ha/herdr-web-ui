@@ -522,7 +522,8 @@ runs("ends the program of this very start alone, whoever has the number that it 
 
 runs("writes nothing into a home that is another one by now", async () => {
   const program = there(), channel = channelIn(program, runtimeFor(program)), other = join(program.home, "../project"), says = () => channel.say("Hello").catch((error: Error) => error.message);
-  mkdirSync(other);
+  // where new folders are open to a group, this one would be refused for that
+  mkdirSync(other, { mode: 0o700 });
   program.ends();
   renameSync(program.home, `${program.home}-old`);
   symlinkSync(other, program.home);
