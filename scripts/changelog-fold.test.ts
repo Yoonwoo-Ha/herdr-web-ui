@@ -44,6 +44,19 @@ describe("changelog fold", () => {
     expect(() => releaseNotes("1.2.3", "1.2.3", 'version = "1.2.3"', folded, summaries, ["late.md"])).toThrow("changelog.d/ still holds late.md");
   });
 
+  test("the whole release body fits GitHub's limit including the final newline, or links the tagged changelog", () => {
+    const told = { fixed: ["A < B."] };
+    const summaries = JSON.stringify({ "1.2.3": { en: told, ko: told, ja: told, zh: told } });
+    const render = (more: string, fragments: string[] = []) =>
+      releaseNotes("1.2.3", "1.2.3", 'version = "1.2.3"', `## [1.2.3]\n\n### Fixed\n- 🐑${more}\n`, summaries, fragments);
+    const fill = "x".repeat(125_000 - Array.from(render("")).length - 1);
+    const exact = render(fill);
+    expect(Array.from(`${exact}\n`)).toHaveLength(125_000);
+    expect(exact).toContain("<details><summary>Full changelog</summary>");
+    expect(render(fill + "x")).toBe("### Bug fixes\n\n- A &lt; B.\n\n[Full changelog for Ovis 1.2.3](https://github.com/ovis-sh/ovis/blob/v1.2.3/CHANGELOG.md)");
+    expect(() => render(fill + "x", ["late.md"])).toThrow("changelog.d/ still holds late.md");
+  });
+
   test("an empty Unreleased with fragments, and Unreleased with no fragments, both release", () => {
     const empty = changelog.replace(/## \[Unreleased\][\s\S]*?(?=## \[1\.2\.2\])/, "## [Unreleased]\n\n");
     expect(foldChangelog(empty, [fragment("a.md", "### Fixed\n- Only.\n")], "1.2.3", "2026-02-03"))

@@ -4,6 +4,8 @@ import { SUMMARY_GROUPS, SUMMARY_LANGUAGES, type SummaryGroup } from "../package
 import { FRAGMENTS_DIR, fragmentFiles } from "./changelog-fold.ts";
 
 const GROUP_HEADINGS: Record<SummaryGroup, string> = { new: "New features", improved: "Improvements", fixed: "Bug fixes" };
+// GitHub rejects a longer release body with HTTP 422 (github.com/cli/cli/issues/7705).
+const RELEASE_BODY_LIMIT = 125_000;
 
 /**
  * `fragments` are the files left in changelog.d/: a fragment merged after the release PR folded
@@ -34,7 +36,10 @@ export function releaseNotes(version: string, packageVersion: string, manifest: 
     return written ? [`### ${GROUP_HEADINGS[group]}\n\n${written.map((line) => `- ${line.replaceAll("<", "&lt;")}`).join("\n")}`] : [];
   });
   // the blank lines inside <details> are what make GitHub render the markdown there
-  return [...lists, `<details><summary>Full changelog</summary>\n\n${notes}\n\n</details>`].join("\n\n");
+  const body = [...lists, `<details><summary>Full changelog</summary>\n\n${notes}\n\n</details>`].join("\n\n");
+  // The CLI adds one newline when it writes the notes file. The summary already has a limit per group and per line.
+  if (Array.from(body).length < RELEASE_BODY_LIMIT) return body;
+  return [...lists, `[Full changelog for Ovis ${version}](https://github.com/ovis-sh/ovis/blob/v${version}/CHANGELOG.md)`].join("\n\n");
 }
 
 if (import.meta.main) {
