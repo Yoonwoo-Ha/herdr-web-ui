@@ -2,6 +2,7 @@ import { afterEach, expect, it, jest, spyOn } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
+import { closeFieldScript, noteListsScript, type Script, toldFieldScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withEnv, withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { AgentCdp } from "./agent-cdp.ts";
@@ -10,7 +11,6 @@ import { type ControlledPage, IsFile, NotStarted, type PageWindow } from "./cont
 import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
-import { closeFieldScript, noteListsScript, type Script, toldFieldScript, WORLD } from "./page-scripts.ts";
 
 // of a test that fell while the clock stood still
 afterEach(() => { jest.useRealTimers(); });

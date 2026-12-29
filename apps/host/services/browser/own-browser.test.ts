@@ -1,4 +1,5 @@
 import { expect, setSystemTime, test } from "bun:test";
+import { Gate } from "../../../../packages/browser/gate.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { Cdp, type Message } from "./chrome-cdp.ts";
 import { ownBrowser } from "./own-browser.ts";
@@ -26,7 +27,7 @@ function theirs(is: { dots: number; behind?: number }) {
     if (method === "Page.getFrameTree") return answers({ frameTree: { frame: { id: sessionId!.slice(3), loaderId: "first", url: SITE } } });
     answers();
   });
-  const { gate, openPage } = ownBrowser({ chrome, sites: { named: () => true, leads: async () => true, came: () => true }, mac: true, standing: { made: new Map(), changed: () => undefined }, empties: () => undefined });
+  const { gate, openPage } = ownBrowser({ mac: true, gate: (says) => new Gate(chrome, { named: () => true, leads: async () => true, came: () => true }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
   return {
     openPage, begins: () => gate.begins(),
     says: (method: string, params: Record<string, unknown>, page = 1) => chrome.takes({ method, params, sessionId: `on page-${page}` }),

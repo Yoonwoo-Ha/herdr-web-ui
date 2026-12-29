@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from "bun:test";
-import { Cdp, type CdpReply, type Message } from "./chrome-cdp.ts";
-import { Gate, type Standing } from "./own-gate.ts";
-import type { Sites } from "./own-sites.ts";
+import { Cdp, type CdpReply, type Message } from "./cdp.ts";
+import { Gate, type Standing } from "./gate.ts";
+import { type Sites, sites } from "./sites.ts";
 import { whereScript, WORLD } from "./page-scripts.ts";
 
 const settles = async (): Promise<void> => { for (let turn = 0; turn < 30; turn += 1) await Promise.resolve(); };
@@ -543,6 +543,100 @@ describe("where a document has come from", () => {
         expect(asked).toEqual([PLAIN]);
       } else expect([stand.heard().includes("Target.closeTarget"), stand.events()]).toEqual([true, [["Target.targetDestroyed", targetId]]]);
     }
+  });
+});
+
+describe("nobody can ask where a name leads, as in an extension", () => {
+  const PRIVATE = "https://nas.test/";
+  /** Chrome alone says by which address a site answers, and `asked` has who was asked for by itself. */
+  const alone = async (answers: Record<string, string>): Promise<{ stand: Stand; asked: string[] }> => {
+    const asked: string[] = [], stand = new Stand(sites({ answers: async (origin) => { asked.push(origin); return answers[`${origin}/`]; } }));
+    return { stand: await stand.begins(), asked };
+  };
+  const calls = (stand: Stand, of: RegExp, real: string): unknown[] => stand.asked.flatMap(({ method = "", params, sessionId }) => sessionId === real && of.test(method) ? [[method, params]] : []);
+
+  test("each document counts by where it has come from, with https too, and none is made there by a worker of its site", async () => {
+    const { stand, asked } = await alone({}), { targetId, session, real } = await stand.opens();
+    expect(calls(stand, /^Network\./, real)).toEqual([["Network.enable", expect.anything()], ["Network.setBypassServiceWorker", { bypass: true }]]);
+    stand.told.length = 0;
+    await stand.starts(targetId, SITE);
+    expect(stand.asked.at(-1)).toMatchObject({ method: "Fetch.continueRequest" });
+    stand.arrives(targetId, SITE, FAR);
+    stand.navigates(targetId, SITE);
+    await settles();
+    expect(stand.events()).toEqual([["Page.frameNavigated", SITE], ["Target.targetInfoChanged", SITE]]);
+    // it says that for as long as the page is there: without that the worker would have the next one
+    expect(calls(stand, /^Network\.disable/, real)).toEqual([]);
+    expect([asked, session !== real]).toEqual([[], true]);
+  });
+
+  test("one of their networks, or of a proxy there, is told to nobody, and its tab is closed: also where it stood on the way to another", async () => {
+    for (const from of ["192.168.0.9", "[fd7a:115c:a1e0::1]", "127.0.0.1", "100.100.1.2"]) {
+      const { stand, asked } = await alone({ [PRIVATE]: FAR }), { targetId } = await stand.opens();
+      stand.told.length = 0;
+      await stand.loads(targetId, PRIVATE, from);
+      await settles();
+      expect([from, stand.told.map(({ method, params }) => [method, params?.["barred"]]), asked]).toEqual([from, [["Target.targetDestroyed", "near"]], []]);
+    }
+    const { stand } = await alone({}), { targetId, real } = await stand.opens();
+    stand.told.length = 0;
+    await stand.starts(targetId, PRIVATE);
+    stand.says("Network.requestWillBeSent", { requestId: PRIVATE, loaderId: PRIVATE, frameId: targetId, type: "Document", request: { url: SITE }, redirectResponse: { url: PRIVATE, remoteIPAddress: "10.0.0.5", remotePort: 443 } }, real);
+    await settles();
+    expect(stand.told.map(({ method, params }) => [method, params?.["barred"]])).toEqual([["Target.targetDestroyed", "near"]]);
+  });
+
+  test("a window whose document stands there already comes once its site has said by itself where it answers from, and nobody hears of it before", async () => {
+    for (const [answer, comes] of [[FAR, true], ["192.168.0.9", false], [undefined, false]] as const) {
+      const { stand, asked } = await alone(answer ? { [SITE]: answer } : {}), { targetId } = await stand.opens();
+      await stand.loads(targetId, SITE);
+      stand.told.length = 0;
+      stand.comes("window", SITE, targetId);
+      expect(stand.told).toEqual([]);
+      await settles();
+      expect([answer, stand.told.some(({ method }) => method === "Target.attachedToTarget"), stand.asked.some(({ method, params }) => method === "Target.closeTarget" && params!["targetId"] === "window"), asked]).toEqual([answer, comes, !comes, ["https://shop.test"]]);
+    }
+  });
+
+  test("with plain http no such answer is good for one that stands there: its name may lead somewhere else by now", async () => {
+    const { stand, asked } = await alone({ [PLAIN]: FAR }), { targetId } = await stand.opens();
+    await stand.loads(targetId, SITE);
+    await settles();
+    stand.told.length = 0;
+    stand.comes("window", PLAIN, targetId);
+    await settles();
+    expect([stand.told, stand.asked.some(({ method, params }) => method === "Target.closeTarget" && params!["targetId"] === "window"), asked]).toEqual([[], true, []]);
+  });
+
+  test("a document that another extension gives has come from nowhere: its site is asked", async () => {
+    const { stand, asked } = await alone({ [SITE]: FAR }), { targetId } = await stand.opens();
+    stand.told.length = 0;
+    await stand.loads(targetId, SITE, "");
+    await settles();
+    expect([stand.events()[0], [...new Set(asked)]]).toEqual([["Page.frameNavigated", SITE], ["https://shop.test"]]);
+    await stand.loads(targetId, PRIVATE, "");
+    await settles();
+    expect(stand.told.map(({ method, params }) => [method, params?.["barred"]]).at(-1)).toEqual(["Target.targetDestroyed", "near"]);
+  });
+
+  test("a file that a link has it fetch goes with nobody to say where it comes from: its site is asked before", async () => {
+    const { stand, asked } = await alone({ [SITE]: FAR, [PRIVATE]: "10.0.0.5", [PLAIN]: FAR }), { targetId, real } = await stand.opens();
+    for (const [url, goes] of [[SITE, true], [PRIVATE, false], [PLAIN, false]] as const) {
+      stand.says("Fetch.requestPaused", { requestId: url, frameId: targetId, resourceType: "Document", request: { url, headers: {} } }, real);
+      await settles();
+      expect([url, stand.asked.findLast(({ params }) => params?.["requestId"] === url)?.method]).toEqual([url, goes ? "Fetch.continueRequest" : "Fetch.failRequest"]);
+    }
+    expect(asked).toEqual(["https://shop.test", "https://nas.test"]);
+  });
+
+  test("an address that was seen is good for the site that it was seen for, and for no other by the same name", async () => {
+    const { stand, asked } = await alone({}), { targetId, real } = await stand.opens();
+    stand.told.length = 0;
+    await stand.starts(targetId, SITE, real, "one");
+    stand.arrives(targetId, SITE, FAR, real, "one");
+    stand.says("Page.frameNavigated", { frame: { id: targetId, loaderId: "one", url: PRIVATE }, type: "Navigation" }, real);
+    await settles();
+    expect([stand.told.map(({ method, params }) => [method, params?.["barred"]]), asked]).toEqual([[["Target.targetDestroyed", "near"]], ["https://nas.test"]]);
   });
 });
 

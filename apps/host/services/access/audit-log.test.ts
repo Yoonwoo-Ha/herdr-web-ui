@@ -298,6 +298,7 @@ describe("the new screens", () => {
       ["POST", "/v1/pin", { pin: { kind: "pane", id: "w1:p2" }, on: true }],
       ["POST", "/v1/pin", { pin: { kind: "workspace", id: "w2", pc: "b1" }, on: false }],
       ["POST", "/v1/stopped", { restart: "x", do: "start", panes: ["w1:p2", "w1:p3"] }],
+      ["POST", "/v1/chromes", { do: "begin", at: "my-hunter2" }], ["POST", "/v1/chromes", { do: "offer" }], ["POST", "/v1/chromes", { do: "withdraw", chrome: "c" }], ["POST", "/v1/chromes", { do: "leave", chrome: "c" }], ["POST", "/v1/chromes", { do: "forbid", chrome: "c", pane: "w1:p2" }],
     )).toEqual([
       ["POST /v1/panes/:id/message", { pane: "w1:p2" }, "handled"],
       ["POST /v1/panes/:id/answer", { pane: "w1:p2", option: "1,3" }, "handled"],
@@ -325,6 +326,7 @@ describe("the new screens", () => {
       ["POST /v1/pin on", { pane: "w1:p2" }, "ok"],
       ["POST /v1/pin off", { workspace: "w2", pc: "b1" }, "ok"],
       ["POST /v1/stopped start", { pane: "w1:p2,w1:p3" }, "handled"],
+      ["POST /v1/chromes begin", undefined, "ok"], ["POST /v1/chromes offer", undefined, "ok"], ["POST /v1/chromes withdraw", undefined, "ok"], ["POST /v1/chromes leave", undefined, "ok"], ["POST /v1/chromes forbid", { pane: "w1:p2" }, "ok"],
     ]);
   });
 

@@ -33,6 +33,9 @@
       "path": "./packages/mux/tsconfig.bun.json"
     },
     {
+      "path": "./packages/browser/tsconfig.bun.json"
+    },
+    {
       "path": "./next/tsconfig.bun.json"
     }
   ],

@@ -7,6 +7,7 @@
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Out } from "../../../../packages/browser/gate.ts";
 import { aside, Cdp } from "./chrome-cdp.ts";
 
 export const EXTENSION = "mmlmfjhmonkocbjadbfplnigmagldckm";
@@ -25,18 +26,9 @@ const NO_GROUP = { tabGroup: "false" };
  */
 const groupOf = (number: number) => ({ tabGroupTitle: `Ovis${Array.from(number.toString(4), (one) => String.fromCharCode(0x2060 + Number(one))).join("")}`, tabGroupColor: "blue" });
 const MOST_BYTES = 64 * 1024 * 1024, KEY_MS = 5_000;
-/** What Chrome says of a call where it has let go of the tab for a moment: as it was at it, and before that, in which case nobody was asked. */
-export const LET_GO = /^Detached while/, LET_GO_BEFORE = /^(?:Debugger is not attached|No tab found)/;
-/** Or where it shows a warning of its own in place of the page, as of a wrong certificate: only whoever sits there gets past that. */
-export const WARNS = /^Cannot attach to this target/;
-/** And why it closes no tab just then: somebody moves one. */
-export const MOVES = /^Tabs cannot be edited right now/;
 
 /** The end of one connection: why the extension let go of it, in its own words, "" where it did not say. */
 export interface Left { readonly code: number; readonly reason: string }
-
-/** The way out for a tab of ours: it is led to that address, and closes there. */
-export interface Out { readonly url: string; readonly over: Promise<void> }
 
 /** Where the extension comes to, for one connection: a socket that this user alone can open, and behind it a path that nobody can guess. */
 export interface Door {

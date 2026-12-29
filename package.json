@@ -10,6 +10,7 @@
     "url": "git+https://github.com/ovis-sh/ovis.git"
   },
   "workspaces": [
+    "apps/browser-extension",
     "apps/cli",
     "apps/host",
     "apps/mobile",
@@ -17,6 +18,7 @@
     "apps/relay",
     "apps/telemetry",
     "packages/account",
+    "packages/browser",
     "packages/crypto",
     "packages/ghostty-wasm",
     "packages/hc",
@@ -28,11 +30,12 @@
   "scripts": {
     "dev": "bun --bun vite next/client",
     "build": "bun scripts/build-cache.ts",
+    "build:extension": "bun scripts/build-extension.ts",
     "build:shell": "bun --bun vite build next/client --config next/bridge/shell.vite.config.ts",
     "server": "bun run apps/host/index.ts",
     "start": "bun run build && bun run apps/host/managed.ts",
     "typecheck": "bun scripts/typecheck.ts",
-    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/cli apps/host apps/mobile apps/push-relay apps/relay apps/telemetry packages next server scripts formal",
+    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/browser-extension apps/cli apps/host apps/mobile apps/push-relay apps/relay apps/telemetry packages next server scripts formal",
     "check": "bun scripts/check.ts",
     "postinstall": "bun scripts/install-stamp.ts",
     "test": "bun test",

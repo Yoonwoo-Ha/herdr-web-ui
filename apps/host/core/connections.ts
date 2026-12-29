@@ -18,6 +18,8 @@ export interface SocketOwner {
   close(code?: number, reason?: string): void;
   /** the browser behind it went away for now (its relay carrier suspended): no typing lease granted further on reaches it until it asks again */
   retireLeases?(): void;
+  /** whoever is behind it has no sign-in here: nothing that they say is a person who looks at Ovis */
+  readonly stranger?: true;
 }
 
 export interface SocketData extends Partial<SocketGrant> {

@@ -35,12 +35,14 @@
   ],
   "exclude": [
     "packages/crypto/vendor/**",
+    "apps/browser-extension/package.json",
     "apps/host/package.json",
     "apps/push-relay/package.json",
     "apps/relay/package.json",
     "apps/telemetry/package.json"
   ],
   "include": [
+    "apps/browser-extension",
     "apps/host",
     "packages",
     "next",

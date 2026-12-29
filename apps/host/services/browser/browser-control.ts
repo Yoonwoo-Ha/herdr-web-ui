@@ -48,8 +48,9 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PageEnded } from "../../../../next/protocol/v1.ts";
+import { findElementScript, focusedScript, readPageScript } from "../../../../packages/browser/page-scripts.ts";
+import { isKept } from "../../../../packages/browser/sites.ts";
 import type { OwnChromes } from "./own-chromes.ts";
-import { isKept } from "./own-sites.ts";
 import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import {
   CONTROL_VIEWPORT, CONTROL_WAIT_MS, KEY_HEADER, MAX_READ_ELEMENTS, MAX_READ_TEXT, PERSON_HOLD_MS, controlUrl,
@@ -69,7 +70,6 @@ import { type ActFacts, ActionFailed, type GoingAct, PageActs, siteOf } from "./
 import { type Asked, isPast, type PageBeside } from "./page-beside.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, isNamed, pressed, scrolled, stepsOf, typed } from "./page-input.ts";
-import { findElementScript, focusedScript, readPageScript } from "./page-scripts.ts";
 
 /** Characters typed at once: the person's input is honoured between two of them. */
 const TYPE_CHUNK = 32;

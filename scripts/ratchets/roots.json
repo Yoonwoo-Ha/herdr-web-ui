@@ -1,7 +1,8 @@
 {
   "web": "next/bridge",
   "host": "apps/host",
-  "shared": ["packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "packages/account", "packages/sdk", "packages/terminal"],
+  "shared": ["packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "packages/account", "packages/browser", "packages/sdk", "packages/terminal"],
+  "browserExtension": "apps/browser-extension",
   "native": "apps/mobile",
   "scripts": ["scripts", "apps/cli"],
   "integrations": "apps/host/integrations",

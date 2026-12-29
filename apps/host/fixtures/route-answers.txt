@@ -259,6 +259,9 @@ devices/tailnet-nodes/block  POST
   wrong  405 method_not_allowed "use POST"
   beside 1 40 40 5 2 2 1 1 1 40 40 2 6 7 40
 
+extension  *
+  beside 1 2 2 1 2 2 1 1 1 3 3 2 4 5 2
+
 fonts  GET HEAD
   wrong  405 method_not_allowed "GET only"
   beside 1 41 2 1 2 2 1 1 1 3 3 2 4 5 2

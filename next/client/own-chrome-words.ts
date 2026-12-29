@@ -25,6 +25,11 @@ const en = {
   }),
   on: (pc: string, profile = "") => `Chrome on ${pc}${profile && `, profile “${profile}”`}`, nobody: "No conversation may use it now", may: "May use it", forbid: "Take back", forbidOf: (talk: string) => `Take back from ${talk}`,
   end: "Disconnect", endTitle: (pc: string) => `Disconnect the Chrome on ${pc}?`, endText: (tabs: number) => `${tabs === 0 ? "" : tabs === 1 ? "The tab that an agent has open there closes. " : `The ${tabs} tabs that agents have open there close. `}To use it again you press “Allow” there once more. The extension stays in that Chrome until you remove it there.`,
+  thisOne: "This Chrome", thisNote: "The browser that this page is in. Once it is connected, it comes back by itself.", connectThis: "Connect this Chrome", headingThis: "Connect this Chrome", elsewhere: "A Chrome on another computer",
+  itself: (at: string) => `It can connect itself: open ${at} in that Chrome, and press “Connect this Chrome” there.`,
+  adds: "Add Ovis's extension", addsHow: "Once only. If this Chrome has it already, go on.", presses: "Press the Ovis button", pressesHow: "It is at the top right of this Chrome, perhaps behind the puzzle piece. Leave this page open meanwhile.", compares: "Press “Connect” there", comparesHow: "The window that opens shows this code, too:",
+  onlyOwn: (host: string) => `As you add the extension, Chrome says that it can read and change your data on all websites. It can, but it gives out only the tabs that Ovis opens. Other tabs, cookies and files it keeps back by itself, from Ovis too. Each conversation has to ask you first. Your agents run as you on ${host}, so that question is a rule that Ovis keeps, not a lock.`,
+  awayOwn: "Not here now. It comes back by itself once that Chrome is open.", endOwn: (tabs: number) => `${tabs === 0 ? "" : tabs === 1 ? "The tab that an agent has open there closes. " : `The ${tabs} tabs that agents have open there close. `}To use it again you connect it there once more. The extension stays in that Chrome until you remove it there.`,
 };
 export type Words = typeof en;
 
@@ -51,6 +56,11 @@ const ko: Words = {
   }),
   on: (pc, profile) => `${pc}의 Chrome${profile ? `, ‘${profile}’ 프로필` : ""}`, nobody: "지금은 허락한 대화가 없어요", may: "허락한 대화", forbid: "허락 거두기", forbidOf: (talk) => `${talk}의 허락 거두기`,
   end: "연결 끊기", endTitle: (pc) => `${pc}의 Chrome 연결을 끊을까요?`, endText: (tabs) => `${tabs ? `에이전트가 거기에 열어 둔 탭 ${tabs}개가 닫혀요. ` : ""}다시 쓰려면 거기서 ‘Allow’를 한 번 더 눌러야 해요. 확장 프로그램은 그 Chrome에서 직접 지울 때까지 남아 있어요.`,
+  thisOne: "이 Chrome", thisNote: "지금 이 화면이 열려 있는 브라우저예요. 한 번 연결하면 다음부터는 알아서 이어져요.", connectThis: "이 Chrome 연결", headingThis: "이 Chrome 연결하기", elsewhere: "다른 컴퓨터에 있는 Chrome",
+  itself: (at) => `그 Chrome에서 Ovis(${at})를 열고 ‘이 Chrome 연결’을 누르면 바로 연결돼요.`,
+  adds: "Ovis 확장 프로그램을 추가하세요", addsHow: "처음 한 번만 하면 돼요. 이미 있으면 다음으로 가세요.", presses: "Ovis 버튼을 누르세요", pressesHow: "이 Chrome 오른쪽 위에 있어요. 안 보이면 퍼즐 모양 버튼을 먼저 누르세요. 그동안 이 화면은 열어 두세요.", compares: "거기서 ‘연결’을 누르세요", comparesHow: "열린 창에도 같은 코드가 있어요.",
+  onlyOwn: (host) => `확장 프로그램을 추가할 때 Chrome은 그 프로그램이 모든 사이트의 데이터를 읽고 바꿀 수 있다고 알려 줘요. 그럴 수 있지만, 이 확장 프로그램은 Ovis가 연 탭만 내줘요. 다른 탭이나 쿠키, 파일은 Ovis에게도 스스로 막아요. 대화마다 처음 한 번은 먼저 물어봐요. 에이전트는 ${host}에서 내 계정으로 일하므로, 물어보는 것은 잠금장치가 아니라 Ovis가 지키는 규칙이에요.`,
+  awayOwn: "지금은 연결이 끊겨 있어요. 그 Chrome이 열리면 알아서 다시 이어져요.", endOwn: (tabs) => `${tabs ? `에이전트가 거기에 열어 둔 탭 ${tabs}개가 닫혀요. ` : ""}다시 쓰려면 그 Chrome에서 한 번 더 연결해야 해요. 확장 프로그램은 그 Chrome에서 직접 지울 때까지 남아 있어요.`,
 };
 
 const ja: Words = {
@@ -76,6 +86,11 @@ const ja: Words = {
   }),
   on: (pc, profile) => `${pc} の Chrome${profile ? `、プロフィール「${profile}」` : ""}`, nobody: "いま許可している会話はありません", may: "許可した会話", forbid: "許可を取り消す", forbidOf: (talk) => `${talk} の許可を取り消す`,
   end: "接続を切る", endTitle: (pc) => `${pc} の Chrome の接続を切りますか？`, endText: (tabs) => `${tabs ? `エージェントがそこで開いているタブ ${tabs} 個が閉じます。` : ""}もう一度使うには、そこで「Allow」をもう一度押します。拡張機能は、その Chrome で自分で削除するまで残ります。`,
+  thisOne: "この Chrome", thisNote: "このページを開いているブラウザーです。一度接続すれば、次からは自動でつながります。", connectThis: "この Chrome を接続", headingThis: "この Chrome を接続", elsewhere: "別のコンピューターの Chrome",
+  itself: (at) => `その Chrome で ${at} を開き、「この Chrome を接続」を押すと、そのまま接続できます。`,
+  adds: "Ovis の拡張機能を追加します", addsHow: "最初の 1 回だけです。すでにあれば、次に進んでください。", presses: "Ovis のボタンを押します", pressesHow: "この Chrome の右上にあります。見えないときは、先にパズルの形のボタンを押してください。その間、このページは開いたままにします。", compares: "そこで「接続」を押します", comparesHow: "開いたウィンドウにも同じコードがあります。",
+  onlyOwn: (host) => `拡張機能を追加するとき、Chrome は、それがすべてのサイトのデータを読み取り、変更できると知らせます。それはできますが、この拡張機能が渡すのは、Ovis が開いたタブだけです。ほかのタブや Cookie、ファイルは、Ovis に対しても拡張機能自身が守ります。会話ごとに、最初の 1 回は許可を求めます。エージェントは ${host} であなたのアカウントで動くので、許可を求めることはロックではなく、Ovis が守る決まりです。`,
+  awayOwn: "いまはつながっていません。その Chrome が開くと、自動でつながります。", endOwn: (tabs) => `${tabs ? `エージェントがそこで開いているタブ ${tabs} 個が閉じます。` : ""}もう一度使うには、その Chrome でもう一度接続します。拡張機能は、その Chrome で自分で削除するまで残ります。`,
 };
 
 const zh: Words = {
@@ -101,6 +116,11 @@ const zh: Words = {
   }),
   on: (pc, profile) => `${pc} 上的 Chrome${profile ? `，个人资料“${profile}”` : ""}`, nobody: "现在没有获准使用的对话", may: "获准使用的对话", forbid: "收回许可", forbidOf: (talk) => `收回 ${talk} 的许可`,
   end: "断开连接", endTitle: (pc) => `要断开 ${pc} 上的 Chrome 吗？`, endText: (tabs) => `${tabs ? `Agent 在那里打开的 ${tabs} 个标签页会关闭。` : ""}要再次使用，需要在那里再点一次“Allow”。扩展程序会留在那个 Chrome 中，直到你自己在那里移除它。`,
+  thisOne: "这个 Chrome", thisNote: "就是打开此页面的浏览器。连接一次后，以后会自动连上。", connectThis: "连接这个 Chrome", headingThis: "连接这个 Chrome", elsewhere: "另一台电脑上的 Chrome",
+  itself: (at) => `也可以让它自己连接：在那个 Chrome 里打开 ${at}，然后点击“连接这个 Chrome”。`,
+  adds: "添加 Ovis 的扩展程序", addsHow: "只需一次。如果这个 Chrome 里已经有了，请继续。", presses: "点击 Ovis 按钮", pressesHow: "它在这个 Chrome 的右上角。如果看不到，请先点击拼图形状的按钮。其间请保持此页面打开。", compares: "在那里点击“连接”", comparesHow: "打开的窗口里也有同样的代码：",
+  onlyOwn: (host) => `添加扩展程序时，Chrome 会提示它可以读取和更改你在所有网站上的数据。它确实可以，但这个扩展程序只交出 Ovis 打开的标签页。其他标签页、Cookie 和文件由它自己守住，对 Ovis 也一样。每个对话第一次都会先问你。Agent 在 ${host} 上以你的账号运行，所以先问你这件事不是一道锁，而是 Ovis 遵守的规则。`,
+  awayOwn: "现在没有连接。那个 Chrome 打开后会自动连上。", endOwn: (tabs) => `${tabs ? `Agent 在那里打开的 ${tabs} 个标签页会关闭。` : ""}要再次使用，需要在那个 Chrome 里重新连接。扩展程序会留在那个 Chrome 中，直到你自己在那里移除它。`,
 };
 
 export const t = { ...all, ...{ en, ko, ja, zh }[language] };

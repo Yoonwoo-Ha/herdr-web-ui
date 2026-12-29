@@ -4,10 +4,10 @@ import { writeFile } from "node:fs/promises";
 import { type AddressInfo, createConnection, createServer } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
+import { sites } from "../../../../packages/browser/sites.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { EXTENSION } from "./own-extension.ts";
 import { far, type FarOptions, NotReached, THIS_PC } from "./own-far.ts";
-import { sites } from "./own-sites.ts";
 
 const PORT = 4_711;
 /** `ssh` as it is started here: it writes down what it was asked for, and then is that. */
@@ -60,6 +60,8 @@ describe("ssh is the person's own, and asks nobody", () => {
     ["ssh does not know it", "No ED25519 host key is known for mac and you have requested strict checking.\nHost key verification failed.", "unknown"], ["it is another one by now", "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.", "unknown"],
     ["nothing answers there", "ssh: connect to host mac port 22: Operation timed out", "silent"], ["there is no such name", "ssh: Could not resolve hostname mac: Name or service not known", "silent"],
     ["its remote login ends that at once", "kex_exchange_identification: read: Connection reset by peer\r\nConnection reset by 10.0.0.2 port 22\r", "login"], ["it closes that", "Connection closed by 10.0.0.2 port 22\r", "login"], ["the same by an older ssh", "ssh_exchange_identification: read: Connection reset by peer\r", "login"],
+    // as fast as that ssh may not have looked at the connection yet
+    ["it ends that before ssh has it", "ssh: connect to host mac port 22: Connection reset by peer\r", "login"], ["it ends that before ssh knows with whom it is", "Connection reset by UNKNOWN port -1\r", "login"],
     ["it says nothing", "Connection timed out during banner exchange\r\nConnection to 10.0.0.2 port 22 timed out\r", "login"], ["it has none", "ssh: connect to host mac port 22: Connection refused\r", "login"],
     ["of one behind another computer that is not known", "ssh: connect to host gate port 22: Connection refused\r\nConnection closed by UNKNOWN port 65535\r", "silent"],
   ])("%s: that is said, and nothing waits", (_, said, why) => withSsh(`cat >/dev/null &\nprintf '%s\\n' "${said}" >&2\nexit 255`, async ({ reaches }) => {

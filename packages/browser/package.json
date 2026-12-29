@@ -1,0 +1,13 @@
+{
+  "name": "@ovis/browser",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "The gate to the person's own Chrome, and what a page of it is asked",
+  "purpose": "The gate to the person's own Chrome, which stands on the server and in Ovis's own extension alike.",
+  "dependencies": {
+    "@ovis/crypto": "workspace:*",
+    "@ovis/protocol": "workspace:*"
+  }
+}

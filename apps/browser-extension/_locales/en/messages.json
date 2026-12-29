@@ -1,0 +1,90 @@
+{
+  "name": {
+    "message": "Ovis"
+  },
+  "about": {
+    "message": "Lets the agents of your own Ovis use web pages in a window of this Chrome, signed in as you are."
+  },
+  "begin": {
+    "message": "No Ovis is connected to this Chrome yet"
+  },
+  "how1": {
+    "message": "Open your Ovis in this Chrome."
+  },
+  "how2": {
+    "message": "In its settings go to Browser → My Chrome → Connect, then press “Connect this Chrome”."
+  },
+  "how3": {
+    "message": "On that page, press this button again."
+  },
+  "ask": {
+    "message": "Connect this Chrome to $GIVEN$?",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "gives": {
+    "message": "Its agents can then open pages in a window of their own here, signed in as you are. Each conversation has to ask you first, in Ovis."
+  },
+  "keeps": {
+    "message": "They get no other tab, no cookies and no files."
+  },
+  "at": {
+    "message": "Address"
+  },
+  "code": {
+    "message": "Code"
+  },
+  "same": {
+    "message": "Ovis shows the same one"
+  },
+  "as": {
+    "message": "Name of this computer"
+  },
+  "connect": {
+    "message": "Connect"
+  },
+  "notNow": {
+    "message": "Not now"
+  },
+  "reaching": {
+    "message": "Connecting…"
+  },
+  "here": {
+    "message": "Connected"
+  },
+  "away": {
+    "message": "Not reached just now. It is tried again by itself."
+  },
+  "pages": {
+    "message": "Open pages: $GIVEN$",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "stop": {
+    "message": "Close them"
+  },
+  "leave": {
+    "message": "Disconnect"
+  },
+  "public": {
+    "message": "This page answers from the internet. This extension connects only to an Ovis in your own network: open it at its address there."
+  },
+  "silent": {
+    "message": "No Ovis answers at that address."
+  },
+  "late": {
+    "message": "This was used, or is too old. Press “Connect this Chrome” in Ovis once more."
+  },
+  "extension": {
+    "message": "This extension is too old for that Ovis. Update it on the page chrome://extensions."
+  },
+  "ovis": {
+    "message": "That Ovis is too old for this extension. Update Ovis, and try again."
+  }
+}

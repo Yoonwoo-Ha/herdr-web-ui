@@ -84,6 +84,8 @@ export const CONTROL_WAIT_MS = 25_000;
  * The page's own size in the headless browser, in CSS pixels. While a window of the new screens shows the page it has that
  * window's, up to MOST_VIEWPORT; today's panel shows it as large as it is, and names its points as if it had its own.
  */
+/** Where a Chrome of the person's own comes to its Ovis by itself, by Ovis's own extension (packages/browser/bridge.ts). */
+export const EXTENSION_PATH = "/api/extension";
 export const CONTROL_VIEWPORT = { width: 1280, height: 800 } as const;
 export const MOST_VIEWPORT = { width: 4_000, height: 4_000 } as const;
 

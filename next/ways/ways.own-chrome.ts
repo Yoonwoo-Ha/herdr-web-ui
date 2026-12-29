@@ -24,10 +24,97 @@ function works(pc: ScriptedPc, page: object = {}): ReturnType<ScriptedPc["browse
   pc.change("pay", { status: "working", since: Date.now(), page: { url: MAIL, at: Date.now(), driven: "pay", chrome: "macbook" } });
   return browser;
 }
+/** Ovis's own extension is for no other browser. */
+const isChrome = (page: Page): boolean => page.context().browser()?.browserType().name() === "chromium";
 const NOT_DONE = "Not done.";
 const TERMS = /^As you are signed in there, on macbook\. This conversation does not ask again\./;
 
 export const OWN_CHROME_WAYS: Ways = {
+  "the Chrome that this page is in connects itself, once its person has pressed the extension there": { ...PC, async walk({ page, pc, open }) {
+    const OFFER = { chrome: "mac", hash: "#my-chrome=abc", code: "ABCD-2345", ms: 600_000 }, address = (): string => page.url().replace(/^https?:\/\/[^/]+/, "");
+    pc.gone("question:q1");
+    pc.computers = [{ at: "office", name: "office", detail: null }];
+    pc.offer = OFFER;
+    chrome(pc);
+    await open(SETTINGS);
+    await button(page, "Connect").click();
+    const connects = window(page, "Connect my Chrome"), offered = window(page, "Connect this Chrome"), done = window(page, "The Chrome on Mina's Mac is connected");
+    // a Chrome of another computer comes as before. It has no use for an address that only this PC has
+    await see(button(connects, "Connect: office"));
+    equal(await connects.getByText(/open http/).count(), 0);
+    if (!isChrome(page)) {
+      // no other browser takes that extension
+      equal(await button(connects, "Connect this Chrome").count(), 0);
+      return;
+    }
+    const place = address();
+    await button(connects, "Connect this Chrome").click();
+    await see(offered.getByText("ABCD-2345", { exact: true }));
+    await see(offered.getByText(/Other tabs, cookies and files it keeps back by itself, from Ovis too\..* a rule that Ovis keeps, not a lock\.$/));
+    equal(address(), place + OFFER.hash);
+    // whoever closes that has offered nothing any more, and the address is as it was
+    await offered.getByRole("button", { name: "Close" }).click();
+    await gone(offered);
+    await until(() => pc.chromed.at(-1)?.do === "withdraw");
+    equal(address(), place);
+    // nor does it stand there for whoever leaves this page meanwhile and comes back
+    await button(page, "Connect").click();
+    await button(connects, "Connect this Chrome").click();
+    await until(() => address() === place + OFFER.hash);
+    await page.goBack();
+    await page.goForward();
+    await see(button(page, "Connect"));
+    await until(() => address() === place);
+    await button(page, "Connect").click();
+    await button(connects, "Connect this Chrome").click();
+    await until(() => address() === place + OFFER.hash);
+    chrome(pc, "ready", { name: "Mina's Mac", comes: true });
+    await see(done.getByText(/^Now tell an agent to do something “in my Chrome”\./));
+    equal(address(), place);
+    await done.locator("footer").getByRole("button", { name: "Close" }).click();
+    await gone(done);
+    deepEqual(pc.chromed.map(({ do: does }) => does), ["offer", "withdraw", "offer", "offer"]);
+    // it comes back by itself: nobody has to try that
+    chrome(pc, "away", { name: "Mina's Mac", comes: true });
+    await see(page.getByText("Not here now. It comes back by itself once that Chrome is open."));
+    equal(await button(page, "Try again").count(), 0);
+    await button(page, "Disconnect").click();
+    await see(page.getByRole("alertdialog", { name: "Disconnect the Chrome on Mina's Mac?" }).getByText(/^To use it again you connect it there once more\./));
+  } },
+  "nobody has pressed the extension in this Chrome for long: that is said, and it is offered anew": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.offer = { chrome: "mac", hash: "#my-chrome=abc", code: "ABCD-2345", ms: 600_000 };
+    chrome(pc);
+    if (!isChrome(page)) return;
+    await page.clock.install();
+    await open(SETTINGS);
+    await button(page, "Connect").click();
+    await button(window(page, "Connect my Chrome"), "Connect this Chrome").click();
+    const failed = window(page, "Not connected"), offered = window(page, "Connect this Chrome");
+    await see(offered.getByText("ABCD-2345", { exact: true }));
+    await page.clock.fastForward(600_000);
+    await see(failed.getByText("Nobody pressed anything there for ten minutes."));
+    pc.offer = { ...pc.offer, code: "WXYZ-6789" };
+    await button(failed, "Try again").click();
+    await see(offered.getByText("WXYZ-6789", { exact: true }));
+    // whoever goes back to choose one hears no more of the one before
+    await offered.getByRole("button", { name: "Close" }).click();
+    await button(page, "Connect").click();
+    await button(window(page, "Connect my Chrome"), "Connect this Chrome").click();
+    await see(offered);
+    await page.clock.fastForward(600_000);
+    // one who has asked anew waits for that, and does not go back in the middle of it
+    const anew = pc.hold(/^\/v1\/chromes offer$/);
+    await button(failed, "Try again").click();
+    await until(async () => await button(failed, "Another computer").isDisabled());
+    anew();
+    await see(offered);
+    await page.clock.fastForward(600_000);
+    await see(failed);
+    await button(failed, "Another computer").click();
+    await see(button(window(page, "Connect my Chrome"), "Connect this Chrome"));
+    equal(await button(page, "Try again").count(), 0);
+  } },
   "whoever connects their own Chrome says which computer has it, hears what to press there, and why it was not connected": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.computers = [{ at: "macbook", name: "macbook", detail: "me@macbook.example.net" }, { at: "office", name: "office", detail: null }];

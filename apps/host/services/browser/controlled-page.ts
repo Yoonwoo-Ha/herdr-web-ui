@@ -13,9 +13,10 @@
  *
  * A page is CONTROL_VIEWPORT large, or as large and as sharp as it is shown to a person (`view`), and so is a window of it.
  */
+import { type Barred, siteOf } from "../../../../packages/browser/gate.ts";
+import { type Script, whereScript } from "../../../../packages/browser/page-scripts.ts";
 import { CONTROL_VIEWPORT, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { AGENT_CALL_WAIT_MS, CALL_WAIT_MS, type Cdp, type CdpEvent, type CdpReply, inTime } from "./chrome-cdp.ts";
-import { siteOf } from "./own-gate.ts";
 import { DialogOpen, Dialogs, WindowDialogs } from "./page-dialogs.ts";
 import type { Downloads, Saves } from "./page-downloads.ts";
 import { notesLists, openField, type OpenField } from "./page-fields.ts";
@@ -24,7 +25,6 @@ import { Frames } from "./page-frames.ts";
 import { inDots, type InputCall } from "./page-input.ts";
 import { type News, Notes, type PageNote } from "./page-notes.ts";
 import { dotsOf, isOf } from "./page-pictures.ts";
-import { type Script, whereScript } from "./page-scripts.ts";
 
 /** A window's size in CSS pixels, and how many dots of its screen are one of them across. */
 export interface PageView { readonly width: number; readonly height: number; readonly sharpness: number }
@@ -115,9 +115,6 @@ export interface ControlledPage extends PageWindow {
   /** gives the one in front the size of what shows it, or with null its own again; over as `input` is */
   view(view: PageView | null): Promise<void>;
 }
-
-/** Why nobody may work any more in a page of the person's own Chrome (own-gate.ts): something came there that is `near` that and no site of the internet, or Chrome `warned` of its site. */
-export type Barred = "near" | "warned";
 
 export interface PageEvents {
   /** each frame the browser draws of the one in front, the address that this had then and the `document` it is of, or null while it has drawn none yet */

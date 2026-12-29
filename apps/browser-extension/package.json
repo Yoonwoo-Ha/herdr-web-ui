@@ -1,0 +1,15 @@
+{
+  "name": "@ovis/browser-extension",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Ovis's own extension for Chrome, by which agents work in a window of the person's own browser",
+  "purpose": "The extension that lets agents into a window of the person's own Chrome, and holds the gate to it there.",
+  "dependencies": {
+    "@ovis/browser": "workspace:*",
+    "@ovis/crypto": "workspace:*",
+    "@ovis/mux": "workspace:*",
+    "@ovis/protocol": "workspace:*"
+  }
+}

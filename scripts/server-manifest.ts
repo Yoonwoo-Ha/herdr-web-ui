@@ -71,7 +71,7 @@ export function sourceTrees(cwd = root): { server: string; shared: string } | { 
   const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: 10_000, killSignal: "SIGKILL" });
   // skills/: the agent skills the server embeds (apps/host/services/agent-skills.ts); next/: the new Ovis it serves
   const serverFolders = ["apps/cli", "packages/hc", "apps/host", "next", "server", "skills"];
-  const sharedFolders = ["packages/crypto", "packages/ghostty-wasm", "packages/mux", "packages/protocol"];
+  const sharedFolders = ["packages/browser", "packages/crypto", "packages/ghostty-wasm", "packages/mux", "packages/protocol"];
   const folders = [...serverFolders, ...sharedFolders];
   let status: ReturnType<typeof git>;
   try {

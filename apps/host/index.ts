@@ -729,6 +729,7 @@ export function createServer(
   const stoppedSessions = new StoppedSessions(serverPorts(stateDir, core));
   stoppedSessions.start();
   const services: RequestServices = {
+    chromes: chromes ?? null,
     next: next = nextOvis(stateDir, {
       proving,
       usage() {

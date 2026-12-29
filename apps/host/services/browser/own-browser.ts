@@ -1,33 +1,28 @@
 /**
- * The person's own Chrome as the pages of the agents need it (controlled-page.ts). They ask the gate (own-gate.ts) for all of it, and
+ * The person's own Chrome as the pages of the agents need it (controlled-page.ts). They ask the gate (gate.ts) for all of it, and
  * have a connection that ends there.
  */
-import { Cdp } from "./chrome-cdp.ts";
+import { Cdp, type Message } from "./chrome-cdp.ts";
 import { type Browser, comes, openTab, type OpenPage, type Screen, type Tab } from "./controlled-page.ts";
-import { Gate, type Standing } from "./own-gate.ts";
-import type { Sites } from "./own-sites.ts";
 import type { Saves } from "./page-downloads.ts";
 
-export interface OwnBrowserOptions {
-  readonly chrome: Cdp;
-  readonly sites: Sites;
+export interface OwnBrowserOptions<Gate> {
   /** it runs on a Mac */
   readonly mac: boolean;
-  readonly standing: Standing;
-  /** told once no page is open there any more (Gate) */
-  readonly empties: (byPerson: boolean) => void;
+  /** Makes the gate, or the way to it. What Chrome says to the pages comes by `says`. */
+  readonly gate: (says: (message: Message) => void) => Gate;
 }
 
-export interface OwnBrowser {
+export interface OwnBrowser<Gate> {
   readonly gate: Gate;
   readonly openPage: OpenPage;
 }
 
-export function ownBrowser({ chrome, sites, mac, standing, empties }: OwnBrowserOptions): OwnBrowser {
+export function ownBrowser<Gate extends { takes(message: Message): void }>({ mac, gate: makes }: OwnBrowserOptions<Gate>): OwnBrowser<Gate> {
   const tabs = new Set<Tab>(), saving = new Map<unknown, { readonly page: Saves; readonly name: string }>();
   /** That computer has a clock of its own: so far ours is ahead of it, by the frame that was on its way for the least time. */
   let ahead = Infinity;
-  const cdp = new Cdp((message) => gate.takes(message)), gate = new Gate(chrome, sites, (message) => {
+  const cdp: Cdp = new Cdp((message) => gate.takes(message)), gate = makes((message) => {
     const { metadata } = message.params ?? {};
     if (message.method === "Page.screencastFrame") {
       const its = metadata as { timestamp: number };
@@ -35,7 +30,7 @@ export function ownBrowser({ chrome, sites, mac, standing, empties }: OwnBrowser
       its.timestamp += ahead;
     }
     cdp.takes(message);
-  }, empties, standing);
+  });
   /** The screen that the window of all these pages is on: a Mac's own has two dots to a pixel, others have one. */
   let ratio = 1;
   const screen = (): Screen => ({ sharp: true, get ratio() { return ratio; }, shows() { /* it draws as sharp as it is asked */ }, is: (now) => { ratio = now; } });

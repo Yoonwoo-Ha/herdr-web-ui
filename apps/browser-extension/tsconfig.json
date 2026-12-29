@@ -1,0 +1,41 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "lib": [
+      "ES2022",
+      "ES2024.Promise",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [],
+    "composite": true,
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "../../.tsbuild/browser-extension",
+    "tsBuildInfoFile": "../../.tsbuild/browser-extension.tsbuildinfo"
+  },
+  "references": [
+    {
+      "path": "../../packages/browser/tsconfig.web.json"
+    },
+    {
+      "path": "../../packages/crypto/tsconfig.web.json"
+    },
+    {
+      "path": "../../packages/mux/tsconfig.web.json"
+    },
+    {
+      "path": "../../packages/protocol/tsconfig.web.json"
+    }
+  ],
+  "include": [
+    "**/*.ts"
+  ],
+  "exclude": [
+    "**/*.test.ts",
+    "**/*test-helpers.ts"
+  ]
+}

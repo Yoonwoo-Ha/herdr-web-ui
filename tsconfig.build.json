@@ -26,6 +26,12 @@
       "path": "./packages/account/tsconfig.web.json"
     },
     {
+      "path": "./packages/browser/tsconfig.web.json"
+    },
+    {
+      "path": "./packages/browser/tsconfig.bun.json"
+    },
+    {
       "path": "./packages/hc/tsconfig.bun.json"
     },
     {
@@ -39,6 +45,9 @@
     },
     {
       "path": "./packages/terminal/tsconfig.web.json"
+    },
+    {
+      "path": "./apps/browser-extension"
     },
     {
       "path": "./apps/telemetry"

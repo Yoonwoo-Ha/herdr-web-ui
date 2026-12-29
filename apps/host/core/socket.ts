@@ -203,7 +203,7 @@ export function createSocket({ typingLease = () => false, clients, present, stop
       // ends its socket alone
       try {
         if (stopped() || connectionOf(client).closing) return;
-        const presence = presenceOf(raw);
+        const presence = client.data.relay?.stranger ? null : presenceOf(raw);
         if (presence === true) {
           present.add(client);
           if (!client.data.relay) countVisit(undefined, { surface: client.data.surface, ingress: client.data.ingress });

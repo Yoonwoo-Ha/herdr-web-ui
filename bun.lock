@@ -46,6 +46,16 @@
         "vite": "8.4.2",
       },
     },
+    "apps/browser-extension": {
+      "name": "@ovis/browser-extension",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ovis/browser": "workspace:*",
+        "@ovis/crypto": "workspace:*",
+        "@ovis/mux": "workspace:*",
+        "@ovis/protocol": "workspace:*",
+      },
+    },
     "apps/cli": {
       "name": "@ovis/cli",
       "version": "0.0.0",
@@ -62,6 +72,7 @@
       "name": "@ovis/host",
       "version": "0.0.0",
       "dependencies": {
+        "@ovis/browser": "workspace:*",
         "@ovis/crypto": "workspace:*",
         "@ovis/hc": "workspace:*",
         "@ovis/mux": "workspace:*",
@@ -111,6 +122,14 @@
         "@noble/hashes": "2.5.0",
         "@ovis/crypto": "workspace:*",
         "@ovis/mux": "workspace:*",
+        "@ovis/protocol": "workspace:*",
+      },
+    },
+    "packages/browser": {
+      "name": "@ovis/browser",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ovis/crypto": "workspace:*",
         "@ovis/protocol": "workspace:*",
       },
     },
@@ -284,6 +303,10 @@
     "@noble/post-quantum": ["@noble/post-quantum@0.7.1", "", { "dependencies": { "@noble/ciphers": "2.4.0", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0" } }, "sha512-+P9981IiAnVh+rmcubozzVwrEy3XsN/tMhTnvsjV9VDaYpOnNCqWqKo2FLWxbu92YHfjGIlE5XnW175UK+ln+Q=="],
 
     "@ovis/account": ["@ovis/account@workspace:packages/account"],
+
+    "@ovis/browser": ["@ovis/browser@workspace:packages/browser"],
+
+    "@ovis/browser-extension": ["@ovis/browser-extension@workspace:apps/browser-extension"],
 
     "@ovis/cli": ["@ovis/cli@workspace:apps/cli"],
 

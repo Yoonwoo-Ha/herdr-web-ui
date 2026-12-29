@@ -4,21 +4,38 @@
  * expression for the DevTools Protocol's Runtime.evaluate, with its arguments as JSON, and answers JSON.
  * scripts/browser-control-live.ts and scripts/browser-page-live.ts run them in a real Chrome.
  */
-import { MAX_SELECTOR } from "../../../../packages/protocol/browser-control.ts";
+import * as z from "zod/mini";
+import { MAX_SELECTOR } from "../protocol/browser-control.ts";
 
 /** Those that keep something there, or are asked in a frame, have a world of their own beside the page's, which sees nothing of it. They keep it under the same name. */
 export const WORLD = "ovis";
 
-class Text extends String {}
-/** One of the scripts here. For Chrome, and for whoever reads it, it is its text; the gate of the person's own Chrome (own-gate.ts) lets no other text through. */
+/** What a script is called, and what it was given. */
+interface Called { readonly script: string; readonly given: readonly unknown[] }
+class Text extends String { constructor(text: string, readonly called: Called) { super(text); } }
+/** One of the scripts here. For Chrome, and for whoever reads it, it is its text; the gate of the person's own Chrome (gate.ts) lets no other text through. */
 export type Script = Text;
 export const isScript = (given: unknown): given is Script => given instanceof Text;
-const script = (text: string): Script => new Text(text);
+
+const KNOWN = new Map<string, (given: unknown) => Script | undefined>();
+/** The one of that name, where it takes what it is `given`: an extension of Ovis's own has its text from here, and never from a server. */
+export const scriptOf = (name: string, given: unknown): Script | undefined => KNOWN.get(name)?.(given);
+function script<Given extends readonly unknown[]>(name: string, takes: z.ZodMiniType<Given>, text: (...given: Given) => string): (...given: Given) => Script {
+  const writes = (...given: Given): Script => new Text(text(...given), { script: name, given });
+  KNOWN.set(name, (given) => {
+    const its = takes.safeParse(given);
+    return its.success ? writes(...its.data) : undefined;
+  });
+  return writes;
+}
+const same = (name: string, text: string): Script => script(name, z.tuple([]), () => text)();
+/** What stands in a text as it is may be nothing but a number. */
+const words = z.string().check(z.maxLength(MAX_SELECTOR)), count = z.int().check(z.gte(0)), point = z.number();
 
 /** The address and the title of the page. */
-export const whereScript = script("[location.href, document.title]");
+export const whereScript = same("where", "[location.href, document.title]");
 /** Answered once the page runs what it is given again. */
-export const nothingScript = script("0");
+export const nothingScript = same("nothing", "0");
 
 const HELPERS = String.raw`
   // an ID that would make a selector longer than an action takes is passed over for the element's place
@@ -77,7 +94,7 @@ const QUERY = "a[href], button, input:not([type=hidden]), textarea, select, summ
  * The page's text and the elements that can be clicked or typed into, under `selector` or the whole body. Its `facts` are for
  * whoever is shown that, and no agent's: where that element is, or of the whole page a few boxes of what is in view.
  */
-export const readPageScript = (selector: string | null, maxText: number, maxElements: number): Script => script(`(() => {
+export const readPageScript = script("read", z.tuple([z.nullable(words), count, count]), (selector, maxText, maxElements) => `(() => {
   ${HELPERS}
   ${FACTS}
   let root;
@@ -109,7 +126,7 @@ export const readPageScript = (selector: string | null, maxText: number, maxElem
 })()`);
 
 /** Where to click the element `selector` names: its centre, once scrolled into view, unless it is hidden or covered. With its `facts` for whoever is shown that. */
-export const findElementScript = (selector: string): Script => script(`(() => {
+export const findElementScript = script("find", z.tuple([words]), (selector) => `(() => {
   ${HELPERS}
   ${FACTS}
   let element;
@@ -128,7 +145,7 @@ export const findElementScript = (selector: string): Script => script(`(() => {
 })()`);
 
 /** The `facts` of what has the keyboard, null where nothing has it. */
-export const focusedScript = script(`(() => {
+export const focusedScript = same("focused", `(() => {
   ${HELPERS}
   ${FACTS}
   let element = document.activeElement;
@@ -140,7 +157,7 @@ export const focusedScript = script(`(() => {
  * The text that is marked in the page, as a copy of it would have it: a page that writes a copy itself, as an editor does,
  * is asked for that. null where it has more than `most` characters, or stands in a frame of another site.
  */
-export const markedScript = (most: number): Script => script(`(() => {
+export const markedScript = script("marked", z.tuple([count]), (most) => `(() => {
   let view = window, at = document.activeElement;
   for (;;) {
     if (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
@@ -163,7 +180,7 @@ export const markedScript = (most: number): Script => script(`(() => {
  * What the mouse looks like at a point of the page, as CSS names it: where the page leaves that to the browser, over text
  * that can be marked it is the one for text.
  */
-export const shapeScript = (x: number, y: number): Script => script(`(() => {
+export const shapeScript = script("shape", z.tuple([point, point]), (x, y) => `(() => {
   let view = window, root = document, x = ${x}, y = ${y}, at = null;
   const shadowRoots = [];
   for (;;) {
@@ -204,7 +221,7 @@ const FINDS = `const finds = (which) => {
  * So each frame notes the one that a press or a key has opened as soon as all is done that this does, by Chrome or by the page,
  * and forgets it as that loses the keyboard: Chrome closes it then, and a page may give the keyboard back.
  */
-export const noteListsScript = script(`(() => {
+export const noteListsScript = same("note-lists", `(() => {
   ${FINDS}
   const looks = () => {
     const { at, open } = finds("select");
@@ -222,7 +239,7 @@ export const noteListsScript = script(`(() => {
  * much larger the page shows it than it is; null where there is neither. The next scripts find it as `ovis`. A list that is
  * drawn in the page itself is in its pictures, and stays as it is: one of the page's own, and any of which several can be chosen.
  */
-export const openFieldScript = script(`(() => {
+export const openFieldScript = same("open-field", `(() => {
   ${FINDS}
   const { at, open } = finds(":is(select, input)");
   // one that was noted is taken for open only while nothing else has got the keyboard, and until somebody has told of it
@@ -251,17 +268,17 @@ export const openFieldScript = script(`(() => {
 })()`);
 
 /** The frame that was found there. */
-export const foundFrameScript = script("ovis.frame");
+export const foundFrameScript = same("found-frame", "ovis.frame");
 
 /** Forgets the one that was noted as it was found: it is told of once. One that was opened since is noted anew. */
-export const toldFieldScript = script("ovis.noted === ovis.found && (ovis.noted = undefined)");
+export const toldFieldScript = same("told-field", "ovis.noted === ovis.found && (ovis.noted = undefined)");
 
 /**
  * Closes what that field has open, and nothing that was opened since: for a moment, of which nothing is drawn, it is shown in another way,
  * and with that Chrome takes its window away. The page hears of that only where it insists on how the field is shown: then its style is
  * another one for that moment. A key would close whatever is open by then, and just after it opened leaves some of them open.
  */
-export const closeFieldScript = script(`(() => {
+export const closeFieldScript = same("close-field", `(() => {
   const { field } = ovis, { style } = field, { display } = getComputedStyle(field), other = (display.startsWith("inline") ? "inline-" : "") + (display.endsWith("flex") ? "block" : "flex");
   // Chrome works out how it is shown once somebody asks
   const isOpen = () => getComputedStyle(field).display && field.matches(":open");
@@ -276,7 +293,7 @@ export const closeFieldScript = script(`(() => {
 })()`);
 
 /** Gives the field found last that value, unless it has gone, has it already or does not take it. */
-export const chooseScript = (value: string): Script => script(`(() => {
+export const chooseScript = script("choose", z.tuple([words]), (value) => `(() => {
   const { field, options } = ovis, value = ${JSON.stringify(value)}, before = field.value;
   if (!field.isConnected || field.matches(":disabled")) return;
   if (options) {
@@ -292,6 +309,6 @@ export const chooseScript = (value: string): Script => script(`(() => {
 })()`);
 
 /** What a field wants that asks for a file (page-files.ts), and whose site it is on. */
-export const fileFieldScript = script("function () { return { from: location.host, takes: this.accept, many: this.multiple, folder: this.webkitdirectory }; }");
+export const fileFieldScript = same("file-field", "function () { return { from: location.host, takes: this.accept, many: this.multiple, folder: this.webkitdirectory }; }");
 /** Tells it that nobody picked one, as a browser does. */
-export const noFileScript = script(`function () { this.dispatchEvent(new Event("cancel", { bubbles: true })); }`);
+export const noFileScript = same("no-file", `function () { this.dispatchEvent(new Event("cancel", { bubbles: true })); }`);

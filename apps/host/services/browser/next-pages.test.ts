@@ -215,18 +215,19 @@ it("does all of it in the pane that is meant where the panes are told by other i
 }));
 
 it("asks a person in the pane that is meant whether its agent may work in their own Chrome, and says there who may, likewise", async () => {
-  const question: Question = { kind: "question", id: "q", pane: "w2:p5", asked: 1, text: "", about: SITE, topic: "macbook", tool: OWN_CHROME, options: [], many: false, write: false }, chrome: OwnChrome = { id: "c", name: "macbook", is: "ready", panes: ["w2:p5", "w3:p1"] }, did: unknown[] = [];
+  const question: Question = { kind: "question", id: "q", pane: "w2:p5", asked: 1, text: "", about: SITE, topic: "macbook", tool: OWN_CHROME, options: [], many: false, write: false }, chrome: OwnChrome = { id: "c", name: "macbook", is: "ready", panes: ["w2:p5", "w3:p1"] }, did: unknown[] = [], offer = { chrome: "c", hash: "#", code: "", ms: 1 };
   const does = (name: string) => (...what: unknown[]): boolean => { did.push([name, ...what]); return true; };
   const told = chromesAs({
-    shown: () => [chrome], asked: (pane) => pane === "w2:p5" ? question : undefined, forbids: does("forbids"), answers: does("answers"), again: does("again"), leaves: does("leaves"),
-    computers: async () => [], begins: async (...what) => { does("begins")(...what); return "c"; },
+    shown: () => [chrome], asked: (pane) => pane === "w2:p5" ? question : undefined, forbids: does("forbids"), answers: does("answers"), again: does("again"), withdraws: does("withdraws"), leaves: does("leaves"),
+    computers: async () => [], begins: async (...what) => { does("begins")(...what); return "c"; }, extension: true, offers: async () => { does("offers")(); return offer; },
   }, { own: (pane) => pane === "w1:p1" ? "w2:p5" : pane, told: (own) => own === "w2:p5" ? "w1:p1" : own });
   expect([told.asked("w1:p1"), told.asked("w3:p1")]).toEqual([{ ...question, pane: "w1:p1" }, undefined]);
   expect(told.shown()).toEqual([{ ...chrome, panes: ["w1:p1", "w3:p1"] }]);
-  told.forbids("c", "w1:p1"); told.answers("q", true); told.again("c"); told.leaves("c");
+  told.forbids("c", "w1:p1"); told.answers("q", true); told.again("c"); told.withdraws("c"); told.leaves("c");
   const { signal } = new AbortController();
   expect([await told.computers(), await told.begins("ssh macbook", signal)]).toEqual([[], "c"]);
-  expect(did).toEqual([["forbids", "c", "w2:p5"], ["answers", "q", true], ["again", "c"], ["leaves", "c"], ["begins", "ssh macbook", signal]]);
+  expect([told.extension, await told.offers()]).toEqual([true, offer]);
+  expect(did).toEqual([["forbids", "c", "w2:p5"], ["answers", "q", true], ["again", "c"], ["withdraws", "c"], ["leaves", "c"], ["begins", "ssh macbook", signal], ["offers"]]);
 });
 
 it("tells of the dialog that a page has open, and answers it for whoever has the page and for nobody else", () => withTempDir("ovis-pages-", async (dir) => {

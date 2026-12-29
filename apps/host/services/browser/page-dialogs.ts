@@ -4,9 +4,9 @@
  * stands still, and with it a window that runs beside it: they take no input, run no script and are not drawn. So all of
  * them are taken to wait for the first one that is open.
  */
+import { nothingScript } from "../../../../packages/browser/page-scripts.ts";
 import type { PageDialog } from "../../../../packages/protocol/browser-control.ts";
 import { inTime } from "./chrome-cdp.ts";
-import { nothingScript } from "./page-scripts.ts";
 
 /** So long the next page of another site waits for one that is left to come to the end of what it runs, or to ask again. */
 const ENDS_MS = 250;

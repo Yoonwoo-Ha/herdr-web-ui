@@ -93,6 +93,8 @@ export const ROUTES = {
   "devices/tailnet-nodes": { pc: null, local: false, watcher: "passes" },
   "devices/tailnet-nodes/answer": { pc: null, local: false, watcher: "passes" },
   "devices/tailnet-nodes/block": { pc: null, local: false, watcher: "passes" },
+  // a Chrome that a person has connected: it has no sign-in here, and another PC's goes there by itself
+  "extension": { pc: null, local: false, watcher: "passes" },
   "fonts": { pc: null, local: false, watcher: "passes" },
   "fonts/:file": { pc: null, local: false, watcher: "passes" },
   "fs/favicon": { pc: "api", wait: "short", local: false, watcher: "refused-at-admission" },

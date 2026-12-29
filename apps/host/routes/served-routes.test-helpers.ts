@@ -57,6 +57,7 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "devices/tailnet-nodes": "GET",
   "devices/tailnet-nodes/answer": "POST",
   "devices/tailnet-nodes/block": "POST",
+  "extension": "*",
   "fonts": "GET HEAD",
   "fonts/:file": "GET HEAD",
   "fs/favicon": "GET HEAD",

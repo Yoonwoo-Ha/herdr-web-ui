@@ -347,7 +347,7 @@ describe("the git trees a checkout's release binary is tied to", () => {
     dirs.push(repo);
     const plugin = join(repo, "plugin");
     const server = ["apps/cli", "packages/hc", "apps/host", "next", "server", "skills"];
-    const packages = ["packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm"];
+    const packages = ["packages/browser", "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm"];
     for (const prefix of ["", "plugin/"]) for (const folder of [...server, ...packages]) {
       const dir = prefix + folder, text = dir;
       mkdirSync(join(repo, dir), { recursive: true });

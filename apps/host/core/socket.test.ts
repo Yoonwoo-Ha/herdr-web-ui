@@ -50,6 +50,19 @@ it("answers a frame that is JSON but no object as it answers one of no known typ
   expect(sent).not.toHaveBeenCalled();
 });
 
+it("somebody who has no sign-in here cannot say that a person looks at Ovis, which would hold its alerts back", async () => {
+  for (const stranger of [true, undefined] as const) {
+    const present = new Set<Client>(), heard: string[] = [], { client } = socket(false), handler = createSocket({
+      clients: new Set(), present, stopped: () => false, admit: () => true, setRole() {}, watchable: () => true, terminalHistory: () => false, terminalModes: () => false, watchPane() {}, unwatchPane() {},
+      end() {}, holdPending() {}, attachments: new Map(), clientSnapshot: async () => ({}) as SessionSnapshot, herdrLifetime: () => undefined, browserSnapshot: (snapshot) => snapshot, countVisit() {}, drainOutput() {}, frames: {} as never,
+    });
+    client.data.relay = { bind() {}, message(raw) { heard.push(String(raw)); }, close() {}, ...stranger && { stranger } };
+    const says = JSON.stringify({ type: "presence", active: true });
+    await handler.message(client, says);
+    expect([present.size, heard]).toEqual([stranger ? 0 : 1, [says]]);
+  }
+});
+
 it("closes only that socket with 1011 when a frame fails outside the frame handlers' own catch", async () => {
   const { handler, client } = socket(false);
   const closed: number[] = [];

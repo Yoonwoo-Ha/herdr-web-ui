@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "lib": [
+      "ES2022"
+    ],
+    "types": [
+      "bun"
+    ],
+    "composite": true,
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "../../.tsbuild/browser-bun",
+    "tsBuildInfoFile": "../../.tsbuild/browser-bun.tsbuildinfo"
+  },
+  "references": [
+    {
+      "path": "../crypto/tsconfig.bun.json"
+    },
+    {
+      "path": "../protocol/tsconfig.bun.json"
+    }
+  ],
+  "include": [
+    "**/*.ts"
+  ],
+  "exclude": [
+    "**/*.test.ts"
+  ]
+}

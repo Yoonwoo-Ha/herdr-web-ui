@@ -4,10 +4,10 @@
  * picks them, and the field has them then as if they had been picked there. Whatever else is begun in the page leaves the field
  * without one, as closing Chrome's own window does.
  */
+import { begins } from "../../../../packages/browser/cdp.ts";
+import { fileFieldScript, noFileScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import type { PageFile } from "../../../../packages/protocol/browser-control.ts";
 import type { Chrome } from "./page-frames.ts";
-import { begins } from "./page-input.ts";
-import { fileFieldScript, noFileScript, WORLD } from "./page-scripts.ts";
 
 /** What a field takes is told up to so many letters: one that takes more kinds is said to take any. */
 const MOST_KINDS = 500;

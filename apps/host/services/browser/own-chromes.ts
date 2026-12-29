@@ -8,13 +8,15 @@
  * has open there closes with it, but for a page that they have themselves just then. It is written down nowhere, and ends with this
  * server: one that they take back while a disk is full would hold again after the next start, and to be asked once more is a press.
  *
- * That a Chrome is connected is kept in `own-chromes.json`, for this user alone to read: the key of the extension is in it. That goes
- * nowhere else but to the computer it is of.
+ * This PC goes to one by its own ssh, and by Microsoft's extension there (own-chrome.ts), or Ovis's own extension comes here from it by
+ * itself, wherever it is (own-bridge.ts). That one is connected is kept in `own-chromes.json`, for this user alone to read: the key of
+ * Microsoft's extension is in it, which goes nowhere else but to the computer it is of.
  */
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as z from "zod/mini";
-import { type ChromeComputers, OWN_CHROME, type OwnChrome, type PageEnded, type Question } from "../../../../next/protocol/v1.ts";
+import { type ChromeComputers, type ChromeOffer, OWN_CHROME, type OwnChrome, type PageEnded, type Question } from "../../../../next/protocol/v1.ts";
+import type { Barred } from "../../../../packages/browser/gate.ts";
 import { hasOngoingWork, isAgentBusy, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
@@ -23,8 +25,9 @@ import { privateStateRefusal, writePrivateState } from "../../platform/private-s
 import { readStateDocument } from "../../platform/state-document.ts";
 import { BrowserPanelRefused } from "./browser-panels.ts";
 import { aside, inTime } from "./chrome-cdp.ts";
-import type { Barred, OpenPage } from "./controlled-page.ts";
+import type { OpenPage } from "./controlled-page.ts";
 import { type InPane, inPane } from "./in-pane.ts";
+import { Bridge, BridgedChrome, type BridgeOptions, type Comer, KeptBridged, OFFER_MS } from "./own-bridge.ts";
 import { type ChromeOptions, KeptChrome, NoChrome, PersonsChrome, WAITS } from "./own-chrome.ts";
 
 export const OWN_CHROMES_FILE = "own-chromes.json";
@@ -52,9 +55,11 @@ const isUnknown = ({ conversation, named }: Who): boolean => conversation === nu
 const isOther = ({ kind, conversation, named, run }: Who, now: Omit<Who, "at">, mayBe = false): boolean => !isRun(run, now.run) || (now.kind !== undefined && now.kind !== kind)
   || (!mayBe && (now.conversation === null ? now.named !== null && now.named !== named && now.named !== conversation : now.conversation !== (conversation ?? named)));
 const idOf = (): string => `${OWN_CHROME} ${crypto.randomUUID()}`;
-const Kept = z.object({ chromes: z.array(KeptChrome) });
+const Kept = z.object({ chromes: z.array(KeptChrome), bridged: z._default(z.array(KeptBridged), []), left: z._default(z.array(z.string()), []) });
+/** So many of these are kept: one of them may never come again. */
+const MOST_LEFT = 10;
 
-interface One { readonly chrome: PersonsChrome; yes: Yes[] }
+interface One { readonly chrome: PersonsChrome | BridgedChrome; yes: Yes[] }
 /** They are asked whether that agent may work there. */
 interface Asking extends Who {
   readonly chrome: string;
@@ -72,6 +77,8 @@ export interface OwnChromesOptions extends Omit<ChromeOptions, "changed" | "ende
   readonly machines: () => readonly Machine[];
   /** this PC, and those that it reaches by its own ssh */
   readonly computers: () => Promise<ChromeComputers["computers"]>;
+  /** as whom this PC is known to an extension that comes here */
+  readonly bridge?: Pick<BridgeOptions, "identity" | "name">;
   /** The pages there are over, of the agent in that terminal or of anybody. */
   readonly over: (chrome: string, why: EndReason, terminal?: string) => void;
 }
@@ -82,6 +89,9 @@ export class OwnChromes {
   private readonly asking = new Map<string, Asking>();
   /** none where another account could write there */
   private readonly path: string | undefined;
+  /** the keys of those that were disconnected here and have not heard of it yet, each with that one time */
+  private left = new Map<string, object>();
+  private readonly bridge: Bridge | undefined;
   private saved = "";
   private saving = false;
   /** those that are being left */
@@ -92,6 +102,18 @@ export class OwnChromes {
 
   constructor(private readonly options: OwnChromesOptions) {
     this.waits = { ...WAITS, ...options.waits };
+    this.bridge = options.bridge && new Bridge({
+      ...options.bridge,
+      tells: (key) => this.tells(key),
+      knows: (key) => [...this.all.values()].map(({ chrome }) => chrome).find((chrome): chrome is BridgedChrome => chrome instanceof BridgedChrome && chrome.key === key),
+      adds: (kept) => {
+        for (const [id, { chrome }] of [...this.all]) if (chrome instanceof BridgedChrome && chrome.key === kept.extension) this.leaves(id);
+        const chrome = this.bridges(kept);
+        this.left.delete(kept.extension);
+        this.saves();
+        return chrome;
+      },
+    });
     const path = join(options.stateDir, OWN_CHROMES_FILE);
     try {
       const refusal = privateStateRefusal(path);
@@ -100,17 +122,35 @@ export class OwnChromes {
       const read = readStateDocument(path);
       if (read.kind === "missing") {
         // no file before there is something to keep
-        this.saved = "[]";
+        this.saved = this.kept().now;
         return;
       }
-      for (const kept of Kept.parse(read.kind === "json" ? read.value : null).chromes) this.adds(kept);
+      const { chromes, bridged, left } = Kept.parse(read.kind === "json" ? read.value : null);
+      for (const kept of chromes) this.adds(kept);
+      for (const kept of bridged) this.bridges(kept);
+      this.left = new Map(left.map((key) => [key, {}]));
     } catch (error) { console.warn(`${OWN_CHROMES_FILE} is left out, and a Chrome that was connected has to be so anew: ${error instanceof Error ? error.message : String(error)}`); }
   }
 
+  /** What one of them tells of itself, whichever way there is to it. */
+  private hears(id: string): Pick<ChromeOptions, "changed" | "ended" | "awaited"> {
+    return {
+      changed: () => { this.saves(); }, awaited: () => (this.all.get(id)?.yes.length ?? 0) > 0,
+      ended: (before = Infinity) => {
+        const one = this.all.get(id);
+        if (one) one.yes = one.yes.filter(({ since }) => since > before);
+      },
+    };
+  }
   private adds(given: ConstructorParameters<typeof PersonsChrome>[0]): One {
-    const one: One = { yes: [], chrome: new PersonsChrome(given, { ...this.options, changed: () => { this.saves(); }, ended: (before = Infinity) => { one.yes = one.yes.filter(({ since }) => since > before); }, awaited: () => one.yes.length > 0 }) };
+    const one: One = { yes: [], chrome: new PersonsChrome(given, { ...this.options, ...this.hears(given.id) }) };
     this.all.set(given.id, one);
     return one;
+  }
+  private bridges(kept: KeptBridged): BridgedChrome {
+    const { id } = kept, chrome = new BridgedChrome(kept, { waits: this.options.waits, ...this.hears(id), leaves: () => { try { this.leaves(id); } catch (error) { console.warn(`That Chrome is connected still: ${error instanceof Error ? error.message : String(error)}`); } } });
+    this.all.set(id, { yes: [], chrome });
+    return chrome;
   }
   /** Soon: much of it changes at once. */
   private saves(): void {
@@ -121,10 +161,15 @@ export class OwnChromes {
       try { this.writes(); } catch (error) { console.warn(`${OWN_CHROMES_FILE} could not be written: ${error instanceof Error ? error.message : String(error)}`); }
     });
   }
+  private kept(): { readonly all: z.infer<typeof Kept>; readonly now: string } {
+    const kept = [...this.all.values()].map(({ chrome }) => chrome instanceof BridgedChrome ? { bridged: chrome.kept() } : { chrome: chrome.kept() });
+    const all = { chromes: kept.flatMap(({ chrome }) => chrome ?? []), bridged: kept.flatMap(({ bridged }) => bridged ?? []), left: [...this.left.keys()] };
+    return { all, now: JSON.stringify(all) };
+  }
   private writes(): void {
-    const chromes = [...this.all.values()].flatMap(({ chrome }) => chrome.kept() ?? []), now = JSON.stringify(chromes);
+    const { all, now } = this.kept();
     if (this.path === undefined || now === this.saved) return;
-    writePrivateState(this.path, { chromes });
+    writePrivateState(this.path, all);
     this.saved = now;
   }
 
@@ -140,8 +185,10 @@ export class OwnChromes {
     return { terminal, kind, conversation, named, at: Date.now(), run: this.roster()?.herdr_lifetime };
   }
 
+  /** Those that can be reached at all. One that comes by itself is kept, and is nothing here, while none may come. */
+  private *usable(): Generator<One> { for (const one of this.all.values()) if (this.bridge || !(one.chrome instanceof BridgedChrome)) yield one; }
   shown(): OwnChrome[] {
-    return [...this.all.values()].map(({ chrome: { id, name, is, why, called }, yes }) => ({ id, name, is, ...why && { why }, ...called !== undefined && { profile: called }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []) }));
+    return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []) }));
   }
   /** What whoever shows or drives a page of it is to know. */
   of(id: string): { readonly name: string; readonly mac: boolean; readonly away: boolean } | undefined {
@@ -164,6 +211,18 @@ export class OwnChromes {
     this.again(chrome.id);
     return chrome.id;
   }
+  /** A Chrome may come here by itself, once this PC is offered to it. */
+  get extension(): boolean { return this.bridge !== undefined; }
+  async offers(): Promise<ChromeOffer> {
+    if (!this.bridge) throw new Error("no Chrome comes here by itself");
+    const { id: chrome, ...offer } = await this.bridge.offers();
+    return { chrome, ...offer, ms: OFFER_MS };
+  }
+  /** Somebody has come from that address to where Ovis's own extension does: what is to have their socket, if anybody may come now. */
+  comes(from: string): Comer | undefined { return this.bridge?.comes(this.left.size > 0 || [...this.all.values()].some(({ chrome }) => chrome instanceof BridgedChrome), from); }
+  /** That offer is over, if nobody has come by it. */
+  withdraws(id: string): boolean { return this.bridge?.withdraws(id) ?? false; }
+
   /** Goes on with one that was given up, or looks whether one is reached by now. */
   again(id: string): boolean {
     const chrome = this.all.get(id)?.chrome;
@@ -175,23 +234,35 @@ export class OwnChromes {
    * next start would find it there: no agent works there any more then, but it is connected still, until they press that again.
    */
   leaves(id: string): boolean {
-    const one = this.all.get(id);
+    const one = this.all.get(id), { left } = this;
     if (!one) return false;
+    const { chrome } = one;
     one.yes = [];
     this.all.delete(id);
+    if (chrome instanceof BridgedChrome) this.left = new Map([...left, [chrome.key, {}] as const].slice(-MOST_LEFT));
     for (const asking of [...this.asking.values()]) if (asking.chrome === id) this.drops(asking);
     this.options.over(id, BROWSER_CONTROL_END_REASONS.ownDisconnected);
     try { this.writes(); } catch (error) {
       // a disk that is full takes nothing new, but a file goes
       try { rmSync(this.path!, { force: true }); } catch {
         this.all.set(id, one);
+        this.left = left;
         throw error;
       }
-      this.saved = "[]";
+      this.saved = "";
     }
-    const going = one.chrome.forgets().catch(() => undefined).finally(() => { this.going.delete(going); });
+    const hasHeard = chrome instanceof BridgedChrome ? this.tells(chrome.key) : undefined, going = Promise.resolve(chrome.forgets()).then((heard) => { if (heard === true) hasHeard?.(); }).catch(() => undefined).finally(() => { this.going.delete(going); });
     this.going.add(going);
     return true;
+  }
+  /** That one is told that it is connected no more. What this answers is called once it has heard that, and does not come again: by then it may have been connected and left once more. */
+  private tells(key: string): () => void {
+    const which = this.left.get(key);
+    return () => {
+      if (!which || this.left.get(key) !== which) return;
+      this.left.delete(key);
+      this.saves();
+    };
   }
   /** Takes back that the agent in that pane may work there. */
   forbids(id: string, pane: string): boolean {
@@ -210,7 +281,7 @@ export class OwnChromes {
 
   /** The Chrome that an agent may work in, once its person has said so. It fails with what the agent is to know. `gone`: that one waits no longer. */
   async lets(pane: InPane, url: string, gone?: AbortSignal): Promise<string> {
-    const one = [...this.all.values()].find(({ chrome }) => chrome.connected);
+    const one = [...this.usable()].find(({ chrome }) => chrome.connected);
     if (!one) throw new BrowserPanelRefused("browser_own_none");
     const who = this.who(pane), asking = this.asking.get(who.terminal), yes = one.yes.find((its) => isAgent(its, who));
     if (!this.options.sites({ resolve: async () => [], networks: () => [] }).named(url)) throw new BrowserPanelRefused("browser_own_address");
@@ -372,6 +443,7 @@ export class OwnChromes {
   /** This server stops: nothing of it stays open there. */
   async stop(): Promise<void> {
     this.stopped = true;
+    this.bridge?.stops();
     clearTimeout(this.looks);
     for (const asking of [...this.asking.values()]) this.drops(asking);
     await Promise.all([...this.going, ...[...this.all.values()].map(({ chrome }) => chrome.lets())]);

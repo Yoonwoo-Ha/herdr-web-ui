@@ -15,6 +15,7 @@
 import { remember } from "../../platform/remember.ts";
 import { timingSafeEqual } from "node:crypto";
 import type { AccessRefusal } from "../../../../packages/protocol/access.ts";
+import { EXTENSION_PATH } from "../../../../packages/protocol/browser-control.ts";
 
 import { isLoopbackAddress } from "./access.ts";
 import { PAGE_MEDIA_ROUTE } from "../files/file-view.ts";
@@ -125,7 +126,8 @@ export function requiresAuth(pathname: string): boolean {
   // a rendered page's media address is its own credential, kept to the client that rendered it for a fixed time
   // (file-page.ts): the page has no origin and sends no cookie
   if (PAGE_MEDIA_ROUTE.test(pathname)) return false;
-  return pathname !== "/api/health" && pathname !== "/api/auth" && pathname !== "/api/devices/pair";
+  // a Chrome that a person has connected shows a key of its own there, and gets nothing of this PC (own-bridge.ts)
+  return pathname !== "/api/health" && pathname !== "/api/auth" && pathname !== "/api/devices/pair" && pathname !== EXTENSION_PATH;
 }
 
 /** `why`: with `strict`, what this PC cannot read, said to its own window alone (it may name a folder of this PC). */

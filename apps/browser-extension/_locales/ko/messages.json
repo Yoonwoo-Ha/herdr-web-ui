@@ -1,0 +1,90 @@
+{
+  "name": {
+    "message": "Ovis"
+  },
+  "about": {
+    "message": "내 Ovis의 에이전트가 이 Chrome의 전용 창에서, 로그인해 둔 그대로 웹 페이지를 쓰게 해요."
+  },
+  "begin": {
+    "message": "아직 연결된 Ovis가 없어요"
+  },
+  "how1": {
+    "message": "이 Chrome에서 내 Ovis를 열어요."
+  },
+  "how2": {
+    "message": "설정의 브라우저 → 내 Chrome에서 ‘연결’, 이어서 ‘이 Chrome 연결’을 눌러요."
+  },
+  "how3": {
+    "message": "그 화면에서 이 버튼을 다시 눌러요."
+  },
+  "ask": {
+    "message": "이 Chrome을 $GIVEN$에 연결할까요?",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "gives": {
+    "message": "그 Ovis의 에이전트가 이 Chrome에 전용 창을 열고, 로그인해 둔 그대로 웹 페이지를 써요. 대화마다 처음 한 번은 Ovis에서 먼저 물어봐요."
+  },
+  "keeps": {
+    "message": "다른 탭이나 쿠키, 파일은 주지 않아요."
+  },
+  "at": {
+    "message": "주소"
+  },
+  "code": {
+    "message": "코드"
+  },
+  "same": {
+    "message": "Ovis 화면에도 같은 코드가 있어요"
+  },
+  "as": {
+    "message": "이 컴퓨터 이름"
+  },
+  "connect": {
+    "message": "연결"
+  },
+  "notNow": {
+    "message": "나중에"
+  },
+  "reaching": {
+    "message": "연결하는 중…"
+  },
+  "here": {
+    "message": "연결됨"
+  },
+  "away": {
+    "message": "지금은 닿지 않아요. 알아서 다시 시도해요."
+  },
+  "pages": {
+    "message": "열린 페이지 $GIVEN$개",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "stop": {
+    "message": "모두 닫기"
+  },
+  "leave": {
+    "message": "연결 끊기"
+  },
+  "public": {
+    "message": "인터넷에 있는 주소예요. 이 확장 프로그램은 내 네트워크에 있는 Ovis에만 연결해요. 거기 주소로 Ovis를 열어 주세요."
+  },
+  "silent": {
+    "message": "그 주소에서 Ovis가 대답하지 않아요."
+  },
+  "late": {
+    "message": "이미 썼거나 시간이 지났어요. Ovis에서 ‘이 Chrome 연결’을 다시 눌러 주세요."
+  },
+  "extension": {
+    "message": "이 확장 프로그램이 그 Ovis보다 오래됐어요. chrome://extensions 화면에서 업데이트해 주세요."
+  },
+  "ovis": {
+    "message": "그 Ovis가 이 확장 프로그램보다 오래됐어요. Ovis를 업데이트하고 다시 해 주세요."
+  }
+}

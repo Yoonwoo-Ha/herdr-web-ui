@@ -1,4 +1,4 @@
-import { type ChromeBegun, ChromeChange, type ChromeComputers, type OwnChrome, type Question } from "../protocol/v1.ts";
+import { type ChromeBegun, ChromeChange, type ChromeComputers, type ChromeOffer, type OwnChrome, type Question } from "../protocol/v1.ts";
 
 /** The Chromes of the person's own, as the host has them: which are connected, and whom they let into one. */
 export interface Chromes {
@@ -7,6 +7,11 @@ export interface Chromes {
   computers(): Promise<ChromeComputers["computers"]>;
   /** Connects that of a computer, and says how it is called from then on; null where there is no such computer, or `access` has ended by the time that is known. */
   begins(at: string, access: AbortSignal): Promise<string | null>;
+  /** One may come by itself, by Ovis's own extension, once this PC is offered to it. */
+  readonly extension: boolean;
+  offers(): Promise<ChromeOffer>;
+  /** False where that one is not offered any more, as where a Chrome has come by it. */
+  withdraws(id: string): boolean;
   /** Each says whether there was such a one. The end of one throws where its key could not be forgotten for good: it is connected still. */
   again(id: string): boolean;
   leaves(id: string): boolean;
@@ -22,7 +27,7 @@ const refused = (status: number, code: string, message: string): Response => Res
 /** What is asked of them (/v1/chromes). `types`: whoever may use this PC, and `person`: one of them for sure, who alone changes anything. Null where their `access` has ended before that was done. */
 export async function chromesOf(chromes: Chromes, request: Request, types: boolean, person: boolean, access: AbortSignal): Promise<Response | null> {
   if (!(request.method === "GET" ? types : person)) return refused(403, "person_only", "Only a person says that, in a window of Ovis");
-  if (request.method === "GET") return Response.json({ computers: await chromes.computers() } satisfies ChromeComputers, { headers: { "cache-control": "no-store" } });
+  if (request.method === "GET") return Response.json({ computers: await chromes.computers(), ...chromes.extension && { extension: true } } satisfies ChromeComputers, { headers: { "cache-control": "no-store" } });
   if (request.method !== "POST") return refused(405, "method_not_allowed", "Use GET or POST");
   const wanted = ChromeChange.safeParse(await request.json().catch(() => null)).data;
   if (access.aborted) return null;
@@ -33,8 +38,13 @@ export async function chromesOf(chromes: Chromes, request: Request, types: boole
     if (asks.aborted) return null;
     return chrome === null ? refused(404, "not_found", "This PC knows no such computer") : Response.json({ chrome } satisfies ChromeBegun);
   }
+  if (wanted.do === "offer") {
+    if (!chromes.extension) return refused(404, "not_found", "No Chrome comes to this PC by itself");
+    const offer = await chromes.offers();
+    return access.aborted ? null : Response.json(offer satisfies ChromeOffer, { headers: { "cache-control": "no-store" } });
+  }
   try {
-    const done = wanted.do === "forbid" ? chromes.forbids(wanted.chrome, wanted.pane) : wanted.do === "again" ? chromes.again(wanted.chrome) : chromes.leaves(wanted.chrome);
+    const done = wanted.do === "forbid" ? chromes.forbids(wanted.chrome, wanted.pane) : wanted.do === "again" ? chromes.again(wanted.chrome) : wanted.do === "withdraw" ? chromes.withdraws(wanted.chrome) : chromes.leaves(wanted.chrome);
     return done ? new Response(null, { status: 204 }) : refused(404, "not_found", "There is no such Chrome");
   } catch (error) { return refused(500, "failed", error instanceof Error ? error.message : String(error)); }
 }

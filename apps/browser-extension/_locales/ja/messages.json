@@ -1,0 +1,90 @@
+{
+  "name": {
+    "message": "Ovis"
+  },
+  "about": {
+    "message": "自分の Ovis のエージェントが、この Chrome の専用ウィンドウで、サインイン済みの状態のまま Web ページを使えるようにします。"
+  },
+  "begin": {
+    "message": "まだ Ovis に接続していません"
+  },
+  "how1": {
+    "message": "この Chrome で自分の Ovis を開きます。"
+  },
+  "how2": {
+    "message": "設定の「ブラウザー」→「自分の Chrome」で「接続」、続けて「この Chrome を接続」を押します。"
+  },
+  "how3": {
+    "message": "その画面で、このボタンをもう一度押します。"
+  },
+  "ask": {
+    "message": "この Chrome を $GIVEN$ に接続しますか？",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "gives": {
+    "message": "その Ovis のエージェントが、この Chrome に専用のウィンドウを開き、サインイン済みの状態のまま Web ページを使います。会話ごとに、最初の 1 回は Ovis で許可を求めます。"
+  },
+  "keeps": {
+    "message": "ほかのタブや Cookie、ファイルは渡しません。"
+  },
+  "at": {
+    "message": "アドレス"
+  },
+  "code": {
+    "message": "コード"
+  },
+  "same": {
+    "message": "Ovis の画面にも同じコードがあります"
+  },
+  "as": {
+    "message": "このコンピューターの名前"
+  },
+  "connect": {
+    "message": "接続"
+  },
+  "notNow": {
+    "message": "あとで"
+  },
+  "reaching": {
+    "message": "接続しています…"
+  },
+  "here": {
+    "message": "接続済み"
+  },
+  "away": {
+    "message": "今はつながりません。自動でもう一度試します。"
+  },
+  "pages": {
+    "message": "開いているページ：$GIVEN$",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "stop": {
+    "message": "すべて閉じる"
+  },
+  "leave": {
+    "message": "接続を解除"
+  },
+  "public": {
+    "message": "インターネット上のアドレスです。この拡張機能は、自分のネットワークにある Ovis にだけ接続します。そのアドレスで Ovis を開いてください。"
+  },
+  "silent": {
+    "message": "そのアドレスの Ovis が応答しません。"
+  },
+  "late": {
+    "message": "すでに使われたか、期限が切れています。Ovis で「この Chrome を接続」をもう一度押してください。"
+  },
+  "extension": {
+    "message": "この拡張機能は、その Ovis には古すぎます。chrome://extensions の画面で更新してください。"
+  },
+  "ovis": {
+    "message": "その Ovis は、この拡張機能には古すぎます。Ovis を更新してから、もう一度試してください。"
+  }
+}

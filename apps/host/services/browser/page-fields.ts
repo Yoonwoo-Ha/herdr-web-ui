@@ -3,8 +3,8 @@
  * own, which is in no picture of the page. So it is closed again, and what there is to choose from is told instead: their
  * own screen shows it, and the page gets what they choose there.
  */
+import { chooseScript, closeFieldScript, foundFrameScript, noteListsScript, openFieldScript, type Script, toldFieldScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import type { Chrome, Frames } from "./page-frames.ts";
-import { chooseScript, closeFieldScript, foundFrameScript, noteListsScript, openFieldScript, type Script, toldFieldScript, WORLD } from "./page-scripts.ts";
 
 export interface PagePick {
   /** a list, or the type of an `input` */

@@ -5,10 +5,16 @@
  * A trial says in its environment what it may have, and nothing else is looked for then: `OVIS_OWN_CHROME`, the program on that
  * computer, with `OVIS_OWN_CHROME_DATA`, its folder of profiles; `OVIS_OWN_CHROME_SSH`, the one configuration that ssh reads, whose
  * hosts are the computers to choose from; and `OVIS_OWN_CHROME_ALLOWS`, the hosts of its made-up sites, which are on no internet.
+ *
+ * Until Ovis's own extension stands in Chrome's store, a Chrome comes here by itself (own-bridge.ts) only where
+ * `OVIS_OWN_CHROME_EXTENSION=1` says so.
  */
 import { readFile } from "node:fs/promises";
 import { hostname, networkInterfaces, userInfo } from "node:os";
 import type { ChromeComputers } from "../../../../next/protocol/v1.ts";
+import { sites } from "../../../../packages/browser/sites.ts";
+import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
+import { loadRelayIdentity } from "../../relay/identity.ts";
 import type { MachineManager } from "../machines/machines.ts";
 import type { SshCandidate } from "../machines/ssh-candidates.ts";
 import { sshConfigHosts } from "../machines/ssh-config.ts";
@@ -16,7 +22,6 @@ import { inTime } from "./chrome-cdp.ts";
 import { OwnChromes, type OwnChromesOptions } from "./own-chromes.ts";
 import { door } from "./own-extension.ts";
 import { type Far, far, NotReached, THIS_PC } from "./own-far.ts";
-import { sites } from "./own-sites.ts";
 
 /** Whoever has a device in a tailnet has it under this name, the PC of the agents among them, and with Funnel by an address of the internet. */
 const TAILNETS = "ts.net";
@@ -40,7 +45,7 @@ const oneEach = (all: readonly SshCandidate[]): Computers => named(all)
 
 export function ownChromes(stateDir: string, machines: Pick<MachineManager, "list" | "listSshCandidates">, over: OwnChromesOptions["over"], env: Record<string, string | undefined> = process.env, platform = process.platform): OwnChromes | undefined {
   if (platform === "win32") return undefined;
-  const { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: data, OVIS_OWN_CHROME_SSH: config, OVIS_OWN_CHROME_ALLOWS: allows } = env;
+  const { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: data, OVIS_OWN_CHROME_SSH: config, OVIS_OWN_CHROME_ALLOWS: allows, OVIS_OWN_CHROME_EXTENSION: extension } = env;
   if ((program !== undefined || data !== undefined) && !(program && data)) throw new Error("OVIS_OWN_CHROME and OVIS_OWN_CHROME_DATA are given together: with one alone, or an empty one, this would reach the person's own profile");
   /** This PC, where it has a Chrome. */
   const here = async (): Promise<Computers> => {
@@ -51,6 +56,7 @@ export function ownChromes(stateDir: string, machines: Pick<MachineManager, "lis
   };
   return new OwnChromes({
     stateDir, over, door, machines: () => machines.list(),
+    ...extension === "1" && { bridge: { identity: () => loadRelayIdentity(stateDir), name: () => machines.list().find(({ id }) => id === LOCAL_MACHINE)?.name || hostname() } },
     far: async (options) => {
       const reaches = (host: string): Promise<Far> => far({ ...options, host, config, program, data });
       try { return await reaches(options.host); } catch (error) {

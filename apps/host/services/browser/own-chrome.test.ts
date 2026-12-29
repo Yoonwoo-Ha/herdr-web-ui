@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { sites } from "../../../../packages/browser/sites.ts";
 import type { ControlledPage } from "./controlled-page.ts";
 import { type KeptChrome, NoChrome, PersonsChrome, WAITS } from "./own-chrome.ts";
 import { Computer, until } from "./own-computer.test-helpers.ts";
 import { door, EXTENSION, STORE } from "./own-extension.ts";
 import { type Far, NotReached, type Unreached } from "./own-far.ts";
-import { sites } from "./own-sites.ts";
 
 const SHOP = "https://shop.test/", ID = "mac", AT = "their-mac", NAME = "MacBook";
 const SOON: Partial<typeof WAITS> = { looks: 2, person: 1_000, opens: 300, comes: 200, rests: 20, asks: 5, again: [2], gives: 5_000, closes: 500 };

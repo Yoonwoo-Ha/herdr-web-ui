@@ -1,12 +1,12 @@
 import { AppWindow, Check, LoaderCircle, LockKeyhole, Monitor, Search, Unplug } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ChromeBegun, type ChromeChange, ChromeComputers, chromesIn, type OwnChrome } from "../protocol/v1.ts";
+import { ChromeBegun, type ChromeChange, ChromeComputers, ChromeOffer, chromesIn, type OwnChrome } from "../protocol/v1.ts";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { paneOf, pcOf } from "./pcs.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, Card, Fold, folded, INPUT, Row, says, Sought } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
-import { fetch } from "./way.ts";
+import { fetch, SERVED } from "./way.ts";
 import { Window } from "./window.tsx";
 import { t } from "./own-chrome-words.ts";
 
@@ -50,10 +50,38 @@ function Computers({ all, press }: { all: readonly Computer[]; press: (one: Comp
   </Sought.Provider>;
 }
 
+/** This page is in a Chrome, or a browser that is made of it and takes its extensions: those of a phone take none. */
+const IN_CHROME = /Chrome\/\d/.test(navigator.userAgent) && !/Android|Mobile/.test(navigator.userAgent);
+/** Where another computer has this page, too: none, where the PC has it for itself alone. */
+const ELSEWHERE = /^(?:localhost|127\..*|\[::1\])$/.test(location.hostname) ? null : location.origin;
+/** What stands in the address of this page while it is offered. A place in the history that they come back to, or a page that is loaded again, may have it still, and nothing is offered there any more. */
+const OFFERED = /^#my-chrome=/;
+let offered = "";
+const stands = (hash: string): void => history.replaceState(history.state, "", location.pathname + location.search + hash), clears = (): void => { if (OFFERED.test(location.hash) && location.hash !== offered) stands(""); };
+clears();
+addEventListener("popstate", clears);
+/** The Chrome that this page is in connects itself, by Ovis's own extension. That reads what is offered in the address of the page, as somebody presses its button there. */
+function Offered({ offer: { hash, code }, until, onLate }: { offer: ChromeOffer; until: number; onLate: () => void }) {
+  const late = useRef(onLate);
+  late.current = onLate;
+  useEffect(() => {
+    const ends = setTimeout(() => late.current(), until - Date.now());
+    stands(offered = hash);
+    return () => { clearTimeout(ends); offered = ""; clears(); };
+  }, [hash, until]);
+  return <ol className="flex flex-col gap-4">
+    <Step n={1} is={0} title={t.adds}>{t.addsHow}</Step>
+    <Step n={2} is={0} title={t.presses}>{t.pressesHow}</Step>
+    <Step n={3} is={0} title={t.compares}><span className="flex flex-col gap-2">{t.comparesHow}<output className="font-mono text-xl font-semibold tracking-wider text-strong">{code}</output></span></Step>
+  </ol>;
+}
+
 /** The way to a Chrome of the person's own: they say which computer has it, and what is waited for there its PC tells. `begun`: one that is on its way already. */
 export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnChrome | null; onClose: () => void }) {
-  const [computers, setComputers] = useState<ChromeComputers["computers"] | "failed" | null>(null), [looks, setLooks] = useState(0), [mine, setMine] = useState<{ id: string; name: string } | null>(begun), [busy, setBusy] = useState<string | null>(null), [failed, setFailed] = useState(false);
-  const host = hostOf(pc), known = (id: string): OwnChrome | undefined => chromesIn(pcOf(pc))?.find((one) => one.id === id), one = mine && known(mine.id), stopped = one?.is === "stopped", at = !one || stopped ? 0 : isConnected(one) ? STEPS.length : (STEPS as readonly string[]).indexOf(one.is);
+  const [found, setFound] = useState<ChromeComputers | "failed" | null>(null), [looks, setLooks] = useState(0), [mine, setMine] = useState<{ id: string; name: string; offer?: ChromeOffer; until?: number } | null>(begun), [late, setLate] = useState(false), [busy, setBusy] = useState<string | null>(null), [failed, setFailed] = useState(false);
+  const host = hostOf(pc), known = (id: string): OwnChrome | undefined => chromesIn(pcOf(pc))?.find((one) => one.id === id), one = mine && known(mine.id), stopped = one?.is === "stopped" || (late && !one), at = !one || stopped ? 0 : isConnected(one) ? STEPS.length : (STEPS as readonly string[]).indexOf(one.is);
+  /** That one comes here by itself: only to the PC that this page is of, whose address the page has. */
+  const comes = found !== null && found !== "failed" && found.extension === true && SERVED && pc.id === null;
   const act = async (what: ChromeChange, of: string, then?: (answer: Response) => Promise<void>): Promise<void> => {
     setBusy(of); setFailed(false);
     try { const answer = await ask(pc, what); if (!answer.ok) throw new Error(String(answer.status)); await then?.(answer); } catch { setFailed(true); } finally { setBusy(null); }
@@ -61,29 +89,37 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
   useEffect(() => {
     if (mine) return;
     let live = true;
-    void ask(pc).then(async (answer) => ChromeComputers.parse(await answer.json()).computers).catch(() => "failed" as const).then((all) => { if (live) setComputers(all); });
+    void ask(pc).then(async (answer) => ChromeComputers.parse(await answer.json())).catch(() => "failed" as const).then((all) => { if (live) setFound(all); });
     return () => { live = false; };
   }, [mine, pc.address, looks]);
   const closed = useRef(false), now = useRef(known);
   now.current = known;
-  /** What is not connected yet ends with its window, also where the PC's list does not have it so far. By that list as it is now: this may have waited for the PC. */
-  const leave = (id = mine?.id): void => {
+  /** What is not connected yet ends with its window, also where the PC's list does not have it so far. By that list as it is now: this may have waited for the PC. What was offered is withdrawn: a Chrome may have come by it that the list does not have. */
+  const leave = (id = mine?.id, isOffer = mine?.offer !== undefined): void => {
     const its = id === undefined ? undefined : now.current(id);
-    if (id !== undefined && !(its && isConnected(its))) void ask(pc, { do: "leave", chrome: id }).catch(() => {});
+    if (id !== undefined && !(its && isConnected(its))) void ask(pc, { do: isOffer ? "withdraw" : "leave", chrome: id }).catch(() => {});
   };
-  const alert = failed && <p role="alert" className="text-xs text-blocked">{t.notDone}</p>, only = <p className="flex gap-2.5 border-t border-hair pt-4 text-xs text-dim"><LockKeyhole size={14} className="mt-px flex-none" aria-hidden /><span className="min-w-0">{t.only(host)}</span></p>;
-  return <Window title={!mine ? t.heading : stopped ? t.stopped : at === STEPS.length ? t.done(mine.name) : t.heading} wide onClose={() => { closed.current = true; leave(); onClose(); }}
-    foot={stopped ? <><button type="button" className={BTN} onClick={() => { leave(); setMine(null); }}>{t.other}</button><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void act({ do: "again", chrome: one.id }, one.id)}>{t.again}</button></> : at === STEPS.length && <button type="button" className={BTN_PRIMARY} onClick={onClose}>{t.close}</button>}>
+  const offers = (): Promise<void> => {
+    // the PC counts from when it was asked, or a little later
+    const asked = Date.now();
+    return act({ do: "offer" }, "", async (answer) => { const offer = ChromeOffer.parse(await answer.json()); if (closed.current) leave(offer.chrome, true); else { setLate(false); setMine({ id: offer.chrome, name: "", offer, until: asked + offer.ms }); } });
+  };
+  const alert = failed && <p role="alert" className="text-xs text-blocked">{t.notDone}</p>, only = <p className="flex gap-2.5 border-t border-hair pt-4 text-xs text-dim"><LockKeyhole size={14} className="mt-px flex-none" aria-hidden /><span className="min-w-0">{(mine?.offer ? t.onlyOwn : t.only)(host)}</span></p>;
+  return <Window title={!mine ? t.heading : stopped ? t.stopped : at === STEPS.length ? t.done(one?.name ?? mine.name) : mine.offer ? t.headingThis : t.heading} wide onClose={() => { closed.current = true; leave(); onClose(); }}
+    foot={stopped ? <><button type="button" className={BTN} disabled={busy !== null} onClick={() => { leave(); setLate(false); setMine(null); }}>{t.other}</button><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void (one ? act({ do: "again", chrome: one.id }, one.id) : offers())}>{t.again}</button></> : at === STEPS.length && <button type="button" className={BTN_PRIMARY} onClick={onClose}>{t.close}</button>}>
     <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
       {!mine ? <>
         <p className="text-text">{t.lead}</p>
+        {comes && (IN_CHROME ? <Card><Row icon={AppWindow} label={t.thisOne} note={t.thisNote}><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void offers()}>{busy === "" && <Spins />}{t.connectThis}</button></Row></Card> : ELSEWHERE && <p className="text-sm text-text">{t.itself(ELSEWHERE)}</p>)}
+        {comes && <h3 className="pt-2 text-sm font-semibold text-strong">{t.elsewhere}</h3>}
+        {comes && IN_CHROME && ELSEWHERE && <p className="text-xs text-dim">{t.itself(ELSEWHERE)}</p>}
         <p className="text-xs text-dim">{t.does}</p>
-        {!computers ? <Spins size={18} /> : computers === "failed" ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-blocked"><span>{t.unlooked}</span><button type="button" className={BTN} onClick={() => { setComputers(null); setLooks((n) => n + 1); }}>{t.again}</button></div>
-          : computers.length === 0 ? <p className="text-sm text-text">{t.none(host)}</p> : <Computers all={computers} press={({ at: way, name }) => <button type="button" className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name }); })}>{busy === way && <Spins />}{t.connect}</button>} />}
+        {!found ? <Spins size={18} /> : found === "failed" ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-blocked"><span>{t.unlooked}</span><button type="button" className={BTN} onClick={() => { setFound(null); setLooks((n) => n + 1); }}>{t.again}</button></div>
+          : found.computers.length === 0 ? <p className="text-sm text-text">{t.none(host)}</p> : <Computers all={found.computers} press={({ at: way, name }) => <button type="button" className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name }); })}>{busy === way && <Spins />}{t.connect}</button>} />}
         {alert}
         <p className="text-xs text-dim">{t.others(host)}</p>
         {only}
-      </> : stopped ? <><p role="alert" className="text-text">{t.whys(host)[one.why ?? "other"]}</p>{alert}</> : at === STEPS.length ? <p className="text-text">{t.next}</p> : <>
+      </> : stopped ? <><p role="alert" className="text-text">{t.whys(host)[one ? one.why ?? "other" : "late"]}</p>{alert}</> : mine.offer && !one ? <><Offered offer={mine.offer} until={mine.until ?? 0} onLate={() => setLate(true)} />{only}</> : at === STEPS.length ? <p className="text-text">{t.next}</p> : <>
         <ol className="flex flex-col gap-4">
           <Step n={1} is={0 - at} title={t.reach(mine.name)}><Spins />{t.reaches}</Step>
           <Step n={2} is={1 - at} title={t.extension}>{t.extensionHow(mine.name)}</Step>
@@ -108,17 +144,17 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
   return <Card group="own-chrome" title={t.title}>
     {all.length === 0 && <Row icon={AppWindow} label={t.title} note={t.what}>{!watchOnly && <button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button>}</Row>}
     {all.map((one) => <Row key={one.id} icon={AppWindow} label={t.on(one.name, one.profile)}
-      note={<><span className={`mr-1.5 inline-block size-1.75 rounded-full align-middle ${one.is === "ready" ? "bg-done" : "border border-dim"}`} aria-hidden />{one.is === "ready" ? t.ready : one.is !== "away" ? t.waits[one.is] : one.why ? t.whys(hostOf(pc))[one.why] : t.away}</>}
+      note={<><span className={`mr-1.5 inline-block size-1.75 rounded-full align-middle ${one.is === "ready" ? "bg-done" : "border border-dim"}`} aria-hidden />{one.is === "ready" ? t.ready : one.is !== "away" ? t.waits[one.is] : one.comes ? t.awayOwn : one.why ? t.whys(hostOf(pc))[one.why] : t.away}</>}
       state={isConnected(one) && <div className="flex flex-col gap-1.5 rounded-md border border-hair px-3 py-2">
         <span className="text-xs text-dim">{one.panes.length ? t.may : t.nobody}</span>
         {one.panes.map((id) => { const pane = paneOf(pc, id); return pane && <span key={id} className="flex items-center gap-2 text-sm text-strong"><Mark agent={pane.agent} size={16} /><span className="min-w-0 flex-1 truncate">{pane.title}</span>{!watchOnly && <button type="button" className={`${BTN_GHOST} -my-1 text-xs`} disabled={busy} aria-label={t.forbidOf(pane.title)} onClick={() => void act({ do: "forbid", chrome: one.id, pane: id })}>{t.forbid}</button>}</span>; })}
       </div>}>
-      {!watchOnly && one.is === "away" && <button type="button" className={BTN} disabled={busy} onClick={() => void act({ do: "again", chrome: one.id })}>{t.again}</button>}
+      {!watchOnly && one.is === "away" && !one.comes && <button type="button" className={BTN} disabled={busy} onClick={() => void act({ do: "again", chrome: one.id })}>{t.again}</button>}
       {!watchOnly && (isConnected(one) ? <button type="button" className={BTN} onClick={() => asksEnd(one)}><Unplug size={14} aria-hidden />{t.end}</button> : <button type="button" className={BTN} onClick={() => setConnects({ begun: one })}>{t.goOn}</button>)}
     </Row>)}
     {failed && !ends && <p role="alert" className="px-4 py-2.5 text-xs text-blocked">{t.notDone}</p>}
     {connects && <ConnectChrome pc={pc} begun={connects.begun} onClose={() => setConnects(null)} />}
     {/* nothing closes there while nobody reaches it */}
-    {ends && <Sure title={t.endTitle(ends.name)} text={t.endText(ends.is === "away" ? 0 : ends.panes.filter((id) => paneOf(pc, id)?.page?.chrome).length)} said={failed ? t.notDone : null} yes={t.end} busy={busy} act={() => void act({ do: "leave", chrome: ends.id })} onClose={() => asksEnd(null)} />}
+    {ends && <Sure title={t.endTitle(ends.name)} text={(ends.comes ? t.endOwn : t.endText)(ends.is === "away" ? 0 : ends.panes.filter((id) => paneOf(pc, id)?.page?.chrome).length)} said={failed ? t.notDone : null} yes={t.end} busy={busy} act={() => void act({ do: "leave", chrome: ends.id })} onClose={() => asksEnd(null)} />}
   </Card>;
 }

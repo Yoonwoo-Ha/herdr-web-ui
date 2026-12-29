@@ -1,0 +1,90 @@
+{
+  "name": {
+    "message": "Ovis"
+  },
+  "about": {
+    "message": "让你自己的 Ovis 的 Agent 在这个 Chrome 的专用窗口里，直接使用你已登录的网页。"
+  },
+  "begin": {
+    "message": "这个 Chrome 还没有连接 Ovis"
+  },
+  "how1": {
+    "message": "在这个 Chrome 里打开你的 Ovis。"
+  },
+  "how2": {
+    "message": "在设置的“浏览器 → 我的 Chrome”里点击“连接”，再点击“连接这个 Chrome”。"
+  },
+  "how3": {
+    "message": "在那个页面上再按一次这个按钮。"
+  },
+  "ask": {
+    "message": "把这个 Chrome 连接到 $GIVEN$？",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "gives": {
+    "message": "那个 Ovis 的 Agent 可以在这里打开专用窗口，直接使用你已登录的网页。每个对话第一次都会先在 Ovis 里问你。"
+  },
+  "keeps": {
+    "message": "不会交出其他标签页、Cookie 或文件。"
+  },
+  "at": {
+    "message": "地址"
+  },
+  "code": {
+    "message": "代码"
+  },
+  "same": {
+    "message": "Ovis 上显示的应与此相同"
+  },
+  "as": {
+    "message": "这台电脑的名称"
+  },
+  "connect": {
+    "message": "连接"
+  },
+  "notNow": {
+    "message": "以后再说"
+  },
+  "reaching": {
+    "message": "正在连接…"
+  },
+  "here": {
+    "message": "已连接"
+  },
+  "away": {
+    "message": "暂时连接不上，会自动重试。"
+  },
+  "pages": {
+    "message": "打开的页面：$GIVEN$",
+    "placeholders": {
+      "given": {
+        "content": "$1"
+      }
+    }
+  },
+  "stop": {
+    "message": "全部关闭"
+  },
+  "leave": {
+    "message": "断开连接"
+  },
+  "public": {
+    "message": "这个地址在互联网上。此扩展程序只连接你自己网络里的 Ovis，请用那里的地址打开它。"
+  },
+  "silent": {
+    "message": "那个地址上的 Ovis 没有响应。"
+  },
+  "late": {
+    "message": "已经用过或已过期。请在 Ovis 里重新点击“连接这个 Chrome”。"
+  },
+  "extension": {
+    "message": "此扩展程序对那个 Ovis 来说太旧了。请在 chrome://extensions 页面更新它。"
+  },
+  "ovis": {
+    "message": "那个 Ovis 对此扩展程序来说太旧了。请先更新 Ovis 再试。"
+  }
+}

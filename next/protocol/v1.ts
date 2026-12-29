@@ -715,9 +715,9 @@ export const CHROME_WHYS = ["key", "unknown", "silent", "login", "port", "system
  * A Chrome of the person's own, on the computer `name`. While they connect it: Ovis is on its way to that computer (`reaching`), waits there for
  * Microsoft's extension (`extension`) or for the press that lets it in (`allow`), or has given up (`stopped`). Once it is connected: `ready`, or
  * `away` where it was not reached the last time. `profile`: which of its profiles it is, as it is called there, where it has more
- * than one. `panes`: those whose agents the person has let into it.
+ * than one. `panes`: those whose agents the person has let into it. `comes`: it comes here by itself, wherever it is, by Ovis's own extension.
  */
-export const OwnChrome = z.object({ id, name: z.string(), is: word(["reaching", "extension", "allow", "stopped", "ready", "away"], "away"), why: z.optional(word(CHROME_WHYS, "other")), profile: z.optional(z.string()), panes: z.array(id) });
+export const OwnChrome = z.object({ id, name: z.string(), is: word(["reaching", "extension", "allow", "stopped", "ready", "away"], "away"), why: z.optional(word(CHROME_WHYS, "other")), profile: z.optional(z.string()), panes: z.array(id), comes: z.optional(z.literal(true)) });
 export type OwnChrome = z.infer<typeof OwnChrome>;
 /** Those of a PC, undefined where it knows of none. */
 export const chromesIn = (of: Pc | undefined): OwnChrome[] | undefined => of?.chromes && known(OwnChrome, of.chromes);
@@ -725,19 +725,23 @@ export const chromesIn = (of: Pc | undefined): OwnChrome[] | undefined => of?.ch
 /**
  * GET /v1/chromes: the computers that may have it, and by which `at` this PC gets there: itself (`here`), where it has a Chrome, and those that
  * it reaches by its own SSH, of which that is not known. Each stands there once, with the other names it has in its `detail`, and first
- * those that are known to be `on` now.
+ * those that are known to be `on` now. `extension`: one with Ovis's own extension may come here by itself, too (`offer`).
  */
-export const ChromeComputers = z.object({ computers: z.array(z.object({ at: z.string(), name: z.string(), detail: z.nullable(z.string()), here: z.optional(z.boolean()), on: z.optional(z.boolean()) })) });
+export const ChromeComputers = z.object({ computers: z.array(z.object({ at: z.string(), name: z.string(), detail: z.nullable(z.string()), here: z.optional(z.boolean()), on: z.optional(z.boolean()) })), extension: z.optional(z.literal(true)) });
 export type ChromeComputers = z.infer<typeof ChromeComputers>;
 /**
  * POST /v1/chromes, of whoever may use this PC: `begin` connects the Chrome of the computer `at` and answers with its `ChromeBegun`; what is
  * waited for there `Pc.chromes` tells. `again` goes on with one that was given up. `leave` ends one, and closes every tab that Ovis opened
- * there; `forbid` takes from the agent of a pane that it may use it.
+ * there; `forbid` takes from the agent of a pane that it may use it. `offer` answers with a `ChromeOffer`: for a while the Chrome in which a
+ * person has this PC's own page open may connect itself. `withdraw` of it ends that before it is used, and ends no Chrome that has come by it.
  */
-export const ChromeChange = z.discriminatedUnion("do", [z.object({ do: z.literal("begin"), at: z.string().check(z.minLength(1), z.maxLength(300)) }), z.object({ do: z.enum(["again", "leave"]), chrome: id }), z.object({ do: z.literal("forbid"), chrome: id, pane: id })]);
+export const ChromeChange = z.discriminatedUnion("do", [z.object({ do: z.literal("begin"), at: z.string().check(z.minLength(1), z.maxLength(300)) }), z.object({ do: z.enum(["again", "leave", "withdraw"]), chrome: id }), z.object({ do: z.literal("forbid"), chrome: id, pane: id }), z.object({ do: z.literal("offer") })]);
 export type ChromeChange = z.infer<typeof ChromeChange>;
 export const ChromeBegun = z.object({ chrome: id });
 export type ChromeBegun = z.infer<typeof ChromeBegun>;
+/** How that Chrome is called once it is here; what stands behind the address of the page while its person presses the extension there; the code that both of them show; and for how many ms it is good. */
+export const ChromeOffer = z.object({ chrome: id, hash: z.string(), code: z.string(), ms: z.number() });
+export type ChromeOffer = z.infer<typeof ChromeOffer>;
 
 /**
  * POST /v1/pages: what the pages of `Pc.pages` are, for whoever may use them. A browser says of a POST which page asks, and

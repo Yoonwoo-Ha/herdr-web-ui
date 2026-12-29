@@ -7,8 +7,10 @@ import type { Runtime } from "./runtime.ts";
 const MINE: OwnChrome = { id: "c1", name: "MacBook", is: "ready", panes: [] }, AT = "macbook";
 const ASKED: Question = { kind: "question", id: "my Chrome 1", pane: "p", asked: 7, text: "", about: "https://shop.test/", topic: "MacBook", tool: "my Chrome", options: [{ id: "yes", label: "Yes", detail: null }, { id: "no", label: "No", detail: null }], many: false, write: false };
 
+const OFFER = { chrome: "c2", hash: "#my-chrome=x", code: "ABCD-EFGH", ms: 600_000 };
+
 /** This PC, whose agent in the pane `p` works, and what was done with the Chromes of its person. */
-function ovis({ has = true } = {}) {
+function ovis({ has = true, extension = false } = {}) {
   const done: unknown[][] = [], does = (what: string) => (...given: unknown[]): boolean => { done.push([what, ...given]); return given[0] !== "another"; };
   let asked: Question | undefined, isThere = true, ends = (): void => undefined, held = 0;
   /** the right to a request, which `ends` takes away */
@@ -16,7 +18,8 @@ function ovis({ has = true } = {}) {
   const chromes: Chromes = {
     shown: () => [MINE], computers: async () => [{ at: AT, name: "MacBook", detail: null }],
     begins: async (at, access?: AbortSignal) => { if (at === "slow") ends(); if (access?.aborted) return null; done.push(["begins", at]); return at === AT ? MINE.id : null; },
-    again: does("again"), leaves: (id) => { if (id === "stuck") throw new Error("nothing can be written"); return does("leaves")(id); }, forbids: does("forbids"), asked: (pane) => pane === "p" ? asked : undefined,
+    extension, /** the second time whoever asks has lost the right to it meanwhile */ offers: async () => { done.push(["offers"]); if (done.length > 1) ends(); return OFFER; },
+    again: does("again"), withdraws: does("withdraws"), leaves: (id) => { if (id === "stuck") throw new Error("nothing can be written"); return does("leaves")(id); }, forbids: does("forbids"), asked: (pane) => pane === "p" ? asked : undefined,
     answers: (question, yes) => { done.push(["answers", question, yes]); const was = asked?.id === question; if (was) asked = undefined; return was; },
   };
   const host = { usage: () => false, hidden: () => null, order: () => [], kept: [], run: () => undefined, access: () => "all", finish: () => undefined, muted: () => false, mute() {}, typed() {}, seen() {}, server: () => undefined, others: () => [], ask: async () => new Response(), ...has && { chromes } } as unknown as Host;
@@ -48,12 +51,12 @@ it("tells whoever uses this PC which computers have a Chrome to connect, and has
   const { ask, done } = ovis(), program = { person: false };
   expect(await ask("/v1/chromes", "GET", undefined, program)).toEqual([200, { computers: [{ at: AT, name: "MacBook", detail: null }] }]);
   expect(await ask("/v1/chromes", "GET", undefined, { person: false, types: false })).toEqual([403, error("person_only")]);
-  for (const change of [{ do: "begin", at: AT }, { do: "again", chrome: "c1" }, { do: "leave", chrome: "c1" }, { do: "forbid", chrome: "c1", pane: "p" }]) expect(await ask("/v1/chromes", "POST", change, program)).toEqual([403, error("person_only")]);
+  for (const change of [{ do: "begin", at: AT }, { do: "again", chrome: "c1" }, { do: "leave", chrome: "c1" }, { do: "withdraw", chrome: "c1" }, { do: "forbid", chrome: "c1", pane: "p" }]) expect(await ask("/v1/chromes", "POST", change, program)).toEqual([403, error("person_only")]);
   expect(done).toEqual([]);
   expect(await ask("/v1/chromes", "POST", { do: "begin", at: AT })).toEqual([200, { chrome: "c1" }]);
-  for (const change of [{ do: "again", chrome: "c1" }, { do: "forbid", chrome: "c1", pane: "p" }, { do: "leave", chrome: "c1" }]) expect(await ask("/v1/chromes", "POST", change)).toEqual([204]);
-  expect(done).toEqual([["begins", AT], ["again", "c1"], ["forbids", "c1", "p"], ["leaves", "c1"]]);
-  for (const change of [{ do: "begin", at: "elsewhere" }, { do: "again", chrome: "another" }, { do: "leave", chrome: "another" }, { do: "forbid", chrome: "another", pane: "p" }]) expect(await ask("/v1/chromes", "POST", change)).toEqual([404, error("not_found")]);
+  for (const change of [{ do: "again", chrome: "c1" }, { do: "forbid", chrome: "c1", pane: "p" }, { do: "withdraw", chrome: "c1" }, { do: "leave", chrome: "c1" }]) expect(await ask("/v1/chromes", "POST", change)).toEqual([204]);
+  expect(done).toEqual([["begins", AT], ["again", "c1"], ["forbids", "c1", "p"], ["withdraws", "c1"], ["leaves", "c1"]]);
+  for (const change of [{ do: "begin", at: "elsewhere" }, { do: "again", chrome: "another" }, { do: "leave", chrome: "another" }, { do: "withdraw", chrome: "another" }, { do: "forbid", chrome: "another", pane: "p" }]) expect(await ask("/v1/chromes", "POST", change)).toEqual([404, error("not_found")]);
   // its key is there still, and they read that it is not done
   expect(await ask("/v1/chromes", "POST", { do: "leave", chrome: "stuck" })).toEqual([500, error("failed")]);
   for (const change of [null, {}, { do: "begin" }, { do: "forbid", chrome: "c1" }, { do: "leave" }]) expect(await ask("/v1/chromes", "POST", change)).toEqual([400, error("invalid")]);
@@ -102,4 +105,14 @@ it("does nothing for a device whose access ends while what it says is on its way
   expect(await ask("/v1/chromes", "POST", { do: "begin", at: AT }, { signal: AbortSignal.abort() })).toEqual([403, error("revoked")]);
   expect(await ask("/v1/panes/p/answer", "POST", { request, question: ASKED.id, options: ["yes"], text: null }, { ends: true })).toEqual([200, { request, result: "refused", why: "failed" }]);
   expect(done).toEqual([]);
+});
+
+it("a Chrome may come by itself where this PC has that, once a person offers it, and nobody else", async () => {
+  const none = ovis(), { ask, done } = ovis({ extension: true });
+  expect([await none.ask("/v1/chromes", "GET"), await none.ask("/v1/chromes", "POST", { do: "offer" }), none.done]).toMatchObject([[200, { computers: [{ at: AT }] }], [404, error("not_found")], []]);
+  expect((await none.ask("/v1/chromes", "GET"))[1]).not.toHaveProperty("extension");
+  expect(await ask("/v1/chromes", "GET")).toMatchObject([200, { extension: true }]);
+  expect([await ask("/v1/chromes", "POST", { do: "offer" }, { person: false }), done]).toEqual([[403, error("person_only")], []]);
+  expect(await ask("/v1/chromes", "POST", { do: "offer" })).toEqual([200, OFFER]);
+  expect(await ask("/v1/chromes", "POST", { do: "offer" })).toEqual([403, error("revoked")]);
 });

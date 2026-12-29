@@ -4,15 +4,15 @@
  * browser-control.ts's to say: what a person does reaches one they took and no other.
  */
 import type { Answer, Deed, Pages } from "../../../../next/server/browser.ts";
+import { markedScript, shapeScript } from "../../../../packages/browser/page-scripts.ts";
+import { isKept } from "../../../../packages/browser/sites.ts";
 import { type ControlFrame, ONE_CHARACTER } from "../../../../packages/protocol/browser-control.ts";
 import type { BrowserControls } from "./browser-control.ts";
 import { BrowserPanelRefused, type PanelRefusal } from "./browser-panels.ts";
 import { inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, NotStarted, type PageWindow } from "./controlled-page.ts";
 import type { OpenField } from "./page-fields.ts";
-import { isKept } from "./own-sites.ts";
 import type { InputCall } from "./page-input.ts";
-import { markedScript, shapeScript } from "./page-scripts.ts";
 
 const WHY: Partial<Record<PanelRefusal, Extract<Answer, { type: "failed" }>["why"]>> = {
   browser_control_unavailable: "browser", browser_panels_full: "full", browser_not_web: "address", browser_control_ended: "gone", pane_not_found: "gone",
