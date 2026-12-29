@@ -389,9 +389,8 @@ jobs:
             for (const rel of readdirSync(base, { recursive: true, encoding: "utf8" }).sort()) {
               const full = join(base, rel);
               if (!statSync(full).isFile()) continue;
-              let key = rel.split(sep).join("/");
-              if (key === "shell/index.html") key = "shell/index.shellpage";
-              else if (key === "shell/render.html") key = "shell/render.shellpage";
+              // Match ios/carry-shell.sh for the pages present in this release. Assets keep their original names.
+              const key = rel.split(sep).join("/").replace(/^shell\/(index|render|next|before)\.html$/, "shell/$1.shellpage");
               files[key] = createHash("sha256").update(readFileSync(full)).digest("hex");
             }
             writeFileSync(join(process.env.RUNNER_TEMP!, "expected-bundled-shell.json"), JSON.stringify({ provenance: prov, files }, null, 2) + "\n");
