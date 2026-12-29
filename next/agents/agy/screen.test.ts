@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
+import { runs } from "./models.ts";
 import { activity, input, press, question, unsaid } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/${name}.txt`, import.meta.url), "utf8");
@@ -80,4 +81,12 @@ it("finds its line over whatever goes on under that, and what it does, and types
   // nobody asks a new conversation for a swarm
   const banner = "  ▀▀ Antigravity CLI 1.6.4";
   expect([screen(), screen("  Waiting for p… · alt+s board", rule)].map((shown) => unsaid([banner, "", ...shown.split("\n").slice(1)].join("\n")) !== null)).toEqual([true, false]);
+});
+
+it("reads the model alongside the queue hint and ignores a hint by itself", () => {
+  const footer = (row: string): string => ["────────", ">", "────────", row].join("\n");
+  const reading = { model: { id: "Gemini Neon", name: "Gemini Neon" }, effort: "high" };
+  expect(runs(footer("    Press up to edit queued messages   Gemini Neon · high"), null)).toEqual(reading);
+  expect(runs(footer("Press up to edit queued messages    Gemini Neon · high"), null)).toEqual(reading);
+  expect(runs(footer("    Press up to edit queued messages"), null)).toEqual({});
 });

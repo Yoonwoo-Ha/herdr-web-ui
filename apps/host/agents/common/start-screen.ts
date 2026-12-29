@@ -166,6 +166,7 @@ const AGY_HEADER = /^(?:\s*[▄▀]+)*\s*Antigravity CLI \d[\d.]*\s*$/u;
 const AGY_RULE = /^\s*─{10,}\s*$/u;
 const AGY_PROMPT = /^\s*>(?:\s|$)/u;
 const AGY_CELL = /^\s*[✦●•■](?:\s|$)/u;
+const AGY_ACTIVE_HINT = /^\s*(?:esc to cancel|Press up to edit queued messages)\b/iu;
 
 /** Agy's row for a turn the person stopped, whitespace aside: a narrow pane wraps it over rows, at a space or not. */
 const AGY_STOP_ROW = "⎿Interrupted·WhatshouldAntigravityCLIdoinstead?";
@@ -199,8 +200,8 @@ export function agyInterruptedAtRest(screen: string, customStatusRow: (row: stri
   let at = lines.length - 1;
   const blanks = () => { while (at >= 0 && lines[at]!.trim() === "") at--; };
   blanks();
-  // Agy's own row is never passed over as a custom one: under a resting row, a running one (`esc to cancel`) is newer
-  if (at >= 0 && !/^\s*(?:\? for shortcuts|esc to cancel)(?:\s|$)/u.test(lines[at]!) && customStatusRow(lines[at]!)) { at--; blanks(); }
+  // A newer active or queued footer can be drawn below an older resting row.
+  if (at >= 0 && !AGY_ACTIVE_HINT.test(lines[at]!) && !/^\s*\? for shortcuts(?:\s|$)/u.test(lines[at]!) && customStatusRow(lines[at]!)) { at--; blanks(); }
   if (at < 0 || !/^\s*\? for shortcuts(?:\s|$)/u.test(lines[at]!)) return false;
   at--;
   blanks();
@@ -267,7 +268,7 @@ export function agyStartScreenUnused(screen: string, pasted?: string): boolean {
   const footer = /^\s*\? for shortcuts(?:\s|$)/u.test(last);
   const firstPaste = pasted !== undefined && /Antigravity CLI 1\.6\.\d+\s*$/u.test(all[header]!);
   // The right-aligned mode, model and effort can remain after the left hint disappears.
-  const modelOnly = firstPaste && /^ {2,}\S/u.test(last) && !/^\s*esc to cancel\b/iu.test(last)
+  const modelOnly = firstPaste && /^ {2,}\S/u.test(last) && !AGY_ACTIVE_HINT.test(last)
     && !AGY_TASKS_SUFFIX.test(last.replace(AGY_USAGE_SUFFIX, "")) && agyScreen([last]).model !== null;
   let lower = footer || modelOnly ? end - 1 : end;
   while (lower >= 0 && visible[lower]!.trim() === "") lower--;
@@ -318,8 +319,8 @@ export function opencodeStartScreenUnused(screen: string): boolean {
 
 /**
  * `? for shortcuts          Gemini 3.8 Flash · high`, the status row under the composer. The left
- * is `? for shortcuts`, `esc to cancel` while a turn or question is up, or blank while a panel is
- * open. The right is the display name and the effort word. A mode word may sit in front
+ * shows shortcuts, cancellation or queue editing hints and can be blank while a panel is open.
+ * The right is the display name and the effort word. A mode word may sit in front
  * (`auto · Gemini 4 Hydrogen · medium`). The banner's `Gemini 3.8 Flash (High)` is not this row,
  * and a missing or cut-off row names none.
  */
@@ -347,7 +348,7 @@ export function promptBoxEmpty(screen: string, mark: ">" | "❯", expected = "",
   if (mark === ">") {
     const tail = lines.slice(bottom + 1).filter((line) => line.trim() !== "");
     if (!/^\s*\? for shortcuts(?:\s|$)/u.test(tail[0] ?? "") || AGY_TASKS_SUFFIX.test(tail[0]!.replace(AGY_USAGE_SUFFIX, ""))) return null;
-    if (tail.length > 1 && (tail.length > 2 || /^\s*esc to cancel/u.test(tail[1]!) || !customStatusRow?.(tail[1]!))) return null;
+    if (tail.length > 1 && (tail.length > 2 || AGY_ACTIVE_HINT.test(tail[1]!) || !customStatusRow?.(tail[1]!))) return null;
   }
   if (mark === ">" && expected && box.length === 2) return box.join("\n").trim() === "> " + expected;
   return box.length === 1 && box[0]!.trim() === (expected ? mark + " " + expected : mark);
@@ -398,9 +399,10 @@ function agyScreen(lines: string[]): Screen {
   let end = lines.length - 1;
   while (end >= 0 && lines[end]!.trim() === "") end--;
   if (end < 0) return NOTHING;
-  const row = stripAgyFooterSuffixes(lines[end]!);
-  const hinted = /^\s*(?:\? for shortcuts|esc to cancel)\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
-  const aligned = hinted ?? /^\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
+  // Strip the left hint before checking alignment. Agy can indent the entire
+  // footer, including the queue editor hint, just like a model-only row.
+  const row = stripAgyFooterSuffixes(lines[end]!).replace(AGY_ACTIVE_HINT, "").replace(/^\s*\? for shortcuts\b/u, "");
+  const aligned = /^\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
   if (!aligned) return NOTHING;
   const parts = aligned[1]!.split(" · ");
   if (parts.length < 2 || parts.length > 3 || !AGY_EFFORT.test(parts[parts.length - 1]!)) return NOTHING;

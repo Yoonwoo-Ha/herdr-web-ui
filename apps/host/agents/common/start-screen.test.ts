@@ -154,6 +154,8 @@ describe("startScreenMetadata", () => {
     expect(agyStartScreenUnused(screen + status)).toBeFalse();
     expect(agyStartScreenUnused(screen + status.trim(), paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + "esc to cancel    Gemini Neon · high".padStart(40), paste)).toBeFalse();
+    const queued = "  Press up to edit queued messages   Gemini Neon · high";
+    expect(agyStartScreenUnused(screen.replaceAll(rule, "─".repeat(queued.length)) + queued, paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + "Switch Model".padStart(40), paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + status + "\n  Menu", paste)).toBeFalse();
   });
@@ -213,6 +215,18 @@ describe("startScreenMetadata", () => {
     expect(startScreenMetadata("agy-transcript", crlf)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
   });
 
+  it("keeps Agy's queue editing hint out of the model and leaves readiness unknown", () => {
+    const hint = "Press up to edit queued messages";
+    const read = (row: string) => startScreenMetadata("agy-transcript", AGY.replace(" ? for shortcuts   Gemini 3.8 Flash · high", row));
+    expect(read(`  ${hint}   Gemini Neon · high`)).toEqual({ model: "Gemini Neon", reasoning_effort: "high" });
+    expect(read(`${hint}    auto · Gemini 4 Carbon · medium ▇ 82%(3h) · 2 task(s) · /tasks\r`))
+      .toEqual({ model: "Gemini 4 Carbon", reasoning_effort: "medium" });
+    for (const row of [`  ${hint}`, `  ${hint} · high`, `  ${hint}   Gemini Neon ·`]) {
+      expect(read(row)).toEqual({ model: null, reasoning_effort: null });
+    }
+    expect(agyStatusRowAtRest(`  ${hint}   Gemini Neon · high`)).toBeNull();
+  });
+
   it("reads Antigravity's status row with built-in usage indicators appended", () => {
     const quota = AGY.replace("Gemini 3.8 Flash · high", "Gemini 4 Neon · high ▇ 82%");
     expect(startScreenMetadata("agy-transcript", quota)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
@@ -270,6 +284,9 @@ describe("startScreenMetadata", () => {
     for (const running of ["esc to cancel                         auto · Gemini 4 Neon · high", "esc to cancel   auto · Gemini 4 Neon · high ▇ 82%(3h)", "esc to cancel   Gemini 4 Neon · high · 1 task(s) · /tasks"]) {
       expect(agyInterruptedAtRest(screen(status, running), isCustomAgyStatusRow)).toBe(false);
     }
+    const queued = screen(status, "Press up to edit queued messages   auto · Gemini Neon · high");
+    expect(agyInterruptedAtRest(queued, isCustomAgyStatusRow)).toBe(false);
+    expect(promptBoxEmpty(queued, ">", "", isCustomAgyStatusRow)).toBeNull();
     // a row that is no custom status (a shell prompt after Agy exited, two of them) is none
     expect(agyInterruptedAtRest(screen(status, "user@host:~$"), isCustomAgyStatusRow)).toBe(false);
     expect(agyInterruptedAtRest(screen(status, custom, custom), isCustomAgyStatusRow)).toBe(false);
