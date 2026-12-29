@@ -1,0 +1,33 @@
+/** What is told of a page that stands beside a pane (browser-control.ts), to whoever shows it there. */
+import type { PageAct } from "../../../../next/protocol/v1.ts";
+import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
+import type { ControlledPage } from "./controlled-page.ts";
+import type { OwnChromes } from "./own-chromes.ts";
+
+/** What an agent waits for in a page that it handed over: its own words, and since when. */
+export interface Asked { readonly at: number; readonly reason: string }
+
+export interface PageBeside {
+  readonly id: string;
+  /** null while it is being opened */
+  readonly page: ControlledPage | null;
+  readonly frame: ControlFrame | null;
+  /** the address of what `frame` shows, as it was drawn, which target that is, and which document of it */
+  readonly drawnAt?: string | undefined;
+  readonly drawnIn?: string | undefined;
+  readonly drawnOf?: string | undefined;
+  /** the page has gone on since that was drawn */
+  readonly past: boolean;
+  /** by a person, until they give it back; `held`: by one at all, today's short hold included */
+  readonly taken: boolean;
+  readonly held: boolean;
+  /** an agent has its key */
+  readonly driven: boolean;
+  /** none has, and the one in the pane would not go on in it */
+  readonly other: boolean;
+  /** why that agent handed it over */
+  readonly reason?: string | undefined;
+  readonly acts: readonly PageAct[];
+  /** the person's own Chrome that it is in */
+  readonly own?: ReturnType<OwnChromes["of"]>;
+}

@@ -11,7 +11,8 @@
  */
 import * as z from "zod/mini";
 import { aside, type Cdp, type CdpEvent, type CdpReply, inTime, type Message } from "./chrome-cdp.ts";
-import { LET_GO, LET_GO_BEFORE, MOVES, type Out } from "./own-extension.ts";
+import type { Barred } from "./controlled-page.ts";
+import { LET_GO, LET_GO_BEFORE, MOVES, type Out, WARNS } from "./own-extension.ts";
 import { isKept, KEPT, type Sites } from "./own-sites.ts";
 import { begins } from "./page-input.ts";
 import { isScript, WORLD } from "./page-scripts.ts";
@@ -152,8 +153,8 @@ interface Tab extends Session {
   away: boolean;
   /** so many of its documents came with nobody asked, as a site's own worker gives them, and it is not known yet whether they may */
   doubts: number;
-  /** one has come that may not */
-  strayed?: true;
+  /** why nobody may work there any more */
+  barred?: Barred;
   /** Until all of that is known nobody hears what comes of it, and what it is asked waits. `knew`: what they knew to stand there as they asked. */
   readonly unheard: Message[];
   readonly unasked: (readonly [message: Message, knew: string])[];
@@ -325,6 +326,8 @@ export class Gate {
     const { tab: whose } = session;
     this.chrome.forward(method, its, session.real, (reply) => {
       if ("result" in reply) return answer({ result: replied(method, reply.result, whose) }, whose);
+      // one that stands in a frame leaves the page as it is
+      if (session === whose && WARNS.test(reply.error.message)) aside(() => this.bars(whose, "warned"));
       if (LET_GO_BEFORE.test(reply.error.message)) {
         // it is asked once Chrome has that tab again
         if (whose.visit === visit) whose.away = true;
@@ -460,7 +463,7 @@ export class Gate {
   private arrives(session: Session, { type, frameId, loaderId, response }: Params): void {
     if (type !== "Document") return;
     const { tab } = session, its = { loaderId: loaderId as string, url: (response as Answered).url };
-    if (!this.came(response as Answered)) return aside(() => this.strays(tab));
+    if (!this.came(response as Answered)) return aside(() => this.bars(tab, "near"));
     this.passes(tab, its.loaderId, { seen: true });
     this.settles(session, its.loaderId);
     if (!this.isKnown(tab, its)) aside(() => this.doubts(tab, this.fits(tab, its, frameId !== tab.targetId)));
@@ -519,7 +522,7 @@ export class Gate {
       case "Network.requestWillBeSent": {
         // whoever leads one on says something by that, too. Where nobody has answered Chrome does so by itself, as from http to https
         const { type, redirectResponse: step } = params as { type?: string; redirectResponse?: Answered };
-        if (type === "Document" && step?.remoteIPAddress && !this.came(step)) aside(() => this.strays(tab));
+        if (type === "Document" && step?.remoteIPAddress && !this.came(step)) aside(() => this.bars(tab, "near"));
         return;
       }
       case "Network.loadingFailed": this.settles(session, params["requestId"] as string); return;
@@ -557,14 +560,14 @@ export class Gate {
     tab.doubts += 1;
     const may = await fits;
     if (tab.visit !== visit) return;
-    if (!may) return this.strays(tab);
+    if (!may) return this.bars(tab, "near");
     tab.doubts -= 1;
     this.knows(tab);
   }
-  /** Something has come there that may not: nobody hears any more of that tab, and it is closed. */
-  private async strays(tab: Tab): Promise<void> {
-    if (tab.strayed) return;
-    tab.strayed = true;
+  /** Something has come there that may not, or that Chrome lets nobody at: nobody hears any more of that tab, and it is closed. */
+  private async bars(tab: Tab, why: Barred): Promise<void> {
+    if (tab.barred) return;
+    tab.barred = why;
     tab.doubts += 1;
     await this.shuts(tab);
   }
@@ -614,7 +617,7 @@ export class Gate {
       if (frame.url === "") says("Page.frameStartedLoading", { frameId: targetId });
       tab.away = false;
       this.knows(tab);
-    } catch (error) { if (!isOver()) await (isKept(error) ? this.strays(tab) : this.shuts(tab)); }
+    } catch (error) { if (!isOver()) await (isKept(error) ? this.bars(tab, "near") : this.shuts(tab)); }
   }
 
   /** One that was gone for a moment. */
@@ -672,7 +675,7 @@ export class Gate {
     this.names.delete(tab.name);
     if (!this.off) this.standing.made.delete(tab.targetId);
     this.standing.changed();
-    if (tab.told) this.says({ method: "Target.targetDestroyed", params: { targetId: tab.targetId, ...tab.strayed && { strayed: true } } });
+    if (tab.told) this.says({ method: "Target.targetDestroyed", params: { targetId: tab.targetId, ...tab.barred && { barred: tab.barred } } });
     for (const asked of tab.unasked.splice(0)) this.takes(...asked);
     // the window is gone too, or was before: who has closed the last page of it has ended it all
     if (!this.has()) this.empties(!this.off && !tab.closing && this.standing.keeper === undefined);

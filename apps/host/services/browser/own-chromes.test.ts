@@ -9,14 +9,14 @@ import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
 import type { WAITS } from "./own-chrome.ts";
 import { OWN_CHROMES_FILE, OwnChromes } from "./own-chromes.ts";
-import { Computer, until } from "./own-computer.test-helpers.ts";
+import { Computer, until, WARNED } from "./own-computer.test-helpers.ts";
 import { door } from "./own-extension.ts";
 import { ownChromes } from "./own-reached.ts";
 import { sites } from "./own-sites.ts";
 import { conversation, pane, pc, talks } from "./roster.test-helpers.ts";
 
 const SHOP = "https://shop.test/", OTHER = "https://other.test/", NEAR = "https://near.test/", PLAIN = "http://plain.test/", AT = "their-mac", ONE = "w1:p1", TWO = "w1:p2";
-const SOON: Partial<typeof WAITS> = { looks: 2, opens: 300, comes: 200, rests: 20, asks: 5, again: [2], closes: 500, answer: 40, lags: 0 };
+const SOON: Partial<typeof WAITS> = { looks: 2, opens: 300, comes: 200, rests: 20, asks: 5, again: [2], closes: 500, answer: 40, lags: 0, tells: 20 };
 /** Two agents, each in a conversation. */
 const PANES: HerdrPane[] = [{ ...pane(ONE, "w1:t1", "term-a"), ...talks("one") }, { ...pane(TWO, "w1:t2", "term-b"), ...talks("two", "codex") }];
 const its = (more: Partial<HerdrPane>): HerdrPane[] => [{ ...PANES[0]!, ...more }, PANES[1]!];
@@ -24,19 +24,27 @@ const its = (more: Partial<HerdrPane>): HerdrPane[] => [{ ...PANES[0]!, ...more 
 interface Given { there?: Computer; waits?: Partial<typeof WAITS>; /** what a server confirms itself of who is in a pane */ looks?: typeof conversation; /** it is asked for those that there are */ computers?: () => Promise<void> }
 /** An Ovis as its server has it, whose agents may ask for a Chrome of the person's own. The next one of the same folder is that after a restart. */
 async function ovis(dir: string, { there = new Computer(), waits = {}, looks = conversation, computers }: Given = {}) {
-  let machines = [pc(PANES)], controls: BrowserControls;
+  let machines = [pc(PANES)], now = machines, controls: BrowserControls;
   const panels = new BrowserPanels({ stateDir: dir, machines: () => machines });
   const chromes = new OwnChromes({
     stateDir: dir, machines: () => machines, computers: async () => { await computers?.(); return [{ at: AT, name: "MacBook", detail: null }]; }, far: there.far, door, sites, waits: { ...SOON, ...waits },
     over: (...ends) => { controls.endsOwn(...ends); },
   });
-  controls = new BrowserControls({ panels, own: chromes, machines: () => machines, openPage: async () => { throw new Error("nothing opens in Ovis's own browser"); }, localSnapshot: async () => machines[0]!.snapshot!, conversation: looks, cdp: true });
+  controls = new BrowserControls({ panels, own: chromes, machines: () => machines, openPage: async () => { throw new Error("nothing opens in Ovis's own browser"); }, localSnapshot: async () => now[0]!.snapshot!, conversation: looks, cdp: true });
   /** a panel for that agent, and its page in the person's own Chrome */
   const panelOf = async (id: string, url = SHOP): Promise<string> => (await panels.open({ machineId: "local", paneId: id, url, agentPane: id })).id;
   const starts = async (id: string, url = SHOP) => { const panel = await panelOf(id, url); return { panel, ...await controls.start(panel, id, { own: true }) }; };
   const answers = async (id: string, yes: boolean): Promise<boolean> => chromes.answers((await until(() => chromes.asked(id))).id, yes);
+  const hears = (given: typeof machines): void => {
+    machines = given;
+    panels.observe(machines);
+    controls.observe();
+    chromes.observe();
+  };
   return {
     there, panels, chromes, controls, panelOf, starts, answers,
+    /** what the one that has the key is told of its page */
+    told: async (panel: string, key: string, after?: number) => (await controls.state(panel, after, undefined, true, key)).control,
     /** the agent asks, and they say yes */
     let: async (id: string, url = SHOP) => (await Promise.all([starts(id, url), answers(id, true)]))[0],
     connects: async (): Promise<string> => {
@@ -47,11 +55,14 @@ async function ovis(dir: string, { there = new Computer(), waits = {}, looks = c
       return id;
     },
     roster: (panes: HerdrPane[], run?: string): void => {
-      machines = [pc(panes, run)];
-      panels.observe(machines);
-      controls.observe();
-      chromes.observe();
+      now = [pc(panes, run)];
+      hears(now);
     },
+    unread: (): void => { hears([{ ...now[0]!, state: "error" }]); },
+    /** the runtime has that already, and the list does not yet */
+    begins: (panes: HerdrPane[]): void => { now = [pc(panes)]; },
+    /** the list has that still, and the runtime does not any more */
+    late: (panes: HerdrPane[]): void => { hears([pc(panes)]); },
     is: () => chromes.shown()[0],
     stops: async (): Promise<void> => { panels.stop(); controls.stop(); await chromes.stop(); },
   };
@@ -93,6 +104,7 @@ describe("an agent asks for the person's own Chrome", () => {
     expect(await refusal(start())).toBe("browser_own_asked");
     const asked = chromes.asked(ONE)!;
     expect(asked).toMatchObject({ kind: "question", pane: ONE, tool: "my Chrome", topic: "MacBook", about: SHOP, options: [{ id: "yes" }, { id: "no" }] });
+    expect(asked.anew).toBeUndefined();
     // it goes on waiting for the same one
     expect(await refusal(start())).toBe("browser_own_asked");
     expect([chromes.asked(ONE)!.id, chromes.asked(TWO), [there.asked.length, there.handed.length], is()!.panes]).toEqual([asked.id, undefined, before, []]);
@@ -105,7 +117,7 @@ describe("an agent asks for the person's own Chrome", () => {
     expect(there.theirs()).toEqual(["https://their-mail.test/", "https://their-bank.test/"]);
   }));
 
-  test("a yes between two of its calls holds, also where its conversation is not known: that one is asked for each page anew", run(async ({ controls, chromes, panelOf, answers, starts, roster }) => {
+  test("a yes between two of its calls holds, also where its conversation is not known", run(async ({ controls, chromes, panelOf, answers, starts, roster }) => {
     const panel = await panelOf(ONE);
     expect(await refusal(controls.start(panel, ONE, { own: true }))).toBe("browser_own_asked");
     await answers(ONE, true);
@@ -114,8 +126,10 @@ describe("an agent asks for the person's own Chrome", () => {
     roster([PANES[0]!, { ...pane(TWO, "w1:t2", "term-b"), agent: "agy" }]);
     const next = "https://third.test/";
     expect(await refusal(starts(TWO, next))).toBe("browser_own_asked");
+    // which that one is told
+    expect(chromes.asked(TWO)).toMatchObject({ pane: TWO, anew: true });
     await answers(TWO, true);
-    expect([await refusal(starts(TWO, next)), await refusal(starts(TWO, next))]).toEqual(["it did", "browser_own_asked"]);
+    expect([await refusal(starts(TWO, next)), chromes.asked(TWO)]).toEqual(["it did", undefined]);
   }));
 
   for (const [what, id] of [["", ONE], [", also where its conversation is not known", TWO]] as const) test(`a yes to a call that was given up meanwhile opens nothing, and is for the next one${what}`, run(async ({ there, chromes, controls, panelOf, answers, roster }) => {
@@ -128,19 +142,22 @@ describe("an agent asks for the person's own Chrome", () => {
     expect([await refusal(controls.start(panel, id, { own: true })), chromes.asked(id), there.ours()]).toEqual(["it did", undefined, ["about:blank", SHOP]]);
   }));
 
-  test("one that has just begun is known by its conversation only as it asks again: they are asked once, and what they say holds for that", run(async ({ chromes, starts, answers, roster }) => {
+  test("one that has just begun is known by its conversation only as it asks again: a yes is for all of that by then, and a press on what they were asked before is none", run(async ({ chromes, starts, answers, roster, is }) => {
     const begins = (): void => roster([PANES[0]!, { ...pane(TWO, "w1:t2", "term-b"), agent: "codex" }]);
     begins();
     expect(await refusal(starts(TWO))).toBe("browser_own_asked");
-    const { id } = chromes.asked(TWO)!;
+    const { id, anew } = chromes.asked(TWO)!;
     roster(PANES);
-    expect([await refusal(starts(TWO)), chromes.asked(TWO)!.id]).toEqual(["browser_own_asked", id]);
+    expect([anew, await refusal(starts(TWO)), chromes.asked(TWO)!.anew, chromes.answers(id, true), is()!.panes]).toEqual([true, "browser_own_asked", undefined, false, []]);
+    const now = chromes.asked(TWO)!.id;
+    // and it is asked only that once more
+    expect([await refusal(starts(TWO)), chromes.asked(TWO)!.id]).toEqual(["browser_own_asked", now]);
     await answers(TWO, false);
     begins();
     expect([await refusal(starts(TWO)), chromes.asked(TWO)]).toEqual(["browser_own_refused", undefined]);
     // another one is asked for, whoever was known before
     roster([PANES[0]!, { ...PANES[1]!, ...talks("another", "codex") }]);
-    expect([await refusal(starts(TWO)), chromes.asked(TWO)!.id === id]).toEqual(["browser_own_asked", false]);
+    expect([await refusal(starts(TWO)), chromes.asked(TWO)!.id === now]).toEqual(["browser_own_asked", false]);
   }));
 
   /** nobody knows yet in which conversation that one is */
@@ -258,6 +275,15 @@ describe("an agent asks for the person's own Chrome", () => {
     }));
   }
 
+  test("a page in whose place Chrome shows a warning of its own, as of a wrong certificate, is closed: only whoever sits there gets past that. The agent hears so, whoever looks why, and the yes holds", run(async ({ there, controls, is, starts, let: lets }) => {
+    const { panel, key } = await lets(ONE), reads = () => controls.act(panel, key, { kind: "read" });
+    await expect(controls.act(panel, key, { kind: "navigate", url: WARNED })).rejects.toThrow("did not load");
+    await refusal(reads());
+    await expect(reads()).rejects.toMatchObject({ code: "browser_control_ended", message: BROWSER_CONTROL_END_REASONS.ownWarned });
+    expect([controls.endedBeside(ONE), is()!.panes]).toEqual([{ chrome: "MacBook", why: "warned" }, [ONE]]);
+    expect([await refusal(starts(ONE, OTHER)), there.ours()]).toEqual(["it did", ["about:blank", OTHER]]);
+  }));
+
   test("it goes on in a page of before only where it may still, and a page of Ovis's own browser is not opened in its place", run(async ({ there, chromes, controls, let: lets, id }) => {
     const { panel, key } = await lets(ONE);
     controls.endByAgent(panel, key);
@@ -282,6 +308,12 @@ describe("a second agent", () => {
     await panels.open({ machineId: "local", paneId: TWO, url: SHOP });
     expect(await refusal(controls.start(one.panel, TWO, { own: true }))).toBe("browser_control_held");
     expect(await refusal(controls.act(one.panel, "a guess", { kind: "read" }))).toBe("browser_control_not_yours");
+    // nor where that is by now, and what is done there: whoever asks as an agent says by the key that it is that one
+    const told = async (agent: boolean, key?: string) => (await controls.state(one.panel, undefined, undefined, agent, key)).control;
+    await controls.act(one.panel, one.key, { kind: "navigate", url: OTHER });
+    for (const key of [undefined, "a guess"]) expect(await told(true, key)).toMatchObject({ profile: "own", holder: "agent", url: "", title: "", last_action: null });
+    for (const its of [await told(false), await told(true, one.key)]) expect(its).toMatchObject({ profile: "own", holder: "agent", url: OTHER, last_action: { kind: "navigate" } });
+    await controls.act(one.panel, one.key, { kind: "navigate", url: SHOP });
     expect([await refusal(starts(TWO, OTHER)), there.ours()]).toEqual(["browser_own_asked", ["about:blank", SHOP]]);
     await answers(TWO, true);
     const two = await starts(TWO, OTHER);
@@ -353,9 +385,9 @@ describe("it ends", () => {
     }
   });
 
-  test("not by a roster of before the yes: that has the conversation of before still", run(async ({ controls, roster, is, let: lets }) => {
+  test("not by a roster of before the yes: that has the conversation of before still", run(async ({ controls, late, is, let: lets }) => {
     const { panel, key } = await lets(ONE);
-    roster(its(talks("the one before")));
+    late(its(talks("the one before")));
     expect([await refusal(controls.act(panel, key, { kind: "screenshot" })), is()!.panes]).toEqual(["it did", [ONE]]);
     // but once that cannot be so any more
     await until(() => is()!.panes.length === 0);
@@ -375,6 +407,344 @@ describe("it ends", () => {
     controls.close(panel);
     await until(() => there.open().join() === "0,0");
   }));
+});
+
+/** A conversation may be over, and what it has begun goes on. */
+describe("before each thing that an agent does there it is looked at who is in its pane", () => {
+  const types = { kind: "type", text: "a" } as const;
+  /** nobody can tell in which conversation that one is, but whether it is in a turn */
+  const turn = (agent_status: HerdrPane["agent_status"]): HerdrPane[] => [PANES[0]!, { ...pane(TWO, "w1:t2", "term-b"), agent: "codex", agent_status }];
+
+  test("another conversation, of which the list does not say so yet: nothing more is done there, and the page closes", run(async ({ there, controls, begins, starts, is, let: lets }) => {
+    const { panel, key } = await lets(ONE);
+    expect([await refusal(controls.act(panel, key, types)), there.pressed > 0]).toEqual(["it did", true]);
+    const { pressed } = there;
+    begins(its(talks("another")));
+    await expect(controls.act(panel, key, types)).rejects.toMatchObject({ code: "browser_control_ended", message: BROWSER_CONTROL_END_REASONS.ownTaken });
+    expect([there.pressed, is()!.panes, controls.beside(ONE)]).toEqual([pressed, [], undefined]);
+    await until(() => there.open().join() === "0,0");
+    expect(await refusal(starts(ONE))).toBe("browser_own_asked");
+  }));
+
+  for (const [what, next] of [["conversation", talks("another")], ["agent", { agent: "codex", agent_session: null }]] as const) {
+    test(`a yes to another ${what} is none for what the one before has open there: that page closes, though it has done nothing there since`, run(async ({ there, controls, begins, is, let: lets }) => {
+      const { panel, key } = await lets(ONE);
+      begins(its(next));
+      const now = await lets(ONE, OTHER), { pressed } = there;
+      await expect(controls.act(panel, key, types)).rejects.toMatchObject({ code: "browser_control_ended", message: BROWSER_CONTROL_END_REASONS.ownTaken });
+      expect([there.pressed, is()!.panes, await refusal(controls.act(now.panel, now.key, types))]).toEqual([pressed, [ONE], "it did"]);
+      await until(() => there.ours().join() === ["about:blank", OTHER].join());
+    }));
+  }
+
+  for (const [when, waits] of [["asks where that page is", false], ["waits to hear what changes there", true]] as const) {
+    test(`another conversation, as the one before ${when}: that is told nothing of it any more, and the page closes`, run(async ({ there, controls, begins, told, is, let: lets }) => {
+      const { panel, key } = await lets(ONE), { seq, control } = await controls.state(panel, undefined, undefined, true, key);
+      expect(control).toMatchObject({ holder: "agent", url: SHOP, title: "its title" });
+      const waiting = waits ? told(panel, key, seq) : undefined;
+      begins(its(talks("another")));
+      if (waits) there.leads(OTHER);
+      expect([await (waiting ?? told(panel, key)), is()!.panes, controls.beside(ONE)]).toEqual([null, [], undefined]);
+    }));
+  }
+
+  test("nobody can tell who asks where that page is: they hear who has it alone, and nobody is asked for that", run(async ({ there, chromes, roster, told, answers, controls, let: lets }) => {
+    const all = { profile: "own", holder: "agent", url: SHOP, title: "its title" }, nothing = { profile: "own", holder: "agent", url: "", title: "", last_action: null };
+    const one = await lets(ONE);
+    roster(its({ agent_session: null }));
+    expect([await told(one.panel, one.key), chromes.asked(ONE), there.ours()]).toMatchObject([nothing, undefined, ["about:blank", SHOP]]);
+    roster(turn("working"));
+    expect(await told(one.panel, one.key)).toMatchObject(all);
+    // nor in the next turn of one that is never known, before they have said so again
+    const two = await lets(TWO);
+    expect(await told(two.panel, two.key)).toMatchObject(all);
+    roster(turn("idle"));
+    roster(turn("working"));
+    expect([await told(two.panel, two.key), chromes.asked(TWO)]).toMatchObject([nothing, undefined]);
+    expect(await Promise.all([refusal(controls.act(two.panel, two.key, types)), answers(TWO, true)])).toEqual(["it did", true]);
+    expect(await told(two.panel, two.key)).toMatchObject(all);
+  }, { answer: 5_000 }));
+
+  test("another conversation, as the one before hands the page to them with words of its own: they get no such page, and it closes", run(async ({ controls, begins, is, let: lets }) => {
+    const { panel, key } = await lets(ONE);
+    begins(its(talks("another")));
+    await expect(controls.handOver(panel, key, "Sign in, please")).rejects.toMatchObject({ code: "browser_control_ended", message: BROWSER_CONTROL_END_REASONS.ownTaken });
+    expect([is()!.panes, controls.beside(ONE)]).toEqual([[], undefined]);
+  }));
+
+  test("another conversation, as the one before says that it is done with the page: that closes, and does not stay for the next one", run(async ({ controls, begins, is, let: lets }) => {
+    const { panel, key } = await lets(ONE);
+    begins(its(talks("another")));
+    controls.endByAgent(panel, key);
+    await until(() => controls.beside(ONE) === undefined, 500);
+    expect(is()!.panes).toEqual([]);
+  }));
+
+  for (const [what, does] of [
+    ["reads there", ({ controls }, { panel, key }) => controls.act(panel, key, { kind: "read" })],
+    ["clicks something that is not there", ({ controls }, { panel, key }) => controls.act(panel, key, { kind: "click", selector: "#pay" })],
+    ["has another page opened", ({ starts }) => starts(ONE, OTHER)],
+  ] satisfies [string, (given: Awaited<ReturnType<typeof ovis>>, page: { panel: string; key: string }) => Promise<unknown>][]) {
+    test(`another conversation begins while the one before ${what}: nobody is told what came of that, and its pages close`, () => {
+      // right after it was looked who is there, for that
+      let then: (() => void) | undefined;
+      return run(async (given) => {
+        const { there, begins, is, let: lets } = given, page = await lets(ONE);
+        then = () => { begins(its(talks("another"))); };
+        await expect(does(given, page)).rejects.toMatchObject({ code: "browser_control_ended", message: BROWSER_CONTROL_END_REASONS.ownTaken });
+        expect(is()!.panes).toEqual([]);
+        await until(() => there.open().join() === "0,0");
+      }, {}, { looks: async (...given) => conversation(...given).finally(() => { then?.(); }) })();
+    });
+  }
+
+  test("another conversation, by the time that they say yes to go on for one that nobody could tell: that is none for it", run(async ({ there, controls, chromes, roster, begins, is, let: lets }) => {
+    const { panel, key } = await lets(ONE), { pressed } = there;
+    roster(its({ agent_session: null }));
+    const going = refusal(controls.act(panel, key, types)), { id } = await until(() => chromes.asked(ONE));
+    begins(its(talks("another")));
+    expect([chromes.answers(id, true), await going, there.pressed, is()!.panes]).toEqual([true, "browser_control_ended", pressed, []]);
+  }, { answer: 5_000 }));
+
+  test("the one before, that they go back to: the list had its name still as the next one was let in, and that yes is none for it", () => {
+    let inIt = "two";
+    return run(async ({ there, controls, is, let: lets }) => {
+      const { panel, key } = await lets(ONE), act = () => refusal(controls.act(panel, key, types));
+      expect(await act()).toBe("it did");
+      const { pressed } = there;
+      inIt = "one";
+      expect([await act(), there.pressed, is()!.panes]).toEqual(["browser_control_ended", pressed, []]);
+    }, {}, { looks: async ({ panes: [first, ...rest], ...more }, id) => conversation({ ...more, panes: [{ ...first!, ...talks(inIt) }, ...rest] }, id) })();
+  });
+
+  for (const [what, does] of [["asked where its page is", "state"], ["gave its page up", "end"]] as const) for (const [when, first] of [["have let the next one in", true], ["are asked for the next one", false]] as const) {
+    test(`the one before ${what}, and who that was is heard only once they ${when}: that one works there by their yes`, () => {
+      const { promise: heard, resolve } = Promise.withResolvers<void>();
+      let is: "early" | "asked" | "held" | "over" = "early";
+      return run(async ({ there, chromes, controls, begins, told, starts, answers, is: shown, let: lets }) => {
+        const { panel, key } = await lets(ONE);
+        is = "asked";
+        const before = does === "state" ? told(panel, key) : Promise.resolve(controls.endByAgent(panel, key));
+        await until(() => is === "held");
+        begins(its(talks("another")));
+        const next = starts(ONE, OTHER);
+        if (first) await answers(ONE, true).then(() => next);
+        else await until(() => chromes.asked(ONE));
+        resolve();
+        await until(() => is === "over");
+        await before;
+        if (!first) await answers(ONE, true);
+        const now = await next;
+        expect([await refusal(controls.act(now.panel, now.key, types)), shown()!.panes]).toEqual(["it did", [ONE]]);
+        await until(() => there.ours().join() === ["about:blank", OTHER].join());
+      }, { answer: 5_000 }, { looks: async (...given) => {
+        const found = await conversation(...given);
+        if (is !== "asked") return found;
+        is = "held";
+        await heard;
+        is = "over";
+        return found;
+      } })();
+    });
+  }
+
+  test("one that is known, and nobody can tell for a moment: the call waits for that, and they are not asked", () => {
+    let blind = 0;
+    return run(async ({ there, chromes, controls, let: lets }) => {
+      const { panel, key } = await lets(ONE), { pressed } = there;
+      blind = 3;
+      expect([await refusal(controls.act(panel, key, types)), blind, there.pressed > pressed, chromes.asked(ONE)]).toEqual(["it did", 0, true, undefined]);
+    }, { tells: 5_000 }, { looks: async (...given) => blind > 0 ? (blind -= 1, null) : conversation(...given) })();
+  });
+
+  test("nobody can tell for longer: they are asked, and the page stays as it is. Known again it goes on in that", run(async ({ there, chromes, controls, roster, answers, is, let: lets }) => {
+    const { panel, key } = await lets(ONE), act = () => refusal(controls.act(panel, key, types)), hidden = its({ agent_session: null }), url = `${SHOP}signed-in?code=1234#mine`;
+    await controls.act(panel, key, { kind: "navigate", url });
+    roster(hidden);
+    const { pressed } = there;
+    // all their devices show what they are asked: of where that page is by now, its site alone
+    expect([await act(), there.pressed, chromes.asked(ONE), there.ours()]).toMatchObject(["browser_own_asked", pressed, { about: SHOP }, ["about:blank", url]]);
+    // it was another agent's word that nobody waits for any more
+    roster(PANES);
+    expect([await act(), chromes.asked(ONE)]).toEqual(["it did", undefined]);
+    roster(hidden);
+    expect(await Promise.all([act(), answers(ONE, true)])).toEqual(["it did", true]);
+    expect([await act(), chromes.asked(ONE)]).toEqual(["it did", undefined]);
+    roster(PANES);
+    expect([await act(), is()!.panes]).toEqual(["it did", [ONE]]);
+    roster(hidden);
+    roster(its(talks("another")));
+    expect([await act(), is()!.panes]).toEqual(["browser_control_ended", []]);
+  }));
+
+  test("one that is never known: a yes is for the turn that it was said in. They are asked anew after that, and the page stays as it is", run(async ({ there, chromes, controls, roster, answers, starts, is, let: lets }) => {
+    roster(turn("working"));
+    const { panel, key } = await lets(TWO), act = () => refusal(controls.act(panel, key, types));
+    // it asks something on its screen in the middle of that, and goes on
+    for (const status of ["working", "blocked", "working"] as const) {
+      roster(turn(status));
+      expect([status, await act(), chromes.asked(TWO)]).toEqual([status, "it did", undefined]);
+    }
+    roster(turn("idle"));
+    roster(turn("working"));
+    const { pressed } = there;
+    expect([await act(), there.pressed, chromes.asked(TWO), there.ours()]).toMatchObject(["browser_own_asked", pressed, { about: SHOP }, ["about:blank", SHOP]]);
+    // that call waits no longer as they answer, and the next one of that turn goes on by it
+    await answers(TWO, true);
+    expect([await act(), await act(), chromes.asked(TWO)]).toEqual(["it did", "it did", undefined]);
+    // it may open another page in that turn. In the next one they are asked once for all that it does, whichever of that comes first
+    expect([await refusal(starts(TWO, OTHER)), chromes.asked(TWO)]).toEqual(["it did", undefined]);
+    for (const [url, yes, then] of [["https://third.test/", true, "it did"], ["https://fourth.test/", false, "browser_control_ended"]] as const) {
+      roster(turn("idle"));
+      roster(turn("working"));
+      expect([await refusal(starts(TWO, url)), chromes.asked(TWO)?.about]).toEqual(["browser_own_asked", url]);
+      await answers(TWO, yes);
+      expect([url, await act(), chromes.asked(TWO)]).toEqual([url, then, undefined]);
+    }
+    expect(is()!.panes).toEqual([]);
+    await until(() => there.open().join() === "0,0");
+  }));
+
+  for (const [what, does] of [
+    ["the next one begins", ({ roster }) => { roster(turn("working")); }],
+    ["they say something there", ({ chromes }) => { chromes.typed(TWO); }],
+  ] satisfies [string, (given: Awaited<ReturnType<typeof ovis>>) => void][]) test(`one that is never known, and goes on by a yes between two of its turns: that is over as ${what}, which may be to another one`, run(async (given) => {
+    const { there, chromes, controls, roster, let: lets } = given;
+    roster(turn("done"));
+    const { panel, key } = await lets(TWO), act = () => refusal(controls.act(panel, key, types));
+    expect([await act(), await act(), chromes.asked(TWO)]).toEqual(["it did", "it did", undefined]);
+    const { pressed } = there;
+    does(given);
+    expect([await act(), there.pressed, chromes.asked(TWO), there.ours()]).toMatchObject(["browser_own_asked", pressed, { about: SHOP }, ["about:blank", SHOP]]);
+  }, { tells: 0 }));
+
+  test("one that is never known, and hears of a yes only as it comes again: that is good for the turn they said it in, and for nobody who comes after that", run(async ({ there, chromes, starts, roster, answers }) => {
+    const asks = async (): Promise<unknown[]> => [await refusal(starts(TWO)), chromes.asked(TWO)?.about];
+    roster(turn("working"));
+    expect(await asks()).toEqual(["browser_own_asked", SHOP]);
+    // what they say to it in the middle of its turn begins nothing anew
+    await answers(TWO, true);
+    chromes.typed(TWO);
+    expect([await asks(), there.ours()]).toEqual([["it did", undefined], ["about:blank", SHOP]]);
+    for (const begins of [() => { roster(turn("done")); }, () => { roster(turn("done")); chromes.typed(TWO); }]) {
+      roster(turn("done"));
+      expect(await asks()).toEqual(["browser_own_asked", SHOP]);
+      await answers(TWO, true);
+      begins();
+      roster(turn("working"));
+      expect(await asks()).toEqual(["browser_own_asked", SHOP]);
+    }
+  }, { tells: 0 }));
+
+  const unread = ["the list is not read for a while", ({ unread: goes }: Awaited<ReturnType<typeof ovis>>) => { goes(); }] as const;
+  const hidden = ["nobody can tell for a moment what it does, as its program may be another one after that", ({ roster }: Awaited<ReturnType<typeof ovis>>) => { roster(turn("unknown")); }] as const;
+  for (const [was, [what, does]] of [["working", unread], ["done", unread], ["unknown", unread], ["working", hidden], ["done", hidden]] as const) {
+    test(`one that is never known, let in while it is ${was}, and ${what}: another turn may have begun meanwhile, and they are asked anew`, run(async (given) => {
+      const { chromes, controls, roster, let: lets } = given;
+      roster(turn(was));
+      const { panel, key } = await lets(TWO), act = () => refusal(controls.act(panel, key, types));
+      expect(await act()).toBe("it did");
+      does(given);
+      roster(turn(was));
+      expect([await act(), chromes.asked(TWO)?.pane]).toEqual(["browser_own_asked", TWO]);
+    }));
+  }
+
+  test("one that is never known hands the page to them in its next turn: they are asked first whether it may go on there", run(async ({ chromes, controls, roster, answers, let: lets }) => {
+    roster(turn("working"));
+    const { panel, key } = await lets(TWO), over = () => refusal(controls.handOver(panel, key, "Sign in, please"));
+    roster(turn("idle"));
+    roster(turn("working"));
+    expect([await over(), chromes.asked(TWO)?.about, controls.heldByPerson(panel)]).toEqual(["browser_own_asked", SHOP, false]);
+    await answers(TWO, true);
+    expect([await over(), controls.heldByPerson(panel)]).toEqual(["it did", true]);
+  }));
+
+  test("one that is never known, and works on in the background: its prompt is free, and with what they say there another conversation may begin", run(async ({ chromes, controls, roster, let: lets }) => {
+    const waits = [PANES[0]!, { ...turn("idle")[1]!, background_wait: true as const }];
+    roster(waits);
+    const { panel, key } = await lets(TWO), act = () => refusal(controls.act(panel, key, types));
+    expect([await act(), await act()]).toEqual(["it did", "it did"]);
+    chromes.typed(TWO);
+    expect([await act(), chromes.asked(TWO)?.pane]).toEqual(["browser_own_asked", TWO]);
+  }));
+
+  for (const status of ["done", "unknown"] as const) test(`one that is never known, and is ${status}: who asks for the next page there may be another one, and they are asked for each. What goes on in the first one leaves that question as it is`, run(async ({ there, chromes, controls, roster, starts, told, let: lets }) => {
+    roster(turn(status));
+    const { panel, key } = await lets(TWO);
+    expect([await refusal(starts(TWO, OTHER)), chromes.asked(TWO)?.about, there.ours()]).toEqual(["browser_own_asked", OTHER, ["about:blank", SHOP]]);
+    const { id } = chromes.asked(TWO)!;
+    expect([await refusal(controls.act(panel, key, types)), await told(panel, key), chromes.asked(TWO)?.id]).toMatchObject(["it did", { url: SHOP }, id]);
+  }));
+
+  test("one that is never known, and its turn is over by the time that something is done there: it hears that it was done, and nothing of the page before they are asked anew", run(async ({ there, chromes, controls, roster, starts, answers, let: lets }) => {
+    roster(turn("working"));
+    const { panel, key } = await lets(TWO), nothing = { url: "", title: "" }, all = { url: SHOP, title: "its title" };
+    /** as the next thing goes to that Chrome or comes from there */
+    const nextTurn = (): void => { there.moment = () => { there.moment = undefined; roster(turn("idle")); roster(turn("working")); }; };
+    nextTurn();
+    expect([await controls.act(panel, key, types), chromes.asked(TWO)]).toEqual([{ kind: "done", ...nothing }, undefined]);
+    expect(await Promise.all([controls.act(panel, key, types), answers(TWO, true)])).toMatchObject([{ kind: "done", ...all }, true]);
+    // what it reads it is told with their yes
+    nextTurn();
+    expect(await Promise.all([refusal(controls.act(panel, key, { kind: "screenshot" })), answers(TWO, true)])).toEqual(["it did", true]);
+    nextTurn();
+    expect([(await starts(TWO, OTHER)).control, there.ours(), chromes.asked(TWO)]).toMatchObject([{ holder: "agent", ...nothing }, ["about:blank", SHOP, OTHER], undefined]);
+  }, { answer: 5_000 }));
+
+  for (const was of ["idle", "unknown"] as const) {
+    test(`nor is it over as the list, by which that one was ${was}, only now hears that it is at work, or as they say something more to it then`, run(async ({ chromes, controls, roster, let: lets }) => {
+      roster(turn(was));
+      const { panel, key } = await lets(TWO);
+      roster(turn("working"));
+      chromes.typed(TWO);
+      expect([await refusal(controls.act(panel, key, types)), chromes.asked(TWO)]).toEqual(["it did", undefined]);
+    }, { tells: 60_000 }));
+
+    test(`but as it hears that long after their yes to one that was ${was} by it: that turn may be another one's`, run(async ({ chromes, controls, roster, let: lets }) => {
+      roster(turn(was));
+      const { panel, key } = await lets(TWO), act = () => refusal(controls.act(panel, key, types));
+      expect(await act()).toBe("it did");
+      roster(turn("working"));
+      expect([await act(), chromes.asked(TWO)?.pane]).toEqual(["browser_own_asked", TWO]);
+    }, { tells: 0 }));
+  }
+
+  test("one that is never known, and of whose turns nobody hears: its yes holds until it is seen at rest, they say something there, or somebody is known there", run(async ({ chromes, controls, roster, answers, let: lets }) => {
+    roster(turn("unknown"));
+    const { panel, key } = await lets(TWO), act = () => refusal(controls.act(panel, key, types));
+    expect([await act(), await act()]).toEqual(["it did", "it did"]);
+    for (const ends of [() => { roster(turn("idle")); roster(turn("unknown")); }, () => { chromes.typed(TWO); }]) {
+      ends();
+      expect([await act(), await answers(TWO, true), await act(), await act()]).toEqual(["browser_own_asked", true, "it did", "it did"]);
+    }
+    roster(PANES);
+    expect(await act()).toBe("browser_control_ended");
+  }));
+
+  test("a call waits for their answer itself: with a no the page closes, and theirs it is as soon as they take it", run(async ({ there, chromes, controls, roster, answers, is, let: lets }) => {
+    const next = (): void => { roster(turn("done")); roster(turn("working")); };
+    roster(turn("working"));
+    const { panel, key } = await lets(TWO), act = (gone?: AbortSignal) => refusal(controls.act(panel, key, types, gone));
+    next();
+    expect(await Promise.all([act(), answers(TWO, true)])).toEqual(["it did", true]);
+    next();
+    const { pressed } = there, going = act();
+    await until(() => chromes.asked(TWO));
+    controls.take(panel);
+    expect(await going).toBe("browser_control_paused");
+    controls.handBack(panel);
+    // whoever called has given up: nothing is done for that one as they say yes, and the next one goes on
+    const gives = new AbortController(), given = act(gives.signal);
+    await until(() => chromes.asked(TWO));
+    gives.abort();
+    await answers(TWO, true);
+    expect([await given, there.pressed, await act()]).toEqual(["browser_own_asked", pressed, "it did"]);
+    next();
+    expect(await Promise.all([act(), answers(TWO, false)])).toEqual(["browser_control_ended", true]);
+    expect(is()!.panes).toEqual([]);
+    await until(() => there.open().join() === "0,0");
+  }, { answer: 5_000 }));
 });
 
 describe("the way to that Chrome is cut, or its computer falls asleep", () => {

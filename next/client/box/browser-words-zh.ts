@@ -31,6 +31,7 @@ export const zh: Words = {
   ended: {
     there: (pc) => `${pc} 上的 Chrome 中，标签页被关闭或有人点了“取消”，所以这个页面已结束。那里留下的 Ovis 标签页可以关闭。`, closed: (pc) => `${pc} 上的 Chrome 已关闭，这个页面也随之关闭。`,
     away: (pc) => `${pc} 很久没有响应，所以不再等待这个页面。`,
+    warned: (pc) => `${pc} 上的 Chrome 对此网站发出警告（例如证书有误），所以页面已关闭。如确有需要，请直接在那个 Chrome 中打开。`,
   },
   noPage: "这里还没有打开页面", opensOn: (pc) => `在上方输入地址，就会在 ${pc} 的浏览器中打开。`, showsToo: (agent) => `${agent} 打开的页面也会显示在这里。`,
   pageClosed: "此页面已关闭。", onlyWatches: "此设备只能查看，因此不显示页面。",

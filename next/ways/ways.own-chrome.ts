@@ -12,10 +12,10 @@ const window = (page: Page, name: string): Locator => page.getByRole("dialog", {
 /** What the PC tells of the Chrome on the MacBook; without a word none is connected. */
 const chrome = (pc: ScriptedPc, is?: OwnChrome["is"], more: Partial<OwnChrome> = {}): void => pc.put({ ...pc.entities.get("pc") as Pc, browses: true, glances: true, chromes: is ? [{ id: "mac", name: "macbook", is, panes: [], ...more }] : [] });
 /** An agent asks for it: Ovis puts the question, and its terminal shows none. */
-function asks(pc: ScriptedPc): void {
+function asks(pc: ScriptedPc, more: object = {}): void {
   chrome(pc, "ready");
   pc.change("pay", { status: "blocked", since: Date.now() });
-  pc.put({ ...push("own"), text: "", about: MAIL, topic: "macbook", tool: "my Chrome", options: [{ id: "yes", label: "Yes", detail: null }, { id: "no", label: "No", detail: null }] });
+  pc.put({ ...push("own"), text: "", about: MAIL, topic: "macbook", tool: "my Chrome", options: [{ id: "yes", label: "Yes", detail: null }, { id: "no", label: "No", detail: null }], ...more });
 }
 /** It has the page there. */
 function works(pc: ScriptedPc, page: object = {}): ReturnType<ScriptedPc["browser"]> {
@@ -180,9 +180,26 @@ export const OWN_CHROME_WAYS: Ways = {
     const { question, options } = (await answered).postDataJSON() as { question: string; options: string[] };
     deepEqual([question, options], ["own", ["yes"]]);
     await gone(card);
+    // one whose conversations nobody can tell apart asks again, and says so
+    asks(pc, { id: "own-again", anew: true });
+    await see(card.getByText(/^As you are signed in there, on macbook\. .* asked again in the agent’s next turn\./));
+    // it is known by now which one asks, and a yes is for more: a press that has begun under the words before is none for these
+    const yes = card.getByRole("button", { name: /Yes$/ }), given: string[] = [];
+    page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/panes/pay/answer")) given.push((request.postDataJSON() as { question: string }).question); });
+    await until(() => yes.isEnabled());
+    await yes.hover();
+    await page.mouse.down();
+    asks(pc, { id: "own-again" });
+    await see(card.getByText(TERMS));
+    await page.mouse.up();
+    await until(() => yes.isEnabled());
+    deepEqual(given, []);
+    await yes.click();
+    await gone(card);
+    deepEqual(given, ["own-again"]);
   } },
 
-  "a web page beside a chat: in which browser it is, another one opens it anew, and while an agent has it none does": { ...PC, async walk({ page, pc, open }) {
+  "a web page beside a chat: in which browser it is, another one opens it anew, and while an agent has it none does": { ...PC, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     chrome(pc, "ready", { panes: ["pay"] });
     const browser = works(pc), which = button(page, "Which browser"), item = (name: RegExp): Locator => page.getByRole("menuitemradio", { name }).or(page.getByRole("menuitem", { name }));
@@ -231,6 +248,15 @@ export const OWN_CHROME_WAYS: Ways = {
     await page.goBack();
     await gone(settings);
     await see(which);
+    // where another PC's is connected is said in the settings there, and not in these
+    const mini = pcs.get("mini")!;
+    chrome(mini, "ready");
+    mini.browser("flag").put({ url: MAIL, title: "Inbox", taken: true });
+    await open("/pc/mini/pane/flag/web/-");
+    await see(which.getByText("Ovis browser"));
+    await which.click();
+    await see(item(/^My Chrome/));
+    equal(await item(/^Settings of my Chrome/).count(), 0);
   } },
 
   "a page in their own Chrome that is over says why, and its chat whose Chrome the agent uses": { ...PC, async walk({ page, pc, open }) {
@@ -241,7 +267,7 @@ export const OWN_CHROME_WAYS: Ways = {
     await see(page.locator(".opened").getByText("Using your Chrome on macbook"));
     await open(PLACE);
     await see(page.getByText("Claude Code is using it"));
-    for (const [why, says] of [["there", /^This page ended in the Chrome on macbook: .* are yours to close\.$/], ["closed", "The Chrome on macbook was closed, and this page with it."], ["near", /^In your own Chrome Ovis opens sites of the internet alone/], ["away", /^macbook did not answer for a long time/]] as const) {
+    for (const [why, says] of [["there", /^This page ended in the Chrome on macbook: .* are yours to close\.$/], ["closed", "The Chrome on macbook was closed, and this page with it."], ["near", /^In your own Chrome Ovis opens sites of the internet alone/], ["warned", /^The Chrome on macbook warns of this site/], ["away", /^macbook did not answer for a long time/]] as const) {
       browser.ends({ chrome: "macbook", why });
       await see(page.getByText(says));
     }

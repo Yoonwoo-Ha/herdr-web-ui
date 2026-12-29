@@ -597,7 +597,7 @@ export async function invokeSurface(
       };
     }
     case "browser.state":
-      return target.browser.controlState(args.panelId, { after: args.after, signal });
+      return args.controlKey === undefined ? target.browser.controlState(args.panelId, { after: args.after, signal }) : target.browser.driver(args.panelId, args.controlKey).state({ after: args.after, signal });
     case "browser.navigate":
     case "browser.read":
     case "browser.click":

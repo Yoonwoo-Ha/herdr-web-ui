@@ -413,21 +413,26 @@ describe("whatever ends there, and at whichever moment, this server goes on, and
     ["the way there is cut", false, (there) => { there.loses(); }], ["it falls asleep", false, (there) => { there.sleeps(); }], ["that Chrome is closed", true, (there) => { there.quits(); }],
     ["they press \"Cancel\" in its bar", true, (there) => { there.cancels(); }], ["they disconnect it in the extension", true, (there) => { there.disconnects(); }],
   ])("%s", async (_, byPerson, ends) => {
-    let moments = 0;
-    const whole = chromeOf();
+    const waits = { person: 10_000, asks: 200, comes: 2_000, gives: 60_000, closes: 1_000 };
+    let moments = 0, before: Promise<void> | undefined;
+    const whole = chromeOf({ waits });
     whole.there.moment = () => { moments += 1; };
     await lives(whole);
     expect(moments).toBeGreaterThan(40);
+    // one comes to its moment after the other, as all at once would keep each other waiting. What has to be waited for after it, they wait for together
     await Promise.all(Array.from({ length: moments }, async (_, at) => {
-      const given = chromeOf({ waits: { asks: 100, comes: 1_000 } }), { there, chrome, told } = given;
+      const given = chromeOf({ waits }), { there, chrome, told } = given, last = before, met = Promise.withResolvers<void>();
+      before = met.promise;
+      await last;
       let nth = 0;
       there.moment = () => {
         if (nth++ !== at) return;
         there.moment = undefined;
         ends(there);
+        met.resolve();
       };
       let over = false;
-      const first = lives(given).catch(() => undefined).finally(() => { over = true; });
+      const first = lives(given).catch(() => undefined).finally(() => { over = true; met.resolve(); });
       // it is heard of, or was so small a thing that nobody has to
       await until(() => over || chrome.is === "away" || chrome.is === "stopped");
       Object.assign(there.is, { reached: true, open: true });
@@ -447,7 +452,7 @@ describe("whatever ends there, and at whichever moment, this server goes on, and
       await chrome.forgets();
       expect([at, chrome.kept(), there.open()]).toEqual([at, undefined, [0, 0]]);
     }));
-  }, 20_000);
+  }, 60_000);
 });
 
 describe("the person disconnects it", () => {

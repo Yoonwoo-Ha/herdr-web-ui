@@ -124,7 +124,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
           {told && <p className={aside}>{told}</p>}
         </div></div>}
         {warned && <div className={WARNED}><p className={`${aside} ${SCROLLS}`}>{warned}</p></div>}
-        {tool === OWN_CHROME && topic && <p className={`${aside} flex-none`}>{t.ownChrome(topic)}</p>}
+        {tool === OWN_CHROME && topic && <p className={`${aside} flex-none`}>{t.ownChrome(topic, question.anew)}</p>}
         {ends !== undefined && <p className={`${aside} flex-none`}>{t.endsAt(clock(ends))}</p>}
         {options.length === 0 && !write && (screen && keyed
           ? <keyed.Keyed {...{ screen, sent, still, terminal }} question={`${address}|${question.id}`} busy={out !== undefined} press={watch ? null : (key, words, free) => { const goes = isMeant() ? !still : free && !out; if (goes) answer(key ? [key] : [], words); return goes; }} />

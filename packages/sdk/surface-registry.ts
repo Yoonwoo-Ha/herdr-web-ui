@@ -817,7 +817,7 @@ const SURFACE_SPECS = [
     name: "browser.control",
     category: "browser",
     access: "write",
-    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own Chrome, signed in as they are, only where they ask for that ('in my Chrome'). Ovis asks them once for each conversation: browser_own_asked means that they have not answered yet, so call it again, and browser_own_refused is their no. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
+    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own Chrome, signed in as they are, only where they ask for that ('in my Chrome'). Ovis asks them once for each conversation, or once for each turn where it cannot tell those apart, so that a later call on the page may wait too: browser_own_asked means that they have not answered yet, so make the same call again, and browser_own_refused is their no. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
     schema: z.strictObject({
       panelId: PANEL_ID,
       paneId: NON_EMPTY,
@@ -830,9 +830,10 @@ const SURFACE_SPECS = [
     category: "browser",
     access: "read",
     readOnly: true,
-    description: "Read a browser panel's control: who holds the page (agent or person), its address and title (empty while the person holds it), and the last action. No image: use browser.screenshot. With after, it answers once that has changed, or within half a minute. In a shell, `ovis sdk follow PANEL_ID` waits for the page without a limit.",
+    description: "Read a browser panel's control: who holds the page (agent or person), its address and title (empty while the person holds it), and the last action. Of a page in the person's own Chrome it says who holds it, and the rest only with the controlKey while their yes holds. No image: use browser.screenshot. With after, it answers once that has changed, or within half a minute. In a shell, `ovis sdk follow PANEL_ID` waits for the page without a limit.",
     schema: z.strictObject({
       panelId: PANEL_ID,
+      controlKey: CONTROL_KEY.optional(),
       after: z.int().min(0).optional().meta({ description: "The seq of an earlier answer. While the person holds the page, only that they no longer do is a change." }),
     }),
   },

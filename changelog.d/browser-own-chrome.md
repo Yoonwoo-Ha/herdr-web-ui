@@ -2,9 +2,10 @@
 - An agent can work in your own Chrome, with the sites you are signed in to, on a Mac or Linux computer that your PC reaches
   over SSH. In the new Ovis screens, connect it once under **Browser → My Chrome** in the settings: Chrome asks you to add
   Microsoft's Playwright Extension and to press “Allow”. Then tell an agent to do something “in my Chrome”. Ovis asks you
-  first, once for each conversation and once more after Ovis was started again, and you can take that back or disconnect at any
-  time. An agent gets only the tabs that Ovis opened for it, in a window of their own: no other tab, no cookies, no files of that
-  computer, and nothing on your PCs or in your networks.
+  first: once for each conversation, or once for each turn where it cannot tell an agent's conversations apart, and once more
+  after Ovis was started again. You can take that back or disconnect at any time. An agent gets only the tabs that Ovis opened
+  for it, in a window of their own: no other tab, no cookies, no files of that computer, and nothing on your PCs or in your
+  networks.
 ### Changed
 - The settings of the new Ovis screens have a page **Browser**, with **My Chrome**, **I press the last button myself** (it stood under
   Permissions) and **Agents on a web page** (it stood under Appearance).

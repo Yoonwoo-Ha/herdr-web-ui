@@ -7,7 +7,7 @@ import type { Sent } from "./outbox.ts";
 export const FRESH_MS = 600;
 
 /** All that is asked, as one text: the same question may be drawn anew with other words, and is then as new as another one. */
-export const askedIn = ({ id, text, about, options, given, screen }: Question): string => JSON.stringify([id, text, about, options, given, screen?.id]);
+export const askedIn = ({ id, text, about, options, given, screen, anew }: Question): string => JSON.stringify([id, text, about, options, given, screen?.id, anew]);
 
 /** What a question asks: in the words of its agent, but where those are Ovis's own. */
 export const wordsOf = ({ text, sends, tool }: Question): string => sends ? t.sendsAll : tool ? t.mayI[tool] ?? t.mayUse(tool) : text;

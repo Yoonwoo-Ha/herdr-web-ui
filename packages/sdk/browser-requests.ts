@@ -48,11 +48,11 @@ export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
     },
     /**
      * The panel's control and, with `frame`, its newest frame; with `after`, once they differ from the state numbered
-     * `after` (or ~25 s). Without `frame` the image (about 100 KB) is left out.
+     * `after` (or ~25 s). Without `frame` the image (about 100 KB) is left out. `key`: of the agent that has the control.
      */
-    controlState(id: string, after?: number, signal?: AbortSignal, frame = true): Promise<ControlState> {
+    controlState(id: string, after?: number, signal?: AbortSignal, frame = true, key?: string): Promise<ControlState> {
       const query = [...(after === undefined ? [] : [`after=${after}`]), ...(frame ? [] : ["frame=0"])].join("&");
-      return ask<ControlState>(one(id, `/${CONTROL_SEGMENT}${query === "" ? "" : `?${query}`}`), read(signal));
+      return ask<ControlState>(one(id, `/${CONTROL_SEGMENT}${query === "" ? "" : `?${query}`}`), { ...read(signal), ...(key !== undefined && { headers: { [KEY_HEADER]: key } }) });
     },
     startControl(id: string, paneId: string, signal?: AbortSignal, { fresh = false, own = false }: Pick<StartControlRequest, "fresh" | "own"> = {}): Promise<ControlStarted> {
       return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}), ...(own ? { own } : {}) } satisfies StartControlRequest, {}, signal), "browser.control");

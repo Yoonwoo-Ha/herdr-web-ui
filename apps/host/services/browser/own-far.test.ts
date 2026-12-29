@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
@@ -59,10 +59,22 @@ describe("ssh is the person's own, and asks nobody", () => {
     ["it wants a password", "user@mac: Permission denied (publickey,password,keyboard-interactive).", "key"], ["it has seen too many keys", "Received disconnect from 10.0.0.2 port 22:2: Too many authentication failures", "key"],
     ["ssh does not know it", "No ED25519 host key is known for mac and you have requested strict checking.\nHost key verification failed.", "unknown"], ["it is another one by now", "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.", "unknown"],
     ["nothing answers there", "ssh: connect to host mac port 22: Operation timed out", "silent"], ["there is no such name", "ssh: Could not resolve hostname mac: Name or service not known", "silent"],
+    ["its remote login ends that at once", "kex_exchange_identification: read: Connection reset by peer\r\nConnection reset by 10.0.0.2 port 22\r", "login"], ["it closes that", "Connection closed by 10.0.0.2 port 22\r", "login"], ["the same by an older ssh", "ssh_exchange_identification: read: Connection reset by peer\r", "login"],
+    ["it says nothing", "Connection timed out during banner exchange\r\nConnection to 10.0.0.2 port 22 timed out\r", "login"], ["it has none", "ssh: connect to host mac port 22: Connection refused\r", "login"],
+    ["of one behind another computer that is not known", "ssh: connect to host gate port 22: Connection refused\r\nConnection closed by UNKNOWN port 65535\r", "silent"],
   ])("%s: that is said, and nothing waits", (_, said, why) => withSsh(`cat >/dev/null &\nprintf '%s\\n' "${said}" >&2\nexit 255`, async ({ reaches }) => {
     const before = performance.now();
     expect(await whyOf(reaches())).toBe(why);
     expect(performance.now() - before).toBeLessThan(5_000);
+  }));
+
+  test.skipIf(!has("ssh"))("by the ssh of this PC: a computer that is there, but whose remote login ends that at once, or that has none", () => withTempDir("ovis-far-", async (dir) => {
+    const ends = createServer((socket) => { socket.resetAndDestroy(); }), config = join(dir, "config");
+    await new Promise<void>((done) => { ends.listen(0, "127.0.0.1", done); });
+    const why = (): Promise<unknown> => { writeFileSync(config, `Host mac\n  HostName 127.0.0.1\n  Port ${port}\n`); return whyOf(far({ host: "mac", socket: join(dir, "own"), config })); }, { port } = ends.address() as AddressInfo;
+    expect(await why()).toBe("login");
+    await new Promise<unknown>((done) => { ends.close(done); });
+    expect(await why()).toBe("login");
   }));
 
   test("it gives no port, or has no such shell", async () => {
@@ -250,7 +262,7 @@ ${there ? `${passes} | /bin/sh` : `/bin/sh | ${passes}`}'`;
       while (!existsSync(join(dir, "bin", "ssh.over")) && Date.now() < deadline) Bun.sleepSync(1);
       return ssh;
     }) as typeof spawn);
-    try { expect(await whyOf(reaches())).toBe("silent"); } finally { late.mockRestore(); }
+    try { expect(await whyOf(reaches())).toBe("login"); } finally { late.mockRestore(); }
   }));
 
   // something else has its output open still, until it is let go

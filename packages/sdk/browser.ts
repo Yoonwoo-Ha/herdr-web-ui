@@ -36,7 +36,8 @@ export interface ControlOptions extends BrowserPanelOptions {
   /**
    * In the person's own Chrome, with what they are signed in to there, instead of in Ovis's browser. They connect that in Ovis's settings, and
    * are asked once for each conversation whether its agent may work there: this waits for their answer for about 25 seconds and then
-   * fails with `browser_own_asked`; call it again to go on waiting. Such a page has no DevTools Protocol (`driver.cdp` is null).
+   * fails with `browser_own_asked`; call it again to go on waiting. Where Ovis cannot tell the agent's conversations apart they are asked once
+   * for each turn, and any call of the driver may wait and fail so. Such a page has no DevTools Protocol (`driver.cdp` is null).
    */
   readonly own?: boolean | undefined;
 }
@@ -94,7 +95,7 @@ export interface BrowserDriver {
   closeWindow(options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Answers the dialog that is open, by the ID in the `dialog` of an answer or of `state`: `accept` is its OK, or that the page may be left; `text` is for a prompt. */
   answerDialog(dialog: string, accept: boolean, options?: BrowserPanelOptions & { readonly text?: string | undefined }): Promise<ActionResult>;
-  /** Who holds the page and what was last done; no image (`screenshot` takes one), and no address or title while the person holds it. */
+  /** Who holds the page and what was last done; no image (`screenshot` takes one), and no address or title while the person holds it, nor while their yes for their own Chrome does not hold. */
   state(options?: ControlStateOptions): Promise<ControlState>;
   /**
    * Gives the page to the person, for what is theirs to do there: a sign-in, a code, a file, the last press. `reason` tells them
@@ -141,7 +142,7 @@ export interface BrowserApi {
   control(panelId: string, paneId: string, options?: ControlOptions): Promise<{ control: BrowserControl; driver: BrowserDriver; lastPress?: ControlHolder }>;
   /** The driver of a control started earlier, from its key. */
   driver(panelId: string, key: string): BrowserDriver;
-  /** Who holds the panel's page and what was last done, without the image. */
+  /** Who holds the panel's page and what was last done, without the image. Of a page in the person's own Chrome it says who holds it, and the rest to its driver alone (`BrowserDriver.state`), while their yes holds. */
   controlState(panelId: string, options?: ControlStateOptions): Promise<ControlState>;
 }
 
@@ -206,9 +207,9 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     if (profile !== undefined && profile !== (local ? "viewer" : "agent")) return "browser_profile_not_shared";
     return pc === "local" ? null : "browser_pc_unsupported";
   };
-  const state = (panelId: string, options: ControlStateOptions | undefined, context: string): Promise<ControlState> => {
+  const state = (panelId: string, options: ControlStateOptions | undefined, context: string, key?: string): Promise<ControlState> => {
     const { after, signal } = checked(options, STATE_KEYS, context) ?? {};
-    return requests.controlState(panelId, after, signal, false);
+    return requests.controlState(panelId, after, signal, false, key);
   };
   const driver = (panelId: string, key: string, cdpUrl: string | null = null): BrowserDriver => {
     requireText(panelId, "panelId", "browser.driver");
@@ -243,7 +244,7 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
         const { text, signal } = checked(options, ANSWER_KEYS, "browser.answerDialog") ?? {};
         return act({ kind: "answer-dialog", dialog: requireText(dialog, "dialog", "browser.answerDialog"), accept, ...(text === undefined ? {} : { text }) }, signal);
       },
-      state: (options) => state(panelId, options, "browser.state"),
+      state: (options) => state(panelId, options, "browser.state", key),
       async handOver(given, options) {
         const { signal } = checked(options, SIGNAL_KEYS, "browser.handOver") ?? {}, reason = handOverReason(given);
         if (reason === null) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: NO_REASON });

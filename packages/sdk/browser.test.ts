@@ -190,7 +190,7 @@ describe("client.browser control", () => {
       { path: `${at}/act`, method: "POST", body: { action: { kind: "type", text: "hi", selector: "#name", submit: true } }, key: "k-secret" },
       { path: `${at}/act`, method: "POST", body: { action: { kind: "scroll", dy: 200, dx: -10 } }, key: "k-secret" },
       { path: `${at}/act`, method: "POST", body: { action: { kind: "screenshot" } }, key: "k-secret" },
-      { path: `${at}?frame=0`, method: "GET", body: undefined, key: null },
+      { path: `${at}?frame=0`, method: "GET", body: undefined, key: "k-secret" },
       { path: at, method: "DELETE", body: undefined, key: "k-secret" },
     ]);
     expect(JSON.stringify(calls.map(({ path, body }) => ({ path, body })))).not.toContain("k-secret");
@@ -213,7 +213,7 @@ describe("client.browser control", () => {
     const held = { ...CONTROL, holder: "person", url: "", title: "", last_action: { by: "agent", kind: "hand-over", reason: "Sign in, please", at: 2 } };
     const { calls, browser, transport } = wire(
       Response.json({ control: CONTROL, key: "k-secret", last_press: "agent" }), Response.json({ control: held }), Response.json({ seq: 7, control: held, frame: null }),
-      Response.json({ control: CONTROL, key: "k-2", last_press: "person" }), Response.json({ control: CONTROL, key: "k-3", last_press: "agent" }), Response.json({ control: held }), Response.json({ seq: 9, control: CONTROL, frame: null }),
+      Response.json({ control: CONTROL, key: "k-2", last_press: "person" }), Response.json({ control: CONTROL, key: "k-3", last_press: "agent" }), Response.json({ control: held }), Response.json({ seq: 9, control: CONTROL, frame: null }), Response.json({ seq: 9, control: CONTROL, frame: null }),
     );
     const { driver, lastPress } = await browser.control(PANEL.id, "w1:p1");
     expect(lastPress).toBe("agent");
@@ -230,11 +230,12 @@ describe("client.browser control", () => {
     expect([mine, theirs].map((rule) => /The last press .* is yours/.test(rule))).toEqual([false, true]);
     expect(await invokeSurface(client, "browser.hand_over", { panelId: PANEL.id, controlKey: "k-3", reason: "Sign in, please" })).toEqual({ control: held, wait: `ovis sdk follow ${PANEL.id}` });
     expect(await invokeSurface(client, "browser.state", { panelId: PANEL.id, after: 8 })).toMatchObject({ seq: 9 });
+    expect(await invokeSurface(client, "browser.state", { panelId: PANEL.id, controlKey: "k-3" })).toMatchObject({ seq: 9 });
     await expect(invokeSurface(client, "browser.hand_over", { panelId: PANEL.id, controlKey: "k-3", reason: "Sign in" }, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
     const at = `/api/browser-panels/${PANEL.id}/control`, started = { path: at, method: "POST", body: { pane_id: "w1:p1" }, key: null };
     expect(calls).toEqual([
-      started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-secret" }, { path: `${at}?after=6&frame=0`, method: "GET", body: undefined, key: null },
-      started, started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-3" }, { path: `${at}?after=8&frame=0`, method: "GET", body: undefined, key: null },
+      started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-secret" }, { path: `${at}?after=6&frame=0`, method: "GET", body: undefined, key: "k-secret" },
+      started, started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-3" }, { path: `${at}?after=8&frame=0`, method: "GET", body: undefined, key: null }, { path: `${at}?frame=0`, method: "GET", body: undefined, key: "k-3" },
     ]);
   });
 

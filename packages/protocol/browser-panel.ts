@@ -116,7 +116,7 @@ export const BROWSER_REFUSALS = {
   browser_action_failed: { status: 422, message: "The page did not do it." },
   browser_own_none: { status: 409, message: `The person has no Chrome of their own connected to Ovis. They do that in Ovis's settings: ${MY_CHROME}. Tell them so, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
   browser_own_unsupported: { status: 501, message: "This Ovis runs on Windows, where it cannot work in the person's own Chrome. Tell them so. Ovis's own browser is not signed in where they are: go on there only if they say so." },
-  browser_own_asked: { status: 409, message: "Ovis asks the person whether you may work in their own Chrome, and they have not answered yet. Call browser.control again to go on waiting." },
+  browser_own_asked: { status: 409, message: "Ovis asks the person whether you may work in their own Chrome, and they have not answered yet. Make the same call again to go on waiting." },
   browser_own_refused: { status: 403, message: "The person has said no to you working in their own Chrome. Ask again only if they tell you to." },
   browser_own_away: { status: 409, message: `The person's own Chrome is not reached just now: its computer may be off or asleep, or Chrome is closed there. Ovis's settings say why: ${MY_CHROME}. Tell the person, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
   browser_own_address: { status: 403, message: "In the person's own Chrome an agent goes to sites of the internet alone, and neither to Ovis nor to a PC or a network of theirs." },
@@ -131,6 +131,7 @@ export const BROWSER_CONTROL_END_REASONS = {
   browserClosed: "This page closed itself, or its browser ended. browser.control opens it anew at its address.",
   ownClosed: "This page in the person's own Chrome is closed: by itself, by somebody there, or as nobody used it. browser.control with own opens it anew at its address.",
   ownStrayed: "This page in the person's own Chrome is closed: it came from a PC or a network of theirs, or Ovis could not tell from where, and only sites of the internet open there. Do not open that address again, unless by https instead of http.",
+  ownWarned: "This page in the person's own Chrome is closed: Chrome shows a warning there in place of the site, as where its certificate is wrong, and only the person gets past that. Do not open that address again. Tell them, if the task needs it.",
   ownTaken: "You may not work in the person's own Chrome any more, and the page is closed. Ask again only if they tell you to.",
   ownDisconnected: "The person has disconnected their own Chrome from Ovis, and the page is closed.",
 } as const;

@@ -115,7 +115,7 @@ you hold drives only the page it was returned for.
 | `browser_control_ended` | Your control ended. Start a new one only if the person still wants the page driven, and read the page before you act: only one that you left with `browser.end` in this conversation is as it was. Any other begins at the panel's address, and what stood in a form there is gone. The sign-ins of before stay unless they were `fresh`. |
 | `browser_control_unavailable` | This PC has no Chrome, Chromium, Edge or Brave, or the panel is another PC's. Tell the person. |
 | `browser_panels_full` | This PC keeps eight pages, and all are in use. Close one that you opened and nobody needs any more (`browser.close`), or tell the person. |
-| `browser_dialog_open` | A dialog of the page is open. `browser.state` says which: answer it as in step 3, or hand the page over. Then read the page again: a call that it cut short may be done in part. |
+| `browser_dialog_open` | A dialog of the page is open. `browser.state` says which, in their own Chrome only with your `controlKey`: answer it as in step 3, or hand the page over. Then read the page again: a call that it cut short may be done in part. |
 | `browser_leads_to_file` | The address is that of a file. It is saved as any that a page saves: look for it there (step 3). The page stays where it was. |
 | `browser_action_failed` | The page did not finish it: part of it may have happened (typed text half in, a click that landed). Read again and check what changed before you repeat a write; when you cannot tell, stop and tell the person. |
 | `browser_not_web` | The address is no `http` or `https` page, or carries a user name or password. Ask the person for the page's address. |
@@ -132,9 +132,11 @@ Open the page as in step 1, then:
 ovis sdk call browser.control --input '{"panelId":"PANEL_ID","paneId":"PANE_ID","own":true}'
 ```
 
-Ovis asks them in this chat whether you may, once for each conversation, and once more after Ovis was started again. The
-question stands for ten minutes. A call waits for their answer for some 25 seconds, and says `browser_own_asked` where there
-is none by then.
+Ovis asks them in this chat whether you may, once for each conversation, and once more after Ovis was started again. Where it
+cannot tell which conversation you are in, it asks once for each of your turns, so that any later call may have to wait too: the
+page stays as it is meanwhile. `browser.state` asks nobody, and says an empty `url` until they have said yes again: the page is
+still there, so do not open its address anew. The question stands for ten minutes. A call waits for their answer for some 25
+seconds, and says `browser_own_asked` where there is none by then.
 
 Everything else goes by the steps above, but where a file goes that the page saves (step 3): that is with the other files
 that their Chrome has saved, on its computer, and never on this PC. Do not look for it here: tell them that it is there. You

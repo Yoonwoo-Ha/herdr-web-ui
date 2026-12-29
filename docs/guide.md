@@ -301,6 +301,27 @@ With an empty input box, press **Stop** to stop the agent. With a draft, press *
 
 See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP commands.
 
+### An agent in your own Chrome
+
+In the new screens an agent can work in your own Chrome, with the sites you are signed in to. That Chrome
+is on a Mac or a Linux computer that this PC reaches over SSH without a password.
+
+1. Open **Settings → Browser → My Chrome**, press **Connect** and choose the computer. Ovis puts nothing on it.
+2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. Choose no tab in the window
+   that opens next, and press **Allow** in it.
+3. Tell an agent to do something "in my Chrome", and answer **Yes**. Ovis asks once for each conversation, or
+   once for each turn where it cannot tell the agent's conversations apart. After a restart of Ovis it asks
+   once more.
+
+The agent gets only the tabs that Ovis opened for it, in a window of their own: no other tab, no cookies, no
+files of that computer, and nothing but sites of the internet. What it does there is done as you: what a site lets
+you do without asking again, it lets the agent do. **Take over** gives you the page, and the agent sees nothing of
+it until you press **Give back**. In the settings, **Take back** ends it for one conversation and **Disconnect**
+for all of them.
+
+Sign in to a site in that Chrome yourself before an agent works there. A password manager that opens its menu
+beside a field makes Chrome let go of the tab, and the page ends in Ovis.
+
 ## Subscription usage
 
 The strip beside the **Settings** gear shows the plan limits of the AI tools signed in on the PC the app's server runs on: for each account its provider's logo and one limit, what is left of its 5-hour session by default, or its week, or the share used, as chosen in Settings (red from 80% used). As many accounts show as the row has room for, the rest as `+N`. Tap it for every limit (5-hour session, week, month, per model where a plan has them) and when each starts over. On a local desktop pane, the composer also shows the agent's provider's limit in short. It is off until you turn it on in **Settings → Usage → Plan limits**: turning it on sends the sign-ins on the server's PC to each provider's usage endpoint (Antigravity's own CLI asks for its limits instead).

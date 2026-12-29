@@ -9,9 +9,11 @@ import { EXTENSION, STORE } from "./own-extension.ts";
 import { type Far, type FarOptions, NotReached } from "./own-far.ts";
 
 const MANAGE = `chrome-extension://${EXTENSION}/manage.html`;
+/** A site with a wrong certificate. */
+export const WARNED = "https://warned.test/";
 /** A tab group of the extension's, and its connection: none where it is grey. */
 interface Group { ws?: WebSocket | undefined; readonly name: string | null; /** in the bar of their tabs */ readonly shown: boolean; /** it is in a window of its own */ readonly alone: boolean; /** another connection from there */ readonly shows: (url: URL, tab: Tab) => void }
-interface Tab { readonly id: string; url: string; /** the name of what stands in it */ loaderId: string; /** Chrome tells where that comes from */ says?: boolean; group: Group | undefined }
+interface Tab { readonly id: string; url: string; /** the name of what stands in it */ loaderId: string; /** Chrome tells where that comes from */ says?: boolean; /** a warning of Chrome's own stands there, which lets no extension in */ warns?: boolean; group: Group | undefined }
 /** A connection of ssh. */
 interface Line { /** that computer has ended it */ ends(): void; /** only this side has heard that it is over */ lost(): void; readonly heard: Set<() => void> }
 
@@ -21,6 +23,8 @@ export class Computer {
   /** what was asked of it, and what its Chrome was handed */
   readonly asked: string[] = [];
   readonly handed: string[] = [];
+  /** so many times somebody has typed or clicked in a tab of Ovis's */
+  pressed = 0;
   private readonly tabs = new Map<string, Tab>();
   private readonly lines = new Map<string, Line>();
   private readonly late: (() => void)[] = [];
@@ -139,6 +143,8 @@ export class Computer {
     }
     const tab = this.tabs.get(sessionId.slice(3));
     if (!tab) return;
+    if (tab.warns) return this.says(group, { id: id!, error: { code: -32_000, message: "Cannot attach to this target." } });
+    if (method?.startsWith("Input.")) this.pressed += 1;
     const tells = (method: string, params: Record<string, unknown>): void => { this.says(group, { method, params, sessionId }); };
     switch (method ?? "") {
       case "Page.navigate": {
@@ -159,6 +165,10 @@ export class Computer {
         answers();
         if (!one || !this.going.delete(loaderId)) return;
         if (method === "Fetch.failRequest") return one.ends?.("net::ERR_ACCESS_DENIED");
+        if (one.url === WARNED) {
+          tab.warns = true;
+          return one.ends?.("net::ERR_CERT_AUTHORITY_INVALID");
+        }
         const { url } = Object.assign(tab, { url: one.url, loaderId });
         if (tab.says) tells("Network.responseReceived", { type: "Document", frameId: tab.id, loaderId, response: { url, remoteIPAddress: this.is.gets, remotePort: Number(new URL(url).port || (url.startsWith("https:") ? 443 : 80)) } });
         one.ends?.();

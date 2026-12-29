@@ -103,7 +103,7 @@ function One({ item, sent, news, outbox, place, pc, many, others }: {
           <p className="text-sm whitespace-pre-wrap">{!question ? `“${pane!.handed!.reason}”` : (question.prose ? question.text.replace(/`([^`]*)`|\*\*/g, "$1") : wordsOf(question)) || (pc?.watch || question.screen ? t.unreadable : t.answerInTerminal)}</p>
           {!question && !page && !pc?.watch && <p className="text-xs text-dim">{t.atComputer}</p>}
           {question?.about && <pre className="rounded-md bg-raised px-2.5 py-2 text-xs/normal break-words whitespace-pre-wrap text-strong"><Drawing text={question.about} /></pre>}
-          {question?.tool === OWN_CHROME && question.topic && <p className="text-xs text-dim">{t.ownChrome(question.topic)}</p>}
+          {question?.tool === OWN_CHROME && question.topic && <p className="text-xs text-dim">{t.ownChrome(question.topic, question.anew)}</p>}
         </div></div>
         <div className="mt-2 flex gap-2">
           {answers && answer(answers.yes, t.yes, "bg-primary text-on-primary")}

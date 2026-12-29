@@ -210,11 +210,11 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   /** why the last page is over */
   const over = ended && (ended.why === "near" ? t.failed.near : t.ended[ended.why](ended.chrome));
   const opensIn = (chrome: string | null) => (): void => { setChosen(chrome); if (url) line.ask({ type: "open", url, chrome }); };
-  /** In which browser the page is, and another one opens it anew. */
-  const which = chromes && !touch && <More label={t.whichBrowser} look={`${sign} ${inOwn ? "bg-accent-soft text-accent" : "text-text hover:bg-hover"}`} trigger={<>{inOwn ? <AppWindow size={14} aria-hidden /> : <Globe size={14} aria-hidden />}{inOwn ? t.ownChrome : t.ovisBrowser}<ChevronDown size={13} aria-hidden /></>} choices={[
+  /** In which browser the page is, and another one opens it anew. The settings of another PC are that one's own. */
+  const isHere = pc.id === null, which = chromes && (isHere || chromes.length > 0) && !touch && <More label={t.whichBrowser} look={`${sign} ${inOwn ? "bg-accent-soft text-accent" : "text-text hover:bg-hover"}`} trigger={<>{inOwn ? <AppWindow size={14} aria-hidden /> : <Globe size={14} aria-hidden />}{inOwn ? t.ownChrome : t.ovisBrowser}<ChevronDown size={13} aria-hidden /></>} choices={[
     { icon: Globe, label: t.ovisBrowser, hint: pc.name, on: !inOwn, part: t.opensIn, off: stays, act: opensIn(null) },
     ...chromes.map((one) => ({ id: one.id, icon: AppWindow, label: t.ownChrome, hint: one.is === "ready" ? one.name : t.awayNow(one.name), on: inOwn?.name === one.name, off: stays || (one.is !== "ready" && one.is !== "away"), act: opensIn(one.id) })),
-    { icon: chromes.length ? Settings : Plus, label: chromes.length ? t.chromeSettings : t.connectChrome, part: "", href: `${HOME}/settings/browser` },
+    ...isHere ? [{ icon: chromes.length ? Settings : Plus, label: chromes.length ? t.chromeSettings : t.connectChrome, part: "", href: `${HOME}/settings/browser` }] : [],
   ]} />;
   return <Frame icon={inOwn ? AppWindow : Globe} name={name} place={inOwn?.name} {...ends} tools={touch && inOwn && <span className={`${sign} mr-1 bg-accent-soft text-accent`} title={t.inOwnChrome(inOwn.name)}><AppWindow size={14} aria-hidden />{t.ownChrome}</span>}>
     {page === undefined && <>{!touch && <div className={BAR} />}<div className={ROW} /></>}

@@ -469,7 +469,7 @@ describe("where a document has come from", () => {
       stand.says("Page.downloadWillBegin", { guid: "1", suggestedFilename: "of theirs" }, real);
       await settles();
       expect([how, stand.heard()]).toEqual([how, ["Target.closeTarget"]]);
-      expect([how, stand.told.splice(0).filter(({ id }) => id === undefined)]).toEqual([how, [{ method: "Target.targetDestroyed", params: { targetId, strayed: true } }]]);
+      expect([how, stand.told.splice(0).filter(({ id }) => id === undefined)]).toEqual([how, [{ method: "Target.targetDestroyed", params: { targetId, barred: "near" } }]]);
       await expect(read).rejects.toThrow("there is no such page");
     }
   });
@@ -848,6 +848,17 @@ describe("Chrome lets go of a tab", () => {
     expect(stand.events()).toEqual([]);
     await stand.emptied.promise;
     expect([stand.events(), stand.empty, stand.byPerson, [...stand.standing.made.keys()]]).toEqual([[["Target.targetDestroyed", targetId]], 1, false, []]);
+  });
+
+  test("for as long as it shows a warning there in place of the page, as of a wrong certificate: whatever is asked fails, so that tab is closed, and it is told why", async () => {
+    const stand = await new Stand().begins(), { targetId, session, real } = await stand.opens(), other = await stand.opens(), read = { expression: whereScript };
+    stand.events(); stand.heard();
+    stand.answers = ({ sessionId }) => sessionId === real ? { error: { code: -32_000, message: "Cannot attach to this target." } } : { result: {} };
+    await expect(stand.call("Runtime.evaluate", read, session)).rejects.toThrow("Cannot attach");
+    await settles();
+    expect(stand.heard().filter((method) => method !== "Runtime.evaluate")).toEqual(["Target.closeTarget"]);
+    expect(stand.told.splice(0).filter(({ id }) => id === undefined)).toEqual([{ method: "Target.targetDestroyed", params: { targetId, barred: "warned" } }]);
+    await expect(stand.call("Runtime.evaluate", read, other.session)).resolves.toEqual({});
   });
 
   test("of all of them, by \"Cancel\" in Chrome's own bar: they end at once, and stay the person's", async () => {

@@ -19,6 +19,7 @@ export interface InPane {
 
 export const sameAgent = (a: ControlAgent, b: ControlAgent): boolean =>
   a.terminal_id !== undefined && b.terminal_id !== undefined && a.terminal_id === b.terminal_id;
+export const terminalOf = ({ terminal_id, pane_id }: ControlAgent): string => terminal_id ?? pane_id;
 export const agentIn = ({ tab_id, pane_id, terminal_id }: HerdrPane): ControlAgent => ({ tab_id, pane_id, ...(terminal_id ? { terminal_id } : {}) });
 export const inPane = (pane: HerdrPane, rosterSeen = true): InPane => {
   const known = sessionBinding(pane, "now"), named = known && boundConversation(known);

@@ -268,6 +268,8 @@ export const Question = z.object({
   prose: z.optional(z.literal(true)),
   /** It asks whether the agent may use this tool of its own, by its name there. The words are Ovis's, and so are the two answers, `yes` and `no`: whoever draws it has its own for them. */
   tool: z.optional(z.string()),
+  /** A yes is for one turn of the agent alone: nobody can tell in which conversation it is, and it asks anew. */
+  anew: z.optional(z.literal(true)),
   /** Its program waits no longer than this, and then denies it by itself. */
   ends: z.optional(time),
   /** The key that leads back to the question before this one, where there is one now. */

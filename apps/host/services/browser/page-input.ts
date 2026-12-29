@@ -18,7 +18,11 @@ export const begins = (method: string, { type }: Record<string, unknown>): boole
 export const clicked = (x: number, y: number): InputCall[] =>
   [mouse("mouseMoved", x, y), ...["mousePressed", "mouseReleased"].map((type) => mouse(type, x, y, { button: "left", clickCount: 1 }))];
 export const wheeled = (x: number, y: number, deltaX: number, deltaY: number): InputCall => mouse("mouseWheel", x, y, { deltaX, deltaY });
+/** The wheel over the middle of a page. */
+export const scrolled = (page: { size(): { width: number; height: number } }, dx: number, dy: number): InputCall => wheeled(page.size().width / 2, page.size().height / 2, dx, dy);
 export const typed = (text: string): InputCall => ["Input.insertText", { text }];
+/** Whether a key has a name there, and is no character. */
+export const isNamed = (key: string): boolean => Object.hasOwn(KEYS, key);
 /** A key by its name in KEYS, or one character, pressed and let go. */
 export function pressed(name: string): InputCall[] {
   const { text, keyCode, ...named } = KEYS[name] ?? { text: name, keyCode: undefined };

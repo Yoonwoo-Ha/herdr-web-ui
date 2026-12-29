@@ -616,8 +616,8 @@ export const PageAct = z.object({
   across: z.optional(z.number()), down: z.optional(z.number()), front: z.optional(z.string()), document: z.optional(z.string()),
 });
 export type PageAct = z.infer<typeof PageAct>;
-/** Why a page is over that was in the person's own Chrome: `there` somebody has closed it or let go of it, that Chrome was `closed`, it was `away` for too long, or the page had come to what is `near` it and no site of the internet. */
-export const PageEnded = z.object({ chrome: z.string(), why: word(["there", "closed", "away", "near"], "there") });
+/** Why a page is over that was in the person's own Chrome: `there` somebody has closed it or let go of it, that Chrome was `closed`, it was `away` for too long, the page had come to what is `near` it and no site of the internet, or Chrome `warned` of the site and let nobody on. */
+export const PageEnded = z.object({ chrome: z.string(), why: word(["there", "closed", "away", "near", "warned"], "there") });
 export type PageEnded = z.infer<typeof PageEnded>;
 export const BrowserWord = z.discriminatedUnion("type", [
   z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)), chrome: z.optional(z.object({ name: z.string(), away: z.optional(z.literal(true)) })) })), ended: z.optional(PageEnded) }),
@@ -688,8 +688,8 @@ export const BrowserInput = z.discriminatedUnion("type", [
 ]);
 export type BrowserInput = z.input<typeof BrowserInput>;
 
-/** Why a Chrome of the person's own is not reached: its computer takes no key of this PC's (`key`), is one this PC does not know (`unknown`), does not answer (`silent`), forwards no port (`port`), or has a system Ovis cannot do this on (`system`); there is no Chrome there (`none`), nobody at its screen (`screen`), or it does not answer (`closed`); its extension was taken off (`without`), is too old (`old`) or newer than this Ovis (`newer`); the person ended it there (`refused`), or pressed nothing for long (`late`). */
-export const CHROME_WHYS = ["key", "unknown", "silent", "port", "system", "none", "screen", "closed", "without", "old", "newer", "refused", "late", "other"] as const;
+/** Why a Chrome of the person's own is not reached: its computer takes no key of this PC's (`key`), is one this PC does not know (`unknown`), does not answer (`silent`), is there but its remote login does not answer (`login`), forwards no port (`port`), or has a system Ovis cannot do this on (`system`); there is no Chrome there (`none`), nobody at its screen (`screen`), or it does not answer (`closed`); its extension was taken off (`without`), is too old (`old`) or newer than this Ovis (`newer`); the person ended it there (`refused`), or pressed nothing for long (`late`). */
+export const CHROME_WHYS = ["key", "unknown", "silent", "login", "port", "system", "none", "screen", "closed", "without", "old", "newer", "refused", "late", "other"] as const;
 /**
  * A Chrome of the person's own, on the computer `name`. While they connect it: Ovis is on its way to that computer (`reaching`), waits there for
  * Microsoft's extension (`extension`) or for the press that lets it in (`allow`), or has given up (`stopped`). Once it is connected: `ready`, or

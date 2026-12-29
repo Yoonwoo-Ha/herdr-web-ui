@@ -3,9 +3,10 @@
  *
  * Only a person connects one, ends that, and says who may work there. An agent asks by trying to (browser.control with `own`): the
  * question stands beside its pane in the list (next/server/list.ts) until they have answered it. Their yes is for that agent in that
- * pane, for as long as it is in that conversation. They take it back whenever they like, and whatever that agent has open there closes
- * with it, but for a page that they have themselves just then. It is written down nowhere, and ends with this server: one that they take
- * back while a disk is full would hold again after the next start, and to be asked once more is a press.
+ * pane, for as long as it is in that conversation: before each thing that it does or hears there it is looked at whether it still is
+ * (`stays`). Where nobody can tell its conversation, it is for one turn. They take it back whenever they like, and whatever that agent
+ * has open there closes with it, but for a page that they have themselves just then. It is written down nowhere, and ends with this
+ * server: one that they take back while a disk is full would hold again after the next start, and to be asked once more is a press.
  *
  * That a Chrome is connected is kept in `own-chromes.json`, for this user alone to read: the key of the extension is in it. That goes
  * nowhere else but to the computer it is of.
@@ -14,14 +15,15 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as z from "zod/mini";
 import { type ChromeComputers, OWN_CHROME, type OwnChrome, type PageEnded, type Question } from "../../../../next/protocol/v1.ts";
+import { hasOngoingWork, isAgentBusy, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
-import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { privateStateRefusal, writePrivateState } from "../../platform/private-state.ts";
 import { readStateDocument } from "../../platform/state-document.ts";
 import { BrowserPanelRefused } from "./browser-panels.ts";
 import { aside, inTime } from "./chrome-cdp.ts";
-import type { OpenPage } from "./controlled-page.ts";
+import type { Barred, OpenPage } from "./controlled-page.ts";
 import { type InPane, inPane } from "./in-pane.ts";
 import { type ChromeOptions, KeptChrome, NoChrome, PersonsChrome, WAITS } from "./own-chrome.ts";
 
@@ -32,8 +34,13 @@ export const OWN_CHROMES_FILE = "own-chromes.json";
  * runtime, which gives its ids out anew with the next.
  */
 interface Who { terminal: string; kind: string | undefined; conversation: string | null; named: string | null; run: string | undefined; at: number }
-/** One that was let in, `since` then. One whose conversation is not known is asked for each time, and its yes is over as soon as any is known there. */
-interface Yes extends Who { since: number }
+/**
+ * One that was let in, `since` then, as they were asked `about` that page. The yes to one whose conversation is not known is over as soon
+ * as any is known there. `turn`: nobody could tell who asked, so this holds for that turn of it alone, as the next one may be another's.
+ * It is `on` where that agent is seen at work. Where it was at `rest` as they said yes, or nobody hears of its turns (`unheard`), it is
+ * for that page alone.
+ */
+interface Yes extends Who { since: number; about: string | null; turn?: "on" | "rest" | "unheard" | undefined }
 const isRun = (a: string | undefined, b: string | undefined): boolean => a === undefined || b === undefined || a === b;
 const isAgent = (a: Who, b: Who): boolean => a.terminal === b.terminal && a.kind === b.kind && isRun(a.run, b.run);
 /** Whether the yes to one is for the other, too: that is known to be the same, or no more is known of either. */
@@ -41,16 +48,20 @@ const isSame = (a: Who, b: Who): boolean => isAgent(a, b) && a.conversation === 
 /** One who may be the other: an agent that has just begun may ask before its conversation is known, and again once it is. */
 const isStill = (a: Who, b: Who): boolean => isAgent(a, b) && (a.conversation !== null && b.conversation !== null ? a.conversation === b.conversation : a.named === null || b.named === null || a.named === b.named);
 const isUnknown = ({ conversation, named }: Who): boolean => conversation === null && named === null;
+/** Whether it is known by `now` that another one is there: by what this server has found itself, where it has, as the roster may name the one before still. `mayBe`: whoever is known there now may be that one. */
+const isOther = ({ kind, conversation, named, run }: Who, now: Omit<Who, "at">, mayBe = false): boolean => !isRun(run, now.run) || (now.kind !== undefined && now.kind !== kind)
+  || (!mayBe && (now.conversation === null ? now.named !== null && now.named !== named && now.named !== conversation : now.conversation !== (conversation ?? named)));
+const idOf = (): string => `${OWN_CHROME} ${crypto.randomUUID()}`;
 const Kept = z.object({ chromes: z.array(KeptChrome) });
 
 interface One { readonly chrome: PersonsChrome; yes: Yes[] }
 /** They are asked whether that agent may work there. */
 interface Asking extends Who {
   readonly chrome: string;
-  readonly question: Question;
+  readonly question: Omit<Question, "pane">;
   readonly answer: ReturnType<typeof Promise.withResolvers<"yes" | "no" | "gone">>;
-  /** They have answered, and the agent has not heard it yet. After a "no" it is told that at once for a while, as it may ask again by itself, unless they say something to it. */
-  said?: "yes" | "no";
+  /** They have said no: it is told that at once for a while, as it may ask again by itself, unless they say something to it. */
+  said?: "no";
   /** it goes then */
   ends?: ReturnType<typeof setTimeout>;
 }
@@ -122,7 +133,12 @@ export class OwnChromes {
     return local?.state === "connected" ? local.snapshot ?? undefined : undefined;
   }
   /** The pane that has that terminal by now. */
-  private paneOf(terminal: string): string | undefined { return this.roster()?.panes.find(({ terminal_id }) => terminal_id === terminal)?.pane_id; }
+  private paneIn(terminal: string): HerdrPane | undefined { return this.roster()?.panes.find(({ terminal_id }) => terminal_id === terminal); }
+  private paneOf(terminal: string): string | undefined { return this.paneIn(terminal)?.pane_id; }
+  private who({ agent: { terminal_id: terminal }, kind, conversation, named }: InPane): Who {
+    if (terminal === undefined) throw new BrowserPanelRefused("browser_control_unavailable");
+    return { terminal, kind, conversation, named, at: Date.now(), run: this.roster()?.herdr_lifetime };
+  }
 
   shown(): OwnChrome[] {
     return [...this.all.values()].map(({ chrome: { id, name, is, why, called }, yes }) => ({ id, name, is, ...why && { why }, ...called !== undefined && { profile: called }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []) }));
@@ -133,10 +149,10 @@ export class OwnChromes {
     return chrome && { name: chrome.name, mac: chrome.onMac, away: chrome.is !== "ready" };
   }
 
-  /** Why a page there has ended by itself, as that is told. `strayed`: it had come where none may be. */
-  whyEnded(id: string, strayed = false): PageEnded | undefined {
-    const chrome = this.all.get(id)?.chrome;
-    return chrome && { chrome: chrome.name, why: strayed ? "near" : chrome.is !== "away" ? "there" : chrome.why === "closed" ? "closed" : "away" };
+  /** Why a page there has ended by itself: as its agent hears it, and as whoever looks is told. */
+  whyEnded(id: string, barred?: Barred): [reason: EndReason, there?: PageEnded] {
+    const chrome = this.all.get(id)?.chrome, reason = BROWSER_CONTROL_END_REASONS[barred === "near" ? "ownStrayed" : barred === "warned" ? "ownWarned" : "ownClosed"];
+    return chrome ? [reason, { chrome: chrome.name, why: barred ?? (chrome.is !== "away" ? "there" : chrome.why === "closed" ? "closed" : "away") }] : [reason];
   }
 
   computers(): Promise<ChromeComputers["computers"]> { return this.options.computers(); }
@@ -185,29 +201,72 @@ export class OwnChromes {
   }
   private takes(one: One, terminal: string, why: EndReason): void {
     one.yes = one.yes.filter((yes) => yes.terminal !== terminal);
-    const asking = this.asking.get(terminal);
-    if (asking?.said === "yes" && asking.chrome === one.chrome.id) this.drops(asking);
+    this.closes(one, terminal, why);
+  }
+  private closes(one: One, terminal: string, why: EndReason): void {
     this.options.over(one.chrome.id, why, terminal);
     one.chrome.rests();
   }
 
   /** The Chrome that an agent may work in, once its person has said so. It fails with what the agent is to know. `gone`: that one waits no longer. */
-  async lets({ agent: { pane_id: pane, terminal_id: terminal }, kind, conversation, named }: InPane, url: string, gone?: AbortSignal): Promise<string> {
+  async lets(pane: InPane, url: string, gone?: AbortSignal): Promise<string> {
     const one = [...this.all.values()].find(({ chrome }) => chrome.connected);
     if (!one) throw new BrowserPanelRefused("browser_own_none");
-    if (terminal === undefined) throw new BrowserPanelRefused("browser_control_unavailable");
-    const { id, name } = one.chrome, who: Who = { terminal, conversation, named, at: Date.now(), kind, run: this.roster()?.herdr_lifetime };
+    const who = this.who(pane), asking = this.asking.get(who.terminal), yes = one.yes.find((its) => isAgent(its, who));
     if (!this.options.sites({ resolve: async () => [], networks: () => [] }).named(url)) throw new BrowserPanelRefused("browser_own_address");
-    let asking = this.asking.get(terminal);
-    if (conversation !== null && one.yes.some((other) => isSame(other, who))) {
-      if (asking) this.drops(asking);
-      return id;
+    // one that nobody can tell opens another page by the yes to its turn
+    if (!yes || (who.conversation === null ? !yes.turn || (yes.turn !== "on" && yes.about !== url) || isOther(yes, who) : !isSame(yes, who))) await this.asks(one, who, url, gone);
+    else if (asking) this.drops(asking);
+    return one.chrome.id;
+  }
+  /**
+   * Whether the agent in that `terminal` is the one still that they have let in, before each thing that it does in a page there or hears of
+   * one, as it `looks` who is in its pane now. Its yes is over, and the page, where that is another conversation by now, whatever the list
+   * says of it. Where nobody can tell, it goes on for the turn that they said it in. After that they are asked anew `about` the page, which
+   * stays as it is, or, where that is not given, nobody is, and it is not let.
+   */
+  async stays(id: string, terminal: string, looks: () => Promise<InPane>, gone?: AbortSignal, about?: string): Promise<boolean> {
+    const its = (): Yes | undefined => this.all.get(id)?.yes.find((other) => other.terminal === terminal);
+    for (const end = Date.now() + this.waits.tells; ;) {
+      const had = its(), was = this.asking.get(terminal), now = await looks().then((pane) => this.who(pane)).catch(() => undefined), one = this.all.get(id), yes = its(), asking = this.asking.get(terminal);
+      if (!one || gone?.aborted) return false;
+      // another one asks them by now, or has their yes: who was found may be the one before
+      if (yes && (yes !== had || asking !== was)) continue;
+      // its pane may have moved, and have another one in it
+      const known = now?.terminal === terminal ? now : undefined;
+      if (!yes || (known && isOther(yes, known))) {
+        this.takes(one, terminal, BROWSER_CONTROL_END_REASONS[!yes || isUnknown(yes) ? "ownClosed" : "ownTaken"]);
+        return false;
+      }
+      if (known?.conversation || yes.turn) {
+        // one that nobody can tell may be asked for about another page meanwhile
+        if (asking && known?.conversation) this.drops(asking);
+        return true;
+      }
+      if (yes.conversation !== null && Date.now() <= end) await Bun.sleep(100);
+      else if (about === undefined) return false;
+      // and looked once more after their yes: another one may have come there as they were asked
+      else await this.asks(one, { ...yes, conversation: null, named: known?.named ?? null, at: Date.now() }, about, gone);
     }
-    if (asking && asking.chrome === id && (asking.said === "yes" ? isSame : isStill)(asking, who)) Object.assign(asking, { at: who.at, conversation: conversation ?? asking.conversation, named: named ?? asking.named });
-    else {
+  }
+  /** Whether that agent is in a turn, where that is known. */
+  private works(terminal: string): boolean | undefined {
+    const pane = this.paneIn(terminal), is = pane && paneStatus(pane);
+    return is === undefined || is === "unknown" ? undefined : hasOngoingWork(is);
+  }
+
+  /** Asks them whether that one may work there, and goes on with their yes alone. */
+  private async asks(one: One, who: Who, url: string, gone?: AbortSignal): Promise<void> {
+    const { terminal, conversation, named } = who, { id, name } = one.chrome;
+    let asking = this.asking.get(terminal);
+    if (asking && asking.chrome === id && isStill(asking, who)) {
+      // a yes is for all of a conversation once that is known: one to what they were asked before, which is on its way still, is none
+      const question = asking.conversation === null && conversation !== null ? { ...asking.question, id: idOf() } : asking.question;
+      Object.assign(asking, { at: who.at, conversation: conversation ?? asking.conversation, named: named ?? asking.named, question });
+    } else {
       if (asking) this.drops(asking);
       const yes = { id: "yes", label: "Yes", detail: null }, no = { id: "no", label: "No", detail: null };
-      const question: Question = { kind: "question", id: `${OWN_CHROME} ${crypto.randomUUID()}`, pane, asked: Date.now(), text: "", about: url, topic: name, tool: OWN_CHROME, options: [yes, no], many: false, write: false };
+      const question: Asking["question"] = { kind: "question", id: idOf(), asked: Date.now(), text: "", about: url, topic: name, tool: OWN_CHROME, options: [yes, no], many: false, write: false };
       asking = { ...who, chrome: id, question, answer: Promise.withResolvers() };
       this.asking.set(terminal, asking);
     }
@@ -217,8 +276,6 @@ export class OwnChromes {
     if (said === "gone" && !this.all.has(id)) throw new BrowserPanelRefused("browser_own_none");
     // what they have said may be for another one than the one that asks here, and is for its next call where it has given this one up
     if (said !== "yes" || !isSame(asking, who) || gone?.aborted) throw new BrowserPanelRefused("browser_own_asked");
-    this.drops(asking);
-    return id;
   }
   private stands(asking: Asking, ms: number): void {
     clearTimeout(asking.ends);
@@ -231,51 +288,67 @@ export class OwnChromes {
     asking.answer.resolve("gone");
   }
 
-  /** A person has said something in that pane, or typed there: a "no" to its agent holds no longer. */
+  /** A person has said something in that pane, or typed there: a "no" to its agent holds no longer. Nor does a yes to one that nobody can tell, unless it is in the middle of its turn: another conversation may begin with that. */
   typed(pane: string): void {
-    for (const asking of [...this.asking.values()]) if (asking.said === "no" && this.paneOf(asking.terminal) === pane) this.drops(asking);
+    const at = this.roster()?.panes.find(({ pane_id }) => pane_id === pane), busy = at && isAgentBusy(paneStatus(at));
+    for (const asking of [...this.asking.values()]) if (asking.said === "no" && asking.terminal === at?.terminal_id) this.drops(asking);
+    for (const { yes } of this.all.values()) for (const its of yes) if (its.terminal === at?.terminal_id && !(its.turn === "on" && busy)) its.turn = undefined;
   }
 
   /** What they are asked for the agent in that pane. */
   asked(pane: string): Question | undefined {
     if (this.asking.size === 0) return undefined;
     const asking = [...this.asking.values()].find(({ terminal, said }) => said === undefined && this.paneOf(terminal) === pane);
-    return asking && { ...asking.question, pane };
+    return asking && { ...asking.question, pane, ...asking.conversation === null && { anew: true } };
   }
   /** A person has answered that, and it was asked still. */
   answers(question: string, yes: boolean): boolean {
     const asking = [...this.asking.values()].find((one) => one.question.id === question && one.said === undefined), one = asking && this.all.get(asking.chrome);
     if (!asking || !one) return false;
-    const { terminal, kind, conversation, named, run, at } = asking;
-    if (yes) one.yes = [...one.yes.filter((other) => other.terminal !== terminal), { terminal, conversation, named, kind, run, at, since: Date.now() }];
-    // an earlier conversation there had a yes: this ends that one, too
-    else if (one.yes.some((other) => other.terminal === terminal)) this.takes(one, terminal, BROWSER_CONTROL_END_REASONS.ownTaken);
-    asking.said = yes ? "yes" : "no";
-    this.stands(asking, yes ? this.waits.stands : this.waits.no);
-    asking.answer.resolve(asking.said);
+    const { terminal, kind, conversation, named, run, at, question: { about } } = asking, had = one.yes.find((other) => other.terminal === terminal);
+    // one that nobody can tell just now may be the one that has a yes already, and is once it is known again
+    const still = yes && had && (conversation === null ? isStill : isSame)(had, asking) ? had : undefined;
+    const works = this.works(terminal), turn = conversation !== null ? undefined : works ? "on" : works === false ? "rest" : "unheard";
+    one.yes = [...one.yes.filter((other) => other !== had), ...yes ? [{ terminal, conversation, named, kind, run, ...still, at, since: Date.now(), about, turn } satisfies Yes] : []];
+    // what any other had there by an earlier yes ends with this, whatever they say
+    if (had && !still) this.closes(one, terminal, BROWSER_CONTROL_END_REASONS[yes && isUnknown(had) ? "ownClosed" : "ownTaken"]);
+    asking.answer.resolve(yes ? "yes" : "no");
+    if (yes) this.drops(asking);
+    else {
+      asking.said = "no";
+      this.stands(asking, this.waits.no);
+    }
     return true;
   }
 
-  /** The roster is another one: a yes ends with its pane, and as another agent, or another conversation, is in that. Who is not known for the moment ends nothing. */
+  /** The roster is another one, or an agent's status in it: a yes ends with its pane, and as another agent, or another conversation, is in that. Who is not known for the moment ends nothing. */
   observe(): void {
-    const roster = this.roster();
     clearTimeout(this.looks);
+    if (this.asking.size === 0 && [...this.all.values()].every(({ yes }) => yes.length === 0)) return;
+    const roster = this.roster();
+    // one that begins only later is the next one, and there may have been one more where nobody hears of them for a while
+    for (const { yes } of this.all.values()) for (const its of yes) {
+      const { turn, terminal, since } = its, works = this.works(terminal);
+      if (turn === undefined) continue;
+      if (works) its.turn = turn === "on" || Date.now() - since < this.waits.tells ? "on" : undefined;
+      else if (!roster || turn !== (works === false ? "rest" : "unheard")) its.turn = undefined;
+    }
     if (!roster) return;
     let next = Infinity;
-    /** `mayBe`: whoever is known there now may be that one */
-    const isOver = ({ terminal, kind, conversation, named, run, at }: Who, mayBe = false): boolean => {
+    const isOver = (who: Who, mayBe = false): boolean => {
       // an agent's pane is read anew as it asks, and this roster may be of before that
-      const waits = at + this.waits.lags - Date.now();
+      const waits = who.at + this.waits.lags - Date.now(), { terminal } = who;
       if (waits > 0) {
         next = Math.min(next, waits);
         return false;
       }
-      const pane = roster.panes.find(({ terminal_id }) => terminal_id === terminal), now = pane && inPane(pane);
-      return !now || !isRun(run, roster.herdr_lifetime) || (now.kind !== undefined && now.kind !== kind) || (!mayBe && now.named !== null && now.named !== named && now.named !== conversation);
+      const pane = roster.panes.find(({ terminal_id }) => terminal_id === terminal);
+      // by its name alone: this server's own may differ from that
+      return !pane || isOther(who, { ...inPane(pane), terminal, conversation: null, run: roster.herdr_lifetime }, mayBe);
     };
     // where that was not known the same one may hear of the end, and is to ask anew
     for (const one of this.all.values()) for (const yes of one.yes) if (isOver(yes)) this.takes(one, yes.terminal, BROWSER_CONTROL_END_REASONS[isUnknown(yes) ? "ownClosed" : "ownTaken"]);
-    for (const asking of [...this.asking.values()]) if (isOver(asking, asking.said !== "yes" && isUnknown(asking))) this.drops(asking);
+    for (const asking of [...this.asking.values()]) if (isOver(asking, isUnknown(asking))) this.drops(asking);
     if (next !== Infinity) this.looks = setTimeout(() => { this.observe(); }, next).unref();
   }
 

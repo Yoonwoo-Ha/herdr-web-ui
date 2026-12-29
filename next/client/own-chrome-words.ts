@@ -16,7 +16,8 @@ const en = {
   whys: (host: string): Record<typeof CHROME_WHYS[number], string> => ({
     key: `It does not take the SSH key of ${host}. Ovis can only connect a computer that ${host} gets into without a password.`,
     unknown: `${host} does not know that computer yet, or its SSH key has changed. Sign in to it once in a terminal of ${host}, then try again.`,
-    silent: "No answer. It may be off or asleep, or remote login (SSH) is off there. On a Mac, that is in System Settings → General → Sharing.", port: "Its SSH settings do not allow port forwarding.",
+    silent: "No answer. It may be off or asleep, or remote login (SSH) is off there. On a Mac, that is in System Settings → General → Sharing.",
+    login: "That computer is on, but its remote login (SSH) does not answer. On a Mac, turn on Remote Login in System Settings → General → Sharing. If it is on already, turn off “Block all incoming connections” in System Settings → Network → Firewall → Options.", port: "Its SSH settings do not allow port forwarding.",
     system: "Ovis can connect a Chrome on a Mac or on Linux only, so far.", none: "There is no Chrome on that computer.", screen: "Nobody is signed in at its screen. Sign in there, then try again.",
     closed: "The Chrome there does not answer. Open it, then try again.", without: "The extension is not in that Chrome any more. Add it once more.", old: "The extension there is too old. Update it on Chrome's page of extensions.", newer: "The extension there is newer than this Ovis. Update Ovis.",
     refused: "The connection was refused in that Chrome.", late: "Nobody pressed anything there for ten minutes.", other: "It did not work.",
@@ -40,7 +41,8 @@ const ko: Words = {
   whys: (host) => ({
     key: `그 컴퓨터가 ${host}의 SSH 키를 받지 않아요. ${host}에서 비밀번호 없이 들어갈 수 있는 컴퓨터만 연결할 수 있어요.`,
     unknown: `${host}에서 아직 들어간 적 없는 컴퓨터이거나, 그 컴퓨터의 SSH 키가 바뀌었어요. ${host}의 터미널에서 한 번 들어가 확인한 뒤 다시 시도하세요.`,
-    silent: "대답이 없어요. 꺼져 있거나 잠자는 중이거나, 원격 로그인(SSH)이 꺼져 있을 수 있어요. Mac에서는 시스템 설정 → 일반 → 공유에서 켜요.", port: "그 컴퓨터의 SSH 설정이 포트 전달을 막고 있어요.",
+    silent: "대답이 없어요. 꺼져 있거나 잠자는 중이거나, 원격 로그인(SSH)이 꺼져 있을 수 있어요. Mac에서는 시스템 설정 → 일반 → 공유에서 켜요.",
+    login: "그 컴퓨터는 켜져 있는데, 원격 로그인(SSH)이 대답하지 않아요. Mac에서는 시스템 설정 → 일반 → 공유에서 ‘원격 로그인’을 켜세요. 이미 켜져 있으면 시스템 설정 → 네트워크 → 방화벽 → 옵션에서 ‘들어오는 모든 연결 차단’을 끄세요.", port: "그 컴퓨터의 SSH 설정이 포트 전달을 막고 있어요.",
     system: "아직 Mac과 Linux의 Chrome만 연결할 수 있어요.", none: "그 컴퓨터에서 Chrome을 찾지 못했어요.", screen: "그 컴퓨터 화면에 로그인한 사람이 없어요. 로그인한 뒤 다시 시도하세요.",
     closed: "그 컴퓨터의 Chrome이 대답하지 않아요. Chrome을 연 뒤 다시 시도하세요.", without: "그 Chrome에 확장 프로그램이 없어요. 다시 추가해 주세요.", old: "그 Chrome의 확장 프로그램이 오래됐어요. Chrome의 확장 프로그램 화면에서 업데이트하세요.", newer: "그 확장 프로그램이 이 Ovis보다 새로워요. Ovis를 업데이트하세요.",
     refused: "그 Chrome에서 연결을 거절했어요.", late: "10분 동안 기다렸지만 그 Chrome에서 누른 것이 없어요.", other: "연결이 되지 않았어요.",
@@ -63,7 +65,8 @@ const ja: Words = {
   whys: (host) => ({
     key: `${host} の SSH 鍵が受け付けられません。接続できるのは、${host} からパスワードなしで入れるコンピューターだけです。`,
     unknown: `${host} がまだ知らないコンピューターか、SSH 鍵が変わっています。${host} のターミナルから一度入って確認し、もう一度試してください。`,
-    silent: "応答がありません。電源が切れているか、スリープ中か、リモートログイン（SSH）がオフかもしれません。Mac では、システム設定 → 一般 → 共有にあります。", port: "そのコンピューターの SSH 設定で、ポート転送が許可されていません。",
+    silent: "応答がありません。電源が切れているか、スリープ中か、リモートログイン（SSH）がオフかもしれません。Mac では、システム設定 → 一般 → 共有にあります。",
+    login: "そのコンピューターは起動していますが、リモートログイン（SSH）が応答しません。Mac では、システム設定 → 一般 → 共有で「リモートログイン」をオンにしてください。すでにオンの場合は、システム設定 → ネットワーク → ファイアウォール → オプションで「外部からの接続をすべてブロック」をオフにしてください。", port: "そのコンピューターの SSH 設定で、ポート転送が許可されていません。",
     system: "接続できるのは、いまのところ Mac と Linux の Chrome だけです。", none: "そのコンピューターに Chrome が見つかりません。", screen: "そのコンピューターの画面に誰もサインインしていません。サインインしてから、もう一度試してください。",
     closed: "そのコンピューターの Chrome が応答しません。Chrome を開いてから、もう一度試してください。", without: "その Chrome に拡張機能がありません。もう一度追加してください。", old: "その Chrome の拡張機能が古すぎます。Chrome の拡張機能のページで更新してください。", newer: "拡張機能がこの Ovis より新しい版です。Ovis を更新してください。",
     refused: "その Chrome で接続が拒否されました。", late: "10 分待ちましたが、その Chrome で何も押されませんでした。", other: "接続できませんでした。",
@@ -86,7 +89,8 @@ const zh: Words = {
   whys: (host) => ({
     key: `它不接受 ${host} 的 SSH 密钥。只能连接 ${host} 不用密码就能进入的电脑。`,
     unknown: `${host} 还不认识它，或者它的 SSH 密钥变了。请先在 ${host} 的终端里进入一次并确认，然后重试。`,
-    silent: "没有响应。它可能关机了、正在睡眠，或者没有打开远程登录（SSH）。在 Mac 上，它在系统设置 → 通用 → 共享中。", port: "它的 SSH 设置不允许端口转发。",
+    silent: "没有响应。它可能关机了、正在睡眠，或者没有打开远程登录（SSH）。在 Mac 上，它在系统设置 → 通用 → 共享中。",
+    login: "那台电脑开着，但它的远程登录（SSH）没有响应。在 Mac 上，请在系统设置 → 通用 → 共享中打开“远程登录”。如果已经打开，请在系统设置 → 网络 → 防火墙 → 选项中关闭“阻止所有传入连接”。", port: "它的 SSH 设置不允许端口转发。",
     system: "目前只能连接 Mac 和 Linux 上的 Chrome。", none: "那台电脑上没有找到 Chrome。", screen: "那台电脑的屏幕前没有人登录。请登录后重试。",
     closed: "那台电脑上的 Chrome 没有响应。请打开 Chrome 后重试。", without: "那个 Chrome 中已没有该扩展程序。请重新添加。", old: "那个 Chrome 的扩展程序太旧了。请在 Chrome 的扩展程序页面更新它。", newer: "扩展程序比这个 Ovis 新。请更新 Ovis。",
     refused: "连接在那个 Chrome 中被拒绝了。", late: "等了十分钟，那个 Chrome 中没有人点任何按钮。", other: "没有连接成功。",

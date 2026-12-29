@@ -52,8 +52,8 @@ import type { OwnChromes } from "./own-chromes.ts";
 import { isKept } from "./own-sites.ts";
 import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import {
-  CONTROL_VIEWPORT, CONTROL_WAIT_MS, KEY_HEADER, MAX_READ_ELEMENTS, MAX_READ_TEXT, NAMED_KEYS, PERSON_HOLD_MS, controlUrl,
-  type ActionResult, type AgentAction, type BrowserControl, type ControlAction, type ControlAgent, type ControlFrame,
+  CONTROL_VIEWPORT, CONTROL_WAIT_MS, KEY_HEADER, MAX_READ_ELEMENTS, MAX_READ_TEXT, PERSON_HOLD_MS, controlUrl,
+  type ActionResult, type AgentAction, type BrowserControl, type ControlAction, type ControlFrame,
   type ControlHolder, type ControlStarted, type ControlState, type PageRead, type PersonInput,
 } from "../../../../packages/protocol/browser-control.ts";
 import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";
@@ -62,12 +62,13 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import { AgentCdp, type CdpSocket } from "./agent-cdp.ts";
 import { AgentCdpServer, type CdpConnection } from "./agent-cdp-server.ts";
 import { BrowserPanelRefused, type BrowserPanels, type PanelPages } from "./browser-panels.ts";
-import { inTime } from "./chrome-cdp.ts";
+import { aside, inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, IsFile, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
-import { agentIn, type InPane, inPane, sameAgent } from "./in-pane.ts";
+import { agentIn, type InPane, inPane, sameAgent, terminalOf } from "./in-pane.ts";
 import { type ActFacts, type GoingAct, PageActs, siteOf } from "./page-acts.ts";
+import type { Asked, PageBeside } from "./page-beside.ts";
 import { DialogOpen } from "./page-dialogs.ts";
-import { clicked, type InputCall, pressed, typed, wheeled } from "./page-input.ts";
+import { clicked, type InputCall, isNamed, pressed, scrolled, typed } from "./page-input.ts";
 import { findElementScript, focusedScript, readPageScript } from "./page-scripts.ts";
 
 /** Characters typed at once, and pixels scrolled at once: the person's input is honoured between two of them. */
@@ -87,7 +88,6 @@ function keepsFew<T>(all: Map<string, T>, name: string, why: T): void {
   all.set(name, why);
   while (all.size > MOST_ENDED) all.delete(all.keys().next().value!);
 }
-const terminalOf = ({ terminal_id, pane_id }: ControlAgent): string => terminal_id ?? pane_id;
 
 export interface BrowserControlsOptions {
   panels: BrowserPanels;
@@ -98,7 +98,7 @@ export interface BrowserControlsOptions {
   conversation?: ((roster: SessionSnapshot, paneId: string) => Promise<string | null>) | undefined;
   openPage: OpenPage;
   /** the person's own Chromes */
-  own?: Pick<OwnChromes, "lets" | "openPage" | "of" | "whyEnded"> | undefined;
+  own?: Pick<OwnChromes, "lets" | "stays" | "openPage" | "of" | "whyEnded"> | undefined;
   now?: (() => number) | undefined;
   newKey?: (() => string) | undefined;
   /** agents' own DevTools Protocol connections to their pages, on a loopback listener that runs while a control is left */
@@ -167,43 +167,11 @@ type Admitted = Pick<Control, "turn" | "keyHash">;
 /** How such an action asks something of the window that it was done in. */
 type Asks = <T>(ask: (page: PageWindow) => Promise<T>) => Promise<T>;
 
-/** What an agent waits for in a page that it handed over: its own words, and since when. */
-export interface Asked { readonly at: number; readonly reason: string }
-
-/** A page beside a pane, for who shows it there. */
-export interface PageBeside {
-  readonly id: string;
-  /** null while it is being opened */
-  readonly page: ControlledPage | null;
-  readonly frame: ControlFrame | null;
-  /** the address of what `frame` shows, as it was drawn, which target that is, and which document of it */
-  readonly drawnAt?: string | undefined;
-  readonly drawnIn?: string | undefined;
-  readonly drawnOf?: string | undefined;
-  /** the page has gone on since that was drawn */
-  readonly past: boolean;
-  /** by a person, until they give it back; `held`: by one at all, today's short hold included */
-  readonly taken: boolean;
-  readonly held: boolean;
-  /** an agent has its key */
-  readonly driven: boolean;
-  /** none has, and the one in the pane would not go on in it */
-  readonly other: boolean;
-  /** why that agent handed it over */
-  readonly reason?: string | undefined;
-  readonly acts: readonly PageAct[];
-  /** the person's own Chrome that it is in */
-  readonly own?: ReturnType<OwnChromes["of"]>;
-}
-
 interface Watched extends Pick<PageBeside, "drawnAt" | "drawnIn" | "drawnOf"> { seq: number; frame: ControlFrame | null; waiters: Set<() => void> }
 
 const hash = (key: string): Buffer => createHash("sha256").update(key).digest();
 /** Whether a picture is `drawnOf` a document that is not the one in `front` any more. */
 const isPast = (drawnOf: string | undefined, front: PageWindow | undefined): boolean => drawnOf !== undefined && front !== undefined && drawnOf !== front.document();
-const isNamed = (key: string): boolean => (NAMED_KEYS as readonly string[]).includes(key);
-/** The wheel over the middle of the page. */
-const scrolled = (page: PageWindow, dx: number, dy: number): InputCall => wheeled(page.size().width / 2, page.size().height / 2, dx, dy);
 /** The window that stands in front of the page, if one does. */
 const windowOf = (page: ControlledPage | null): PageWindow | undefined => page?.front() === page ? undefined : page?.front();
 /**
@@ -215,6 +183,7 @@ const goesOn = ({ opened, keyHash, fresh, conversation }: Control, now: InPane):
 /** What was last done to the page, as anybody is told of it: of a secret field only that something was. */
 const lastOf = ({ lastAction, lastAct }: Control): ControlAction | null =>
   lastAction?.by === "agent" && lastAction.kind !== "hand-over" && lastAct?.secret ? { by: "agent", kind: lastAction.kind, at: lastAct.at } : lastAction;
+const isKeyOf = ({ keyHash }: Control, key: string): boolean => keyHash !== null && timingSafeEqual(hash(key), keyHash);
 /** Whether a person has the page until they give it back: it ends for nothing but them, or its browser. */
 const taken = ({ personUntil }: Control): boolean => personUntil === Infinity;
 /** Why its agent handed the page over and when, for as long as the person has it: one they took themselves has no reason. */
@@ -467,7 +436,7 @@ export class BrowserControls implements PanelPages {
         onChange: () => { if (this.controls.get(panelId) === control) this.changed(panelId); },
         onWindow: (window) => { for (const tool of control.cdp.values()) tool.came(window); },
         // the page or its browser crashed or was killed: there is no page left to drive
-        onExit: (strayed) => { if (own === undefined) this.end(control, BROWSER_CONTROL_END_REASONS.browserClosed); else this.end(control, BROWSER_CONTROL_END_REASONS[strayed ? "ownStrayed" : "ownClosed"], this.options.own?.whyEnded(own, strayed)); },
+        onExit: (barred) => { if (own === undefined) this.end(control, BROWSER_CONTROL_END_REASONS.browserClosed); else this.end(control, ...this.options.own!.whyEnded(own, barred)); },
       }, { fresh });
     } catch (error) {
       if (this.controls.get(panelId) === control) this.end(control);
@@ -485,9 +454,12 @@ export class BrowserControls implements PanelPages {
     return page;
   }
 
-  private started(control: Control, key: string): ControlStarted {
+  private async started(control: Control, key: string): Promise<ControlStarted> {
+    const lets = await this.isLet(control);
+    if (control.ended) throw this.endedControl(control);
+    if (!isKeyOf(control, key)) throw this.ended(control.panelId);
     const cdp = control.own === undefined && this.cdp?.url(control.panelId) || null;
-    return { control: this.shown(control, true), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }), last_press: this.options.lastPress?.() ?? "person" };
+    return { control: this.shown(control, true, !lets), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }), last_press: this.options.lastPress?.() ?? "person" };
   }
 
   /**
@@ -625,15 +597,15 @@ export class BrowserControls implements PanelPages {
     return control.holder === "person";
   }
 
-  /** The control as a window is shown it, or as its `agent` is told it: not where the page is, while a person holds it. */
-  private shown(control: Control, agent = false): BrowserControl {
+  /** The control as a window is shown it, or as its `agent` is told it: not where the page is, while a person holds it. `other`: an agent that has nothing to do with it is told who has it alone. */
+  private shown(control: Control, agent = false, other = false): BrowserControl {
     this.lapse(control);
-    const hidden = agent && control.holder === "person", front = hidden ? undefined : control.page?.front(), dialog = hidden ? undefined : control.page?.dialog(), file = hidden ? undefined : control.page?.file();
+    const hidden = other || (agent && control.holder === "person"), front = hidden ? undefined : control.page?.front(), dialog = hidden ? undefined : control.page?.dialog(), file = hidden ? undefined : control.page?.file();
     return {
       panel_id: control.panelId, machine_id: LOCAL_MACHINE, runs_in: "pc", profile: control.own !== undefined ? "own" : control.fresh ? "fresh" : "agent", agent: control.agent,
       target_id: (front ?? control.page)?.targetId ?? "", ...(hidden ? {} : { window: windowOf(control.page) !== undefined }), ...(dialog && { dialog }), ...(file && { file }), holder: control.holder,
       ...(control.holder === "person" && control.personUntil !== Infinity ? { person_until: control.personUntil } : {}),
-      url: front?.url() ?? "", title: front?.title() ?? "", last_action: lastOf(control), started_at: control.startedAt,
+      url: front?.url() ?? "", title: front?.title() ?? "", last_action: other && control.holder === "agent" ? null : lastOf(control), started_at: control.startedAt,
     };
   }
 
@@ -696,7 +668,7 @@ export class BrowserControls implements PanelPages {
   private keyed(panelId: string, key: string): Control {
     const control = this.controls.get(panelId);
     if (control === undefined || control.keyHash === null) throw this.ended(panelId);
-    if (!timingSafeEqual(hash(key), control.keyHash)) throw new BrowserPanelRefused("browser_control_not_yours");
+    if (!isKeyOf(control, key)) throw new BrowserPanelRefused("browser_control_not_yours");
     return control;
   }
 
@@ -719,7 +691,30 @@ export class BrowserControls implements PanelPages {
     return result;
   }
 
-  async act(panelId: string, key: string, action: AgentAction): Promise<ActionResult> {
+  /**
+   * The one gate to a page in the person's own Chrome, for all that an agent does or hears there by its key: whether it is the one still
+   * that they have let in. Another conversation may have begun in its pane since, and the page closes then. `asks`: where nobody can tell
+   * they are asked anew. `gone`: whoever calls waits no longer.
+   */
+  private async isLet(control: Control, gone?: AbortSignal, asks = false): Promise<boolean> {
+    const { own, agent, panelId, page } = control, { promise: ends, resolve } = Promise.withResolvers<boolean>();
+    if (own === undefined) return true;
+    gone?.addEventListener("abort", () => { resolve(false); }, { once: true });
+    // where it is by now, as far as all their devices are told: the rest may hold a key
+    const about = asks ? new URL("/", controlUrl(page?.url()) ?? this.options.panels.get(panelId).url).href : undefined;
+    return Promise.race([this.options.own!.stays(own, terminalOf(agent), () => this.pane(this.paneId(control), true), gone, about), ends]);
+  }
+
+  /** Before the agent does something with such a page. */
+  private async stays(control: Control, admitted: Admitted, gone?: AbortSignal): Promise<void> {
+    if (control.own === undefined) return;
+    this.agentTurn(control, admitted);
+    const stop = control.inflight = new AbortController(), lets = await this.isLet(control, gone ? AbortSignal.any([gone, stop.signal]) : stop.signal, true);
+    this.agentTurn(control, admitted);
+    if (!lets) throw new BrowserPanelRefused("browser_own_asked");
+  }
+
+  async act(panelId: string, key: string, action: AgentAction, gone?: AbortSignal): Promise<ActionResult> {
     const control = this.keyed(panelId, key);
     // any web page, as a panel's page is; never a file, a browser page or a script
     if (action.kind === "navigate" && controlUrl(action.url) === null) throw new BrowserPanelRefused("browser_not_web");
@@ -727,13 +722,20 @@ export class BrowserControls implements PanelPages {
     control.unused = 0;
     const { turn, keyHash } = control, admitted = { turn, keyHash };
     const result = await this.turn(control, async () => {
-      const stop = new AbortController(), letter = action.kind === "press" && !isNamed(action.key), act = control.going = control.acts.begins(letter ? "type" : action.kind, letter);
+      await this.stays(control, admitted, gone);
+      const stop = new AbortController(), over = gone ? AbortSignal.any([gone, stop.signal]) : stop.signal, letter = action.kind === "press" && !isNamed(action.key), act = control.going = control.acts.begins(letter ? "type" : action.kind, letter);
       control.inflight = stop;
       try {
-        // done or failed, what came of it would tell what is on a page the person took meanwhile
-        const result = await this.perform(control, action, admitted, stop.signal, act).finally(() => { this.agentTurn(control, admitted); });
+        const does = this.perform(control, action, admitted, stop.signal, act);
+        await does.catch(() => undefined);
+        // done or failed, what came of it would tell what is on a page the person took meanwhile, or whose agent is another one by now
+        this.agentTurn(control, admitted);
+        const lets = await this.isLet(control, over, action.kind === "read" || action.kind === "screenshot");
+        this.agentTurn(control, admitted);
+        const result = await does;
         act.ends("done");
-        return result;
+        // it is done, though nobody can tell: to be asked for it once more would do it twice
+        return lets ? result : { kind: "done" as const, url: "", title: "" };
       } catch (error) {
         act.ends("failed", error instanceof ActionFailed ? error.why : error instanceof DialogOpen ? "dialog" : undefined);
         if (error instanceof BrowserPanelRefused || error instanceof ActionFailed) throw error;
@@ -888,12 +890,13 @@ export class BrowserControls implements PanelPages {
    * The agent hands the page to the person, and says why, once what it did there before is done: it is theirs as if they had taken it.
    * One they have already is refused as anything else of the agent's is: asking twice changes nothing.
    */
-  async handOver(panelId: string, key: string, reason: string): Promise<BrowserControl> {
+  async handOver(panelId: string, key: string, reason: string, gone?: AbortSignal): Promise<BrowserControl> {
     const control = this.keyed(panelId, key);
     this.agentTurn(control);
-    const { turn, keyHash } = control;
+    const { turn, keyHash } = control, admitted = { turn, keyHash };
     return this.turn(control, async () => {
-      this.agentTurn(control, { turn, keyHash });
+      await this.stays(control, admitted, gone);
+      this.agentTurn(control, admitted);
       this.hold(control, Infinity, { by: "agent", kind: "hand-over", reason, at: this.now() });
       this.asks(control, true);
       return this.shown(control, true);
@@ -967,6 +970,7 @@ export class BrowserControls implements PanelPages {
     // the page stays open for the person (and for the next control of this panel): the agent alone is done with it
     this.unkey(control);
     this.changed(panelId);
+    aside(() => this.isLet(control));
   }
 
   /** The control's key drives nothing any more: neither what it has under way there nor its tools. */
@@ -1036,16 +1040,23 @@ export class BrowserControls implements PanelPages {
   /**
    * The control of the panel as it is now; with `after`, once it differs from the one numbered `after`, or after
    * CONTROL_WAIT_MS. A panel that is closed is refused, so a window stops asking. An `agent` that asks is told who holds
-   * the page, and nothing of the page while a person does: not that it changes either, which would tell when they write.
+   * the page, and nothing of the page while a person does: not that it changes either, which would tell when they write. Of one
+   * in the person's own Chrome it hears more only by its `key`, as the one that is let in there still, and a picture by `act` alone.
    */
-  async state(panelId: string, after?: number, signal?: AbortSignal, agent = false): Promise<ControlState> {
+  async state(panelId: string, after?: number, signal?: AbortSignal, agent = false, key = ""): Promise<ControlState> {
     this.options.panels.get(panelId);
-    const watched = this.watch(panelId), asked = this.controls.get(panelId);
+    const asked = this.controls.get(panelId);
+    let watched = this.watch(panelId);
     // whoever waits for the page uses it, too
     if (asked) asked.unused = 0;
+    /** the control of a page in the person's own Chrome, for its agent */
+    const its = (): Control | undefined => { const control = this.controls.get(panelId); return agent && control?.own !== undefined && isKeyOf(control, key) ? control : undefined; };
     /** the last change that whoever asks may hear of */
     const seq = (): number => agent && this.heldByPerson(panelId) ? this.controls.get(panelId)!.heldAt : watched.seq;
     if (after !== undefined && seq() <= after && signal?.aborted !== true) {
+      const before = its();
+      // another one may be there already: the page closes then, which is a change
+      if (before) aside(() => this.isLet(before, signal));
       await new Promise<void>((resolve) => {
         const done = (): void => { clearTimeout(timer); signal?.removeEventListener("abort", done); watched.waiters.delete(wake); resolve(); };
         const wake = (): void => { if (this.stopped || seq() > after) done(); };
@@ -1054,13 +1065,14 @@ export class BrowserControls implements PanelPages {
         signal?.addEventListener("abort", done, { once: true });
       });
     }
-    const control = this.controls.get(panelId);
+    const now = its(), lets = now !== undefined && await this.isLet(now, signal), control = this.controls.get(panelId);
+    watched = this.watch(panelId);
     if (control === undefined && watched.waiters.size === 0 && watched.frame === null) this.watched.delete(panelId);
     // shown first: a hold it finds lapsed is a change of its own, counted in the seq answered
-    const shown = control === undefined ? null : this.shown(control, agent);
+    const theirs = agent && control?.own !== undefined, shown = control === undefined ? null : this.shown(control, agent, theirs && !(lets && its() === now));
     const { frame, drawnIn = control?.page?.targetId ?? "", drawnOf } = watched;
     // what a window has come in front of since is not shown under the address of that. Nor is a page that has gone on: not to whoever comes only now, nor to an agent, as a person may have had it then
-    const hides = shown === null || (agent && shown.holder === "person") || drawnIn !== shown.target_id || ((agent || after === undefined) && isPast(drawnOf, control?.page?.front()));
+    const hides = shown === null || theirs || (agent && shown.holder === "person") || drawnIn !== shown.target_id || ((agent || after === undefined) && isPast(drawnOf, control?.page?.front()));
     return { seq: seq(), control: shown, frame: hides ? null : frame };
   }
 

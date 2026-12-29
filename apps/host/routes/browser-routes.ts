@@ -77,7 +77,7 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
       // picture out for one; a window that does so numbers its request
       const agent = agentCaller(route), bare = url.searchParams.get("frame") === "0";
       const watches = permissions.readOnly || url.searchParams.has("watches") || (bare && !agent && !request.headers.has("x-request-id"));
-      const state = await controls.state(id, seq, request.signal, agent || watches);
+      const state = await controls.state(id, seq, request.signal, agent || watches, key);
       if (watches || bare) state.frame = null;
       if (watches) for (const its of ["dialog", "file"] as const) delete state.control?.[its];
       return jsonResponse(state satisfies ControlState, 200, NO_STORE);
@@ -116,11 +116,14 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
   if (rest[0] === HAND_OVER_SEGMENT) {
     const reason = handOverReason(given?.["reason"]);
     if (reason === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", NO_REASON, 400);
-    return jsonResponse({ control: await controls.handOver(id, key, reason) } satisfies { control: BrowserControl }, 200, NO_STORE);
+    ctx.timeout(request, OWN_SECONDS);
+    return jsonResponse({ control: await controls.handOver(id, key, reason, request.signal) } satisfies { control: BrowserControl }, 200, NO_STORE);
   }
   const action = agentAction(given?.["action"]);
   if (action === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", "Expected { action }", 400);
-  return jsonResponse({ result: await controls.act(id, key, action) } satisfies { result: ActionResult }, 200, NO_STORE);
+  // they may be asked anew before that
+  ctx.timeout(request, OWN_SECONDS);
+  return jsonResponse({ result: await controls.act(id, key, action, request.signal) } satisfies { result: ActionResult }, 200, NO_STORE);
 }
 
 async function answer(route: RouteRequest, panels: BrowserPanels, controls: BrowserControls | null, rest: readonly string[]): Promise<Response> {

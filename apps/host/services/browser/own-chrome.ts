@@ -57,6 +57,8 @@ export const WAITS = {
   answer: 25_000, stands: 10 * 60_000, no: 60_000,
   /** so far may the kept roster be behind */
   lags: ROSTER_LAG_MS,
+  /** so late may it be known who is in a pane, or that a turn has begun there: it is looked again until then */
+  tells: 3_000,
 };
 
 export interface ChromeOptions {

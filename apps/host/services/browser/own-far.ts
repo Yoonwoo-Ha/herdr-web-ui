@@ -26,8 +26,8 @@ export interface FarOptions {
   readonly before?: string | undefined;
 }
 
-/** Why a computer is not reached: it wants more than a key, ssh does not know it for sure, nothing answers there, it gives no port, or has another kind of system. */
-export type Unreached = "key" | "unknown" | "silent" | "port" | "system";
+/** Why a computer is not reached: it wants more than a key, ssh does not know it for sure, nothing answers there, or it does but its remote login does not, it gives no port, or has another kind of system. */
+export type Unreached = "key" | "unknown" | "silent" | "login" | "port" | "system";
 export class NotReached extends Error {
   constructor(readonly why: Unreached, said: string) { super(said || `the computer is not reached: ${why}`); }
 }
@@ -150,7 +150,9 @@ function whyNot(said: string, code: number | null): Unreached {
   if (/host key/i.test(said) || said.includes("IDENTIFICATION HAS CHANGED")) return "unknown";
   if (/forwarding (?:failed|request)|administratively prohibited/i.test(said)) return "port";
   // where it was there, and has no such shell, the number is that shell's: ssh has one of its own for a way that is cut
-  return said.includes("Allocated port") && code !== 255 ? "system" : "silent";
+  if (said.includes("Allocated port")) return code === 255 ? "silent" : "system";
+  // something there has refused the connection, or has taken it and said nothing. Which one that was, behind another computer, nobody knows
+  return /^(?:ssh: connect to .*: Connection refused|\w+_exchange_identification: |Connection (?:closed by|reset by|timed out during banner) )/m.test(said) && !said.includes(" UNKNOWN port ") ? "login" : "silent";
 }
 
 /** Fails with NotReached. */

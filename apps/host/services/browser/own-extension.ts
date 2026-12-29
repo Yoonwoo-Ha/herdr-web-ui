@@ -27,6 +27,8 @@ const groupOf = (number: number) => ({ tabGroupTitle: `Ovis${Array.from(number.t
 const MOST_BYTES = 64 * 1024 * 1024, KEY_MS = 5_000;
 /** What Chrome says of a call where it has let go of the tab for a moment: as it was at it, and before that, in which case nobody was asked. */
 export const LET_GO = /^Detached while/, LET_GO_BEFORE = /^(?:Debugger is not attached|No tab found)/;
+/** Or where it shows a warning of its own in place of the page, as of a wrong certificate: only whoever sits there gets past that. */
+export const WARNS = /^Cannot attach to this target/;
 /** And why it closes no tab just then: somebody moves one. */
 export const MOVES = /^Tabs cannot be edited right now/;
 

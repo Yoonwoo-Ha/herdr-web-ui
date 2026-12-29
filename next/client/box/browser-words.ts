@@ -39,6 +39,7 @@ const en = {
   ended: {
     there: (pc: string) => `This page ended in the Chrome on ${pc}: its tab was closed there, or “Cancel” was pressed. Tabs of Ovis that are left there are yours to close.`, closed: (pc: string) => `The Chrome on ${pc} was closed, and this page with it.`,
     away: (pc: string) => `${pc} did not answer for a long time, so this page is not waited for any more.`,
+    warned: (pc: string) => `The Chrome on ${pc} warns of this site, as where its certificate is wrong, so the page was closed. Only you can go on there, in that Chrome itself.`,
   },
   noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
   pageClosed: "This page is closed.", onlyWatches: "This device may only watch, and is not shown the page.",
@@ -86,6 +87,7 @@ const ko: Words = {
   ended: {
     there: (pc) => `${pc}의 Chrome에서 탭을 닫거나 ‘취소’를 눌러서 이 페이지가 끝났어요. 거기 남아 있는 Ovis 탭은 닫아도 돼요.`, closed: (pc) => `${pc}의 Chrome이 닫혀서 이 페이지도 닫혔어요.`,
     away: (pc) => `${pc}에서 오래 대답이 없어서 이 페이지는 더 기다리지 않아요.`,
+    warned: (pc) => `${pc}의 Chrome이 이 사이트를 경고해서(인증서가 잘못된 경우 등) 페이지를 닫았어요. 꼭 필요하면 그 Chrome에서 직접 열어 주세요.`,
   },
   noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,
   pageClosed: "닫힌 페이지예요.", onlyWatches: "이 기기는 보기만 할 수 있어서 페이지를 보여 주지 않아요.",
