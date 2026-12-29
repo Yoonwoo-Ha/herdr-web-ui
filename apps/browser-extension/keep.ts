@@ -34,23 +34,22 @@ async function stored<T>(mode: IDBTransactionMode, does: (keys: IDBObjectStore) 
   try { return (await Promise.all([over(does(one.objectStore(KEYS))), kept]))[0]; } finally { all.close(); }
 }
 export interface Key { readonly own: CryptoKey; /** the half that the other side knows */ readonly key: string }
-/** Each is made and read once at a time: two that asked together would have two. */
-const asked = new Map<string, Promise<Key>>();
+const last = new Map<string, Promise<unknown>>();
+/**
+ * What is asked of the key for one Ovis goes one after the other: two that asked together would have two of them, and one that is
+ * forgotten while it is still being made would come back.
+ */
+function inTurn<T>(ovis: string, does: () => Promise<T>): Promise<T> {
+  const its = (last.get(ovis) ?? Promise.resolve()).then(does, does);
+  last.set(ovis, its);
+  return its;
+}
 /** The key by which the Ovis of that key knows this Chrome. */
-export function keyFor(ovis: string): Promise<Key> {
-  const makes = async (): Promise<Key> => {
-    const before = await stored<Key | undefined>("readonly", (keys) => keys.get(ovis) as IDBRequest<Key | undefined>);
-    if (before) return before;
-    const { privateKey: own, publicKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]), key = { own, key: toBase64Url(new Uint8Array(await crypto.subtle.exportKey("spki", publicKey))) };
-    await stored("readwrite", (keys) => keys.put(key, ovis));
-    return key;
-  };
-  const known = asked.get(ovis) ?? makes();
-  asked.set(ovis, known);
-  known.catch(() => { asked.delete(ovis); });
-  return known;
-}
-export async function forgetsKey(ovis: string): Promise<void> {
-  asked.delete(ovis);
-  await stored("readwrite", (keys) => keys.delete(ovis));
-}
+export const keyFor = (ovis: string): Promise<Key> => inTurn(ovis, async () => {
+  const before = await stored<Key | undefined>("readonly", (keys) => keys.get(ovis) as IDBRequest<Key | undefined>);
+  if (before) return before;
+  const { privateKey: own, publicKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]), key = { own, key: toBase64Url(new Uint8Array(await crypto.subtle.exportKey("spki", publicKey))) };
+  await stored("readwrite", (keys) => keys.put(key, ovis));
+  return key;
+});
+export const forgetsKey = (ovis: string): Promise<void> => inTurn(ovis, () => stored("readwrite", (keys) => keys.delete(ovis)));

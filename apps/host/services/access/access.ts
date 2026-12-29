@@ -165,8 +165,9 @@ export function forwardingHeaders(headers: Headers): boolean {
 export function machineForwardingHeaders(headers: Headers): boolean {
   return forwardingHeaders(headers) || MACHINE_PROXY_HEADERS.some((name) => headers.has(name));
 }
-const MACHINE_PROXY_HEADERS = ["x-forwarded-port", "x-forwarded-server", "x-forwarded-scheme", "x-original-forwarded-for", "cf-connecting-ip",
-  "true-client-ip", "x-client-ip", "fly-client-ip", "x-envoy-external-address", "cdn-loop"];
+/** Of those, the ones that say whom the proxy serves. */
+const CLIENT_HEADERS = ["x-original-forwarded-for", "cf-connecting-ip", "true-client-ip", "x-client-ip", "fly-client-ip", "x-envoy-external-address"];
+const MACHINE_PROXY_HEADERS = [...CLIENT_HEADERS, "x-forwarded-port", "x-forwarded-server", "x-forwarded-scheme", "cdn-loop"];
 
 /** Headers a proxy adds and a browser or CLI on this PC has no reason to send; a Tailscale login is stated by a proxy too. */
 const PROXY_HEADERS = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "via", "tailscale-user-login"];
@@ -214,8 +215,8 @@ function isNear(address: string): boolean {
  */
 export function comesFromNear(peer: string | null | undefined, headers: Headers): boolean {
   // what `forwarded` says is not read here, so it is no address that is near
-  const named = ["forwarded", "x-forwarded-for", "x-real-ip"].flatMap((name) => headers.get(name)?.split(",") ?? []);
-  return (named.length > 0 || !forwardingHeaders(headers)) && [peer ?? "", ...named].every(isNear);
+  const named = ["forwarded", "x-forwarded-for", "x-real-ip", ...CLIENT_HEADERS].flatMap((name) => headers.get(name)?.split(",") ?? []);
+  return (named.length > 0 || !machineForwardingHeaders(headers)) && [peer ?? "", ...named].every(isNear);
 }
 
 /** Does the request's Host name this PC on the tailnet, by its MagicDNS name or its IPv4 address? */

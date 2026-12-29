@@ -22,7 +22,7 @@ import { conversation, pane, pc, roster, talks } from "./roster.test-helpers.ts"
 /** A page that records, in one list for every page, each input it was `sent`, and in another the kind of all that it was `asked`; `hold` keeps its next call of a kind pending. A window it `opens` is one more, named as `1.1`. While what it `asks` is open it does nothing. */
 function pages() {
   const sent: string[] = [], asked: string[] = [];
-  const opened: (ControlledPage & { closed: boolean; fresh: boolean; views: (PageView | null)[]; inputs: string[][]; frame(frame: ControlFrame | null, at?: string, document?: string): void; leads(to: string): void; opens(url: string): PageWindow & { readonly ready: Promise<unknown> | undefined }; asks(...dialogs: PageDialog[]): void; crash(): void })[] = [];
+  const opened: (ControlledPage & { closed: boolean; fresh: boolean; views: (PageView | null)[]; inputs: string[][]; ends: (AbortSignal | undefined)[]; frame(frame: ControlFrame | null, at?: string, document?: string): void; leads(to: string): void; opens(url: string): PageWindow & { readonly ready: Promise<unknown> | undefined }; asks(...dialogs: PageDialog[]): void; crash(): void })[] = [];
   /** each page's DevTools Protocol, as an agent's own connection meets it */
   const wires: ReturnType<typeof fakeWire>[] = [];
   const held = new Map<string, { gate: PromiseWithResolvers<void>; began: PromiseWithResolvers<void> }>();
@@ -41,6 +41,8 @@ function pages() {
     wires.push(wired);
     const views: (PageView | null)[] = [];
     const inputs: string[][] = [];
+    /** what would end each of them while it waits for a page that has just come */
+    const ends: (AbortSignal | undefined)[] = [];
     const plain = fakePage("", () => undefined);
     const leads = (to: string): void => { url = to; onChange?.(); };
     /** the dialogs that are open, or open once the one before is answered */
@@ -52,8 +54,9 @@ function pages() {
         await step("evaluate", "");
         return script.includes("elementFromPoint") ? { x: 40, y: 60, name: "Go", facts: { name: "Go" } } : { url: at(), title, text: "hello", cut: false, elements: [] };
       },
-      input: async (calls: readonly InputCall[], waitMs?: number) => {
+      input: async (calls: readonly InputCall[], waitMs?: number, given?: AbortSignal) => {
         still();
+        ends.push(given);
         inputs.push(calls.map(([method, { type }]) => typeof type === "string" ? type : method));
         const { promise: late, reject } = Promise.withResolvers<never>(), timer = waitMs === undefined ? undefined : setTimeout(() => reject(new Error("no answer")), waitMs);
         await Promise.race([Promise.all(inputLines(calls).map((line) => step(line.split(" ")[0]!, `${name} ${line}`))), late]).finally(() => clearTimeout(timer));
@@ -94,7 +97,7 @@ function pages() {
       go: async (to: Parameters<ControlledPage["go"]>[0]) => { if (typeof to === "string") sent.push(`${n} ${to}`); else leads(to.url); },
       view: async (next: PageView | null) => { views.push(next); await plain.view(next); },
       close() { page.closed = true; },
-      views, inputs, frame: onFrame, leads, opens, crash: onExit,
+      views, inputs, ends, frame: onFrame, leads, opens, crash: onExit,
     };
     opened.push(page);
     return page;
@@ -476,6 +479,8 @@ describe("the person takes over", () => {
     const acting = controls.act(panelId, key, { kind: "type", text: "x".repeat(100), submit: true }).then(() => null, (error: unknown) => error);
     await typing.began;
     const input = controls.input(panelId, { kind: "click", x: 300, y: 200 });
+    // nor what waited still for a page that has just come
+    expect(fake.opened[0]!.ends.map((ends) => ends?.aborted)).toEqual([true]);
     typing.release();
     expect(await acting).toMatchObject({ code: "browser_control_paused" });
     await input;

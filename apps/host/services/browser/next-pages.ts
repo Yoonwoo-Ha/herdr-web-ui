@@ -248,6 +248,7 @@ export function nextPages(controls: BrowserControls): Pages {
       changed = hear;
       controls.listen(hear);
     },
+    looked: (pages) => controls.looked(pages),
     size(page, room) {
       const front = controls.takenBy(page)?.front();
       if (!room) leaves(page);

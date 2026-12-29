@@ -42,6 +42,8 @@ export interface Pages {
   left(): { id: string; pane: string; url: string; title: string }[];
   /** Hears of each change of any of them. */
   listen(changed: () => void): void;
+  /** Which pages somebody looks at by now, by their ids. */
+  looked?(pages: ReadonlySet<string>): void;
   /** Gives a page the room of a window, or takes that back. */
   size(page: string, room: Room | null): Promise<void>;
   /** Does it as a person, and answers what there is to say of that. `by`: whose mouse and keyboard it is done with. `within`: in that one of its windows, though another one stands in front by now. */
@@ -208,6 +210,7 @@ export class Browsers {
     };
     this.#letGo(viewer);
     viewer.wire = null;
+    this.#size();
     if (lost) viewer.leaving = setTimeout(go, LOST_MS).unref();
     else go();
   }
@@ -311,6 +314,7 @@ export class Browsers {
 
   /** A page has the room of the window that was opened or used last, and none of a window that is gone. */
   #size(): void {
+    this.pages.looked?.(new Set([...this.#viewers.values()].flatMap(({ pane, wire, uses }) => wire && uses ? this.pages.of(pane)?.id ?? [] : [])));
     const rooms = new Map([...this.#viewers.values()].flatMap(({ pane, uses, room }) => {
       const page = uses ? this.pages.of(pane)?.id : undefined;
       return page === undefined || !room ? [] : [[page, room] as const];

@@ -20,13 +20,14 @@ type Done = [pane: string, deed: Deed, within?: string];
 /** The page beside `p`, which another window still knows as `before`, whoever has it, and what the windows here had done with it. */
 function host(first: Partial<Beside> | null = {}) {
   let now: Beside | null = first && { id: "one", held: false, page: PAGE, picture: null, ...first }, changed = (): void => {}, waiting: (() => void)[] | undefined;
-  const sizes: [string, Room | null][] = [], deeds: Done[] = [], hands: object[] = [], taken = (): Promise<void> | undefined => waiting && new Promise((done) => { waiting!.push(done); });
+  const sizes: [string, Room | null][] = [], looked: string[] = [], deeds: Done[] = [], hands: object[] = [], taken = (): Promise<void> | undefined => waiting && new Promise((done) => { waiting!.push(done); });
   let over: PageEnded | undefined;
   const files = { has: true, waits: undefined as Promise<boolean> | undefined, given: [] as [string, string, readonly string[]][], gone: [] as string[], over: (): void => {} };
   const pages: Pages = {
     of: (pane) => pane === "p" || pane === "before" ? now : null,
     listen: (hear) => { changed = hear; },
     size: async (page, room) => { sizes.push([page, room]); await taken(); },
+    looked: (pages) => { const now = [...pages].join(); if (now !== looked.at(-1)) looked.push(now); },
     does: async (pane, deed, by, within) => { hands.push(by); deeds.push(within === undefined ? [pane, deed] : [pane, deed, within]); await taken(); return deed.type === "open" ? { type: "failed", why: "address" } : deed.type === "copy" ? { type: "copied", n: deed.n, text: "marked" } : undefined; },
     gives: async (pane, file, paths, over) => { files.given.push([pane, file, paths]); files.over = over; return files.waits ?? files.has; },
     left: () => [],
@@ -35,6 +36,7 @@ function host(first: Partial<Beside> | null = {}) {
   const handed = async (pane: string, path: string): Promise<Handed> => { if (path.includes("secret")) throw new Error("Nobody is given that"); return { path: `${pane}:${path}`, gone: () => { files.gone.push(path); } }; };
   return {
     browsers: new Browsers(pages, handed), sizes, deeds,
+    /** Which pages somebody looked at, each time that was another. */ looked,
     /** With whose mouse and keyboard each of those was done. */ hands,
     /** The files that the page was given, whether it `has` them, or `waits` until that is known, and those that are not needed any more: it is told so of all of the last ones with `over`. */ files,
     /** Its browser takes nothing any more, but for so many as it `takes` then, the oldest first. */
@@ -229,6 +231,22 @@ it("names the field that got none of its files, and knows still what another one
   // pressed twice
   await gives("2", "b.pdf");
   expect([files.given.map(([, file]) => file), one.words.slice(1), files.gone]).toEqual([["1", "2"], [{ type: "failed", why: "file", file: "1" }], ["a.pdf"]]);
+});
+
+it("says which page somebody looks at, for as long as a window here shows it", async () => {
+  const { browsers, looked, is } = host(), a = open(browsers, "a"), b = open(browsers, "b");
+  a.wired.close(1000);
+  // of another pane, which has none, and of one who is told nothing of what is on it
+  open(browsers, "c", { pane: "q" });
+  open(browsers, "d", { watches: "1" });
+  expect(looked).toEqual(["one"]);
+  await is({ id: "two" });
+  expect(looked).toEqual(["one", "two"]);
+  // a connection that was lost shows nothing, though its window may come back to its place
+  b.wired.close();
+  expect(looked).toEqual(["one", "two", ""]);
+  open(browsers, "b");
+  expect(looked).toEqual(["one", "two", "", "two"]);
 });
 
 it("shows a page to who gives no room for it, and leaves that the size it has", async () => {

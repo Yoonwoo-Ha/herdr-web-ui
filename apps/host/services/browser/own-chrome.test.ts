@@ -287,7 +287,11 @@ describe("the way there is cut", () => {
       there.closesWindow();
       there.is.reached = true;
       await until(() => there.open().join() === (isCut ? "1,0" : "0,0"));
-      await opens(chrome);
+      // after a cut it may still wait for its next try, and says so
+      for (const end = Date.now() + 10_000; await whyOf(opens(chrome)) === "silent";) {
+        if (Date.now() > end) throw new Error("it does not come back");
+        await Bun.sleep(2);
+      }
       expect([isCut, told.ended, there.ours(), there.open()]).toEqual([isCut, 0, ["about:blank", SHOP], [1, 1]]);
       await chrome.forgets();
     }

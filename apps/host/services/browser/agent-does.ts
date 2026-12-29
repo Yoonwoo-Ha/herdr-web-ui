@@ -1,0 +1,176 @@
+/**
+ * What an agent has its page do, by one action (packages/protocol/browser-control.ts AgentAction). Which agent may, and until when, is
+ * known to whoever asks (browser-control.ts): it says so again before each thing that goes to the page.
+ */
+import { findElementScript, focusedScript, readPageScript } from "../../../../packages/browser/page-scripts.ts";
+import { isKept } from "../../../../packages/browser/sites.ts";
+import { type ActionResult, type AgentAction, type ControlAction, MAX_READ_ELEMENTS, MAX_READ_TEXT, type PageRead } from "../../../../packages/protocol/browser-control.ts";
+import { BrowserPanelRefused } from "./browser-panels.ts";
+import { inTime } from "./chrome-cdp.ts";
+import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.ts";
+import { type ActFacts, ActionFailed, type GoingAct, siteOf } from "./page-acts.ts";
+import { DialogOpen } from "./page-dialogs.ts";
+import { clicked, type InputCall, isNamed, pressed, scrolled, stepsOf, typed } from "./page-input.ts";
+
+/** Characters typed at once: the person's input is honoured between two of them. */
+const TYPE_CHUNK = 32;
+/** How long the page has to take what an agent sent it, or today's screen. */
+export const TAKES_MS = 30_000;
+/** How long it has to say where the keyboard is, for whoever is shown that. */
+const SAYS_MS = 1_000;
+const GONE = "That dialog is not open any more. browser.state says what is.";
+/** How such an action asks something of the window that it was done in. */
+type Asks = <T>(ask: (page: PageWindow) => Promise<T>) => Promise<T>;
+
+/** The window that stands in front of the page, if one does. */
+export const windowOf = (page: ControlledPage | null): PageWindow | undefined => page?.front() === page ? undefined : page?.front();
+
+/** How large the page was as its agent looked at it last, and which window stood in front. */
+export interface Saw { readonly width: number; readonly height: number; readonly window?: PageWindow | undefined }
+export interface Doing {
+  /** the page, for as long as this agent may go on with it: it throws after that */
+  readonly turn: () => ControlledPage;
+  /** whether it is this agent's still, or somebody else has it by now */
+  readonly isIts: () => boolean;
+  /** ends what goes on */
+  readonly signal: AbortSignal;
+  readonly act: GoingAct;
+  /** in the person's own Chrome */
+  readonly own: boolean;
+  readonly saw: () => Saw;
+  readonly seen: (saw: Saw) => void;
+  /** over as the page has taken what was sent there */
+  readonly sends: (sent: Promise<void>) => void;
+  /** that is done, and what of it anybody is told */
+  readonly did: (kind: ControlAction["kind"], extra?: Omit<ControlAction, "by" | "kind" | "at">) => void;
+}
+
+export async function does(action: AgentAction, its: Doing): Promise<ActionResult> {
+  const { signal, act, seen, did } = its, whole = its.turn(), page = whole.front(), window = windowOf(whole), said = window && { window: true as const };
+  if (whole.dialog() && action.kind !== "answer-dialog" && action.kind !== "close-window") throw new DialogOpen();
+  const { promise: over, reject } = Promise.withResolvers<never>();
+  over.catch(() => undefined);
+  signal.addEventListener("abort", () => reject(new Error("the agent has the page no more")), { once: true });
+  /** What is asked of the page goes there in the turn in which the agent is found to have it still, and is waited for no longer than it has. */
+  const asks: Asks = (ask) => {
+    its.turn();
+    return Promise.race([ask(page), over]);
+  };
+  /** sent whole */
+  const send = (...calls: InputCall[]): Promise<void> => asks(() => {
+    const sent = page.input(calls, TAKES_MS, signal);
+    its.sends(sent.catch(() => undefined));
+    return sent;
+  });
+  const done = (): ActionResult => {
+    const front = whole.front(), dialog = whole.dialog(), file = whole.file();
+    return { kind: "done", url: front.url(), title: front.title(), ...(windowOf(whole) && { window: true as const }), ...(dialog && { dialog }), ...(file && { file }) };
+  };
+  /** done, once the page itself has said where it is by now: what was sent may have led elsewhere, or to another window */
+  const led = async (): Promise<ActionResult> => {
+    await asks(() => page.look().catch(() => undefined));
+    if (whole.front() !== page) await asks(() => whole.front().look().catch(() => undefined));
+    return done();
+  };
+  const { targetId: front } = page, knows = (facts: ActFacts): void => { act.knows({ ...facts, front, document: page.document() }); };
+  /** Where the next letters go. It is asked before they are sent, and nobody waits for the answer. */
+  const goesThere = (tells: (field: ActFacts) => ActFacts): void => {
+    void inTime(page.evaluate(focusedScript), SAYS_MS).then((said) => said as ActFacts | null, () => ({ secret: true as const })).then((field) => {
+      // by then the keyboard may be where a person writes
+      if (its.isIts()) knows(tells(field ?? {}));
+    });
+  };
+  switch (action.kind) {
+    case "read": {
+      const read = await asks(() => page.evaluate(readPageScript(action.selector ?? null, MAX_READ_TEXT, MAX_READ_ELEMENTS))) as PageRead & { facts?: ActFacts } | { error: string };
+      if ("error" in read) throw new ActionFailed(`No element matches ${action.selector}.`, "missing");
+      its.turn();
+      const { facts, ...what } = read;
+      knows(facts ?? {});
+      did("read");
+      return { kind: "read", page: { ...what, ...said } };
+    }
+    case "close-window":
+      if (window === undefined) throw new ActionFailed("No window stands in front of the page.");
+      window.close();
+      did("close-window");
+      return led();
+    case "answer-dialog":
+      if (!await asks(() => whole.answer(action.dialog, action.accept, action.text))) throw new ActionFailed(GONE);
+      did("answer-dialog");
+      return led();
+    case "screenshot": {
+      knows({});
+      const { data, ...size } = await asks(() => page.screenshot());
+      its.turn();
+      seen({ ...size, window });
+      did("screenshot");
+      return { kind: "screenshot", mime: "image/png", data, ...said };
+    }
+    case "navigate":
+      knows(siteOf(action.url));
+      await page.navigate(action.url, signal).catch((error: unknown) => {
+        // the person took the page while it loaded: that is why the wait ended
+        its.turn();
+        // the page asks something as it comes, or the one before as it is to go
+        if (error instanceof DialogOpen) return;
+        throw error instanceof IsFile ? new BrowserPanelRefused("browser_leads_to_file") : its.own && isKept(error) ? new BrowserPanelRefused("browser_own_address") : new ActionFailed(`The page at ${action.url} did not load.`, "unloaded");
+      });
+      did("navigate", { target: action.url });
+      return done();
+    case "click": {
+      if ("selector" in action) {
+        const name = await clickElement(asks, action.selector, send, knows);
+        did("click", { target: name });
+      } else {
+        const { width, height } = page.size();
+        const saw = its.saw();
+        if (window !== saw.window) throw new ActionFailed("A window has opened or closed since. Take a screenshot, and click by that one.");
+        if (width !== saw.width || height !== saw.height || action.x >= width || action.y >= height) {
+          throw new ActionFailed(`The page is ${width}x${height} now. Take a screenshot, and click by that one.`);
+        }
+        knows({ box: { x: action.x / width, y: action.y / height, width: 0, height: 0 } });
+        await send(...clicked(action.x, action.y));
+        did("click");
+      }
+      return led();
+    }
+    case "type": {
+      let most = action.text.length, field: ActFacts | undefined;
+      const goesTo = (facts: ActFacts): ActFacts => ({ ...field = facts, chars: most });
+      const name = action.selector === undefined ? undefined : await clickElement(asks, action.selector, send, (facts) => knows(goesTo(facts)));
+      if (action.selector === undefined) goesThere(goesTo);
+      // a dialog that it opens is what it answers with, and what it had left to do is not done
+      let chars = 0;
+      for (; chars < action.text.length && !whole.dialog(); chars = Math.min(chars + TYPE_CHUNK, action.text.length)) await send(typed(action.text.slice(chars, chars + TYPE_CHUNK)));
+      if (chars < most) { most = chars; if (field) knows(goesTo(field)); }
+      if (action.submit === true && !whole.dialog()) await send(...pressed("Enter"));
+      did("type", { chars, ...(name === undefined ? {} : { target: name }) });
+      return led();
+    }
+    case "press":
+      goesThere((field) => isNamed(action.key) ? { secret: field.secret, name: action.key } : field);
+      await send(...pressed(action.key));
+      // a letter is what was typed
+      did("press", isNamed(action.key) ? { target: action.key } : {});
+      return led();
+    case "scroll": {
+      const dx = action.dx ?? 0;
+      knows({ across: dx, down: action.dy });
+      const steps = stepsOf(dx, action.dy);
+      for (let step = 0; step < steps && !whole.dialog(); step++) await send(scrolled(page, dx / steps, action.dy / steps));
+      did("scroll");
+      return done();
+    }
+  }
+}
+
+/** Clicks the element `selector` names, at its centre once it is scrolled into view and nothing covers it; its name. */
+async function clickElement(asks: Asks, selector: string, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void): Promise<string> {
+  const found = await asks((page) => page.evaluate(findElementScript(selector))) as { x: number; y: number; name: string; facts?: ActFacts } | { error: "not_found" | "hidden" | "covered"; facts?: ActFacts };
+  if (found.facts) knows(found.facts);
+  if ("error" in found) throw new ActionFailed(found.error === "covered" ? `Another element covers ${selector}.` : found.error === "hidden" ? `${selector} is not shown.` : `No element matches ${selector}.`, found.error === "not_found" ? "missing" : found.error);
+  await send(...clicked(found.x, found.y));
+  // what is written in a field is no name of it
+  return found.facts ? found.facts.name ?? "" : found.name;
+}

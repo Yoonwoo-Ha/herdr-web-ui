@@ -44,7 +44,7 @@ export function ownBrowser<Gate extends { takes(message: Message): void }>({ mac
     if (one && saving.delete(guid)) one.page.notes({ kind: state === "completed" ? "saved" : "unsaved", name: one.name });
   });
   const browser: Browser = {
-    cdp, mac, tabs, exits: new Set(),
+    cdp, mac, tabs, exits: new Set(), far: true,
     downloads: {
       begins({ guid, suggestedFilename }, page) {
         if (!page) return;

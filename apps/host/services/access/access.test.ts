@@ -183,6 +183,14 @@ describe("decideAccess", () => {
     for (const headers of [{ "x-forwarded-for": "203.0.113.9, 192.168.0.2" }, { "x-forwarded-for": "192.168.0.9, 203.0.113.9" }, { "x-forwarded-for": "192.168.0.9", "x-real-ip": "203.0.113.9" }, { via: "1.1 somebody" }, { forwarded: "for=192.168.0.9" }, { forwarded: "for=203.0.113.9", "x-forwarded-for": "192.168.0.9" }]) expect([headers, comes("192.168.0.2", headers as Record<string, string>)]).toEqual([headers, false]);
   });
 
+  it("reads each header by which a proxy says whom it serves, and takes one that says only that it is a proxy for nobody near", () => {
+    const comes = (headers: Record<string, string>) => comesFromNear("127.0.0.1", new Headers(headers));
+    for (const name of ["x-forwarded-for", "x-real-ip", "x-original-forwarded-for", "cf-connecting-ip", "true-client-ip", "x-client-ip", "fly-client-ip", "x-envoy-external-address"]) {
+      expect([name, comes({ [name]: "203.0.113.9" }), comes({ "x-forwarded-for": "192.168.0.9", [name]: "203.0.113.9" }), comes({ [name]: "192.168.0.9" })]).toEqual([name, false, false, true]);
+    }
+    for (const name of ["x-forwarded-port", "x-forwarded-server", "x-forwarded-scheme", "cdn-loop"]) expect([name, comes({ [name]: "443" }), comes({ [name]: "443", "x-forwarded-for": "192.168.0.9" })]).toEqual([name, false, true]);
+  });
+
   it("knows loopback addresses in every spelling", () => {
     for (const address of ["127.0.0.1", "127.1.2.3", "::1", "::ffff:127.0.0.1"]) expect(isLoopbackAddress(address)).toBe(true);
     for (const address of ["192.168.0.10", "100.64.0.2", "::ffff:192.168.0.10", "fd7a::1"]) expect(isLoopbackAddress(address)).toBe(false);

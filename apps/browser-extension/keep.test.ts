@@ -43,6 +43,16 @@ test("a key is one that is kept: where that came to nothing there is none, and t
   expect([kept.size, (await keyFor("home")).key === one.key]).toEqual([0, false]);
 });
 
+test("a key that is forgotten while it is still being made is gone, and one that is asked for after that is the one that stays", async () => {
+  const { kept } = disk();
+  const late = keyFor("away");
+  await forgetsKey("away");
+  await late;
+  expect(kept.size).toBe(0);
+  const [one, , next] = await Promise.all([keyFor("away"), forgetsKey("away"), keyFor("away")]);
+  expect([one.key === next.key, kept.get("away") === next]).toEqual([false, true]);
+});
+
 test("the next worker reads of each tab what the one before knew of it, and nothing of what nobody has written so", async () => {
   const all: Record<string, unknown> = {};
   globals["chrome"] = { storage: { session: { get: async (name: string) => ({ [name]: all[name] }), set: async (what: object) => { Object.assign(all, structuredClone(what)); } } } };
