@@ -186,7 +186,7 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "workspace/move": "POST",
   "workspace/pr": "GET",
   "workspace/pr/log": "GET",
-  "workspace/pr/merge": "POST",
+  "workspace/pr/merge": "GET POST",
   "workspace/prs": "GET",
   "workspace/rename": "POST",
   "worktree/create": "POST",

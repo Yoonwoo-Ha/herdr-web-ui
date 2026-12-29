@@ -36,7 +36,9 @@ export type PullRequestMergeMethod = "merge" | "squash" | "rebase";
 
 /** Result of the agent-facing merge coordinator. `enqueued` means GitHub will finish it later. */
 export interface PullRequestMergeResult {
-  state: "enqueued" | "merged" | "closed" | "superseded" | "failed";
+  state: "waiting" | "submitting" | "unknown" | "enqueued" | "merged" | "closed" | "superseded" | "blocked" | "removed" | "failed";
+  /** Status polling has ended without a confirmed outcome. Check GitHub before retrying. */
+  needs_verification?: boolean;
   operation_id?: string;
   merge_commit?: string;
   detail?: string;
@@ -57,7 +59,7 @@ export interface PullRequestView {
   head_oid: string;
   /** GitHub's mergeStateStatus, lower case: clean, unstable, has_hooks, blocked, behind, dirty, draft, unknown */
   merge_state: string;
-  /** the base branch merges through a merge queue: Merge is left to GitHub, where the queue is seen */
+  /** the base branch uses a merge queue, which a configured coordinator can enter */
   merge_queue: boolean;
   /** an open, ready pull request GitHub would merge now: required checks and reviews passed, no conflict */
   mergeable: boolean;
@@ -86,6 +88,8 @@ export interface PullRequestMergeRequest {
   /** the base the view showed: a pull request moved to another base since is refused, not merged there */
   base_ref: string;
   method: PullRequestMergeMethod;
+  /** Explicitly retry a stopped coordinator request for this same head. */
+  retry?: boolean;
   /** explicit owner/name (or host/owner/name) repository when merging a numbered PR from a non-default remote */
   repo?: string;
 }

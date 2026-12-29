@@ -36,7 +36,7 @@ const SHELL_TOOL_NAMES = new Set([
   "command",
 ]);
 
-const PR_COMMAND_HINT_RE = /\b(?:gh|pr-merge|git)\b|github\.com\/[^\s/]+\/[^\s/]+\/pull\//i;
+const PR_COMMAND_HINT_RE = /\b(?:gh|merge-request|pr-merge|git)\b|github\.com\/[^\s/]+\/[^\s/]+\/pull\//i;
 
 const BARE_SHELL_PROCESSES = new Set([
   "bash",

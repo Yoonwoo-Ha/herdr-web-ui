@@ -1,5 +1,5 @@
 import { filePath } from "./resource-requests.ts";
-import type { GitHubCliStatus, GitHubSignInRequest, GitHubSignInStarted, GitResolveResponse, PullRequestCheckLog, PullRequestMergeRequest, PullRequestView, PullRequestsOverviewResponse, WorkspaceCloneRequest, WorkspaceCloneResponse } from "../protocol/pull-request.ts";
+import type { GitHubCliStatus, GitHubSignInRequest, GitHubSignInStarted, GitResolveResponse, PullRequestCheckLog, PullRequestMergeRequest, PullRequestMergeResult, PullRequestView, PullRequestsOverviewResponse, WorkspaceCloneRequest, WorkspaceCloneResponse } from "../protocol/pull-request.ts";
 import type { EditableText, TextSaved, TextSaveRequest } from "../protocol/files.ts";
 import { machinePath } from "../protocol/machines.ts";
 import type { DirectoryCreated, DirectoryListing, FileInfo, RepoBranchComparison, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffScope, ProjectFavicon } from "../protocol/protocol.ts";
@@ -15,6 +15,25 @@ export interface RepoDiffQuery {
 }
 
 export interface PullRequestTarget { paneId: string | null; directory: string | null; prNumber?: number | undefined; prRepo?: string | undefined }
+
+/** Old direct responses carry only ok. A status read must always identify the requested operation. */
+function mergeResult(value: unknown, expected: string | Pick<PullRequestMergeRequest, "number" | "head_oid">): PullRequestMergeResult {
+  const invalid = () => new Error("Could not verify the merge response");
+  if (!value || typeof value !== "object") throw invalid();
+  const { state, ok, operation_id: id, detail, merge_commit: commit, needs_verification: verify } = value as Record<string, unknown>;
+  if (typeof expected !== "string" && id === undefined && (state === "merged" || (state === undefined && ok === true))) return { state: "merged" };
+  if (typeof state !== "string" || !["waiting", "submitting", "unknown", "enqueued", "merged", "closed", "superseded", "blocked", "removed", "failed"].includes(state)) throw invalid();
+  if (typeof id !== "string") throw invalid();
+  const parts = /^mr-\d{10,25}-([1-9]\d{0,9})-([0-9a-f]{12})-\d{1,42}$/.exec(id);
+  if (!parts || (typeof expected === "string" ? id !== expected : Number(parts[1]) !== expected.number || parts[2] !== expected.head_oid.slice(0, 12))) throw invalid();
+  if (state === "merged" && (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit))) throw invalid();
+  return {
+    state: state as PullRequestMergeResult["state"], operation_id: id,
+    ...(state === "merged" && typeof commit === "string" ? { merge_commit: commit } : {}),
+    ...(typeof detail === "string" ? { detail } : {}),
+    ...(state === "unknown" && verify === true ? { needs_verification: true } : {}),
+  };
+}
 
 export function createFilesRequests(http: HostHttp) {
   const { getJson, postJson, sendJson, apiFetch, errorFrom } = http;
@@ -106,9 +125,16 @@ export function createFilesRequests(http: HostHttp) {
     return getJson<PullRequestCheckLog>(machinePath(machineId, `workspace/pr/log?${params.toString()}`));
   }
 
-  /** POST /api/workspace/pr/merge: merges the pull request at the head it was read at, with the method shown. */
-  async function mergePullRequest(target: PullRequestTarget, merge: Pick<PullRequestMergeRequest, "number" | "head_oid" | "base_ref" | "method">, machineId = "local"): Promise<void> {
-    await sendJson(machinePath(machineId, "workspace/pr/merge"), "POST", { ...(target.paneId ? { pane_id: target.paneId } : {}), ...(target.directory ? { directory: target.directory } : {}), ...(target.prRepo ? { repo: target.prRepo } : {}), ...merge } satisfies PullRequestMergeRequest);
+  /** POST /api/workspace/pr/merge. Only state=merged confirms completion. */
+  async function mergePullRequest(target: PullRequestTarget, merge: Pick<PullRequestMergeRequest, "number" | "head_oid" | "base_ref" | "method" | "retry">, machineId = "local"): Promise<PullRequestMergeResult> {
+    const answer = await postJson<unknown>(machinePath(machineId, "workspace/pr/merge"), { ...(target.paneId ? { pane_id: target.paneId } : {}), ...(target.directory ? { directory: target.directory } : {}), ...(target.prRepo ? { repo: target.prRepo } : {}), ...merge } satisfies PullRequestMergeRequest);
+    return mergeResult(answer, merge);
+  }
+
+  async function fetchMergeRequestStatus(operationId: string, machineId = "local"): Promise<PullRequestMergeResult> {
+    const query = new URLSearchParams({ operation_id: operationId });
+    const answer = await getJson<unknown>(machinePath(machineId, `workspace/pr/merge?${query.toString()}`), { cache: "no-store" });
+    return mergeResult(answer, operationId);
   }
 
   async function resolveGitTarget(input: string, machineId = "local", signal?: AbortSignal): Promise<GitResolveResponse> {
@@ -137,7 +163,7 @@ export function createFilesRequests(http: HostHttp) {
   return {
     fetchDirectories, createDirectory, fetchFileInfo, fetchEditableText, saveEditableText, fetchProjectFavicon,
     projectFaviconUrl, fileUrl, fetchRepoDiffRefs, fetchRepoDiffFiles, fetchRepoDiffFile, fetchPullRequest,
-    fetchPullRequestLog, mergePullRequest, resolveGitTarget, cloneRepository, fetchPullRequestsOverview,
+    fetchPullRequestLog, mergePullRequest, fetchMergeRequestStatus, resolveGitTarget, cloneRepository, fetchPullRequestsOverview,
     fetchGitHubStatus, startGitHubSignIn,
   };
 }

@@ -1,5 +1,5 @@
 /**
- * The pull request of a workspace's branch, read and merged through the `gh` this PC already has
+ * The pull request of a workspace's branch, read through the `gh` this PC already has
  * signed in: nothing new to sign in to, and no token passes through this server. gh runs in the
  * workspace's folder, so it finds the branch's pull request and the repository itself.
  */
@@ -13,7 +13,7 @@ import { mayBeGitHub, NOT_TRUSTED, remotesOf, saysNotTrusted } from "./git-refus
 
 export interface PullRequestOptions {
   gh?: readonly string[];
-  /** Agent-facing merge coordinator command. When absent, the installed command is used if present. */
+  /** Agent-facing merge coordinator command. Production servers opt in by setting MERGE_REQUEST_REPOS or MERGE_REQUEST_COMMAND. */
   mergeRequest?: readonly string[];
   deadlineMs?: number;
   prNumber?: number | undefined;
@@ -121,25 +121,24 @@ function mergeRequestCommand(options: PullRequestOptions): readonly string[] | n
   if (options.mergeRequest !== undefined) return options.mergeRequest.length > 0 ? options.mergeRequest : null;
   if (options.gh !== undefined) return null;
   if (process.env.MERGE_REQUEST_COMMAND) return [process.env.MERGE_REQUEST_COMMAND];
-  const path = Bun.which("merge-request");
-  if (path !== null) return [path];
-  // Workspace servers on old-desktop and Mac mini use the same client through home-server
-  // when their coordinator host is configured. Tests inject `gh`, which keeps the legacy path.
-  if (Bun.which("tailscale") === null || !process.env.MERGE_COORDINATOR_HOST) return null;
-  return ["ssh", process.env.MERGE_COORDINATOR_HOST, "merge-request"];
+  return process.env.MERGE_REQUEST_REPOS?.trim() ? ["merge-request"] : null;
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
+// Only a server operator can select the command and repositories. Do not let an unrelated
+// executable on PATH take over a merge or pass a GitHub Enterprise slug to github.com.
+function coordinatedRepo(slug: string, options: PullRequestOptions): string | null {
+  if (!isValidPullRequestRepo(slug) || !mergeRequestCommand(options)) return null;
+  const repo = slug.replace(/^github\.com\//i, "").toLowerCase();
+  if (repo.split("/").length !== 2) return null;
+  const allowed = process.env.MERGE_REQUEST_REPOS?.toLowerCase().split(/[,\s]+/);
+  return !allowed || allowed.includes(repo) ? repo : null;
 }
 
 async function runMergeRequest(cwd: string, args: string[], options: PullRequestOptions): Promise<GhRun & { overflow: boolean }> {
   const found = mergeRequestCommand(options);
   if (found === null) throw new PullRequestError("merge_request_missing", "The merge coordinator client is not installed on this PC", 409);
   let proc: ReturnType<typeof Bun.spawn<"ignore", "pipe", "pipe">>;
-  const command = found[0] === "ssh" && found.length >= 3
-    ? [...found.slice(0, 2), [...found.slice(2), ...args].map(shellQuote).join(" ")]
-    : [...found, ...args];
+  const command = [...found, ...args];
   try {
     proc = Bun.spawn(command, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: ghEnvironment() });
   } catch {
@@ -161,18 +160,37 @@ async function runMergeRequest(cwd: string, args: string[], options: PullRequest
   }
 }
 
-function coordinatorAnswer(run: GhRun): Record<string, unknown> {
+const OPERATION = /^mr-[0-9]{10,25}-([1-9][0-9]{0,9})-([0-9a-f]{12})-[0-9]{1,42}$/;
+const OUTCOMES = new Set(["waiting", "submitting", "enqueued", "unknown", "merged", "closed", "superseded", "blocked", "removed", "failed"]);
+
+function coordinatorAnswer(run: GhRun, target: string | { repo: string; input: MergeInput }): PullRequestMergeResult {
+  const invalid = () => new PullRequestError("merge_request_failed", "Could not verify the merge result. Check the request before retrying.", 502);
   let answer: Record<string, unknown>;
-  try {
-    answer = parseJson(run.stdout);
-  } catch {
-    throw new PullRequestError("merge_request_failed", firstLine(run.stderr) || "The merge coordinator returned an unreadable response", run.code === 0 ? 502 : 409);
+  try { answer = parseJson(run.stdout); } catch { throw invalid(); }
+  if (run.code !== 0) {
+    if (answer["state"] === "failed" && answer["code"] === "not_found") throw new PullRequestError("unknown_operation", "Unknown merge request", 404);
+    throw invalid();
   }
-  if (run.code !== 0 && answer["state"] !== "failed") {
-    const message = text(answer["message"]) ?? text(answer["detail"]) ?? firstLine(run.stderr) ?? "The merge coordinator failed";
-    throw new PullRequestError("merge_request_failed", message, 409);
+  const state = text(answer["state"]), id = text(answer["operation_id"]), commit = text(answer["merge_commit"]);
+  const match = id?.match(OPERATION);
+  if (!state || !OUTCOMES.has(state) || !id || !match || (state === "merged" && (!commit || !OID.test(commit)))) throw invalid();
+  if (typeof target === "string") {
+    if (id !== target) throw invalid();
+  } else {
+    const { input, repo } = target;
+    if (Number(match[1]) !== input.number || match[2] !== input.head_oid.slice(0, 12) ||
+        (answer["repository"] !== undefined && answer["repository"] !== repo) ||
+        (answer["pull_request"] !== undefined && answer["pull_request"] !== input.number) ||
+        (answer["head"] !== undefined && answer["head"] !== input.head_oid) ||
+        (answer["base"] !== undefined && answer["base"] !== input.base_ref)) throw invalid();
   }
-  return answer;
+  const detail = named(answer["detail"])?.slice(0, 300);
+  return {
+    state: state as PullRequestMergeResult["state"], operation_id: id,
+    ...(state === "merged" && commit ? { merge_commit: commit } : {}),
+    ...(detail ? { detail } : {}),
+    ...(state === "unknown" && answer["next_at"] === null ? { needs_verification: true } : {}),
+  };
 }
 
 const SIGNED_IN = /Logged in to (\S+) (?:account|as) ([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\b/;
@@ -403,6 +421,7 @@ async function fetchPullRequestView(cwd: string, options: PullRequestOptions): P
   const state = String(pr["state"] ?? "").toLowerCase();
   const mergeState = String(pr["mergeStateStatus"] ?? "unknown").toLowerCase();
   const draft = pr["isDraft"] === true;
+  const managed = coordinatedRepo([host, owner, name].join("/"), options) !== null;
   return {
     number,
     title: named(pr["title"]) ?? "",
@@ -415,8 +434,8 @@ async function fetchPullRequestView(cwd: string, options: PullRequestOptions): P
     head_oid: headOid,
     merge_state: mergeState,
     merge_queue: mergeQueue,
-    mergeable: state === "open" && !draft && MERGEABLE_STATES.has(mergeState) && (!mergeQueue || mergeRequestCommand(options) !== null),
-    merge_method: method === "squash" || method === "rebase" ? method : "merge",
+    mergeable: state === "open" && !draft && MERGEABLE_STATES.has(mergeState) && (managed ? baseRef === "main" : !mergeQueue),
+    merge_method: managed ? "squash" : method === "squash" || method === "rebase" ? method : "merge",
     checks: checksOf(pr["statusCheckRollup"]),
     threads: threads.slice(0, PULL_REQUEST_MAX_THREADS),
     threads_truncated: more || threads.length > PULL_REQUEST_MAX_THREADS,
@@ -488,17 +507,18 @@ export async function pullRequestLog(cwd: string, jobId: string, host: string, o
   return { job_id: jobId, text: joined.slice(-PULL_REQUEST_LOG_CHARS), truncated: run.overflow || kept.length < lines.length || joined.length > PULL_REQUEST_LOG_CHARS };
 }
 
-export interface MergeInput { number: number; head_oid: string; base_ref: string; method: PullRequestMergeMethod; repo?: string | undefined }
+export interface MergeInput { number: number; head_oid: string; base_ref: string; method: PullRequestMergeMethod; repo?: string | undefined; retry?: boolean }
 
 /** The body of POST /api/workspace/pr/merge, past its folder fields; null when it is not one. */
 export function mergeInputOf(body: Record<string, unknown>): MergeInput | null {
-  const { number, head_oid: headOid, base_ref: baseRef, method, repo } = body;
+  const { number, head_oid: headOid, base_ref: baseRef, method, repo, retry } = body;
   if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
   if (typeof headOid !== "string" || !OID.test(headOid)) return null;
   if (typeof baseRef !== "string" || baseRef === "" || baseRef.length > 255) return null;
   if (method !== "merge" && method !== "squash" && method !== "rebase") return null;
   if (repo !== undefined && (typeof repo !== "string" || !isValidPullRequestRepo(repo))) return null;
-  return { number, head_oid: headOid, base_ref: baseRef, method, ...(repo === undefined ? {} : { repo }) };
+  if (retry !== undefined && typeof retry !== "boolean") return null;
+  return { number, head_oid: headOid, base_ref: baseRef, method, ...(retry === true ? { retry } : {}), ...(repo === undefined ? {} : { repo }) };
 }
 
 /**
@@ -509,44 +529,26 @@ export function mergeInputOf(body: Record<string, unknown>): MergeInput | null {
  */
 export async function mergePullRequest(cwd: string, input: MergeInput, options: PullRequestOptions = {}): Promise<PullRequestMergeResult> {
   const repoSlug = input.repo ?? options.prRepo;
-  // The UI supplies an explicit repository. In that case the coordinator can perform the
-  // validation read itself, so this PC does not need a GitHub write-capable gh login at all.
-  if (repoSlug && input.method === "squash" && mergeRequestCommand(options) !== null) {
-    const coordinator = await runMergeRequest(cwd, ["enqueue", String(input.number), "-R", repoSlug, "--head", input.head_oid, "--base", input.base_ref], options);
-    const answer = coordinatorAnswer(coordinator);
-    const state = typeof answer["state"] === "string" ? answer["state"] : "";
-    if (state === "merged") {
-      invalidatePullRequestRepo(pullRequestCacheIdentity(cwd, options).repoKey);
-      return { state: "merged", ...(typeof answer["operation_id"] === "string" ? { operation_id: answer["operation_id"] } : {}), ...(typeof answer["merge_commit"] === "string" ? { merge_commit: answer["merge_commit"] } : {}) };
-    }
-    if (state === "enqueued") return { state: "enqueued", ...(typeof answer["operation_id"] === "string" ? { operation_id: answer["operation_id"] } : {}) };
-    const detail = text(answer["message"]) ?? text(answer["detail"]) ?? firstLine(coordinator.stderr) ?? "The merge coordinator refused the pull request";
-    throw new PullRequestError("merge_refused", detail, 409);
-  }
+  const enqueue = async (repo: string) => {
+    if (input.method !== "squash" || input.base_ref !== "main") throw new PullRequestError("merge_refused", "The merge coordinator accepts squash merges into main only", 409);
+    const run = await runMergeRequest(cwd, ["enqueue", String(input.number), "-R", repo, "--head", input.head_oid, "--base", input.base_ref, ...(input.retry ? ["--retry"] : [])], options);
+    const result = coordinatorAnswer(run, { repo, input });
+    invalidatePullRequestRepo(pullRequestCacheIdentity(cwd, options).repoKey);
+    return result;
+  };
+  // The coordinator validates an explicit target itself. No local gh login is needed for this write.
+  const explicit = repoSlug && coordinatedRepo(repoSlug, options);
+  if (explicit) return enqueue(explicit);
   const repoArgs = repoSlug ? ["-R", repoSlug] : [];
   const viewed = await runGh(cwd, ["pr", "view", String(input.number), ...repoArgs, "--json", "baseRefName,headRefOid,url"], options);
   if (viewed.code !== 0) throw failure(viewed.stderr, "gh could not read the pull request");
   const now = parseJson(viewed.stdout);
   if (now["baseRefName"] !== input.base_ref || now["headRefOid"] !== input.head_oid) throw new PullRequestError("pull_request_changed", "The pull request changed since it was shown; refresh it before merging", 409);
-  // through a merge queue gh only queues it, and the queue merges whatever the head is by then
   const place = placeOf(httpUrl(now["url"]));
   if (place === null) throw new PullRequestError("gh_failed", "gh answered something this view cannot read", 502);
-  // Prefer the durable coordinator when it is installed. It owns the GitHub write token and the
-  // merge queue, so the PC hosting this workspace never needs a local merge lock or Dori state.
-  if (place.host === "github.com" && input.method === "squash" && mergeRequestCommand(options) !== null) {
-    const coordinator = await runMergeRequest(cwd, ["enqueue", String(input.number), "-R", `${place.owner}/${place.name}`, "--head", input.head_oid], options);
-    const answer = coordinatorAnswer(coordinator);
-    const state = typeof answer["state"] === "string" ? answer["state"] : "";
-    if (state === "merged") {
-      invalidatePullRequestRepo(pullRequestCacheIdentity(cwd, options).repoKey);
-      return { state: "merged", ...(typeof answer["operation_id"] === "string" ? { operation_id: answer["operation_id"] } : {}), ...(typeof answer["merge_commit"] === "string" ? { merge_commit: answer["merge_commit"] } : {}) };
-    }
-    if (state === "enqueued") {
-      return { state: "enqueued", ...(typeof answer["operation_id"] === "string" ? { operation_id: answer["operation_id"] } : {}) };
-    }
-    const detail = text(answer["message"]) ?? text(answer["detail"]) ?? firstLine(coordinator.stderr) ?? "The merge coordinator refused the pull request";
-    throw new PullRequestError("merge_refused", detail, 409);
-  }
+  const managed = coordinatedRepo([place.host, place.owner, place.name].join("/"), options);
+  if (managed) return enqueue(managed);
+  if (input.retry) throw new PullRequestError("merge_refused", "Retry requires the merge coordinator", 409);
   const queued = await runGh(cwd, ["api", "graphql", ...(place.host === "github.com" ? [] : ["--hostname", place.host]), "-f", `query=${MERGE_QUEUE_QUERY}`, ...repositoryVariables(place.owner, place.name), "-f", `base=${input.base_ref}`], options);
   if (queued.code !== 0) throw failure(queued.stderr, "gh could not read the base branch's merge rules");
   if (record(record(parseJson(queued.stdout)["data"])["repository"])["mergeQueue"] != null) throw new PullRequestError("merge_queue", "This base branch merges through a merge queue; merge it on GitHub", 409);
@@ -557,20 +559,9 @@ export async function mergePullRequest(cwd: string, input: MergeInput, options: 
 }
 
 /** GET /api/workspace/pr/merge: recover a queued coordinator operation after the caller exits. */
-export async function mergeRequestStatus(cwd: string, operationId: string, options: PullRequestOptions = {}): Promise<PullRequestMergeResult & { detail?: string }> {
-  if (!/^mr-[0-9]+-[1-9][0-9]{0,9}-[0-9a-f]{12}-[0-9]+$/.test(operationId)) {
-    throw new PullRequestError("invalid_operation", "operation_id is invalid", 400);
-  }
-  const run = await runMergeRequest(cwd, ["status", operationId], options);
-  const answer = coordinatorAnswer(run);
-  const state = typeof answer["state"] === "string" ? answer["state"] : "";
-  if (!["enqueued", "merged", "closed", "superseded", "failed"].includes(state)) {
-    throw new PullRequestError("merge_request_failed", "The merge coordinator returned an unknown operation state", 502);
-  }
-  return {
-    state: state as PullRequestMergeResult["state"],
-    ...(typeof answer["operation_id"] === "string" ? { operation_id: answer["operation_id"] } : { operation_id: operationId }),
-    ...(typeof answer["merge_commit"] === "string" ? { merge_commit: answer["merge_commit"] } : {}),
-    ...(typeof answer["detail"] === "string" ? { detail: answer["detail"] } : {}),
-  };
+export async function mergeRequestStatus(cwd: string, operationId: string, options: PullRequestOptions = {}): Promise<PullRequestMergeResult> {
+  if (!OPERATION.test(operationId)) throw new PullRequestError("invalid_operation", "operation_id is invalid", 400);
+  const result = coordinatorAnswer(await runMergeRequest(cwd, ["status", operationId], options), operationId);
+  if (result.state === "merged") invalidatePullRequestRepo(pullRequestCacheIdentity(cwd, options).repoKey);
+  return result;
 }

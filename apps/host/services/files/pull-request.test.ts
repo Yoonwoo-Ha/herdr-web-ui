@@ -7,7 +7,7 @@ import { testGitEnv } from "../../../../scripts/test-git.ts";
 import { asAnotherAccounts } from "./git-refusal.fixture.ts";
 import { createServer } from "../../index.ts";
 import { MACHINE_PROXY_PATH } from "../machines/machine-routing.ts";
-import { PullRequestError, clearPullRequestCache, githubCliStatus, mergePullRequest, pullRequestLog, pullRequestView, setPullRequestCacheTtl, signedInAccounts } from "./pull-request.ts";
+import { PullRequestError, clearPullRequestCache, githubCliStatus, mergePullRequest, mergeRequestStatus, pullRequestLog, pullRequestView, setPullRequestCacheTtl, signedInAccounts } from "./pull-request.ts";
 import { PULL_REQUEST_LOG_LINES } from "../../../../packages/protocol/pull-request.ts";
 
 /** A process's command line, from /proc or, without it, from ps; "" when neither tells. */
@@ -255,11 +255,70 @@ describe("a failing check's log", () => {
 describe("merging", () => {
   it("uses the coordinator for an explicit repository without a local gh merge", async () => {
     const command = join(scratch, "merge-request-central.sh"), calls = join(scratch, "merge-request-central.calls");
-    writeFileSync(command, `#!/bin/bash\nprintf '%s\\n' "$*" > ${JSON.stringify(calls)}\nprintf '%s\\n' '{"state":"enqueued","operation_id":"mr-20261229000000-12-${"a".repeat(12)}-1"}'\n`);
+    writeFileSync(command, `#!/bin/bash\nprintf '%s\\n' "$*" > ${JSON.stringify(calls)}\nprintf '%s\\n' '{"state":"enqueued","operation_id":"mr-20261229000000-12-${HEAD.slice(0, 12)}-1"}'\n`);
     chmodSync(command, 0o755);
     const result = await mergePullRequest(scratch, { number: 12, head_oid: HEAD, base_ref: "main", method: "squash", repo: "acme/widgets" }, { mergeRequest: [command] });
-    expect(result).toEqual({ state: "enqueued", operation_id: `mr-20261229000000-12-${"a".repeat(12)}-1` });
+    expect(result).toEqual({ state: "enqueued", operation_id: `mr-20261229000000-12-${HEAD.slice(0, 12)}-1` });
     expect(readFileSync(calls, "utf8")).toContain(`enqueue 12 -R acme/widgets --head ${HEAD} --base main`);
+  });
+
+  const operation = `mr-20261229000000-12-${HEAD.slice(0, 12)}-123456789012345678901234567890123456789`;
+  const target = { number: 12, head_oid: HEAD, base_ref: "main", method: "squash" as const };
+  const reply = (answer: object, exit = 0): string[] => ["bash", "-c", 'echo "$1"; exit "$2"', "coordinator", JSON.stringify(answer), String(exit)];
+
+  it("pins an implicit target too and passes retry only when asked", async () => {
+    const fake = fakeGh({ "pr view": { stdout: prJson() } });
+    const log = join(scratch, "implicit.calls");
+    const mergeRequest = ["bash", "-c", 'echo "${@:3}" > "$1"; echo "$2"', "coordinator", log, JSON.stringify({ state: "waiting", operation_id: operation })];
+    for (const retry of [false, true]) {
+      const result = await mergePullRequest(scratch, { ...target, retry }, { gh: fake.gh, mergeRequest });
+      expect(result).toEqual({ state: "waiting", operation_id: operation });
+      expect(readFileSync(log, "utf8").trim()).toBe(`enqueue 12 -R acme/widgets --head ${HEAD} --base main${retry ? " --retry" : ""}`);
+    }
+    expect(fake.calls().map((args) => args[1])).toEqual(["view", "view"]);
+  });
+
+  it("passes pending and stopped states through without claiming a merge", async () => {
+    for (const state of ["waiting", "submitting", "unknown", "blocked", "removed", "failed", "closed", "superseded"] as const) {
+      const answer = { state, operation_id: operation, detail: "status" };
+      const mergeRequest = reply({ ...answer, next_at: null, merge_commit: null });
+      expect(await mergeRequestStatus(scratch, operation, { mergeRequest })).toEqual({ ...answer, ...(state === "unknown" ? { needs_verification: true } : {}) });
+    }
+  });
+
+  it("never falls back to gh for rejected, mismatched or incomplete replies", async () => {
+    const fake = fakeGh({});
+    const input = { ...target, repo: "github.com/Acme/Widgets" };
+    const queued = { state: "enqueued", operation_id: operation };
+    for (const mergeRequest of [
+      reply(queued, 1), reply({ state: "waiting" }), reply({ ...queued, state: "merged" }),
+      reply({ ...queued, state: "merged", merge_commit: "bad" }), reply({ ...queued, state: "ready" }),
+      reply({ ...queued, head: HEAD.slice(0, 12) + "a".repeat(28) }), reply({ ...queued, base: "release" }),
+      reply({ ...queued, repository: "wrong/repo" }), reply({ ...queued, operation_id: operation.replace("-12-", "-99-") }),
+    ]) {
+      await expect(mergePullRequest(scratch, input, { gh: fake.gh, mergeRequest })).rejects.toMatchObject({ code: "merge_request_failed" });
+    }
+    await expect(mergePullRequest(scratch, { ...input, method: "rebase" }, { gh: fake.gh, mergeRequest: reply(queued) })).rejects.toMatchObject({ code: "merge_refused" });
+    await expect(mergeRequestStatus(scratch, operation + "1", { mergeRequest: reply(queued) })).rejects.toMatchObject({ code: "merge_request_failed" });
+    await expect(mergeRequestStatus(scratch, "bad-id", { mergeRequest: reply(queued) })).rejects.toMatchObject({ code: "invalid_operation" });
+    expect(fake.calls()).toHaveLength(0);
+  });
+
+  it("leaves unrelated repositories and GitHub Enterprise with their own gh", async () => {
+    const previous = process.env.MERGE_REQUEST_REPOS;
+    process.env.MERGE_REQUEST_REPOS = "acme/widgets,acme/other";
+    try {
+      for (const repo of ["enterprise.example/acme/widgets", "other/widgets"]) {
+        const url = `https://${repo.startsWith("other/") ? "github.com/" : ""}${repo}/pull/12`;
+        const fake = fakeGh({ "pr view": { stdout: prJson({ url }) }, graphql: { stdout: graphqlJson() }, "pr merge": { stdout: "" } });
+        const result = await mergePullRequest(scratch, { ...target, repo }, { gh: fake.gh, mergeRequest: ["false"] });
+        expect(result).toEqual({ state: "merged" });
+        expect(fake.calls().at(-1)?.slice(0, 2)).toEqual(["pr", "merge"]);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.MERGE_REQUEST_REPOS;
+      else process.env.MERGE_REQUEST_REPOS = previous;
+    }
   });
 
   it("merges the head that was shown, with the method shown, and keeps the branch", async () => {
@@ -418,8 +477,8 @@ describe("the /api/workspace/pr routes", () => {
     const bin = mkdtempSync(join(scratch, "merge-request-bin-")), command = join(bin, "merge-request");
     writeFileSync(command, `#!/bin/bash
 case "$1" in
-  enqueue) printf '%s\\n' '{"state":"enqueued","operation_id":"mr-20261229000000-12-aaaaaaaaaaaa-1"}' ;;
-  status) printf '%s\\n' '{"state":"merged","operation_id":"mr-20261229000000-12-aaaaaaaaaaaa-1","merge_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}' ;;
+  enqueue) printf '%s\\n' '{"state":"enqueued","operation_id":"mr-20261229000000-12-f91f1ecc94f5-1"}' ;;
+  status) printf '%s\\n' '{"state":"merged","operation_id":"mr-20261229000000-12-f91f1ecc94f5-1","merge_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}' ;;
 esac
 `);
     chmodSync(command, 0o755);
@@ -429,9 +488,9 @@ esac
     process.env.MERGE_REQUEST_COMMAND = command;
     try {
       const queued = await fetch(`${base}/api/workspace/pr/merge`, { method: "POST", headers: { ...owner, "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ directory: scratch, number: 12, head_oid: HEAD, base_ref: "main", method: "squash", repo: "acme/widgets" }) });
-      expect([queued.status, await queued.json()]).toEqual([200, { state: "enqueued", operation_id: "mr-20261229000000-12-aaaaaaaaaaaa-1" }]);
-      const status = await fetch(`${base}/api/workspace/pr/merge?operation_id=mr-20261229000000-12-aaaaaaaaaaaa-1`, { headers: owner });
-      expect([status.status, await status.json()]).toEqual([200, { state: "merged", operation_id: "mr-20261229000000-12-aaaaaaaaaaaa-1", merge_commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }]);
+      expect([queued.status, await queued.json()]).toEqual([200, { state: "enqueued", operation_id: "mr-20261229000000-12-f91f1ecc94f5-1" }]);
+      const status = await fetch(`${base}/api/workspace/pr/merge?operation_id=mr-20261229000000-12-f91f1ecc94f5-1`, { headers: owner });
+      expect([status.status, await status.json()]).toEqual([200, { state: "merged", operation_id: "mr-20261229000000-12-f91f1ecc94f5-1", merge_commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }]);
     } finally {
       process.env.PATH = oldPath;
       if (oldCommand === undefined) delete process.env.MERGE_REQUEST_COMMAND;

@@ -193,7 +193,7 @@ function Detail({ pc, one, asks, to, times, again, onState }: { pc: PcView; one:
       {read.threads && <><Heading count={read.threads.length > 0 && read.threads.length}>{pw.threads}</Heading>
         {read.threads.length === 0 ? <p className="px-2 py-2 text-sm text-dim">{read.threads_truncated ? pw.unread : pw.noThreads}</p> : <ul className={LIST}>{read.threads.map((thread, i) => <ThreadRow key={thread.url ?? i} {...{ thread, to }} number={one.number} />)}</ul>}
         {read.threads_truncated && read.threads.length > 0 && <p className="px-2 py-2 text-xs text-dim">{pw.first(read.threads.length)}</p>}</>}
-      {read.head_oid !== undefined && !pc.watch && <Merge {...{ pc, repo, asks }} number={one.number} view={read} look={again} anew={async () => {
+      {read.head_oid !== undefined && !pc.watch && <Merge key={JSON.stringify([pc.id, pc.address, repo, one.number])} {...{ pc, repo, asks }} number={one.number} view={read} look={again} anew={async () => {
         const answer = await fetch(pcApi(pc, `workspace/pr?${query({ pr_number: String(one.number), refresh: "1" })}`), { cache: "no-store", signal: within(PATIENCE_MS) });
         return answer.ok ? await answer.json() as Stands : null;
       }} />}

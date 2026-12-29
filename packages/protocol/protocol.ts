@@ -493,9 +493,9 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         (the last lines of that Actions job's log, timestamps and colour codes removed, asked of
  *         the pull request's host: github.com when absent; optional `pr_repo` scopes the repository
  *         for fork/explicit PRs; 400 invalid_job / invalid_host / invalid_pr_repo)
- *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method, repo? } -> PullRequestMergeResult
- *         (the installed merge coordinator queues through home-server when available, otherwise the
- *         old pinned `gh pr merge` path is used; 400 invalid_body, 409 pull_request_changed or
+ *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method, repo?, retry? } -> PullRequestMergeResult
+ *         (managed repositories use the configured coordinator only. Other repositories use
+ *         a head-pinned `gh pr merge`; 400 invalid_body, 409 pull_request_changed or
  *         merge_refused)
  *  GET    /api/workspace/pr/merge?operation_id=&pane_id=&directory= -> PullRequestMergeResult
  *         (recovers a coordinator operation after the caller exits; 400 invalid_operation)

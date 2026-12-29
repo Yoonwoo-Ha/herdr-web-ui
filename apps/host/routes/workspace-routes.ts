@@ -242,7 +242,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     const merging = mergeRoute && request.method === "POST";
     const mergeStatus = mergeRoute && request.method === "GET";
     if (!mergeRoute && request.method !== "GET") return badRequest("method_not_allowed", "use GET");
-    if (mergeRoute && !merging && !mergeStatus) return badRequest("method_not_allowed", "use POST");
+    if (mergeRoute && !merging && !mergeStatus) return badRequest("method_not_allowed", "use GET or POST");
     // review comments and job logs are the repository's contents: this app reads them, another site's page does not
     if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "A pull request is read from this app" } }, 403);
     let paneId = url.searchParams.get("pane_id");
@@ -252,8 +252,6 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
       bunServer.timeout(request, 100);
       const operationId = url.searchParams.get("operation_id") ?? "";
       if (operationId === "") return badRequest("invalid_operation", "operation_id is invalid");
-      paneId = url.searchParams.get("pane_id");
-      directory = (url.searchParams.get("directory") ?? "").trim();
       const cwd = paneId || directory ? await routeFolder(paneId, directory) : homedir();
       if (cwd instanceof Response) return cwd;
       try {

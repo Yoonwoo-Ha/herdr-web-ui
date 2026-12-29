@@ -16,6 +16,26 @@ function fixture(...answers: Response[]) {
 }
 
 describe("one host over an injected transport", () => {
+  it("reports pending and stopped merge operations and recovers on the same PC", async () => {
+    const operation_id = "mr-1798539475904-42-aaaaaaaaaaaa-71";
+    const target = { paneId: null, directory: "/src", prRepo: "me/app" };
+    const merge = { number: 42, base_ref: "main", head_oid: "a".repeat(40), method: "squash" as const };
+    const waiting = { state: "waiting" as const, operation_id };
+    const { client, calls } = fixture(
+      Response.json(waiting), Response.json({ state: "blocked", detail: "conflict", operation_id }),
+      Response.json({ state: "removed", operation_id }), Response.json({ ok: true }),
+      Response.json({ state: "merged", operation_id }), Response.json(waiting),
+    );
+    expect(await client.files.mergePullRequest(target, merge, "desk")).toEqual(waiting);
+    expect(await client.files.fetchMergeRequestStatus(operation_id, "desk")).toMatchObject({ state: "blocked", detail: "conflict" });
+    expect(calls[1]?.path).toBe(`/api/machines/desk/workspace/pr/merge?operation_id=${operation_id}`);
+    expect(await client.files.mergePullRequest(target, { ...merge, retry: true }, "desk")).toMatchObject({ state: "removed" });
+    expect(calls[2]?.body).toMatchObject({ repo: "me/app", retry: true });
+    expect(await client.files.mergePullRequest(target, merge)).toEqual({ state: "merged" });
+    await expect(client.files.fetchMergeRequestStatus(operation_id)).rejects.toThrow("verify");
+    await expect(client.files.fetchMergeRequestStatus(operation_id + "1")).rejects.toThrow("verify");
+  });
+
   it("addresses the chosen PC when both have workspace w and pane t1", async () => {
     const { client, transport, calls } = fixture(
       Response.json({ pane: { pane_id: "t2" } }), Response.json({ pane: { pane_id: "t3" } }),
