@@ -9,7 +9,7 @@ import { Mark, NoticePlace, SMALL, StatusSign, TO_ACTS, TO_NOTE, TO_TWO } from "
 import type { PcView } from "../pc.ts";
 import { linkTo } from "../pcs.ts";
 import { t } from "../words.ts";
-import { type Layout, Locked, Naming, splits, useWhole } from "./tabs.tsx";
+import { type Layout, Locked, Naming, splits, useOrder, useWhole } from "./tabs.tsx";
 
 /** Where a pane is: its folder, unless it is called after that, and the branch where that is known, in the folder of the workspace itself. */
 function placeOf({ folder, title }: Pane, { branch, folder: opened }: Workspace): string {
@@ -28,7 +28,7 @@ export function Head({ pc, workspace, tab, pane, on, status, turn, layout, asks,
   return (
     // a press on it takes the focus from nobody who types, and who comes to it by the keyboard is not yet in the pane
     <header className={`group/head @container flex h-8 flex-none items-center gap-1.5 border-b border-hair pr-0.75 pl-2.5 text-xs touch:h-11 ${on ? "bg-tab text-strong" : "bg-chrome text-dim"}`}
-      onFocus={(event) => event.stopPropagation()} onMouseDown={(event) => { if (!(event.target as Element).closest("input")) event.preventDefault(); }}>
+      onPointerEnter={useOrder.want} onFocus={(event) => event.stopPropagation()} onMouseDown={(event) => { if (!(event.target as Element).closest("input")) event.preventDefault(); }}>
       <Mark agent={pane.agent} size={14} />
       {tell && <NoticePlace of={pane.id} tell={tell} />}
       {layout.naming === key ? <Naming label={t.renamePane} name={pane.title} onName={(name) => { layout.name(null); if (name !== null) void layout.change({ do: "name", pane: pane.id, name }); }} /> : <>

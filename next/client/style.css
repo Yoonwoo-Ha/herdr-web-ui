@@ -97,7 +97,7 @@ code, pre { font-family: --theme(--font-mono); font-variant-ligatures: none; }
 /* a workspace that is drawn to another place in the list, where it still stands (screens/lift.ts) */
 li[data-drawn] { opacity: .4; }
 /* where what a mouse draws would go: into a workspace of the list. What the screen would show is lit there (tiles/show.ts) */
-[data-menu^="workspace:"][data-onto] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+:is([data-menu^="workspace:"], [data-tab])[data-onto] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
 /* quieter than the browser's own blue, and the words in it stay as strong as they were */
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--strong); }
 ::placeholder { color: var(--dim); opacity: 1; }

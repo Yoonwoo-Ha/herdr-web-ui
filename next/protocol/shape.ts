@@ -13,6 +13,14 @@ export function isBeside(shape: Shape, panes: readonly string[], beside: string,
 /** No pane gets so little that nothing of it is seen, and half where nothing sensible was said. */
 export const fair = (share: number): number => Number.isFinite(share) ? Math.min(0.9, Math.max(0.1, share)) : 0.5;
 
+/** `shape` with all of `part` at that side of `pane`, and `share` of the room of both. */
+export function putAt(shape: Shape, pane: string, part: Shape, side: Edge, share: number): Shape {
+  if (!("pane" in shape)) return { ...shape, first: putAt(shape.first, pane, part, side, share), second: putAt(shape.second, pane, part, side, share) };
+  if (shape.pane !== pane) return shape;
+  const split = side === "left" || side === "right" ? "right" : "down";
+  return side === "left" || side === "up" ? { split, share: fair(share), first: part, second: shape } : { split, share: fair(1 - share), first: shape, second: part };
+}
+
 /** `shape` with another share for the split at the end of `path`: false for `first`, true for `second`. */
 export function shareAt(shape: Shape, [second, ...path]: readonly boolean[], share: number): Shape {
   if ("pane" in shape) throw new Error("There is no such split in this tab");

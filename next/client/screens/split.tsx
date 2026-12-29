@@ -56,11 +56,14 @@ export function Panes({ pc, tab, shown, inTab, layout, head, face, beside, aroun
   );
 }
 
-/** One pane. Whatever in it is pressed or gets the focus makes it the one the address names; to ask for its menu does not. */
+/** The head itself, and nothing that is pressed in it. */
+const isHead = (on: EventTarget): boolean => { const at = on as Element; return at.closest("header")?.parentElement?.parentElement?.matches("[data-pane]") === true && !at.closest("button, input"); };
+
+/** One pane. Whatever in it is pressed or gets the focus makes it the one the address names; to ask for its menu does not, nor does a mouse that takes it by its head, before it lets go of that. */
 function Frame({ pc, pane, on, lit, may, style, head, children }: { pc: PcView; pane: Pane; on: boolean; /** Somebody is in it. One that stands there alone is not lit: nobody asks which one is in use. */ lit: boolean; may: boolean; style: CSSProperties; head: ReactNode; children: ReactNode }) {
   const choose = (): void => { if (!on) go(linkTo(pc, pane.id), true); };
   return (
-    <section style={style} aria-label={pane.title} data-pane={pane.id} data-in-use={on || undefined} data-menu={may ? `pane:${pane.id}` : undefined} onPointerDownCapture={(event) => { if (!asksMenu(event)) choose(); }} onFocus={choose} className="absolute flex flex-col wide:p-0.75">
+    <section style={style} aria-label={pane.title} data-pane={pane.id} data-in-use={on || undefined} data-menu={may ? `pane:${pane.id}` : undefined} onPointerDownCapture={(event) => { if (!asksMenu(event) && !(event.pointerType === "mouse" && isHead(event.target))) choose(); }} onClick={({ target }) => { if (isHead(target)) choose(); }} onFocus={choose} className="absolute flex flex-col data-drawn:opacity-55 wide:p-0.75">
       <div ref={stands} data-on={(head && lit) || undefined} className={CARD}>{head}{children}</div>
     </section>
   );

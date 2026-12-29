@@ -12,6 +12,8 @@ export type Outcome = { pane: string | null } | { failed: string; /** Of a workt
 const PATIENCE_MS = 30_000;
 /** Git writes a large checkout, or deletes one, as long as a PC lets one request take. */
 const GIT_MS = 60_000;
+/** So often a move is asked for again, a second apart, where no answer came. */
+const AGAIN = 8;
 
 /** The changes that are on their way from this window, each by its PC, and the panes that they made not long ago. */
 const asked: string[] = [], made = new Set<string>();
@@ -40,8 +42,9 @@ export async function change(address: string, wanted: Change): Promise<Outcome> 
 }
 
 async function request(address: string, wanted: Change): Promise<Outcome> {
-  try {
-    const answer = await fetch(`${address}/v1/layout`, { method: "POST", body: JSON.stringify({ request: uuid(), ...wanted }), signal: within(wanted.do.endsWith("_worktree") || "base" in wanted ? GIT_MS : PATIENCE_MS) });
+  const body = JSON.stringify({ request: uuid(), ...wanted }), signal = within(wanted.do.endsWith("_worktree") || "base" in wanted ? GIT_MS : PATIENCE_MS);
+  for (let left = AGAIN; ; left--) try {
+    const answer = await fetch(`${address}/v1/layout`, { method: "POST", body, signal });
     // no PC has heard of it
     if (answer.status === 503) return { failed: t.connection.lost };
     const said: unknown = await answer.json();
@@ -50,6 +53,13 @@ async function request(address: string, wanted: Change): Promise<Outcome> {
     const { code, message, pane } = await refused(said);
     // the PC that serves the page knows all that the page asks for
     if (code === "invalid" && !(SERVED && isOwn(address))) return { failed: t.tooOld };
-    return answer.status >= 500 && code !== "machine_refused" ? { unsure: true } : { failed: message, code, ...pane !== undefined && { open: pane } };
-  } catch { return { unsure: true }; }
+    // the PC itself does not know, and would say so again
+    if (code === "unsure") return { unsure: true };
+    if (answer.status < 500 || code === "machine_refused") return { failed: message, code, ...pane !== undefined && { open: pane } };
+    throw new Error(message);
+  } catch {
+    // a PC that knows such a move knows its number too, and does not do it twice: asked again, it says what became of it
+    if (!("from" in wanted) || left === 0 || signal.aborted) return { unsure: true };
+    await new Promise((go) => { setTimeout(go, 1_000); });
+  }
 }

@@ -1,7 +1,6 @@
 import { expect, it } from "bun:test";
-import { isBeside, panesIn } from "../protocol/shape.ts";
+import { isBeside, panesIn, putAt } from "../protocol/shape.ts";
 import type { Edge, Shape } from "../protocol/v1.ts";
-import { putAt } from "./core-layout.ts";
 import { type Fault, Model, without } from "./herdr-model.fixture.ts";
 import { ANEW, BACK, GONE, MOVED, ownTab, PART, put, WAITS } from "./herdr-put.ts";
 

@@ -6,13 +6,13 @@ const SLOP = 6, EDGE = 28, STEP = 8;
 /** Where one of several goes: before another one of them, or behind the `last` that is shown of all. */
 export interface There { before: HTMLElement | undefined; last: HTMLElement }
 /** `one` goes to the place that `place` names among its `peers`: undefined where it stands there. */
-export function goes(one: HTMLElement, peers: readonly HTMLElement[], last: HTMLElement | undefined, place: number): There | undefined {
-  const from = peers.indexOf(one);
+export function goes(one: HTMLElement, peers: readonly HTMLElement[], last: HTMLElement | undefined, place: number, comes = false): There | undefined {
+  const from = comes ? NaN : peers.indexOf(one);
   return !last || from < 0 || place < 0 || place > peers.length || place === from || place === from + 1 ? undefined : { before: peers[place], last };
 }
 
 /** What is drawn: `way` they stand in, what scrolls, and the `room` in which letting go counts. `peers` are asked for anew at each look. */
-interface Drawing { way: "x" | "y"; scrolls: HTMLElement; room: Element; peers: () => { peers: readonly HTMLElement[]; last: HTMLElement | undefined }; put: (there: There) => void; /** What else it can be let go of on, which is lit (`data-onto`) meanwhile. */ onto?: Onto | undefined }
+interface Drawing { way: "x" | "y"; scrolls: HTMLElement; room: Element; peers: () => { peers: readonly HTMLElement[]; last: HTMLElement | undefined }; put: (there: There) => void; /** It is none of them yet, and comes among them anywhere. */ comes?: boolean; /** What else it can be let go of on, which is lit (`data-onto`) meanwhile. */ onto?: Onto | undefined }
 /** `at` finds it under the mouse, and `off` hears once that nobody has it any more, whatever came of it. */
 export interface Onto { at: (x: number, y: number) => HTMLElement | undefined; put: (on: HTMLElement) => void; off?: () => void }
 /** Nothing is there, and nothing is lit for it. */
@@ -22,7 +22,7 @@ export const NOWHERE = [-1, -1] as const;
  * `one`, on which the button of a mouse was pressed, is drawn to another place among its peers once the mouse goes. It
  * has `data-drawn` meanwhile, and the one beside which it would come `data-line`. What this gives ends it.
  */
-export function draw(press: PointerEvent, one: HTMLElement, { way, scrolls, room, peers, put, onto }: Drawing): () => void {
+export function draw(press: PointerEvent, one: HTMLElement, { way, scrolls, room, peers, put, onto, comes }: Drawing): () => void {
   const begun = new AbortController(), held = { signal: begun.signal, capture: true };
   let x = press.clientX, y = press.clientY, frame = 0, there: There | undefined, lined: HTMLElement | undefined, on: HTMLElement | undefined;
   const clear = (): void => { delete lined?.dataset["line"]; lined = undefined; };
@@ -37,7 +37,7 @@ export function draw(press: PointerEvent, one: HTMLElement, { way, scrolls, room
     const [at, from, to] = way === "x" ? [x, left, right] : [y, top, bottom], step = at < from + EDGE ? -STEP : at > to - EDGE ? STEP : 0;
     if (over && step) { if (way === "x") scrolls.scrollLeft += step; else scrolls.scrollTop += step; }
     const now = peers();
-    there = over ? goes(one, now.peers, now.last, now.peers.filter((peer) => { const box = peer.getBoundingClientRect(); return (way === "x" ? box.x + box.width / 2 : box.y + box.height / 2) < at; }).length) : undefined;
+    there = over ? goes(one, now.peers, now.last, now.peers.filter((peer) => { const box = peer.getBoundingClientRect(); return (way === "x" ? box.x + box.width / 2 : box.y + box.height / 2) < at; }).length, comes) : undefined;
   };
   const look = (): void => {
     if (!one.isConnected) return ends();

@@ -33,7 +33,7 @@ export function Leads({ front, place, ...given }: Now & { front: string; place: 
     /** By the head of what is shown it is also drawn elsewhere: a click on that comes in, and no press. */
     const comes = (byItself: boolean) => (event: PointerEvent | FocusEvent): void => {
       const on = event.target, to = placeOf(on);
-      if (to !== undefined && !(event instanceof PointerEvent && asksMenu(event)) && !(on instanceof Element && inHead(on))) enter(to, byItself);
+      if (to !== undefined && !(event instanceof PointerEvent && asksMenu(event)) && !(on instanceof Element && inHead(on) && !(on.closest("[data-pane]") && on.closest("button, input")))) enter(to, byItself);
     };
     addEventListener("pointerdown", comes(false), held);
     // who comes by the keyboard has it where they are

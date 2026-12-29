@@ -38,7 +38,7 @@ const nameAt = (key: string): string => {
   return at?.getAttribute("title") ?? at?.getAttribute("aria-label") ?? "";
 };
 /** It may be the title of somebody's work, and as long as that. */
-const short = (name: string): string => name.length > 40 ? `${name.slice(0, 39)}…` : name;
+export const short = (name: string): string => name.length > 40 ? `${name.slice(0, 39)}…` : name;
 /** A line; what is `whole` in it goes to the next one as it is where there is no room for it beside the rest. */
 const line = (look: string, text: string, whole = ""): HTMLElement => {
   const one = Object.assign(document.createElement("p"), { textContent: text, className: `max-w-full rounded-sm bg-pop px-2 py-1 shadow-menu ${look}` });
@@ -46,19 +46,39 @@ const line = (look: string, text: string, whole = ""): HTMLElement => {
   return one;
 };
 
+/** Lights a part of the window, with what letting go there does in words beside the hand, each line in a box of its own; what is `whole` in the second one goes to the next as it is. It is `lit` where something would come of it. */
+export function lamp(): { at: (area: { left: number; top: number; width: number; height: number }, y: number, lit: boolean, says: string, also?: readonly (readonly [text: string, whole?: string])[]) => void; waits: () => void; off: () => void } {
+  let light: HTMLElement | undefined, said = "";
+  return {
+    at: ({ left, top, width, height }, y, lit, says, also = []) => {
+      light ??= document.body.appendChild(Object.assign(document.createElement("div"), { role: "status", className: "pointer-events-none fixed z-40 grid place-content-center justify-items-center gap-1 rounded-md border-2 border-transparent p-3 text-center text-xs text-strong data-lit:border-accent data-lit:bg-accent-soft data-waits:animate-pulse" }));
+      light.toggleAttribute("data-lit", lit);
+      Object.assign(light.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+      const now = [says, ...also.flat()].join("\n");
+      if (said !== now) light.replaceChildren(line("text-sm font-semibold text-balance", says), ...also.map(([text, whole]) => line("text-dim", text, whole)));
+      said = now;
+      const by = makesWay(y, top + height / 2, innerHeight);
+      for (const one of light.children) (one as HTMLElement).style.translate = `0 ${by}px`;
+    },
+    waits: () => light?.toggleAttribute("data-waits", true),
+    off: () => { light?.remove(); light = undefined; said = ""; },
+  };
+}
+
 /**
  * Where `one` would be shown is lit while somebody draws it over the screen: the part of it that it would have, and in
  * words beside what that is, and that it stays where it is. Where it cannot go it says why.
  */
 export function onScreen(one: Named): Onto {
   const typed = document.activeElement as HTMLElement | null;
-  let took: Element | null | undefined, light: HTMLElement | undefined, like: HTMLElement | undefined, there: There | null = null;
+  let took: Element | null | undefined, like: HTMLElement | undefined, there: There | null = null;
+  const light = lamp();
   // that is who has it right after the press, and not whoever is given it before the mouse goes
   setTimeout(() => { took ??= document.activeElement; });
-  const dark = (): void => { light?.remove(); light = undefined; there = null; };
+  const dark = (): void => { light.off(); there = null; };
   const goes = (x: number, y: number, on: Element | undefined): void => {
     if (one.name === undefined) return;
-    if (one.among?.contains(on ?? null)) { like?.remove(); like = undefined; return; }
+    if (x < 0 || one.among?.contains(on ?? null)) { like?.remove(); like = undefined; return; }
     like ??= likeness(...one.sign ? [one.sign.cloneNode(true)] : [], Object.assign(document.createElement("span"), { className: "min-w-0 truncate", textContent: one.name }));
     follow(like, x, y);
   };
@@ -72,14 +92,9 @@ export function onScreen(one: Named): Onto {
       const shape = shapeOn(screen), { left, top, width, height } = screen.getBoundingClientRect(), it = aim(shape, one.key, (x - left) / width, (y - top) / height, { width, height }, there);
       if (!it) { dark(); return undefined; }
       there = "there" in it ? it.there : null;
-      light ??= document.body.appendChild(Object.assign(document.createElement("div"), { role: "status", className: "pointer-events-none fixed z-40 grid place-content-center justify-items-center gap-1 rounded-md border-2 border-transparent p-3 text-center text-xs text-strong data-lit:border-accent data-lit:bg-accent-soft" }));
-      light.toggleAttribute("data-lit", there !== null);
-      Object.assign(light.style, { left: `${left + it.area.left * width}px`, top: `${top + it.area.top * height}px`, width: `${it.area.width * width}px`, height: `${it.area.height * height}px` });
       const at = "there" in it ? short(nameAt(it.there.at)) : "", says = "why" in it ? words[it.why] : it.there.side ? words.at[it.there.side](at) : (panesIn(shape).includes(one.key) ? words.trades : words.inPlaceOf)(at);
-      const stays = "why" in it ? "" : one.where === undefined ? words.tabStays : words.staysIn(short(one.where));
-      if (light.textContent !== says + (stays && words.onlyShown + stays)) light.replaceChildren(line("text-sm font-semibold text-balance", says), ...stays ? [line("text-dim", words.onlyShown, stays)] : []);
-      const by = makesWay(y, top + (it.area.top + it.area.height / 2) * height, innerHeight);
-      for (const one of light.children) (one as HTMLElement).style.translate = `0 ${by}px`;
+      const { area } = it, also = "why" in it ? [] : [[words.onlyShown, one.where === undefined ? words.tabStays : words.staysIn(short(one.where))] as const];
+      light.at({ left: left + area.left * width, top: top + area.top * height, width: area.width * width, height: area.height * height }, y, there !== null, says, also);
       return there ? screen : undefined;
     },
     put: (screen) => { if (there) show(screen, one, there); },
@@ -91,8 +106,8 @@ export function onScreen(one: Named): Onto {
     },
   };
 }
-/** The head of a box, and none in what it shows. */
-export const inHead = (on: Element): boolean => on.closest("[data-box]")?.querySelector("header")?.contains(on) === true;
+/** The head of a box or a pane, and none in what it shows. */
+export const inHead = (on: Element): boolean => on.closest("[data-box], [data-pane]")?.querySelector("header")?.contains(on) === true;
 /** The head of what is shown takes it to another place. */
 export function drawHead(press: PointerEvent, one: Named): void {
   const on = press.target as Element, box = on.closest<HTMLElement>("[data-box]");

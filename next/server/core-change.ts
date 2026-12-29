@@ -1,10 +1,10 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { isBeside, panesIn, shareAt } from "../protocol/shape.ts";
+import { isBeside, panesIn, putAt, shareAt } from "../protocol/shape.ts";
 import type { Change, Shape, Tab, Workspace } from "../protocol/v1.ts";
 import { closedFolder, Refusal } from "./ask.ts";
-import { APART, checkoutOf, isOwn, OTHER, ownDocument, ownId, putAt, splitAt, swapped, tabId, withPanes } from "./core-layout.ts";
+import { APART, checkoutOf, isOwn, OTHER, ownDocument, ownId, splitAt, swapped, tabId, withPanes } from "./core-layout.ts";
 import { GONE, MOVED, PART } from "./herdr-put.ts";
 import { folderName, type Reading } from "./runtime.ts";
 import { add, open, type Opens, remove } from "./worktrees.ts";

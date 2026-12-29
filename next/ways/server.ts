@@ -318,6 +318,9 @@ export class ScriptedPc {
   readonly layouts: Change[] = [];
   /** What it was told of the PCs it keeps: which, and what was to be done with it. */
   readonly keeps: [pc: string, method: string, what: unknown][] = [];
+  /** The number of each change that it was asked for. */
+  readonly numbers: (string | undefined)[] = [];
+  readonly #did = new Map<string, Response>();
   onChange: ((change: Change) => string | null | Promise<string | null>) | null = null;
   /** What it says of a close that nobody was asked about. */
   cuts: Cuts | null = null;
@@ -528,12 +531,17 @@ export class ScriptedPc {
     if (path === "/v1/layout") {
       if (this.delayMs) await Bun.sleep(this.delayMs);
       await this.part(path);
-      const change = Change.parse(await request.json());
+      const asked = await request.json() as { request?: string }, change = Change.parse(asked);
+      this.numbers.push(asked.request);
+      // what it did once it answers as before, and does not do again
+      const before = asked.request === undefined ? undefined : this.#did.get(asked.request);
+      if (before) return before.clone();
       this.layouts.push(change);
       if (this.guards.has("pane" in change ? change.pane : "tab" in change ? change.tab.replace(/-tab$/, "") : "") && change.do.startsWith("close")) return Response.json({ error: { code: "not_done", message: "An agent there is locked. Unlock it in its menu first." } }, { status: 409 });
       if (this.cuts && "resting" in change) return Response.json({ error: { code: this.cuts, message: "Refused" } }, { status: 409 });
-      if (this.refuses && change.do === "order_workspaces") return Response.json({ error: { code: this.because, message: this.refuses } }, { status: 409 });
+      if (this.refuses && (change.do === "order_workspaces" || "from" in change)) return Response.json({ error: { code: this.because, message: this.refuses } }, { status: 409 });
       const made = this.onChange ? Response.json({ pane: await this.onChange(change) } satisfies Changed) : this.#layout(change);
+      if (asked.request !== undefined) this.#did.set(asked.request, made.clone());
       return this.loseNext > 0 ? (this.loseNext -= 1, Response.json({ error: { code: "machine_unavailable", message: "The connection to the PC was interrupted" } }, { status: 502 })) : made;
     }
     if (path === "/v1/page") return this.pageHost();

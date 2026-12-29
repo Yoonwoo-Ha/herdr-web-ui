@@ -228,7 +228,7 @@ function lately(): { now: () => void; is: () => boolean; over: () => void } {
 const PRESSING = ["blocked", "working", "done"] as const;
 
 /** What puts the tabs in another order, with a mouse and by the keys: it comes with the first of them that is near. */
-const useOrder = later(() => import("./order.ts"));
+export const useOrder = later(() => import("./order.ts"));
 
 /** Whether a button opens the menu of a right click, once that is here (`asks`). The first menu it had is not taken away while it is open, nor while a press waits for it (more.tsx). */
 export function useWhole(asks: boolean): boolean {
@@ -245,7 +245,7 @@ function pastesNot(): void {
 }
 
 /** The tabs of a workspace, one tap apart. A tab shows the pane of it that was looked at last. */
-export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: PcView; away: boolean; workspace: Workspace; pane: Pane; read: ScreenProps["read"]; layout: Layout; /** The menu of a tab is here, with all that can be done with it. */ asks: boolean }) {
+export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { pcs: readonly PcView[]; pc: PcView; away: boolean; workspace: Workspace; pane: Pane; read: ScreenProps["read"]; layout: Layout; /** The menu of a tab is here, with all that can be done with it. */ asks: boolean }) {
   useLocks();
   const whole = useWhole(asks), seen = useSyncExternalStore(read.subscribe, read.panes), narrow = useNarrow(), row = useRef<HTMLDivElement>(null), were = viewed(), part = useOrder(false);
   const counted = tabsOf(pc, workspace), tabs = rowOf(pc, workspace).flatMap((tab) => {
@@ -321,10 +321,12 @@ export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: P
   }, []);
   /** The row was used by a finger last, which has no right button: that opens the menu for a mouse, and the menu key or Shift+F10 for the keys. */
   const [finger, setFinger] = useState(touch), byFinger = useRef(touch);
+  const all = useRef(pcs);
+  all.current = pcs;
   const put = useRef<(tab: string, before: string | null, keys: boolean) => void>(undefined);
   put.current = (tab, before, keys) => { byKeys.current = keys; layout.place(tab, before); };
   const of = useRef<Parameters<NonNullable<typeof part>["orders"]>[2]>(undefined);
-  of.current = (id) => { const it = tabs.find(({ tab }) => tab.id === id); return it && { pc, workspace, layout, ...it }; };
+  of.current = (id) => { const it = tabs.find(({ tab }) => tab.id === id); return it && { pcs: () => all.current, pc, workspace, layout, ...it }; };
   useEffect(() => part?.orders(row.current!, layout.may && ((...given) => put.current!(...given)), (id) => of.current!(id)), /* a tab that is held is another one in the next run */ [part, layout.may, countOf(pc)]);
   return (
     <nav className="flex bg-chrome max-wide:flex-none max-wide:border-b max-wide:border-line wide:items-center" aria-label={workspace.name}>
