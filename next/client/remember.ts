@@ -1,6 +1,6 @@
-/** A small thing this device remembers, by its name. A browser that lets a page store nothing has none, and that breaks nothing. */
-export function recall(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
+/** A small thing this device remembers, by its name, or with `sessionStorage` this window alone, also when it is loaded again. A browser that lets a page store nothing has none, and that breaks nothing. */
+export function recall(key: string, by: "localStorage" | "sessionStorage" = "localStorage"): string | null {
+  try { return globalThis[by].getItem(key); } catch { return null; }
 }
 /** null forgets it. */
 export function remember(key: string, value: string | null): void {

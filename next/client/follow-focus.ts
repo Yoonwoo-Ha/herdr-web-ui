@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { panesIn } from "../protocol/shape.ts";
 import type { Drafts } from "./drafts.ts";
-import { go, overlays } from "./go.ts";
+import { go, isShown, overlays } from "./go.ts";
 import { isOurs } from "./layout.ts";
 import type { PcView } from "./pc.ts";
 import { linkTo, paneOf, pcOf, tabsOf, workspacesOf } from "./pcs.ts";
@@ -26,7 +26,7 @@ export function useFollow(pc: PcView | undefined, pane: string | undefined, draf
     // read here, as the settings of the terminal come with that alone
     if (all["releasePaneAway"] !== true || all["followHerdrFocus"] !== true || pane === undefined || isOurs(pc.address, front) || ![pane, front, was.front].every((id) => paneOf(pc, id))) return;
     const shows = workspacesOf(pc).flatMap((workspace) => tabsOf(pc, workspace)).some(({ shape }) => { const panes = panesIn(shape); return panes.includes(pane) && panes.includes(front); })
-      || [...document.querySelectorAll<HTMLElement>("[data-agent-box]")].some(({ dataset }) => dataset["agentBox"] === `${pc.address}|${front}`);
+      || isShown(`${pc.address}|${front}`);
     if (front === pane || shows || busy() || (document.hasFocus() && drafts.holds(`${pc.address}|${pane}`))) return;
     go(linkTo(pc, front), true, true);
   }, [pc, own, front, pane, drafts]);

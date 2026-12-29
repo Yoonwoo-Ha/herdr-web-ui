@@ -33,28 +33,32 @@ export function agentAt(at: string): { address: string; pane: string } | undefin
 export const BOX_SIZE = "ovis:next-beside-boxes";
 /** How wide the boxes are in the `room` they share with their pane, where that one was given `size` pixels: as much as it, until somebody draws the line between them. */
 export const boxWidth = (size: number | null, room = "100%"): string => size === null ? `calc(${room} / 2)` : `clamp(${room} / 4, ${room} - ${size}px, ${room} * .75)`;
-/** What is only shown is written down by itself: an older page in another window takes it for something else, and would write the boxes down without it. */
-export const SHOWN = "ovis:next-boxes-agents";
-export const KEPT = "ovis:next-boxes";
+/** In the place of a workspace: what is only shown around the tab, whichever that is. Each window has its own, and a new one begins with what was written last. */
+export const SHOWN = "";
+/** It is written down by itself: an older page in another window takes it for something else, and would write the boxes down without it. That keeps its own there by workspace, and leaves this alone. */
+export const KEPT = "ovis:next-boxes", KEPT_SHOWN = "ovis:next-boxes-agents";
 const NONE: readonly Open[] = [];
 const changed = new Set<() => void>();
 const isPlace = (value: unknown): value is Place => typeof (value as Place | null)?.at === "string" && typeof (value as Place).pane === "string";
 /** `face` was the other face of the pane, for a day: it is no box any more. */
 const isOpen = (value: unknown): value is Open => isPlace(value) && value.at !== "face" && typeof (value as Open).id === "number" && Array.isArray((value as Open).was) && (value as Open).was.every(isPlace);
 
-/** What is written down, which another window may have changed since. */
-export function written(key: string): Map<string, readonly Open[]> {
+/** What is written down, which another window may have changed since; `by` this window alone. */
+export function written(key: string, by?: "sessionStorage"): Map<string, readonly Open[]> {
   try {
-    const all: unknown = JSON.parse(recall(key) ?? "[]");
+    const all: unknown = JSON.parse(recall(key, by) ?? "[]");
     return new Map((Array.isArray(all) ? all as [string, unknown][] : []).flatMap((entry) => Array.isArray(entry) && Array.isArray(entry[1]) ? [[String(entry[0]), entry[1].filter(isOpen)] as const] : []));
   } catch { return new Map(); }
 }
-const now = new Map([KEPT, SHOWN].map((key) => [key, written(key)] as const));
-// another window shows something there, or no more
-globalThis.addEventListener?.("storage", ({ key }: StorageEventInit) => { if (key !== SHOWN) return; now.set(key, written(key)); for (const tell of changed) tell(); });
+const now = written(KEPT), last = written(KEPT_SHOWN);
+// where no page of today has written, what the one before it showed last beside a workspace
+const begins = written(KEPT_SHOWN, "sessionStorage").get(SHOWN) ?? last.get(SHOWN) ?? [...last.values()].at(-1) ?? NONE;
+now.set(SHOWN, begins);
+// what it begins with is this window's own from here on, whatever another one shows until it is loaded again
+try { sessionStorage.setItem(KEPT_SHOWN, JSON.stringify([[SHOWN, begins]])); } catch { /* until the page is loaded again */ }
 
-/** The boxes of a workspace, or with `SHOWN` what is only shown there. To change them is for change.ts, which comes later: it writes them down too. */
-export const boxesOf = (workspace: string, key = KEPT): readonly Open[] => now.get(key)!.get(workspace) ?? NONE;
-export function put(workspace: string, boxes: readonly Open[], key = KEPT): void { now.get(key)!.set(workspace, boxes); for (const tell of changed) tell(); }
+/** The boxes of a workspace, or with `SHOWN` what is only shown. To change them is for change.ts, which comes later: it writes them down too. */
+export const boxesOf = (workspace: string): readonly Open[] => now.get(workspace) ?? NONE;
+export function put(workspace: string, boxes: readonly Open[]): void { now.set(workspace, boxes); for (const tell of changed) tell(); }
 const subscribe = (tell: () => void): (() => void) => { changed.add(tell); return () => { changed.delete(tell); }; };
-export const useOpen = (workspace: string, key?: string): readonly Open[] => useSyncExternalStore(subscribe, () => boxesOf(workspace, key));
+export const useOpen = (workspace: string): readonly Open[] => useSyncExternalStore(subscribe, () => boxesOf(workspace));

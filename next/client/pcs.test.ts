@@ -5,7 +5,7 @@ import type { PcView } from "./pc.ts";
 // it belongs to a browser: what it reads of one while it loads
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })), localStorage: globalThis.localStorage ?? { getItem: () => null, setItem: () => {}, removeItem: () => {} }, location: globalThis.location ?? new URL("http://localhost/next/"), innerWidth: 1280 });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-const { besideOf, inNeed, Pcs, waitingAfter } = await import("./pcs.ts");
+const { besideOf, inNeed, lastLooked, Pcs, waitingAfter } = await import("./pcs.ts");
 await (await import("./words.ts")).learn();
 
 /** Each workspace with its tabs, and each tab with its panes side by side: `{ shop: ["a b", "c"] }`. An agent runs in each. */
@@ -30,6 +30,13 @@ it("leads from a pane that ended to the one beside it, else to the next tab, els
   // one that has come since, where none of those is left
   expect(beside("a", { shop: ["new"], other: ["x"] })).toBe("new");
   expect(beside("a", { other: ["x"] })).toBeUndefined();
+});
+
+it("goes on with one that does not stand on the screen already where nothing was looked at before, and with that only where there is no other", () => {
+  const next = (all: Record<string, string[]>): string | undefined => lastLooked([pc("", null, all, { t: { agent: null } })], true, true, (key) => key === "|b");
+  expect(next({ shop: ["b", "c"] })).toMatch(/\/pane\/c(\/|$)/);
+  expect(next({ shop: ["b", "t"] })).toMatch(/\/pane\/t(\/|$)/);
+  expect(next({ shop: ["b"] })).toMatch(/\/pane\/b(\/|$)/);
 });
 
 it("goes round the agents that wait from where somebody is, and past those that nobody is to answer", () => {

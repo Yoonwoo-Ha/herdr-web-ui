@@ -5,7 +5,7 @@ import { type Back, Composer } from "../composer.tsx";
 import { isCollie, type Pane } from "../../protocol/v1-first.ts";
 import { type Draft, isSame } from "../drafts.ts";
 import { isCovered } from "../back.ts";
-import { go, led } from "../go.ts";
+import { lead, led } from "../go.ts";
 import { joined } from "../labels.ts";
 import { asDraft, outgoing } from "../labels-files.ts";
 import { Held } from "../held.tsx";
@@ -144,7 +144,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
     if (!view || !front || document.hidden || isCovered() || writes || Date.now() - view.made > LEADS_MS) return;
     led.at = performance.now();
     brought.by = view.request;
-    go(linkTo(pc, pane.id, "terminal"), true);
+    lead(linkTo(pc, pane.id, "terminal"), true);
   }, [view?.request]);
   const saysWhy = (why: Sent["why"] | undefined, noEnter: true | undefined): void => { if (why || noEnter) setLacks(why ? t.why[why] : notices.messageUnclear); };
   // into the box, with their files where they were sent from here, before what was begun since; and out of the chat, whose record does not have them

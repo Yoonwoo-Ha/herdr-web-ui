@@ -22,10 +22,10 @@ export const css = ({ left, top, width, height }: Area) => ({ left: `${left * 10
  * The panes of a tab as they stand in it, each under its `head`. Without heads, as on a phone, the one the address
  * names, `shown`, has all the room. `face` draws what is in a pane. What is `beside` shares the room of its pane and
  * takes nothing from the others: of the last of those it was opened `from` that is in sight, else of the first agent.
- * What is only shown stands `around` all of them, as the places of its shape say, and never between them; `home` names
- * where that is written down, where something may be shown there.
+ * What is only shown stands `around` all of them, as the places of its shape say, and never between them; `home` is the
+ * workspace of the tab, where something may be shown there. `inTab`: somebody is in the tab, and not in that.
  */
-export function Panes({ pc, tab, shown, layout, head, face, beside, around }: { pc: PcView; tab: Tab | undefined; shown: Pane; layout: Layout; head: ((pane: Pane) => ReactNode) | undefined; face: (pane: Pane) => ReactNode; beside: { from: readonly string[]; draw: (size: number | null, resize: (size: number | null) => void) => ReactNode } | null; around: { home: string | undefined; shape: Shape; draw: (key: string) => ReactNode; share: (between: Divider["between"], share: number) => void } }) {
+export function Panes({ pc, tab, shown, inTab, layout, head, face, beside, around }: { pc: PcView; tab: Tab | undefined; shown: Pane; inTab: boolean; layout: Layout; head: ((pane: Pane) => ReactNode) | undefined; face: (pane: Pane) => ReactNode; beside: { from: readonly string[]; draw: (size: number | null, resize: (size: number | null) => void) => ReactNode } | null; around: { home: string | undefined; shape: Shape; draw: (key: string) => ReactNode; share: (between: Divider["between"], share: number) => void } }) {
   const canvas = useRef<HTMLDivElement>(null);
   // a line that was drawn aside stays there until the PC says where it is now
   const [drawn, setDrawn] = useState<{ of: Shape; path: boolean[]; share: number } | null>(null);
@@ -46,22 +46,22 @@ export function Panes({ pc, tab, shown, layout, head, face, beside, around }: { 
     <div ref={canvas} data-around={around.home === undefined ? undefined : JSON.stringify(around.shape)} data-home={around.home} data-panes={(tab ? panesIn(tab.shape) : [shown.id]).map((id) => `${pc.address}|${id}`).join("\n")} className="relative min-h-0 flex-1">
       {panes.flatMap(({ id, area }) => {
         const pane = paneOf(pc, id);
-        return pane ? [<Frame key={id} pc={pc} pane={pane} on={pane === shown} only={!tab || "pane" in tab.shape} may={layout.may} style={{ ...css(area), ...id === by && { width: `calc(${area.width * 100}% - ${boxWidth(size, `${area.width * 100}%`)})` } }} head={head?.(pane)}>{face(pane)}</Frame>] : [];
+        return pane ? [<Frame key={`${pc.address}|${id}`} pc={pc} pane={pane} on={pane === shown} lit={inTab && pane === shown && !((!tab || "pane" in tab.shape) && "pane" in around.shape)} may={layout.may} style={{ ...css(area), ...id === by && { width: `calc(${area.width * 100}% - ${boxWidth(size, `${area.width * 100}%`)})` } }} head={head?.(pane)}>{face(pane)}</Frame>] : [];
       })}
       {/* it stays where another tab is opened, and with it the page and the place in a file */}
       {beside && room && <div style={css(room)} className="pointer-events-none absolute flex"><div className="min-w-0 flex-1" />{beside.draw(size, resize)}</div>}
       {out.panes.map(({ id, area }) => id !== TAB && <div key={`shown ${id}`} style={css(area)} className="absolute flex">{around.draw(id)}</div>)}
-      {handle && lines.map(({ line, own }) => <handle.Handle key={/* one around the tab is known by what it parts, also where something else there leaves while somebody has it */ own ? `${line.path.map(Number).join("")} ${line.between.join()}` : `shown ${line.between.join()}`} {...line} canvas={canvas} onDraw={(to) => setDrawn(to === null ? null : { of: own ? tab!.shape : around.shape, path: line.path, share: to })} onDone={(to) => { if (own) void share(line.path, to); else around.share(line.between, to); }} />)}
+      {handle && lines.map(({ line, own }) => <handle.Handle key={/* one around the tab is known by what it parts, also where something else there leaves while somebody has it */ own ? `${pc.address} ${line.path.map(Number).join("")} ${line.between.join()}` : `shown ${line.between.join()}`} {...line} canvas={canvas} onDraw={(to) => setDrawn(to === null ? null : { of: own ? tab!.shape : around.shape, path: line.path, share: to })} onDone={(to) => { if (own) void share(line.path, to); else around.share(line.between, to); }} />)}
     </div>
   );
 }
 
 /** One pane. Whatever in it is pressed or gets the focus makes it the one the address names; to ask for its menu does not. */
-function Frame({ pc, pane, on, only, may, style, head, children }: { pc: PcView; pane: Pane; on: boolean; /** It has its tab to itself: nobody asks which one is in use. */ only: boolean; may: boolean; style: CSSProperties; head: ReactNode; children: ReactNode }) {
+function Frame({ pc, pane, on, lit, may, style, head, children }: { pc: PcView; pane: Pane; on: boolean; /** Somebody is in it. One that stands there alone is not lit: nobody asks which one is in use. */ lit: boolean; may: boolean; style: CSSProperties; head: ReactNode; children: ReactNode }) {
   const choose = (): void => { if (!on) go(linkTo(pc, pane.id), true); };
   return (
     <section style={style} aria-label={pane.title} data-pane={pane.id} data-in-use={on || undefined} data-menu={may ? `pane:${pane.id}` : undefined} onPointerDownCapture={(event) => { if (!asksMenu(event)) choose(); }} onFocus={choose} className="absolute flex flex-col wide:p-0.75">
-      <div ref={stands} data-on={(head && on && !only) || undefined} className={CARD}>{head}{children}</div>
+      <div ref={stands} data-on={(head && lit) || undefined} className={CARD}>{head}{children}</div>
     </section>
   );
 }

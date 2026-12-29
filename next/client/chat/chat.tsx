@@ -308,7 +308,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   useEffect(() => putsKeyboardAway(scroller.current!), []);
   const find = useCallback((): void => { left.current = document.activeElement; setSearching((asked) => asked + 1); }, []);
   useBackMeanwhile(() => setSearching(0), searching > 0 && !search);
-  useKey("find", offer && front ? find : undefined);
+  useKey("find", front ? find : undefined);
   // a page less two lines, to read on from
   const turnPage = (by: -1 | 1) => (): void => { const box = scroller.current; box?.scrollBy({ top: by * Math.max(box.clientHeight - 48, box.clientHeight / 2), behavior: "instant" }); };
   useKey("up", front ? turnPage(-1) : undefined);
@@ -355,7 +355,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
     }
     over.abort();
   }, []);
-  useKey("mine", offer && front ? () => void toMine() : undefined);
+  useKey("mine", front ? () => void toMine() : undefined);
   useEffect(() => {
     if (!offer || !pane.agent) return;
     offer([{ id: "find", icon: TextSearch, label: t.findInChat, keys: front ? written("find") : undefined, act: find }, { icon: ArrowUp, label: t.toMine, keys: front ? written("mine") : undefined, act: () => void toMine() }]);

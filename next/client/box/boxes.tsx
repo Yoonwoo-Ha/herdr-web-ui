@@ -1,9 +1,9 @@
 import { Bot, ChevronLeft, PanelRight, Pin, X } from "lucide-react";
-import { type RefObject, useCallback, useMemo, useRef } from "react";
+import { type MouseEvent, type RefObject, useCallback, useMemo, useRef } from "react";
 import type { Pane } from "../../protocol/v1.ts";
 import { Broken } from "../broken.tsx";
 import { Edge } from "../edge.tsx";
-import { go } from "../go.ts";
+import { enter, go, placeNow } from "../go.ts";
 import { Held } from "../held.tsx";
 import { useKey } from "../keys.ts";
 import { later } from "../later.ts";
@@ -28,6 +28,7 @@ import { WebBox } from "./web.tsx";
 import { AgentBox, type Beside } from "./agent.tsx";
 import { back, shared, without1 } from "../tiles/record.ts";
 import { drawHead, inHead } from "../tiles/show.ts";
+import { TAB } from "../tiles/around.ts";
 import { words } from "../tiles/words.ts";
 
 const useHelper = later(() => import("../chat/helper.tsx"));
@@ -47,6 +48,7 @@ export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
 }
 
 export { canReopen, openBy, reopen, toSide };
+export { Leads } from "../tiles/lead.ts";
 /** Takes a file from its page to a box beside its pane; what was closed last opens there too. */
 export function ToSide({ pc, pane, workspace, at, covered }: Pick<BoxProps, "pc" | "pane"> & Pick<Place, "at"> & { workspace: string; covered: boolean }) {
   const home = `${pc.address}|${workspace}`, any = `${pc.address}|`;
@@ -54,19 +56,21 @@ export function ToSide({ pc, pane, workspace, at, covered }: Pick<BoxProps, "pc"
   return <button type="button" className={TOOL} aria-label={t.besidePane} title={t.besidePane} onClick={() => toSide(pc, home, { pane: pane.id, at })}><PanelRight size={16} /></button>;
 }
 
-/** What is only shown around the tab, under a head by which it goes elsewhere there. To put it away ends nothing in it. A press on its head takes the keyboard from nobody. `stays` says of one that stood there before whether it can come back. */
-export function Shown({ workspace, box, beside, stays }: { workspace: string; box: Open; beside: Beside; stays: (was: Place) => boolean }) {
+/** What is only shown around the tab, under a head by which it goes elsewhere there, and by a click on which one is in it. To put it away ends nothing in it. `stays` says of one that stood there before whether it can come back. */
+export function Shown({ box, beside, stays }: { box: Open; beside: Beside; stays: (was: Place) => boolean }) {
   const { id, was } = box, { key, pane, where } = beside;
-  const away = <button type="button" className="flex h-6.5 flex-none items-center rounded-sm px-2 text-xs text-dim hover:bg-hover hover:text-strong touch:h-11 touch:px-3" aria-label={words.fromHere} title={words.fromHere} onClick={() => change(workspace, (all) => without1(all, id), SHOWN)}>{words.takeAway}</button>;
-  const ends: Ends = { show: () => {}, after: away, before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => back(all, id, stays), SHOWN)}><ChevronLeft size={18} /></button> };
+  // whoever was in it and pressed that goes on in the tab; with a key they have it still, and the next one is not for a terminal
+  const leave = ({ detail }: MouseEvent): void => { change(SHOWN, (all) => without1(all, id)); if (placeNow() === key) enter(TAB, detail === 0); };
+  const away = <button type="button" className="flex h-6.5 flex-none items-center rounded-sm px-2 text-xs text-dim hover:bg-hover hover:text-strong touch:h-11 touch:px-3" aria-label={words.fromHere} title={words.fromHere} onClick={leave}>{words.takeAway}</button>;
+  const ends: Ends = { show: () => {}, after: away, before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(SHOWN, (all) => back(all, id, stays))}><ChevronLeft size={18} /></button> };
   // it has no number as the boxes have, for a link in it opens nothing in the place of one of them
-  return <div ref={stands} data-box="" className="flex min-w-0 flex-1 p-0.75 data-drawn:opacity-55" onMouseDown={(event) => { if (inHead(event.target as Element)) event.preventDefault(); }}
+  return <div ref={stands} data-box="" className="flex min-w-0 flex-1 p-0.75 data-drawn:opacity-55" onMouseDown={(event) => { if (inHead(event.target as Element)) event.preventDefault(); }} onClick={({ target, currentTarget }) => { if (/* a mouse is held by all of the box, whatever it pressed */ target === currentTarget || (inHead(target as Element) && !(target as Element).closest("button"))) enter(key); }}
     onPointerDown={({ nativeEvent, currentTarget }) => drawHead(nativeEvent, { key, run: box.run, name: pane.title, sign: currentTarget.querySelector(".mark"), where })}>
     <Held of={key} instead={(again, error) => <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{away}</div><Broken again={again} error={error} /></section>}><AgentBox beside={beside} ends={ends} /></Held>
   </div>;
 }
 /** The line between two of those was drawn aside. */
-export const share = (workspace: string, between: readonly [string, string], share: number): void => change(workspace, (all) => shared(all, between, share), SHOWN);
+export const share = (between: readonly [string, string], share: number): void => change(SHOWN, (all) => shared(all, between, share));
 
 /** The boxes beside a pane, one under the other, and the edge between them and it. `size`: how wide that one is to be. */
 export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }: { pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>>; size: number | null; resize: (size: number | null) => void }) {

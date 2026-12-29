@@ -12,7 +12,7 @@ import { ANDROID, asGboard, box, gone, see, show, sleepy, tap, until, type Ways 
 /** The program under it wants the mouse, as herdr always does. */
 const MOUSE = "\x1b[?1000h\x1b[?1006h";
 /** What a PC tells of a config.toml with these prefixes, and with `bindings` in place of what herdr has by itself. */
-const boundTo = (prefixes: string[], bindings: Record<string, string[]>): NonNullable<ScriptedPc["herdrKeys"]> => ({ prefix: prefixes[0]!, prefixes, bindings: {
+export const boundTo = (prefixes: string[], bindings: Record<string, string[]>): NonNullable<ScriptedPc["herdrKeys"]> => ({ prefix: prefixes[0]!, prefixes, bindings: {
   help: ["prefix+?"], settings: ["prefix+s"], workspace_picker: ["prefix+w"], goto: ["prefix+g"], new_workspace: ["prefix+shift+n"], previous_workspace: [], next_workspace: [], new_tab: ["prefix+c"], rename_tab: ["prefix+shift+t"], previous_tab: ["prefix+p"],
   next_tab: ["prefix+n"], switch_tab: ["prefix+1..9"], split_vertical: ["prefix+v"], split_horizontal: ["prefix+minus"], zoom: ["prefix+z"], toggle_sidebar: ["prefix+b"], ...bindings,
 } });

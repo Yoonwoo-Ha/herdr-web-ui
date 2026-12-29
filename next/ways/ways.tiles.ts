@@ -1,9 +1,10 @@
 import { deepEqual, equal } from "node:assert/strict";
 import type { FrameLocator, Locator, Page } from "playwright-core";
-import type { Pane, Workspace } from "../protocol/v1.ts";
+import { OWN_CHROME, type Pane, type Workspace } from "../protocol/v1.ts";
 import { come, entry, held, menuOf, movable, peeking, settles } from "./ways.menus.ts";
 import type { ScriptedPc } from "./server.ts";
-import { fingers, middle } from "./ways.terminal.ts";
+import { push } from "./shop.ts";
+import { boundTo, fingers, middle } from "./ways.terminal.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
 /** What is only shown around the tab in front, while it stays where it is. */
@@ -101,7 +102,509 @@ async function says(page: Page, ...lines: string[]): Promise<void> {
   }));
 }
 
+/** Somebody is in that one, by `address|pane`: its row in the list is lit and its head, but for one that stands there all alone, and none but these. */
+async function isIn(page: Page, key: string): Promise<void> {
+  const lit = (): Promise<string> => page.evaluate(() => {
+    const own = document.querySelector<HTMLElement>("[data-around]")!.dataset["panes"]!.split("\n"), heads = [...document.querySelectorAll<HTMLElement>(document.querySelectorAll("[data-pane], [data-agent-box]").length > 1 ? "[data-pane] > [data-on], section.box[data-on]" : "[data-pane] > *")];
+    return [...heads.map((one) => one.querySelector<HTMLElement>("[data-agent-box]")?.dataset["agentBox"] ?? own.find((key) => key.endsWith(`|${one.closest<HTMLElement>("[data-pane]")!.dataset["pane"]}`))), ...[...document.querySelectorAll(".agents a[aria-current]")].map((link) => link.closest<HTMLElement>("[data-row]")!.dataset["row"])].join();
+  });
+  let is = "";
+  try { await until(async () => { is = await lit(); return is === `${key},${key}`; }); } catch { equal(is, `${key},${key}`); }
+}
+const pathOf = (page: Page): string => new URL(page.url()).pathname;
+/** So many lines in the chat of that pane. */
+const talks = (pc: ScriptedPc, pane: string): void => pc.say(pane, ...Array.from({ length: 60 }, (_, i) => ({ type: "text" as const, id: `line${i}`, at: Date.now(), text: `Line ${i}` })));
+/** The first line of the chat in it that is in sight. */
+const topOf = (on: Locator): Promise<string> => on.locator(".chat .scroller").evaluate((box) => { const { top } = box.getBoundingClientRect(); return [...box.querySelectorAll("p")].find((line) => line.getBoundingClientRect().bottom > top + 1)?.textContent ?? ""; });
+
+/** Somebody who is in what is only shown presses into the page beside the pane of the tab. `late`: the browser says a moment after that who has the keyboard. */
+const intoPage = (late: boolean): Ways[string]["walk"] => async ({ page, pc, open }) => {
+  pc.gone("question:q1");
+  pc.change("count", { status: "working" });
+  await withForm(page, pc);
+  if (late) await page.addInitScript(() => {
+    const has = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement")!;
+    if (window === top) Object.defineProperty(document, "activeElement", { configurable: true, get: () => window.event?.type === "blur" && window.event.target === window ? document.body : has.get!.call(document) });
+  });
+  await open("/pane/pay/chat");
+  await come(page);
+  const field = formOf(page).locator("input");
+  await field.waitFor();
+  await drops(page, agent(page, "|count"), .97, .5);
+  await head(shown(page, "|count")).click();
+  await isIn(page, "|count");
+  await page.keyboard.type("ls");
+  await until(() => pc.terminal("count").typed === "ls");
+  await field.click();
+  await isIn(page, "|pay");
+  await page.keyboard.type("two");
+  await until(async () => await field.inputValue() === "two");
+  equal(pc.terminal("count").typed, "ls");
+};
+
 export const TILES_WAYS: Ways = {
+  "what is shown beside a tab stays as another one comes in front, also of another PC, with its words and its place in the chat": { ...PC, size: { width: 1500, height: 900 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    talks(pc, "count");
+    await open("/pane/pay/chat");
+    await come(page);
+    const count = shown(page, "|count"), at = async (): Promise<string> => `${await count.getByRole("combobox").inputValue()} ${await topOf(count)} ${await page.locator("[data-same]").count()}`;
+    await drops(page, agent(page, "|count"), .9, .5);
+    await count.getByRole("button", { name: "Switch to the chat" }).click();
+    await see(count.getByText("Line 59", { exact: true }));
+    await count.getByRole("combobox").fill("half");
+    await count.locator(".chat .scroller").hover();
+    await page.mouse.wheel(0, -900);
+    await until(async () => !/^Line 5/.test(await topOf(count)));
+    await page.waitForTimeout(400);
+    await count.evaluate((box) => { (box as HTMLElement).dataset["same"] = ""; });
+    const was = await at();
+    // from the tab a name brings its own tab in front, and a press on the row of tabs does
+    await pane(page, "pay").locator("header a").first().click();
+    await isIn(page, "|pay");
+    for (const [press, id, key] of [[agent(page, "|refund"), "refund", "|refund"], [agent(page, "/pc/mini|flag"), "flag", "/pc/mini|flag"], [agent(page, "|retry"), "retry", "|retry"], [tab(page, "export"), "export", "|export"]] as const) {
+      await press.getByRole("link").first().click();
+      await stand(page, [pane(page, id), 0, 0, 50, 100], [count, 50, 0, 50, 100]);
+      await isIn(page, key);
+      equal(await at(), was);
+      // where it stays is told with the name of its PC beside a tab of another one
+      await see(count.locator("header").getByText(id === "flag" ? "brave-valley · 쓰래드리퍼" : "brave-valley", { exact: true }));
+    }
+    // who goes back is there, from wherever they were
+    await head(count).click();
+    await isIn(page, "|count");
+    await page.goBack();
+    await stand(page, [pane(page, "flag"), 0, 0, 50, 100], [count, 50, 0, 50, 100]);
+    await isIn(page, "/pc/mini|flag");
+    equal(await at(), was);
+    await page.reload();
+    await stand(page, [pane(page, "flag"), 0, 0, 50, 100], [count, 50, 0, 50, 100]);
+    await until(async () => await count.getByRole("combobox").inputValue() === "half");
+    deepEqual(pc.layouts, []);
+  } },
+
+  "who is in what is only shown has the next name of the list there, and the way back; one that stands there already is gone into, and nothing is there twice": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    await open("/pane/pay/chat");
+    await movable(page);
+    await come(page);
+    const count = shown(page, "|count"), refund = shown(page, "|refund"), pay = pane(page, "pay"), press = (key: string): Promise<void> => agent(page, key).getByRole("link").click();
+    await drops(page, agent(page, "|count"), .9, .5);
+    await isIn(page, "|pay");
+    // a click on its head, and it has the keyboard as well
+    await head(count).click();
+    await isIn(page, "|count");
+    await page.keyboard.type("ls");
+    await until(() => pc.terminal("count").typed === "ls");
+    await press("|refund");
+    await stand(page, [pay, 0, 0, 50, 100], [refund, 50, 0, 50, 100]);
+    await isIn(page, "|refund");
+    equal(await count.count(), 0);
+    await refund.getByRole("button", { name: "Back", exact: true }).click();
+    await see(count);
+    await isIn(page, "|count");
+    // nor is that of the tab shown beside itself
+    await press("|pay");
+    await isIn(page, "|pay");
+    await press("|count");
+    await isIn(page, "|count");
+    deepEqual([await page.locator("[data-box='']").count(), pathOf(page)], [1, "/pane/pay/chat"]);
+    // what stands in the row of tabs comes in front from wherever one is
+    await tab(page, "retry").getByRole("link").click();
+    await stand(page, [pane(page, "retry"), 0, 0, 50, 100], [count, 50, 0, 50, 100]);
+    await isIn(page, "|retry");
+    // what a button of its head does is all that it does
+    await count.getByRole("button", { name: "Switch to the chat" }).click();
+    await count.getByRole("button", { name: "Switch to the terminal" }).click();
+    await settles(page);
+    await isIn(page, "|retry");
+    // a press in it is enough, and so is the focus, which no other field takes then
+    await pane(page, "retry").getByRole("link", { name: "Switch to the chat" }).click();
+    await count.locator(".pane-canvas").click();
+    await isIn(page, "|count");
+    // to ask for a menu is none
+    await menuOf(page, pane(page, "retry").locator("header"));
+    await page.keyboard.press("Escape");
+    await isIn(page, "|count");
+    await pane(page, "retry").getByRole("combobox").focus();
+    await isIn(page, "|retry");
+    await page.keyboard.type("again");
+    await until(async () => await pane(page, "retry").getByRole("combobox").inputValue() === "again");
+    equal(pc.terminal("count").typed, "ls");
+    // and a press where nothing takes the keyboard
+    pc.change("count", { folder: "/home/me/gone (deleted)", unrestored: "Could not start the saved shell: no such file" });
+    await count.getByText("herdr could not restore this terminal").click();
+    await isIn(page, "|count");
+    deepEqual(pc.layouts, []);
+  } },
+
+  "the keys for the next agent and for who waits, and what is searched, come to the place that one is in, and the address stays": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ herdrPrefixKeys: true, shortcutOverrides: { "next-agent": "ctrl+alt+l", "previous-agent": "ctrl+alt+k", "split-right": "ctrl+alt+d" } })); });
+    pc.herdrKeys = boundTo(["ctrl+b"], {});
+    await open("/pane/pay/chat");
+    await come(page);
+    await drops(page, agent(page, "|count"), .9, .5);
+    const rows = await page.locator(".agents [data-row]").evaluateAll((all) => all.map((row) => (row as HTMLElement).dataset["row"]!)), from = rows.findIndex((row, i) => row !== "|pay" && rows[i + 1] !== undefined && rows[i + 1] !== "|pay"), [first, next] = [rows[from]!, rows[from + 1]!];
+    await head(shown(page, "|count")).click();
+    if (first !== "|count") await agent(page, first).getByRole("link").click();
+    await isIn(page, first);
+    await page.keyboard.press("Control+Alt+KeyL");
+    await isIn(page, next);
+    await page.keyboard.press("Control+Alt+KeyK");
+    await isIn(page, first);
+    pc.change("pay", { status: "working" });
+    pc.change("retry", { status: "blocked" });
+    // that is asked in its chat alone, though it opens at its terminal
+    pc.put({ ...push("own"), pane: "retry", text: "", about: "https://mail.example.com/", topic: "macbook", tool: OWN_CHROME, options: [{ id: "yes", label: "Yes", detail: null }, { id: "no", label: "No", detail: null }] });
+    await see(page.locator("footer a[href*='/pane/retry']", { hasText: "1 needs you" }));
+    await page.keyboard.press("ControlOrMeta+Shift+Digit1");
+    await isIn(page, "|retry");
+    await see(shown(page, "|retry").locator(".option").first());
+    await page.keyboard.press("ControlOrMeta+Shift+KeyK");
+    await page.keyboard.type("환불 단추");
+    await page.keyboard.press("Enter");
+    await see(shown(page, "|refund"));
+    equal(await page.locator("[data-box='']").count(), 1);
+    // what divides a pane is for who is in one
+    await page.keyboard.press("Control+Alt+KeyD");
+    await settles(page);
+    deepEqual([pathOf(page), pc.layouts], ["/pane/pay/chat", []]);
+    // and by the number of the tab in front one is in that again
+    await isIn(page, "|refund");
+    await page.keyboard.press("Control+b");
+    await see(page.getByText("herdr prefix: press a key"));
+    await page.keyboard.press("1");
+    await isIn(page, "|pay");
+    equal(pathOf(page), "/pane/pay/chat");
+    // and by the key for the next tab in that one
+    await head(shown(page, "|refund")).click();
+    await isIn(page, "|refund");
+    await page.keyboard.press("ControlOrMeta+Shift+BracketRight");
+    await isIn(page, "|export");
+    await see(shown(page, "|refund"));
+  } },
+
+  "who presses into a page beside the pane of the tab is in the tab again, and writes in that page": { ...PC, size: { width: 1500, height: 900 }, walk: intoPage(false) },
+
+  "and so where the browser says a moment later who has the keyboard then, as Firefox does": { ...PC, size: { width: 1500, height: 900 }, walk: intoPage(true) },
+
+  "a site beside the pane of the tab takes the keyboard from nobody who types in what is only shown, and they are in that still": { ...PC, size: { width: 1600, height: 900 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    using site = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("<!doctype html><title>Shop</title><input style='position:fixed;inset:0;width:100%'>", { headers: { "content-type": "text/html" } }) });
+    pc.change("pay", { status: "idle" });
+    pc.change("count", { status: "working" });
+    pc.writes("pay", `See http://localhost:${site.port}/ for it.`);
+    await open("/pane/pay/chat");
+    await come(page);
+    await page.getByRole("link", { name: `localhost:${site.port}` }).click();
+    const own = page.frameLocator("[data-box='1'] iframe").locator("input"), count = shown(page, "|count");
+    await see(own);
+    await drops(page, agent(page, "|count"), .03, .5);
+    await head(count).click();
+    await isIn(page, "|count");
+    for (const letter of "first and then") {
+      await page.keyboard.type(letter);
+      await page.evaluate("document.querySelector(\"[data-box='1'] iframe\").focus()");
+      await until(() => count.evaluate((box) => box.contains(document.activeElement)));
+    }
+    await until(() => pc.terminal("count").typed === "first and then");
+    await isIn(page, "|count");
+    equal(await own.inputValue(), "");
+    await own.click();
+    await isIn(page, "|pay");
+    await page.keyboard.type("mine");
+    await until(async () => await own.inputValue() === "mine");
+  } },
+
+  "each window has its own beside the tab, also when it is loaded again, and a new one begins with what was shown last": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    await open("/pane/pay/chat");
+    await come(page);
+    await drops(page, agent(page, "|count"), .9, .5);
+    const two = await page.context().newPage(), three = await page.context().newPage(), is = async (on: Page, ...keys: string[]): Promise<void> => { for (const key of keys) await see(shown(on, key)); equal(await on.locator("[data-box='']").count(), keys.length); };
+    await two.goto(page.url());
+    await is(two, "|count");
+    await come(two);
+    await away(shown(two, "|count")).click();
+    await drops(two, agent(two, "|refund"), .1, .5);
+    await is(two, "|refund");
+    await settles(page);
+    await is(page, "|count");
+    await three.goto(page.url());
+    await is(three, "|refund");
+    for (const one of [page, two]) await one.reload();
+    await is(page, "|count");
+    await is(two, "|refund");
+    // that nothing is shown is kept as well
+    await away(shown(page, "|count")).click();
+    await is(page);
+    await page.reload();
+    await see(pane(page, "pay").getByRole("combobox"));
+    await settles(page);
+    await is(page);
+    await two.close();
+    await three.close();
+  } },
+
+  "what somebody typed in ends, or is taken away: the next key is for nobody then, and after the mouse it is for the tab": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    await open("/pane/pay/chat");
+    await come(page);
+    const count = shown(page, "|count"), refund = shown(page, "|refund"), field = pane(page, "pay").getByRole("combobox");
+    await drops(page, agent(page, "|count"), .9, .5);
+    await head(count).click();
+    await page.keyboard.type("rm ");
+    await until(() => pc.terminal("count").typed === "rm ");
+    pc.ends("count");
+    await gone(count);
+    await page.keyboard.type("on");
+    await isIn(page, "|pay");
+    equal(await field.inputValue(), "");
+    // by a key it goes for nobody either: Enter there is no word for the tab
+    await drops(page, agent(page, "|refund"), .9, .5);
+    await head(refund).click();
+    await isIn(page, "|refund");
+    await away(refund).focus();
+    await page.keyboard.press("Enter");
+    await gone(refund);
+    await page.keyboard.type("on");
+    await isIn(page, "|pay");
+    equal(await field.inputValue(), "");
+    await drops(page, agent(page, "|refund"), .9, .5);
+    await head(refund).click();
+    await isIn(page, "|refund");
+    await away(refund).click();
+    await isIn(page, "|pay");
+    await page.keyboard.type("on");
+    await until(async () => await field.inputValue() === "on");
+    equal(pc.terminal("refund").typed, "");
+  } },
+
+  "what is only shown turns to its other face where it stands: by the key, by a command that opens a view, and by what leads there and back": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    pc.opens.add("/config");
+    await open("/pane/pay/chat");
+    await come(page);
+    const count = shown(page, "|count"), terminal = count.locator("section.terminal"), field = count.getByRole("combobox");
+    await drops(page, agent(page, "|count"), .9, .5);
+    await see(terminal);
+    // of the tab, until somebody is in the other one
+    await page.keyboard.press("ControlOrMeta+Shift+KeyJ");
+    await page.waitForURL("**/pane/pay/terminal");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyJ");
+    await page.waitForURL("**/pane/pay");
+    await head(count).click();
+    await isIn(page, "|count");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyJ");
+    await see(field);
+    // what stands at the top turns the one that somebody is in as well, says which face that has, and the keyboard goes along
+    const top = (face: string): Locator => page.locator("main > header").getByRole("link", { name: face, exact: true });
+    await top("Terminal").click();
+    await see(terminal);
+    await page.keyboard.type("ls");
+    await until(() => pc.terminal("count").typed === "ls");
+    equal(await top("Terminal").getAttribute("aria-current"), "page");
+    await top("Chat").click();
+    await see(field);
+    await page.keyboard.type("half");
+    await until(async () => await field.inputValue() === "half");
+    // with a key on its own button one stays on that
+    const button = count.locator("header").getByRole("button", { name: /^Switch to the/ });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await see(terminal);
+    await page.keyboard.press("Enter");
+    await see(field);
+    equal(pc.terminal("count").typed, "ls");
+    await isIn(page, "|count");
+    for (const byLink of [false, true]) {
+      await field.fill("/config");
+      await field.press("Enter");
+      await see(count.getByText("Opened for /config"));
+      await see(terminal);
+      if (byLink) await count.getByRole("link", { name: "Back to chat" }).click(); else pc.viewing.clear();
+      await see(field);
+    }
+    await isIn(page, "|count");
+    equal(await page.locator(".pane-canvas").count(), 0);
+    equal(pathOf(page), "/pane/pay");
+  } },
+
+  "work that ends in what is shown is read once somebody is in that, and no note lies over it": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    talks(pc, "count");
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ alertsOn: true })); localStorage.setItem("ovis:alert-filters", JSON.stringify({ permission: true, question: true, error: true, done: "always" })); });
+    await open("/pane/pay/chat");
+    await come(page);
+    const count = shown(page, "|count"), note = page.getByRole("region", { name: "News from other panes" }), status = (id: string): string => (pc.entities.get(`pane:${id}`) as Pane).status;
+    await drops(page, agent(page, "|count"), .9, .5);
+    await count.getByRole("button", { name: "Switch to the chat" }).click();
+    await see(count.getByText("Line 59", { exact: true }));
+    await count.locator(".chat .scroller").hover();
+    await page.mouse.wheel(0, -900);
+    await until(async () => !/^Line 5/.test(await topOf(count)));
+    // of what stands nowhere on the screen one is told, and not for a moment that anything of the other has come: also where the screen hears of so much at once that it is drawn later
+    await page.evaluate(() => { new MutationObserver(() => { for (const { textContent } of document.querySelectorAll("[aria-label='News from other panes']")) document.body.dataset["told"] = `${document.body.dataset["told"] ?? ""}${textContent}\n`; }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
+    for (const topic of ["a", "b", "c", "d"]) pc.change("refund", { topic });
+    pc.change("retry", { status: "done", since: Date.now() });
+    pc.change("count", { status: "done", since: Date.now() });
+    await see(note.getByText("재시도 테스트"));
+    await settles(page);
+    deepEqual((await page.evaluate(() => document.body.dataset["told"]!)).split("\n").filter((text) => /재고 세기|\d more/.test(text)), []);
+    equal(status("count"), "done");
+    // and not before its own end is in sight: that of the tab says nothing of it
+    await head(count).click();
+    await isIn(page, "|count");
+    await page.waitForTimeout(400);
+    equal(status("count"), "done");
+    await count.locator(".chat .scroller").hover();
+    await page.mouse.wheel(0, 2_000);
+    await until(() => status("count") === "idle");
+    equal(status("retry"), "done");
+  } },
+
+  "the note of work that has ended goes as that is shown beside the tab, though nobody is in it": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ alertsOn: true })); localStorage.setItem("ovis:alert-filters", JSON.stringify({ permission: true, question: true, error: true, done: "always" })); });
+    await open("/pane/pay/chat");
+    await come(page);
+    const note = page.getByRole("region", { name: "News from other panes" });
+    pc.change("count", { status: "done", since: Date.now() });
+    await see(note.getByText("재고 세기"));
+    await menuOf(page, page.locator("[data-menu='agent:|count']").first());
+    await entry(page, "Open beside").click();
+    await see(shown(page, "|count"));
+    // by that, and not as something else is drawn anew
+    await page.waitForTimeout(500);
+    equal(await note.getByText("재고 세기").count(), 0);
+    await isIn(page, "|pay");
+  } },
+
+  "what is shown stands beside the chat of a Collie too, and the list turns to that and back from wherever one is": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    pc.put({ ...pc.entities.get("pane:retry") as Pane, id: "collie", agent: { id: "collie", name: "Collie" }, status: "idle", title: "Collie", topic: undefined });
+    await open("/pane/pay/chat");
+    await come(page);
+    const count = shown(page, "|count");
+    await drops(page, agent(page, "|count"), .9, .5);
+    await head(count).click();
+    await isIn(page, "|count");
+    await page.locator(".list").getByRole("button", { name: "Collie", exact: true }).click();
+    await page.waitForURL("**/pane/collie");
+    await see(count);
+    await head(count).click();
+    await until(async () => await count.locator("section.box[data-on]").count() === 1);
+    // to work, which comes in front: not in the place of what is shown there, nor that itself
+    await page.locator(".list").getByRole("button", { name: "Work", exact: true }).click();
+    await stand(page, [pane(page, "pay"), 0, 0, 50, 100], [count, 50, 0, 50, 100]);
+    await isIn(page, "|pay");
+    await head(count).click();
+    await page.locator(".list").getByRole("button", { name: "Collie", exact: true }).click();
+    await page.waitForURL("**/pane/collie");
+    // and Collie again, for who has gone into the other one meanwhile
+    await head(count).click();
+    await until(async () => await count.locator("section.box[data-on]").count() === 1);
+    await page.locator(".list").getByRole("button", { name: "Collie", exact: true }).click();
+    await until(async () => await count.locator("section.box[data-on]").count() === 0);
+    await see(count);
+  } },
+
+  "to work the list leads with what was looked at last, of what does not stand on the screen already": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    pc.put({ ...pc.entities.get("pane:retry") as Pane, id: "collie", agent: { id: "collie", name: "Collie" }, status: "idle", title: "Collie", topic: undefined });
+    await open("/pane/count/terminal");
+    await see(pane(page, "count").locator(".pane-canvas"));
+    // those of the other PC come above it a moment later, and a press on a row that moves is none
+    await see(page.locator(`.agents [data-row^="/pc/mini|"]`).first());
+    await settles(page);
+    await agent(page, "|refund").getByRole("link").click();
+    await see(pane(page, "refund"));
+    await come(page);
+    await drops(page, agent(page, "|count"), .9, .5);
+    await see(shown(page, "|count"));
+    // its own tab comes in front, and Collie after that, beside which it is shown again
+    await page.goBack();
+    await stand(page, [pane(page, "count"), 0, 0, 100, 100]);
+    await page.locator(".list").getByRole("button", { name: "Collie", exact: true }).click();
+    await page.waitForURL("**/pane/collie");
+    await see(shown(page, "|count"));
+    await page.locator(".list").getByRole("button", { name: "Work", exact: true }).click();
+    await stand(page, [pane(page, "refund"), 0, 0, 50, 100], [shown(page, "|count"), 50, 0, 50, 100]);
+  } },
+
+  "what somebody is in that is only shown is closed by its menu in the list, and the tab in front stays": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    pc.onChange = () => { pc.ends("count"); return null; };
+    await open("/pane/pay/chat");
+    await come(page);
+    const count = shown(page, "|count");
+    await drops(page, agent(page, "|count"), .9, .5);
+    await head(count).click();
+    await isIn(page, "|count");
+    await menuOf(page, page.locator("[data-menu='agent:|count']").first());
+    await entry(page, "Close tab").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
+    await gone(count);
+    await isIn(page, "|pay");
+    await settles(page);
+    deepEqual([pathOf(page), pc.layouts], ["/pane/pay/chat", [{ do: "close_tab", tab: "count-tab" }]]);
+  } },
+
+  "in a window that is made narrow one is in the pane of the address, and once it is wide again what was shown stands beside that": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    await open("/pane/pay/chat");
+    await come(page);
+    const count = shown(page, "|count");
+    await drops(page, agent(page, "|count"), .9, .5);
+    await head(count).click();
+    await isIn(page, "|count");
+    await page.setViewportSize({ width: 600, height: 800 });
+    await gone(count);
+    await page.keyboard.press("ControlOrMeta+Shift+KeyJ");
+    await page.waitForURL("**/pane/pay/terminal");
+    await page.setViewportSize(PC.size);
+    await stand(page, [pane(page, "pay"), 0, 0, 50, 100], [count, 50, 0, 50, 100]);
+    await isIn(page, "|pay");
+  } },
+
+  "as the last pane of the workspace in front ends, another one comes there, and who types in what is shown beside it goes on": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    await open("/pane/count/terminal");
+    await page.waitForURL("**/pane/count/terminal");
+    await see(page.locator("[data-pane='count'] .pane-canvas"));
+    await agent(page, "|refund").getByRole("link").click();
+    await see(pane(page, "refund"));
+    await come(page);
+    const count = shown(page, "|count");
+    await drops(page, agent(page, "|count"), .9, .5);
+    await head(count).click();
+    await isIn(page, "|count");
+    await page.keyboard.type("one ");
+    await until(() => pc.terminal("count").typed === "one ");
+    await count.evaluate((box) => { (box as HTMLElement).dataset["same"] = ""; });
+    pc.gone("pane:refund", "tab:refund-tab", "workspace:refund");
+    await gone(pane(page, "refund"));
+    await until(async () => await page.locator("[data-pane]").count() > 0);
+    await page.keyboard.type("two");
+    await until(() => pc.terminal("count").typed === "one two");
+    equal(await page.locator("[data-same]").count(), 1);
+    await isIn(page, "|count");
+  } },
+
   "an agent of the list is shown at the side of the screen where it is let go of, and the light says before where that is and that it stays where it was": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // one that rests is folded away
@@ -368,11 +871,12 @@ export const TILES_WAYS: Ways = {
     await stand(page, [shown(page, "|count"), 50, 0, 50, 100]);
     await page.keyboard.type(" three");
     await until(() => terminal.typed === "one two three");
-    // nor does a press on that take it
+    // a click on that is what goes into it
     await head(shown(page, "|count")).click();
+    await isIn(page, "|count");
     await page.keyboard.type("!");
-    await until(() => terminal.typed === "one two three!");
-    deepEqual([other.typed, other.opened], ["", opened]);
+    await until(() => other.typed === "!");
+    deepEqual([terminal.typed, other.opened], ["one two three", opened]);
   } },
 
   "nothing begins anew as something is shown beside it, goes elsewhere or is taken away: a form keeps its words, and a chat its place": { ...PC, size: { width: 1500, height: 900 }, async walk({ page, pc, open }) {

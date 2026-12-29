@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { placeNow } from "../go.ts";
 
 /** The agents that somebody has picked in the list to close them together, by `address|pane`, in this window, each with the run of its PC then: in the next one that pane is another. */
 let picks: ReadonlyMap<string, string | undefined> = new Map();
@@ -25,8 +26,8 @@ export function pickTo(key: string, drawn: readonly string[], can: (key: string)
 export const keep = (keys: readonly string[]): void => set(new Map([...picks].filter(([key]) => keys.includes(key))));
 
 export const isPicked = (key: string): boolean => picks.has(key);
-/** Somebody is at an agent in a box beside the pane: the keys that close mean neither the pane nor what is picked. */
-export const isBeside = (): boolean => document.activeElement?.closest("[data-box]")?.querySelector("[data-agent-box]") != null;
+/** Somebody is at an agent that is only shown around the tab: the keys that close mean neither the pane nor what is picked. */
+export const isBeside = (): boolean => placeNow() !== "" || document.activeElement?.closest("[data-box]")?.querySelector("[data-agent-box]") != null;
 
 /** Asks whether all that are picked are to be closed, for the key that closes a pane; false where none is. */
 export const asks: { now: (() => boolean) | undefined } = { now: undefined };

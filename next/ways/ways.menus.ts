@@ -1472,6 +1472,31 @@ export const MENU_WAYS: Ways = {
     deepEqual([pc.layouts, mini.layouts], [[], []]);
   } },
 
+  "what is taken back in a chat is of that one, and not of a pane of another PC that has the same number": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const mini = pcs.get("mini")!, field = page.getByRole("combobox");
+    mini.put(...["pane:pay", "tab:pay-tab"].map((key) => pc.entities.get(key)!), { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay"], tabs: ["pay-tab"] }, { ...mini.entities.get("pc") as Pc, workspaces: ["cli", "checkout"] });
+    await open("/pane/pay/chat");
+    await see(field);
+    await field.click();
+    await page.keyboard.type("for this one");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Delete");
+    await page.locator(`.agents [data-row="/pc/mini|pay"]`).getByRole("link").click();
+    await see(page.locator("main[data-away]"));
+    await page.locator("main > header").getByRole("link", { name: "Chat", exact: true }).click();
+    await field.click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await Bun.sleep(100);
+    equal(await field.inputValue(), "");
+    // which takes back its own
+    await page.keyboard.type("and here");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("ControlOrMeta+z");
+    await until(async () => await field.inputValue() === "and here");
+  } },
+
   "a menu that is open as the chat comes keeps the keyboard, and its rows stand where they stood": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const letGo = await held(page), more = page.getByRole("button", { name: "More", exact: true }), rows = (): Promise<[string | null, number][]> => menu(page).getByRole("menuitem").evaluateAll((all) => all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)]));
@@ -3463,24 +3488,12 @@ export const MENU_WAYS: Ways = {
     await page.reload();
     await see(count.getByRole("combobox"));
     equal(await boxes.count(), 2);
-    // a second window has the same, and what is closed in one is closed in both, also once the other opens one more
-    const other2 = await page.context().newPage(), there = other2.locator("[data-box]"), retry = boxes.getByRole("region", { name: "재시도 테스트" });
-    await other2.goto(page.url());
-    await until(async () => await there.count() === 2);
-    await away(retry).click();
-    await until(async () => await there.count() === 1);
-    await come(other2);
-    await other2.mouse.move(...await middle(other2.locator('.agents [data-row="|refund"]')));
-    await other2.mouse.down();
-    await other2.mouse.move(1100, 760, { steps: 6 });
-    await other2.mouse.up();
-    for (const those of [there, boxes]) await until(async () => await those.count() === 2);
-    for (const one of [page, other2]) equal(await one.locator("[data-box]").getByRole("region", { name: "재시도 테스트" }).count(), 0);
-    await other2.close();
+    await away(boxes.getByRole("region", { name: "재시도 테스트" })).click();
+    await until(async () => await boxes.count() === 1);
     await count.getByRole("button", { name: "Switch to the terminal" }).click();
     await see(count.locator("section.terminal"));
     await away(count).click();
-    await until(async () => await boxes.count() === 1);
+    await until(async () => await boxes.count() === 0);
   } },
 
   "where the agents stand under the workspaces the one row of a worktree and its agent opens that beside the pane, and still takes another place in the list": { ...PC, async walk({ page, pc, open }) {

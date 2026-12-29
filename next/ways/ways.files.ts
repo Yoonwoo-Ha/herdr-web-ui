@@ -255,6 +255,19 @@ export const FILE_WAYS: Ways = {
     await see(page.locator("[data-box]").getByRole("searchbox", { name: "Find a file by its name" }));
     match(path(), /^\/pane\/export(?:\/(?:chat|terminal))?$/);
   } },
+  "of two things that were pressed before what draws them fails to come, the address is that of the later one": { ...PC, noise: /boxes-|Failed to (?:load|fetch)|did not come/, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.lacks = /\/boxes-/;
+    pc.files.set(`${SHOP}/docs/a.md`, "# Guide");
+    pc.chats.set("pay", talk({ type: "text", text: "See [the guide](docs/a.md)." }));
+    const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/);
+    await open("/pane/pay/chat");
+    await page.getByRole("log").getByRole("link", { name: "the guide" }).click();
+    await page.getByRole("link", { name: "Files", exact: true }).click();
+    await comes();
+    await see(page.getByText("This part of Ovis did not load."));
+    match(new URL(page.url()).pathname, /^\/pane\/pay\/file\/(?!.*a\.md)/);
+  } },
   "whoever writes in a file goes on, wherever a link leads in it": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.files.set(`${SHOP}/docs/a.md`, "# Guide\n\nOne\n\nTwo").set(`${SHOP}/docs/b.md`, "# Second");

@@ -3,6 +3,7 @@ import { panesIn } from "../../protocol/shape.ts";
 import { change } from "../box/change.ts";
 import { SHOWN } from "../box/open.ts";
 import { draw, type Onto } from "../screens/draw.ts";
+import { HOME, screenAt } from "../way.ts";
 import { aim, type There } from "./aim.ts";
 import { follow, likeness, makesWay } from "./likeness.ts";
 import { type Ran, shown } from "./record.ts";
@@ -17,6 +18,11 @@ export interface Named extends Ran {
   /** The workspace it stays in; nothing where that is the one on the screen, in whose row its tab stays. */
   where?: string | undefined;
 }
+/** The pane that a link leads to, by `address|pane`, and with which of its faces; nothing for any other link. */
+export function named(href: string): { key: string; face: string } | undefined {
+  const [, pc, pane, face = ""] = /^((?:\/pc\/[^/]+)*)\/pane\/([^/]+)(?:\/(?:chat|(terminal)))?$/.exec(screenAt(href).slice(HOME.length)) ?? [];
+  return pane === undefined ? undefined : { key: `${pc}|${decodeURIComponent(pane)}`, face };
+}
 /** The screen that can show something around the tab in front (screens/split.tsx), how all of it stands there, and what the tab has itself. */
 export const screenNow = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-around]");
 const shapeOn = (screen: HTMLElement): Shape => JSON.parse(screen.dataset["around"]!) as Shape;
@@ -24,7 +30,7 @@ const isIn = (screen: HTMLElement, key: string): boolean => screen.dataset["pane
 /** Whether it can be, and is not there yet. */
 export const canShow = (key: string): boolean => { const screen = screenNow(); return screen !== null && !isIn(screen, key) && !panesIn(shapeOn(screen)).includes(key); };
 /** Shows it there, or at the right of the tab for who draws nothing. */
-export const show = (screen: HTMLElement, one: Ran, there: There | null = null): void => change(screen.dataset["home"]!, (all) => shown(all, one, there, panesIn(shapeOn(screen))), SHOWN);
+export const show = (screen: HTMLElement, one: Ran, there: There | null = null): void => change(SHOWN, (all) => shown(all, one, there, panesIn(shapeOn(screen))));
 
 /** What the head of a place says, or the tab in the row. */
 const nameAt = (key: string): string => {

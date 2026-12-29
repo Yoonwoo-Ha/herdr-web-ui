@@ -1,6 +1,7 @@
 import { asksToAllow } from "../protocol/plain.ts";
 import type { Ended, Pane, Question } from "../protocol/v1.ts";
 import { alertsNow } from "./alerts.ts";
+import { isShown } from "./go.ts";
 import { answerTo, type Outbox } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, type Pcs, paneOf, pcOf, questionIn, workspacesOf } from "./pcs.ts";
@@ -51,6 +52,7 @@ export class News {
   #missed = new Set<string>();
   #back = 0;
   #looked: string | undefined;
+  #front: string | undefined;
   /** What was looked at before that, until when. */
   #before: { place: string; at: number } | undefined;
   /** By the PC's address, the ends of terminals that are known, and of panes that are gone what was known of them. */
@@ -88,8 +90,10 @@ export class News {
     return () => { this.#changed.delete(changed); };
   };
 
-  /** Somebody looks at this pane now, `address|pane`, or at none. */
-  look(place: string | undefined): void { if (this.#looked !== undefined && place !== this.#looked) this.#before = { place: this.#looked, at: Date.now() }; this.#looked = place; this.#set(this.#items.filter((item) => !this.#sees(item))); }
+  /** Somebody looks at this pane now, `address|pane`, or at none. `front`: the one of the tab in front, where what they are in is only shown around that. */
+  look(place: string | undefined, front = place): void { if (this.#looked !== undefined && place !== this.#looked) this.#before = { place: this.#looked, at: Date.now() }; this.#looked = place; this.#front = front; this.#set(this.#items.filter((item) => !this.#sees(item) && (item.ends || !this.#stands(placeOf(item))))); }
+  /** Whether that pane stands on the screen beside what somebody looks at: as in the earlier screens they are told nothing of it, but a screen reader is, whose chat is the one they are in. */
+  #stands(place: string): boolean { return this.#front !== undefined && (place === this.#front || isShown(place)); }
   /** Whether somebody looks at the pane of `item`, at this address of its PC or at another one. */
   #sees(item: Item): boolean {
     if (!item.pane) return false;
@@ -116,7 +120,7 @@ export class News {
     const now = (item: Item): Item | null => { const view = views.find(({ address }) => address === item.address); return this.#now(item, view, view !== undefined && isAway(views, view)); };
     const items = this.#items.flatMap((item) => now(item) ?? []);
     for (const item of [...came, ...views.flatMap((view) => view.twin ? [] : this.#hear(view))]) {
-      if (this.#sees(item) || !now(item)) continue;
+      if (this.#sees(item) || (!item.ends && this.#stands(placeOf(item))) || !now(item)) continue;
       // who waits for an answer comes before what is done, but never in the place of what somebody reads
       const done = waits(item) ? items.findIndex((one, i) => i > 0 && !waits(one)) : -1;
       // the end before it says nothing more
@@ -160,7 +164,7 @@ export class News {
       const worked = isNext ? 0 : rest && before && before.working !== null && pane.since !== undefined ? pane.since - before.working : before?.worked ?? null;
       known.set(pane.id, { worked, end: rest && pane.backgroundCount ? pane.since : undefined, busy, working, notified: carried(before?.notified, news && (!old || alertsNow() === "on"), told), sounded: carried(before?.sounded, news, told), spoken: carried(before?.spoken, aloud && !old, said), told: tells(news, told), said: tells(aloud, said) });
       if ((!news && !aloud) || first || pane.quiet || silent) continue;
-      const key = asked ?? `${address}|${pane.id} ${rest} ${pane.since}`, shown = !document.hidden && `${address}|${pane.id}` === this.#looked;
+      const key = asked ?? `${address}|${pane.id} ${rest} ${pane.since}`, place = `${address}|${pane.id}`, shown = !document.hidden && (place === this.#looked || this.#stands(place));
       if (aloud && !old && !this.#sees({ key, address, pane, question })) this.say({ key, address, pane, question }, [workspacesOf(view).find(({ panes }) => panes.includes(pane.id))?.name, this.pcs.latest().length > 1 && view.name].filter(Boolean).join(" · "));
       if (!news) continue;
       if (!(repeats && before?.sounded) && (!shown || document.hasFocus())) void this.#sound()?.then((loaded) => { loaded?.sound(asked || pane.failed ? "question" : "done", key, shown, asked !== undefined || pane.since !== undefined); });
