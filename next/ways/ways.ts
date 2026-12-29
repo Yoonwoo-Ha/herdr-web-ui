@@ -7898,6 +7898,39 @@ export const WAYS: Ways = {
     await until(() => /\/file\/.*src%2Fweb%2Findex\.ts$/.test(page.url()));
   } },
 
+  "a shortened name of a file is copied with its whole path as plain and as rich text, and a part of it as that part": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.another("pay", talk({ type: "text", text: "Look at src/pay/index.ts **now**." }));
+    await open();
+    const name = page.locator(".says .file .name").first();
+    await see(name);
+    // what the browser itself puts there, as one pastes it elsewhere: into a field of plain text, and into one that keeps the look
+    await page.evaluate(`{ const plain = document.createElement("textarea"), rich = document.createElement("div"); rich.contentEditable = "true"; for (const [one, id] of [[plain, "plain"], [rich, "rich"]]) { one.id = id; one.style.cssText = "position:fixed;top:0;left:0;z-index:99;width:300px;height:60px;background:white"; } globalThis.puts = (id) => { document.querySelector("#plain, #rich")?.remove(); document.body.append(id === "plain" ? plain : rich); (id === "plain" ? plain : rich).focus(); }; }`);
+    const copies = async (marks: string): Promise<string[]> => {
+      const all: string[] = [];
+      for (const id of ["plain", "rich"]) {
+        await page.evaluate("document.querySelector('#plain, #rich')?.remove()");
+        await page.evaluate(marks);
+        await page.keyboard.press("ControlOrMeta+c");
+        await page.evaluate(`puts("${id}")`);
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.press("ControlOrMeta+v");
+        all.push((await page.evaluate<string>(`document.querySelector("#${id}").${id === "plain" ? "value" : "textContent"}`)).replace(/\s+/g, " ").trim());
+        if (id === "rich") all.push(await page.evaluate<string>("[...document.querySelectorAll('#rich *')].filter((one) => one.children.length === 0 && Number(getComputedStyle(one).fontWeight) >= 600).map((one) => one.textContent).join()"));
+        await page.evaluate("{ const one = document.querySelector('#plain, #rich'); if (one.id === 'plain') one.value = ''; else one.textContent = ''; }");
+      }
+      return all;
+    };
+    // the ways beside this one have the same clipboard, and may put something else there in between: then all of it is done anew
+    const copied = async (marks: string, wanted: readonly string[]): Promise<void> => {
+      let all = await copies(marks);
+      for (let tries = 0; tries < 12 && all.slice(0, wanted.length).join("|") !== wanted.join("|"); tries++) all = await copies(marks);
+      deepEqual(all.slice(0, wanted.length), wanted);
+    };
+    await copied("getSelection().selectAllChildren(document.querySelector('.says p'))", ["Look at src/pay/index.ts now.", "Look at src/pay/index.ts now.", "now"]);
+    await copied("{ const words = document.querySelector('.says .file .name').firstChild; getSelection().setBaseAndExtent(words, 0, words, 5); }", ["index", "index"]);
+  } },
+
   "a step, the changed files, a message and the list behind an @ name a file as an answer does": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const at = Date.now(), step = (name: string, summary: string): Entry => ({ type: "tool", id: summary, at, name, summary, ok: true, detail: true });
