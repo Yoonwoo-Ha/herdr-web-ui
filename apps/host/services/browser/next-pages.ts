@@ -1,9 +1,9 @@
 /**
- * The pages of the agent's browser as the new Ovis shows them beside its panes (next/server/browser.ts), and what a person
- * does there, in the words of next/protocol/v1.ts, as input of the DevTools Protocol. Who has a page is
+ * The pages of the agent's browser as the new Ovis shows them beside its panes (packages/api/browser.ts), and what a person
+ * does there, in the words of packages/wire/v1.ts, as input of the DevTools Protocol. Who has a page is
  * browser-control.ts's to say: what a person does reaches one they took and no other.
  */
-import type { Answer, Deed, Pages } from "../../../../next/server/browser.ts";
+import type { Answer, Deed, Pages } from "../../../../packages/api/browser.ts";
 import { markedScript, shapeScript } from "../../../../packages/browser/page-scripts.ts";
 import { isKept } from "../../../../packages/browser/sites.ts";
 import { type ControlFrame, ONE_CHARACTER } from "../../../../packages/protocol/browser-control.ts";

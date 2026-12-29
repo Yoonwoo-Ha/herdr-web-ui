@@ -9,7 +9,7 @@
  * is that Chrome's own end, or whoever sits there: "Cancel" in its bar, or the window closed.
  */
 import * as z from "zod/mini";
-import type { OwnChrome } from "../../../../next/protocol/v1.ts";
+import type { OwnChrome } from "../../../../packages/wire/v1.ts";
 import { Gate, type Standing } from "../../../../packages/browser/gate.ts";
 import type { Place, Sites } from "../../../../packages/browser/sites.ts";
 import { aside, type Cdp, inTime } from "./chrome-cdp.ts";

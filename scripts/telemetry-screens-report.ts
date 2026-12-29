@@ -7,7 +7,7 @@
  * is in both lines. Which screens were open is known from the day's active message and, where that came too late, from what
  * was counted on them.
  */
-import { DONE, PRESSED, SHOWN } from "../next/protocol/counted.ts";
+import { DONE, PRESSED, SHOWN } from "../packages/wire/counted.ts";
 import { TELEMETRY_COUNTERS, TELEMETRY_HOST_COUNTERS, TELEMETRY_SHOWN } from "../packages/protocol/telemetry.ts";
 import { FEATURES } from "./telemetry-features-report.ts";
 

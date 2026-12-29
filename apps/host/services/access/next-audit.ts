@@ -1,7 +1,7 @@
-import { Again, Answer, Change, ChromeChange, Later, LockChange, Mute, type Pin, PinChange, RunAgentUpdate } from "../../../../next/protocol/v1.ts";
+import { Again, Answer, Change, ChromeChange, Later, LockChange, Mute, type Pin, PinChange, RunAgentUpdate } from "../../../../packages/wire/v1.ts";
 
 /**
- * What the remote action log (./audit-log.ts) writes of a request to the new Ovis (next/protocol/v1.ts), of this PC or,
+ * What the remote action log (./audit-log.ts) writes of a request to the new Ovis (packages/wire/v1.ts), of this PC or,
  * behind `/pc/:id`, of another one: which action it was and on what. What somebody wrote, or named something, is never
  * among it.
  */

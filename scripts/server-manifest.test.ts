@@ -346,7 +346,7 @@ describe("the git trees a checkout's release binary is tied to", () => {
     const repo = mkdtempSync(join(tmpdir(), "ovis-source-trees-"));
     dirs.push(repo);
     const plugin = join(repo, "plugin");
-    const server = ["apps/cli", "packages/hc", "apps/host", "next", "server", "skills"];
+    const server = ["packages/agents", "packages/api", "apps/web/bridge", "apps/cli", "apps/web/client", "apps/web/demo", "packages/hc", "apps/host", "server", "skills", "apps/web/ways", "packages/wire"];
     const packages = ["packages/browser", "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm"];
     for (const prefix of ["", "plugin/"]) for (const folder of [...server, ...packages]) {
       const dir = prefix + folder, text = dir;

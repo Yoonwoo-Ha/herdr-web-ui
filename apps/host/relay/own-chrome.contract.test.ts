@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChromeOffer } from "../../../next/protocol/v1.ts";
+import { ChromeOffer } from "../../../packages/wire/v1.ts";
 import { HEARD, offerIn, proofOf } from "../../../packages/browser/bridge.ts";
 import { channelBinding, openClientSecureChannel, type Transport } from "../../../packages/mux/relay-e2ee.ts";
 import type { Known } from "../../browser-extension/ovis.ts";

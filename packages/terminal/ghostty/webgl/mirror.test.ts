@@ -1,5 +1,5 @@
 import { expect, jest, test } from "bun:test";
-import { openPage } from "../../../../next/bridge/lib/page.fixture.ts";
+import { openPage } from "../../../../apps/web/bridge/lib/page.fixture.ts";
 import type { GlHost } from "./host.ts";
 import { createGlRows } from "./rows.ts";
 

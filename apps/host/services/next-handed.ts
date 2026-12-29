@@ -1,6 +1,6 @@
-import { agentOf } from "../../../next/agents/index.ts";
-import type { Host } from "../../../next/server/index.ts";
-import type { Handed } from "../../../next/protocol/v1.ts";
+import { agentOf } from "../../../packages/agents/index.ts";
+import type { Host } from "../../../packages/api/index.ts";
+import type { Handed } from "../../../packages/wire/v1.ts";
 import { DELEGATION_ENDED, type Delegation } from "../../../packages/protocol/delegation.ts";
 
 /** What is asked of the book that keeps them (core/delegations.ts). */

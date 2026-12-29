@@ -28,7 +28,7 @@ import { GITHUB_SIGN_IN_COMMAND, type GitHubSignInStarted } from "../../../packa
 import { inputController, ovisWriter } from "../terminal/input-ledger.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
-import { leavesNobody } from "../../../next/server/worktrees.ts";
+import { leavesNobody } from "../../../packages/api/worktrees.ts";
 
 /**
  * herdr deletes a worktree though somebody in another workspace is in it, as an agent that was moved there; the screens

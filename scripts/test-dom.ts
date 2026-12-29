@@ -1,6 +1,6 @@
 /**
  * react-dom decides at load whether it runs in a browser (whether `input` events exist, among others), and
- * the app's components load it before any test can open a page (next/bridge/lib/page.fixture.ts). So whenever
+ * the app's components load it before any test can open a page (apps/web/bridge/lib/page.fixture.ts). So whenever
  * react-dom's client loads in a test process without a window, it loads with a happy-dom document in place,
  * removed again as soon as it has loaded: a text field's onChange then follows its input events whatever
  * file loads react-dom first, and no other test sees a window. Processes that never load react-dom pay nothing.

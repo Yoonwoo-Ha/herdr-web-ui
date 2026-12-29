@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runtimeOf } from "../../../next/server/collie.fixture.ts";
+import { runtimeOf } from "../../../packages/api/collie.fixture.ts";
 import { collieOn } from "./next.ts";
 
 const runs = it.skipIf(process.platform === "win32"), before = process.env["OVIS_COLLIE"];

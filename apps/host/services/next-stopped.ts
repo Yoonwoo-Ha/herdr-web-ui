@@ -1,5 +1,5 @@
-import { agentNamed } from "../../../next/agents/index.ts";
-import type { Host } from "../../../next/server/index.ts";
+import { agentNamed } from "../../../packages/agents/index.ts";
+import type { Host } from "../../../packages/api/index.ts";
 import type { StoppedSessionsOutcome, StoppedSessionsResponse } from "../../../packages/protocol/stopped-sessions.ts";
 
 type Answers = (restart: string, panes: readonly string[], access?: AbortSignal) => Promise<StoppedSessionsOutcome>;

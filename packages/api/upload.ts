@@ -1,0 +1,187 @@
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { MOST_BYTES } from "../wire/v1.ts";
+
+/** So long the pieces of a file wait for the rest of it. */
+const WAITS_MS = 24 * 60 * 60_000;
+/** So long a piece may be on its way, and so long after it the same window has the turn still: less than one waits that begins again after a miss, so that another gets it then. */
+const PIECE_MS = 30_000, TURN_MS = 2_000;
+
+/** Writes a new file, and says whether it could be kept: of one that is too large nothing stays, nor of one whose sender's `access` ends before it is whole. */
+async function put(path: string, body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<boolean> {
+  access?.throwIfAborted();
+  const file = await open(path, "wx", 0o600), parts = body?.getReader();
+  // a sender that has fallen silent is waited for no longer: what is being read ends with this
+  const stop = (): void => { void parts?.cancel().catch(() => { /* it broke by itself */ }); };
+  access?.addEventListener("abort", stop, { once: true });
+  let size = 0;
+  try {
+    for (let part = await parts?.read(); part && !part.done; part = await parts!.read()) {
+      access?.throwIfAborted();
+      size += part.value.byteLength;
+      if (size > MOST_BYTES) break;
+      await file.writeFile(part.value);
+    }
+    access?.throwIfAborted();
+  } catch (error) {
+    size = Infinity;
+    throw error;
+  } finally {
+    access?.removeEventListener("abort", stop);
+    if (size > MOST_BYTES) stop();
+    await file.close();
+    if (size > MOST_BYTES) await unlink(path);
+  }
+  return size <= MOST_BYTES;
+}
+
+/**
+ * Keeps a file that somebody attached and answers its path; null for one that is too large. It lies beside the work of
+ * its pane, as agents ask before they read anywhere else, in a folder that Git passes over. OVIS_PASTE_DIR names
+ * another one for all.
+ */
+export async function keep(folder: string, name: string, body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<string | null> {
+  access?.throwIfAborted();
+  const own = process.env["OVIS_PASTE_DIR"]?.trim();
+  const into = own ? resolve(own.replace(/^~(?=[\\/]|$)/, homedir())) : join(folder || join(tmpdir(), "ovis"), ".ovis");
+  await mkdir(into, { recursive: true });
+  // not through a link: that is somebody's own folder
+  if (!own && !(await lstat(into)).isSymbolicLink()) await writeFile(join(into, ".gitignore"), "*\n", { flag: "wx", mode: 0o600 }).catch(() => { /* there is one */ });
+  const clean = name.normalize("NFC").replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^[._]+/, "").slice(-80) || "file";
+  const path = join(into, `${crypto.randomUUID().slice(0, 8)}-${clean}`);
+  return await put(path, body, access) ? path : null;
+}
+
+const MOST_NAME = 160;
+/** A name as somebody has it, as far as each system takes one: without what leads elsewhere or means something to Windows, and a long one without the end of what stands before its kind. */
+export function nameFor(name: string): string {
+  const [all, before = "", kind = ""] = /^(.*?)(\.[^.]{1,20})?$/su.exec(name.normalize("NFC").replace(/[\p{Cc}<>:"/\\|?*]+/gu, "_").replace(/[. ]+$/, ""))!;
+  // a letter that is cut through is none
+  const short = Buffer.byteLength(before) > MOST_NAME ? Buffer.from(before).subarray(0, MOST_NAME).toString().replace(/\uFFFD+$/, "") : before;
+  return all ? `${/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(short) ? "_" : ""}${short}${kind}` : "file";
+}
+
+/** A file of this PC that a web page is given, and what to do once that has no more use for it. */
+export interface Handed { path: string; gone?: () => void }
+
+/** So long a file waits for the page that it was sent for, and that from the last piece of all that is sent with it. */
+const LENT_MS = 10 * 60_000;
+/** What is sent together has the same id but for a number at its end. */
+const together = (of: string): string => of.replace(/-\d+$/, "");
+
+/** Whether a program with that number runs, also one of somebody else's. */
+const runs = (pid: number): boolean => { try { return process.kill(pid, 0); } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
+
+/**
+ * Files that somebody gives a web page from their own device. The page reads each from the disk of this PC, under the name
+ * that it had there: so each has a folder of its own, for as long as the page may read it.
+ */
+export class Lent {
+  /** Those that no page has yet, by their paths. */
+  readonly #waits = new Map<string, { of: string; gone: () => void; late: ReturnType<typeof setTimeout> }>();
+  /** Several servers may have the same `folder`: this one's own in it has the number of its process for a name. */
+  readonly #own: string;
+  readonly #empty: Promise<unknown>;
+
+  /** What is left in `folder` of a server that runs no more was for pages that went with it. */
+  constructor(folder: string) {
+    this.#own = join(folder, `${process.pid}`);
+    this.#empty = readdir(folder).catch(() => []).then((names) => Promise.all(names.filter((name) => name === `${process.pid}` || !runs(Number(name))).map((name) => rm(join(folder, name), { recursive: true, force: true }).catch(() => { /* it stays */ }))));
+  }
+
+  /** Answers its path; null for one that is too large. `of` is the id that it was sent by. */
+  async keep(name: string, body: ReadableStream<Uint8Array> | null, of: string, access?: AbortSignal): Promise<string | null> {
+    await this.#empty;
+    const into = join(this.#own, crypto.randomUUID()), path = join(into, nameFor(name)), gone = (): void => { void rm(into, { recursive: true, force: true }).catch(() => { /* the next server tries again */ }); };
+    await mkdir(into, { recursive: true, mode: 0o700 });
+    let kept = false;
+    try { kept = await put(path, body, access); } finally { if (!kept) gone(); }
+    if (!kept) return null;
+    this.#waits.set(path, { of: together(of), gone, late: setTimeout(() => { this.#waits.delete(path); gone(); }, LENT_MS).unref() });
+    return path;
+  }
+
+  /** Another piece comes: what is there of all that is sent with it waits as long from now on. */
+  stays(of: string): void { for (const one of this.#waits.values()) if (one.of === together(of)) one.late.refresh(); }
+
+  /** The one at that path, for the one page that gets it. */
+  takes(path: string): Handed | undefined {
+    const one = this.#waits.get(path);
+    if (!one) return undefined;
+    clearTimeout(one.late);
+    this.#waits.delete(path);
+    return { path, gone: one.gone };
+  }
+}
+
+/** Files that come in pieces. What is there of one lies in `folder`, so that it is still there when this PC has begun anew. */
+export class Pieces {
+  /** Those that are whole, by their id: the answer to the last piece may be lost, and it comes again. */
+  #whole = new Map<string, Promise<string | null>>();
+  /** Which window sends a file, and until when it has the turn. */
+  #turns = new Map<string, { by: string; until: number }>();
+
+  constructor(private readonly folder: string) { void this.#clear().catch(() => { /* there is none yet */ }); }
+
+  /** Gives `by` the turn to send this file, and answers what ends it, a little later; or for how long another window has it. */
+  begins(of: string, by: string): (() => void) | number {
+    const now = Date.now(), turn = this.#turns.get(of), mine = { by, until: now + PIECE_MS };
+    if (turn && turn.by !== by && turn.until > now && !this.#whole.has(of)) return turn.until - now;
+    for (const [of, { until }] of this.#turns) if (until < now) this.#turns.delete(of);
+    this.#turns.set(of, mine);
+    // of this piece only: the same window may have the next one on its way when a cut one ends
+    return () => { mine.until = Date.now() + TURN_MS; };
+  }
+
+  /** How much is there of a file; or once it is all of it, what `keeps` answered. */
+  async there(of: string, sum: string, size: number): Promise<number | string | null> {
+    return this.#whole.get(of) ?? (await stat(this.#path(of, sum, size)).catch(() => null))?.size ?? 0;
+  }
+
+  /** Puts a piece where it belongs, unless one before it is missing, and answers how much is there; or once it is all of it, what `keeps` answers, which is asked once for each `of`, whatever its bytes. Of a piece whose sender's `access` ends meanwhile nothing stays. */
+  async add(of: string, sum: string, size: number, at: number, piece: Uint8Array, keeps: (whole: ReadableStream<Uint8Array>) => Promise<string | null>, access?: AbortSignal): Promise<number | string | null> {
+    if (this.#whole.has(of)) return this.#whole.get(of)!;
+    const path = this.#path(of, sum, size);
+    if (at === 0) {
+      await mkdir(this.folder, { recursive: true, mode: 0o700 });
+      await this.#clear();
+    }
+    access?.throwIfAborted();
+    const file = await open(path, constants.O_RDWR | constants.O_CREAT, 0o600);
+    let there: number, before = 0;
+    try {
+      ({ size: there } = await file.stat());
+      before = there;
+      if (at <= there) {
+        // the same bytes, where it came before
+        if ((await file.write(piece, 0, piece.byteLength, at)).bytesWritten < piece.byteLength) throw new Error("There is no room for it");
+        there = Math.max(there, at + piece.byteLength);
+      }
+      if (access?.aborted) await file.truncate(before);
+    } finally { await file.close(); }
+    if (access?.aborted) {
+      if (before === 0) await unlink(path).catch(() => {});
+      access.throwIfAborted();
+    }
+    // the same piece may have come twice at once, and the other one was the last: then this one has made the file anew that was taken away
+    const known = this.#whole.get(of);
+    if (!known && there < size) return there;
+    const whole = (known ?? keeps(Bun.file(path).stream())).then(async (kept) => { await unlink(path).catch(() => {}); return kept; });
+    if (!known) {
+      this.#whole.set(of, whole);
+      whole.catch(() => this.#whole.delete(of));
+    }
+    return whole;
+  }
+
+  #path(of: string, sum: string, size: number): string { return join(this.folder, `${of}-${size}-${sum}`); }
+
+  async #clear(): Promise<void> {
+    for (const name of await readdir(this.folder)) {
+      const path = join(this.folder, name), last = await stat(path).catch(() => null);
+      if (last && Date.now() - last.mtimeMs > WAITS_MS) await unlink(path).catch(() => {});
+    }
+  }
+}

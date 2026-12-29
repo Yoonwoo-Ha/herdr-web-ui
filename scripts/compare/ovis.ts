@@ -3,9 +3,9 @@ import type { SessionSnapshot } from "../../packages/protocol/protocol.ts";
 import { pushPaneTitle } from "../../packages/protocol/notify-policy.ts";
 import type { InteractivePrompt } from "../../packages/protocol/pane-prompt.ts";
 import { SUBMIT_TIMEOUT_MS, submitFrame } from "../../packages/protocol/submit.ts";
-import type { Answer, Chat, Entity, Entry, Event, Message, Question, Receipt } from "../../next/protocol/v1.ts";
+import type { Answer, Chat, Entity, Entry, Event, Message, Question, Receipt } from "../../packages/wire/v1.ts";
 
-/** What either Ovis answers, in the words of the new one (next/protocol/v1.ts). What each makes up for itself, an id or a time, is left out. */
+/** What either Ovis answers, in the words of the new one (packages/wire/v1.ts). What each makes up for itself, an id or a time, is left out. */
 export interface Ovis {
   list(): Promise<unknown>;
   question(pane: string): Promise<unknown>;

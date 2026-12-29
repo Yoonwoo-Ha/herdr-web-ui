@@ -1,6 +1,6 @@
 /**
  * Assembles apps/mobile/www, what both apps carry: their own pages (apps/mobile/web) and the demo, built from
- * this checkout's client with the in-page PCs (next/demo), so the app
+ * this checkout's client with the in-page PCs (apps/web/demo), so the app
  * can be tried with no PC, as App Review must. Run `bun run build:web` in apps/mobile/.
  *
  * OVIS_APP_URL names another https origin for the hosted shell than app.ovis.sh (APP_ORIGIN in
@@ -16,7 +16,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildDemo } from "../../../next/demo/build.ts";
+import { buildDemo } from "../../web/demo/build.ts";
 import { appShell, buildShell, packShell, provenanceOf, SHELL_ASSETS, shellSource, unpackRelease } from "./bundled-shell.ts";
 import { appHome, appOrigin, writeNativeOrigin } from "./hosted-origin.ts";
 import { writePages } from "./pages.ts";
@@ -73,4 +73,4 @@ if (process.env["OVIS_APP_ACCOUNT"] === "0") {
 const demo = join(www, "demo");
 buildDemo(demo);
 // Use the same font files for the connect page and the demo.
-writeFileSync(join(www, "pretendard.css"), pretendardCss(join(app, "../../next/client/fonts/sans/font.css"), demo));
+writeFileSync(join(www, "pretendard.css"), pretendardCss(join(app, "../../apps/web/client/fonts/sans/font.css"), demo));

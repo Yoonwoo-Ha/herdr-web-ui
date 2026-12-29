@@ -7,7 +7,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import * as z from "zod/mini";
-import type { OwnChrome } from "../../../../next/protocol/v1.ts";
+import type { OwnChrome } from "../../../../packages/wire/v1.ts";
 import { agreed, type Answer, type ByRelay, codeOf, fromChrome, type FromOvis, HEARD, Hello, type Offer, offered, proves, written } from "../../../../packages/browser/bridge.ts";
 import { Line, watches } from "../../../../packages/browser/line.ts";
 import { toBase64Url } from "../../../../packages/crypto/base64url.ts";

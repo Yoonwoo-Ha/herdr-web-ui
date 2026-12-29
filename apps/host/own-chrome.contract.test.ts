@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChromeOffer } from "../../next/protocol/v1.ts";
+import { ChromeOffer } from "../../packages/wire/v1.ts";
 import { codeOf, offerIn } from "../../packages/browser/bridge.ts";
 import { EXTENSION_PATH } from "../../packages/protocol/browser-control.ts";
 import { createServer } from "./index.ts";

@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNext } from "../../next/server/index.ts";
-import type { Runtime } from "../../next/server/runtime.ts";
-import { MOST_AT_ONCE } from "../../next/protocol/read-file.ts";
+import { createNext } from "../../packages/api/index.ts";
+import type { Runtime } from "../../packages/api/runtime.ts";
+import { MOST_AT_ONCE } from "../../packages/wire/read-file.ts";
 import { heldBy } from "./plugin-read-file.ts";
 
 /** Another machine: its person's folder, the `ovis` command there, and the Ovis that runs there. */

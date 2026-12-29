@@ -1,5 +1,5 @@
 /**
- * The first door of the new screens (next/bridge/first.ts) end to end: the hosted shell at https://app.ovis.sh, which
+ * The first door of the new screens (apps/web/bridge/first.ts) end to end: the hosted shell at https://app.ovis.sh, which
  * this browser alone is given from a folder, two PCs, one relay between them, and a stand-in of the account's service.
  * Nothing here reaches the real ones.
  *
@@ -65,7 +65,7 @@ const [desk, laptop] = [await startPc("Desk"), await startPc("Laptop")], running
 let shell = process.env["FIRST_DOOR_SHELL"];
 if (!shell) {
   shell = join(root, "shell");
-  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "next/client", "--config", "next/bridge/shell.vite.config.ts", "--outDir", shell, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web/client", "--config", "apps/web/bridge/shell.vite.config.ts", "--outDir", shell, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
   if (built.exitCode !== 0) throw new Error(`the shell did not build (exit ${built.exitCode})`);
 }
 /** The shell of v0.5.19 as it was published; three tries, as the network of a runner may fail once. */
@@ -387,7 +387,7 @@ try {
   await other.page.getByRole("button", { name: /^PCs: / }).tap();
   const adds = other.page.getByText("Add a PC", { exact: true });
   await adds.waitFor();
-  // what comes up from below chooses nothing under a finger until it has stood for half a second (next/client/sheet.tsx), which it counts from its second picture
+  // what comes up from below chooses nothing under a finger until it has stood for half a second (apps/web/client/sheet.tsx), which it counts from its second picture
   await adds.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
   await adds.tap();
   await other.page.waitForURL(`${APP}/#pcs`);

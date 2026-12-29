@@ -283,7 +283,7 @@ export function sendEncoded(client: Client, encoded: string | Uint8Array, overfl
       return 0;
     }
     // -1 means ALREADY queued. Never retry that frame, or terminal bytes repeat.
-    // a socket of Bun and one of the relay both take bytes, which only the new Ovis sends (next/server/terminals.ts)
+    // a socket of Bun and one of the relay both take bytes, which only the new Ovis sends (packages/api/terminals.ts)
     const result = (client as { send(data: string | Uint8Array): number }).send(encoded);
     if (result === 0) { if (overflow) overflow(); else client.close(OUTPUT_STALLED_CLOSE_CODE, "output delivery failed"); }
     else {

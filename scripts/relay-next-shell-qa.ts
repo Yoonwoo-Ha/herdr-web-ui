@@ -1,5 +1,5 @@
 /**
- * The new screens (next/client) in the hosted shell, in a real browser, over a real relay to a real PC: what the host of
+ * The new screens (apps/web/client) in the hosted shell, in a real browser, over a real relay to a real PC: what the host of
  * the shell is asked for names nothing of the PC, all else goes through the relay, and the shell's policy is enforced and
  * clean. Of two PCs in one browser each alerts by its own subscription alone. A shell without the new screens shows the earlier ones at the same address: so each step looks first which these are.
  */

@@ -11,7 +11,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { hostname, networkInterfaces, userInfo } from "node:os";
-import type { ChromeComputers } from "../../../../next/protocol/v1.ts";
+import type { ChromeComputers } from "../../../../packages/wire/v1.ts";
 import { sites } from "../../../../packages/browser/sites.ts";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 import { loadRelayIdentity } from "../../relay/identity.ts";

@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { BrowserInput, BrowserWord, Pc } from "../next/protocol/v1.ts";
+import type { BrowserInput, BrowserWord, Pc } from "../packages/wire/v1.ts";
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { appContext } from "./app-context.ts";
 import { type LiveStack, withLiveStack } from "./bench/live-stack.ts";

@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
-import type { BrowserInput, BrowserWord } from "../next/protocol/v1.ts";
+import type { BrowserInput, BrowserWord } from "../packages/wire/v1.ts";
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { appContext } from "./app-context.ts";
 import { withLiveStack } from "./bench/live-stack.ts";

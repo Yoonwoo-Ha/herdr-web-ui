@@ -5,7 +5,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import type { RelayDevice, RelayDeviceStore } from "../../../packages/mux/relay-device.ts";
-import { linkThisDevice } from "../../../next/bridge/lib/account/link.ts";
+import { linkThisDevice } from "../../web/bridge/lib/account/link.ts";
 import { handleRequest } from "../routes/dispatch.ts";
 import { ask, ended, linkRecord, memberRow, pair, pairingPc, phone, sendLink, SERVER_ID, setUpFor, signedInWith, vouchFor, type Link, type Pc } from "./pairing.test-helpers.ts";
 

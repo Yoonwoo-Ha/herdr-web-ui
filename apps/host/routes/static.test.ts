@@ -9,7 +9,7 @@ import { accountServiceOrigin, accountShell, appName, CONTENT_SECURITY_POLICY, c
 // The sources Vite builds from: apps/web/public/ is copied into dist/ as it is, and the meta survives the build.
 const root = join(import.meta.dir, "../../..");
 const manifest = readFileSync(join(root, "apps", "web", "public", "manifest.webmanifest"), "utf8");
-const shell = readFileSync(join(root, "next", "client", "index.html"), "utf8");
+const shell = readFileSync(join(root, "apps/web/client/index.html"), "utf8");
 
 describe("OVIS_APP_NAME", () => {
   const previous = process.env["OVIS_APP_NAME"];

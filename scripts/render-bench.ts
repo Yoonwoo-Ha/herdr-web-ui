@@ -1,6 +1,6 @@
 /**
- * How fast the terminal of the new screens (next/client) shows a burst of output, on a desktop and a phone, against the
- * scripted PCs of next/ways: this build held to a limit of its own, and beside the last published release where that has
+ * How fast the terminal of the new screens (apps/web/client) shows a burst of output, on a desktop and a phone, against the
+ * scripted PCs of apps/web/ways: this build held to a limit of its own, and beside the last published release where that has
  * these screens. Both sides are served and driven by this revision's scripts, by turns.
  *
  *   bun scripts/render-bench.ts <dist> [<baseline dist> <vX.Y.Z>]
@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser } from "playwright-core";
-import { serve } from "../next/ways/server.ts";
-import { shop } from "../next/ways/shop.ts";
+import { serve } from "../apps/web/ways/server.ts";
+import { shop } from "../apps/web/ways/shop.ts";
 import { withBrowser, withBrowserPage } from "./browser-page.ts";
 import { markerShown, type RenderSample } from "./render-bench-page.ts";
 import { compareRender, LIMIT_MS, ROUNDS } from "./render-bench-report.ts";

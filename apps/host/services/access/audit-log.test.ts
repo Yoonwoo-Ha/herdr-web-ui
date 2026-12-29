@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isDone } from "../../../../next/server/terminals.ts";
+import { isDone } from "../../../../packages/api/terminals.ts";
 import type { Access } from "./access.ts";
 import { bounded } from "../../../../packages/protocol/time.test-helpers.ts";
 import { AUDIT_FILE, AuditLog, auditActor, auditStatus, auditTail, firstWord, type AuditActor } from "./audit-log.ts";

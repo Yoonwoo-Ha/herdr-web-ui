@@ -47,7 +47,7 @@ jobs:
             echo "renderer=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --no-renames --name-only "$base" HEAD)
-            if grep -qE '^(packages/(ghostty-wasm|terminal)/|next/bridge/lib/|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/(ci-chromium|ci-drop-microsoft-apt)\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)' <<< "$changed"; then
+            if grep -qE '^(packages/(ghostty-wasm|terminal)/|apps/web/bridge/lib/|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/(ci-chromium|ci-drop-microsoft-apt)\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)' <<< "$changed"; then
               echo "renderer=true" >> "$GITHUB_OUTPUT"
             else
               echo "renderer=false" >> "$GITHUB_OUTPUT"

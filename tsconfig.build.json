@@ -62,19 +62,28 @@
       "path": "./apps/relay/tsconfig.bun.json"
     },
     {
-      "path": "./next/bridge/lib/tsconfig.json"
+      "path": "./packages/wire/tsconfig.web.json"
     },
     {
-      "path": "./next/bridge/tsconfig.json"
+      "path": "./packages/wire/tsconfig.bun.json"
     },
     {
-      "path": "./next/tsconfig.bun.json"
+      "path": "./packages/agents/tsconfig.bun.json"
     },
     {
-      "path": "./next/tsconfig.ways.json"
+      "path": "./packages/api/tsconfig.bun.json"
     },
     {
-      "path": "./next/tsconfig.web.json"
+      "path": "./apps/web/bridge/lib/tsconfig.json"
+    },
+    {
+      "path": "./apps/web/bridge/tsconfig.json"
+    },
+    {
+      "path": "./apps/web/tsconfig.ways.json"
+    },
+    {
+      "path": "./apps/web/tsconfig.web.json"
     },
     {
       "path": "./tsconfig.server.json"

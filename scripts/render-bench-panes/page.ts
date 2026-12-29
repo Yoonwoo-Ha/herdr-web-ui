@@ -65,7 +65,7 @@ async function setup(panes: number): Promise<void> {
     grid.append(host);
     const term = new GhosttyTerminal({
       cursorStyle: "block", cursorBlink: true, scrollback: 0, fontSize: 13,
-      // as next/client/terminal/settings.ts has it, without the client's own Latin and Korean faces, which this page has not
+      // as apps/web/client/terminal/settings.ts has it, without the client's own Latin and Korean faces, which this page has not
       fontFamily: '"Ovis Powerline", "Symbols Nerd Font Mono", ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK KR", "D2Coding", monospace, "Malgun Gothic"',
       theme: {}, minimumContrastRatio: 4.5, macOptionClickForcesSelection: true,
     });

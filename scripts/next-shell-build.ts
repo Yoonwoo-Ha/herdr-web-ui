@@ -1,6 +1,6 @@
 /**
- * The hosted shell and the phone apps (next/bridge/shell.vite.config.ts): the first page, where one signs in and finds a PC,
- * and beside it the page of a PC at `/s/<server_id>/next/`, with the way to it handed in (next/bridge). The files of the
+ * The hosted shell and the phone apps (apps/web/bridge/shell.vite.config.ts): the first page, where one signs in and finds a PC,
+ * and beside it the page of a PC at `/s/<server_id>/next/`, with the way to it handed in (apps/web/bridge). The files of the
  * second join the bundle of the first, so that the worker, the headers and the apps treat them alike.
  */
 import { join } from "node:path";
@@ -8,16 +8,16 @@ import { renameSync } from "node:fs";
 import { build, type HtmlTagDescriptor, type IndexHtmlTransformHook, type Plugin } from "vite";
 import { accountMetas, FIRST_PAGE, NEXT_PAGE, SHELL_FILE_NAMES, SHELL_META } from "./shell-build.ts";
 import { BEFORE_MARK } from "./before-shell.ts";
-import { NEXT_CHUNKS } from "../next/bridge/chunks.ts";
-import { NEXT_META } from "../next/bridge/lib/nextShell.ts";
+import { NEXT_CHUNKS } from "../apps/web/bridge/chunks.ts";
+import { NEXT_META } from "../apps/web/bridge/lib/nextShell.ts";
 
-const CLIENT = join(import.meta.dirname, "../next/client");
+const CLIENT = join(import.meta.dirname, "../apps/web/client");
 const OWN = '<script type="module" src="./main.tsx"></script>', FIRST = '<script type="module" src="../bridge/first.ts"></script>', HEAD = "<head>\n", MANIFEST = 'href="/manifest.webmanifest';
 
-/** next/client/index.html as this page: it starts with the way handed in, and an app is installed from it as from today's. */
+/** apps/web/client/index.html as this page: it starts with the way handed in, and an app is installed from it as from today's. */
 export function nextIndexHtml(html: string, env: Record<string, string | undefined> = {}): string {
   const isFirst = html.includes(FIRST);
-  for (const part of [isFirst ? FIRST : OWN, HEAD, MANIFEST]) if (html.split(part).length !== 2) throw new Error(`next/client/index.html must hold exactly one ${part.trim()}`);
+  for (const part of [isFirst ? FIRST : OWN, HEAD, MANIFEST]) if (html.split(part).length !== 2) throw new Error(`apps/web/client/index.html must hold exactly one ${part.trim()}`);
   return html.replace(OWN, '<script type="module" src="../bridge/main.ts"></script>')
     .replace(HEAD, () => `${HEAD}${[SHELL_META, `<meta name="ovis-door" content="1" />`, ...isFirst ? [`<meta name="${NEXT_META}" content="1" />`] : [], ...env["OVIS_BEFORE_SHELL"] ? [BEFORE_MARK] : [], ...accountMetas(env)].map((meta) => `    ${meta}\n`).join("")}`)
     // of the scope of its PC, or of the origin where none is known yet
@@ -30,10 +30,10 @@ export function nextIndexHtml(html: string, env: Record<string, string | undefin
  */
 const nameConnection: IndexHtmlTransformHook = (_html, { bundle, chunk }) => {
   const chunks = Object.values(bundle ?? {}).flatMap((file) => file.type === "chunk" ? file : []), of = (name: string): string[] => [name, ...chunks.find(({ fileName }) => fileName === name)?.imports.flatMap(of) ?? []];
-  const connection = chunks.find(({ facadeModuleId }) => facadeModuleId?.replaceAll("\\", "/").endsWith("/next/bridge/pcs.ts"));
+  const connection = chunks.find(({ facadeModuleId }) => facadeModuleId?.replaceAll("\\", "/").endsWith("/apps/web/bridge/pcs.ts"));
   if (!connection || !chunk) throw new Error("the new page's connection has no file of its own");
   // a file that the entry imports runs before it, and the client would start without the way that the entry hands in
-  if (!chunk.moduleIds.some((id) => id.replaceAll("\\", "/").endsWith("/next/client/way.ts"))) throw new Error("the new page would read its way before that is handed in: next/client/way.ts is to stand in the entry itself (next/bridge/chunks.ts)");
+  if (!chunk.moduleIds.some((id) => id.replaceAll("\\", "/").endsWith("/apps/web/client/way.ts"))) throw new Error("the new page would read its way before that is handed in: apps/web/client/way.ts is to stand in the entry itself (apps/web/bridge/chunks.ts)");
   return [...new Set(of(connection.fileName))].filter((name) => !of(chunk.fileName).includes(name)).map((name): HtmlTagDescriptor => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `/${name}` }, injectTo: "head" }));
 };
 

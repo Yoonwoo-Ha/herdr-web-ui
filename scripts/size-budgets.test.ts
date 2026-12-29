@@ -7,7 +7,7 @@ import { dirname, join, relative } from "node:path";
 import { parseWorkflow, root } from "./shell-workflow-rules.ts";
 import { BudgetsError, checkInitialJs, initialChunks, loadBudgets, type Budgets, type Manifest } from "./size-budgets.ts";
 
-// a manifest of the shape `vite build next/client --manifest` writes: the page's entry, a chunk it imports statically
+// a manifest of the shape `vite build apps/web/client --manifest` writes: the page's entry, a chunk it imports statically
 // (and one that chunk imports), and a lazy surface the entry only imports dynamically
 const MANIFEST: Manifest = {
   "index.html": { file: "assets/index-a.js", isEntry: true, imports: ["_runtime-b.js"], dynamicImports: ["src/Settings.tsx"], css: ["assets/index-a.css"] },
@@ -134,7 +134,7 @@ describe("size budgets", () => {
   const uncovered = (paths: Iterable<string>, patterns: string[]): string[] => [...paths].filter((path) => !patterns.some((pattern) => new Bun.Glob(pattern).match(path))).sort();
 
   for (const [workflow, entries, extra] of [
-    ["size-budgets.yml", ["next/client/main.tsx", "next/bridge/served.ts", "next/bridge/vite.config.ts"], ["next/client/index.html"]],
+    ["size-budgets.yml", ["apps/web/client/main.tsx", "apps/web/bridge/served.ts", "apps/web/bridge/vite.config.ts"], ["apps/web/client/index.html"]],
   ] as const) {
     test(`${workflow} runs for a change to anything its budgeted output is built from`, () => {
       const patterns = filters(workflow);

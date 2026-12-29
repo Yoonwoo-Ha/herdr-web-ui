@@ -210,7 +210,7 @@ export function claudePrints(argv: readonly string[] | null | undefined): boolea
   return false;
 }
 
-/** Whether this is a Claude that somebody types to, by its own name, its version's path, or its package behind node or bun. next/agents/claude/program.ts says the same for the new screens. */
+/** Whether this is a Claude that somebody types to, by its own name, its version's path, or its package behind node or bun. packages/agents/claude/program.ts says the same for the new screens. */
 export function claudeOwnsTerminal(argv: readonly string[]): boolean {
   const [program = "", ...rest] = argv;
   if (claudeFedByProgram(argv) || claudePrints(argv)) return false;

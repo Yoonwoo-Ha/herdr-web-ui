@@ -58,8 +58,9 @@ describe("the tests that need a real hc", () => {
   });
 
   it("have the new Ovis's integration tests beside them: the merge queue runs no Integration tests for a change to next/ alone", () => {
-    const own = suiteTestFiles(testFiles(root), "integration", { timings: {} }).filter((path) => /^(next|scripts\/compare)\//.test(path));
+    const own = suiteTestFiles(testFiles(root), "integration", { timings: {} }).filter((path) => /^(apps\/web|packages\/(?:api|agents|wire)|scripts\/compare)\//.test(path));
     expect(own).toContain("scripts/compare/compare.contract.test.ts");
+    expect(own).toContain("packages/api/talk.contract.test.ts");
     expect(own.filter((path) => !liveJob(ciWorkflow).includes(`./${path}`)), "Name these in ci.yml's herdr-core live contract job").toEqual([]);
   });
 

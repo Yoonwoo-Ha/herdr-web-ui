@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import type { Counts, Updates } from "../../../next/protocol/updates.ts";
+import type { Counts, Updates } from "../../../packages/wire/updates.ts";
 import type { TelemetryStatus } from "../../../packages/protocol/telemetry.ts";
 import { unmanagedUpdateStatus, type UpdateStatus } from "../../../packages/protocol/update.ts";
 

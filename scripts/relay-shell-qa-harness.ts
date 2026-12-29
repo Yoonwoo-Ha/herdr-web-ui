@@ -83,7 +83,7 @@ export async function relayShellHarness(tree: RelayServerTree) {
   const laneShell = process.env["SHELL_DIR"];
   if (laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
   else {
-    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "next/client", "--config", "next/bridge/shell.vite.config.ts", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web/client", "--config", "apps/web/bridge/shell.vite.config.ts", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
     // nothing else runs yet that would have to be ended
     if (built.exitCode !== 0) {
       rmSync(shellDir, { recursive: true, force: true });
@@ -301,7 +301,7 @@ export async function relayShellHarness(tree: RelayServerTree) {
   const started = Date.now();
   const note = (line: string): void => { report.push(`[${((Date.now() - started) / 1000).toFixed(1)}s] ${line}`); };
 
-  /** Saved PCs, written as next/bridge/lib/relay/device.ts writes them, with a real non-extractable key. */
+  /** Saved PCs, written as apps/web/bridge/lib/relay/device.ts writes them, with a real non-extractable key. */
   const seed = async (page: Page, entries: Seeded[]): Promise<void> => {
     await page.evaluate(async (entries) => {
       const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);

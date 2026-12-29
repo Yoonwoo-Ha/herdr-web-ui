@@ -92,7 +92,7 @@ async function keepShell(response, spare, page = "/") {
   }
   await cache.put(page, response);
   const files = await caches.open(FILES);
-  // "ovis-next" is the cache of the new screens' part of this worker (next/client/sw.js)
+  // "ovis-next" is the cache of the new screens' part of this worker (apps/web/client/sw.js)
   const names = (await caches.keys()).filter((name) => name !== CACHE && name !== FILES && name !== spare && name !== "ovis-next");
   const retired = [];
   for (const name of names) {
@@ -247,7 +247,7 @@ async function relayResourceResponse(event, target) {
   return new Response("Open this PC in Ovis to load its files.", { status: 503, headers: { "cache-control": "no-store" } });
 }
 
-/** This app's page. The new screens' part of this worker asks for it too, until it keeps one of theirs (next/client/sw.js). */
+/** This app's page. The new screens' part of this worker asks for it too, until it keeps one of theirs (apps/web/client/sw.js). */
 async function earlierPage(event) {
   const { request } = event, url = new URL(request.url);
   const page = pageOf(url.pathname);
@@ -281,7 +281,7 @@ async function earlierPage(event) {
 const NEW_OVIS = /^\/(?:next|(?:pc\/[^/]+\/)?v1)(?:\/|$)/;
 /** Whether a build put the new screens' part of this worker behind it (scripts/service-worker-build.ts). */
 const HAS_SCREENS = false;
-/** The screens of the new Ovis on the page of a PC, which its part of this worker opens (next/client/sw.js). */
+/** The screens of the new Ovis on the page of a PC, which its part of this worker opens (apps/web/client/sw.js). */
 const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|file|settings|new)(?:\/.*)?)?)$/;
 
 self.addEventListener("fetch", (event) => {
@@ -338,7 +338,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 // In the hosted shell every PC has a worker of its own, scoped to `/s/<server_id>/`
-// (next/bridge/lib/shellMode.ts), with its own subscription: only that PC pushes to it, and
+// (apps/web/bridge/lib/shellMode.ts), with its own subscription: only that PC pushes to it, and
 // only that PC's windows are this worker's to tell or to open.
 
 function shellServerId() {
@@ -424,7 +424,7 @@ async function answerFromAlert(data, index) {
 
 const latestAlerts = new Map();
 
-// The new screens' part of this worker (next/client/sw.js, which scripts/service-worker-build.ts puts behind this one)
+// The new screens' part of this worker (apps/web/client/sw.js, which scripts/service-worker-build.ts puts behind this one)
 // shows and opens the alerts they send, which alone have a mark.
 const ofNewScreens = (alert) => typeof alert?.mark === "string";
 /** Whether the new screens were the last to subscribe this device: their part tells the PC its new address then. */

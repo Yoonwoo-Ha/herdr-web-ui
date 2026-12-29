@@ -36,9 +36,9 @@ const PLANTS: readonly Plant[] = [
   { project: "apps/relay/tsconfig.bun.json", file: "apps/relay/bun.ts", ...usesDom },
   { project: "tsconfig.server.json", file: "apps/host/index.ts", ...usesDom },
   { project: "tsconfig.server.json", file: "apps/host/index.ts", ...setsUndefined },
-  { project: "next/bridge/lib/tsconfig.json", file: "next/bridge/lib/nativeApp.ts", ...callsBun },
-  { project: "next/bridge/tsconfig.json", file: "next/bridge/way.ts", ...callsBun },
-  { project: "next/bridge/tsconfig.json", file: "next/bridge/way.ts", ...setsUndefined },
+  { project: "apps/web/bridge/lib/tsconfig.json", file: "apps/web/bridge/lib/nativeApp.ts", ...callsBun },
+  { project: "apps/web/bridge/tsconfig.json", file: "apps/web/bridge/way.ts", ...callsBun },
+  { project: "apps/web/bridge/tsconfig.json", file: "apps/web/bridge/way.ts", ...setsUndefined },
 ];
 
 // These projects run with `bun check -p` alongside tsconfig.build.json, which must still pass.
@@ -178,8 +178,8 @@ describe("bun run typecheck's environments", () => {
     const expected = PLANTS.map((probe) => plant(root, probe));
     const file = "packages/protocol/user-home.ts";
     const imported = plant(root, {
-      project: "next/bridge/tsconfig.json", file: "next/bridge/way.ts",
-      source: `import "../../${file}";`, error: "TS6307",
+      project: "apps/web/bridge/tsconfig.json", file: "apps/web/bridge/way.ts",
+      source: `import "../../../${file}";`, error: "TS6307",
     });
     // The import can also cross rootDir (TS6059) and expose Node-only names inside the imported file.
     const secondary = (issue: Diagnostic) => issue.project === imported.project && (

@@ -22,7 +22,7 @@
   "apps/host/services/machines/ssh-lookup.test.ts": 2,
   "apps/host/services/telemetry.test.ts": 48,
   "apps/host/platform/transcript-reader.test.ts": 15,
-  "next/bridge/lib/notifications.test.ts": 1,
-  "next/bridge/lib/relay/directSocket.test.ts": 16,
+  "apps/web/bridge/lib/notifications.test.ts": 1,
+  "apps/web/bridge/lib/relay/directSocket.test.ts": 16,
   "scripts/service-worker.test.ts": 1
 }

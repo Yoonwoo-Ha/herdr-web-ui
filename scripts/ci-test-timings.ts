@@ -113,7 +113,7 @@ export function lastAttemptArtifacts(names: readonly string[], kind: RegExp): st
 }
 
 export function testFiles(cwd = repo): string[] {
-  const roots = ["scripts", "apps/browser-extension", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "packages", "next"];
+  const roots = ["scripts", "apps/browser-extension", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "packages", "apps/web"];
   return roots.flatMap((root) => [...new Bun.Glob(`${root}/**/*.test.{ts,tsx}`).scanSync({ cwd })]).map((file) => file.replaceAll(sep, "/")).sort();
 }
 

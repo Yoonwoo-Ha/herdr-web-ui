@@ -1,4 +1,4 @@
-import type { Host } from "../../../next/server/index.ts";
+import type { Host } from "../../../packages/api/index.ts";
 import { sidebarPinKey } from "../../../packages/protocol/attention.ts";
 import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import { type PreferencesChange, type SharedPreferences, sharedPreferencesBody } from "../../../packages/protocol/preferences.ts";
@@ -39,7 +39,7 @@ export function nextPins(kept: Kept): Pins {
   };
 }
 
-/** The panes of this PC that today's Ovis has locked, as its new screens take them over once (next/server/locks.ts). */
+/** The panes of this PC that today's Ovis has locked, as its new screens take them over once (packages/api/locks.ts). */
 export function lockedBefore(kept: Kept): string[] {
   const { settings: { agentLocks, lockedAgents }, pins = [] } = kept.get();
   return agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents.flatMap((key) => { const pin = pins.includes(key as string) && pinOf(key as string); return pin && pin.kind === "pane" && pin.pc === undefined ? [pin.id] : []; }) : [];

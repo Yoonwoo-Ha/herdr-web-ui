@@ -1,5 +1,5 @@
 name: New client on a real Ovis
-# next/ways/collie.ts, in Chromium and in WebKit: the real host, a herdr and a herdr-core of its own, the built client, and a
+# apps/web/ways/collie.ts, in Chromium and in WebKit: the real host, a herdr and a herdr-core of its own, the built client, and a
 # stand-in for claude. A pull request walks what has nothing of Collie: terminals on a real runtime, and that Collie leaves
 # nothing where it is off. Collie itself is a beta, and its walks take a quarter of an hour: they are walked once a day on
 # main, and on a branch by hand (`gh workflow run next-collie.yml --ref <branch>`). Not a required check; the merge queue does
@@ -10,7 +10,13 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'next/**'
+      - 'apps/web/client/**'
+      - 'apps/web/bridge/**'
+      - 'apps/web/demo/**'
+      - 'apps/web/ways/**'
+      - 'packages/api/**'
+      - 'packages/agents/**'
+      - 'packages/wire/**'
       - 'apps/host/herdr/**'
       - 'apps/host/herdr-core/**'
       - 'apps/host/index.ts'
@@ -66,12 +72,12 @@ jobs:
       - name: Install the browser
         run: bun node_modules/playwright-core/cli.js install --only-shell ${{ matrix.browser }}
       - name: Walk it with herdr
-        run: bun next/ways/collie.ts
+        run: bun apps/web/ways/collie.ts
         env:
           OVIS_WAYS_BROWSER: ${{ matrix.browser }}
       - name: Walk it with herdr-core
         if: '!cancelled()'
-        run: bun next/ways/collie.ts
+        run: bun apps/web/ways/collie.ts
         env:
           OVIS_WAYS_BROWSER: ${{ matrix.browser }}
           OVIS_WAYS_RUNTIME: herdr-core

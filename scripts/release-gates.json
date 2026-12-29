@@ -10,11 +10,11 @@
       },
       "requires": [
         {
-          "path": "next/bridge/lib/relay/transport.ts",
+          "path": "apps/web/bridge/lib/relay/transport.ts",
           "contains": "else directOnce(error);"
         },
         {
-          "path": "next/client/first.tsx",
+          "path": "apps/web/client/first.tsx",
           "contains": "data-offer-changed={blocked.blocked}"
         }
       ]

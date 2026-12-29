@@ -1,9 +1,9 @@
 /**
- * What the agent of a page did there last, for whoever is shown that page (next/protocol/v1.ts PageAct). It is kept in memory
+ * What the agent of a page did there last, for whoever is shown that page (packages/wire/v1.ts PageAct). It is kept in memory
  * for as long as the page is open, and no log has it. What was typed is in none of it, and of a secret field nothing but where
  * that is: `told` sees to it, which each act goes through, whatever way it came by.
  */
-import type { PageAct } from "../../../../next/protocol/v1.ts";
+import type { PageAct } from "../../../../packages/wire/v1.ts";
 
 /** So many of them are kept: whoever is shown one needs those that came right before and after it. */
 const MOST_ACTS = 10;

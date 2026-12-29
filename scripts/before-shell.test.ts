@@ -42,7 +42,7 @@ it("unpacks the archive that was pinned and no other", () => {
 });
 
 it.each(["index.html", "first.html"])("is named by %s of the new client, from where a PC that old is handed to it, in a build that has it alone", (page) => {
-  const html = readFileSync(join(import.meta.dir, "../next/client", page), "utf8");
+  const html = readFileSync(join(import.meta.dir, "../apps/web/client", page), "utf8");
   expect(nextIndexHtml(html, { OVIS_BEFORE_SHELL: "dist-shell.tar.gz" }).split(BEFORE_MARK).length).toBe(2);
   expect(nextIndexHtml(html, {})).not.toContain(BEFORE_MARK);
 });

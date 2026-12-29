@@ -327,7 +327,7 @@ jobs:
     name: Native macOS session identity
     needs: changes
     # its tests open nothing of next/, nor do those of Rust PTY host and Hook kill tests. Native Windows install stays for
-    # such a change: its `bun run build` builds next/client on Windows, as an install there does
+    # such a change: its `bun run build` builds apps/web/client on Windows, as an install there does
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false' && needs.changes.outputs.next_only != 'true'
     runs-on: macos-15
     timeout-minutes: 5
@@ -491,11 +491,11 @@ jobs:
             ./apps/host/herdr-core/terminal-env.contract.test.ts
             ./apps/host/herdr-core/runtime-owner.contract.test.ts
             ./packages/hc/socket-transport.live.test.ts
-            ./next/server/runtime.contract.test.ts
-            ./next/server/terminal.contract.test.ts
-            ./next/server/talk.contract.test.ts
-            ./next/server/terminals.contract.test.ts
-            ./next/server/layout.contract.test.ts
+            ./packages/api/runtime.contract.test.ts
+            ./packages/api/terminal.contract.test.ts
+            ./packages/api/talk.contract.test.ts
+            ./packages/api/terminals.contract.test.ts
+            ./packages/api/layout.contract.test.ts
           )
           # these read herdr's session as well: each an isolated test herdr of its own (the test-herdr preload), as one closes
           # every workspace it did not find there, never the browser scripts'

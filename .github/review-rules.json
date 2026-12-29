@@ -36,26 +36,26 @@
     "check": "apps/host/services/notify/push.test.ts > push state > refuses a malformed key file instead of rotating the key under every device"
   },
   {
-    "path": "{next/client,next/bridge,packages/terminal}/**",
+    "path": "{apps/web/client,apps/web/bridge,packages/terminal}/**",
     "rule": "What was typed without a connection goes in once and in its order, an Enter never by itself, or it is left to the person.",
     "check": [
-      "next/client/terminal/connection.test.ts > keeps what was typed in its order, also what went past the rest and was lost with its line",
-      "next/client/terminal/connection.test.ts > types what was pressed before the first screen as it is, and leaves an Enter of a gap to the person, with all that came after it",
-      "next/client/terminal/connection.test.ts > leaves to the person what is long ago, and an answer that no screen shows"
+      "apps/web/client/terminal/connection.test.ts > keeps what was typed in its order, also what went past the rest and was lost with its line",
+      "apps/web/client/terminal/connection.test.ts > types what was pressed before the first screen as it is, and leaves an Enter of a gap to the person, with all that came after it",
+      "apps/web/client/terminal/connection.test.ts > leaves to the person what is long ago, and an answer that no screen shows"
     ]
   },
   {
-    "path": "{next/client,next/bridge,packages/terminal}/**",
+    "path": "{apps/web/client,apps/web/bridge,packages/terminal}/**",
     "rule": "Render the append-only PTY stream with term.write.",
-    "review-only": "It names one call, and drawing fidelity shows only in a browser: next/ways walks what a terminal draws, but no unit test pins how."
+    "review-only": "It names one call, and drawing fidelity shows only in a browser: apps/web/ways walks what a terminal draws, but no unit test pins how."
   },
   {
-    "path": "{next/client,next/bridge,packages/terminal}/**",
+    "path": "{apps/web/client,apps/web/bridge,packages/terminal}/**",
     "rule": "Keep observe and ended panes read-only.",
-    "review-only": "next/server/terminals.contract.test.ts holds a device that may only look to typing nothing, over each runtime, so its names are made as it runs and cannot be named here; next/ways walks what the page offers there."
+    "review-only": "packages/api/terminals.contract.test.ts holds a device that may only look to typing nothing, over each runtime, so its names are made as it runs and cannot be named here; apps/web/ways walks what the page offers there."
   },
   {
-    "path": "{next/client,next/bridge,packages/terminal}/**",
+    "path": "{apps/web/client,apps/web/bridge,packages/terminal}/**",
     "rule": "Preserve IME input and native clipboard behavior.",
     "review-only": "IME and the native clipboard differ by browser and OS; terminalInput/composition.test.ts and clipboard.test.ts hold named cases, but no check covers that matrix."
   },

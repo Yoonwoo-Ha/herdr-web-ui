@@ -175,7 +175,7 @@ const READS = new Set(["/api/fs/file", "/api/fs/text", "/api/workspace/diff/file
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const BROWSER_PANEL = /^\/api\/browser-panels\/([^/]+)/;
 
-/** What somebody does with the web page beside a pane in the new screens (next/protocol/v1.ts BrowserInput): never where it goes, or what is written there. */
+/** What somebody does with the web page beside a pane in the new screens (packages/wire/v1.ts BrowserInput): never where it goes, or what is written there. */
 export interface PageFrame { type: `browser-${"input" | "open" | "take" | "give" | "close"}`; pane_id: string; machine_id?: string }
 /** The frames of a connection that act on a pane; the typing ones are logged once per pause. */
 const TYPING = new Set(["input", "keys", "insert", "browser-input"]);

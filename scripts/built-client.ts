@@ -94,7 +94,7 @@ async function buildForRun(what: string, root: string, env: Record<string, strin
     // lock another run's build in this checkout holds (https://vite.dev/guide/cli#process-locks)
     const vite = [join(root, "node_modules", "vite", "bin", "vite.js"), join(root, "node_modules", ".bin", "vite")].find(isFile);
     if (vite === undefined) throw new Error(`${what}: no Vite installed in ${root}: run bun install`);
-    const child = Bun.spawn([process.execPath, vite, "build", "next/client", "--config", "next/bridge/vite.config.ts", "--outDir", join(dist, "next"), "--emptyOutDir", "--bypass-lock"], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn([process.execPath, vite, "build", "apps/web/client", "--config", "apps/web/bridge/vite.config.ts", "--outDir", join(dist, "next"), "--emptyOutDir", "--bypass-lock"], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     builds.add(child);
     void child.exited.then(() => builds.delete(child));
     const [out, err, code] = await Promise.all([tee(child.stdout, process.stdout), tee(child.stderr, process.stderr), child.exited]);

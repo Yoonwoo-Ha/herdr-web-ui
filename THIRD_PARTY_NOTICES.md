@@ -76,7 +76,7 @@ bounded private storage and absent-only response defaults.
 
 ## Agent of Empires IME rewrite sequences
 
-The dictation hypotheses and SwiftKey word-commit sequences in `next/ways/ways.typing.ts` adapt the test
+The dictation hypotheses and SwiftKey word-commit sequences in `apps/web/ways/ways.typing.ts` adapt the test
 sequences of
 [`agent-of-empires/agent-of-empires`](https://github.com/agent-of-empires/agent-of-empires),
 `web/tests/live-terminal-ime-rewrite.spec.ts` and
@@ -182,7 +182,7 @@ The sidebar's label filter (`src/lib/sidebarFilter.ts`) adapts the idea of
 `web/src/components/sidebar/filterGroups.ts` at revision
 `b3141c8a310338dedf87ebbd13a0d67ecd69030d`, that a sidebar row survives a typed filter when it, a
 header over it or a row under it matches; its substring matcher, facets and sunk/trash semantics are
-not taken over. `next/bridge/lib/pushHealth.ts` adapts its push health classifier (`web/src/lib/pushHealth.ts`)
+not taken over. `apps/web/bridge/lib/pushHealth.ts` adapts its push health classifier (`web/src/lib/pushHealth.ts`)
 at the same revision. Under the MIT License printed above, with this copyright notice:
 
 ```
@@ -231,7 +231,7 @@ carried along by app.ovis.sh and the phone apps, for PCs that still run it.
 - `src/lib/paletteFolders.ts`, `src/components/CommandPalette.tsx` <-
   `apps/web/src/components/CommandPalette.logic.ts`,
   `packages/client-runtime/src/state/filesystem.ts`
-- `src/components/ImageLightbox.tsx`, `src/lib/imageViewer.ts`, `next/bridge/lib/clipboard.ts` <-
+- `src/components/ImageLightbox.tsx`, `src/lib/imageViewer.ts`, `apps/web/bridge/lib/clipboard.ts` <-
   `apps/web/src/components/chat/ZoomableImage.tsx`,
   `apps/web/src/components/chat/ExpandedImageDialog.tsx`,
   `apps/web/src/components/chat/ExpandedImagePreview.ts`,
@@ -265,7 +265,7 @@ carried along by app.ovis.sh and the phone apps, for PCs that still run it.
   `apps/web/src/components/chat/MessagesTimeline.logic.ts`,
   `apps/web/src/components/chat/MessagesTimeline.tsx`
 - `src/components/ComposerModel.tsx`, `src/components/ComposerModel.css`,
-  `next/client/picker.tsx`, `src/components/ModelPicker.tsx`, `src/components/ModelPickerChoices.tsx`,
+  `apps/web/client/picker.tsx`, `src/components/ModelPicker.tsx`, `src/components/ModelPickerChoices.tsx`,
   `src/lib/modelPicker.ts` <-
   `apps/web/src/components/chat/ModelPickerContent.tsx`,
   `apps/web/src/components/chat/ModelPickerSidebar.tsx`,
@@ -1725,8 +1725,8 @@ unchanged, plus `pretendard-hangul.css` which aliases the 86 Hangul-bearing chun
 blocks. It is the app's interface, chat and terminal Hangul typeface, under the SIL Open Font
 License 1.1 below (the package's `dist/LICENSE.txt`).
 
-`next/client/fonts/sans/` is a modified version, under the same license and, as that asks, under
-another name: "Ovis Sans". `next/client/fonts/cut.py` cuts it out of `public/variable/PretendardVariable.ttf`
+`apps/web/client/fonts/sans/` is a modified version, under the same license and, as that asks, under
+another name: "Ovis Sans". `apps/web/client/fonts/cut.py` cuts it out of `public/variable/PretendardVariable.ttf`
 of the 1.3.9 release: the weights from 400 up and the 12,029 letters that the web font has, in 33 files.
 
 ```
@@ -1934,7 +1934,7 @@ See [./licenses](./licenses) for licenses of code being used in the repo:
 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) v2.304 release, unchanged. They draw the
 terminal's Latin and the code in the chat and the interface (the stylesheet loads them under the family
 name "JetBrains Mono Web"), under the SIL Open Font License 1.1 below (the release's `OFL.txt`).
-`next/client/fonts/JetBrainsMono-Regular.woff2` is the same file; it draws the boxes and lines agents write in the new client.
+`apps/web/client/fonts/JetBrainsMono-Regular.woff2` is the same file; it draws the boxes and lines agents write in the new client.
 
 ```
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
@@ -2125,7 +2125,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## The new client's Markdown and code
 
-The new client (`next/client`) reads an agent's Markdown with [marked](https://github.com/markedjs/marked) 18.4.4, under
+The new client (`apps/web/client`) reads an agent's Markdown with [marked](https://github.com/markedjs/marked) 18.4.4, under
 the license printed in full under "marked" below, and
 [marked-cjk-friendly](https://github.com/tats-u/markdown-cjk-friendly) 0.1.4, under the MIT license printed above, with this
 copyright notice: `Copyright (c) 2024 Tatsunori Uchino, and authors and contributors of original packages`. It colours code
@@ -2139,7 +2139,7 @@ Copyright 2024 Mozilla Foundation, under the Apache License 2.0, whose full text
 (MIT). The image decoders the build copies to `assets/pdfjs-wasm/` keep their own licenses, in
 `node_modules/pdfjs-dist/wasm/`: the JBIG2 decoder from PDFium (BSD-3-Clause) and OpenJPEG
 (BSD-2-Clause), as compiled by pdf.js (Apache-2.0). The text layer's rules in
-`src/components/FileViewer.css` and `next/client/box/pdf.css` are adapted from pdf.js's `web/pdf_viewer.css`
+`src/components/FileViewer.css` and `apps/web/client/box/pdf.css` are adapted from pdf.js's `web/pdf_viewer.css`
 (Apache-2.0). The new client's build also copies the decoders and pdf.js's character maps (`node_modules/pdfjs-dist/cmaps/`,
 a packed form of Adobe's) to `next/assets/pdfjs-<version>/`. The character maps carry this notice:
 
@@ -2934,14 +2934,14 @@ SOFTWARE.
 
 ## Pierre's file icons
 
-The new client's signs for kinds of files (`next/client/kinds/`) are the VS Code Icons that
+The new client's signs for kinds of files (`apps/web/client/kinds/`) are the VS Code Icons that
 [`@pierre/trees`](https://github.com/pierrecomputer/pierre) 1.5.0 carries, under the MIT license printed above, with this
 copyright notice: `Copyright (c) 2026 The Pierre Computer Company`. `diff.svg`, `pdf.svg` and `video.svg` are
 [Lucide](#lucide)'s.
 
 ## Signs of sites
 
-The signs before links in the new client (`next/client/sites/`) are 22 drawings of [Simple Icons](https://github.com/simple-icons/simple-icons)
+The signs before links in the new client (`apps/web/client/sites/`) are 22 drawings of [Simple Icons](https://github.com/simple-icons/simple-icons)
 16.42.0, which gives its files to the public domain under CC0 1.0. Each is set in one colour. The signs are trademarks of their
 owners, who neither make nor endorse Ovis; each stands only before a link to its owner's own site. Where a drawing has terms
 of its own, or its owner says how others may use it:
@@ -3043,7 +3043,7 @@ SOFTWARE.
 
 ## Orca
 
-Agent CLI update release feeds, installation-method detection, and updater safeguards in `next/server/updates.ts` are adapted from [Orca](https://github.com/stablyai/orca):
+Agent CLI update release feeds, installation-method detection, and updater safeguards in `packages/api/updates.ts` are adapted from [Orca](https://github.com/stablyai/orca):
 
 ```
 MIT License

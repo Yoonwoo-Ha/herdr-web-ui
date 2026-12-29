@@ -12,7 +12,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
-import { PAGE_DRAWS } from "../next/protocol/page.ts";
+import { PAGE_DRAWS } from "../packages/wire/page.ts";
 import { BEFORE_PAGE, BEFORE_RENDER } from "./before-shell.ts";
 import { PUBLIC } from "./site-root.ts";
 import { RENDER_HOST_HTML, RENDER_PATH } from "../packages/protocol/render-host.ts";
@@ -87,7 +87,7 @@ export const RENDER_DOCUMENT = "/render";
 
 /** The page of the new screens, in a build that has them. */
 export const NEXT_PAGE = "next.html";
-/** And the one before any PC is known: signing in and pairing (next/bridge/first.ts). */
+/** And the one before any PC is known: signing in and pairing (apps/web/bridge/first.ts). */
 export const FIRST_PAGE = "first.html";
 
 /**
@@ -148,7 +148,7 @@ export function shellHeaders(before = false): string {
     "  Content-Type: application/json",
     "",
     ...["/", "/index.html", "/sw.js", "/manifest.webmanifest", "/s/*", ...[NEXT_PAGE, ...before ? [BEFORE_PAGE] : []].flatMap((page) => [`/${page.replace(".html", "")}`, `/${page}`])].flatMap((path) => [path, `  Cache-Control: ${REVALIDATE}`, ""]),
-    // the mark that this browser held Ovis, from the host: a browser clearing the page's storage keeps it (next/bridge/lib/relay/keptStorage.ts)
+    // the mark that this browser held Ovis, from the host: a browser clearing the page's storage keeps it (apps/web/bridge/lib/relay/keptStorage.ts)
     KEPT_PATH,
     `  Set-Cookie: ${KEPT_SET_COOKIE}`,
     "  Cache-Control: no-store",

@@ -792,7 +792,7 @@ export function omoHeldRecord(folder: string, processes: readonly { pid: number;
   const files = names.filter((name) => (isNamed(name) || headerId(join(dir, name), roots, cwd) === id) && candidate(join(dir, name), roots, cwd)?.id === id);
   // to look through a large folder takes long enough for it to go on to another one
   if (holdersOf(dir, id).join() !== String(pid)) return undefined;
-  // the path that next/agents/pi/records.ts finds it by too: a folder may be a link to another
+  // the path that packages/agents/pi/records.ts finds it by too: a folder may be a link to another
   const real = realpathSync(dir), own = join(real, `0000-00-00T00-00-00-000Z_${id}.jsonl`);
   if (files.length === 1) return files[0]!.replace(/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_/, "\0") === `\0${id}.jsonl` ? join(real, files[0]!) : { path: join(real, files[0]!), as: own };
   return files.length === 0 && !named ? { begun: own } : undefined;

@@ -8,7 +8,7 @@ import { ANDROID_APP_FINGERPRINTS, APP_ID, IOS_APP_ID, MISSING_ASSET_PAGE, RENDE
 
 const root = join(import.meta.dir, "..");
 /** The first page, and that of a PC. */
-const PAGES = ["first.html", "index.html"].map((page) => readFileSync(join(root, "next", "client", page), "utf8"));
+const PAGES = ["first.html", "index.html"].map((page) => readFileSync(join(root, "apps/web/client", page), "utf8"));
 const manifest = readFileSync(join(root, "apps", "web", "public", "manifest.webmanifest"), "utf8");
 
 function headerBlocks(text: string): Map<string, string[]> {

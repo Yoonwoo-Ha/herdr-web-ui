@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { openPage } from "../../../../next/bridge/lib/page.fixture.ts";
+import { openPage } from "../../../../apps/web/bridge/lib/page.fixture.ts";
 import type { GlHost } from "./host.ts";
 import { PanePlace } from "./place.ts";
 

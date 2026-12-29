@@ -1,6 +1,6 @@
 import { expect, it, spyOn } from "bun:test";
 import { join } from "node:path";
-import type { BrowserInput, BrowserWord } from "../../../next/protocol/v1.ts";
+import type { BrowserInput, BrowserWord } from "../../../packages/wire/v1.ts";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
 import { KEY_HEADER, type BrowserControl, type ControlFrame, type ControlState, type PageDialog } from "../../../packages/protocol/browser-control.ts";

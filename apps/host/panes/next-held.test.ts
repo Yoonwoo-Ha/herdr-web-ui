@@ -1,14 +1,14 @@
 import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { agentOf } from "../../../next/agents/index.ts";
-import { piRecords } from "../../../next/agents/pi/records.ts";
-import { Chats, nameOf } from "../../../next/server/chats.ts";
-import { Questions } from "../../../next/server/questions.ts";
-import { Receipts } from "../../../next/server/receipts.ts";
-import type { Input, Runtime } from "../../../next/server/runtime.ts";
-import { Talk } from "../../../next/server/talk.ts";
-import { Turns } from "../../../next/server/turns.ts";
+import { agentOf } from "../../../packages/agents/index.ts";
+import { piRecords } from "../../../packages/agents/pi/records.ts";
+import { Chats, nameOf } from "../../../packages/api/chats.ts";
+import { Questions } from "../../../packages/api/questions.ts";
+import { Receipts } from "../../../packages/api/receipts.ts";
+import type { Input, Runtime } from "../../../packages/api/runtime.ts";
+import { Talk } from "../../../packages/api/talk.ts";
+import { Turns } from "../../../packages/api/turns.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { omoSessionFolder } from "../agents/omo/omo.ts";
 import { holdSession } from "../agents/omo/session.fixture.ts";
@@ -25,7 +25,7 @@ it("keeps an OmO pane to the record its process holds, whatever its terminal sho
   const write = (id: string, ...said: string[]): void => writeFileSync(join(dir, `2026-12-28T00-00-00-000Z_${id}.jsonl`), [{ type: "session", id, cwd, timestamp: "2026-12-28T00:00:00.000Z" },
     ...said.map((text, at) => ({ type: "message", id: `${id}${at}`, parentId: at ? `${id}${at - 1}` : null, message: { role: at % 2 ? "assistant" : "user", content: [{ type: "text", text }] } }))].map((line) => `${JSON.stringify(line)}\n`).join(""));
   const hold = (id: string): void => { rmSync(join(dir, "session-holders"), { recursive: true, force: true }); holdSession(dir, id, process.pid, cwd); };
-  const line = readFileSync(new URL("../../../next/agents/omo/recordings/5.1.188-working-56.ansi", import.meta.url), "utf8"), typed: Input[] = [];
+  const line = readFileSync(new URL("../../../packages/agents/omo/recordings/5.1.188-working-56.ansi", import.meta.url), "utf8"), typed: Input[] = [];
   let terminal = "", busy = true;
   const none = (): never => { throw new Error("Only looks"); };
   const runtime: Runtime = proving({

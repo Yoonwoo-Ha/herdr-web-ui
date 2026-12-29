@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { stubGlobals } from "../../next/bridge/lib/test-helpers.ts";
+import { stubGlobals } from "../../apps/web/bridge/lib/test-helpers.ts";
 import { cellDimensions } from "./ghostty/cellMetrics.ts";
 import type { GhosttyTerminal } from "./ghostty/terminal.ts";
 import { fitLineHeight, terminalLineHeight } from "./terminalLineHeight.ts";

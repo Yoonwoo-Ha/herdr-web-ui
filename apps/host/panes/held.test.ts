@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { records } from "../../../next/agents/opencode/records.ts";
+import { records } from "../../../packages/agents/opencode/records.ts";
 import { heldBy } from "./next-held.ts";
 
 /** The two stores belong only to the child. No terminal or server of the developer is used. */

@@ -156,8 +156,8 @@ describe("what the browser loads", () => {
     const path = posix.normalize(posix.join(posix.dirname(file), specifier));
     return roleOf(path) ?? path;
   };
-  /** The one folder of the browser's that hands itself to the new client (next/client/way.ts); scripts/next-boundary.test.ts holds the rest of what it imports. */
-  const HANDS_IN = `${posix.dirname(within(web, "tsconfig.json"))}/`, isNew = (to: string): boolean => /^next\/(?:client|protocol)\//.test(to);
+  /** The one folder of the browser's that hands itself to the new client (apps/web/client/way.ts); scripts/next-boundary.test.ts holds the rest of what it imports. */
+  const HANDS_IN = `${posix.dirname(within(web, "tsconfig.json"))}/`, isNew = (to: string): boolean => /^(?:apps\/web\/client|packages\/wire)\//.test(to);
   const crossings = [...MAY_IMPORT.keys()].flatMap((own) =>
     // what builds the pages is no part of them
     under([own], "**/*.{ts,tsx,mjs,js}").filter((file) => !isTestCode(file) && !/vite\.config\.ts$/.test(file)).flatMap((file) =>
@@ -1434,7 +1434,7 @@ const packages = posix.dirname(HOME.shared);
 type Environment = "web" | "bun";
 const VENDOR = within(shared, "vendor/paseo-e2ee");
 /** The new Ovis: a folder of its own, built like a package (scripts/next-boundary.test.ts holds what it may import). */
-const NEXT = "next/tsconfig.bun.json";
+const NEXT = ["wire", "agents", "api"].map((name) => `packages/${name}/tsconfig.bun.json`);
 const build = JSON.parse(read("tsconfig.build.json")) as { files?: unknown; references?: { path: string }[] };
 /** The references of the project at `project`, as repository paths. */
 const referencesOf = (project: string, config: { references?: unknown }): string[] =>
@@ -1520,7 +1520,7 @@ describe("the packages' projects", () => {
     }
     for (const project of PACKAGE_PROJECTS.bun) {
       const { compilerOptions } = flavor(project);
-      expect([compilerOptions?.lib, compilerOptions?.types], `${project} has ES2022 and Bun's types alone: a package file the server imports must not use document or window.`).toEqual([["ES2022"], ["bun"]]);
+      expect([compilerOptions?.lib, compilerOptions?.types], `${project} has ${NEXT.includes(project) ? "ES2023" : "ES2022"} and Bun's types alone: a package file the server imports must not use document or window.`).toEqual([NEXT.includes(project) ? ["ES2023", "ESNext.Disposable"] : ["ES2022"], ["bun"]]);
     }
   });
 
@@ -1612,7 +1612,7 @@ describe("the server typecheck", () => {
       .toEqual([["ES2022"], ["bun"], []]);
     builds("tsconfig.server.json", options);
     const references = referencesOf("tsconfig.server.json", config);
-    expect([references.includes(VENDOR), references.filter((reference) => reference !== VENDOR && reference !== NEXT && !PACKAGE_PROJECTS.bun.includes(reference))], `The vendor sources load the DOM library themselves: tsconfig.server.json reads their built declarations through the project reference, never the sources, and reaches the packages and the new Ovis (next/) only through their Bun projects (each one's own tsconfig.bun.json), built without the DOM.`)
+    expect([references.includes(VENDOR), references.filter((reference) => reference !== VENDOR && !NEXT.includes(reference) && !PACKAGE_PROJECTS.bun.includes(reference))], `The vendor sources load the DOM library themselves: tsconfig.server.json reads their built declarations through the project reference, never the sources, and reaches the packages and the new Ovis (next/) only through their Bun projects (each one's own tsconfig.bun.json), built without the DOM.`)
       .toEqual([true, []]);
   });
 

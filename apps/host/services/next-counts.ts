@@ -1,6 +1,6 @@
-import type { Counting } from "../../../next/protocol/v1.ts";
-import type { Counts } from "../../../next/server/counts.ts";
-import { AGENTS, DONE, NOTICE, PRESSED, SHOWN } from "../../../next/protocol/counted.ts";
+import type { Counting } from "../../../packages/wire/v1.ts";
+import type { Counts } from "../../../packages/api/counts.ts";
+import { AGENTS, DONE, NOTICE, PRESSED, SHOWN } from "../../../packages/wire/counted.ts";
 import { TELEMETRY_COUNTERS, type TelemetryCounter, type TelemetryHarness, type TelemetryIngress, type TelemetryShown, telemetrySurface } from "../../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
 import type { TelemetryVisit } from "./telemetry-records.ts";

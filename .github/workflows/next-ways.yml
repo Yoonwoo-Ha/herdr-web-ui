@@ -1,19 +1,19 @@
 name: New client
-# The ways people use the new client (next/ways/ways.ts), at the size of a phone, on Chromium and on WebKit, the engine
+# The ways people use the new client (apps/web/ways/ways.ts), at the size of a phone, on Chromium and on WebKit, the engine
 # of every browser on an iPhone. Not a required check while /next is being built; the merge queue does not run it.
-# They are walked in parts, each on a runner of its own (OVIS_WAYS_PART; next/ways/all.test.ts holds the parts to be all of
+# They are walked in parts, each on a runner of its own (OVIS_WAYS_PART; apps/web/ways/all.test.ts holds the parts to be all of
 # them), so that all are done in about eight minutes: with WebKit in four parts one of them took twelve.
 # Getting ready costs each part about one.
 on:
   pull_request:
     paths:
-      - 'next/bridge/**'
-      - '!next/bridge/lib/**'
-      - 'next/client/**'
-      - 'next/demo/**'
-      - 'next/protocol/**'
-      - 'next/ways/**'
-      # what the client is built from beside its own folders. Of what it shares with today's client (next/bridge/lib) only what a page has
+      - 'apps/web/bridge/**'
+      - '!apps/web/bridge/lib/**'
+      - 'apps/web/client/**'
+      - 'apps/web/demo/**'
+      - 'packages/wire/**'
+      - 'apps/web/ways/**'
+      # what the client is built from beside its own folders. Of what it shares with today's client (apps/web/bridge/lib) only what a page has
       # before it reaches a PC by an account or a pairing, which no way does
       - 'packages/account/**'
       - 'packages/crypto/**'
@@ -22,8 +22,8 @@ on:
       - 'packages/protocol/**'
       - 'packages/sdk/**'
       - 'packages/terminal/**'
-      - 'next/bridge/lib/nextKept.ts'
-      - 'next/bridge/lib/relay/device.ts'
+      - 'apps/web/bridge/lib/nextKept.ts'
+      - 'apps/web/bridge/lib/relay/device.ts'
       - 'package.json'
       - 'bun.lock'
       - 'scripts/ci-drop-microsoft-apt.sh'
@@ -64,7 +64,7 @@ jobs:
       - name: Install the packages
         run: bun install --frozen-lockfile
       - name: Build the client as a PC serves it
-        run: bun --bun vite build next/client --config next/bridge/vite.config.ts
+        run: bun --bun vite build apps/web/client --config apps/web/bridge/vite.config.ts
       # letters of all languages come with it: without them a page of a PDF in Korean is empty
       - name: Install what the browser needs
         run: |
@@ -73,7 +73,7 @@ jobs:
       - name: Install the browser
         run: bun node_modules/playwright-core/cli.js install --only-shell ${{ matrix.browser }}
       - name: Walk them
-        run: bun next/ways/run.ts
+        run: bun apps/web/ways/run.ts
         env:
           OVIS_WAYS_BROWSER: ${{ matrix.browser }}
           OVIS_WAYS_PART: ${{ matrix.part }}

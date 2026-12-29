@@ -30,7 +30,7 @@ reviews:
         pending attaches and last-client cleanup. Observe clients must never send
         input or resize a pane. Tests mutate only owned panes and use temporary state directories.
         Malformed VAPID state must fail without rotating the key.
-    - path: '{next/client,next/bridge,packages/terminal}/**'
+    - path: '{apps/web/client,apps/web/bridge,packages/terminal}/**'
       instructions: >-
         What was typed without a connection goes in once and in its order, an Enter never by itself, or it is
         left to the person. Render the append-only PTY stream with term.write. Keep observe and ended panes

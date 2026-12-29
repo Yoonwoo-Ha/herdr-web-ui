@@ -45,7 +45,7 @@ describe("the models a pull request needs", () => {
     expect(names("app/shared.ts")).toEqual(["one"]);
     expect(names("app/kinds.ts")).toEqual(["one"]);
     expect(names("app/two.ts", "app/shared.ts")).toEqual(["one", "two"]);
-    expect(names("app/big.ts", "app/gone.ts", "README.md", "next/tsconfig.bun.json")).toEqual([]);
+    expect(names("app/big.ts", "app/gone.ts", "README.md", "packages/api/tsconfig.bun.json")).toEqual([]);
   }));
 
   it("runs every model where no file changed, or one that may change them all", () => withTempDir("tla-touched-", (root) => {

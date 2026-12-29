@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { ACCOUNT_NAME, type Hub, isOfHub, type UsageReport } from "../../../next/protocol/usage.ts";
+import { ACCOUNT_NAME, type Hub, isOfHub, type UsageReport } from "../../../packages/wire/usage.ts";
 import type { CLIProxyStatus } from "../../../packages/protocol/protocol.ts";
 import type { ProviderUsage, UsageReport as Told } from "../../../packages/protocol/usage.ts";
 

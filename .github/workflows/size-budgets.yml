@@ -1,13 +1,19 @@
 name: Size budgets
 # A pull request that can change the client's bundle builds it as a PC serves it and holds its initial module JS (the entry
 # chunk and every chunk it imports statically, from Vite's manifest; lazy chunks are not counted) to
-# scripts/size-budgets.json, raw as well as packed: next/ways/run.ts holds what comes over the line. Not a required check.
+# scripts/size-budgets.json, raw as well as packed: apps/web/ways/run.ts holds what comes over the line. Not a required check.
 # Every file the page's modules import must match a path below (scripts/size-budgets.test.ts).
 on:
   pull_request:
     paths:
-      - 'next/**'
-      - '!next/ways/**'
+      - 'apps/web/client/**'
+      - 'apps/web/bridge/**'
+      - 'apps/web/demo/**'
+      - 'apps/web/ways/**'
+      - 'packages/api/**'
+      - 'packages/agents/**'
+      - 'packages/wire/**'
+      - '!apps/web/ways/**'
       - 'packages/**'
       # the client is built with plugins from scripts/, and the check and its budgets live there
       - 'scripts/**'
@@ -39,6 +45,6 @@ jobs:
       - name: Install the packages
         run: bun install --frozen-lockfile
       - name: Build the web app with its manifest
-        run: bun --bun vite build next/client --config next/bridge/vite.config.ts --manifest
+        run: bun --bun vite build apps/web/client --config apps/web/bridge/vite.config.ts --manifest
       - name: Hold the initial JS to its budget
         run: bun scripts/size-budgets.ts web dist/next

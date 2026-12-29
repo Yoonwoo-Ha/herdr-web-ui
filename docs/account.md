@@ -41,8 +41,8 @@ they are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
   account in any order.
 - **Every client opens other account PCs directly.** Browsers and phone apps
   all use the same client-direct path (`OtherPcs` and `RelayTransport`,
-  [`next/bridge/lib/account/browserPcOpen.ts`](../next/bridge/lib/account/browserPcOpen.ts) and
-  [`next/bridge/lib/relay/otherPc.ts`](../next/bridge/lib/relay/otherPc.ts)) to open other PCs of
+  [`apps/web/bridge/lib/account/browserPcOpen.ts`](../apps/web/bridge/lib/account/browserPcOpen.ts) and
+  [`apps/web/bridge/lib/relay/otherPc.ts`](../apps/web/bridge/lib/relay/otherPc.ts)) to open other PCs of
   the account directly over the relay using the client's registered sign-in key, without proxying
   through the local host. That works even when this PC's own relay is off or not yet in the account.
 

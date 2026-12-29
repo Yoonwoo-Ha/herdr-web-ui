@@ -4,9 +4,9 @@
  * rules as for this PC itself (nextPath in ../access/auth.ts): the other PC only sees this one, which drives it.
  */
 import { LOCAL_MACHINE, pcServerId } from "../../../../packages/protocol/machines.ts";
-import type { Host, Until } from "../../../../next/server/index.ts";
-import type { Wired } from "../../../../next/server/terminals.ts";
-import { type OtherPc, OWN_CHROME, ViewerWord } from "../../../../next/protocol/v1.ts";
+import type { Host, Until } from "../../../../packages/api/index.ts";
+import type { Wired } from "../../../../packages/api/terminals.ts";
+import { type OtherPc, OWN_CHROME, ViewerWord } from "../../../../packages/wire/v1.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
 import { socketHandler } from "../../platform/socket-handler.ts";
@@ -102,7 +102,7 @@ export async function passOn(machines: Pick<MachineManager, "endpoint" | "kindOf
   const headers = pick(request.headers, ASKED);
   headers.set("authorization", `Bearer ${there.token}`);
   if (person) headers.set(PERSON_HEADER, "1");
-  // a stream of events and a file go on as long as somebody reads them, and a side question has a longer limit of its own there (next/server/aside.ts)
+  // a stream of events and a file go on as long as somebody reads them, and a side question has a longer limit of its own there (packages/api/aside.ts)
   const lasts = (request.method === "GET" ? /^\/v1\/(?:events|files|panes\/[^/]+\/writing)(?:\?|$)/ : /^\/v1\/panes\/[^/]+\/aside$/).test(path);
   // what only reads ends with its connection. Anything else is done there also without one
   const name = until && request.method !== "GET" ? crypto.randomUUID() : null;

@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * The PC's direct carriers for the hosted shell (next/bridge/lib/relay/directSocket.ts; docs/relay.md, "Direct on
+ * The PC's direct carriers for the hosted shell (apps/web/bridge/lib/relay/directSocket.ts; docs/relay.md, "Direct on
  * the same network"): a page on https cannot open plain `ws://`. Only the app's own origin may call it
  * (allowed), only `ws://<private or Tailscale IPv4>:<port>/v1/ws?v=1` opens (DirectSocket.carrier), at most two at once.
  * Noise inside the channel proves the PC: the address is only a hint.

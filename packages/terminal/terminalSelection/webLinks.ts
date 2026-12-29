@@ -17,7 +17,7 @@ const HOST = new RegExp(`^((?:https?://)?(?:\\[[\\da-f:]+\\]|[a-z\\d.-]*[a-z\\d]
 const PARTICLE = "(?:입니다|이에요|예요|이라고|라고|이고|이며|에서는|에서도|에서|에는|에도|에|으로|로|까지|부터|처럼|와|과|의|이|가|은|는|을|를|도|만)[.,:;!?\"')\\]}*~]*$";
 const WORD = new RegExp(`([/=][!-.0-<>-~]*[a-z\\d)\\]}"'*~])${PARTICLE}`, "i"), ROOT = new RegExp(`^(https?://[^/]+/)${PARTICLE}`, "i");
 
-/** Ends an http(s) address before Korean particles or CJK sentence punctuation right behind it, as next/client/address.ts does for the chat. */
+/** Ends an http(s) address before Korean particles or CJK sentence punctuation right behind it, as apps/web/client/address.ts does for the chat. */
 export function addressIn(text: string): string {
   let own = text.replace(SENTENCE, "$1");
   const shuts = new RegExp(`[${OPENS}]`, "u").test(own) ? "" : SHUTS;

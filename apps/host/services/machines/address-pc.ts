@@ -52,7 +52,7 @@ export class AddressPcRefused extends Error {
 
 /** A person asks for this, and no agent of this PC. */
 export const PERSON_HEADER = "x-ovis-person";
-/** What the new Ovis edits files with (next/protocol/v1.ts), and by which it knows a person, beside what the relay carries. */
+/** What the new Ovis edits files with (packages/wire/v1.ts), and by which it knows a person, beside what the relay carries. */
 const FORWARDED = [...REQUEST_HEADERS, "if-match", PERSON_HEADER], ANSWERED = [...RESPONSE_HEADERS, "allow"];
 
 const PAIR_MS = 15_000;

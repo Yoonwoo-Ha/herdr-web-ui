@@ -30,7 +30,7 @@ await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (
   // the hosted shell that a lane built for this run; run by itself the script builds its own
   const repo = join(import.meta.dir, ".."), laneShell = process.env["SHELL_DIR"], shellDir = laneShell || join(root, "shell");
   if (!laneShell) {
-    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "next/client", "--config", "next/bridge/shell.vite.config.ts", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web/client", "--config", "apps/web/bridge/shell.vite.config.ts", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
     if (built.exitCode !== 0) throw new Error(`the shell did not build (exit ${built.exitCode})`);
   }
   const limits = { perAddressPerMinute: 10_000, globalPerMinute: 10_000 };

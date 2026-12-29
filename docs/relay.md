@@ -249,10 +249,10 @@ characters), which the phone lists the PC under, and optionally ranked `direct` 
 (Tailscale first, then private RFC 1918 LAN addresses; never `169.254.*` link-local addresses)
 ([`packages/mux/relay-offer.ts`](../packages/mux/relay-offer.ts)). It sits in the link's fragment, which
 browsers never send to a server, and the app takes it off the address bar before anything else runs
-([`next/bridge/first.ts`](../next/bridge/first.ts)). Since a PC's `server_id` is worked out from
+([`apps/web/bridge/first.ts`](../apps/web/bridge/first.ts)). Since a PC's `server_id` is worked out from
 its public key, a link whose key doesn't give its `server_id` can't be that PC's: the app refuses it
 every time it's opened or pasted, before any connection, and saves or removes no key
-(`forgedOffer` in [`next/bridge/lib/relay/shellState.ts`](../next/bridge/lib/relay/shellState.ts)). The code is the same kind the Devices group
+(`forgedOffer` in [`apps/web/bridge/lib/relay/shellState.ts`](../apps/web/bridge/lib/relay/shellState.ts)). The code is the same kind the Devices group
 shows: six digits, good for ten minutes, spent after five wrong tries. The PC makes at most 10
 pairing codes in 10 minutes, and after 20 failed relay pairings in 10 minutes it takes none for the
 next 10: a pairing tried then ends with `auth_failed`, and the phone shows **That pairing code no
@@ -574,7 +574,7 @@ it, and the identity reset is refused.
    After an attempt that waited its whole time at the relays for a PC that is away, a page on screen asks again
    after 1 second; a hidden one, and one a relay turned away because too many wait there, keep their
    growing wait. A resume waits by the same rule
-   ([`next/bridge/lib/relay/transport.ts`](../next/bridge/lib/relay/transport.ts)).
+   ([`apps/web/bridge/lib/relay/transport.ts`](../apps/web/bridge/lib/relay/transport.ts)).
 3. **Handshake.** The phone and the PC run the Noise NK handshake over those sockets, with the PC's
    public key from the QR code.
 4. **Admission.** Inside the encrypted channel they speak Ovis Mux v1. The phone sends `HELLO`
@@ -591,7 +591,7 @@ it, and the identity reset is refused.
    on the PC, with at most four for one device key. A fifth session for that device closes one with
    `resource_exhausted`: first one the PC holds for a resume, then the oldest by sign-in order, not by the order their sockets opened.
    Every window of a browser is the same device, so a fifth window takes the place of another
-   ([`next/bridge/lib/relay/pcPlace.ts`](../next/bridge/lib/relay/pcPlace.ts)). A window in the background
+   ([`apps/web/bridge/lib/relay/pcPlace.ts`](../apps/web/bridge/lib/relay/pcPlace.ts)). A window in the background
    that lost its place waits until it is shown. A window on screen comes back by itself after 1 to 3 seconds, at most
    once in two minutes: it takes the place of the next one, until that is a window in the background. Hidden before it is back,
    it waits as well.
@@ -836,7 +836,7 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
   and `X-Frame-Options: SAMEORIGIN`.
 - **Without it.** Where no service worker that speaks this protocol controls the page, the app
   fetches the whole file through the relay and shows a `blob:` copy of at most 64 MiB
-  (`RELAY_BLOB_LIMIT` in `next/bridge/lib/relay/resources.ts`). Text, source and Markdown files don't take this
+  (`RELAY_BLOB_LIMIT` in `apps/web/bridge/lib/relay/resources.ts`). Text, source and Markdown files don't take this
   path: the viewer reads them through the mux and shows them as usual. Of the rest, only pictures,
   videos, sounds and PDFs open in place this way. Any other raw file, SVG pictures included, comes down as a download, since a
   `blob:` copy would run with the app's own address. For a larger file the viewer says "Too large
@@ -848,11 +848,11 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
   alone. Until you press **Run scripts** above the page, the host draws it in a frame of its own
   that allows no script (`sandbox=""`), so nothing in the page runs; after the press it writes the
   page into its own document. A tab beside a pane remembers the press for that file in this browser
-  until **Stop scripts** ([`next/client/box/page.tsx`](../next/client/box/page.tsx)). The host's Content-Security-Policy is the PC's policy for rendered
+  until **Stop scripts** ([`apps/web/client/box/page.tsx`](../apps/web/client/box/page.tsx)). The host's Content-Security-Policy is the PC's policy for rendered
   pages (`pagePolicy(null)`), so the page's inline scripts run once you asked for them, while the
   sandbox's opaque origin keeps it away from the app, its device keys and the relay connection.
   The new screens have their pages drawn by a second script in that same document, always in a frame inside it and
-  under a policy of their own ([`next/protocol/page.ts`](../next/protocol/page.ts)). That policy lets a page ask nobody
+  under a policy of their own ([`packages/wire/page.ts`](../packages/wire/page.ts)). That policy lets a page ask nobody
   for anything. In Safari a page whose scripts run can still send out what it and the files put into it contain, in the names
   of the servers it has the browser connect to. Only Chrome, from version 152 on, can be told to open no such connection, so
   everywhere else, and in a phone app that brings the client along, the line beside **Run scripts** says it.
@@ -894,7 +894,7 @@ A phone has one connection to the PC, so the mux shares it out:
   order, at most 64 of them, each for up to 30 seconds. A request past either limit fails with an
   error rather than hanging, and so does one cancelled while it waits. When the connection drops,
   every waiting request fails; none is sent again over the next connection, so a `POST` never runs
-  twice ([`next/bridge/lib/relay/transport.ts`](../next/bridge/lib/relay/transport.ts)).
+  twice ([`apps/web/bridge/lib/relay/transport.ts`](../apps/web/bridge/lib/relay/transport.ts)).
 
 One limit can't be designed away: all of a phone's streams share its one connection. When that
 connection stalls (a slow mobile network, an app sent to the background), all of that phone's
@@ -994,8 +994,8 @@ the phone's own codes are in the table above. The relay service's own close code
 [apps/relay/README.md](../apps/relay/README.md#limits-and-close-codes).
 
 What the app on the phone shows when a connection doesn't come up, for the commonest cases
-([`next/bridge/lib/relay/shellState.ts`](../next/bridge/lib/relay/shellState.ts); every screen's title and words are in
-[`next/client/first.tsx`](../next/client/first.tsx) and [`next/client/away.tsx`](../next/client/away.tsx)):
+([`apps/web/bridge/lib/relay/shellState.ts`](../apps/web/bridge/lib/relay/shellState.ts); every screen's title and words are in
+[`apps/web/client/first.tsx`](../apps/web/client/first.tsx) and [`apps/web/client/away.tsx`](../apps/web/client/away.tsx)):
 
 | Screen | When |
 | --- | --- |
@@ -1339,7 +1339,7 @@ plugin; a browser stays on the relay.
 | [`packages/crypto/resume-keys.ts`](../packages/crypto/resume-keys.ts) | resume secrets, keys and the ratchet |
 | [`packages/mux/relay-resume.ts`](../packages/mux/relay-resume.ts) | resume on both ends: the frame buffer, the counts, the parked engine and the phone's attempts |
 | [`apps/host/relay/resume-table.ts`](../apps/host/relay/resume-table.ts) | the PC's resume table: candidates, the window's deadline and the gate; [`resume.ts`](../apps/host/relay/resume.ts) gives it the real cryptography |
-| [`next/bridge/lib/relay/`](../next/bridge/lib/relay) | the browser's end: channel, device key, transport and file loading |
-| [`next/bridge/`](../next/bridge) | the hosted app: its first page, its account and its way to each PC |
+| [`apps/web/bridge/lib/relay/`](../apps/web/bridge/lib/relay) | the browser's end: channel, device key, transport and file loading |
+| [`apps/web/bridge/`](../apps/web/bridge) | the hosted app: its first page, its account and its way to each PC |
 | [`apps/web/public/sw.js`](../apps/web/public/sw.js) | the service worker; in the hosted app it also answers file addresses through the relay |
 | [`scripts/shell-build.ts`](../scripts/shell-build.ts) | the hosted app's build (`bun run build:shell`, into `dist-shell/`) |

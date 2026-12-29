@@ -3,12 +3,12 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Asked, MOST_AT_ONCE, type Told } from "../../next/protocol/read-file.ts";
+import { type Asked, MOST_AT_ONCE, type Told } from "../../packages/wire/read-file.ts";
 import { env, machineProfile, origin } from "./plugin-context.ts";
 import { bridgeAnswer, health, ownerFetch, serverDoor } from "./plugin-server.ts";
 
 /**
- * `ovis read-file` (next/protocol/read-file.ts): the Ovis of another PC runs it here, through herdr-core, as the person whose
+ * `ovis read-file` (packages/wire/read-file.ts): the Ovis of another PC runs it here, through herdr-core, as the person whose
  * herdr-core that is. No command that somebody types. It reads `/v1/files` and nothing else, and only from that person's Ovis.
  */
 export async function readFileCommand(args: readonly string[]): Promise<number> {

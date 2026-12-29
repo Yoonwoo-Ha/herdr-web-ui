@@ -42,7 +42,7 @@ export class SessionManager {
     this.lifetime = new HerdrLifetime(identify);
   }
 
-  /** Refuses what would end an agent that somebody locked (next/server/locks.ts). */
+  /** Refuses what would end an agent that somebody locked (packages/api/locks.ts). */
   async mayEnd(target: Ends): Promise<void> {
     const why = await this.refuses(async () => {
       const { workspaces, panes } = await sessionSnapshot();

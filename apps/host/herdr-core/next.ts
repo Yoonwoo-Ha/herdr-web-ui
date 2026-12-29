@@ -1,9 +1,9 @@
 import { basename, dirname, join } from "node:path";
-import { Collies } from "../../../next/server/collie.ts";
-import { core } from "../../../next/server/core.ts";
-import { herdr } from "../../../next/server/herdr.ts";
-import { createNext, type Host, type Next } from "../../../next/server/index.ts";
-import type { Runtime } from "../../../next/server/runtime.ts";
+import { Collies } from "../../../packages/api/collie.ts";
+import { core } from "../../../packages/api/core.ts";
+import { herdr } from "../../../packages/api/herdr.ts";
+import { createNext, type Host, type Next } from "../../../packages/api/index.ts";
+import type { Runtime } from "../../../packages/api/runtime.ts";
 import { herdrSocketPath } from "../herdr/client.ts";
 import { leaveOut } from "../herdr/left-out.ts";
 import { dialAddress } from "../herdr/runtime-select.ts";

@@ -24,7 +24,7 @@ it("pins the selected native worker and keeps keys stable across retries", () =>
     const plan = reviewPlan([agent, "--live", run]);
     expect(plan.tasks.map(task => task.key)).toEqual([run + "-host", run + "-web"]);
     expect(plan.tasks[0]?.prompt).toContain("apps/host");
-    expect(plan.tasks[1]?.prompt).toContain("next/client");
+    expect(plan.tasks[1]?.prompt).toContain("apps/web/client");
     for (const task of plan.tasks) expect(task).toMatchObject({ agent, backend: "native" });
     expect(reviewPlan([agent, "--live", run])).toEqual(plan);
   }

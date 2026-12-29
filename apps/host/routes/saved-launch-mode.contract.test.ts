@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { join } from "node:path";
 import { IsolatedCore, coreFolder, stoppedCleanly } from "../../../scripts/test-hc.ts";
 import { quietPort } from "../../../scripts/quiet-port.ts";
-import type { Entity } from "../../../next/protocol/v1.ts";
+import type { Entity } from "../../../packages/wire/v1.ts";
 import { createOvisClient, type OvisClient } from "../../../packages/sdk/index.ts";
 
 /**

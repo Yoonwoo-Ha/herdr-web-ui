@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy } from "../../../packages/protocol/web-policy.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
-import { FIRST } from "../../../next/protocol/first.ts";
+import { FIRST } from "../../../packages/wire/first.ts";
 import { ASSETS } from "../platform/entries.ts";
 
 export { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy };
@@ -190,7 +190,7 @@ export function accountShell(html: string): string {
  */
 const NOT_KEPT = '<!-- <link href="/assets/not-kept.css"> -->';
 
-/** The page of all screens, as this PC names itself and where its account service is. It says that this Ovis has these screens: one that somebody went back to does not (next/client/with-old.ts). */
+/** The page of all screens, as this PC names itself and where its account service is. It says that this Ovis has these screens: one that somebody went back to does not (apps/web/client/with-old.ts). */
 async function page(file: string): Promise<string> {
   const name = appName(), html = await Bun.file(file).text();
   return accountShell(name ? renameShell(html, name) : html).replace("</title>", `</title>\n    <meta name="${FIRST}" content="1" />`).replace("</body>", `${NOT_KEPT}</body>`);
@@ -262,7 +262,7 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
     if (pathname.startsWith("/assets/") || pathname.startsWith("/icons/") || pathname.startsWith("/next/assets/")) {
       return new Response(null, { status: 404, headers: { "cache-control": REVALIDATE, ...cspHeader() } });
     }
-    // a sign-in's return carries its code in the address (next/bridge/returned.ts): no cache keeps that page, and nothing may frame it
+    // a sign-in's return carries its code in the address (apps/web/bridge/returned.ts): no cache keeps that page, and nothing may frame it
     const isReturn = pathname === "/callback", headers = { "content-type": "text/html; charset=utf-8", "cache-control": isReturn ? "no-store" : REVALIDATE, ...cspHeader(origin, { allowFrameAncestors: !isReturn }) };
     return new Response(await page(pagePath), { headers });
   };

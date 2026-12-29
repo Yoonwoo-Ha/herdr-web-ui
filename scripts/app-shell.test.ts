@@ -11,7 +11,7 @@ import { writePages } from "../apps/mobile/scripts/pages.ts";
 import { pretendardCss } from "../apps/mobile/scripts/pretendard.ts";
 // @ts-expect-error apps/mobile/web is plain JavaScript the app carries as is, without types
 import { APP_HOME, APP_ORIGIN, homeHost, knownLogins, listedProviders, loopbackHost, openFailure, parseAddress, publicHttp, relayLink, signInCode, sshDetails, sshOrAddress, savedPcLabel, tabPcs, tailnetHost } from "../apps/mobile/web/shell.js";
-import { tailnetHost as webTailnetHost } from "../next/bridge/lib/phone.ts";
+import { tailnetHost as webTailnetHost } from "../apps/web/bridge/lib/phone.ts";
 import { exportPublicKey, generateKeyPair } from "../packages/mux/relay-e2ee.ts";
 import { SHELL_META, shellHeaders, shellPolicies } from "./shell-build.ts";
 import { encodeOffer } from "../packages/mux/relay-offer.ts";
@@ -343,7 +343,7 @@ describe("why an address did not open", () => {
   it("keeps the loading spinner the native apps wait on in index.html's root", () => {
     // MainActivity (PAGE_SCRIPT) lifts its cover once #root no longer holds .boot: a page whose
     // root starts without it would lift the cover before the client is up
-    const page = readFileSync(join(import.meta.dir, "../next/client/index.html"), "utf8");
+    const page = readFileSync(join(import.meta.dir, "../apps/web/client/index.html"), "utf8");
     expect(page).toMatch(/<div id="root">\s*<div class="boot"/);
   });
 

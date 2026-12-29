@@ -14,11 +14,11 @@ const SHARED = [
   "scripts/verify-tla.ts", "scripts/verify-tla-models.ts", "scripts/verify-tla-touched.ts", "scripts/verify-tla-ts-worker.mjs", "scripts/source-scan.ts", "scripts/check.ts",
   ".claude/tla-tools/", "patches/", ".github/actions/setup-ci/", ".github/workflows/ci.yml",
 ] as const;
-/** In any folder but next/, which no model reads: what decides which tools and modules an install brings, and how an import resolves. */
+/** In any folder but those of the new Ovis (apps/web/, packages/{api,agents,wire}/), which no model reads: what decides which tools and modules an install brings, and how an import resolves. */
 const RESOLUTION = /^(package\.json|bun\.lock|bunfig\.toml|tsconfig\b.*\.json)$/;
 
 const isShared = (file: string, models: ReadonlySet<string>): boolean =>
-  SHARED.some((shared) => (shared.endsWith("/") ? file.startsWith(shared) : file === shared)) || (RESOLUTION.test(posix.basename(file)) && !file.startsWith("next/")) || (file.startsWith("formal/") && !models.has(file));
+  SHARED.some((shared) => (shared.endsWith("/") ? file.startsWith(shared) : file === shared)) || (RESOLUTION.test(posix.basename(file)) && !/^(?:apps\/web\/(?:client\/|bridge\/|demo\/|ways\/|tsconfig)|packages\/(?:api|agents|wire)\/)/.test(file)) || (file.startsWith("formal/") && !models.has(file));
 
 const transpilers = { ts: new Bun.Transpiler({ loader: "ts" }), tsx: new Bun.Transpiler({ loader: "tsx" }) };
 

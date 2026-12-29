@@ -1,4 +1,4 @@
-import { buildDemo } from "../next/demo/build.ts";
+import { buildDemo } from "../apps/web/demo/build.ts";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

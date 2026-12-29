@@ -206,7 +206,7 @@ jobs:
           git archive FETCH_HEAD | tar -x -C "$scratch/src"
           beside=()
           # v0.5.19 and older have none of these screens: then only this commit's own limit counts
-          if [ -d "$scratch/src/next/client" ]; then
+          if [ -d "$scratch/src/apps/web/client" ]; then
             (
               cd "$scratch/src"
               bun install --frozen-lockfile

@@ -1,5 +1,5 @@
 /** What is told of a page that stands beside a pane (browser-control.ts), to whoever shows it there. */
-import type { PageAct } from "../../../../next/protocol/v1.ts";
+import type { PageAct } from "../../../../packages/wire/v1.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import type { ControlledPage, PageWindow } from "./controlled-page.ts";
 import type { OwnChromes } from "./own-chromes.ts";

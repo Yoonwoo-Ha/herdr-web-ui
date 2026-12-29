@@ -1,4 +1,4 @@
-// `bun scripts/bench/next-server.ts [--runs 10] [--out <file>]` measures what the server of the new screens (next/server)
+// `bun scripts/bench/next-server.ts [--runs 10] [--out <file>]` measures what the server of the new screens (packages/api)
 // spends on what happens most: the reading of the list each second, and a chat that is opened, looked at and goes on.
 // The runtime is the real one of herdr 1 over a socket. Behind that stands a scripted herdr in a process of its own, so its
 // work is not in the CPU time, and it counts what it is asked. Times are in microseconds, for one reading.
@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import * as z from "zod/mini";
-import { ask } from "../../next/server/ask.ts";
-import { Chats } from "../../next/server/chats.ts";
-import { herdr } from "../../next/server/herdr.ts";
-import { List } from "../../next/server/list.ts";
+import { ask } from "../../packages/api/ask.ts";
+import { Chats } from "../../packages/api/chats.ts";
+import { herdr } from "../../packages/api/herdr.ts";
+import { List } from "../../packages/api/list.ts";
 import { load1, readCommit, readMachine } from "./machine.ts";
 import { summarize, type Summary } from "./stats.ts";
 

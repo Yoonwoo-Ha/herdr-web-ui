@@ -1,0 +1,94 @@
+/**
+ * My PCs: the account's directory, which this client does not trust, merged with the PCs this
+ * client is paired with, which it does. The directory cannot admit a device; the PC decides
+ * whether it accepts its registered sign-in key or requires pairing.
+ */
+import type { RelayDevice } from "../relay/device.ts";
+import { enrollmentOf, type EnrollmentState } from "../relay/device.ts";
+import { exportPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
+import { keyIdOf } from "../relay/shellState.ts";
+import { pcName } from "../pcNames.ts";
+import { type DirectoryPc } from "../../../../../packages/account/service-wire.ts";
+
+function joinRoute(pc: DirectoryPc): MyPc["join"] {
+  if (pc.public_key === null || pc.relay === null) return undefined;
+  const bytes = Uint8Array.from(pc.public_key.match(/../g) ?? [], (pair) => parseInt(pair, 16));
+  const server_public_key = exportPublicKey(bytes);
+  return keyIdOf(server_public_key) === pc.server_id ? { server_public_key, relay: pc.relay } : undefined;
+}
+
+export const ACCOUNT_PCS_CHANGED_EVENT = "ovis:account-pcs-changed";
+
+/** The PC pulls its mailbox every five minutes while it belongs to the account; three missed pulls and it is called off. */
+export const OFFLINE_AFTER_MS = 15 * 60_000;
+
+export function accountSilentSince(at: string | null, now: number): boolean {
+  return at !== null && now - Date.parse(at) > OFFLINE_AFTER_MS;
+}
+
+export interface MyPc {
+  readonly server_id: string;
+  readonly name: string;
+  readonly offline: boolean;
+  readonly outdated: boolean;
+  readonly last_seen_at: string | null;
+  readonly added_at: string | null;
+  readonly invited_at?: string;
+  readonly listed: boolean;
+  /**
+   * The PC took its place in the account: it completed its add (the directory's `completed_at`) or has pulled the
+   * account's mailbox (`last_seen_at`), which only a PC in the account does.
+   * A directory listing or an admission alone is neither.
+   */
+  readonly joined?: true;
+  /** this device holds an admitted key for it, so it can open; whatever its state says */
+  readonly paired: boolean;
+  readonly accountOpen?: true;
+  /**
+   * this device signs in to it with the account key, so removing the device through the account
+   * reaches it; a pairing from before the account is not covered until it is linked
+   */
+  readonly linked: boolean;
+  readonly enrollment?: EnrollmentState;
+  /**
+   * For a PC this device is not paired with: its relay key (base64, as an offer carries it) and
+   * relay, to connect from this device. Only when the key is the one the PC's id is derived from,
+   * so the directory cannot point this device at another PC (docs/account.md, rule 6).
+   */
+  readonly join?: { readonly server_public_key: string; readonly relay: string };
+  /**
+   * For a PC this device is paired with: the route the account lists for it, on the same terms as `join` (the key its id
+   * is derived from), which the account key opens first (change 8, pcOpenability); the pairing is the fallback. Not a
+   * join: nothing offers to pair again with a PC already paired.
+   */
+  readonly accountRoute?: { readonly server_public_key: string; readonly relay: string };
+}
+
+function joinedOf(pc: DirectoryPc | undefined): Pick<MyPc, "joined"> {
+  if (pc === undefined) return {};
+  return pc.completed_at != null || pc.last_seen_at !== null ? { joined: true } : {};
+}
+
+/** The directory sort, independent of a check changing while someone is reading the list. */
+function pcRowRank(pc: MyPc): number {
+  return pc.outdated ? 1 : pc.offline ? 3 : pc.paired ? 0 : 2;
+}
+
+export function myPcs(directory: readonly DirectoryPc[], paired: readonly RelayDevice[], options: { now: number; outdated?: ReadonlySet<string>; accountKey?: string; account?: string; registered?: boolean }): MyPc[] {
+  const listed = new Map(directory.map((pc) => [pc.server_id, pc]));
+  const rows: MyPc[] = [];
+  for (const device of paired) {
+    if (device.device_id === null) continue;
+    const entry = listed.get(device.server_id);
+    listed.delete(device.server_id);
+    const lastSeen = entry?.last_seen_at ?? null;
+    const enrollment = enrollmentOf(device, options.account);
+    const accountRoute = entry === undefined ? undefined : joinRoute(entry);
+    rows.push({ server_id: device.server_id, name: pcName({ serverId: device.server_id, pairingName: device.name ?? null }), offline: accountSilentSince(lastSeen, options.now), outdated: options.outdated?.has(device.server_id) === true, last_seen_at: lastSeen, added_at: entry?.added_at ?? null, listed: entry !== undefined, ...joinedOf(entry), paired: true, linked: enrollment !== "pending" && enrollment !== "failed" && entry !== undefined && device.public_spki === options.accountKey && device.account !== undefined && device.account === (options.account ?? device.account), ...(enrollment ? { enrollment } : {}), ...(accountRoute ? { accountRoute, ...(options.registered ? { accountOpen: true as const } : {}) } : {}) });
+  }
+  for (const pc of listed.values()) {
+    const join = joinRoute(pc);
+    rows.push({ server_id: pc.server_id, name: pcName({ serverId: pc.server_id, accountLabel: pc.label }), offline: accountSilentSince(pc.last_seen_at, options.now), outdated: options.outdated?.has(pc.server_id) === true, last_seen_at: pc.last_seen_at, added_at: pc.added_at, ...(pc.invited_at === undefined ? {} : { invited_at: pc.invited_at }), listed: true, ...joinedOf(pc), paired: false, linked: false, ...(join ? { join, ...(options.registered ? { accountOpen: true as const } : {}) } : {}) });
+  }
+  return rows.sort((a, b) => pcRowRank(a) - pcRowRank(b) || a.name.localeCompare(b.name));
+}

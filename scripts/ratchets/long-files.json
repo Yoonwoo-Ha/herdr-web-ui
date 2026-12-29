@@ -30,7 +30,7 @@
       "apps/host/services/machines/machines.ts": 83509,
       "apps/mobile/android/app/src/main/java/sh/ovis/app/MainActivity.java": 85788,
       "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104957,
-      "next/bridge/lib/relay/transport.ts": 88175,
+      "apps/web/bridge/lib/relay/transport.ts": 88175,
       "packages/mux/relay-mux-engine.ts": 73299,
       "packages/protocol/protocol.ts": 75216,
       "scripts/chat-size-regression.ts": 94415,

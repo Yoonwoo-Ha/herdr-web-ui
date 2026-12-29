@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import { AccountService } from "../../../packages/account/service.ts";
 import { memoryAccountStore } from "../../../packages/account/store.ts";
-import { addPc } from "../../../next/bridge/lib/account/manage.ts";
+import { addPc } from "../../web/bridge/lib/account/manage.ts";
 import { pairingPc, setUpFor } from "./pairing.test-helpers.ts";
 
 const ACCOUNT = "acct_refresh";

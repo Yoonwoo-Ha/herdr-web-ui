@@ -43,7 +43,7 @@ export function stampServiceWorker(source: string, build: string, files?: readon
 }
 
 /** An origin has one worker: today's, and behind it in a scope of its own what the new screens (next/) have in it. */
-export const withNewScreens = (today: string): string => `${stampLine(today, "const HAS_SCREENS = false;", "const HAS_SCREENS = true;")}\n(() => {\n${readFileSync(join(import.meta.dirname, "..", "next", "client", "sw.js"), "utf8")}})();\n`;
+export const withNewScreens = (today: string): string => `${stampLine(today, "const HAS_SCREENS = false;", "const HAS_SCREENS = true;")}\n(() => {\n${readFileSync(join(import.meta.dirname, "..", "apps", "web", "client", "sw.js"), "utf8")}})();\n`;
 
 // Vite copies apps/web/public/ into the out dir before it writes the bundle, so sw.js is stamped in writeBundle.
 export function serviceWorkerBuild(shell = false): Plugin {

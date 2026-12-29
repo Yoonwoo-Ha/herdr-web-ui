@@ -8,7 +8,7 @@ export const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
 export const REVALIDATE = "no-cache";
 
 /**
- * The hosted shell's mark that this browser held a pairing or a sign-in (next/bridge/lib/relay/keptStorage.ts), set by the host
+ * The hosted shell's mark that this browser held a pairing or a sign-in (apps/web/bridge/lib/relay/keptStorage.ts), set by the host
  * on `KEPT_PATH`: a browser clearing the page's storage keeps the cookies a server set. 400 days, Chrome's longest.
  */
 export const KEPT_PATH = "/kept";

@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
-import { words as en } from "../next/client/words/settings/en.ts";
-import { words as ja } from "../next/client/words/settings/ja.ts";
-import { words as ko } from "../next/client/words/settings/ko.ts";
-import { words as zh } from "../next/client/words/settings/zh.ts";
+import { words as en } from "../apps/web/client/words/settings/en.ts";
+import { words as ja } from "../apps/web/client/words/settings/ja.ts";
+import { words as ko } from "../apps/web/client/words/settings/ko.ts";
+import { words as zh } from "../apps/web/client/words/settings/zh.ts";
 import { fail, lineOf, read, repo } from "./source-scan.ts";
 
 /**
@@ -117,7 +117,7 @@ describe("Settings paths in the docs", () => {
   // Someone following a doc looks for the page it names; a renamed page leaves them lost.
   it("name a page the Settings dialog has, in the language of the doc", () => {
     fail(scanned.flatMap((file) => settingsPaths(file, read(file))).filter((offender) => !oldName(offender)),
-      `Name the Settings page as the app shows it (\`groups\` in next/client/words/settings/en.ts): ${PAGE_NAMES["Settings"]!.join(", ")}. In Korean, Japanese and Chinese use the app's own words (ko.ts, ja.ts and zh.ts beside it): ${["설정", "設定", "设置"].map((word) => `${word} → ${PAGE_NAMES[word]!.join(" / ")}`).join("; ")}. A group or a button goes after the page (Settings → PCs & devices → Manage account). Another program's settings page goes in OTHER_PROGRAMS in scripts/docs.test.ts with its program:`);
+      `Name the Settings page as the app shows it (\`groups\` in apps/web/client/words/settings/en.ts): ${PAGE_NAMES["Settings"]!.join(", ")}. In Korean, Japanese and Chinese use the app's own words (ko.ts, ja.ts and zh.ts beside it): ${["설정", "設定", "设置"].map((word) => `${word} → ${PAGE_NAMES[word]!.join(" / ")}`).join("; ")}. A group or a button goes after the page (Settings → PCs & devices → Manage account). Another program's settings page goes in OTHER_PROGRAMS in scripts/docs.test.ts with its program:`);
   });
 
   it("leave out only files that exist, and old names still written", () => {
@@ -243,7 +243,7 @@ function brokenLinks(file: string, text: string): string[] {
 }
 
 /** Source files whose comments and links cite the docs; tests and fixtures hold made-up paths as data. */
-const CODE = OWN.filter((file) => /^(?:server|next|packages\/(?:protocol|crypto|mux|ghostty-wasm|terminal|hc)|scripts|apps\/mobile)\//.test(file)
+const CODE = OWN.filter((file) => /^(?:server|apps\/web\/(?:client|bridge|demo|ways)|packages\/(?:protocol|crypto|mux|ghostty-wasm|terminal|hc|api|agents|wire)|scripts|apps\/mobile)\//.test(file)
   && /\.(?:ts|tsx|js|mjs|swift|java|kt|rs|sh|ps1|cs|css|html|xml)$/.test(file)
   && !/\.test\.|(?:^|\/)(?:fixtures|tests?|androidTest)\/|Tests\//.test(file));
 
@@ -335,10 +335,10 @@ describe("links in the docs", () => {
   });
 
   it("knows a cited section the doc has from one it lacks", () => {
-    expect(brokenCitations("next/client/x.ts", "// see docs/guide.md#quick-start").length).toBe(0);
-    expect(brokenCitations("next/client/x.ts", "const help = \"https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#no-such-section\";").length).toBe(1);
-    expect(brokenCitations("next/client/x.ts", "// docs/no-such-doc.md#x").length).toBe(1);
-    expect(brokenCitations("next/client/x.ts", "// https://github.com/someone/else/blob/main/README.md#their-own").length).toBe(0);
+    expect(brokenCitations("apps/web/client/x.ts", "// see docs/guide.md#quick-start").length).toBe(0);
+    expect(brokenCitations("apps/web/client/x.ts", "const help = \"https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#no-such-section\";").length).toBe(1);
+    expect(brokenCitations("apps/web/client/x.ts", "// docs/no-such-doc.md#x").length).toBe(1);
+    expect(brokenCitations("apps/web/client/x.ts", "// https://github.com/someone/else/blob/main/README.md#their-own").length).toBe(0);
     expect(brokenCitations("apps/telemetry/x.ts", "// INSTALL.md#binary-or-source, and the README beside it: README.md#deploy").length).toBe(0);
     expect(brokenCitations("apps/telemetry/x.ts", "// README.md#no-such-part").length).toBe(1);
   });

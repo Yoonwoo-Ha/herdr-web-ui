@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { stubGlobals } from "../../../next/bridge/lib/test-helpers.ts";
+import { stubGlobals } from "../../../apps/web/bridge/lib/test-helpers.ts";
 import { createNativeScroller } from "./nativeScroller.ts";
 import { LAYOUT_SCROLL_END, LAYOUT_SCROLL_START } from "../layoutScroll.ts";
 import { GhosttyVt, type GhosttyRun } from "./vt.ts";

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { HerdrIdentity, Machine, MachineEvent } from "../../../../packages/protocol/machines.ts";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { addressOrigin, type AddressPcError, checkAddressTarget, loadAddressPcToken, openAddressPcForward, pairAddressPc } from "./address-pc.ts";
-import { addressRefusal } from "../../../../next/ways/address-refusal.ts";
+import { addressRefusal } from "../../../web/ways/address-refusal.ts";
 import { createServer } from "../../index.ts";
 import { bounded, deferred } from "../../relay/test-helpers.ts";
 

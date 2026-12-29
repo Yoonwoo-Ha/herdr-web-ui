@@ -1,5 +1,5 @@
 /**
- * Formal TLA-ts model of `endOtherSubscriptions` (`next/bridge/lib/pushElsewhere.ts`).
+ * Formal TLA-ts model of `endOtherSubscriptions` (`apps/web/bridge/lib/pushElsewhere.ts`).
  *
  * Imports and drives the production function directly, from the page of PC a. Alerts are one switch for the site, turned
  * on either page and heard by the other later, while the browser holds a subscription for each PC. The page of PC b may
@@ -16,9 +16,9 @@
  * it comes back into view. Left out: a PC that does not answer (useNotifications.hook.test.ts), the service worker that
  * replaces a subscription (push.test.ts, push-rotation.test.ts), and the phone app, which keeps one for each page origin.
  *
- * Traceability: `next/bridge/lib/pushElsewhere.ts`, `apps/web/src/lib/useNotifications.ts`
+ * Traceability: `apps/web/bridge/lib/pushElsewhere.ts`, `apps/web/src/lib/useNotifications.ts`
  */
-import { endOtherSubscriptions, type PushHolder } from "../next/bridge/lib/pushElsewhere.ts";
+import { endOtherSubscriptions, type PushHolder } from "../apps/web/bridge/lib/pushElsewhere.ts";
 
 const TURNS = 3;
 const LOOKS = 2;

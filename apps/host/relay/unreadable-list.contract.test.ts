@@ -1,6 +1,6 @@
 /**
  * A PC that cannot tell who its devices are, and a phone nobody removed. The page deletes its key for good on
- * `auth_failed` and `auth_revoked` (forgetsDevice in next/bridge/lib/relay/shellState.ts), so neither may be the
+ * `auth_failed` and `auth_revoked` (forgetsDevice in apps/web/bridge/lib/relay/shellState.ts), so neither may be the
  * answer. Nobody gets in meanwhile.
  */
 import { afterEach, expect, it, spyOn } from "bun:test";
@@ -8,9 +8,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBunRelay } from "../../relay/bun.ts";
-import { pairingTakesOver } from "../../../next/bridge/lib/relay/pcHub.ts";
-import { failureOf, forgetsDevice } from "../../../next/bridge/lib/relay/shellState.ts";
-import { openRelayTransport } from "../../../next/bridge/lib/relay/transport.ts";
+import { pairingTakesOver } from "../../web/bridge/lib/relay/pcHub.ts";
+import { failureOf, forgetsDevice } from "../../web/bridge/lib/relay/shellState.ts";
+import { openRelayTransport } from "../../web/bridge/lib/relay/transport.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE, MuxProtocolError } from "../../../packages/mux/relay-mux.ts";
 import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
 import { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";

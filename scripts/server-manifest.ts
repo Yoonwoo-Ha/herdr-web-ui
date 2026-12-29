@@ -69,8 +69,8 @@ const root = resolve(import.meta.dir, "..");
 export function sourceTrees(cwd = root): { server: string; shared: string } | { error: string } {
   // untranslated (LC_ALL=C): git's "not a git repository" and its distrust are told by its words
   const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: 10_000, killSignal: "SIGKILL" });
-  // skills/: the agent skills the server embeds (apps/host/services/agent-skills.ts); next/: the new Ovis it serves
-  const serverFolders = ["apps/cli", "packages/hc", "apps/host", "next", "server", "skills"];
+  // skills/: the agent skills the server embeds (apps/host/services/agent-skills.ts); the folders of apps/web/ and packages/{agents,api,wire}/: the new Ovis it serves. In the order of their last names
+  const serverFolders = ["packages/agents", "packages/api", "apps/web/bridge", "apps/cli", "apps/web/client", "apps/web/demo", "packages/hc", "apps/host", "server", "skills", "apps/web/ways", "packages/wire"];
   const sharedFolders = ["packages/browser", "packages/crypto", "packages/ghostty-wasm", "packages/mux", "packages/protocol"];
   const folders = [...serverFolders, ...sharedFolders];
   let status: ReturnType<typeof git>;

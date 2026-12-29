@@ -3,7 +3,7 @@ import { accountDeviceId, exportAccountKey } from "../../../packages/crypto/acco
 import { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";
 import type { PairedDevice } from "../../../packages/protocol/protocol.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../packages/mux/relay-mux.ts";
-import { blockAccountDevice, readAnew, signsHere } from "../../../next/bridge/lib/account/manage.ts";
+import { blockAccountDevice, readAnew, signsHere } from "../../web/bridge/lib/account/manage.ts";
 import { handleMachineRequest } from "../routes/machine-api.ts";
 import type { MachineManager } from "../services/machines/machines.ts";
 import { AccountService } from "../../../packages/account/service.ts";

@@ -224,7 +224,7 @@ export function paneGrid(snapshot: Pick<SessionSnapshot, "layouts">, pane: Pick<
 }
 
 export function createSpawnAttachment({ attachments, retiringAttachments, terminalAttach, nativeControl, isStopped, closeAttachment, broadcast, sendOutput, reconcileOutput, holdPendingPane, inputReady, holdFor, heldRetry, retryFor, relookupFor, herdrFailure, giveWay }: {
-  /** has the new screens of this same Ovis let go of the pane, if they hold it (next/server/terminals.ts); they look on then */
+  /** has the new screens of this same Ovis let go of the pane, if they hold it (packages/api/terminals.ts); they look on then */
   giveWay?: ((paneId: string) => Promise<boolean>) | undefined;
   nativeControl?: ((socket: string) => Promise<string | null>) | undefined;
   herdrFailure?: HerdrFailureView | undefined;

@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { ownsTerminal } from "../../../../next/agents/claude/program.ts";
+import { ownsTerminal } from "../../../../packages/agents/claude/program.ts";
 import { claudeFedByProgram, claudeOwnsTerminal, claudePrints, claudeServesMcp } from "./claude-argv.ts";
 
 it.each<[boolean, string[] | null]>([

@@ -47,7 +47,7 @@
  * address its agent starts anew, and the browser keeps the sign-ins.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { PageEnded } from "../../../../next/protocol/v1.ts";
+import type { PageEnded } from "../../../../packages/wire/v1.ts";
 import { isKept } from "../../../../packages/browser/sites.ts";
 import type { OwnChromes } from "./own-chromes.ts";
 import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";

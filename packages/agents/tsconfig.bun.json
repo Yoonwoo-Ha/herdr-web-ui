@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "lib": [
+      "ES2023",
+      "ESNext.Disposable"
+    ],
+    "types": [
+      "bun"
+    ],
+    "composite": true,
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "../../.tsbuild/agents-bun",
+    "tsBuildInfoFile": "../../.tsbuild/agents-bun.tsbuildinfo"
+  },
+  "references": [
+    {
+      "path": "../wire/tsconfig.bun.json"
+    }
+  ],
+  "include": [
+    "**/*.ts"
+  ]
+}

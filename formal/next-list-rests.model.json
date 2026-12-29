@@ -1,5 +1,5 @@
 {
-  "target": "next/client/resting.ts",
+  "target": "apps/web/client/resting.ts",
   "mutants": [
     {
       "name": "it-stays-away-as-it-comes",

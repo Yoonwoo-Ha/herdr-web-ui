@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { stubGlobals } from "../../next/bridge/lib/test-helpers.ts";
+import { stubGlobals } from "../../apps/web/bridge/lib/test-helpers.ts";
 import { coversAny, fitCompositionView, followLateFaces, glyphFit, iconScale, type LateFace, oversizedIcon, stretchedView } from "./terminalGlyphs.ts";
 
 // iPhone Safari at 13px: Menlo cells are 7.84px, Hangul from Apple SD Gothic Neo 11.24px

@@ -1,6 +1,6 @@
 /**
  * The key this device uses to sign in to one PC. The client stores its pairings in IndexedDB
- * (next/bridge/lib/relay/device.ts), including pairings migrated from older hosts.
+ * (apps/web/bridge/lib/relay/device.ts), including pairings migrated from older hosts.
  */
 import type { RelayOffer } from "./relay-offer.ts";
 

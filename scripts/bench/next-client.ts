@@ -1,5 +1,5 @@
-// `bun scripts/bench/next-client.ts [--runs 10] [--surface desktop|phone] [--input empty|usual|heavy] [--only start|actions|terminal|rarer|rarest|idle] [--dist <folder>] [--out <file>]` measures what the page of the new screens (next/client) does
-// for what people do most, built as a PC serves it (`bun run build`), in Chromium against the scripted PCs of next/ways.
+// `bun scripts/bench/next-client.ts [--runs 10] [--surface desktop|phone] [--input empty|usual|heavy] [--only start|actions|terminal|rarer|rarest|idle] [--dist <folder>] [--out <file>]` measures what the page of the new screens (apps/web/client) does
+// for what people do most, built as a PC serves it (`bun run build`), in Chromium against the scripted PCs of apps/web/ways.
 // The PC and the page share one clock, so a time goes from the moment the PC said something, or somebody pressed, to the
 // start of the frame after the one that shows it. Beside it stand the main thread's work, how often the page was laid out,
 // how often React drew something (`draws`), and the reads and writes of what the device keeps (localStorage and IndexedDB).
@@ -9,9 +9,9 @@ import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Browser, type CDPSession, chromium, type Locator, type Page } from "playwright-core";
-import type { Entity, Entry } from "../../next/protocol/v1.ts";
-import { type ScriptedPc, serve } from "../../next/ways/server.ts";
-import { push, shop, talk } from "../../next/ways/shop.ts";
+import type { Entity, Entry } from "../../packages/wire/v1.ts";
+import { type ScriptedPc, serve } from "../../apps/web/ways/server.ts";
+import { push, shop, talk } from "../../apps/web/ways/shop.ts";
 import { appContext } from "../app-context.ts";
 import { load1, readCommit, readMachine, repo } from "./machine.ts";
 import { summarize, type Summary } from "./stats.ts";
@@ -30,7 +30,7 @@ interface Counts { draws: number; reads: number; writes: number }
 const WARMUP = 3, WAIT_MS = 10_000;
 /** The page has come to rest once its main thread worked less than this between two looks. */
 const REST_TASK_MS = 5;
-/** The pause of a line that was lost (next/protocol/stream.ts). */
+/** The pause of a line that was lost (packages/wire/stream.ts). */
 const RETRY_MS = 2_000;
 /** `slow`: so many times slower than this machine, as a phone is. */
 const SURFACES = [{ name: "desktop", size: { width: 1440, height: 900 }, touch: false, slow: 1 }, { name: "phone", size: { width: 390, height: 844 }, touch: true, slow: 4 }] as const;
@@ -557,7 +557,7 @@ async function idle(scene: Scene): Promise<void> {
   await measure(scene, "nothing is done: list is open", rests);
 }
 
-/** What a page fetches before it shows anything, packed as it is sent: as the walks weigh it (next/ways/run.ts), without its words. */
+/** What a page fetches before it shows anything, packed as it is sent: as the walks weigh it (apps/web/ways/run.ts), without its words. */
 async function firstLoad(dist: string): Promise<number> {
   const page = await Bun.file(join(dist, "next/index.html")).text();
   const files = [...page.matchAll(/<(?:script|link rel="(?:stylesheet|modulepreload)")[^>]*(?:src|href)="([^"]+)"/g)].map(([, path]) => path!);

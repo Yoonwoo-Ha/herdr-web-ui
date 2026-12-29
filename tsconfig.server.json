@@ -36,7 +36,13 @@
       "path": "./packages/browser/tsconfig.bun.json"
     },
     {
-      "path": "./next/tsconfig.bun.json"
+      "path": "./packages/wire/tsconfig.bun.json"
+    },
+    {
+      "path": "./packages/agents/tsconfig.bun.json"
+    },
+    {
+      "path": "./packages/api/tsconfig.bun.json"
     }
   ],
   "include": [

@@ -81,7 +81,7 @@ public class OvisPushPlugin extends Plugin {
      * one while its FCM token and PC key are unchanged. `applicationServerKey`: the PC's VAPID public
      * key (its GET /api/push), base64url, as a browser's pushManager.subscribe takes it; the relay pins
      * the endpoint to it. `renew`: the page has its PC drop the endpoints it had before (`earlier` in the answer,
-     * next/bridge/lib/push.ts subscribeApp), so one that grows old is replaced before the relay drops it.
+     * apps/web/bridge/lib/push.ts subscribeApp), so one that grows old is replaced before the relay drops it.
      * A page that does not say so keeps the old one: its PC would ring twice.
      */
     @PluginMethod
@@ -108,7 +108,7 @@ public class OvisPushPlugin extends Plugin {
     }
 
     /**
-     * The account's doorbell (next/bridge/lib/account/doorbell.ts): this phone at the relay for the account
+     * The account's doorbell (apps/web/bridge/lib/account/doorbell.ts): this phone at the relay for the account
      * service's key (`applicationServerKey`), kept apart from every PC's endpoint. It never asks for
      * notifications: it answers `permission` unless they are allowed. Any page with the bridge may call
      * it, as subscribe: what it hands back is an endpoint pinned to the key the page named and the

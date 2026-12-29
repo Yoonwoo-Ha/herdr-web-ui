@@ -1,0 +1,38 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "react",
+      "react-dom",
+      "vite/client"
+    ],
+    "composite": true,
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "../../.tsbuild/web",
+    "tsBuildInfoFile": "../../.tsbuild/web.tsbuildinfo"
+  },
+  "references": [
+    {
+      "path": "../../packages/wire/tsconfig.web.json"
+    },
+    {
+      "path": "../../packages/terminal/tsconfig.web.json"
+    }
+  ],
+  "include": [
+    "client"
+  ],
+  "exclude": [
+    "**/*.test.ts",
+    "client/vite.config.ts"
+  ]
+}

@@ -1,7 +1,7 @@
 /**
- * A PowerShell on native Windows in the new screens (next/client): what it prints, its history under a wheel and a
+ * A PowerShell on native Windows in the new screens (apps/web/client): what it prints, its history under a wheel and a
  * finger, typed keys, a composed Hangul word, and the size of its console. There Ovis holds a terminal by
- * `herdr terminal session control` (next/server/herdr-holds.ts), as Windows has no attach.
+ * `herdr terminal session control` (packages/api/herdr-holds.ts), as Windows has no attach.
  * Never run with HERDR_TEST_LIVE=1.
  */
 import assert from "node:assert/strict";

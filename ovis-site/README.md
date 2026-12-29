@@ -42,7 +42,7 @@ preview address. Cloudflare serves `404.html` for a missing page and `/privacy` 
 to it, and it fetches those from the demo built into GitHub Pages (`https://herdrweb.dev/demo/`,
 `.github/workflows/pages.yml`), so the demo opens at `ovis.sh/demo/` instead of redirecting to the
 old domain. Every other path is a static file, with `_redirects` and `_headers` applied as before.
-The static demo for both the site and phone apps is built with `bun next/demo/build.ts <dir>`.
+The static demo for both the site and phone apps is built with `bun apps/web/demo/build.ts <dir>`.
 For the site, `bun run build:site` puts it at `_site/demo/`. The old `/demo/app/` address redirects there.
 A preview deploy serves it too, so a pull request can check `/demo/` on its preview address.
 

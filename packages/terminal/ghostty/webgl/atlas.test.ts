@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { withGlobals } from "../../../../next/bridge/lib/test-helpers.ts";
+import { withGlobals } from "../../../../apps/web/bridge/lib/test-helpers.ts";
 import { followLateFaces } from "../../terminalGlyphs.ts";
 import { ATLAS_SIZE, atlasFontCss, chooseAtlasSize, drawBoxGlyph, GlyphAtlas, isProceduralBoxGlyph, MAX_ATLAS_SIZE } from "./atlas.ts";
 

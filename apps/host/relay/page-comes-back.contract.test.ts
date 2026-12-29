@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBunRelay } from "../../relay/bun.ts";
-import { openRelayTransport } from "../../../next/bridge/lib/relay/transport.ts";
+import { openRelayTransport } from "../../web/bridge/lib/relay/transport.ts";
 import type { MuxClock } from "../../../packages/mux/relay-mux-engine.ts";
 import { decodeOffer, type RelayOffer } from "../../../packages/mux/relay-offer.ts";
 import { memoryDeviceStore } from "../../../packages/mux/relay-carrier.test-helpers.ts";

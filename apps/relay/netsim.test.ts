@@ -9,8 +9,8 @@ import type { RelayDevice, RelayDeviceStore } from "../../packages/mux/relay-dev
 import type { RelayOffer } from "../../packages/mux/relay-offer.ts";
 import { openRelayChannel } from "../../packages/mux/relay-channel.ts";
 import { decodeFrame, FrameType } from "../../packages/mux/relay-mux.ts";
-import { DIRECT_HEAD_START_MS, isFatalRelayError, openRelayTransport } from "../../next/bridge/lib/relay/transport.ts";
-import type { RelayChannelOptions } from "../../next/bridge/lib/relay/channel.ts";
+import { DIRECT_HEAD_START_MS, isFatalRelayError, openRelayTransport } from "../web/bridge/lib/relay/transport.ts";
+import type { RelayChannelOptions } from "../web/bridge/lib/relay/channel.ts";
 import { NETSIM_PROFILES, SimLink, SimRelay, type NetProfile, type SimSocket } from "./netsim.ts";
 
 const cleanups: (() => unknown)[] = [];

@@ -23,7 +23,7 @@ export const MAX_RELAY_HINTS = 4;
 export const KEY_PROOF_FEATURE = "key-proof-1";
 /**
  * Raise it only in a PR that makes the shell need a newer server API, with a changelog line. A
- * server below it gets the update screen (next/bridge/lib/relay/skew.ts).
+ * server below it gets the update screen (apps/web/bridge/lib/relay/skew.ts).
  */
 export const MIN_SERVER_VERSION = "0.4.21";
 export const MAX_FRAME_BYTES = 16384;

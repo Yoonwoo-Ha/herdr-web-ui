@@ -1,6 +1,6 @@
 {
   "initialJs": {
-    "comment": "The client's entry chunk and every chunk it imports statically, from dist/next/.vite/manifest.json after `bun --bun vite build next/client --config next/bridge/vite.config.ts --manifest` (scripts/size-budgets.ts web); gzip is node:zlib's default level, file by file. Measured 2026-12-28 as the earlier client went: 504330 raw, 168070 gzip bytes. Each limit is that plus 5%, rounded up.",
+    "comment": "The client's entry chunk and every chunk it imports statically, from dist/next/.vite/manifest.json after `bun --bun vite build apps/web/client --config apps/web/bridge/vite.config.ts --manifest` (scripts/size-budgets.ts web); gzip is node:zlib's default level, file by file. Measured 2026-12-28 as the earlier client went: 504330 raw, 168070 gzip bytes. Each limit is that plus 5%, rounded up.",
     "rawBytes": 529547,
     "gzipBytes": 176474
   }

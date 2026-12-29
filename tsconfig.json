@@ -45,7 +45,7 @@
     "apps/browser-extension",
     "apps/host",
     "packages",
-    "next",
+    "apps/web",
     "apps/telemetry",
     "apps/push-relay",
     "apps/relay"

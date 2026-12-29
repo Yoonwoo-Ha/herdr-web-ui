@@ -1,7 +1,7 @@
 import { expect, it, jest, spyOn } from "bun:test";
 import { join } from "node:path";
-import { OWN_CHROME, type OwnChrome, type Question } from "../../../../next/protocol/v1.ts";
-import type { Deed, Pages } from "../../../../next/server/browser.ts";
+import { OWN_CHROME, type OwnChrome, type Question } from "../../../../packages/wire/v1.ts";
+import type { Deed, Pages } from "../../../../packages/api/browser.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { chromesAs, pagesAs } from "../../herdr-core/next.ts";

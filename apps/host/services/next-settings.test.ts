@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NEXT_SHARED_KEYS, pickSharedSettings, preferencesConflict as nextConflict, projectNextSettings, SHARED_PREFERENCE_KEYS, UPDATE_HEADER } from "../../../next/protocol/preferences.ts";
-import { AGENT_DISPLAY_NAMES as NEXT_NAMES, AGENT_PERMISSIONS as NEXT_PERMISSIONS, ALL_USAGE_MACHINES as NEXT_ALL_USAGE, CLAUDE_EFFORTS as NEXT_CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES as NEXT_CLAUDE_MODES, CODEX_EFFORTS as NEXT_CODEX_EFFORTS, CODEX_LAUNCH_MODES as NEXT_CODEX_MODES, MIN_HC_VERSION as NEXT_MIN_HC, MODEL_NAME as NEXT_MODEL_NAME, PERMISSION_ON as NEXT_PERMISSION_ON, SUPPORTED_AGENT_KINDS as NEXT_SUPPORTED } from "../../../next/protocol/settings-agents.ts";
+import { NEXT_SHARED_KEYS, pickSharedSettings, preferencesConflict as nextConflict, projectNextSettings, SHARED_PREFERENCE_KEYS, UPDATE_HEADER } from "../../../packages/wire/preferences.ts";
+import { AGENT_DISPLAY_NAMES as NEXT_NAMES, AGENT_PERMISSIONS as NEXT_PERMISSIONS, ALL_USAGE_MACHINES as NEXT_ALL_USAGE, CLAUDE_EFFORTS as NEXT_CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES as NEXT_CLAUDE_MODES, CODEX_EFFORTS as NEXT_CODEX_EFFORTS, CODEX_LAUNCH_MODES as NEXT_CODEX_MODES, MIN_HC_VERSION as NEXT_MIN_HC, MODEL_NAME as NEXT_MODEL_NAME, PERMISSION_ON as NEXT_PERMISSION_ON, SUPPORTED_AGENT_KINDS as NEXT_SUPPORTED } from "../../../packages/wire/settings-agents.ts";
 import { AGENT_DISPLAY_NAMES } from "../../../packages/protocol/agent-names.ts";
 import { MIN_HC_VERSION } from "../../../packages/protocol/hc-version.ts";
 import { AGENT_PERMISSIONS, CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, MODEL_NAME, PERMISSION_ON } from "../../../packages/protocol/launch-rules.ts";
@@ -11,7 +11,7 @@ import { parsePreferencesConflict, preferencesConflict as hostConflict, SHARED_S
 import { SUPPORTED_AGENT_KINDS } from "../../../packages/protocol/supported-agents.ts";
 import { createAgentModelsHandler } from "../panes/agent-models.ts";
 import { handleAgentSkillsRequest } from "../routes/agent-skills-routes.ts";
-import { statuslineRefusal } from "../../../next/protocol/settings-agents.ts";
+import { statuslineRefusal } from "../../../packages/wire/settings-agents.ts";
 import { nextSettings } from "./next-settings.ts";
 import { handlePreferencesRequest, PreferenceStore } from "./preferences.ts";
 import { updateRequestAllowed } from "./updates/update-api.ts";
@@ -20,7 +20,7 @@ import { handleStatuslineRequest, type UsageService } from "./usage/usage.ts";
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true }); });
 
-describe("next/protocol/preferences matches the real host contract", () => {
+describe("packages/wire/preferences matches the real host contract", () => {
   it("keeps the exact shared setting list, drops device keys, and matches host 409 conflict shape", async () => {
     expect([...SHARED_PREFERENCE_KEYS]).toEqual([...SHARED_SETTING_KEYS]);
     for (const key of NEXT_SHARED_KEYS) expect(SHARED_SETTING_KEYS).toContain(key);

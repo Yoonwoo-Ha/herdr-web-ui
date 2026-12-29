@@ -81,7 +81,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
       for (let i = 0; i < 100 && JSON.stringify(now()) !== JSON.stringify(wanted); i++) await Bun.sleep(100);
       assert.deepEqual(now(), wanted);
     };
-    /** The bell of a phone, in the menu of a pane. That comes up from below, and chooses nothing under a finger until it has stood for half a second (next/client/sheet.tsx), which it counts from its second picture. */
+    /** The bell of a phone, in the menu of a pane. That comes up from below, and chooses nothing under a finger until it has stood for half a second (apps/web/client/sheet.tsx), which it counts from its second picture. */
     const alerts = async (now: "On" | "Off") => {
       await page.goto(`${origin}/pane/${name}/terminal`);
       await page.getByRole("button", { name: "More", exact: true }).tap();

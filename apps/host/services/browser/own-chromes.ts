@@ -2,7 +2,7 @@
  * The Chromes of the person's own that are connected (own-chrome.ts), and whom they let into one.
  *
  * Only a person connects one, ends that, and says who may work there. An agent asks by trying to (browser.control with `own`): the
- * question stands beside its pane in the list (next/server/list.ts) until they have answered it. Their yes is for that agent in that
+ * question stands beside its pane in the list (packages/api/list.ts) until they have answered it. Their yes is for that agent in that
  * pane, for as long as it is in that conversation: before each thing that it does or hears there it is looked at whether it still is
  * (`stays`). Where nobody can tell its conversation, it is for one turn. They take it back whenever they like, and whatever that agent
  * has open there closes with it, but for a page that they have themselves just then. It is written down nowhere, and ends with this
@@ -15,7 +15,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as z from "zod/mini";
-import { type ChromeComputers, type ChromeOffer, OWN_CHROME, type OwnChrome, type PageEnded, type Question } from "../../../../next/protocol/v1.ts";
+import { type ChromeComputers, type ChromeOffer, OWN_CHROME, type OwnChrome, type PageEnded, type Question } from "../../../../packages/wire/v1.ts";
 import type { Barred } from "../../../../packages/browser/gate.ts";
 import { hasOngoingWork, isAgentBusy, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";

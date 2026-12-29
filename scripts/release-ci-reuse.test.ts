@@ -901,8 +901,8 @@ describe("ci.yml", () => {
       };
       const queued = (QUEUE_BASE: string): Promise<string> => decided({ EVENT_NAME: "merge_group", PR_DRAFT: "", BASE_SHA: "", QUEUE_BASE });
       const [LEFT_OUT, ALL] = ["draft=false\ncode=true\nintegration=false\nnext_only=true\n", "draft=false\ncode=true\n"];
-      const old = put("next/server/list.ts");
-      put("next/client/page.tsx");
+      const old = put("packages/api/list.ts");
+      put("apps/web/client/page.tsx");
       expect(await queued(old)).toBe(LEFT_OUT);
       for (const base of ["", "a".repeat(40), git("rev-parse", "HEAD")]) expect(await queued(base)).toBe(ALL);
       for (const event of ["push", "schedule", "workflow_dispatch"]) expect(await decided({ EVENT_NAME: event, PR_DRAFT: "", BASE_SHA: "", QUEUE_BASE: old })).toBe(ALL);
@@ -910,14 +910,14 @@ describe("ci.yml", () => {
       const own = (BASE_SHA: string): Promise<string> => decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA });
       expect(await own(old)).toBe("draft=false\nintegration=false\nnext_only=true\ncode=true\nserver=true\n");
       expect(await own(git("rev-parse", `${old}^`))).not.toContain("next_only");
-      for (const beside of ["package.json", "bun.lock", ".github/workflows/ci.yml", "apps/host/next.ts", "docs/next/a.md"]) expect(await queued(put("next/server/list.ts", beside)), beside).toBe(ALL);
-      // next/bridge/lib/ is built into the old Ovis's page too, so a change to it takes all of that one's tests
-      for (const both of ["next/bridge/lib/transport.ts", "next/bridge/lib/relay/channel.test.ts"]) expect(await queued(put("next/client/page.tsx", both)), both).toBe(ALL);
-      const shared = put("next/bridge/lib/relay/channel.ts");
+      for (const beside of ["package.json", "bun.lock", ".github/workflows/ci.yml", "apps/host/next.ts", "docs/next/a.md"]) expect(await queued(put("packages/api/list.ts", beside)), beside).toBe(ALL);
+      // apps/web/bridge/lib/ is built into the old Ovis's page too, so a change to it takes all of that one's tests
+      for (const both of ["apps/web/bridge/lib/transport.ts", "apps/web/bridge/lib/relay/channel.test.ts"]) expect(await queued(put("apps/web/client/page.tsx", both)), both).toBe(ALL);
+      const shared = put("apps/web/bridge/lib/relay/channel.ts");
       expect(await own(shared)).toBe("draft=false\ncode=true\nserver=true\n");
-      expect(await queued(put("next/bridge/pcs.ts"))).toBe(LEFT_OUT);
+      expect(await queued(put("apps/web/bridge/pcs.ts"))).toBe(LEFT_OUT);
       const unmoved = git("rev-parse", "HEAD");
-      git("mv", "apps/host/next.ts", "next/moved.ts");
+      git("mv", "apps/host/next.ts", "packages/api/moved.ts");
       git("commit", "-q", "-m", "moved in");
       expect(await queued(unmoved)).toBe(ALL);
 

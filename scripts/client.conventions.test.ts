@@ -22,16 +22,16 @@ const ICON_VERSIONS: Record<string, { sha256: string; cacheName: string }> = {
 const CURRENT_ICONS = "sheep2", PUBLIC = "apps/web/public";
 
 describe("icon cache", () => {
-  const worker = `${PUBLIC}/sw.js`, pages = files("next/client/*.html");
+  const worker = `${PUBLIC}/sw.js`, pages = files("apps/web/client/*.html");
   const icons = ["favicon.ico", "favicon.png", "apple-touch-icon.png", ...readdirSync(join(repo, PUBLIC, "icons")).filter((name) => /^[^.].*\.(?:png|ico|svg|webp)$/.test(name)).map((name) => `icons/${name}`)].sort();
-  const queries = [...pages, `${PUBLIC}/manifest.webmanifest`, worker, ...notTests(files("next/client/**/*.{ts,tsx,js}")), ...notTests(under([web], "**/*.ts"))].flatMap((file) =>
+  const queries = [...pages, `${PUBLIC}/manifest.webmanifest`, worker, ...notTests(files("apps/web/client/**/*.{ts,tsx,js}")), ...notTests(under([web], "**/*.ts"))].flatMap((file) =>
     [...read(file).matchAll(/["'](\/[\w./-]+\.(?:png|ico|svg|webp))(?:\?v=([^"'&]*))?["']/g)]
       .filter(([, url, query]) => icons.includes(url!.slice(1)) && !(file === worker && query === undefined))
       .map(([, url, query]) => ({ file, url: url!, query: query ?? "" })));
 
   it("gives every icon URL the same ?v= query, the current one", () => {
     for (const page of pages) expect([page, queries.filter((entry) => entry.file === page).length]).toEqual([page, 3]);
-    expect(queries.some((entry) => entry.file === "next/client/sw.js")).toBe(true);
+    expect(queries.some((entry) => entry.file === "apps/web/client/sw.js")).toBe(true);
     fail(queries.filter((entry) => entry.query !== CURRENT_ICONS).map((entry) => `${entry.file}: ${entry.url}${entry.query ? `?v=${entry.query}` : " (no ?v=)"}`),
       `Every icon URL carries ?v=${CURRENT_ICONS} (CURRENT_ICONS in ${scripts}/client.conventions.test.ts). Bump them all together.`);
   });
@@ -50,7 +50,7 @@ describe("icon cache", () => {
 describe("what a browser can read", () => {
   // Safari before 16.4 cannot parse a lookbehind, and one in any module stops the whole app from loading there (#2534); the build does not rewrite regular expressions.
   it("holds no lookbehind in the client's code", () => {
-    const code = [...under([web], "**/*.{ts,tsx}"), ...under([shared], "**/*.ts"), ...files("next/client/**/*.{ts,tsx}"), ...files("next/protocol/**/*.ts")];
+    const code = [...under([web], "**/*.{ts,tsx}"), ...under([shared], "**/*.ts"), ...files("apps/web/client/**/*.{ts,tsx}"), ...files("packages/wire/**/*.ts")];
     // read as written: comment stripping takes a `/*` in a regex class for a comment and hides what follows
     fail(notTests(code).flatMap((file) => { const source = read(file); return [...source.matchAll(/\(\?<[=!]/g)].map((match) => `${file}:${lineOf(source, match.index)}`); }),
       `No lookbehind ((?<= or (?<!) in the client: match the character before with the pattern, or check it in code (${shared}/lookbehind.ts).`);
@@ -58,7 +58,7 @@ describe("what a browser can read", () => {
 
   // A browser reads a field's pattern with the `v` flag and checks nothing at all where it cannot. With that flag a `-` that stands for itself in a class needs its backslash.
   it("is the pattern that a field asks for", () => {
-    fail(notTests(files("next/client/**/*.tsx")).flatMap((file) => {
+    fail(notTests(files("apps/web/client/**/*.tsx")).flatMap((file) => {
       const source = read(file);
       return [...source.matchAll(/\bpattern="([^"]*)"/g)].flatMap((match) => { try { new RegExp(`^(?:${match[1]!})$`, "v"); return []; } catch { return [`${file}:${lineOf(source, match.index)} ${match[1]!}`]; } });
     }), "No browser reads this pattern, so the field takes anything: write it for the `v` flag.");

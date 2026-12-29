@@ -214,7 +214,7 @@ if (!COLUMN) {
 // a machine reached over SSH from this phone: the app's OvisSsh plugin asks the rest on a screen of its own. An app
 // without it (an Android or iOS build before it) has no SSH to offer: the SSH tab's field takes addresses alone, and the
 // column has no SSH row
-// the plugins the app announces to the page before its first script runs (next/bridge/lib/nativeApp.ts, hasNativePlugin)
+// the plugins the app announces to the page before its first script runs (apps/web/bridge/lib/nativeApp.ts, hasNativePlugin)
 const sshOffered = (window.Capacitor?.PluginHeaders ?? []).some((header) => header.name === "OvisSsh");
 if (COLUMN) sshWay.hidden = !sshOffered;
 else sshAdd.hidden = !sshOffered;

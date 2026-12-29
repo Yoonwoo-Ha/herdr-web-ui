@@ -8,7 +8,7 @@ import { createReadStream, readFileSync } from "node:fs";
 import { link, open, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, parse, sep } from "node:path";
-import { nameFor } from "../../../../next/server/upload.ts";
+import { nameFor } from "../../../../packages/api/upload.ts";
 import type { Chrome } from "./page-frames.ts";
 import type { PageNote } from "./page-notes.ts";
 

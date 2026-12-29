@@ -17,7 +17,7 @@
  * - push-keys.json (PUSH_EXTRA_KEYS): key pairs other than vapid.json's, each with the endpoints
  *   made for it. Only state-merge.ts writes it, for subscriptions taken over from the other state
  *   dir of an install that had two: each is signed with the key it was made for until its device
- *   subscribes again with this server's key (next/bridge/lib/push.ts does when it next opens).
+ *   subscribes again with this server's key (apps/web/bridge/lib/push.ts does when it next opens).
  * - push-delivery.json: how the last push to each subscription went (`last_success_at`,
  *   `last_failure_at`, `last_failure`), by endpoint hash, with the owner and a hash of the keys it
  *   was recorded for. A device reads its own record through POST /api/push/status once it proves
@@ -308,7 +308,7 @@ export interface PushService {
   onTerminalsLost(machineId?: string): Promise<void>;
   onFailed(paneId: string, machineId?: string, failedBeforeQueuedTurn?: true): Promise<void>;
   mutesChanged(): void;
-  /** The alerts of the new screens (next/server), which come to the same subscription. A device is told by the ones it subscribed with last, and by these of what those do not know of (`tells`); its choices hold for both. */
+  /** The alerts of the new screens (packages/api), which come to the same subscription. A device is told by the ones it subscribed with last, and by these of what those do not know of (`tells`); its choices hold for both. */
   /** `has`: they were the last to subscribe the device, whose press on an alert opens them. */
   besideNew(alerts: { has(endpoint: string): boolean; tells(endpoint: string, machineId: string, paneId: string, asks: boolean): boolean; wish(endpoint: string, alerts: AlertPrefs): void; drop(endpoint: string): void }): void;
   /** The device is told by these alone from now on. */

@@ -3,7 +3,7 @@ import Foundation
 import OvisHomeCore
 import UIKit
 
-/// Native iOS clipboard bridge for the terminal and input line (next/bridge/lib/clipboard.ts).
+/// Native iOS clipboard bridge for the terminal and input line (apps/web/bridge/lib/clipboard.ts).
 /// WKWebView's navigator.clipboard fails on plain HTTP addresses, expires after asynchronous
 /// OSC 52 round trips, and can refuse programmatic reads; UIPasteboard.general works across
 /// every origin the app opens, while checking `hasStrings`/`hasImages` first avoids prompting

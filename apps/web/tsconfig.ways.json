@@ -1,0 +1,30 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "lib": [
+      "ES2023",
+      "ESNext.Disposable",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "bun"
+    ],
+    "composite": true,
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "../../.tsbuild/ways",
+    "tsBuildInfoFile": "../../.tsbuild/ways.tsbuildinfo"
+  },
+  "references": [
+    {
+      "path": "../../packages/wire/tsconfig.bun.json"
+    }
+  ],
+  "include": [
+    "ways"
+  ]
+}

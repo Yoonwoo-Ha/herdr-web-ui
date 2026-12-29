@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Pages } from "../../../next/server/browser.ts";
+import type { Pages } from "../../../packages/api/browser.ts";
 import { nextOvis } from "./next.ts";
 import { setRuntime } from "./runtime.ts";
 

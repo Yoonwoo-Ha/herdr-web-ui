@@ -126,8 +126,8 @@ the context does not make it clear. The dialog that makes a workspace is
   `*.contract.test.ts`.
 - **Stored formats:** a change to the structure of a stored browser record or state-directory
   file follows the [stored-format rules](docs/development.md#stored-format-changes).
-- **A built-in theme herdr ships:** write its colors in `next/client/palettes.css` by hand, under the names the others
-  there have; `next/client/themes.test.ts` holds each to its contrast. A theme can also be a [theme file](docs/themes.md)
+- **A built-in theme herdr ships:** write its colors in `apps/web/client/palettes.css` by hand, under the names the others
+  there have; `apps/web/client/themes.test.ts` holds each to its contrast. A theme can also be a [theme file](docs/themes.md)
   its users import.
 - **Changelog:** a change users notice gets a small file in [changelog.d/](changelog.d/README.md)
   with its `### Added`, `### Changed` or `### Fixed` lines; do not edit CHANGELOG.md, and do not

@@ -79,7 +79,7 @@ export interface AgentDriver {
   };
   readonly rewriteCommand?: (text: string) => string;
   readonly backslashContinuesLine?: true;
-  /** What makes words of a message that starts with "!", which an agent may run in its shell, as `Agent.shell` in next/agents/ has it for the new screens. Without this nobody knows, and none is sent. */
+  /** What makes words of a message that starts with "!", which an agent may run in its shell, as `Agent.shell` in packages/agents/ has it for the new screens. Without this nobody knows, and none is sent. */
   readonly bangAsWords?: "" | " " | "\u200b";
   /** herdr gives this label to an OmO as well, while that asks this agent. Whether such a program is this agent, and has the terminal itself. */
   readonly ownsTerminal?: (argv: readonly string[]) => boolean;

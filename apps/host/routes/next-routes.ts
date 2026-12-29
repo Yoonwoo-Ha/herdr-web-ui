@@ -1,5 +1,5 @@
-import { type AlertDevice, BrowserInput, type Notices } from "../../../next/protocol/v1.ts";
-import { isDone, type Wired } from "../../../next/server/terminals.ts";
+import { type AlertDevice, BrowserInput, type Notices } from "../../../packages/wire/v1.ts";
+import { isDone, type Wired } from "../../../packages/api/terminals.ts";
 import { BROWSER_REFUSALS } from "../../../packages/protocol/browser-panel.ts";
 import { type AlertPrefs, isAlertLanguage } from "../../../packages/protocol/notify-policy.ts";
 import { jsonResponse, setRequestRoute } from "../platform/http.ts";
@@ -27,16 +27,16 @@ export const deviceOf = (owner: string | null): string | null | undefined => own
 export const choicesOf = ({ wishes: { questions, permissions = questions, finished, failed, workers = false, off = [] }, language }: AlertDevice): AlertPrefs => ({ input: questions, permission: permissions, done: finished, error: failed, workers, pcs_off: off, ...isAlertLanguage(language) && { language } });
 export const wishesOf = ({ input, permission = input, done, error = true, workers = false, pcs_off: off = [] }: AlertPrefs): AlertDevice["wishes"] => ({ questions: input, permissions: permission, finished: done, failed: error, workers, off });
 
-/** What the owner of an alert may do now, for next/server: a device paired to watch gets the alert, never its buttons. While a removal could not be written nobody knows whose it was, and only this PC itself is let in. */
+/** What the owner of an alert may do now, for packages/api: a device paired to watch gets the alert, never its buttons. While a removal could not be written nobody knows whose it was, and only this PC itself is let in. */
 export const alertAccess = (devices: Pick<DeviceStore, "gated" | "failsClosed" | "has" | "canDrive">) => (owner: string | null): "all" | "watch" | null =>
   owner === null || (owner === OPEN && !devices.gated) ? "all" : owner === OPEN || devices.failsClosed || !devices.has(owner) ? null : devices.canDrive(owner) ? "all" : "watch";
 
-/** Calls once what the owner of an alert may do is over, for next/server. Who signed in with the token of this PC keeps it. */
+/** Calls once what the owner of an alert may do is over, for packages/api. Who signed in with the token of this PC keeps it. */
 export const accessEnds = (devices: Pick<DeviceStore, "onRevoke" | "endWithGate">) => (owner: string | null, end: () => void): (() => void) =>
   owner === null ? () => {} : owner === OPEN ? devices.endWithGate(end) : devices.onRevoke(owner, () => end());
 
 /**
- * The one door from this host to the new Ovis (next/server), of this PC or behind `/pc/:id` of another one. Who may come
+ * The one door from this host to the new Ovis (packages/api), of this PC or behind `/pc/:id` of another one. Who may come
  * in is decided before it, as for every route here; next/ itself knows neither devices nor tokens.
  */
 export function nextRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {

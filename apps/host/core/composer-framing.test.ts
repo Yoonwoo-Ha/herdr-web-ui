@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENTS } from "../../../next/agents/index.ts";
+import { AGENTS } from "../../../packages/agents/index.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { PendingInputError } from "../panes/pending-input.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";

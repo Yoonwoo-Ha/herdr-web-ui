@@ -4,7 +4,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
 /**
- * The hosted shell's own Back, said before any other (next/bridge/lib/nativeApp.ts, APP_BACK_EVENT): while it tries to
+ * The hosted shell's own Back, said before any other (apps/web/bridge/lib/nativeApp.ts, APP_BACK_EVENT): while it tries to
  * reach a PC it goes to Your PCs, which no entry of the history holds.
  */
 final class HostedBack {

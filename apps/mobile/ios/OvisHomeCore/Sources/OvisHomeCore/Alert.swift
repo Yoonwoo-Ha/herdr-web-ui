@@ -37,7 +37,7 @@ public enum Alert {
 
     /// Whether `plain` is the ring of the account's doorbell (docs/account.md, "Push (the doorbell)"): the account
     /// service's one generic line, tagged `ovis-account`, naming no pane. Its tap is the shell's to answer
-    /// (next/bridge/lib/account/doorbell.ts), which opens the PC where a join waits.
+    /// (apps/web/bridge/lib/account/doorbell.ts), which opens the PC where a join waits.
     public static func accountRing(_ plain: Data) -> Bool {
         struct Ring: Decodable {
             let tag: String?
@@ -115,7 +115,7 @@ public enum Alert {
     }
 
     /// The script that hands the page on screen a Link's `selection`, which goes in as a JSON value, never as code: it
-    /// is dispatched on the page's window as "ovis-select-pane" (SELECT_PANE_EVENT in next/bridge/lib/notificationTarget.ts),
+    /// is dispatched on the page's window as "ovis-select-pane" (SELECT_PANE_EVENT in apps/web/bridge/lib/notificationTarget.ts),
     /// which a page on plain http, with no navigator.serviceWorker, hears too, and which that page cancels; a page from
     /// an older Ovis gets it as its worker's message. It answers true once it ran: a page that could not run it (its
     /// web content process gone) gets the alert's address instead.

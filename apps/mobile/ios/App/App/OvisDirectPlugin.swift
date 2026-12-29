@@ -3,7 +3,7 @@ import Foundation
 import OvisHomeCore
 import WebKit
 
-/// The PC's direct carriers for the hosted shell (next/bridge/lib/relay/directSocket.ts; docs/relay.md, "Direct on
+/// The PC's direct carriers for the hosted shell (apps/web/bridge/lib/relay/directSocket.ts; docs/relay.md, "Direct on
 /// the same network"): a page on https cannot open plain `ws://`. Only the main frame of the app's own
 /// origin (DirectCallGate) may call it, only `ws://<private or Tailscale IPv4>:<port>/v1/ws?v=1` opens, at most two at
 /// once. Frames go to the page in order as `{ id, kind, data }` (binary as base64); a socket whose messages
