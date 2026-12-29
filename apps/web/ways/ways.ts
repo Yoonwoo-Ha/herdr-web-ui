@@ -7765,6 +7765,27 @@ export const WAYS: Ways = {
     await see(page.getByRole("link", { name: "notes.md", exact: true }));
   } },
 
+  "a prompt with commands in it is one block of code, folded, counted and copied whole": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const inner = ["Do this first", "", ...Array.from({ length: 30 }, (_, at) => `${at + 1}. step ${at + 1}`), "", "```bash", "make all", "```", "", "주 성능 평가", "", "- AP", "- AP50"].join("\n"), count = inner.split("\n").length;
+    pc.another("pay", talk({ type: "text", text: `Send this:\n\n\`\`\`text\n${inner}\n\`\`\`\n\nThat is **all** of it.` }));
+    await open();
+    const code = page.getByRole("log").locator("figure"), more = code.getByRole("button", { name: new RegExp(`${count}`) });
+    await see(more);
+    equal(await code.count(), 1);
+    ok(!(await code.innerText()).includes("주 성능 평가"), "it is folded");
+    await more.click();
+    await see(code.getByText("주 성능 평가"));
+    equal((await code.locator("pre").innerText()).trimEnd(), inner);
+    equal(await page.getByRole("log").locator(".says li").count(), 0);
+    await see(page.getByRole("log").locator("strong", { hasText: "all" }));
+    await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { (globalThis as { wrote?: string }).wrote = text; } } }); });
+    await code.getByRole("button", { name: "Copy", exact: true }).click();
+    await until(async () => await page.evaluate(() => (globalThis as { wrote?: string }).wrote) === inner);
+    await code.getByRole("button", { name: /less/i }).click();
+    await gone(code.getByText("주 성능 평가"));
+  } },
+
   "an address in a reply ends before the Korean or Japanese right behind it, and one of this PC opens without its http": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const its = (address: string): string => `/pane/pay/web/${encodeURIComponent(address)}`, github = "https://github.com/ovis-sh/ovis/pull/7907", wiki = "https://ko.wikipedia.org/wiki/한글";
