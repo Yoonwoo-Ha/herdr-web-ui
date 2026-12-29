@@ -12,7 +12,7 @@ import type { Layout } from "./tabs.tsx";
 
 /** A tab with one pane goes to another workspace. herdr moves no other. */
 export function toWorkspace(pc: PcView, layout: Layout, from: Workspace, { shape }: Tab, name: string): Choice[] {
-  const others = workspacesOf(pc).filter((workspace) => workspace !== from && !workspace.loose);
+  const others = workspacesOf(pc).filter((workspace) => workspace !== from);
   return !("pane" in shape) || others.length === 0 ? [] : [{ icon: FolderInput, label: words.moveOut, into: { title: words.moveTo(name), choices: others.map((workspace) => (
     { id: workspace.id, icon: Folder, label: nameOf(workspace), act: () => void layout.change({ do: "to_workspace", pane: shape.pane, workspace: workspace.id }) })) } }];
 }

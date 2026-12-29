@@ -17,7 +17,7 @@ function ontoOf(row: HTMLElement, tab: HTMLElement, now: () => Drawn | undefined
   /** That pane is still there: it may end while the tab goes on with the others in it. */
   const stays = (): boolean => { const it = now(); return it !== undefined && runOf(it.pc) === run && paneOf(it.pc, one.front.id) !== undefined; };
   const moves = (on: HTMLElement | null | undefined): Change | undefined => {
-    const it = now(), menu = on?.dataset["menu"], shape = it?.tab.shape, to = it?.layout.may ? workspacesOf(it.pc).find(({ id, loose }) => id !== it.workspace.id && !loose && menu === `workspace:${it.pc.address}|${id}`) : undefined;
+    const it = now(), menu = on?.dataset["menu"], shape = it?.tab.shape, to = it?.layout.may ? workspacesOf(it.pc).find(({ id }) => id !== it.workspace.id && menu === `workspace:${it.pc.address}|${id}`) : undefined;
     return shape && "pane" in shape && to ? { do: "to_workspace", pane: shape.pane, workspace: to.id } : undefined;
   };
   return {

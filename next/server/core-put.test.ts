@@ -99,3 +99,14 @@ it("keeps the place of a terminal that was in no tab", async () => {
   expect(workspaces.find(({ id }) => id === "till")!.tabs.map((id) => panesIn(tabs.find((tab) => tab.id === id)!.shape).join())).toEqual(["d", "c"]);
   expect((await here.tabOf("d")).fixed).toBeUndefined();
 });
+
+it("keeps no terminal to the other terminals that got a tab in a workspace since", async () => {
+  for (const wanted of ["put", "own_tab"] as const) {
+    const here = pc(), to = (await here.tabOf("c")).id;
+    expect(await here.change({ do: "to_workspace", pane: "d", workspace: "hc-other" })).toBeNull();
+    const apart = async () => (await here.look()).terminals.find(({ address }) => address === "d")!.labels["ovis.other"], from = (await here.tabOf("d")).id;
+    expect(await apart()).toBe("1");
+    expect(await here.change(wanted === "put" ? { do: "put", pane: "d", beside: "c", side: "right", from, in: to } : { do: "own_tab", pane: "d", workspace: "till", before: null, from })).toBeNull();
+    expect(await apart()).toBe("");
+  }
+});

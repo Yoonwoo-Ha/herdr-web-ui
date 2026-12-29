@@ -3,7 +3,7 @@ import { type HcConnection, HcError, type HelloInfo } from "./connection.ts";
 import type { Terminal } from "./hc-api.generated.ts";
 import { AdapterError } from "./errors.ts";
 import { foreignLayout, leaves, neighbour, OVIS_LAYOUT_DOC, type OvisLayout, type PaneDirection, resizeLeaf, setRatio, type SplitDirection, splitLeaf, swapLeaves, type TabLayout } from "./layout-doc.ts";
-import { buildSnapshot, coreHost, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, paneOf, SEEN_LABEL, type SessionOf, SPACE_LABEL, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
+import { buildSnapshot, coreHost, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_LABEL, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, paneOf, SEEN_LABEL, type SessionOf, SPACE_LABEL, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { labeledWorktree, WORKTREE_LABEL } from "./worktrees.ts";
 import { logoutWarning } from "../protocol/logout-warning.ts";
 
@@ -247,7 +247,7 @@ export function moveLabels(place: NewTab | null, tabName: string): Record<string
   const at = place === null
     ? { [SPACE_LABEL]: "", [TAB_LABEL]: "", [WORKSPACE_NAME_LABEL]: "", [WORKTREE_LABEL]: "" }
     : { [SPACE_LABEL]: place.space, [TAB_LABEL]: place.tab, [WORKSPACE_NAME_LABEL]: place.workspaceName, [WORKTREE_LABEL]: "", ...place.worktree };
-  return { ...at, [TAB_NAME_LABEL]: tabName };
+  return { ...at, [OTHER_LABEL]: place === null ? "1" : "", [TAB_NAME_LABEL]: tabName };
 }
 
 /** The core as a caller shows it, and whether Ovis keeps its layout (ownsLayout), from one read of the app's document. */
@@ -608,8 +608,7 @@ export class LayoutStore {
 
   /**
    * A pane moved to a new tab of another workspace, or to Other terminals, by its labels alone
-   * (moveLabels). A helper with no labels shows under its parent's tab (snapshot.ts `groups`), never in
-   * Other terminals. Answers the pane as it was before.
+   * (moveLabels). An explicit destination takes precedence over the parent in snapshot.ts. Answers the pane as it was before.
    */
   async moveToNewTab(paneId: string, workspaceId: string, tabName: string): Promise<PaneInfo> {
     const { shown: before, terminals } = await this.ownSnapshot();
@@ -617,8 +616,6 @@ export class LayoutStore {
     if (!pane) throw new AdapterError("pane_not_found", `pane ${paneId} not found`);
     const workspace = before.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
     if (!workspace && workspaceId !== OTHER_WORKSPACE_ID) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
-    const parent = workspaceId === OTHER_WORKSPACE_ID ? (await this.options.terminal(paneId)).parent : undefined;
-    if (parent && parent !== paneId && before.panes.some((candidate) => candidate.pane_id === parent)) throw new AdapterError("unsupported", `pane ${paneId} shows under the terminal that started it: it cannot go to Other terminals`);
     const place = workspaceId === OTHER_WORKSPACE_ID ? null : { space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(before, workspaceId, terminals) };
     await this.label([paneId], moveLabels(place, tabName));
     return pane;

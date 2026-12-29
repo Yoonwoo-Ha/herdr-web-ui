@@ -5,7 +5,7 @@ import { panesIn } from "../protocol/shape.ts";
 import type { Status, Workspace } from "../protocol/v1.ts";
 import { attach } from "./core-attach.ts";
 import { changeCore, type Seen } from "./core-change.ts";
-import { appLayout, checkoutOf, type Kept, OTHER, ownLayout, tabId, withPanes } from "./core-layout.ts";
+import { APART, appLayout, checkoutOf, type Kept, OTHER, ownLayout, tabId, withPanes } from "./core-layout.ts";
 import { Refusal } from "./ask.ts";
 import { EXEC_SECONDS, type Line, lineTo, type Machine, ownLine } from "./core-line.ts";
 import { coreTerminal } from "./core-terminal.ts";
@@ -100,7 +100,7 @@ export function arrange(terminals: readonly Terminal[], app: Kept[] | null, own:
   const placed = new Map((app ?? []).flatMap(({ id, tabs }) => tabs.flatMap((tab) => tab.shape ? panesIn(tab.shape).map((pane) => [pane, { workspace: id, tab: tab.id }] as const) : [])));
   const workspaceOf = (terminal: Terminal, from: readonly string[] = []): string => {
     const parent = terminal.parent && !from.includes(terminal.parent) ? live.get(terminal.parent) : undefined;
-    return placed.get(terminal.address)?.workspace ?? (terminal.labels["herdr.space"] || (parent ? workspaceOf(parent, [...from, terminal.address]) : OTHER));
+    return placed.get(terminal.address)?.workspace ?? (terminal.labels["herdr.space"] || (parent && terminal.labels[APART] !== "1" ? workspaceOf(parent, [...from, terminal.address]) : OTHER));
   };
   const kept = app ?? own ?? [];
   /** `loose`: no labels make it a tab, so that it could take another terminal. */
@@ -110,7 +110,7 @@ export function arrange(terminals: readonly Terminal[], app: Kept[] | null, own:
     const { address, labels, parent } = terminal, workspace = workspaceOf(terminal);
     const named = placed.get(address)?.tab ?? (labels["herdr.space"] === workspace ? labels["herdr.tab"] : undefined);
     const id = named ? tabId(workspace, named) : tabId(workspace, "", address);
-    const home = homes.get(id) ?? { workspace, tab: { id, name: null, shape: null, alone: null }, members: [], loose: !named, starter: labels["herdr.space"] ? null : parent };
+    const home = homes.get(id) ?? { workspace, tab: { id, name: null, shape: null, alone: null }, members: [], loose: !named, starter: labels["herdr.space"] || labels[APART] === "1" ? null : parent };
     homes.set(id, home);
     homeOf.set(address, home);
     home.members.push(terminal);

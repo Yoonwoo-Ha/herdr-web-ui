@@ -18,6 +18,8 @@ export function checkoutOf({ labels }: { labels: Record<string, string> }): z.in
 
 /** The workspace of the terminals no workspace names. The old Ovis has this id for it too. */
 export const OTHER = "hc-other";
+/** `1` on a terminal that somebody moved there: it stays there though the one that started it stands elsewhere (docs/herdr-core-layout.md). */
+export const APART = "ovis.other";
 
 type Part = { shape: Shape; weight: number };
 type Node = Record<string, unknown>;

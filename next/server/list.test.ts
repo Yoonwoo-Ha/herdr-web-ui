@@ -381,6 +381,8 @@ it("orders herdr-core's terminals by the layout, a started one beside the one th
   const ours = arrange(terminals, null, own);
   expect(names(ours)).toEqual(["b t3: t3 t2", "a Shop: t1 t4", "hc-other Other terminals: t5"]);
   expect(ours.panes.filter(({ parent }) => parent).map(({ id, parent }) => [id, parent])).toEqual([["t4", "t1"]]);
+  // one that somebody moved out stays there, and takes along what it started
+  expect(names(arrange([...terminals.slice(0, 3), terminal("t4", { parent: "t1", labels: { "ovis.other": "1" } }), terminal("t5", { parent: "t4" })], null, own))).toEqual(["b t3: t3 t2", "a Shop: t1", "hc-other Other terminals: t4 t5"]);
   // one that is not here any more, or not of this PC, started nobody
   expect(arrange([terminal("t1", { parent: "gone" }), terminal("t2", { parent: "vps/t6" }), terminal("t3", { parent: "t3" }), terminal("vps/t6")], null, own).panes.filter(({ parent }) => parent)).toEqual([]);
   // a tab without those that are gone, and one of its own for each terminal that is in none

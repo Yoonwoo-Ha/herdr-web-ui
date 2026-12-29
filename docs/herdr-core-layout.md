@@ -18,6 +18,7 @@ terminal (`hc label`, `terminal.label`; a label set to the empty string is remov
 | `herdr.space` | the workspace's id | Ovis, on every terminal it starts; the Herdr app groups by it too |
 | `herdr.tab` | the tab's id | Ovis, as above |
 | `herdr.seen`, `herdr.pinned` | as the Herdr app's `docs/labels.md` says | every Herdr client |
+| `ovis.other` | `1` when deliberately moved to Other terminals, so a helper stays there even while its parent is open | Ovis, cleared on a move to a named workspace |
 | `ovis.workspace` | the workspace's name | Ovis, on each terminal of a renamed workspace |
 | `ovis.tab` | the tab's name | Ovis, on each terminal of a renamed tab |
 | `ovis.pane` | the pane's name (else the terminal's own `name`) | Ovis, on a renamed pane |

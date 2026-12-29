@@ -1950,11 +1950,6 @@ describe("herdr-core adapter, new and closed terminals", () => {
     expect((await sessionSnapshot(socket)).workspaces.map((workspace) => workspace.label)).toEqual(["Named"]);
   });
 
-  it("refuses to move a helper to Other terminals, where its parent's tab would still show it", async () => {
-    const { socket } = await living([terminal("t1", { labels: { "herdr.space": "S", "herdr.tab": "T" } }), terminal("t2", { parent: "t1" }), terminal("t3")], NO_DOC);
-    await expect(paneMoveToNewTab("t2", "hc-other", null, socket)).rejects.toMatchObject({ code: "unsupported" });
-  });
-
   it("splits no pane on a core that keeps no documents", async () => {
     const { socket, runs } = await living([terminal("t1", { labels: { "herdr.space": "S", "herdr.tab": "T" } })], NO_DOC);
     await expect(herdrRpc("pane.split", { target_pane_id: "t1", direction: "right" }, socket)).rejects.toMatchObject({ code: "unsupported" });
@@ -2811,6 +2806,18 @@ describe("herdr-core adapter, Ovis's layout document", () => {
   }
   const labeled = (address: string, space = "S", tab = "T") => terminal(address, { labels: { "herdr.space": space, "herdr.tab": tab } });
   const rects = async (socket: string) => Object.fromEntries((await sessionSnapshot(socket)).layouts[0]!.panes.map((pane) => [pane.pane_id, pane.rect]));
+
+  it("keeps an explicitly moved child in Other terminals without moving its parent or siblings", async () => {
+    const { socket, terminals } = await core([labeled("t1"), terminal("t2", { parent: "t1" }), terminal("t3", { parent: "t1" })]);
+    const places = async () => (await sessionSnapshot(socket)).panes.map(pane => [pane.pane_id, pane.workspace_id]);
+    expect(await places()).toEqual([["t1", "S"], ["t2", "S"], ["t3", "S"]]);
+    await paneMoveToNewTab("t2", "hc-other", null, socket);
+    expect(await places()).toEqual([["t1", "S"], ["t3", "S"], ["t2", "hc-other"]]);
+    expect((await sessionSnapshot(socket)).panes.find(pane => pane.pane_id === "t2")).toMatchObject({ parent_pane_id: "t1", own_tab: true });
+    await paneMoveToNewTab("t2", "S", null, socket);
+    expect(terminals[1]!.labels?.["ovis.other"]).toBeUndefined();
+    expect((await places()).every(([, space]) => space === "S")).toBe(true);
+  });
 
   it("marks as its own tab exactly the panes it refuses to split: a helper's and Other terminals' (#2806)", async () => {
     const { socket } = await core([labeled("t1"), terminal("t5", { parent: "t1" }), terminal("t6")]);

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Chats } from "./chats.ts";
+import { arrange } from "./core.ts";
 import { changeCore } from "./core-change.ts";
 import type { Found, Runtime } from "./runtime.ts";
 import { Turns } from "./turns.ts";
@@ -91,4 +92,20 @@ it("omits cwd on a remote herdr-core machine when creating a workspace in home (
   calls.length = 0;
   await changeCore(ask, async () => seen, async () => ({}), { do: "new_workspace", folder: "/srv/app" }, false);
   expect(calls[0]!.params["cwd"]).toBe("/srv/app");
+});
+
+it("moves a terminal that another one started to the other terminals, and back", async () => {
+  const terminal = (address: string, labels: Record<string, string>, parent?: string) => ({ address, state: "live", cwd: "/shop", labels, records: {}, parent });
+  const terminals = [terminal("t1", { "herdr.space": "a", "herdr.tab": "1", "ovis.workspace": "Shop" }), terminal("t2", {}, "t1"), terminal("t3", {})];
+  const look = async () => ({ ...arrange(terminals, null, null), terminals, byApp: false, document: { version: 1 } });
+  const ask = async (_: string, params: object): Promise<unknown> => { const { terminal, labels } = params as { terminal: string; labels: Record<string, string> }; Object.assign(terminals.find(({ address }) => address === terminal)!.labels, labels); return {}; };
+  const move = async (workspace: string) => { await changeCore(ask, look, async () => ({}), { do: "to_workspace", pane: "t2", workspace }); return (await look()).workspaces.map(({ name, panes }) => `${name}: ${panes.join(" ")}`); };
+  expect(await move("hc-other")).toEqual(["Shop: t1", "Other terminals: t2 t3"]);
+  expect(await move("a")).toEqual(["Shop: t1 t2", "Other terminals: t3"]);
+  expect(terminals[1]!.labels["ovis.other"]).toBe("");
+  expect(await move("hc-other")).toEqual(["Shop: t1", "Other terminals: t2 t3"]);
+  // also where the last of them has ended since it was offered
+  await move("a");
+  terminals.pop();
+  expect(await move("hc-other")).toEqual(["Shop: t1", "Other terminals: t2"]);
 });
