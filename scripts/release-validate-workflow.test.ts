@@ -118,6 +118,18 @@ describe("release-validate.yml", () => {
     expect(fast.steps!.slice(ids.indexOf("passed") + 1).map((candidate) => candidate.if)).toEqual(["always()"]);
   });
 
+  test("fetches only the release trees used by the relay and repair tests", () => {
+    const tags = (job: Job) => {
+      const script = step(job, (s) => s.name === "Fetch the pinned upgrade fixtures").run!;
+      return Array.from(script.matchAll(/refs\/tags\/(v[\d.]+):refs\/tags\/\1(?=[ )])/g), (match) => match[1]).sort();
+    };
+    expect(tags(fast)).toEqual(["v0.5.10", "v0.5.16"]);
+    expect(tags(job(ciYml, "integration"))).toEqual(["v0.5.16"]);
+    const guard = step(fast, (s) => s.name === "Release guards").run!;
+    expect(guard).toContain('bun scripts/release-guards.ts --base "$BASE_SHA" --origin-tags');
+    expect(guard).not.toContain("refs/tags/v*");
+  });
+
   test("its Fast checks is ci.yml's, step for step", () => {
     const theirs = job(ciYml, "fast");
     const UPDATE = "release-validate.yml's `fast` job is ci.yml's Fast checks, which a release that takes main's run runs again on GitHub's runner: make the same change to both, so such a release still checks what every other does";

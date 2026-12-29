@@ -251,6 +251,35 @@ describe("check", () => {
     expect(check(released({ "apps/host/index.ts": "b", "apps/telemetry/worker.ts": "new" }), false)).toEqual({ version: null, problems: [] });
   });
 
+  it("uses origin's release tag names in CI without fetching them into the checkout", () => {
+    const origin = released({ "apps/host/index.ts": "second" });
+    const dir = released({ "apps/telemetry/worker.ts": "changed" });
+    run(dir, "remote", "add", "origin", origin);
+    run(dir, "tag", "-d", "v1.0.0");
+    expect(check(dir, false, undefined, "origin")).toEqual({ version: null, problems: [] });
+    expect(() => run(dir, "show-ref", "--verify", "refs/tags/v1.0.0")).toThrow();
+
+    releasePr(dir);
+    run(dir, "tag", "v1.1.0");
+    run(origin, "tag", "v1.1.0-beta.1");
+    const candidate = check(dir, false, "HEAD^", "origin");
+    expect(candidate.version).toBe("1.1.0");
+    expect(candidate.problems[0]).toContain("Worker");
+    run(origin, "tag", "-a", "v1.1.0", "-m", "released");
+    expect(check(dir, false, "HEAD^", "origin")).toEqual({ version: null, problems: [] });
+  });
+
+  it("fails closed when the remote tag list is missing or empty even with a local release tag", () => {
+    const dir = released({ "apps/host/index.ts": "second" });
+    const empty = mkdtempSync(join(tmpdir(), "release-tags-"));
+    made.push(empty);
+    run(empty, "init", "-q", "--bare");
+    run(dir, "remote", "add", "origin", empty);
+    expect(() => check(dir, false, undefined, "origin")).toThrow("No release tags");
+    run(dir, "remote", "set-url", "origin", join(empty, "missing"));
+    expect(() => check(dir, false, undefined, "origin")).toThrow("Could not list release tags");
+  });
+
   it("fails a release whose tree holds a gate's first half without the rest", () => {
     const dir = released({
       [GATES_FILE]: JSON.stringify({ gates: [{ id: "G-1", what: "Host with web.", when: { path: "apps/host/index.ts", contains: "SENDS" }, requires: [{ path: "apps/web/src/App.tsx", contains: "handles" }] }] }),

@@ -1,5 +1,5 @@
 /**
- *   bun scripts/release-guards.ts --base <sha>      CI (ci.yml, Fast checks): a tree that is not a release is left alone
+ *   bun scripts/release-guards.ts --base <sha> [--origin-tags]   Fast checks skip a version already released or on the base.
  *   bun scripts/release-guards.ts --release X.Y.Z   release.yml preflight: this tree, checked as the release X.Y.Z
  *   bun scripts/release-guards.ts --worker-deployed after `wrangler deploy`: records the Worker in apps/telemetry/deployed.json
  *   bun scripts/release-guards.ts --gates-at <sha> --artifact <kind>[,<kind>...]
@@ -7,7 +7,7 @@
  *                                                   the site, previews, the relay): every release gate that applies to a
  *                                                   kind it ships, pending ones included, on that commit
  *
- * Reads tags, so a shallow checkout fetches them first (ci.yml does).
+ * Fast checks list tag names on origin without fetching release trees. Local and publishing checks read local tags.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -109,12 +109,25 @@ export function gatesAt(cwd: string, sha: string, kinds: readonly ArtifactKind[]
   return gateProblems(read, gatesFor(gates === null ? missingGates() : readGates(gates), kinds));
 }
 
-export function check(cwd: string, publishing: boolean, base?: string): Verdict {
+function releaseTags(cwd: string, source: "local" | "origin"): string[] {
+  if (source === "local") return git(cwd, "tag", "--list").out.split("\n").filter(Boolean);
+  const result = git(cwd, "ls-remote", "--tags", "--refs", "origin", "refs/tags/v*");
+  if (!result.ok) throw new Error("Could not list release tags on origin.");
+  return result.out.split("\n").filter(Boolean).map((line) => {
+    const tag = /^[0-9a-f]+\trefs\/tags\/(v.*)$/.exec(line)?.[1];
+    if (!tag) throw new Error("Git returned an invalid release tag listing.");
+    return tag;
+  });
+}
+
+export function check(cwd: string, publishing: boolean, base?: string, tagSource: "local" | "origin" = "local"): Verdict {
   const read = (path: string) => readFileSync(join(cwd, path), "utf8");
   const readOrNull = (path: string) => (existsSync(join(cwd, path)) ? read(path) : null);
   const version = (JSON.parse(read("package.json")) as { version: string }).version;
-  const tags = git(cwd, "tag", "--list").out.split("\n").filter(Boolean);
-  if (!tags.some((tag) => /^v\d/.test(tag))) throw new Error("No v* tags: fetch them first (git fetch --tags), or a release cannot be told apart from any other tree.");
+  const tags = releaseTags(cwd, tagSource);
+  if (!tags.some((tag) => /^v\d/.test(tag))) throw new Error(tagSource === "origin"
+    ? "No release tags found on origin."
+    : "No v* tags: fetch them first (git fetch --tags), or a release cannot be told apart from any other tree.");
   if (!publishing && tags.includes(`v${version}`)) return { version: null, problems: [] };
   const before = base && !publishing ? git(cwd, "show", `${base}:package.json`) : null;
   if (before?.ok && (JSON.parse(before.out) as { version: string }).version === version) return { version: null, problems: [] };
@@ -156,7 +169,7 @@ if (import.meta.main) {
     const publishing = args[0] === "--release";
     const base = args[0] === "--base" ? args[1] : undefined;
     if (base && !git(root, "show", `${base}:package.json`).ok) console.log(`::warning::Cannot read package.json at --base ${base}; checking HEAD as a release.`);
-    const verdict = check(root, publishing, base || undefined);
+    const verdict = check(root, publishing, base || undefined, args[0] === "--base" && args[2] === "--origin-tags" ? "origin" : "local");
     if (publishing && verdict.version !== args[1]) verdict.problems.unshift(`package.json version ${verdict.version} is not the requested ${args[1] ?? "(none)"}.`);
     if (verdict.version === null) console.log("Not a release (package.json's version is tagged, or the base already has it): nothing to check.");
     for (const problem of verdict.problems) console.error(`::error::${problem}`);
