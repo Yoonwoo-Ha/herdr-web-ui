@@ -120,16 +120,17 @@ export const Segmented = <T extends string>({ label, value, disabled = false, op
 export function Stepper({ label, text, value, min, max, step = 1, dec, inc, typed, onChange }: { label: string; text: string; value: number; min: number; max: number; step?: number; dec: string; inc: string; typed?: string | undefined; onChange: (v: number) => void }) {
   // a keyboard for Japanese writes wide digits too
   const [draft, setDraft] = useState<string | null>(null), [refused, setRefused] = useState(false), why = useId(), said = draft?.normalize("NFKC").trim() ?? "", wanted = /^\d+$/.test(said) && Number(said) >= min && Number(said) <= max ? Number(said) : null, now = wanted ?? value;
-  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / step) * step)), press = "grid h-8 w-8.5 place-items-center rounded-md hover:bg-hover disabled:opacity-70 touch:size-11";
+  /** At its end a button stays one that has the keyboard: a browser takes that from one that is disabled. */
+  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / step) * step)), press = "grid h-8 w-8.5 place-items-center rounded-md hover:bg-hover aria-disabled:opacity-70 touch:size-11";
   const go = (to: number): void => { setDraft(null); setRefused(false); if (to !== value) onChange(to); };
   /** What was written is taken, or it says why not, and has the number that holds. */
   const take = (): void => { if (draft === null) return; go(now); setRefused(wanted === null); };
   const all = <div role="group" aria-label={label} className="inline-flex flex-none items-center rounded-md border border-edge bg-input">
-    <button type="button" aria-label={dec} disabled={now <= min} onClick={() => go(clamp(now - step))} className={press}><Minus size={18} aria-hidden="true" /></button>
+    <button type="button" aria-label={dec} aria-disabled={now <= min || undefined} onClick={() => go(clamp(now - step))} className={press}><Minus size={18} aria-hidden="true" /></button>
     {typed ? <span className="inline-flex min-w-[3.5em] items-center justify-center font-mono text-sm text-strong"><input type="text" inputMode="numeric" aria-label={label} aria-invalid={draft !== null && wanted === null || undefined} aria-describedby={refused ? why : undefined} autoComplete="off" spellCheck={false} className="h-8 w-[2.5ch] bg-transparent text-right aria-invalid:text-blocked touch:h-11 touch:w-9 touch:text-field" value={draft ?? value} onChange={(e) => { setDraft(e.target.value); setRefused(false); }} onBlur={take}
       onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") take(); if (e.key === "Escape" && draft !== null) { e.stopPropagation(); setDraft(null); } }} />px</span>
       : <output className="min-w-[3.5em] text-center font-mono text-sm text-strong">{text}</output>}
-    <button type="button" aria-label={inc} disabled={now >= max} onClick={() => go(clamp(now + step))} className={press}><Plus size={18} aria-hidden="true" /></button>
+    <button type="button" aria-label={inc} aria-disabled={now >= max || undefined} onClick={() => go(clamp(now + step))} className={press}><Plus size={18} aria-hidden="true" /></button>
   </div>;
   return typed === undefined ? all : <span className="inline-flex flex-col items-end gap-1">{all}{refused && <span id={why} role="alert" className="text-xs text-blocked">{typed}</span>}</span>;
 }

@@ -861,6 +861,33 @@ export const SETTINGS_WAYS: Ways = {
     equal(await page.getByText("add Ovis to its Home Screen").count(), 0);
   } },
 
+  "a size that has come to its end keeps the keyboard in the settings, and a change of the runtime that is called off changes nothing": { ...DESKTOP, async walk({ page, pc, open }) {
+    await open("/settings/appearance");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true }), size = settings.getByRole("group", { name: "Interface font size" }), more = settings.getByRole("button", { name: "Increase Interface font size" });
+    await more.focus();
+    for (let i = 0; i < 40 && await more.isEnabled(); i++) await page.keyboard.press("Enter");
+    equal(await more.isDisabled(), true);
+    const most = await size.innerText();
+    // the keys go on from there, and not from the beginning of the page
+    await page.keyboard.press("Shift+Tab");
+    ok(await settings.evaluate((all) => all.contains(document.activeElement) && document.activeElement !== all), "the keyboard has left the settings");
+    await page.keyboard.press("Tab");
+    ok(await settings.evaluate((all) => all.contains(document.activeElement) && document.activeElement !== all), "the keyboard has left the settings");
+    equal(await size.innerText(), most);
+    pc.runtimeHealth = { runtime: "herdr-core", herdr: { version: "0.1.24", runtime: "herdr-core", restore_screen: true }, herdr_core: { version: "0.1.24", session: "default", running: true }, herdr_runtime: { serving: "herdr-core", source: "saved", tui: { installed: true, running: true }, app_installed: true, switch_to: "herdr", locked: null, default_runtime: "herdr-core" } };
+    await open("/settings/runtime");
+    const other = settings.getByRole("button", { name: "Use this", exact: true }).first(), sure = page.getByRole("alertdialog");
+    await see(other);
+    for (const no of ["Cancel", "Escape"]) {
+      await other.click();
+      await see(sure);
+      if (no === "Escape") await page.keyboard.press("Escape"); else await sure.getByRole("button", { name: "Cancel" }).click();
+      await gone(sure);
+    }
+    await see(other);
+    deepEqual(pc.runtimeSwitches, []);
+  } },
+
   "the open limits keep the keyboard as the terminal behind them comes": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const strip = page.getByRole("button", { name: /^Subscription usage/ }), limits = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Refresh" }) });

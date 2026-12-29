@@ -336,6 +336,35 @@ export const FILE_WAYS: Ways = {
     await page.getByRole("menuitem", { name: "Part 2", exact: true }).click();
     await until(async () => (await page.getByRole("heading", { name: "Part 2", exact: true }).boundingBox())!.y < 100);
   } },
+  "a file of 120,000 lines never holds the page for a second, and is copied whole also where the browser gives no clipboard": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const path = `${SHOP}/long.log`, text = `${Array.from({ length: 120_000 }, (_, i) => `line ${i + 1}`).join("\n")}\n`;
+    pc.files.set(path, text);
+    await page.addInitScript(`{
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("refused")), write: () => Promise.reject(new Error("refused")) } });
+      const { setData } = DataTransfer.prototype;
+      DataTransfer.prototype.setData = function (type, text) { if (type === "text/plain") globalThis.copied = text; return setData.call(this, type, text); };
+      let last = performance.now(); globalThis.longest = 0;
+      const beat = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; requestAnimationFrame(beat); };
+      requestAnimationFrame(beat);
+    }`);
+    await open(`/pane/pay/file/${encodeURIComponent(path)}`);
+    const lines = page.locator("pre.lines");
+    await see(lines.locator("[data-n='1']"));
+    await page.evaluate("longest = 0");
+    for (const part of [0.25, 0.5, 0.75, 1]) {
+      await lines.evaluate((box, part) => { box.scrollTop = (box.scrollHeight - box.clientHeight) * part; }, part);
+      await page.waitForTimeout(250);
+    }
+    await until(() => lines.evaluate((box) => { const last = box.querySelector("[data-n='120000']"); return last !== null && last.getBoundingClientRect().top < box.getBoundingClientRect().bottom; }));
+    await page.getByRole("button", { name: "More" }).last().click();
+    await page.getByRole("menuitem", { name: "Copy all of it", exact: true }).click();
+    await until(async () => await page.evaluate("globalThis.copied?.length ?? 0") !== 0);
+    ok(await page.evaluate<string>("copied") === text, "something else was copied");
+    await see(page.getByText("Copied").first());
+    await page.waitForTimeout(100);
+    const longest = await page.evaluate<number>("longest");
+    ok(longest < 1_000, `the page stood still for ${Math.round(longest)} ms`);
+  } },
   "the files of a folder are gone through by the keys of a tree": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     pc.files.set(`${SHOP}/tree/deep/b.ts`, "b"); pc.files.set(`${SHOP}/tree/zz.ts`, "z");
     await open(`/pane/pay/file/${encodeURIComponent(SHOP)}`);

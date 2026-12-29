@@ -3583,6 +3583,36 @@ export const MENU_WAYS: Ways = {
     equal(await picked.count(), 0);
   } },
 
+  "a message that is held stays so however long, over a line that was cut and while the agent goes on, and goes once as somebody sends it": { ...PC, async walk({ page, pc, open }) {
+    await page.clock.install();
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    await open("/pane/pay");
+    const box = page.locator(".composer textarea"), held = page.locator(".mine", { hasText: "Then the tests" }), send = held.getByRole("button", { name: "Send", exact: true });
+    await box.fill("Then the tests");
+    await box.press("Alt+Enter");
+    await see(send);
+    pc.off = true;
+    pc.cut();
+    await see(page.locator(".connection"));
+    await page.clock.fastForward("11:00");
+    await see(send);
+    pc.off = false;
+    await page.clock.fastForward("00:30");
+    await gone(page.locator(".connection"));
+    // its turn is over, by which what only waits for that would go
+    pc.change("pay", { status: "idle" });
+    await page.clock.fastForward("00:30");
+    await see(send);
+    await page.waitForTimeout(300);
+    deepEqual(pc.typed, []);
+    await send.click();
+    await until(() => pc.typed.length === 1);
+    await page.clock.fastForward("00:30");
+    await page.waitForTimeout(300);
+    deepEqual(pc.typed, ["pay gets Then the tests"]);
+  } },
+
   "Alt+Enter holds a message in the chat until somebody sends it, also after a reload, and it can be edited or thrown away": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "blocked" });

@@ -2664,7 +2664,7 @@ export const WAYS: Ways = {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });
     pc.another("pay", talk({ type: "user", text: "Which?" }, { type: "text", text: "**Two** orders." }));
-    await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: undefined }); globalThis.taken = []; addEventListener('copy', () => { taken.push(document.activeElement.value ?? null); })");
+    await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: undefined }); globalThis.taken = []; addEventListener('copy', ({ clipboardData }) => { taken.push(clipboardData.getData('text/plain')); })");
     await open();
     await box(page).fill("half a thought");
     await page.getByText("orders.").tap();
@@ -2678,7 +2678,7 @@ export const WAYS: Ways = {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });
     pc.another("pay", talk({ type: "user", text: "Which?" }, { type: "text", text: "**Two** orders." }));
-    await page.addInitScript("globalThis.taken = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => new Promise((_, no) => { globalThis.refuse = () => no(new Error('not allowed')); }) } }); addEventListener('copy', () => { taken.push(document.activeElement.value ?? null); })");
+    await page.addInitScript("globalThis.taken = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => new Promise((_, no) => { globalThis.refuse = () => no(new Error('not allowed')); }) } }); addEventListener('copy', ({ clipboardData }) => { taken.push(clipboardData.getData('text/plain')); })");
     await open();
     await page.getByText("orders.").tap();
     const button = page.getByRole("button", { name: "Copy as markdown" });
@@ -4817,6 +4817,36 @@ export const WAYS: Ways = {
     deepEqual(pc.typed, []);
   } },
 
+  "a name that is taken from a list in the middle of a text goes in there, and one is taken while a syllable is still composed without losing a letter": { on: "chromium", size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    pc.commands = [{ name: "review", about: "Look at a pull request" }, { name: "배포", about: "Bring it to the server" }];
+    await open();
+    const rows = page.getByRole("option"), where = (): Promise<number> => box(page).evaluate((field) => (field as HTMLTextAreaElement).selectionStart);
+    await box(page).fill("look at @ and tell me");
+    for (let i = 0; i < " and tell me".length; i++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("READ");
+    await see(rows.filter({ hasText: "README.md" }));
+    await page.keyboard.press("Tab");
+    await until(async () => await box(page).inputValue() === "look at @README.md and tell me");
+    // whoever writes on does so right behind it
+    equal(await where(), "look at @README.md ".length);
+    await page.keyboard.type("first ");
+    equal(await box(page).inputValue(), "look at @README.md first and tell me");
+    // the last syllable is still open as the row is taken
+    await box(page).fill("");
+    await box(page).focus();
+    await page.keyboard.type("/");
+    const keys = await page.context().newCDPSession(page);
+    await keys.send("Input.imeSetComposition", { text: "배", selectionStart: 1, selectionEnd: 1 });
+    await see(rows.filter({ hasText: "배포" }));
+    await rows.filter({ hasText: "배포" }).click();
+    await until(async () => (await box(page).inputValue()).startsWith("/배포"));
+    await page.keyboard.type("now");
+    equal((await box(page).inputValue()).replace(/\s+/g, " "), "/배포 now");
+    deepEqual(pc.typed, []);
+  } },
+
   "a command is found by its letters and its description, /resume opens the list here, and what one printed stands below it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "done" });
@@ -5342,6 +5372,97 @@ export const WAYS: Ways = {
     await gone(notice);
     equal(pc.told.at(-1)!.off, true);
     deepEqual(pc.told.flatMap(({ used }) => used ?? []), []);
+  } },
+
+  "the models that somebody searches for on a phone stand over its keyboard, and one is taken there by a tap": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    pc.models.set("pay", { keeps: true, models: Array.from({ length: 30 }, (_, i) => ({ id: `model-${i}`, name: `Model ${i}`, efforts: ["low", "high"], usual: "high" })) });
+    pc.runs.set("pay", { model: { id: "model-3", name: "Model 3" }, effort: "high" });
+    await open();
+    await page.locator(".composer").getByRole("button", { name: /Model 3/ }).tap();
+    const choice = page.getByRole("dialog", { name: "Model and reasoning" });
+    await choice.getByRole("searchbox").tap();
+    // what the keyboard of an iPhone leaves of the page
+    const high = page.viewportSize()!.height - 336;
+    await page.evaluate((high) => { Object.defineProperty(visualViewport, "height", { configurable: true, get: () => high }); visualViewport!.dispatchEvent(new Event("resize")); }, high);
+    await page.keyboard.type("Model 2");
+    const found = choice.getByRole("radio", { name: /^Model 2/ }), first = found.first();
+    await until(async () => await found.count() > 5);
+    const over = async (one: Locator): Promise<boolean> => { const { y, height } = (await one.boundingBox())!; return y >= 0 && y + height <= high; };
+    await until(async () => await over(first) && await over(choice.getByRole("searchbox")));
+    // a sheet takes no finger in its first half second, by which nobody has written a name
+    await page.waitForTimeout(600);
+    await first.tap();
+    await until(() => pc.typed.includes("pay takes model-2"));
+  } },
+
+  "the line that says that alerts could not be turned on has room on the smallest phone, with all that it offers": { size: { width: 320, height: 568 }, async walk({ page, open }) {
+    await page.addInitScript(() => {
+      Object.assign(globalThis, { Notification: class { static permission = "granted"; }, PushManager: class {} });
+      localStorage.setItem("ovis:next-alerts", "failed");
+    });
+    await open("/");
+    const line = page.getByRole("status").filter({ has: page.getByRole("button", { name: "Dismiss" }) }), again = line.getByRole("button", { name: "Turn alerts on again" });
+    await see(again);
+    for (const one of [line, again, line.getByRole("button", { name: "Dismiss" })]) {
+      const { x, y, width, height } = (await one.boundingBox())!;
+      ok(x >= 0 && x + width <= 320 && y + height <= 568, `${x} ${y} ${width} ${height}`);
+    }
+    // no word of it is cut off, and the page does not move sideways
+    equal(await line.evaluate((line) => [line, ...line.querySelectorAll("*")].some((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).overflowX !== "visible")), false);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } },
+
+  "the ring of a phone's message box says how much room is left at a tap, keeps the keyboard where it is, and goes as somebody writes on": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    pc.runs.set("pay", { ...pc.runs.get("pay")!, context: { used: 124_000, window: 200_000 } });
+    await open();
+    const ring = page.locator(".composer").getByRole("button", { name: /^Context 38% left/ }), told = page.getByText("Context 38% left · 124k of 200k tokens", { exact: true });
+    await box(page).tap();
+    await ring.tap();
+    await see(told);
+    const { x, width } = (await told.boundingBox())!;
+    ok(x >= 0 && x + width <= page.viewportSize()!.width, "it goes past the edge");
+    ok(await box(page).evaluate((field) => field === document.activeElement), "the box has lost the keyboard");
+    await page.keyboard.type("on");
+    await gone(told);
+    equal(await box(page).inputValue(), "on");
+    await ring.tap();
+    await see(told);
+    const at = page.url();
+    await page.goBack();
+    await gone(told);
+    equal(page.url(), at);
+  } },
+
+  "what somebody has sent and the answer over it stand still as the record takes its place, at the end of a long chat": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    pc.chats.set("pay", talk(...Array.from({ length: 40 }, (_, i) => ({ type: i % 5 === 0 ? "user" as const : "text" as const, text: `Line ${i}. ${"More words of it. ".repeat(i % 9)}` }))));
+    await open();
+    await see(page.getByText("Line 39."));
+    // where both stand in each picture, from the first one that has the message on
+    await page.evaluate(`{
+      globalThis.stood = [];
+      const next = () => { const box = document.querySelector(".chat .scroller").getBoundingClientRect(), mine = [...document.querySelectorAll(".mine, .me")].filter((one) => one.textContent.includes("Go on with it") && !one.parentElement.closest(".mine, .me")), over = [...document.querySelectorAll("[role=log] p")].filter((one) => one.textContent.startsWith("Line 39.")).at(-1);
+        if (mine.length > 0 && over) stood.push([mine.length, mine.at(-1).matches(".mine") ? 0 : 1, Math.round(box.bottom - mine.at(-1).getBoundingClientRect().top), Math.round(mine.at(-1).getBoundingClientRect().top - over.getBoundingClientRect().bottom)]);
+        requestAnimationFrame(next); };
+      requestAnimationFrame(next);
+    }`);
+    await write(page, "Go on with it");
+    await until(() => pc.typed.length === 1);
+    await until(async () => await page.evaluate<number>("stood.length") > 5);
+    pc.say("pay", { type: "user", id: "recorded", at: Date.now(), text: "Go on with it", files: [] });
+    // both are seen: what was sent, and for a while the record that has taken its place
+    await until(async () => await page.evaluate<number>("stood.filter(([, isRecorded]) => isRecorded).length") > 40);
+    const stood = await page.evaluate<[number, number, number, number][]>("stood"), all = JSON.stringify([...new Set(stood.map((one) => one.join("/")))]);
+    ok(stood.every(([many]) => many === 1), `it stood there twice: ${all}`);
+    // from right before the record on neither moves
+    const from = stood.findIndex(([, isRecorded]) => isRecorded), [, , high, apart] = stood.at(-1)!, since = stood.slice(Math.max(0, from - 5));
+    ok(from >= 5, `it was seen as sent for ${from} pictures alone`);
+    ok(since.every(([, , now, between]) => Math.abs(now - high) <= 2 && Math.abs(between - apart) <= 2), `they moved: ${all}`);
   } },
 
   "the model at the message box keeps all of its words where the letters become larger meanwhile": { async walk({ page, pc, open }) {
@@ -17278,6 +17399,31 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.goBack();
     await see(line.getByText("Ovis v0.6.1 is available."));
     equal(await line.getByText("Pixel").count(), 0);
+  } },
+
+  "each new device has a line of its own, one after the other, also after the line was cut, and none comes again that somebody has put away": { async walk({ page, pc, open }) {
+    const at = Date.now() - 60_000, phone = { id: "j1", name: "Pixel", at, by: "iPhone" }, tablet = { id: "j2", name: "Tablet", at: at + 1_000 };
+    pc.notices = { devices: [phone, tablet] };
+    await open("/");
+    const line = page.getByRole("status").filter({ has: page.getByRole("button", { name: "Dismiss" }) }), of = (name: string): Locator => line.getByText(new RegExp(`^A new device .+: ${name}`));
+    const away = async (name: string): Promise<void> => { while (await of(name).count() > 0) { await line.getByRole("button", { name: "Dismiss" }).tap(); await Bun.sleep(100); } };
+    await see(of("Pixel"));
+    equal(await of("Tablet").count(), 0);
+    pc.off = true;
+    pc.cut();
+    await see(page.locator(".connection"));
+    pc.off = false;
+    await gone(page.locator(".connection"));
+    await see(of("Pixel"));
+    await away("Pixel");
+    await see(of("Tablet"));
+    deepEqual(pc.notices.devices.map(({ id }) => id), ["j2"]);
+    await page.reload();
+    await see(of("Tablet"));
+    equal(await of("Pixel").count(), 0);
+    await away("Tablet");
+    await gone(line);
+    equal(pc.notices.devices.length, 0);
   } },
 
   "one line at the foot of the list tells what somebody ought to know, the weightiest first, until it is put away": { async walk({ page, pc, open }) {

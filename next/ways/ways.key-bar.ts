@@ -111,6 +111,29 @@ export const KEY_BAR_WAYS: Ways = {
     await see(sheet(page));
   } },
 
+  "what was changed of the key bar stays as the window gets as narrow as a phone and wide again, and Back leads to the settings": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/settings/terminal");
+    await sheet(page).getByRole("link", { name: "Edit key bar" }).click();
+    await see(preview(page));
+    await chip(page, "Function keys", "Home").click();
+    await until(async () => (await bar(page)).includes("Home"));
+    const now = await bar(page);
+    for (const width of [390, 1300, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await see(preview(page));
+      deepEqual(await bar(page), now);
+      // nothing of it is cut off at the side
+      ok(await sheet(page).evaluate((all) => all.scrollWidth <= all.clientWidth + 1), `wider than the ${width} px it has`);
+    }
+    await page.goBack();
+    await see(sheet(page).getByRole("link", { name: "Edit key bar" }));
+    equal(new URL(page.url()).pathname, "/settings/terminal");
+    await sheet(page).getByRole("link", { name: "Edit key bar" }).click();
+    await see(preview(page));
+    deepEqual(await bar(page), now);
+  } },
+
   "the keyboard walks along the key bar, moves its keys and takes them off": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open(EDITOR);
