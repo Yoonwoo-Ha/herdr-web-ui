@@ -514,10 +514,12 @@ it.skipIf(process.platform === "win32")("gives an agent's own connection a sessi
   // the panel's frames are the server's session's alone
   expect(frames.map((frame) => frame.data)).toEqual([`data:image/jpeg;base64,${Buffer.from("session-1").toString("base64")}`]);
   agent.close();
-  await until(() => heard().at(-1)!.startsWith("Emulation."));
+  // but for the word that a picture has come, which goes whenever it is due
+  const said = (): string[] => heard().filter((line) => !/^(?:args|found) |Page\.screencastFrameAck/.test(line));
+  await until(() => said().at(-1)!.startsWith("Emulation."));
   page.close();
   await gone();
-  const calls = heard().filter((line) => !line.startsWith("args ") && !line.startsWith("found "));
+  const calls = said();
   expect(calls).toContain("Page.startScreencast @session-2");
   // a session that ends undoes the size of the view it may have set: the server sets its own again
   expect(calls.slice(calls.indexOf("Target.detachFromTarget session-2")).slice(0, 2)).toEqual(["Target.detachFromTarget session-2", "Emulation.setDeviceMetricsOverride @session-1"]);

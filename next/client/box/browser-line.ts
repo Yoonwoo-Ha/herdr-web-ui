@@ -38,6 +38,8 @@ const RETRY_MS = [0, 500, 1_000, 2_000, 4_000], ASK_MS = 7_000, SEE_MS = 2_000, 
 const LOST_MS = 1_000;
 /** The PC says within a second what is marked (next-pages.ts), and Safari holds the place in the clipboard for two. */
 const COPIED_MS = 1_700;
+/** A window draws every 16 ms: a picture that has waited here for longer stood behind another one. */
+const STOOD_MS = 20;
 /** The PC keeps so many of them (page-acts.ts). */
 const MOST_ACTS = 10, NO_ACTS: readonly PageAct[] = [];
 
@@ -75,7 +77,7 @@ export class BrowserLine {
 
   /** Pictures that came on this connection, and the newest one that nobody was shown yet. */
   #came = 0;
-  #next: { bytes: ArrayBuffer; of: Page | null } | null = null;
+  #next: { bytes: ArrayBuffer; of: Page | null; came: number } | null = null;
   #painting = false;
   /** Until then the picture of before stays. */
   #held: Promise<unknown> | null = null;
@@ -205,7 +207,7 @@ export class BrowserLine {
     if (typeof data !== "string") {
       const { page } = this.#shown;
       this.#came += 1;
-      this.#next = { bytes: data, of: page ? { ...page, ...page.pictured !== undefined && { url: page.pictured, title: undefined } } : null };
+      this.#next = { bytes: data, came: performance.now(), of: page ? { ...page, ...page.pictured !== undefined && { url: page.pictured, title: undefined } } : null };
       void this.#paint();
       return;
     }
@@ -256,8 +258,11 @@ export class BrowserLine {
   async #paint(): Promise<void> {
     if (this.#painting) return;
     this.#painting = true;
+    // the first one waited for nobody, but maybe for somebody to look
+    let behind = false;
     for (let next = this.#next; next && !document.hidden; next = this.#next) {
-      const socket = this.#socket, frames = this.#came, round = this.#round;
+      const socket = this.#socket, frames = this.#came, round = this.#round, stood = behind && performance.now() - next.came > STOOD_MS;
+      behind = true;
       this.#next = null;
       const picture = await createImageBitmap(new Blob([next.bytes], { type: "image/jpeg" })).catch(() => null);
       // a person sees at once what they do there
@@ -269,7 +274,7 @@ export class BrowserLine {
         for (const drawn of this.#watching) drawn();
       }
       picture?.close();
-      if (socket === this.#socket) this.say({ type: "seen", frames });
+      if (socket === this.#socket) this.say({ type: "seen", frames, ...stood && { stood } });
     }
     this.#painting = false;
   }

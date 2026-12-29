@@ -137,7 +137,7 @@ const LOAD_WAIT_MS = 30_000;
 /**
  * How long the acknowledgement of a frame is held back. Chrome sends FRAMES_AHEAD frames that wait for theirs and drops
  * what it draws meanwhile: at 100 ms three came at once and then none for a tenth of a second, 22 a second, and a page
- * that moved was seen to jerk. So it is shown at about 45 a second, and a film of 30 whole. A letter in a terminal beside
+ * that moved was seen to jerk. So it is shown at up to 45 a second, on a Mac at some 20 to 25. A letter in a terminal beside
  * it comes as fast as beside a page that rests; at Chrome's own rate (up to 60) it once took twice as long.
  */
 const FRAME_GAP_MS = 33;

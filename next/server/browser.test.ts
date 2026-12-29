@@ -1,4 +1,4 @@
-import { expect, it, jest } from "bun:test";
+import { expect, it, jest, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,6 +89,8 @@ it("says beside an empty panel why the last page is over that was in the person'
 });
 
 it("sends whoever reads slowly the newest picture, and never more than two that are not shown yet", async () => {
+  // each is answered at once: on a far line there would be more
+  using _clock = spyOn(performance, "now").mockImplementation(() => 0);
   const { browsers, is } = host({ picture: picture(1) }), one = open(browsers, "a"), sizes = () => one.pictures.map(({ length }) => length);
   for (const size of [2, 3, 4, 5]) await is({ picture: picture(size) });
   expect(sizes()).toEqual([1, 2]);
@@ -108,6 +110,7 @@ it("sends whoever reads slowly the newest picture, and never more than two that 
 });
 
 it("has no large picture wait behind another one, for which the host would close the connection", async () => {
+  using _clock = spyOn(performance, "now").mockImplementation(() => 0);
   const { browsers, is } = host({ picture: picture(400_000) }), one = open(browsers, "a");
   await is({ picture: picture(300_000) });
   expect(one.pictures).toHaveLength(1);

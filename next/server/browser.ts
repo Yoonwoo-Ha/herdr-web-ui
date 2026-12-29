@@ -3,6 +3,7 @@ import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct, type PageEn
 import type { Until } from "./index.ts";
 import type { Wire, Wired } from "./terminals.ts";
 import type { Handed } from "./upload.ts";
+import { OnTheirWay } from "./on-their-way.ts";
 
 /** The room a window has for a page. */
 export interface Room { width: number; height: number; sharpness: number }
@@ -53,8 +54,6 @@ export interface Pages {
 const LOST_MS = 15_000;
 /** What a connection is closed with that another one of the same viewer has followed. */
 const DONE = 1000;
-/** So many pictures are on their way to a viewer at most, and where there are two, so much of them: the host closes a connection that 1 MiB waits on. */
-const MOST = 2, MOST_BYTES = 512 * 1024;
 /** So many words wait for the browser of a page at most, and so many letters. What waits counts, and not how fast somebody types: all that they typed while their connection stood still for half a minute comes at once, and is less. */
 const MOST_WORDS = 2_000, MOST_LETTERS = 1_000_000;
 /** So long the next move waits at most for the one before it. */
@@ -130,12 +129,12 @@ interface Viewer {
   uses: boolean;
   /** null for one that only looks on. */
   room: Room | null;
-  /** What it was told last on this connection, and which picture. `waits`: how large those are that it has not said to have shown, and `seen` how many came before. */
+  /** What it was told last on this connection, and which picture. `waits`: those that it has not said to have shown, and `seen` how many came before. */
   told: string;
   shown: Uint8Array | null;
   /** What it was told that the agent has done there; undefined before the first word of that. */
   acts?: readonly PageAct[] | undefined;
-  waits: number[];
+  waits: OnTheirWay;
   seen: number;
   /** What it has begun in the page and not ended, each by its name (`nameOf`), and in which window: the buttons and the keys that are down, and the word that an input method writes. */
   begun: Map<number | string, string | undefined>;
@@ -185,7 +184,7 @@ export class Browsers {
         mine = wire;
         if (before) this.#letGo(before);
         // it takes the place that it had, with what it has begun there, and is told all of it anew
-        const viewer: Viewer = { pane, wire, uses, room, told: "", shown: null, waits: [], seen: 0, begun: before?.begun ?? new Map() };
+        const viewer: Viewer = { pane, wire, uses, room, told: "", shown: null, waits: new OnTheirWay(), seen: 0, begun: before?.begun ?? new Map() };
         this.#viewers.set(key, viewer);
         clearTimeout(before?.leaving);
         before?.wire?.close(DONE);
@@ -218,8 +217,8 @@ export class Browsers {
     try { said = JSON.parse(message); } catch { return; }
     const word = BrowserInput.safeParse(said).data;
     if (word?.type === "there") this.#tell(viewer, true);
-    if (word?.type === "seen" && word.frames > viewer.seen && word.frames <= viewer.seen + viewer.waits.length) {
-      viewer.waits.splice(0, word.frames - viewer.seen);
+    if (word?.type === "seen" && word.frames > viewer.seen && word.frames <= viewer.seen + viewer.waits.count) {
+      viewer.waits.seen(word.frames - viewer.seen, word.stood);
       viewer.seen = word.frames;
       this.#tell(viewer);
     }
@@ -350,9 +349,9 @@ export class Browsers {
     // the one before may come again
     if (!picture) viewer.shown = null;
     // nor is one shown under the name of a window that has come in front of it since, nor one of a page that has gone on to whoever comes only now. Those who are there get that one too: it may be the first of the next page, taken for the last of this
-    if (!uses || !picture || picture === viewer.shown || beside.drawnIn !== beside.page.front || (beside.past && !viewer.shown) || waits.length === MOST || (waits.length && waits.reduce((sum, size) => sum + size, picture.length) > MOST_BYTES)) return;
+    if (!uses || !picture || picture === viewer.shown || beside.drawnIn !== beside.page.front || (beside.past && !viewer.shown) || !waits.takes(picture.length)) return;
     viewer.shown = picture;
-    waits.push(picture.length);
+    waits.goes(picture.length);
     wire.send(picture);
   }
 }

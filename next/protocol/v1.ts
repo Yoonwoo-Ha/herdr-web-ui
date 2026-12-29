@@ -662,8 +662,9 @@ export type BrowserWord = z.infer<typeof BrowserWord>;
  *   copy      asks for the text that is marked there, by a number `n` of its own. What is done after it waits for that: it is
  *             read before it is cut
  *   size      the room there is now
- *   seen      how many pictures of this connection it is done with. Two at most are on their way at a time, and the next one
- *             is the newest there is by then
+ *   seen      how many pictures of this connection it is done with. As many are on their way at a time as the line takes, two
+ *             at first, and the next one is the newest there is by then. `stood`: the last of them waited behind another one
+ *             here for longer than the window takes to draw, so it came too early
  *   there     asks a PC that has been quiet for long whether it is there: `page` is the answer
  */
 const part = z.number().check(z.gte(0), z.lte(1)), far = z.number().check(z.gte(-10_000), z.lte(10_000)), held = z.optional(z.array(z.enum(["alt", "ctrl", "shift", "command"])).check(z.maxLength(4)));
@@ -682,7 +683,7 @@ export const BrowserInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("key"), do: z.enum(["down", "up"]), key: named, code: z.string().check(z.maxLength(32)), number: z.int().check(z.gte(0), z.lte(255)), held, mac: z.optional(z.literal(true)), again: z.optional(z.literal(true)), front }),
   z.object({ type: z.enum(["text", "composing"]), text: z.string().check(z.maxLength(100_000)), front }),
   z.object({ type: z.literal("size"), width: side, height: side, sharpness }),
-  z.object({ type: z.literal("seen"), frames: z.int() }),
+  z.object({ type: z.literal("seen"), frames: z.int(), stood: z.optional(z.literal(true)) }),
   z.object({ type: z.literal("there") }),
 ]);
 export type BrowserInput = z.input<typeof BrowserInput>;

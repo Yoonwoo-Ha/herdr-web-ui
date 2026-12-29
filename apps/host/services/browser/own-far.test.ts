@@ -257,18 +257,22 @@ ${there ? `${passes} | /bin/sh` : `/bin/sh | ${passes}`}'`;
   test.skipIf(!has("ip", "ifconfig"))("after it had long been there", () => withSsh(`mkfifo "$0.holds"\ncat "$0.holds" &\necho $$ > "$0.pid"\n${REACHES}`, async ({ dir, reaches }) => {
     const there = await reaches(), asked: Promise<unknown>[] = [], ssh = join(dir, "bin", "ssh"), pid = Number(readFileSync(`${ssh}.pid`, "utf8")), deadline = Date.now() + 10_000;
     const asks = (): void => { asked.push(whyOf(there.looks()), whyOf(there.hands(["x".repeat(200_000)]))); }, runs = (): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
-    let over = false;
-    void there.ended.then(() => { over = true; });
-    there.close();
-    asks();
-    while (runs() && Date.now() < deadline) await Bun.sleep(5);
-    asks();
-    expect([runs(), over]).toEqual([false, false]);
-    await writeFile(`${ssh}.holds`, "");
-    asks();
-    await there.ended;
-    asks();
-    expect(await Promise.all(asked)).toEqual(asked.map(() => "silent"));
+    let over = false, held = true;
+    const letsGo = async (): Promise<void> => { held = false; await writeFile(`${ssh}.holds`, ""); };
+    try {
+      void there.ended.then(() => { over = true; });
+      there.close();
+      asks();
+      while (runs() && Date.now() < deadline) await Bun.sleep(5);
+      asks();
+      expect([runs(), over]).toEqual([false, false]);
+      await letsGo();
+      asks();
+      await there.ended;
+      asks();
+      expect(await Promise.all(asked)).toEqual(asked.map(() => "silent"));
+    // one that failed before that leaves nothing behind
+    } finally { if (held) await letsGo(); }
   }));
 });
 
