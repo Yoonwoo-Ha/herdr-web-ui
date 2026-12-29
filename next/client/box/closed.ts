@@ -1,4 +1,6 @@
-import { change, isFile, kindOf, type Place, withOpen } from "./open.ts";
+import { change } from "./change.ts";
+import type { Place } from "./open.ts";
+import { isFile, kindOf, withOpen } from "./with-open.ts";
 
 /** What somebody closed on this page, the last one last, each with its workspace, `address|id`: so many are kept. */
 let closed: readonly (Place & { home: string })[] = [];

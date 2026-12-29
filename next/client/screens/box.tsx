@@ -2,7 +2,7 @@ import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Awaited } from "../awaited.tsx";
 import { fixed } from "../box/first.ts";
-import { BROWSER, change, placeOf, withOpen } from "../box/open.ts";
+import { BROWSER, placeOf } from "../box/open.ts";
 import { cameFrom, go } from "../go.ts";
 import type { ScreenProps } from "../main.tsx";
 import { TOOL, useNarrow } from "../parts.tsx";
@@ -30,8 +30,7 @@ export function BoxScreen({ pcs, at, path, covered }: ScreenProps) {
   useEffect(() => {
     if (large) return go(large, true);
     if (!beside || !boxes) return;
-    change(beside, (all) => withOpen(all, { pane: pane.id, at: asked.current ?? whole }));
-    go(linkTo(pc, place.pane), true);
+    boxes.toSide(pc, beside, { pane: pane.id, at: asked.current ?? whole });
   }, [beside, boxes, large]);
   useEffect(() => { if (narrow && !covered && pc && place && whole && whole !== place.at) go(linkTo(pc, place.pane, whole), true); }, [narrow, covered, whole]);
   if (!place || !pc || !pane || !boxes || beside) return <main className="grid h-full place-items-center bg-panel p-8 text-center text-dim">{!place ? t.gone : pc && pane ? <Awaited part={useBoxes} /> : <span><None pcs={pcs} pc={pc} /></span>}</main>;

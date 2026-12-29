@@ -14,7 +14,7 @@ import { type Face, Faces, next } from "./faces.tsx";
 import { alike, editOf, folderOf, linkToFile, lostBy, lostNow, madeNow, MOST_NAMED, make, nameOf, sizeOf } from "./files.ts";
 import { type BoxProps, Frame, OpenFiles, ROW } from "./frame.tsx";
 import { FileSign } from "./kinds.tsx";
-import { wasOpened } from "./open.ts";
+import { wasOpened } from "./with-open.ts";
 import { useChanges } from "./use-changes.ts";
 import { useNamed } from "./use-named.ts";
 import { useOpened } from "./use-opened.ts";

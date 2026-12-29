@@ -1,6 +1,7 @@
 import type { Shape } from "../../protocol/v1.ts";
 import { panesIn } from "../../protocol/shape.ts";
-import { change, SHOWN } from "../box/open.ts";
+import { change } from "../box/change.ts";
+import { SHOWN } from "../box/open.ts";
 import { draw, type Onto } from "../screens/draw.ts";
 import { aim, type There } from "./aim.ts";
 import { follow, likeness, makesWay } from "./likeness.ts";

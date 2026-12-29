@@ -20,8 +20,10 @@ import { ChangesBox } from "./changes.tsx";
 import { Awaited } from "../awaited.tsx";
 import { type BoxProps, type Ends, Frame, Note, OpenFiles, TOOL } from "./frame.tsx";
 import { withBack, withNext } from "./back.ts";
-import { boxWidth, BROWSER, change, frontOf, type Open, type Place, SHOWN, tabsIn, thingAt, withFront, withOpen } from "./open.ts";
+import { change } from "./change.ts";
+import { boxWidth, BROWSER, type Open, type Place, SHOWN, thingAt } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
+import { frontOf, openBy, tabsIn, toSide, withFront } from "./with-open.ts";
 import { WebBox } from "./web.tsx";
 import { AgentBox, type Beside } from "./agent.tsx";
 import { back, shared, without1 } from "../tiles/record.ts";
@@ -44,12 +46,12 @@ export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
   return kind === "file" ? <FileBox key={key} {...given} at={what} named={named} /> : kind === "web" ? <WebBox key={key} {...given} at={what} /> : kind === "helper" ? <HelperBox key={key} {...given} at={what} /> : <ChangesBox key={key} {...given} />;
 }
 
-export { canReopen, reopen };
+export { canReopen, openBy, reopen, toSide };
 /** Takes a file from its page to a box beside its pane; what was closed last opens there too. */
 export function ToSide({ pc, pane, workspace, at, covered }: Pick<BoxProps, "pc" | "pane"> & Pick<Place, "at"> & { workspace: string; covered: boolean }) {
   const home = `${pc.address}|${workspace}`, any = `${pc.address}|`;
   useKey("reopen", !covered && canReopen(any) ? () => { const beside = reopen(any, (id) => paneOf(pc, id) !== undefined); if (beside !== undefined) go(linkTo(pc, beside)); } : undefined);
-  return <button type="button" className={TOOL} aria-label={t.besidePane} title={t.besidePane} onClick={() => { change(home, (all) => withOpen(all, { pane: pane.id, at })); go(linkTo(pc, pane.id), true); }}><PanelRight size={16} /></button>;
+  return <button type="button" className={TOOL} aria-label={t.besidePane} title={t.besidePane} onClick={() => toSide(pc, home, { pane: pane.id, at })}><PanelRight size={16} /></button>;
 }
 
 /** What is only shown around the tab, under a head by which it goes elsewhere there. To put it away ends nothing in it. A press on its head takes the keyboard from nobody. `stays` says of one that stood there before whether it can come back. */

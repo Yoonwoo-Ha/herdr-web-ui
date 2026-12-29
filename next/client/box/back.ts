@@ -1,4 +1,5 @@
-import { frontOf, type Open, same, tabsIn, withFront } from "./open.ts";
+import type { Open } from "./open.ts";
+import { frontOf, same, tabsIn, withFront } from "./with-open.ts";
 
 /** The box `id` as it was a step before. */
 export const withBack = (all: readonly Open[], id: number): readonly Open[] => all.map((box) => box.id === id && box.was.length > 0 ? { ...box, ...box.was.at(-1), was: box.was.slice(0, -1) } : box);

@@ -7,7 +7,7 @@ import { back, keyOf, shared, shown, without1 } from "./record.ts";
 
 // what the settings read of a browser while they load
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
-const { agentAt, change, SHOWN } = await import("../box/open.ts");
+const { agentAt, SHOWN } = await import("../box/open.ts"), { change } = await import("../box/change.ts");
 
 const names = (all: readonly Open[]): string[] => all.map(keyOf), shape = (all: readonly Open[], seen = names(all)) => around(all[0]?.around, seen), ids = (all: readonly Open[], seen?: string[]): string[] => panesIn(shape(all, seen));
 /** Lets go of one there, or has it shown by the menu, where all but those `hidden` are on the screen. */
