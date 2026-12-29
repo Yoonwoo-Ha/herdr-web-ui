@@ -1,11 +1,11 @@
 import type { Json } from "./jsonl.ts";
 
 /** What a person reads of a call: what the agent says it is for, else the command, the file or the words it is about. Only of Hermes' own tool it is known that its `code` is a program. */
-export const summaryOf = ({ name, input }: { name: string; input: Json }): string =>
-  firstLine(input["command"] === undefined && input["prompt"] === undefined ? null : input["description"]) ?? shownOf(input) ?? firstLine(patchedOf(input).join(", ")) ?? firstLine(input["description"]) ?? (name === "execute_code" ? firstLine(input["code"]) : null) ?? name;
+export const summaryOf = ({ name, input, purpose }: { name: string; input: Json; purpose?: string | undefined }): string =>
+  firstLine(purpose) ?? firstLine(input["command"] === undefined && input["prompt"] === undefined ? null : input["description"]) ?? shownOf(input) ?? firstLine(patchedOf(input).join(", ")) ?? firstLine(input["description"]) ?? (name === "execute_code" ? firstLine(input["code"]) : null) ?? name;
 
 /** Whether that is what the agent says it is for. */
-export const isSaid = ({ input }: { input: Json }, summary: string): boolean => summary === firstLine(input["description"]);
+export const isSaid = ({ input, purpose }: { input: Json; purpose?: string | undefined }, summary: string): boolean => summary === (firstLine(purpose) ?? firstLine(input["description"]));
 
 /** What the agent's screen shows of a call. */
 export const shownOf = (input: Json): string | null =>

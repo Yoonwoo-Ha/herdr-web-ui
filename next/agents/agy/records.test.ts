@@ -30,6 +30,28 @@ async function after(start: Json[], ...lines: Json[]): Promise<(boolean | string
   return [...seen, ...task ? [task.state] : []];
 }
 
+it("keeps native Antigravity tool summaries ahead of paths and commands", async () => {
+  const file = join(folder, crypto.randomUUID());
+  const steps = [
+    { step_index: 0, type: "USER_INPUT", content: "Check the notes." },
+    calls(1, "view_file", { Path: "/work/notes.md", toolSummary: "Read the release notes" }),
+    answers(2, "notes"),
+    calls(3, "run_command", { CommandLine: "printf test", toolSummary: "Print a check" }),
+    answers(4, "test"),
+    calls(5, "view_file", { Path: "/work/other.md", toolSummary: "  " }),
+    answers(6, "other"),
+  ];
+  writeFileSync(file, steps.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  const tools = (await records.read(file))?.entries.filter((entry) => entry.type === "tool") ?? [];
+  expect(tools).toMatchObject([
+    { summary: "Read the release notes", says: true },
+    { summary: "Print a check", says: true },
+    { summary: "/work/other.md" },
+  ]);
+  expect(tools[2]?.says).toBeUndefined();
+  expect(await records.detail!(file, tools[0]!.id)).toMatchObject({ given: { path: "/work/notes.md", description: "Read the release notes" } });
+});
+
 it("finds the conversation of a helper beside its own, and that of nobody else", async () => {
   const at = (id: string): string => join(folder, id, ".system_generated/logs/transcript_full.jsonl"), own = at("own"), other = "77777777-7777-8888-9999-000000000000";
   for (const [path, lines] of [[own, invokes], [at(HELPER), [{ step_index: 0, type: "USER_INPUT", content: "Read the till" }]], [at(other), []]] as const) {
