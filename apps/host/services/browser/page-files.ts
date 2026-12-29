@@ -42,7 +42,7 @@ export class PageFiles {
     private readonly chrome: Chrome,
     /** its own frame */
     private readonly page: string,
-    /** has a field take files: over once it has, and also as another page comes or a dialog opens, until which is closed Chrome says nothing. The field has them by then at the latest */
+    /** has a field take files: over once Chrome says that it has, or as a dialog opens, until which is closed Chrome says nothing: the field has them by then. It fails where that field has gone with its page */
     private readonly takes: (params: Record<string, unknown>, sessionId: string) => Promise<void>,
     /** told as one asks, or does no more */
     private readonly changed: () => void,
@@ -120,7 +120,8 @@ export class PageFiles {
     this.changed();
     // before it has them: it may be gone with them by the time that Chrome says so
     this.given.add(given);
-    try { await this.takes({ files, backendNodeId: asking.backendNodeId }, asking.sessionId); } catch {
+    // the field itself, and not its number: another site counts from the beginning, and a field there may have that one by now
+    try { await this.takes({ files, objectId: asking.objectId }, asking.sessionId); } catch {
       asking.answered = false;
       this.given.delete(given);
       if (this.asking === asking) this.changed();
@@ -129,6 +130,9 @@ export class PageFiles {
     if (this.asking === asking) this.drops();
     return true;
   }
+
+  /** Another site is there, which may be told before its page is: what the one before asked for is over. */
+  leaves(): void { this.drops(); }
 
   /** That document is there now, which may be one from before. */
   comes(document: string): void {

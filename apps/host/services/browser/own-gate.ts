@@ -115,7 +115,7 @@ interface Tree { readonly frame: Document; readonly childFrames?: readonly Tree[
 /** What Chrome says of whoever has answered, for a document or for a step on the way to it. */
 interface Answered { readonly url: string; readonly remoteIPAddress?: string; readonly remotePort?: number }
 /** All that a yes goes by. */
-const siteOf = (url: string): string => URL.canParse(url) ? new URL(url).origin : url;
+export const siteOf = (url: string): string => URL.canParse(url) ? new URL(url).origin : url;
 
 /** What Chrome has a session for: a tab, or a frame of another site in one. */
 interface Session {
