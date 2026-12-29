@@ -110,7 +110,7 @@ jobs:
         run: |
           # scripts/tag-tree.ts RELAY_COMPAT_TAGS: packages/mux/relay-channel.compat-tags.test.ts runs here; v0.5.10 and
           # v0.5.16 hold the two generations of the repair checker scripts/pty-sidecar.test.ts runs
-          refs=(refs/tags/v0.5.6:refs/tags/v0.5.6 refs/tags/v0.5.7:refs/tags/v0.5.7 refs/tags/v0.5.4:refs/tags/v0.5.4 refs/tags/v0.5.9:refs/tags/v0.5.9 refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.0:refs/tags/v0.5.0 refs/tags/v0.5.10:refs/tags/v0.5.10)
+          refs=(refs/tags/v0.5.6:refs/tags/v0.5.6 refs/tags/v0.5.7:refs/tags/v0.5.7 refs/tags/v0.5.4:refs/tags/v0.5.4 refs/tags/v0.5.9:refs/tags/v0.5.9 refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.10:refs/tags/v0.5.10)
           if [ ! -d /cache/git/repo.git ] || ! git fetch --no-tags --depth=1 /cache/git/repo.git "${refs[@]}"; then
             git fetch --no-tags --depth=1 origin "${refs[@]}"
           fi

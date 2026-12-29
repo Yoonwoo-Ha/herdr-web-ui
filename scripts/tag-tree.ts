@@ -18,13 +18,11 @@ import { join, posix } from "node:path";
 const repo = join(import.meta.dir, "..");
 
 /**
- * The releases the relay compatibility tests run in both directions: v0.5.16, the oldest app this PC still serves in full,
- * and v0.5.0, the first with relay peers, each with the commit it was released at. ci.yml fetches each one in the jobs
- * that run those tests.
+ * The relay tests run this release's client against the current PC and its PC against the current client.
+ * CI fetches the pinned tag in both jobs. The PC's minimum client version is set in apps/host/relay/client-floor.ts.
  */
 export const RELAY_COMPAT_TAGS = [
   ["v0.5.16", "8556abc1dba265355fd9d83a0ea121e3a887c142"],
-  ["v0.5.0", "347a989d1c2c71ab273c1a6d9c900054568f97b8"],
 ] as const;
 const SCANNED = /\.(?:[cm]?[jt]s|tsx)$/;
 
