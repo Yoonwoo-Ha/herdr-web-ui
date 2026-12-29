@@ -23,6 +23,7 @@
  * Traceability: `apps/host/account/read-again.ts`, `apps/host/account/mailbox.ts`, `apps/host/relay/link.ts`
  */
 import { ReadAgain } from "../apps/host/account/read-again.ts";
+import { TLA } from "tla";
 
 let timers: (() => void)[] = [];
 let link = true;
@@ -62,13 +63,13 @@ function begin(): void {
   running = { sinceBack: true, sinceChange: true };
 }
 
-/** @fair */
 export const fire = (): void => {
   const run = timers[0];
   if (run === undefined) return;
   timers = timers.slice(1);
   run();
 };
+TLA.fair(fire);
 
 /** The periodic read, or one a sign-in asked for. */
 export const otherRead = (): void => {
@@ -77,7 +78,6 @@ export const otherRead = (): void => {
   begin();
 };
 
-/** @fair */
 export const answered = (): void => {
   if (running === null) return;
   if (running.sinceBack) owedForBack = false;
@@ -85,6 +85,7 @@ export const answered = (): void => {
   failed = false;
   end(true);
 };
+TLA.fair(answered);
 
 export const unanswered = (): void => {
   if (running === null || failures >= 2) return;
@@ -110,7 +111,6 @@ export const loseLink = (accountChanges: boolean): void => {
   if (running !== null) running.sinceChange = false;
 };
 
-/** @fair */
 export const linkBack = (): void => {
   if (link) return;
   link = true;
@@ -118,6 +118,7 @@ export const linkBack = (): void => {
   if (running !== null) running.sinceBack = false;
   again.linkBack();
 };
+TLA.fair(linkBack);
 
 export const stop = (): void => {
   if (stopped) return;
@@ -132,7 +133,7 @@ export const anUnansweredReadIsOwedAnother = (): boolean => !failed || stopped |
 export const atMostOneTimer = (): boolean => timers.length <= 1;
 export const noReadAfterStop = (): boolean => !startedAfterStop && !(stopped && timers.length > 0);
 
-const _seenOrStopped = (): boolean => !unseen || stopped;
-void _seenOrStopped;
-/** @leadsTo _seenOrStopped */
-export const aChangeIsRead = (): boolean => unseen;
+export const aChangeIsRead = TLA.leadsTo(
+  () => unseen,
+  () => !unseen || stopped,
+);

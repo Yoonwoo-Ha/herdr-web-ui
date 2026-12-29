@@ -12,8 +12,8 @@
  * 4. `strictFifoTicketOrder`: ticket desk serialization (`at = max(existing.at) + 1`) enforces
  *    strictly increasing ticket order even when the wall clock steps backwards.
  * 5. `noDualTakeover`: at most one run holds the dead-marker takeover lock and reclaims the dead marker.
- * 6. Liveness (`@leadsTo`): a waiting run eventually acquires a slot and leaves the queue under
- *    `@fair` slot release and admission steps.
+ * 6. Liveness (`TLA.leadsTo`): a waiting run eventually acquires a slot and leaves the queue under
+ *    `TLA.fair` slot release and admission steps.
  *
  * Bounds: 3 runs (`r0`, `r1`, `r2`), `MAX_SLOTS = 2`, 2 checkouts (`r0` & `r2` share `c1`, `r1` uses `c2`),
  * 1 clock step-back, 1 dead marker reclaimable under takeover lock.
@@ -27,6 +27,7 @@ import {
   ticketDesk,
   ticketPorts,
 } from "../scripts/check/slot-ports.ts";
+import { TLA } from "tla";
 
 type RunId = 0 | 1 | 2;
 type RunPhase = "idle" | "waiting" | "admitting" | "running" | "done";
@@ -124,7 +125,6 @@ export const stepClockBack = (): void => {
 };
 
 /** Run visits the serialized ticket desk (`takeTicket`), bumps `at` strictly past max, and claims a ticket. */
-/** @fair */
 export const takeTicket = (run: RunId): void => {
   if (phase[run] !== "idle") return;
   if (freeSlotIndex() !== null && !hasOlderTicketAhead(run) && !sameCheckoutRunning(run)) return;
@@ -138,9 +138,9 @@ export const takeTicket = (run: RunId): void => {
   nextTicketNum += 1;
   phase[run] = "waiting";
 };
+TLA.fair(takeTicket);
 
 /** Run enters the admission port (`acquire`), skipping admission if an older ticket is ahead or checkout is busy. */
-/** @fair */
 export const enterAdmission = (run: RunId): void => {
   const p = phase[run];
   if ((p !== "idle" && p !== "waiting") || admissionHolder !== null) return;
@@ -148,9 +148,9 @@ export const enterAdmission = (run: RunId): void => {
   admissionHolder = run;
   phase[run] = "admitting";
 };
+TLA.fair(enterAdmission);
 
 /** Run completes slot acquisition under admission lock (reclaiming a dead marker under takeoverLock if present). */
-/** @fair */
 export const completeAcquire = (run: RunId): void => {
   if (phase[run] !== "admitting" || admissionHolder !== run) return;
   const free = freeSlotIndex();
@@ -170,15 +170,16 @@ export const completeAcquire = (run: RunId): void => {
   admissionHolder = null;
   phase[run] = "running";
 };
+TLA.fair(completeAcquire);
 
 /** Running check finishes and releases its slot. */
-/** @fair */
 export const releaseSlot = (run: RunId): void => {
   if (phase[run] !== "running") return;
   slotOf[run] = null;
   slotPortOf[run] = null;
   phase[run] = "done";
 };
+TLA.fair(releaseSlot);
 
 /** Verifies real `scripts/check/slot-ports.ts` layout disjointness & range bounds (static matrix + active ports). */
 export const portLayoutDisjointAndBounded = (): boolean => {
@@ -227,7 +228,7 @@ export const strictFifoTicketOrder = (): boolean => {
 
 export const noDualTakeover = (): boolean => takeoverCount <= 1;
 
-const _run0NotWaiting = (): boolean => phase[0] !== "waiting";
-void _run0NotWaiting;
-/** @leadsTo _run0NotWaiting */
-export const waitingRunEventuallyLeavesQueue = (): boolean => phase[0] === "waiting";
+export const waitingRunEventuallyLeavesQueue = TLA.leadsTo(
+  () => phase[0] === "waiting",
+  () => phase[0] !== "waiting",
+);

@@ -10,8 +10,8 @@
  * - `inFlightNeverExceedsCapacity`: `inFlight <= capacity` and matches actual running work callbacks.
  * - `singleFlightPerPaneKey`: never two concurrent in-flight reads for the same pane key.
  * - `cancelledQueuedNeverStarts`: any read cancelled via `cancelQueued()` never runs its work callback.
- * - Temporal (`@leadsTo`): `allWorkEventuallyDrains` — every queued/in-flight read eventually settles
- *   under `@fair` completion & drain scheduling.
+ * - Temporal (`TLA.leadsTo`): `allWorkEventuallyDrains` — every queued/in-flight read eventually settles
+ *   under `TLA.fair` completion & drain scheduling.
  *
  * Bounds: `maxConcurrent = 1`, 2 pane keys (`"p1" | "p2"`, first enqueue starts on `"p1"` by symmetry),
  * up to 2 base enqueues plus a 3rd same-key coalescing enqueue while a read is queued, at most 1 rejection.
@@ -19,6 +19,7 @@
  * Traceability: `apps/host/terminal/mirror-scheduler.ts`, `apps/host/terminal/mirror.ts`
  */
 import { MirrorReadScheduler, type MirrorReadHandle } from "../apps/host/terminal/mirror-scheduler.ts";
+import { TLA } from "tla";
 
 type PaneKey = "p1" | "p2";
 
@@ -96,15 +97,14 @@ export const enqueue = (key: PaneKey, urgent: boolean): void => {
   );
 };
 
-/** @fair */
 export const runDrain = (): void => {
   if (drainCallback === null) return;
   const fn = drainCallback;
   drainCallback = null;
   fn();
 };
+TLA.fair(runDrain);
 
-/** @fair */
 export const finishRunning = (succeed: boolean): void => {
   if (inFlight.length === 0) return;
   if (!succeed && failedOnce) return;
@@ -113,6 +113,7 @@ export const finishRunning = (succeed: boolean): void => {
   if (succeed) job.resolve("screen");
   else job.reject(new Error("read failed"));
 };
+TLA.fair(finishRunning);
 
 export const cancelOrPromote = (action: "cancel-queued" | "cancel-inflight" | "promote"): void => {
   if (controlUsed) return;
@@ -139,7 +140,7 @@ export const schedulerInvariants = (): boolean =>
   && scheduler.inFlight <= scheduler.capacity
   && scheduler.inFlight === inFlight.length;
 
-const _drained = (): boolean => scheduler.inFlight === 0 && scheduler.queued === 0 && inFlight.length === 0;
-void _drained;
-/** @leadsTo _drained */
-export const allWorkEventuallyDrains = (): boolean => scheduler.inFlight > 0 || scheduler.queued > 0;
+export const allWorkEventuallyDrains = TLA.leadsTo(
+  () => scheduler.inFlight > 0 || scheduler.queued > 0,
+  () => scheduler.inFlight === 0 && scheduler.queued === 0 && inFlight.length === 0,
+);

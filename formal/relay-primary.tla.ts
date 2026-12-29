@@ -15,7 +15,7 @@
  *   one is the global relay while the regional one is away, and the regional one while that is there.
  *
  * Bounds: a relay or the network goes or comes back 3 times (4 with `--full`).
- * Assumed: each link goes on trying and the timer runs (`@fair`); how long each takes is left open, but the time a return waits is
+ * Assumed: each link goes on trying and the timer runs (`TLA.fair`); how long each takes is left open, but the time a return waits is
  * counted from the last time the regional link came online.
  * Left out: the sessions (`apps/host/relay/keep-regional.contract.test.ts` runs them over real relays), a relay that refuses
  * the PC, and the choice of the regional relay.
@@ -24,6 +24,7 @@
  */
 import { FULL } from "./bounds.ts";
 import { PrimaryRelay, REGIONAL_FAILOVER_ATTEMPTS } from "../apps/host/relay/primary-relay.ts";
+import { TLA } from "tla";
 
 type Relay = "regional" | "global";
 
@@ -72,22 +73,21 @@ function says(relay: Relay, isOnline: boolean): void {
   primary.regionalIs(isOnline ? "online" : "error", !isOnline);
 }
 
-/** @fair */
 export const linkComesUp = (relay: Relay): void => {
   if (reaches(relay) && !online[relay]) says(relay, true);
 };
+TLA.fair(linkComesUp);
 
-/** @fair */
 export const linkIsLost = (relay: Relay): void => {
   if (!reaches(relay) && online[relay]) says(relay, false);
 };
+TLA.fair(linkIsLost);
 
-/** @fair */
 export const regionalTryFails = (): void => {
   if (!reaches("regional") && !online.regional && primary.relay === "regional") says("regional", false);
 };
+TLA.fair(regionalTryFails);
 
-/** @fair */
 export const returnIsDue = (): void => {
   const run = timer;
   if (run === null) return;
@@ -96,6 +96,7 @@ export const returnIsDue = (): void => {
   run();
   timerRuns = false;
 };
+TLA.fair(returnIsDue);
 
 export const relayTurns = (relay: Relay): void => {
   if (changes === CHANGES) return;
@@ -114,11 +115,11 @@ export const notForThePcsOwnNetwork = (): boolean => !blamedTheNetwork;
 export const backOnlyAfterAWhile = (): boolean => !cameBackEarly;
 export const noTimerIsLeftOver = (): boolean => timer === null || primary.relay === "global" && online.regional;
 
-const _isGlobal = (): boolean => primary.relay === "global";
-const _isRegional = (): boolean => primary.relay === "regional";
-void _isGlobal;
-void _isRegional;
-/** @leadsTo _isGlobal */
-export const aRegionalRelayThatStaysAwayIsLeft = (): boolean => changes === CHANGES && !reaches("regional") && reaches("global");
-/** @leadsTo _isRegional */
-export const aRegionalRelayThatStaysIsTakenBack = (): boolean => changes === CHANGES && reaches("regional");
+export const aRegionalRelayThatStaysAwayIsLeft = TLA.leadsTo(
+  () => changes === CHANGES && !reaches("regional") && reaches("global"),
+  () => primary.relay === "global",
+);
+export const aRegionalRelayThatStaysIsTakenBack = TLA.leadsTo(
+  () => changes === CHANGES && reaches("regional"),
+  () => primary.relay === "regional",
+);

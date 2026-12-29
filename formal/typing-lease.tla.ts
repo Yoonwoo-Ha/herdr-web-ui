@@ -22,6 +22,7 @@
  */
 import { TypingLeases, type LeaseClock, type Pass } from "../apps/host/terminal/typing-lease.ts";
 import type { LeaseServerFrame } from "../packages/protocol/typing-lease.ts";
+import { TLA } from "tla";
 
 type Conn = "a" | "b";
 type WriterKind = "typing-a" | "typing-b" | "ovis";
@@ -145,7 +146,6 @@ export const request = (conn: Conn): void => {
   else if (clientLease[conn].active) grantCount += 1;
 };
 
-/** @fair */
 export const releaseOrAck = (conn: Conn, isAck: boolean): void => {
   const c = clientLease[conn];
   if (!c.active) return;
@@ -157,6 +157,7 @@ export const releaseOrAck = (conn: Conn, isAck: boolean): void => {
   if (isAck) leases.ack(PANE, conn, seq);
   else leases.release(PANE, conn, seq);
 };
+TLA.fair(releaseOrAck);
 
 export const retireLease = (via: "retire" | "leave" | "endPane"): void => {
   const holder: Conn | null = clientLease.a.active ? "a" : clientLease.b.active ? "b" : null;
@@ -206,7 +207,6 @@ export const asyncAdmit = (kind: WriterKind, closeOnRevoke: boolean): void => {
   dropOnTell = null;
 };
 
-/** @fair */
 export const finishWrite = (markUnsure: boolean): void => {
   if (activeWrites.length === 0) return;
   const w = activeWrites.pop()!;
@@ -217,8 +217,8 @@ export const finishWrite = (markUnsure: boolean): void => {
     w.pass.leave();
   }
 };
+TLA.fair(finishWrite);
 
-/** @fair */
 export const fireTimer = (idx: 0 | 1): void => {
   if (idx >= timers.length) return;
   const t = timers[idx]!;
@@ -235,13 +235,14 @@ export const fireTimer = (idx: 0 | 1): void => {
   }
   t.run();
 };
+TLA.fair(fireTimer);
 
 export const noExclusionViolation = (): boolean => violationMsg === null;
 export const atMostOneActiveHolder = (): boolean => !(clientLease.a.active && clientLease.b.active);
 export const fenceBlocksOpens = (): boolean =>
   !fenceActive || (!leases.opens(PANE, writerOf("typing-a")) && !leases.opens(PANE, writerOf("ovis")));
 
-const _noWaitingWrites = (): boolean => waitingWrites.length === 0;
-void _noWaitingWrites;
-/** @leadsTo _noWaitingWrites */
-export const waitingWritesEventuallyAdmitted = (): boolean => waitingWrites.length > 0;
+export const waitingWritesEventuallyAdmitted = TLA.leadsTo(
+  () => waitingWrites.length > 0,
+  () => waitingWrites.length === 0,
+);

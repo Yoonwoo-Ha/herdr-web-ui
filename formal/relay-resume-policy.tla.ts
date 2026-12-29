@@ -13,7 +13,7 @@
  * - `queuedKeysFlushAtMostOnceAndOnlyValid`: `releaseQueuedKeys` returns `"go"` only on matching attempt,
  *   unflushed list, open gate, and `now < deadline`.
  * - `relayHintMonotonic`: `relayHintOf` never downgrades `online -> absent/unknown` or `absent -> unknown`.
- * - Temporal (`@eventually`): `suspensionAlwaysTerminates` — under fair attempt steps that eventually
+ * - Temporal (`TLA.eventually`): `suspensionAlwaysTerminates` — under fair attempt steps that eventually
  *   reach the PC or hit window expiry, every suspension terminates in `"proven"` or `"hello"` (no infinite loop!).
  *
  * Bounds: up to 4 attempts per suspension, at most one of which reaches nobody (proves termination within 4 steps).
@@ -28,6 +28,7 @@ import {
   type RelayHint,
   type SuspensionUse,
 } from "../packages/mux/relay-resume-policy.ts";
+import { TLA } from "tla";
 
 type Outcome = "4011" | "4010" | "direct-open-miss" | "direct-cut-miss" | "relay-miss" | "unreached" | "proven";
 
@@ -75,7 +76,6 @@ function buildReport(kind: "every" | "direct", outcome: Outcome): AttemptReport 
   return { kind, lanes: [{ route: "relay", end: { kind: "answered" } }], pcOnline: true, proven: false };
 }
 
-/** @fair */
 export const stepAttempt = (
   windowOver: boolean,
   genLeft: boolean,
@@ -128,6 +128,7 @@ export const stepAttempt = (
   attempts += 1;
   if (attempts > 4) violationMsg = "Resume loop exceeded bounded attempt ceiling (4)";
 };
+TLA.fair(stepAttempt);
 
 export const observeRelayHint = (pcOnline: "true" | "false" | "none"): void => {
   const val = pcOnline === "true" ? true : pcOnline === "false" ? false : undefined;
@@ -158,5 +159,4 @@ export const checkKeyFlush = (sameAttempt: boolean, gateOpen: boolean, beforeDea
 export const policySafetyHolds = (): boolean =>
   violationMsg === null && recoveries <= 1 && keyFlushCount <= 1 && attempts <= 4;
 
-/** @eventually */
-export const suspensionAlwaysTerminates = (): boolean => phase === "hello" || phase === "proven";
+export const suspensionAlwaysTerminates = TLA.eventually(() => phase === "hello" || phase === "proven");

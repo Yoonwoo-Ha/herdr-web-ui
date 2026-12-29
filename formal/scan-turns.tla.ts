@@ -17,6 +17,7 @@
  */
 import { createTurns } from "../apps/host/panes/scan-turns.ts";
 import { FULL } from "./bounds.ts";
+import { TLA } from "tla";
 
 const TURNS = FULL ? 7 : 5;
 
@@ -46,16 +47,14 @@ export const giveUp = (scan: 0 | 1 | 2): void => {
   if (waiting.includes(scan) && !givenUp.includes(scan)) givenUp.push(scan);
 };
 
-/**
- * The window is read.
- * @fair
- */
+/** The window is read. */
 export const finish = (): void => { held.shift()?.end(); };
+TLA.fair(finish);
 
 export const oneWindowAtATime = (): boolean => held.length <= 1;
 export const inTheOrderAsked = (): boolean => violation === null;
 
-const _noneWaits = (): boolean => waiting.length === 0;
-void _noneWaits;
-/** @leadsTo _noneWaits */
-export const everyScanGetsItsTurn = (): boolean => waiting.length > 0;
+export const everyScanGetsItsTurn = TLA.leadsTo(
+  () => waiting.length > 0,
+  () => waiting.length === 0,
+);

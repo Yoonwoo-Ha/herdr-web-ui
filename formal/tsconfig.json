@@ -18,7 +18,8 @@
     }
   ],
   "include": [
-    "./**/*.tla.ts"
+    "./**/*.tla.ts",
+    "./tla.d.ts"
   ],
   "exclude": [
     "../packages/crypto/vendor/**"

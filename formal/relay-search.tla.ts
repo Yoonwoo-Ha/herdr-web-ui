@@ -16,7 +16,7 @@
  *
  * Bounds: 2 relays, each up or down and the PC anywhere at first, then 1 event (2 with `--full`): the PC moves, a relay goes
  * down or comes up, or a relay turns the device away.
- * Assumed: a lane, a timer and the PC's answer each get their turn (`@fair`); how long each takes is left open, so a timer
+ * Assumed: a lane, a timer and the PC's answer each get their turn (`TLA.fair`); how long each takes is left open, so a timer
  * may run at any time. Only the whole wait for the PC (`PC_ANSWER_MS`, 15 s) is known to be longer than `ASK_NEXT_MS`.
  * Left out: which error ends a lane how (`relayLaneEnd` in `relay-channel.ts`), a caller that may ask no other relay, and
  * the resume attempt itself (`relay-resume-attempt.tla.ts`).
@@ -25,6 +25,7 @@
  */
 import { FULL } from "./bounds.ts";
 import { searchRelays, type RelayLane, type RelayLaneEnd } from "../packages/mux/relay-search.ts";
+import { TLA } from "tla";
 
 type Relay = "near" | "far";
 interface Line {
@@ -79,15 +80,16 @@ void searchRelays<string>({
   random: () => 0.5,
 }).then(() => { outcome = "opened"; }, () => { outcome = "failed"; });
 
-/** The relay's `assigned`. @fair */
+/** The relay's `assigned`. */
 export const relayAnswers = (relay: Relay): void => {
   const line = lines[relay];
   if (line === null || !live(relay) || !up[relay] || line.heard !== "nothing") return;
   line.heard = pcAt === relay ? "there" : "absent";
   if (line.heard === "absent") line.lane.absent();
 };
+TLA.fair(relayAnswers);
 
-/** The PC's first frame, on a lane the relay kept or gave it at once. @fair */
+/** The PC's first frame, on a lane the relay kept or gave it at once. */
 export const pcAnswers = (relay: Relay): void => {
   const line = lines[relay];
   if (line === null || !live(relay) || !up[relay] || pcAt !== relay || line.heard === "nothing" || line.heard === "pc") return;
@@ -95,21 +97,24 @@ export const pcAnswers = (relay: Relay): void => {
   heardOn += 1;
   line.lane.reached();
 };
+TLA.fair(pcAnswers);
 
-/** The rest of the way in. @fair */
+/** The rest of the way in. */
 export const opens = (relay: Relay): void => {
   const line = lines[relay];
   if (line === null || !live(relay) || line.heard !== "pc") return;
   line.open("channel");
 };
+TLA.fair(opens);
 
-/** The lane of a relay that is down goes. @fair */
+/** The lane of a relay that is down goes. */
 export const drops = (relay: Relay): void => {
   const line = lines[relay];
   if (line === null || !live(relay) || up[relay]) return;
   lines[relay] = null;
   line.end("again");
 };
+TLA.fair(drops);
 
 /** The relay has too many waiting for this PC. */
 export const turnsAway = (relay: Relay): void => {
@@ -129,13 +134,13 @@ export const givesUp = (relay: Relay): void => {
   line.end("away");
 };
 
-/** @fair */
 export const timerRuns = (which: 0 | 1): void => {
   const run = timers[which];
   if (run === undefined) return;
   timers = timers.filter((timer) => timer !== run);
   run();
 };
+TLA.fair(timerRuns);
 
 export const pcMoves = (to: Relay | "nowhere"): void => {
   if (isOver() || events === EVENTS || pcAt === to) return;
@@ -157,8 +162,8 @@ export const theSearchWaitsForSomething = (): boolean => isOver() || RELAYS.some
 export const nothingStaysBehind = (): boolean =>
   !isOver() || timers.length === 0 && RELAYS.every((relay) => !live(relay) || outcome === "opened" && lines[relay]!.heard === "pc");
 export const awayIsSaidOnlyWhenItIsSo = (): boolean => !toldWrong;
-/**
- * But on a relay that turned the device away, where too many wait already: only the next search asks it again.
- * @leadsTo isOver
- */
-export const aPcThatStaysIsFound = (): boolean => events === EVENTS && pcAt !== "nowhere" && up[pcAt] && !turnedAway[pcAt];
+/** But on a relay that turned the device away, only the next search asks it again. */
+export const aPcThatStaysIsFound = TLA.leadsTo(
+  () => events === EVENTS && pcAt !== "nowhere" && up[pcAt] && !turnedAway[pcAt],
+  () => isOver(),
+);

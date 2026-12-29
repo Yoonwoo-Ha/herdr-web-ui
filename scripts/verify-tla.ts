@@ -22,7 +22,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -537,6 +537,41 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
   const stampPath = join(toolsDir, "node_modules", ".ovis-tla-install-stamp");
   const lockHash = createHash("sha256").update(readFileSync(join(toolsDir, "bun.lock"))).digest("hex");
 
+  // Formal models import TLA's current API (`import { TLA } from "tla"`). Keep the
+  // checker isolated from the root TypeScript installation, while making that
+  // package name resolvable from model files and their temporary mutant copies.
+  const linkTlaPackage = (): void => {
+    const link = join(repo, "node_modules", "tla");
+    const target = join(toolsDir, "node_modules", "tla");
+    mkdirSync(join(repo, "node_modules"), { recursive: true });
+    const pointsToTarget = (): boolean => {
+      try {
+        return realpathSync(link) === realpathSync(target);
+      } catch {
+        return false;
+      }
+    };
+    if (pointsToTarget()) return;
+    try {
+      const existing = lstatSync(link);
+      if (!existing.isSymbolicLink()) {
+        throw new Error(`Cannot install isolated tla: ${link} already exists and is not a link to ${target}.`);
+      }
+      // A dangling or stale link is safe to replace. A real directory or file is
+      // left untouched so a user's unrelated installation cannot be deleted.
+      rmSync(link, { recursive: true, force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    try {
+      symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !pointsToTarget()) {
+        throw new Error(`Cannot install isolated tla package link at ${link}.`, { cause: error });
+      }
+    }
+  };
+
   const isReady = (): boolean => {
     if (!existsSync(indexPath) || !existsSync(cliPath) || !existsSync(stampPath)) return false;
     try {
@@ -546,7 +581,10 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
     }
   };
 
-  if (isReady()) return { indexPath, cliPath };
+  if (isReady()) {
+    linkTlaPackage();
+    return { indexPath, cliPath };
+  }
 
   // Serialize installation across concurrent processes (e.g., `check fast` running `verify:tla --fast`
   // alongside `scripts/verify-tla.test.ts` on a fresh checkout).
@@ -623,7 +661,10 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
   };
 
   while (!acquired) {
-    if (isReady()) return { indexPath, cliPath };
+    if (isReady()) {
+      linkTlaPackage();
+      return { indexPath, cliPath };
+    }
     try {
       writeFileSync(lockPath, owner, { flag: "wx", mode: 0o600 });
       acquired = true;
@@ -653,7 +694,10 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
   }
 
   try {
-    if (isReady()) return { indexPath, cliPath };
+    if (isReady()) {
+      linkTlaPackage();
+      return { indexPath, cliPath };
+    }
     // Reuse an unstamped matching pre-installed copy (initial bootstrap / offline image) without hitting the network.
     // If a stamp already exists with a different lockHash, transitive lockfile deps changed so re-run frozen install.
     const pinnedVersion = readPinnedTlaVersion(toolsDir);
@@ -665,6 +709,7 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
       readInstalledTlaVersion(toolsDir) === pinnedVersion
     ) {
       writeFileSync(stampPath, `${lockHash}\n`);
+      linkTlaPackage();
       return { indexPath, cliPath };
     }
     console.log(`Installing pinned tla-ts into ${TLA_TOOLS_DIR}...`);
@@ -677,6 +722,7 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
       throw new Error(`Failed to install tla-ts in ${TLA_TOOLS_DIR} (exit=${install.status ?? 1}).`);
     }
     writeFileSync(stampPath, `${lockHash}\n`);
+    linkTlaPackage();
     return { indexPath, cliPath };
   } finally {
     unlinkIfOwned(lockPath, owner);
@@ -880,7 +926,7 @@ export async function runTsWorker(
   }
 }
 
-/** `tla` keeps the memory of every model it has checked, and Node ends at 4 GB: past this a new worker takes over. */
+/** `tla` keeps model state in a worker. Rotate after a large run so later models get a clean process. */
 const MEMORY_FULL = 2 * 1024 ** 3;
 
 /** Checks `runs` in `poolSize` workers and prints each result. A worker takes the next run when it is free. */
