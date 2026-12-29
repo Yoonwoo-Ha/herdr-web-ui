@@ -1,8 +1,13 @@
-name: Collie in the new client
-# What people do with Collie (next/ways/collie.ts), in Chromium and in WebKit: the real host, a herdr and a herdr-core of its
-# own, the built client, and a stand-in for claude. Not a required check while /next is being built; the merge queue does not
-# run it. A file of its own beside next-ways.yml, whose twenty minutes a change of the server alone does not need.
+name: New client on a real Ovis
+# next/ways/collie.ts, in Chromium and in WebKit: the real host, a herdr and a herdr-core of its own, the built client, and a
+# stand-in for claude. A pull request walks what has nothing of Collie: terminals on a real runtime, and that Collie leaves
+# nothing where it is off. Collie itself is a beta, and its walks take a quarter of an hour: they are walked once a day on
+# main, and on a branch by hand (`gh workflow run next-collie.yml --ref <branch>`). Not a required check; the merge queue does
+# not run it. A file of its own beside next-ways.yml, which a change of the server alone does not need.
 on:
+  schedule:
+    - cron: '11 18 * * *'
+  workflow_dispatch:
   pull_request:
     paths:
       - 'next/**'
@@ -25,13 +30,15 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: next-collie-${{ github.ref }}
+  group: next-collie-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  collie:
-    name: Collie (${{ matrix.browser }})
+  walk:
+    name: ${{ github.event_name == 'pull_request' && 'Real Ovis' || 'Real Ovis with Collie' }} (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      OVIS_WAYS_COLLIE: ${{ github.event_name == 'pull_request' && 'off' || '' }}
     strategy:
       fail-fast: false
       matrix:

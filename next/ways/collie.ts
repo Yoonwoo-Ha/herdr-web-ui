@@ -9,8 +9,9 @@ import { type Ovis, programOf, type RuntimeName, startOvis, until } from "./ovis
  * `bun next/ways/collie.ts [word…]`: whether Collie works, as a person meets it. Each walk has a real Ovis of its own (ovis.ts), the
  * built client in a browser, and in its terminals a `claude` that speaks the real one's stream-json (collie.claude.ts), and in some a `codex` (collie.codex.ts). Nothing of
  * Collie is put there by hand: it is opened and written to on the screen, and what came of it is read on the screen and in what that
- * `claude` heard. OVIS_WAYS_BROWSER names one of the two browsers, OVIS_WAYS_RUNTIME herdr-core in place of herdr, and
- * OVIS_WAYS_SHOTS a folder for a picture of how each walk ended.
+ * `claude` heard. OVIS_WAYS_BROWSER names one of the two browsers, OVIS_WAYS_RUNTIME herdr-core in place of herdr,
+ * OVIS_WAYS_COLLIE=off the walks alone whose Ovis has no Collie: they are about terminals on a real runtime, and each pull request has them. And
+ * OVIS_WAYS_SHOTS names a folder for a picture of how each walk ended.
  */
 interface Heard { at: number; pid: number; args?: string[]; heard?: string; length?: number; asked?: string; input?: { command?: string; url?: string }; answered?: string; behavior?: string; stopped?: string; broken?: string; half?: true; deaf?: boolean; dead?: true; died?: true; result?: string | null; lost?: string; hired?: string; folder?: string }
 interface Walk {
@@ -945,6 +946,7 @@ printf 'all drawn'; exec cat\n`);
 
 const only = process.env["OVIS_WAYS_BROWSER"], runtime = (process.env["OVIS_WAYS_RUNTIME"] ?? "herdr") as RuntimeName, picked = process.argv.slice(2);
 if (!["chromium", "webkit", undefined].includes(only)) throw new Error("OVIS_WAYS_BROWSER is chromium, webkit, or both without it");
+const without = process.env["OVIS_WAYS_COLLIE"] === "off";
 if (!["index.html", "next/index.html"].every((page) => existsSync(join(import.meta.dir, "../../dist", page)))) throw new Error("Build the client first: bun run build");
 const programs = programOf("claude", join(import.meta.dir, "collie.claude.ts")), both = programOf("codex", join(import.meta.dir, "collie.codex.ts"), programOf("claude", join(import.meta.dir, "collie.claude.ts"))), LIMIT_MS = 120_000, SHOTS = process.env["OVIS_WAYS_SHOTS"];
 
@@ -983,7 +985,7 @@ async function walkIn(ovis: Ovis, browser: Browser, way: Way): Promise<string[]>
 let failed = 0, walked = 0;
 await Promise.all(([["chromium", chromium], ["webkit", webkit]] as const).filter(([name]) => (only ?? name) === name).map(async ([engine, type]) => {
   const browser = await type.launch(engine === "chromium" && process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
-  const queue = WAYS.filter(({ name, on = runtime }) => on === runtime && picked.every((word) => name.includes(word)));
+  const queue = WAYS.filter(({ name, on = runtime, env }) => on === runtime && (!without || env?.["OVIS_COLLIE"] === "") && picked.every((word) => name.includes(word)));
   await Promise.all(Array.from({ length: Math.min(5, Math.ceil(availableParallelism() / 4)) }, async () => {
     for (let way = queue.shift(); way; way = queue.shift()) {
       const start = performance.now(), faults = await walk(browser, way).catch((error: unknown) => [String(error)]);
