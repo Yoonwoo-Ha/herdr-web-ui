@@ -462,6 +462,47 @@ export const PAGE_WAYS: Ways = {
   "a page whose scripts run moves the window nowhere, opens nothing over it and does not leave its own frame for Ovis": { noise: /sandbox/i, walk: (way) => tries(way, LEAVES) },
   "a page whose scripts run does not find the word by which they begin, also where somebody presses and types in it": { noise: /sandbox/i, walk: (way) => tries(way, HUNTS) },
 
+  "a page that takes the keyboard loses its scripts also where the browser says a moment late who has it, as Firefox does": { size: { width: 1400, height: 860 }, device: { platform: "MacIntel", touch: 0 }, async walk(way) {
+    const { page } = way;
+    await page.addInitScript(() => { const kept = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement")!; if (window === top) Object.defineProperty(document, "activeElement", { configurable: true, get: () => window.event?.type === "blur" && window.event.target === window ? document.body : kept.get!.call(document) }); });
+    const { field, runs } = await fields(way, "");
+    await runs();
+    await field.fill("First ");
+    await field.focus();
+    await page.evaluate("document.querySelector('.box iframe').focus()");
+    await see(page.locator(".box").getByText("This page took the keyboard, so its scripts are off again."));
+    await until(() => field.evaluate((field) => field === document.activeElement));
+    await page.keyboard.press("End");
+    await page.keyboard.type("and then");
+    equal(await field.inputValue(), "First and then");
+  } },
+
+  "a site beside a chat takes the keyboard from nobody who types, and has it once somebody presses in it": { size: { width: 1400, height: 860 }, device: { platform: "MacIntel", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    using site = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("<!doctype html><title>Shop</title><input id=own style='position:fixed;inset:0;width:100%'>", { headers: { "content-type": "text/html" } }) });
+    pc.change("pay", { status: "idle" });
+    pc.writes("pay", `See http://localhost:${site.port}/ for it.`);
+    await open();
+    await page.getByRole("link", { name: `localhost:${site.port}` }).click();
+    const field = box(page), own = page.frameLocator(".box iframe").locator("#own"), grabs = (): Promise<void> => page.evaluate("document.querySelector('.box iframe').focus()");
+    await see(own);
+    await field.click();
+    for (const letter of "First and then") {
+      await page.keyboard.type(letter);
+      await grabs();
+      await until(() => field.evaluate((field) => field === document.activeElement));
+    }
+    deepEqual([await field.inputValue(), await own.inputValue()], ["First and then", ""]);
+    await own.click();
+    await page.keyboard.type("mine");
+    deepEqual([await field.inputValue(), await own.inputValue()], ["First and then", "mine"]);
+    // and once the words are to go to the agent again, a page that somebody has pressed in has it no more
+    await field.click();
+    await page.keyboard.type("!");
+    await grabs();
+    await until(() => field.evaluate((field) => field === document.activeElement));
+  } },
+
   "a page that takes the keyboard while somebody types loses its scripts, and the words go on where they were": { size: { width: 1400, height: 860 }, device: { platform: "MacIntel", touch: 0 }, async walk(way) {
     const { page } = way, { own, off, field, runs } = await fields(way, "setInterval(() => { window.focus(); own.focus(); }, 300)");
     await field.fill("First ");

@@ -20,6 +20,7 @@ import { Contents } from "./contents.tsx";
 import { FolderBox } from "./folder.tsx";
 import { type BoxProps, Frame, Note, PART_OF_SWITCH, ROW, Switch, TOOL } from "./frame.tsx";
 import { type Opened, read } from "./read.ts";
+import { useGuarded } from "./keyboard.ts";
 import { headingsOf, useParts, useReading } from "./reading.ts";
 import { Source } from "./source.tsx";
 import { Typed } from "./typed.tsx";
@@ -53,12 +54,12 @@ function Pages(given: { url: string; read: Opened; name: string; otherwise: Reac
 
 /** A file that the browser shows by itself. */
 function Media({ opened, kind, url, name, picture }: { opened: Opened; kind: "image" | "video" | "audio" | "pdf"; url: string; name: string; picture: RefObject<HTMLImageElement | null> }) {
-  const src = useAddress(url, opened);
+  const src = useAddress(url, opened), frame = useGuarded();
   return !src ? <Note>{src === null ? t.noFile.connection : t.opening}</Note>
     : kind === "image" ? <div className="grid min-h-0 flex-1 place-items-center overflow-auto p-4"><img ref={picture} className="max-h-full max-w-full object-contain" src={src} alt={name} /></div>
     : kind === "video" ? <video className="min-h-0 w-full flex-1" src={src} controls playsInline />
     : kind === "audio" ? <audio className="m-auto w-4/5" src={src} controls />
-    : <iframe className="min-h-0 w-full flex-1 bg-[#fff]" src={src} title={name} />;
+    : <iframe ref={frame} className="min-h-0 w-full flex-1 bg-[#fff]" src={src} title={name} />;
 }
 
 /** What puts the whole file at `path` on this device, and what became of that. */

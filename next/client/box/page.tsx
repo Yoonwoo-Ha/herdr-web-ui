@@ -5,6 +5,7 @@ import { APP, drawsIn, fetch } from "../way.ts";
 import { say } from "../spoken.tsx";
 import { nameOf, urlOf } from "./files.ts";
 import { Note } from "./frame.tsx";
+import { givesBack, guards } from "./keyboard.ts";
 import { t } from "./words.ts";
 
 /** So long after the PC could not give it, it is asked again. */
@@ -34,53 +35,29 @@ function useWhole(pc: PcView, pane: Pane, path: string, text: string): { html: s
 /** Whether a page whose scripts run can send out what it reads, by the names of the servers it has the browser connect to. Chromium from 152 on lets it reach none but the one this page is from (`NO_CONNECTION` in next/protocol/page.ts); no other browser can be told so, and an app that brings its own copy of this client may not. */
 const SENDS = APP !== undefined || !(Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1]) >= 152);
 
-/** So long after Tab the keyboard may have gone into the page by that. */
-const TAB_MS = 150;
-/** Where somebody types. */
-const TYPED = "textarea, input, [contenteditable]";
 /**
- * A page whose scripts run can take the keyboard, and again as often as it is taken back: what somebody types to an agent
- * then goes to the page, and is lost; where such a page `SENDS`, it can send that out too. With the mouse elsewhere, and no finger that could have
- * been there, nobody has pressed in the page. Otherwise the document around it is asked, which knows it of the last seconds.
- * Where nobody has, `took` is called, which has to take the scripts away, and the keyboard goes back to where it was.
- * In doubt the page has it: honest ones that lose their scripts would be many, and those that set out to take letters are few.
+ * Where such a page takes the keyboard while somebody types, `took` is called, which has to take the scripts away: as often as
+ * it is taken back it would take it again, and where such a page `SENDS`, it can send out what was typed too.
  */
 function useKeyboard(frame: RefObject<HTMLIFrameElement | null>, scripts: boolean, took: () => void): void {
   const back = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!scripts) {
       // the page that took it has just gone
-      if (back.current?.isConnected) { window.focus(); back.current.focus({ preventScroll: true }); }
+      if (back.current) givesBack(back.current);
       back.current = null;
       return;
     }
-    let last = document.activeElement, tabbed = -Infinity, over = false, away = false;
-    const gone = new AbortController(), { signal } = gone;
-    document.addEventListener("pointerover", ({ target }) => { over = target === frame.current; }, { signal });
-    document.addEventListener("focusin", ({ target }) => { if (target !== frame.current) last = target as Element; }, { signal });
-    // who left the field for nothing types nowhere
-    document.addEventListener("focusout", () => { setTimeout(() => { if (document.activeElement === document.body) last = null; }); }, { signal });
-    window.addEventListener("keydown", ({ key }) => { if (key === "Tab") tabbed = performance.now(); }, { signal, capture: true });
-    window.addEventListener("focus", () => { away = false; }, { signal });
-    window.addEventListener("blur", () => {
-      // the browser's own search has the keyboard, or another window. What the search finds in the page has it next
-      if (document.activeElement !== frame.current) { away = true; return; }
-      const field = last, isIn = (): boolean => !signal.aborted && document.activeElement === frame.current;
-      // it is in the page from here on, whatever becomes of the window
-      last = null;
-      if (away || !(field instanceof HTMLElement) || !field.matches(TYPED) || performance.now() - tabbed < TAB_MS) return;
-      const takes = (): void => {
-        if (!isIn()) return;
-        back.current = field;
-        say(t.tookKeyboard);
-        took();
-      };
-      // not asked where that is plain: a page can keep the answer waiting
-      if (!over && navigator.maxTouchPoints === 0) return takes();
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = ({ data: pressed }) => { port1.close(); if (pressed === false) takes(); };
-      frame.current!.contentWindow!.postMessage({ type: "ovis-pressed" }, "*", [port2]);
-    }, { signal });
+    const gone = new AbortController();
+    guards(frame, {
+      // the document around it knows it of the last seconds. Not asked where that is plain: a page can keep the answer waiting
+      pressed: (answer) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = ({ data }) => { port1.close(); answer(data !== false); };
+        frame.current!.contentWindow!.postMessage({ type: "ovis-pressed" }, "*", [port2]);
+      },
+      takes: (field) => { back.current = field; say(t.tookKeyboard); took(); },
+    }, gone.signal);
     return () => gone.abort();
   }, [scripts]);
 }
