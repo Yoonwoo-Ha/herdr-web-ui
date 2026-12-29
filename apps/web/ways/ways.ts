@@ -5092,7 +5092,8 @@ export const WAYS: Ways = {
     await pasteIntoBox(page, long);
     await pasteIntoBox(page, long);
     await see(page.getByText("pasted-text-2.txt"));
-    equal(await box(page).inputValue(), "run the load test");
+    // where a keyboard of Android may be, a blank stands behind it for two frames
+    await until(async () => await box(page).inputValue() === "run the load test");
     await page.getByRole("button", { name: "Paste as text" }).first().tap();
     await until(async () => await box(page).inputValue() === `run the load test${long}`);
     equal(await page.getByText("pasted-text.txt").count(), 0);
@@ -5100,7 +5101,7 @@ export const WAYS: Ways = {
     await box(page).selectText();
     await page.keyboard.insertText(long);
     await see(page.getByText("pasted-text-3.txt"));
-    equal(await box(page).inputValue(), "");
+    await until(async () => await box(page).inputValue() === "");
     for (const n of [2, 3]) await page.getByRole("button", { name: `Remove pasted-text-${n}.txt` }).tap();
     await box(page).focus();
     for (let i = 0; i < 14; i++) await page.keyboard.insertText("x".repeat(1_425));
@@ -5157,6 +5158,69 @@ export const WAYS: Ways = {
     const now = await top(read);
     ok(Math.abs(now - first) <= 2, `it stood at ${first}, and is back at ${now}`);
   } },
+
+  "what is written on Android right behind a long paste has nothing of that, nor a blank, however it was put in": { on: "chromium", device: ANDROID, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    const field = box(page), keys = await page.context().newCDPSession(page), sizes: number[] = [];
+    const long = (last: string): string => `${Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n")}\nand the ${last}`, chip = (): Locator => page.getByRole("button", { name: `Remove pasted-text${sizes.length > 1 ? `-${sizes.length}` : ""}.txt` });
+    // the button of the keyboard for what was copied puts that in as if it was typed; the menu over the box pastes it
+    for (const puts of [(text: string) => page.keyboard.insertText(text), (text: string) => pasteIntoBox(page, text)]) for (const last of ["last", "마지막"]) for (const steps of [["n", "ne", "new"], ["ㅎ", "하", "한"]]) {
+      await field.fill("");
+      sizes.push(long(last).length);
+      await asSamsung(field, long(last), () => puts(long(last)), steps);
+      await see(chip());
+      equal(await field.inputValue(), steps.at(-1));
+    }
+    // behind words, and with a syllable still open: both stay as they were written
+    await field.fill("");
+    await field.focus();
+    await keys.send("Input.imeSetComposition", { text: "앞", selectionStart: 1, selectionEnd: 1 });
+    sizes.push(long("last").length);
+    await asSamsung(field, long("last"), () => pasteIntoBox(page, long("last")), ["ㄷ", "뒤"]);
+    await see(chip());
+    equal(await field.inputValue(), "앞뒤");
+    // a short one stays in the box, and is what the keyboard takes it for
+    await field.fill("");
+    await asSamsung(field, "a few words", () => page.keyboard.insertText("a few words"), [" ", " more"]);
+    equal(await field.inputValue(), "a few words more");
+    // a key in the same moment stays, and so does a file that comes into the box beside it
+    await field.fill("");
+    sizes.push(long("last").length);
+    await pasteIntoBox(page, long("last"));
+    await field.evaluate(() => { document.execCommand("insertText", false, "바로"); });
+    await see(chip());
+    await until(async () => await field.inputValue() === "바로");
+    await looksOften(page);
+    equal(await field.inputValue(), "바로");
+    // it is sent as it was written, also where that is at once: no blank goes along, and each file has all of what was put in
+    await field.fill("  보내기  ");
+    sizes.push(long("last").length);
+    await field.evaluate((field, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      (field as HTMLTextAreaElement).form!.querySelector<HTMLButtonElement>("button[aria-label=Send]")!.click();
+    }, long("last"));
+    await until(() => pc.typed.length === 1);
+    ok(/^pay gets {1,3}보내기 {1,3}\S/.test(pc.typed[0]!), JSON.stringify(pc.typed[0]!.slice(0, 40)));
+    deepEqual(pc.uploads.map(({ size }) => size), sizes.map((_, i) => new TextEncoder().encode(long(i % 4 > 1 && i < 8 ? "마지막" : "last")).length));
+    equal(await field.inputValue(), "");
+  } },
+
+  ...Object.fromEntries(([["at a PC", "chromium", { platform: "Linux x86_64", touch: 0 }], ["at a PC with a screen to touch", "chromium", { platform: "Win32", touch: 10 }], ["on an iPhone", "webkit", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", platform: "iPhone", touch: 5 }]] as const).map(([where, on, device]): [string, Ways[string]] => [`a long paste ${where} leaves the box as it was all the while, and what is written behind it stands there alone`, { on, device, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    const field = box(page), long = `${Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n")}\nand the last`;
+    await field.fill("before");
+    await field.evaluate((field) => { const seen = new Set<string>(), look = (): void => { seen.add((field as HTMLTextAreaElement).value); field.dataset["seen"] = JSON.stringify([...seen]); requestAnimationFrame(look); }; look(); });
+    await pasteIntoBox(page, long);
+    await see(page.getByText("pasted-text.txt"));
+    await looksOften(page);
+    equal(await field.getAttribute("data-seen"), '["before"]');
+    await page.keyboard.insertText("한");
+    equal(await field.inputValue(), "before한");
+  } }])),
 
   "one tap too many neither stops who was just asked nor sends what a stop gave back": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
@@ -20296,6 +20360,28 @@ export const enters = (field: Locator, how: { isComposing?: true; keyCode?: numb
   return field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...how }));
 }, [how, ended] as const);
 
+/**
+ * Somebody puts `text` into the box with the keyboard of an Android phone, by `puts`, and writes on with `steps`, as Samsung's keyboard was seen to do
+ * it on a Fold 8. It hears where the caret is once that is another place at the end of a frame. Until then it takes the text to stand there, and
+ * writes the last word of that anew with the next letter. To leave the box and come back is nothing to it.
+ */
+async function asSamsung(field: Locator, text: string, puts: () => Promise<void>, steps: readonly string[]): Promise<void> {
+  const keys = await field.page().context().newCDPSession(field.page());
+  await field.evaluate((field) => {
+    const { selectionStart: was } = field as HTMLTextAreaElement;
+    delete field.dataset["heard"];
+    const look = (): void => { if ((field as HTMLTextAreaElement).selectionStart === was) requestAnimationFrame(look); else field.dataset["heard"] = ""; };
+    requestAnimationFrame(look);
+  });
+  await puts();
+  // no finger is on the next key before
+  await looksOften(field.page());
+  const { stands, heard } = await field.evaluate((field) => ({ stands: (field as HTMLTextAreaElement).value, heard: "heard" in field.dataset })), kept = heard || stands.endsWith(text) ? "" : text.split(/\s/).at(-1)!;
+  for (const step of steps) await keys.send("Input.imeSetComposition", { text: kept + step, selectionStart: kept.length + step.length, selectionEnd: kept.length + step.length });
+  await keys.send("Input.insertText", { text: `${kept}${steps.at(-1)}` });
+}
+/** Some frames go by. */
+const looksOften = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((done) => { let n = 0; const next = (): void => { if (++n > 4) done(); else requestAnimationFrame(next); }; next(); }));
 /** Writes in the field that has the keyboard and presses Enter once as Gboard does it: `last` is still open then, and is written for good right behind the key. */
 export async function asGboard(page: Page, words: string, last: string): Promise<void> {
   const keys = await page.context().newCDPSession(page);
