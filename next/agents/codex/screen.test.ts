@@ -32,6 +32,18 @@ it("finds the line for messages of a new conversation under the dots that drift 
   expect(written("• It says >_ OpenAI Codex (v0.180.0) there.\n\n› real ⠁ draft\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n")).toBe("real ⠁ draft");
 });
 
+it("has no line for messages while an editor that it opened has the terminal, though the line still shows", () => {
+  // Codex 0.180.0 at Ctrl+G, with an editor that draws no screen of its own
+  for (const name of ["editor", "editor-40"]) {
+    const screen = readFileSync(new URL(`recordings/0.180.0-${name}.ansi`, import.meta.url), "utf8"), hint = /Save and close external.*/;
+    expect([screen, Bun.stripANSI(screen), screen.replace("\x1b[2mAsk Codex to do anything", "fix it")].map(input)).toEqual([null, null, null]);
+    // the same words of a person, in the line or in what was said, are no editor
+    expect(input(screen.replace(hint, "? for shortcuts"))).toBe("empty");
+    expect(input(screen.replace(hint, "? for shortcuts").replace("say ok CONTROL", "$&\n  Save and close external editor to continue."))).toBe("empty");
+    expect(input(screen.replace(hint, "? for shortcuts").replace("\x1b[2mAsk Codex to do anything", "one\n  Save and close external editor to continue."))).toBe("draft");
+  }
+});
+
 it("knows by its own count that commands run on", () => {
   const rests = (count: string): string => `• started.\n\n${count}\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
   expect(["  1 background terminal running · /ps to view · /stop to close", "  12 background terminals running · /ps…", "", "• 1 background terminal is what it needs"].map((count) => leaves(rests(count)))).toEqual([true, true, false, false]);
