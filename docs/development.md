@@ -82,6 +82,8 @@ its environment, `ios-release` or `android-release`). Turn one on with
 The scheduled nightly beta (`beta.yml`) runs only while the repository variable `BETA_NIGHTLY` is `on`.
 Unset means off. Turn it on with `gh variable set BETA_NIGHTLY --body on` and off with
 `gh variable delete BETA_NIGHTLY`; a run started by hand works either way, so the workflow itself stays enabled.
+A beta is named after the next patch of the last release, or after the version in `.github/next-release` where that is
+newer and not released: `package.json` keeps the last release's version until the release PR.
 
 ### Comparing relay Worker builds
 

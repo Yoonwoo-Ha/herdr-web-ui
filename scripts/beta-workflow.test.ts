@@ -77,6 +77,43 @@ test("the picker resolves the mobile layout of the revision being built", async 
   });
 });
 
+test("a beta is named after the next patch, or after the release that .github/next-release names while that is not out", async () => {
+  const pick = findStep(loadBeta().jobs["pick"]!, (step) => step.name === "Pick the beta version").run!;
+  const named = (next: string | null, tags: readonly string[]): Promise<string | undefined> => {
+    let name: string | undefined;
+    return withDir(async (dir) => {
+      const origin = join(dir, "origin"), bin = join(dir, "bin"), output = join(dir, "output");
+      for (const folder of [join(origin, ".github"), bin]) mkdirSync(folder, { recursive: true });
+      git(origin, "init", "-q", "-b", "main");
+      git(origin, "commit", "-q", "--allow-empty", "-m", "earlier");
+      for (const tag of tags) git(origin, "tag", tag);
+      writeFileSync(join(origin, "package.json"), `${JSON.stringify({ version: "0.5.19" })}\n`);
+      if (next !== null) writeFileSync(join(origin, ".github", "next-release"), `${next}\n`);
+      git(origin, "add", "-A");
+      git(origin, "commit", "-q", "-m", "main");
+      const sha = git(origin, "rev-parse", "HEAD"), checkout = join(dir, "checkout");
+      git(dir, "clone", "-q", origin, checkout);
+      writeFileSync(join(bin, "gh"), `#!/bin/sh\necho ${sha}\n`, { mode: 0o755 });
+      writeFileSync(output, "");
+      const run = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", pick], { cwd: checkout, env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}`, GITHUB_OUTPUT: output, GH_REPO: "o/r", BY_HAND: "true" } });
+      expect([run.exitCode, run.stderr.toString()]).toEqual([0, ""]);
+      name = /^tag=(.*)$/m.exec(readFileSync(output, "utf8"))?.[1];
+    }).then(() => name);
+  };
+  const out = ["v0.5.19"];
+  expect(await named(null, out)).toBe("beta/v0.5.20-beta.1");
+  expect(await named("0.6.0", out)).toBe("beta/v0.6.0-beta.1");
+  expect(await named("0.6.0", [...out, "beta/v0.6.0-beta.1", "beta/v0.6.0-beta.10"])).toBe("beta/v0.6.0-beta.11");
+  // it is out, older than the last release, or no version
+  expect(await named("0.6.0", [...out, "v0.6.0"])).toBe("beta/v0.5.20-beta.1");
+  expect(await named("0.5.3", out)).toBe("beta/v0.5.20-beta.1");
+  expect(await named("0.6", out)).toBe("beta/v0.5.20-beta.1");
+  expect(await named("0.06.0", out)).toBe("beta/v0.5.20-beta.1");
+  // the updater takes the newest beta: one that went below the last would reach nobody
+  for (const taken of [null, "0.5.30"]) expect(await named(taken, [...out, "beta/v0.6.0-beta.1"])).toBe("beta/v0.6.0-beta.2");
+  expect(await named(null, [...out, "beta/v0.6.0-beta.1", "v0.6.0"])).toBe("beta/v0.5.20-beta.1");
+});
+
 test("every script of the workflow is one the rules can read", () => {
   expect(scriptProblems(loadBeta())).toEqual([]);
 });
