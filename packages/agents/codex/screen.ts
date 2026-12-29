@@ -110,8 +110,9 @@ export const question = (screen: Screen): Asked | null | false =>
 const DOTS = /[\u2801-\u28ff]/g;
 /** Under its name Codex 0.180 lets dots of Braille drift over a new conversation for a quarter of a minute, also through its input line, which takes words all the while. */
 function withoutDots(screen: Screen): Screen {
-  // they are grey, or of a colour of their own on no background; what somebody wrote is neither
-  const isDrift = ({ dim, color, back }: Cell): boolean => dim || (color !== "" && back === ""), styled = screen.includes("\x1b[");
+  // they are grey, or of a colour of their own; what somebody wrote is neither, and has the colour of the line's sign where that stands on a ground
+  const styled = screen.includes("\x1b["), sign = styled && screen.search(DOTS) >= 0 ? screen.split("\n").flatMap(cells).findLast(({ char, back }) => char === "›" && back !== "") : undefined;
+  const isDrift = ({ dim, color, back }: Cell): boolean => dim || (color !== "" && (back === "" || (sign !== undefined && color !== sign.color)));
   const plain = screen.split("\n").map((row) => {
     if (!styled || row.search(DOTS) < 0) return row.replace(DOTS, " ");
     const drifts = cells(row).flatMap((cell) => cell.char.match(DOTS)?.map(() => isDrift(cell)) ?? []);
