@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { DrawnRun } from "../renderer.ts";
+import type { GhosttyRun } from "../vt.ts";
 import { sameRuns } from "../textLayer.ts";
 import { rowHash, sameText, textHash } from "./rows.ts";
 
@@ -10,12 +10,10 @@ test("rows that draw differently are never the same, whatever their cells' text 
   expect(sameRuns(run([{ text: "a", wide: false }, { text: "b", wide: false }]), run([{ text: "ab", wide: false }]))).toBe(false);
   // a wide cell and a narrow one with the same text
   expect(sameRuns(run([{ text: "한", wide: true }]), run([{ text: "한", wide: false }]))).toBe(false);
-  // the same cells in another colour, at another column, or a guess against a written row
+  // the same cells in another colour or at another column
   const a = run([{ text: "a", wide: false }]);
   expect(sameRuns(a, [{ ...a[0]!, fg: "#ff0000" }])).toBe(false);
   expect(sameRuns(a, [{ ...a[0]!, x: 1 }])).toBe(false);
-  const guessed: DrawnRun = { ...a[0]!, predicted: true };
-  expect(sameRuns(a, [guessed])).toBe(false);
   expect(sameRuns(a, [{ ...a[0]!, bg: "#00ff00" }])).toBe(false);
   expect(sameRuns(a, [{ ...a[0]!, flags: 4 }])).toBe(false);
   expect(sameRuns(a, null)).toBe(false);
@@ -38,7 +36,7 @@ test("rows that draw alike are the same and hash alike, so a scrolled row keeps 
 
 test("the mirror's text: rows that read alike are the same text and hash alike, whatever their colours or cells", () => {
   const plain = run([{ text: "a", wide: false }, { text: "b", wide: false }]);
-  const green: DrawnRun[] = [{ ...plain[0]!, fg: "#00ff00", flags: 4 }];
+  const green: GhosttyRun[] = [{ ...plain[0]!, fg: "#00ff00", flags: 4 }];
   const joined = run([{ text: "ab", wide: false }]);
   for (const other of [green, joined]) {
     expect(sameText(plain, other)).toBe(true);

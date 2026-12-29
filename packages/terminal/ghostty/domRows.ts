@@ -1,7 +1,7 @@
 import { followLateFaces } from "../terminalGlyphs.ts";
 import { cellPaint, keepsGlyphColor } from "./cellPaint.ts";
 import { drawnGlyph, glyphBox, mayBePrivateUse, mayMisfit } from "./glyphBox.ts";
-import type { DrawnRun, RendererStyle } from "./renderer.ts";
+import type { RendererStyle } from "./renderer.ts";
 import { sameRuns, type RowSelection, type TextLayer } from "./textLayer.ts";
 import type { WheelFrame } from "./wheelMotion.ts";
 import { STYLE_BOLD, STYLE_ITALIC, STYLE_STRIKE, STYLE_UNDERLINE_MASK, type GhosttyColors, type GhosttyRun } from "./vt.ts";
@@ -189,7 +189,6 @@ export function createDomRows(
     const glyphStyle = fgCss && restStyle ? `${fgCss};${restStyle}` : fgCss || restStyle;
     const cells = run.cells;
     const n = cells.length;
-    const marker = (run as DrawnRun).predicted ? ' class="ghostty-predicted"' : "";
     const vScale = verticalBoxScale();
 
     // Fast path: check whether any cell needs box fitting, vertical box fill, or preserved box/Powerline colour.
@@ -206,7 +205,7 @@ export function createDomRows(
       let plain = "";
       for (let i = 0; i < n; i++) plain += drawnGlyph(cells[i]!.text);
       const outer = glyphStyle ? `${boxStyle};${glyphStyle}` : boxStyle;
-      return `<span${marker} style="${outer}">${escapeHtml(plain)}</span>`;
+      return `<span style="${outer}">${escapeHtml(plain)}</span>`;
     }
 
     const keptInk = fgAdjusted ? paint.ink(paint.original) : null;
@@ -247,7 +246,7 @@ export function createDomRows(
     }
     if (plain) body += escapeHtml(plain);
     const outer = allBoxed ? boxStyle : (glyphStyle ? `${boxStyle};${glyphStyle}` : boxStyle);
-    return `<span${marker} style="${outer}">${body}</span>`;
+    return `<span style="${outer}">${body}</span>`;
   };
 
   // a placeholder cell is drawn as a blank cell of its style (inverse and selection included), undecorated: the image

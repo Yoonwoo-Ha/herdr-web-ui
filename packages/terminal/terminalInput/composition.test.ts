@@ -1327,7 +1327,7 @@ describe("a commit waiting for its echo", () => {
     // a frame drawn with output, none of the held text in it
     const frame = () => e.term.drawn(true);
     // what the next frame paints over the screen for the held text, and the column it starts in
-    const patch = () => e.term.predictFrame();
+    const patch = () => e.term.heldFrame();
     const held = () => (patch().rows.get(start.y) ?? []).map((cell) => cell.text).join("");
     const column = () => patch().rows.get(start.y)?.[0]?.x;
     const scrollBack = () => { cursor = null; };
@@ -1365,7 +1365,7 @@ describe("a commit waiting for its echo", () => {
     frame();
     expect(patch().rows.size).toBe(0);
     compose("\ub155");
-    expect([...patch().rows]).toEqual([[3, [{ x: 4, text: "\ub155", wide: true, held: true }]]]);
+    expect([...patch().rows]).toEqual([[3, [{ x: 4, text: "\ub155", wide: true }]]]);
   });
 
   it("lets go at once also where the lines above went up for the new one, so that the word is in the same row again", () => {
@@ -1379,7 +1379,7 @@ describe("a commit waiting for its echo", () => {
     frame();
     expect(patch().rows.size).toBe(0);
     compose("\ub155");
-    expect([...patch().rows]).toEqual([[2, [{ x: 2, text: "\ub155", wide: true, held: true }]]]);
+    expect([...patch().rows]).toEqual([[2, [{ x: 2, text: "\ub155", wide: true }]]]);
   });
 
   it("draws the preedit in the rows, where its commit will be drawn, and leaves it to the view where the rows cannot", () => {
@@ -1546,7 +1546,7 @@ describe("a commit waiting for its echo", () => {
     // 한 as three joining jamo, one grapheme two columns wide
     const syllable = "\u1112\u1161\u11ab";
     commit(syllable);
-    expect([patch().rows.get(2), patch().cursor]).toEqual([[{ x: 4, text: syllable, wide: true, held: true }], { x: 6, y: 2 }]);
+    expect([patch().rows.get(2), patch().cursor]).toEqual([[{ x: 4, text: syllable, wide: true }], { x: 6, y: 2 }]);
     shown[4] = syllable;
     frame();
     expect(held()).toBe("");

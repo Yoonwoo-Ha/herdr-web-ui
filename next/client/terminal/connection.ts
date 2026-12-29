@@ -137,8 +137,6 @@ export class TerminalConnection {
   /** One word at a time is timed: when it went out, and how many bytes its answer counts at least. */
   #asked: { at: number; bytes: number } | undefined;
   #takes: number | undefined;
-  /** Whether somebody else looks at the terminal; undefined until the PC has said so on this connection. */
-  #company: boolean | undefined;
   /** The size of the last whole screen, which this viewer has made (`yours`) or somebody else. */
   #has: { grid: Grid; yours: boolean } | undefined;
 
@@ -175,10 +173,8 @@ export class TerminalConnection {
   readonly line = (): Line => this.#line;
   /** How long a word to the PC and back takes, in milliseconds; undefined until one has. */
   readonly roundTrip = (): number | undefined => this.#takes;
-  /** Whether what is typed goes to the program at once, and nobody else types there as far as the PC knows. */
   /** It is a console of Windows, which has a word of its own for Ctrl+Enter (packages/terminal/keys.ts). Until the PC has said so on this connection nobody knows: it may run something else by now. */
   readonly isConsole = (): boolean => this.#greeted && this.#console;
-  readonly byItself = (): boolean => this.#goes() && !this.#held.length && this.#line.types && this.#company === false;
   readonly subscribe = (changed: () => void): (() => void) => {
     this.#changed.add(changed);
     return () => { this.#changed.delete(changed); };
@@ -503,10 +499,6 @@ export class TerminalConnection {
       // in the middle of a whole screen all of it has come once that is there
       if (this.#missed === "answer") if (this.#whole) this.#missed = "screen"; else this.#catch();
     }
-    if (word?.type === "company") {
-      this.#company = word.is;
-      this.#turned();
-    }
     if (word?.type === "screen") {
       // it takes the place of one that was not whole yet, whose frames need not be shown any more
       if (this.#whole) this.#shown += this.#whole.parts.length + 1;
@@ -586,7 +578,6 @@ export class TerminalConnection {
     this.#unpack = packed ? unpacker() : (bytes) => bytes;
     this.#greeted = true;
     this.#console = windows === true;
-    this.#company = undefined;
     this.#take = this.#blank = false;
     this.#mark = mark;
     this.#missed = goes_on ? "answer" : "screen";

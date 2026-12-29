@@ -1,4 +1,4 @@
-import { type Colors, KEY_BAR_INPUT_LINE_STORAGE_KEY, KEY_BAR_SEND_STORAGE_KEY, KEY_BAR_STORAGE_KEY, type KeyBarCustomStyle, type KeyBarEditState, keyBarFloats, type KeyBarItem, type KeyBarSnapshot, plainKeyBarItems, PREDICTIVE_ECHO_CHOICES, type PredictiveEcho, recordedKeyBar, sanitizeKeyBarItems, storedKeyBar } from "../../../packages/terminal/index.ts";
+import { type Colors, KEY_BAR_INPUT_LINE_STORAGE_KEY, KEY_BAR_SEND_STORAGE_KEY, KEY_BAR_STORAGE_KEY, type KeyBarCustomStyle, type KeyBarEditState, keyBarFloats, type KeyBarItem, type KeyBarSnapshot, plainKeyBarItems, recordedKeyBar, sanitizeKeyBarItems, storedKeyBar } from "../../../packages/terminal/index.ts";
 import { recall, remember } from "../remember.ts";
 import { all, brought, fields, font, notifySettings, saved, settingsVersion, touch } from "../settings.ts";
 
@@ -17,7 +17,6 @@ const kept = (key: string): unknown => { const one = lost(key); return one ? one
 const chosen = <T,>(key: string, otherwise: T): boolean | T => { const value = saved(key); return typeof value === "boolean" ? value : otherwise; };
 const isKept = (stored: unknown): stored is Record<string, unknown> => typeof stored === "object" && stored !== null && "value" in stored;
 
-export const PREDICTS = "ovis:terminal-predictive-echo";
 const SIZE_KEY = "ovis:terminal-font-size";
 export const SIZES = { least: 9, most: 22 };
 const sizeOf = (value: unknown): number | null => { const size = within(value, SIZES.least, SIZES.most); return size && Math.round(size); };
@@ -38,8 +37,6 @@ function chosenLineHeight(): number | null {
 /** A screen so small has smaller letters, unless somebody chose their size. */
 export const smallScreen = matchMedia("(max-width: 768px), (pointer: coarse) and (max-height: 500px)");
 
-/** What somebody could choose to keep of the old lines. */
-export const HISTORY_MB = [2, 5, 10, 20, 50] as const;
 const MODE_KEY = "ovis:terminal-display-mode", SIDEWAYS_KEY = "ovis:mirror-wrap", LINE_KEY = "ovis:next-terminal-input";
 const OWN_KEYS = "ovis:key-bar-own", REVISION = "ovis:key-bar-revision", STYLE = "ovis:key-bar-custom-style";
 /** The key bar as it is kept this moment, with the keys somebody made: another tab may have changed it since the last word of that. */
@@ -81,7 +78,7 @@ export const terminalSettings = {
   get pictures(): boolean | null { return chosen("ovis:terminal-pictures", saved("ovis:terminal-images") === true || null); },
   /** Whether a program may put something on the clipboard. */
   get copies(): boolean { return all["paneClipboard"] !== false; },
-  get history(): number { return (HISTORY_MB.find((size) => size === saved("ovis:terminal-scrollback-mb")) ?? 10) * 1_000_000; },
+  get history(): number { return 10_000_000; },
   /**
    * What a terminal larger than this screen does: `fit` gets the size of this screen for everybody, `original` is moved
    * sideways, `wrap` has its lines broken here. A phone makes nobody's terminal small by opening it, and `fit` is no choice
@@ -99,9 +96,6 @@ export const terminalSettings = {
   get keyboardOnRequest(): boolean { return chosen("ovis:terminal-keyboard-on-request", false); },
   /** Two taps on the terminal, one right after the other, paste. */
   get tapsPaste(): boolean { return chosen("ovis:terminal-double-tap-paste", false); },
-  /** What is typed at the prompt of a shell is drawn before the PC has answered: never, where its line is slow, or always. */
-  get predicts(): PredictiveEcho { const value = saved(PREDICTS); return PREDICTIVE_ECHO_CHOICES.find((one) => one === value) ?? "off"; },
-  get underlines(): boolean { return chosen("ovis:terminal-predictive-echo-underline", true); },
   /** Who has herdr's own window beside Ovis gets a terminal back there while it is not used here. */
   get shares(): boolean { return all["releasePaneAway"] === true; },
   /** And what is brought to the front in that window shows here too (follow-focus.ts). */

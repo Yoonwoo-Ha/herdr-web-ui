@@ -12,7 +12,7 @@ const PAGES = Object.keys(TODAYS_ROWS) as (keyof typeof TODAYS_ROWS)[];
 /** What only these settings have. */
 const ONLY_HERE = ["Within a state", "Open next waiting pane", "Jump to my message"];
 /** Today's have them as well, beside a PC that runs herdr-core; the list is of one that does not. */
-const OF_HERDR_CORE = ["Scrollback", "Show pictures in the terminal"];
+const OF_HERDR_CORE = ["Show pictures in the terminal"];
 /** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
 const NOT_HERE: ReadonlySet<string> = new Set(["Chat Markdown", "Sidebar rows", "Name tabs from the first message", "Sidebar filter", "Background workspaces apart", "List switch atop the sidebar", "Fold helpers under their agent", "Agent logos", "Working indicator",
   "Collapse work", "Web links", "Send queued messages automatically", "Edit text files", "Reopen files on return", "Reuse tab for external links", "Ghostty config", "Hold message in chat", "Collie"]);
@@ -908,30 +908,6 @@ export const SETTINGS_WAYS: Ways = {
     equal(await limits.evaluate((one) => one.contains(document.activeElement)), true);
   } },
 
-
-  "how long this device took is measured, stands in the settings and is copied out of them": { size: { width: 1100, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    await open("/pane/pay/chat");
-    const box = page.getByRole("combobox"), kept = (): Promise<{ samples: Record<string, number[]> }[]> => page.evaluate("JSON.parse(localStorage.getItem('ovis:device-timings') ?? '[]')"), has = (kind: string, n: number): Promise<void> => until(async () => (await kept())[0]?.samples[kind]?.length === n);
-    await see(box);
-    await has("first screen", 1);
-    await page.locator("[data-tab='export-tab']").getByRole("link").click();
-    await has("pane open", 2);
-    // of a terminal too, once its first screen stands there
-    await page.evaluate("history.pushState(null, '', '/pane/retry/terminal'); dispatchEvent(new PopStateEvent('popstate'))");
-    await has("pane open", 3);
-    await page.locator("[data-tab='pay-tab']").getByRole("link").click();
-    await has("pane open", 4);
-    await box.fill("How long?");
-    await box.press("Enter");
-    await has("send", 1);
-    await page.evaluate("navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }");
-    await page.evaluate("history.pushState(null, '', '/settings/about'); dispatchEvent(new PopStateEvent('popstate'))");
-    await see(page.getByText(/^First screen: usually \d+ ms$/));
-    await page.getByRole("button", { name: "Copy: This device's speed" }).click();
-    await until(() => page.evaluate("globalThis.copied !== undefined"));
-    match(await page.evaluate<string>("globalThis.copied"), /^Build [\w-]+: first screen median \d+ ms \(p90 \d+, n=1\)\nBuild [\w-]+: pane open median \d+ ms \(p90 \d+, n=\d+\)\nBuild [\w-]+: send median \d+ ms \(p90 \d+, n=1\)$/);
-  } },
 
   "a size that is written outside its range is refused with the range, and one in wide digits is taken": { ...DESKTOP, async walk({ page, pc, open }) {
     tells(pc, {});

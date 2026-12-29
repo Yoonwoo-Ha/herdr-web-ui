@@ -8,7 +8,6 @@ import { displayWidth } from "../../protocol/secret-prompt.ts";
 import { C0 } from "./controls.ts";
 import type { TerminalInputHost, TextAreaViewportBounds } from "./input.ts";
 import type { InputPlatform } from "./platform.ts";
-import type { PredictedCell, PredictionPatch } from "./predict.ts";
 
 /** Hangul jamo and syllables: a key or an edit that a Korean input method composes. */
 const HANGUL_KEY = /^[ᄀ-ᇿ㄰-㆏가-힯]$/;
@@ -65,8 +64,16 @@ interface EchoProvisional {
 
 const textOf = (entries: readonly { readonly text: string }[]): string => entries.map((entry) => entry.text).join('');
 
+/** One cell of committed/preedit text waiting for the PTY's echo. */
+export interface HeldCell { readonly x: number; readonly text: string; readonly wide?: true }
+export interface HeldPatch {
+  readonly rows: ReadonlyMap<number, readonly HeldCell[]>;
+  readonly cursor: { readonly x: number; readonly y: number } | null;
+}
+export const NO_HELD: HeldPatch = { rows: new Map(), cursor: null };
+
 /** Text that is typed and not echoed yet, as cells by row, and where it leaves the cursor. */
-export interface HeldCells extends PredictionPatch {
+export interface HeldCells extends HeldPatch {
   readonly cursor: { readonly x: number; readonly y: number };
 }
 
@@ -995,7 +1002,7 @@ export class CompositionHelper {
   /** `text` in the cells from there on, and in the next rows where the terminal breaks it; nothing where its end would not be seen. */
   private _cellsFrom(start: { readonly x: number; readonly y: number }, text: string): HeldCells | undefined {
     let { x, y } = start;
-    const rows = new Map<number, PredictedCell[]>();
+    const rows = new Map<number, HeldCell[]>();
     for (const character of graphemes(text)) {
       const width = displayWidth(character);
       if (x + width > this.host.cols()) { x = 0; y += 1; }
@@ -1003,7 +1010,7 @@ export class CompositionHelper {
       const last = row[row.length - 1];
       // a mark that takes no column of its own is drawn with the character before it
       if (width === 0 && last) row[row.length - 1] = { ...last, text: last.text + character };
-      else if (width > 0) row.push(width === 2 ? { x, text: character, wide: true, held: true } : { x, text: character, held: true });
+      else if (width > 0) row.push(width === 2 ? { x, text: character, wide: true } : { x, text: character });
       if (row.length > 0) rows.set(y, row);
       x += width;
     }

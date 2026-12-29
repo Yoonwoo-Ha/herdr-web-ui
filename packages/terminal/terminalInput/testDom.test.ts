@@ -26,8 +26,6 @@ export function fixture(options: {
   cell?: { width: number; height: number };
   pixelCell?: { width: number; height: number };
   scrollOnUserInput?: () => void;
-  /** what the terminal around the input says about prediction (its screen, its lease) */
-  prediction?: Partial<TerminalInputHost>;
 } = {}) {
   let active: HTMLElement | undefined;
   const page = Object.assign(new EventTarget(), {
@@ -69,7 +67,6 @@ export function fixture(options: {
     cellWidth: () => 1, font: () => ({ family: "monospace", size: 15 }),
     ...(options.pixelCell ? { pixelCell: () => options.pixelCell! } : {}),
     ...(options.scrollOnUserInput ? { scrollOnUserInput: options.scrollOnUserInput } : {}),
-    ...options.prediction,
   };
   const term = new TerminalInput(host);
   const view = children.find((el) => el.className === "composition-view");

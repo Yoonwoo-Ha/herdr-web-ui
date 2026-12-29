@@ -9,13 +9,6 @@ import { previewSound } from "./sound.ts";
 import { smallScreen } from "./terminal/settings.ts";
 import { fetch } from "./way.ts";
 
-export const RENDERER_CHOICES = ["auto", "webgl2", "dom"] as const, RENDERER_KEY = "ovis:renderer";
-export const storedRenderer = (raw: string | null): (typeof RENDERER_CHOICES)[number] => {
-  let value: unknown = raw;
-  try { value = JSON.parse(raw ?? "null"); } catch { /* bare word */ }
-  return RENDERER_CHOICES.find((c) => c === value) ?? "auto";
-};
-
 const SHARED = new Set<string>(NEXT_SHARED_KEYS), MAP_KEYS = new Set(["agentPermissions", "agentModels"]), LIST_KEYS = new Set(["quickReplies", "usageOrder", "usageHidden"]);
 type Shared = (typeof NEXT_SHARED_KEYS)[number];
 /** What stands at the PC or nowhere: what an agent may do without asking, and how the PC itself goes about things. */
@@ -29,9 +22,8 @@ const USAGE = ["usageCount", "usageGlance", "usageSort", "usageSource"] as const
 const USAGE_CHOICE_FIELD: Readonly<Record<string, "count" | "sort" | "source">> = { usageCount: "count", usageSort: "sort", usageSource: "source" };
 const SEPARATE: Readonly<Record<string, string>> = {
   uiFontFamily: "ovis:ui-font", sidebarContext: "ovis:sidebar-context", sidebarAgentTree: "ovis:sidebar-agent-tree", sidebarHideAgentsList: "ovis:sidebar-hide-agents-list", fileFontSize: "ovis:file-font-size", fileOpen: "ovis:file-open", pcLoad: "ovis:pc-load", enterSends: "ovis:enter-sends", expandThinking: "ovis:expand-thinking", composerArtifacts: "ovis:composer-artifacts", composerBtw: "ovis:composer-btw", showDelegatedTasks: "ovis:show-delegated-tasks",
-  composerAttachLongPaste: "ovis:composer-attach-long-paste", terminalDisplayMode: "ovis:terminal-display-mode", terminalSecretField: "ovis:terminal-password-field", terminalScrollbackMb: "ovis:terminal-scrollback-mb",
-  predictiveEcho: "ovis:terminal-predictive-echo", predictiveEchoUnderline: "ovis:terminal-predictive-echo-underline",
-  terminalRenderer: RENDERER_KEY, terminalImages: "ovis:terminal-pictures", terminalKeyboardOnRequest: "ovis:terminal-keyboard-on-request", terminalFoldKeyBar: "ovis:terminal-fold-key-bar",
+  composerAttachLongPaste: "ovis:composer-attach-long-paste", terminalDisplayMode: "ovis:terminal-display-mode", terminalSecretField: "ovis:terminal-password-field",
+  terminalImages: "ovis:terminal-pictures", terminalKeyboardOnRequest: "ovis:terminal-keyboard-on-request", terminalFoldKeyBar: "ovis:terminal-fold-key-bar",
   terminalDoubleTapPaste: "ovis:terminal-double-tap-paste", keyBarHaptics: "ovis:key-bar-haptics", terminalAttachButton: "ovis:terminal-attach-button", keyBarCustomStyle: "ovis:key-bar-custom-style",
 };
 const SEND_AFTER_MS = 600, REQ_MS = 10_000, READ_EVERY_MS = 30_000, MAX_CONFLICTS = 3;

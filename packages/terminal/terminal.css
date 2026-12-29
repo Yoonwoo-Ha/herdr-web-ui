@@ -230,8 +230,6 @@
   opacity: 0.85;
   pointer-events: none;
 }
-/* typing drawn before the PC echoed it (packages/terminal/terminalInput/predict.ts): a faint line under it until the echo comes */
-.pane-terminal .ghostty-predicted { text-decoration: underline 1px color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
 /* the row over the view's first, shown a strip of while the view is scrolled part of a row (terminal.ts subRow) */
 .pane-terminal .ghostty-edge { position: absolute; left: 0; right: 0; top: calc(-1 * var(--ghostty-ch)); }
 .pane-terminal .ghostty-edge[hidden] { display: none; }

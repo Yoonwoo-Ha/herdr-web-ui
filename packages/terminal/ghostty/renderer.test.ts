@@ -469,7 +469,7 @@ test("the native scroller fits Korean to its cells again once the font for it is
     await withRenderer({ rows: 2, scrollback: 1_000_000, page }, async ({ vt, screen, renderer }) => {
       renderer.setNativeScroll(true);
       vt.write("\uac00");
-      renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\ub098", wide: true, held: true }]]]), cursor: { x: 4, y: 0 } }, false);
+      renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\ub098", wide: true }]]]), cursor: { x: 4, y: 0 } });
       renderer.drawNative(() => null, true, false, { baseY: 0, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
       const rows = (): string => screen.children[0]!.children[1]!.children.map((row) => row.innerHTML).join("");
       const size = (): string | undefined => /font-size:([\d.]+)px/.exec(rows())?.[1];
@@ -485,46 +485,45 @@ test("the native scroller fits Korean to its cells again once the font for it is
   } finally { restore(); }
 });
 
-test("the native scroller drops a guess from its rows once the view leaves the bottom, with no output to draw", async () => {
+test("the native scroller drops held text from its rows once the view leaves the bottom, with no output to draw", async () => {
   await withRenderer({ rows: 4, scrollback: 1_000_000 }, ({ vt, screen, renderer }) => {
     renderer.setNativeScroll(true);
     vt.write("1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n$ l");
     const textLayer = screen.children[0]!.children[1]!;
-    const mounted = () => textLayer.children.map((row) => row.innerHTML).join("");
-    renderer.setPatch({ rows: new Map([[3, [{ x: 3, text: "Q" }]]]), cursor: { x: 4, y: 3 } }, true);
+    const mounted = () => textLayer.children.map((row) => row.innerHTML).join("").replace(/<[^>]*>/g, "");
+    renderer.setPatch({ rows: new Map([[3, [{ x: 3, text: "Q" }]]]), cursor: { x: 4, y: 3 } });
     renderer.drawNative(() => null, true, false, { baseY: vt.history().scrollback, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
-    expect(mounted()).toContain("ghostty-predicted");
+    expect(mounted()).toContain("$ lQ");
 
     vt.scrollFromBottom(1);
     renderer.syncNativeScroll(false, 0, true);
-    expect(mounted()).not.toContain("ghostty-predicted");
-    expect(mounted().replace(/<[^>]*>/g, "")).not.toContain("lQ");
+    expect(mounted()).not.toContain("lQ");
 
     // output that grew the history came before the scroll, with no draw between: the line painted is cleaned, not its new index
     vt.scrollFromBottom(0);
-    renderer.setPatch({ rows: new Map([[3, [{ x: 3, text: "Q" }]]]), cursor: { x: 4, y: 3 } }, true);
+    renderer.setPatch({ rows: new Map([[3, [{ x: 3, text: "Q" }]]]), cursor: { x: 4, y: 3 } });
     renderer.drawNative(() => null, true, false, { baseY: vt.history().scrollback, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
-    expect(mounted()).toContain("ghostty-predicted");
+    expect(mounted()).toContain("$ lQ");
     vt.write("\r\nmore");
     vt.scrollFromBottom(1);
     renderer.syncNativeScroll(false, 0, true);
-    expect(mounted()).not.toContain("ghostty-predicted");
+    expect(mounted()).not.toContain("lQ");
   });
 });
 
-test("a guess painted by the full repaint after native scrolling turns off is erased when it goes", async () => {
+test("held text painted by the full repaint after native scrolling turns off is erased when it goes", async () => {
   await withRenderer({ rows: 4, scrollback: 1_000_000 }, ({ vt, screen, renderer }) => {
     renderer.setNativeScroll(true);
     vt.write("$ l");
     renderer.drawNative(() => null, true, false, { baseY: 0, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
     const textLayer = screen.children[0]!.children[1]!;
     const first = () => (textLayer.children.find((row) => row.className === "ghostty-row")?.innerHTML ?? "").replace(/<[^>]*>/g, "").trimEnd();
-    // a program turns mouse reporting on: the rows are painted again in full, the guess with them
-    renderer.setPatch({ rows: new Map([[0, [{ x: 3, text: "s" }]]]), cursor: { x: 4, y: 0 } }, true);
+    // a program turns mouse reporting on: the rows are painted again in full, held text with them
+    renderer.setPatch({ rows: new Map([[0, [{ x: 3, text: "s" }]]]), cursor: { x: 4, y: 0 } });
     renderer.setNativeScroll(false);
     renderer.draw(() => null, true, false);
     expect(first()).toBe("$ ls");
-    renderer.setPatch({ rows: new Map(), cursor: null }, true);
+    renderer.setPatch({ rows: new Map(), cursor: null });
     renderer.draw(() => null, true, false);
     expect(first()).toBe("$ l");
   });
@@ -547,21 +546,21 @@ test("a row the full repaint restores after native scrolling turns off is drawn 
   });
 });
 
-test("a view scrolled part of a row off the bottom drops a guess at once and draws none", async () => {
+test("a view scrolled part of a row off the bottom drops held text at once and draws none", async () => {
   await withRenderer({ rows: 4, scrollback: 1_000_000 }, ({ vt, screen, renderer }) => {
     renderer.setNativeScroll(true);
     vt.write("1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n$ l");
     const textLayer = screen.children[0]!.children[1]!;
-    const mounted = () => textLayer.children.map((row) => row.innerHTML).join("");
+    const mounted = () => textLayer.children.map((row) => row.innerHTML).join("").replace(/<[^>]*>/g, "");
     const patch = { rows: new Map([[3, [{ x: 3, text: "Q" }]]]), cursor: { x: 4, y: 3 } };
-    renderer.setPatch(patch, true);
+    renderer.setPatch(patch);
     renderer.drawNative(() => null, true, false, { baseY: vt.history().scrollback, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
-    expect(mounted()).toContain("ghostty-predicted");
+    expect(mounted()).toContain("$ lQ");
     renderer.syncNativeScroll(true, 8, false);
-    expect(mounted()).not.toContain("ghostty-predicted");
-    renderer.setPatch(patch, true);
+    expect(mounted()).not.toContain("lQ");
+    renderer.setPatch(patch);
     renderer.drawNative(() => null, true, false, { baseY: vt.history().scrollback, fromBottom: 0, subRow: 8, hadOutput: false, syncScrollTop: false });
-    expect(mounted()).not.toContain("ghostty-predicted");
+    expect(mounted()).not.toContain("lQ");
   });
 });
 
@@ -655,44 +654,29 @@ test("the cursor stays on its row while a legacy view scrolled back still shows 
   });
 });
 
-test("a predicted patch paints its cells in the row's own style with the marker, the cursor where it puts it, and tells a screen reader only the row's own text", async () => {
+test("a held patch paints its cells in the row's own style, puts the cursor after them, and tells a screen reader only the row's own text", async () => {
   await withRenderer({ rows: 3 }, ({ vt, screen, renderer }) => {
     renderer.draw(() => null, true, true);
     const [row] = screen.children[0]!.children[1]!.children;
     const cursor = screen.children[0]!.children[3]!;
     const announcer = screen.children[0]!.children[4]!;
-    const predicted = () => [...row!.innerHTML.matchAll(/<span class="ghostty-predicted" style="([^"]*)">([^<]*)<\/span>/g)].map((m) => ({ style: m[1]!, text: m[2]! }));
     const shown = () => row!.innerHTML.replace(/<[^>]*>/g, "").trimEnd();
 
-    // a highlighted field: the predicted cell takes the background of the cell it covers
+    // a highlighted field: the held cell takes the background of the cell it covers
     vt.write("$ \x1b[48;2;17;34;51ml   \x1b[m\x1b[3D");
-    renderer.setPatch({ rows: new Map([[0, [{ x: 3, text: "s" }]]]), cursor: { x: 4, y: 0 } }, true);
+    renderer.setPatch({ rows: new Map([[0, [{ x: 3, text: "s" }]]]), cursor: { x: 4, y: 0 } });
     expect(renderer.draw(() => null, true, true)).toBe(true);
     expect(shown()).toBe("$ ls");
-    expect(predicted()).toEqual([{ style: expect.stringContaining("background:#112233"), text: "s" }]);
-    expect(predicted()[0]!.style).toContain("left:calc(var(--ghostty-cw)*3)");
+    expect(row!.innerHTML).toContain("background:#112233");
     expect(cursor.style["left"]).toBe("32px");
     expect(announcer.textContent).toBe("$ l");
 
     // the patch alone changed: the row is drawn again although libghostty reports nothing new
-    renderer.setPatch({ rows: new Map(), cursor: null }, true);
+    renderer.setPatch({ rows: new Map(), cursor: null });
     expect(renderer.draw(() => null, true, true)).toBe(true);
-    expect([shown(), predicted()]).toEqual(["$ l", []]);
+    expect(shown()).toBe("$ l");
     expect(cursor.style["left"]).toBe("24px");
     expect(renderer.draw(() => null, true, true)).toBe(false);
-
-    // with the marker off, a predicted cell is drawn as the row's own text
-    renderer.setPatch({ rows: new Map([[0, [{ x: 3, text: "s" }]]]), cursor: { x: 4, y: 0 } }, false);
-    renderer.draw(() => null, true, true);
-    expect([shown(), predicted()]).toEqual(["$ ls", []]);
-
-    // a wide glyph's trailing column takes no guess
-    renderer.setPatch({ rows: new Map(), cursor: null }, true);
-    vt.write("\r\x1b[K$ \u3042");
-    renderer.draw(() => null, true, true);
-    renderer.setPatch({ rows: new Map([[0, [{ x: 3, text: "q" }]]]), cursor: null }, true);
-    renderer.draw(() => null, true, true);
-    expect([shown(), predicted()]).toEqual(["$ \u3042", []]);
   });
 });
 
@@ -709,16 +693,15 @@ test("a held syllable matches its echo over an inverse cursor or a dim placehold
 
     // the screen before that echo, 한 held where it was typed: over the TUI's cursor and the cell after it
     vt.write("\r\x1b[K> \x1b[7m \x1b[m.\x1b[2D");
-    renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\ud55c", wide: true, held: true }]]]), cursor: { x: 4, y: 0 } }, true);
+    renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\ud55c", wide: true }]]]), cursor: { x: 4, y: 0 } });
     renderer.draw(() => null, true, true);
     expect(row!.innerHTML).toBe(echoed);
-    expect(row!.innerHTML).not.toContain("ghostty-predicted");
     expect(cursor.style["left"]).toBe("32px");
 
     vt.write("\r\x1b[K> \x1b[2mAsk\x1b[m\x1b[3D");
     renderer.draw(() => null, true, true);
     const held = row!.innerHTML;
-    renderer.setPatch({ rows: new Map(), cursor: null }, true);
+    renderer.setPatch({ rows: new Map(), cursor: null });
     vt.write("\r\x1b[K> \ud55c\x1b[2mk\x1b[m");
     renderer.draw(() => null, true, true);
     expect(held).toBe(row!.innerHTML);
@@ -731,7 +714,7 @@ test("held syllables over a wide glyph take their columns whole: no held syllabl
     const shown = () => row!.innerHTML.replace(/<[^>]*>/g, "").trimEnd();
     // 안녕 typed before a가X: 안 covers a and the left half of 가, 녕 its right half and X
     vt.write("> a\uac00X\x1b[3G");
-    renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\uc548", wide: true, held: true }, { x: 4, text: "\ub155", wide: true, held: true }]]]), cursor: { x: 6, y: 0 } }, true);
+    renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\uc548", wide: true }, { x: 4, text: "\ub155", wide: true }]]]), cursor: { x: 6, y: 0 } });
     renderer.draw(() => null, true, true);
     expect(shown()).toBe("&gt; \uc548\ub155");
   });

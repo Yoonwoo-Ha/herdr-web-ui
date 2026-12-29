@@ -12,7 +12,7 @@ import { WheelMotion } from "./wheelMotion.ts";
 import { glHost, hostDropped, type GlHost } from "./webgl/host.ts";
 import { createGlRows } from "./webgl/rows.ts";
 import { STYLE_FAINT, STYLE_INVERSE, type GhosttyColors, type GhosttyImage, type GhosttyRun, type GhosttyVt } from "./vt.ts";
-import { NO_PREDICTION, type PredictedCell, type PredictionPatch } from "../terminalInput/predict.ts";
+import { NO_HELD, type HeldCell, type HeldPatch } from "../terminalInput/composition.ts";
 import type { GhosttyRunCell } from "../../ghostty-wasm/types.ts";
 
 const ANNOUNCED_LINES = 20;
@@ -75,8 +75,6 @@ export function cursorStyleName(style: number): "bar" | "block" | "underline" | 
 
 export type { RowSelection } from "./textLayer.ts";
 
-/** a run as drawn: `predicted` marks typing drawn ahead of its echo (terminalInput/predict.ts), underlined by terminal.css */
-export type DrawnRun = GhosttyRun & { readonly predicted?: true };
 const PLAIN = { fg: null, bg: null, flags: 0 } as const;
 // At the input position, pi-tui uses inverse video for its cursor and Codex dims its placeholder.
 const HELD_TEXT_EXCLUDED_FLAGS = STYLE_INVERSE | STYLE_FAINT;
@@ -84,46 +82,35 @@ const HELD_TEXT_EXCLUDED_FLAGS = STYLE_INVERSE | STYLE_FAINT;
 type CellStyle = Omit<GhosttyRun, "x" | "cells">;
 
 /**
- * `runs` with the guessed cells in place of the cells under them, each in the style of the cell it covers (a blank
- * cell's where no run covers it), so a guess looks like the echo that replaces it; `mark` sets them apart. Held cells
- * (text the pty has yet to echo) take every column they cover, a wide one both: a cell of the screen under any of them
- * gives way whole, both halves of a wide glyph.
+ * `runs` with held cells (IME committed/preedit text waiting for the PTY's echo) in place of the cells under them:
+ * each takes every column it covers, a wide one both, so a cell of the screen under any of them gives way whole.
  */
-function withGuesses(runs: readonly GhosttyRun[], guesses: readonly PredictedCell[], mark: boolean): DrawnRun[] {
-  const held = guesses.filter((cell) => cell.held === true);
+function withHeldRuns(runs: readonly GhosttyRun[], held: readonly HeldCell[]): GhosttyRun[] {
   const taken = new Set(held.flatMap((cell) => cell.wide ? [cell.x, cell.x + 1] : [cell.x]));
-  const left = new Map(guesses.filter((cell) => cell.held !== true && !taken.has(cell.x)).map((cell) => [cell.x, cell.text]));
   const styles = new Map<number, CellStyle>();
-  const cells: { x: number; style: CellStyle; cell: GhosttyRunCell; guessed: boolean }[] = [];
+  const cells: { x: number; style: CellStyle; cell: GhosttyRunCell }[] = [];
   for (const run of runs) {
     let x = run.x;
     for (const cell of run.cells) {
       const width = cell.wide ? 2 : 1;
       for (let column = x; column < x + width; column++) styles.set(column, run);
-      if (!taken.has(x) && !(cell.wide && taken.has(x + 1))) {
-        const text = left.get(x);
-        left.delete(x);
-        // a wide glyph's trailing column is the glyph's own: no guess is painted over its right half
-        if (cell.wide) left.delete(x + 1);
-        cells.push(text === undefined ? { x, style: run, cell, guessed: false } : { x, style: run, cell: { text, wide: false }, guessed: mark });
-      }
+      if (!taken.has(x) && !(cell.wide && taken.has(x + 1))) cells.push({ x, style: run, cell });
       x += width;
     }
   }
-  for (const [x, text] of left) cells.push({ x, style: PLAIN, cell: { text, wide: false }, guessed: mark });
   for (const cell of held) {
     const style = styles.get(cell.x) ?? PLAIN;
-    cells.push({ x: cell.x, style: { fg: style.fg, bg: style.bg, flags: style.flags & ~HELD_TEXT_EXCLUDED_FLAGS }, cell: { text: cell.text, wide: cell.wide === true }, guessed: false });
+    cells.push({ x: cell.x, style: { fg: style.fg, bg: style.bg, flags: style.flags & ~HELD_TEXT_EXCLUDED_FLAGS }, cell: { text: cell.text, wide: cell.wide === true } });
   }
   cells.sort((a, b) => a.x - b.x);
-  const out: DrawnRun[] = [];
+  const out: GhosttyRun[] = [];
   let end = -1;
-  for (const { x, style, cell, guessed } of cells) {
+  for (const { x, style, cell } of cells) {
     const last = out[out.length - 1];
-    if (last && end === x && last.fg === style.fg && last.bg === style.bg && last.flags === style.flags && (last.predicted === true) === guessed) {
+    if (last && end === x && last.fg === style.fg && last.bg === style.bg && last.flags === style.flags) {
       (last.cells as GhosttyRunCell[]).push(cell);
     } else {
-      out.push({ x, fg: style.fg, bg: style.bg, flags: style.flags, cells: [cell], ...(guessed ? { predicted: true as const } : {}) });
+      out.push({ x, fg: style.fg, bg: style.bg, flags: style.flags, cells: [cell] });
     }
     end = x + (cell.wide ? 2 : 1);
   }
@@ -171,10 +158,10 @@ export interface RowsRenderer {
   /** Updates cursor, Kitty image overlays, and fractional sub-row transforms on native scroll events. */
   syncNativeScroll(atBottom: boolean, subRow: number, rowChanged: boolean): void;
   /**
-   * typing drawn ahead of its echo over the rows, and the cursor where it leaves it: the next draw paints the rows whose
-   * guesses changed, even with nothing new from libghostty. A screen reader is told the rows' own text only.
+   * held IME text drawn over the rows, and the cursor where it leaves it: the next draw paints the rows whose held
+   * cells changed, even with nothing new from libghostty. A screen reader is told the rows' own text only.
    */
-  setPatch(patch: PredictionPatch, mark: boolean): void;
+  setPatch(patch: HeldPatch): void;
   /** draws rows whose selected columns changed, the text being the same */
   redrawSelection(selection: RowSelection): void;
   /**
@@ -236,18 +223,17 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   let bottomText: string[] = [];
   let primed = false;
   let needsFullPaint = false;
-  let patch = NO_PREDICTION;
-  let markGuesses = true;
-  /** rows whose guesses changed since the last draw, and whether the guessed cursor moved */
+  let patch = NO_HELD;
+  /** rows whose held text changed since the last draw, and whether the held cursor moved */
   const patchDirty = new Set<number>();
   let patchMoved = false;
-  /** native scroller: the kept lines a guess was painted on, by patch row: cleaned there, whatever the history did since */
+  /** native scroller: the kept lines held text was painted on, by patch row: cleaned there, whatever the history did since */
   const guessedLines = new Map<number, number>();
-  /** each row's runs as libghostty gave them, before the guesses: the text layer draws them with the guesses in place */
+  /** each row's runs as libghostty gave them, before held text: the text layer draws them with the held text in place */
   const ownRuns: (GhosttyRun[] | undefined)[] = [];
   const guessed = (y: number, runs: GhosttyRun[]): GhosttyRun[] => {
-    const guesses = patch.rows.get(y);
-    return guesses === undefined ? runs : withGuesses(runs, guesses, markGuesses);
+    const held = patch.rows.get(y);
+    return held === undefined ? runs : withHeldRuns(runs, held);
   };
   const decoded = new Map<string, HTMLCanvasElement>();
 
@@ -605,7 +591,7 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       if ((!atBottom || subRow !== 0) && guessedLines.size > 0) {
         const covered = [...guessedLines.values()];
         guessedLines.clear();
-        patch = NO_PREDICTION;
+        patch = NO_HELD;
         patchDirty.clear();
         nativeScroller.redrawLines(covered);
       }
@@ -619,15 +605,14 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
         if (images) drawImages(images);
       }
     },
-    setPatch(next, mark) {
-      if (next === patch && mark === markGuesses) return;
-      const key = (p: PredictionPatch, y: number): string => JSON.stringify(p.rows.get(y) ?? null);
+    setPatch(next) {
+      if (next === patch) return;
+      const key = (p: HeldPatch, y: number): string => JSON.stringify(p.rows.get(y) ?? null);
       for (const y of new Set([...patch.rows.keys(), ...next.rows.keys()])) {
-        if (mark !== markGuesses || key(patch, y) !== key(next, y)) patchDirty.add(y);
+        if (key(patch, y) !== key(next, y)) patchDirty.add(y);
       }
       if (patch.cursor?.x !== next.cursor?.x || patch.cursor?.y !== next.cursor?.y) patchMoved = true;
       patch = next;
-      markGuesses = mark;
     },
     redrawSelection(selection) {
       textLayer.reselect(selection, nativeScroller.active);
