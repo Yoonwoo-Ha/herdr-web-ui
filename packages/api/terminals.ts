@@ -259,7 +259,7 @@ export class Terminals {
   #place(viewer: Viewer, pane: string, grid: Grid, { fit, take, behind }: z.output<typeof TerminalQuery>, types: boolean): Place {
     const there = this.#rooms.get(pane);
     const room: Room = there ?? { pane, places: new Set(), sizing: [], terminal: Promise.resolve(this.#leaving.get(pane)).then(async () => {
-      const free = !place.sizes || fit === "always" || !await this.runtime.watched(pane);
+      const free = !place.sizes || fit === "always" || !await this.runtime.watched(pane, grid);
       // before those who came while it was asked, and not if it said otherwise or left meanwhile
       if (free && place.sizes && !room.sizing.includes(place)) room.sizing.splice(place.behind ? 0 : room.sizing.filter(({ behind }) => behind).length, 0, place);
       return this.#open(room, types && take !== undefined);
@@ -283,7 +283,7 @@ export class Terminals {
     const look = (): void => {
       const last = room.sizing.at(-1);
       if (last === place ? this.runtime.kind !== "herdr" : last && !last.behind || this.#next(room) !== place) return;
-      void this.runtime.watched(room.pane).then((watched) => {
+      void this.runtime.watched(room.pane, place.grid).then((watched) => {
         if (!place.alone || room.sizing.at(-1) !== last) return;
         if (last === place && watched) this.#toPc(place);
         if (last !== place && !watched) this.#size(place, true);

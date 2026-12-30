@@ -8,6 +8,7 @@ import { changeCore, type Seen } from "./core-change.ts";
 import { APART, appLayout, checkoutOf, type Kept, OTHER, ownLayout, tabId, withPanes } from "./core-layout.ts";
 import { Refusal } from "./ask.ts";
 import { EXEC_SECONDS, type Line, lineTo, type Machine, ownLine } from "./core-line.ts";
+import { Holds, UNWATCHED } from "./core-hold.ts";
 import { coreTerminal } from "./core-terminal.ts";
 import { type Found, folderName, Homes, pasted, type Reading, type Running, type Runtime, type State } from "./runtime.ts";
 import { worktreesOf } from "./worktrees.ts";
@@ -21,7 +22,7 @@ const Terminal = z.object({
   address: z.string(), state: z.string(), cwd: z.string(), name: text, title: text, parent: text, die_with_parent: z.optional(z.boolean()),
   turn: z.nullish(z.number()), labels: z._default(z.record(z.string(), z.string()), {}),
   status: z.nullish(Report), records: z._default(z.record(z.string(), Report), {}), status_ms: z.nullish(z.number()),
-  pid: z.nullish(z.number()), created_ms: z.nullish(z.number()), foreground: z.nullish(z.object({ name: text, cwd: text, pid: z.nullish(z.number()) })),
+  cols: z.optional(z.number()), rows: z.optional(z.number()), pid: z.nullish(z.number()), created_ms: z.nullish(z.number()), foreground: z.nullish(z.object({ name: text, cwd: text, pid: z.nullish(z.number()) })),
 });
 type Terminal = z.infer<typeof Terminal>;
 const Terminals = z.object({ terminals: z.array(Terminal) });
@@ -179,14 +180,12 @@ async function hiddenIn(shell: number | null | undefined): Promise<{ folder?: st
 }
 
 const Ran = z.object({ code: z.nullish(z.number()), stdout: z.string(), timed_out: z.boolean(), truncated: z.boolean() });
-/** The size of a terminal nobody looks at, where herdr-core's own configuration names no other. */
-const UNWATCHED = { cols: 200, rows: 120 };
 
-/** herdr-core, over its socket. `env`: what a shell started here gets over the core's own environment, which is that of whoever started it. `machine`: another one, which this core reaches, is shown in place of this PC. `heard`: when a holder died last, by whoever listens all the while: a terminal that is kept has a shell again soon after, and says nothing of it. */
-export function core(socket: string, env: () => Promise<Record<string, string>> = async () => ({}), machine: Machine | null = null, heard = (): number => 0): Runtime {
+/** herdr-core, over its socket. `env`: what a shell started here gets over the core's own environment, which is that of whoever started it. `machine`: another one, which this core reaches, is shown in place of this PC. `heard`: when a holder died last, by whoever listens all the while: a terminal that is kept has a shell again soon after, and says nothing of it. `sizes`: the file that keeps the size of those nobody looks at. */
+export function core(socket: string, env: () => Promise<Record<string, string>> = async () => ({}), machine: Machine | null = null, heard = (): number => 0, sizes: string | null = null): Runtime {
   const { ask, placeOf }: Line = machine ? lineTo(socket, machine) : ownLine(socket);
   let first: FirstTurns = new Map();
-  const places = new Homes();
+  const places = new Homes(), holds = new Holds(socket, sizes);
   let holders: string | undefined, lost = 0;
   /** When a holder died last. Only where they are other ones than before, the terminals that have ended are asked for. */
   const lostAt = async (now: string): Promise<number> => {
@@ -204,6 +203,7 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
     const [app, own] = await Promise.all(["herdr-app", "ovis-layout"].map(async (name) => Document.parse(await ask("doc.get", { name }))));
     const terminals = await Promise.all(Terminals.parse(await ask("terminal.list")).terminals.map(async (one) =>
       one.status && !one.foreground && !machine ? { ...one, foreground: { cwd: (await hiddenIn(one.pid)).folder } } : one));
+    holds.back(terminals.map(({ address, cols: columns, rows, created_ms }) => ({ terminal: placeOf(address), columns, rows, made: created_ms ?? 0 })));
     first = new Map(terminals.map(({ address, turn }) => [address, first.get(address) ?? turn ?? 0]));
     const shown = new Set(terminals.filter(isShown).map(({ address }) => address)), layout = appLayout(app!.value, (terminal) => shown.has(terminal));
     return { ...arrange(terminals, layout, ownLayout(own!.value), first, places), terminals, byApp: layout !== null, document: own! };
@@ -259,11 +259,11 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
       const { version } = status as { version: string };
       // an older one does not tell who looks that the size has changed
       if (Bun.semver.order(version, "0.1.17") < 0) throw new Error(`herdr-core ${version} is too old to show a terminal here: 0.1.17 or later does`);
-      return coreTerminal(socket, placeOf(pane), { columns, rows }, wanted, pid);
+      return coreTerminal(socket, placeOf(pane), { columns, rows }, wanted, pid, holds);
     },
-    async watched(pane) {
+    async watched(pane, wanted) {
       const { cols, rows } = await single(pane);
-      return cols !== UNWATCHED.cols || rows !== UNWATCHED.rows;
+      return (cols !== UNWATCHED.columns || rows !== UNWATCHED.rows) && await holds.watched(placeOf(pane), wanted).catch(() => true);
     },
     async seen(terminal, since) {
       const { turn, labels, status_ms } = await single(terminal);

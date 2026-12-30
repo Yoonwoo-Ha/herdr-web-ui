@@ -19,7 +19,7 @@ export function nextOvis(stateDir: string, { lost, proving = (own) => own, ...gi
   const machine = hcMachine(), host: Host = { ...given, kept: Object.values(stateDirNames(process.env)) };
   // the accounts signed in to here are not that machine's
   if (machine) return createNext(core(coreSocketPath(), undefined, machine), stateDir, { ...host, usage: () => false });
-  const own = proving(runtime() === "herdr-core" ? core(coreSocketPath(), openingEnv, null, lost) : herdr(dialAddress(herdrSocketPath()), undefined, undefined, join(stateDir, "next-moved.json"), join(stateDir, "next-ended.json")));
+  const own = proving(runtime() === "herdr-core" ? core(coreSocketPath(), openingEnv, null, lost, join(stateDir, "next-widths.json")) : herdr(dialAddress(herdrSocketPath()), undefined, undefined, join(stateDir, "next-moved.json"), join(stateDir, "next-ended.json")));
   // today's Ovis knows a pane that went to another workspace by the id herdr gave it there
   const now = (pane: string): string => own.own?.(pane) ?? pane, { counts, stopped } = host;
   const collie = collieOn(own, stateDir, host.kept);

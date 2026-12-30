@@ -211,7 +211,7 @@ export class Collies {
       },
       screen: async (pane) => isCollie(pane) ? "" : own.screen(pane),
       history: async (pane, lines) => isCollie(pane) ? "" : own.history(pane, lines),
-      watched: async (pane) => !isCollie(pane) && await own.watched(pane),
+      watched: async (pane, wanted) => !isCollie(pane) && await own.watched(pane, wanted),
       // the list keeps that itself
       seen: async (pane, since) => !isCollie(pane) && await own.seen(pane, since),
       type: async (pane, input, access, still) => isCollie(pane) ? none() : own.type(pane, input, access, still),

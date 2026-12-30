@@ -87,8 +87,8 @@ export interface Runtime {
   own?(pane: string): string;
   /** The id by which the one is told that the runtime itself has as `own`; none where that is told of another one. */
   told?(own: string): string | undefined;
-  /** Whether somebody looks at it who is not here, as far as the runtime tells. */
-  watched(pane: string): Promise<boolean>;
+  /** Whether somebody looks at it who is not here, as far as the runtime tells. Where nobody does it may have the size `wanted` by then. */
+  watched(pane: string, wanted: Grid): Promise<boolean>;
   /** Finds a text in all lines of a pane and brings it into view, where a viewer does not have them itself. */
   find?(pane: string, asked: Find, access?: AbortSignal): Promise<Place>;
   /** What a mark in those lines needs that is longer than the screen. */

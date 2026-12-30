@@ -15,6 +15,8 @@ const HC = process.env["OVIS_TEST_HC_BIN"];
 
 export interface Live extends AsyncDisposable {
   runtime: Runtime;
+  /** herdr-core: as another Ovis has it. */
+  runtimeOfAnother?(sizes?: string): Runtime;
   root: string;
   env: Record<string, string | undefined>;
   socket: string;
@@ -116,7 +118,7 @@ async function startCore(): Promise<Live> {
   };
   await hc("server", "start").catch(async (error: unknown) => { await end(); throw error; });
   return {
-    runtime: core(socket), root, env, socket,
+    runtime: core(socket), runtimeOfAnother: (sizes) => core(socket, undefined, null, undefined, sizes), root, env, socket,
     open: async (folder, argv) => (JSON.parse(await hc("run", "--bg", "--no-parent", "--cwd", folder, ...argv)) as { address: string }).address,
     // not `server stop`, which ends the terminals first and answers for a moment that there are none
     kill: async () => process.kill((await ask(socket, "server.status") as { pid: number }).pid, "SIGKILL"),

@@ -393,6 +393,49 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
     late.leave();
   }, 30_000);
 
+  it.skipIf(name !== "herdr-core")("keeps the width while nobody looks, so that a table printed meanwhile stays whole, and leaves the size to whoever comes", async () => {
+    const pane = await shell(), socket = live.socket, wide = { fit: "alone", history: "5000", columns: "159", rows: "50" } as const;
+    const size = async (): Promise<string> => { const { cols, rows } = await ask(socket, "terminal.get", { terminal: pane }) as { cols: number; rows: number }; return `${cols}x${rows}`; };
+    const one = look(terminals, pane, wide);
+    expect(await one.size()).toBe("159x50");
+    // each row is as wide as the terminal is by then
+    one.type("clear; sleep 1; i=0; while [ $i -lt 90 ]; do i=$((i+1)); printf \"|%*s|\\n\" $(($(stty size | cut -d' ' -f2)-2)) row$i; done; echo e''nd\r");
+    await until(one.typed, Boolean);
+    one.leave();
+    await until(async () => (await live.runtime.history(pane, 5)).includes("end"));
+    expect(await size()).toBe("159x50");
+    const back = look(terminals, pane, wide);
+    expect(await back.size()).toBe("159x50");
+    await back.shows("end");
+    const rows = Bun.stripANSI(back.text).replaceAll("\x18", "").split(/\r?\n/).filter((row) => /row\d+\|$/.test(row.trimEnd()));
+    expect(rows).toHaveLength(90);
+    expect(rows.every((row) => row.trimEnd().length === 159 && row.startsWith("|"))).toBe(true);
+    back.leave();
+    await Bun.sleep(300);
+    // another Ovis takes it for one that nobody looks at
+    const others = new Terminals(live.runtimeOfAnother!(), new Turns()), other = look(others, pane, { fit: "alone", columns: "130", rows: "40" });
+    expect(await other.size()).toBe("130x40");
+    // and one that is looked at there for what it is
+    const guest = look(terminals, pane, wide);
+    expect(await guest.size()).toBe("130x40");
+    await Bun.sleep(2_500);
+    expect(await size()).toBe("130x40");
+    guest.leave();
+    other.leave();
+    await until(size, (now) => now === "130x40");
+    // a phone's width is left to no program: it gets the one before
+    const phone = look(others, pane, { fit: "always", columns: "50", rows: "30" });
+    expect(await phone.size()).toBe("50x30");
+    phone.leave();
+    await until(size, (now) => now === "130x40");
+    // who gives the size back leaves none here
+    const last = look(others, pane, { fit: "always", columns: "120", rows: "40" });
+    expect(await last.size()).toBe("120x40");
+    last.say({ type: "own", wish: 1 });
+    await until(size, (now) => now !== "120x40");
+    last.leave();
+  }, 30_000);
+
   it("lets one who may only look do nothing else, also behind another PC, and tells them that it is there", async () => {
     const pane = await shell();
     for (const [mark, own, may] of [["first", {}, false], ["second", { watches: "1" }, true]] as const) {
@@ -650,8 +693,7 @@ it.skipIf(!core.here)("herdr-core: shows the screen as it is to one who says onl
 
 it.skipIf(!core.here)("herdr-core: gives the size to nobody whose screen loses the focus, or who types nothing", async () => {
   await using live = await core.start();
-  const pane = await live.open(live.root, ["sh"]), first = look(new Terminals(live.runtime, new Turns()), pane), alone = await first.size();
-  first.leave();
+  const pane = await live.open(live.root, ["sh"]);
   const [one, two] = [["80", "24"], ["100", "40"]].map(([columns, rows]) => look(new Terminals(live.runtime, new Turns()), pane, { columns: columns!, rows: rows!, fit: "always" })) as [ReturnType<typeof look>, ReturnType<typeof look>];
   await Promise.all([one.size(), two.size()]);
   for (const [who, size] of [[one, "80x24"], [two, "100x40"]] as const) {
@@ -672,11 +714,38 @@ it.skipIf(!core.here)("herdr-core: gives the size to nobody whose screen loses t
   await one.shows("^[[I^[[O");
   await Bun.sleep(300);
   expect(await one.size()).toBe("100x40");
-  // and it has none of its own to go by once the other is gone
+  // and it has none of its own to go by once the other is gone: it stays as that one left it
   two.leave();
-  await until(() => one.size(), (size) => size === alone);
-  expect(await one.size()).toBe(alone);
+  await Bun.sleep(500);
+  expect(await one.size()).toBe("100x40");
   one.leave();
+}, 30_000);
+
+it.skipIf(!core.here)("herdr-core: keeps the width of what nobody looks at for the server after this one, but neither for another terminal nor against who looks", async () => {
+  await using live = await core.start();
+  const sizes = join(live.root, "widths.json"), open = (): Promise<string> => live.open(live.root, ["sh"]), size = async (pane: string): Promise<string> => { const { cols, rows } = await ask(live.socket, "terminal.get", { terminal: pane }) as { cols: number; rows: number }; return `${cols}x${rows}`; };
+  const [one, two, three] = await Promise.all([open(), open(), open()]), made = async (pane: string): Promise<number> => (await ask(live.socket, "terminal.get", { terminal: pane }) as { created_ms: number }).created_ms;
+  const first = new Terminals(live.runtimeOfAnother!(sizes), new Turns()), viewer = look(first, one, { fit: "alone", columns: "159", rows: "50" });
+  expect(await viewer.size()).toBe("159x50");
+  // it is written down while somebody still looks, as the server may end then
+  const kept = await until(() => Bun.file(sizes).json() as Promise<Record<string, unknown>>);
+  expect(kept).toEqual({ [one]: { columns: 159, rows: 50, made: await made(one) } });
+  // what the server before this one left behind
+  await Bun.write(sizes, JSON.stringify({ [one]: { columns: 140, rows: 45, made: await made(one) }, [two]: { columns: 150, rows: 45, made: await made(two) }, [three]: { columns: 150, rows: 45, made: 1 }, "t-none": { columns: 150, rows: 45, made: 1 } }));
+  const next = live.runtimeOfAnother!(sizes);
+  await next.read();
+  await until(() => size(two), (now) => now === "150x45");
+  expect([await size(one), await size(three)]).toEqual(["159x50", "200x120"]);
+  expect(await until(() => Bun.file(sizes).json() as Promise<Record<string, unknown>>, (now) => !(three in now))).toHaveProperty(two);
+  // one that another Ovis has let go of since is held once that is read
+  viewer.say({ type: "own", wish: 1 });
+  await until(() => size(one), (now) => now === "200x120");
+  await next.read();
+  await until(() => size(one), (now) => now === "140x45");
+  // and a program that is over is kept no more
+  viewer.type("exit\r");
+  await until(() => Bun.file(sizes).json() as Promise<Record<string, unknown>>, (now) => !(one in now));
+  viewer.leave();
 }, 30_000);
 
 it.skipIf(!core.here)("herdr-core: leaves the size to whoever has it on the PC, where a phone wants it only as long as nobody does", async () => {
@@ -785,7 +854,7 @@ for (const [at, { name, here, start }] of [LIVE[0], LIVE_ON_WINDOWS].entries()) 
   const window = Bun.spawn([HERDR!, "--session", "next"], { env: live.env, terminal: { cols: 90, rows: 30, data(terminal, data) {
     for (const [i, color] of [told[1], told[0]].entries()) if (Buffer.from(data).includes(`\x1b]1${i};?`)) terminal.write(`\x1b]1${i};rgb:${color}\x1b\\`);
   } } });
-  await until(() => live.runtime.watched(pane));
+  await until(() => live.runtime.watched(pane, { columns: 90, rows: 30 }));
   // what stood for reverse before the window came is only a program's own now
   await draws("b", "38;2;0;0;0;48;2;255;255;255m");
   window.kill();

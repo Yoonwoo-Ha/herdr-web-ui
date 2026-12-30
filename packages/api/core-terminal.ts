@@ -1,10 +1,9 @@
-import { type Channel, CLOSE, DATA, FACTS, FOCUS, Frames, RESIZE, type Took } from "./core-frames.ts";
+import { type Channel, CLOSE, DATA, EXITED, FACTS, FOCUS, Frames, RESIZE, type Took } from "./core-frames.ts";
+import type { Holds } from "./core-hold.ts";
 import { AHEAD, focusOf, type Grid, type Look, type Reader, same, type Terminal } from "./terminal.ts";
 
 /** Where a paint of the whole screen ends. */
 const PAINTED = new RegExp(`${"\x1b"}\\[\\?9001[hl]`);
-/** The other reasons for an end are herdr-core's own (`holder_lost`, `server_stop`): the terminal may be back. */
-const EXITED = /"reason":"(?:exited|killed)"/;
 /**
  * herdr-core keeps megabytes for a reader that is behind, which take a phone on a poor line a minute. One that has so much
  * left to read for so long gets the screen as it is then in their place, with fewer of the lines above it.
@@ -12,6 +11,8 @@ const EXITED = /"reason":"(?:exited|killed)"/;
 const BEHIND = AHEAD / 2, BEHIND_MS = 1_000, FEWER_LINES = 1_000;
 /** What waited in herdr-core comes so soon after there is room for it again. */
 const AT_ONCE_MS = 500;
+/** So long at most it is waited for the size to be held: who comes next waits for that. */
+const LEAVE_MS = 2_000;
 
 function sizeOf({ columns, rows }: Grid): Buffer {
   const size = Buffer.alloc(4);
@@ -24,13 +25,15 @@ function sizeOf({ columns, rows }: Grid): Buffer {
  * A terminal of herdr-core. Whoever typed last there sets its size, with all that types through an attachment of its own.
  * So those who look are observers, which herdr-core tells the size but never asks for one, and one more attachment types
  * for them all: in the size somebody here wants, else in the one the terminal has, which then stays as it is.
- * `program`: the process it runs. Where that was lost herdr-core may start a shell in its place.
+ * `holds` keeps the size once nobody looks here any more. `program`: the process it runs. Where that was lost herdr-core may start a shell in its place.
  */
-export function coreTerminal(socket: string, terminal: string, now: Grid, wanted: Grid | null, program: number | null | undefined): Terminal {
+export function coreTerminal(socket: string, terminal: string, now: Grid, wanted: Grid | null, program: number | null | undefined, holds: Holds): Terminal {
   const frames = new Frames(socket);
   let hand: Promise<Channel> | undefined, display: object | undefined;
   /** What was asked for here last, and who is to know when somebody at the PC has given it another size since: then that stays. */
   let given: Grid | null = null, taken: (() => void) | undefined;
+  /** The size it is left in once nobody looks here: the last one wanted, unless that was given back. */
+  let left: Grid | null = null;
   /** Typing and sizes go one after another: each goes by what herdr-core made of the one before. */
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = (act: () => Promise<unknown>): Promise<void> => {
@@ -64,7 +67,8 @@ export function coreTerminal(socket: string, terminal: string, now: Grid, wanted
     });
   /** The one that types and has the size that is wanted. */
   const sized = async (size: Grid): Promise<Channel> => {
-    given = size;
+    given = left = size;
+    holds.had(terminal, size);
     if (!hand) {
       const lost = (): void => { if (hand === mine) hand = undefined; };
       const mine = hand = attachment(size, false, lost);
@@ -96,6 +100,10 @@ export function coreTerminal(socket: string, terminal: string, now: Grid, wanted
     wanted = grid;
     if (wanted) return void await sized(wanted);
     // the size goes back to whoever else types there
+    if (given && await see() && same(now, given)) {
+      left = null;
+      await holds.drop(terminal);
+    }
     given = null;
     const mine = hand;
     hand = undefined;
@@ -200,6 +208,9 @@ export function coreTerminal(socket: string, terminal: string, now: Grid, wanted
     async leave() {
       await last;
       await answered;
+      // before the attachment goes that has the size
+      taken = undefined;
+      await Promise.race([Bun.sleep(LEAVE_MS), see().then((lives) => lives ? holds.rest(terminal, left) : undefined).catch(() => {})]);
       frames.end();
       await frames.ended;
     },
