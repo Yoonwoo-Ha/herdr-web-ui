@@ -186,7 +186,28 @@ export function nextPages(controls: BrowserControls): Pages {
     read.set(page, text);
     return text;
   }
+  /** The pages beside a pane with their windows, as the tabs of a browser. One that an agent has is one tab: only it says which window stands in front there. */
+  const tabsOf = (pane: string) => controls.allBeside(pane).flatMap(({ id, page, front, free, asks }) => {
+    const windows = page && free ? page.tabs() : [], whole = { panel: id, page, free, asks };
+    // each keeps its name, whatever opens or closes beside it
+    const idOf = (window?: PageWindow): string => !window || window === page ? id : `${id} ${window.targetId}`;
+    return windows.length < 2 ? [{ ...whole, id: idOf(windows[0]), window: windows[0], on: front, ...nameOf(page) }]
+      : windows.map((window) => ({ ...whole, id: idOf(window), window, on: front && page!.front() === window, url: named(window.url()), title: named(window.title()) }));
+  });
+  function turnsTo(pane: string, deed: Extract<Deed, { type: "show" | "close_tab" }>): void {
+    const tab = tabsOf(pane).find(({ id }) => id === deed.tab);
+    if (!tab) return;
+    const { panel, page, window, free } = tab;
+    if (deed.type === "show") {
+      if (window) page!.shows(window.targetId);
+      controls.choose(pane, panel);
+    } else if (free && !(window && page!.drops(window.targetId))) {
+      leaves(panel);
+      controls.close(panel);
+    }
+  }
   async function done(pane: string, deed: Deed, by: object, within?: string): Promise<Answer | undefined> {
+    if (deed.type === "show" || deed.type === "close_tab") { turnsTo(pane, deed); return; }
     const id = controls.beside(pane)?.id ?? "", whole = controls.takenBy(id);
     const page = within === undefined || !whole ? whole?.front() : [whole, ...whole.windows()].find(({ targetId }) => targetId === within);
     const acts = (): void => {
@@ -197,7 +218,7 @@ export function nextPages(controls: BrowserControls): Pages {
     };
     // whether a press is for this page is seen once its turn comes
     if (deed.type !== "pointer") acts();
-    if (deed.type === "open") { await controls.openBeside(pane, deed.url, deed.chrome); return; }
+    if (deed.type === "open") { await controls.openBeside(pane, deed.url, deed.chrome, deed.tab === "new"); return; }
     switch (deed.type) {
       case "take": controls.take(id); return;
       case "give": leaves(id); controls.handBack(id); return;
@@ -242,6 +263,7 @@ export function nextPages(controls: BrowserControls): Pages {
       const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
       return { id, held, page: { url, title, pictured, wide: front?.size().width, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true, chrome: own && { name: own.name, away: own.away || undefined } }, acts, picture: frame && bytes(frame), drawnIn, past: past || undefined };
     },
+    tabs: (pane) => tabsOf(pane).map(({ id, url, title, on, free, asks }) => ({ id, url, title, on: on || undefined, agent: free ? undefined : true, asks: asks || undefined })),
     ended: (pane) => controls.endedBeside(pane),
     left: () => controls.left().map(({ id, pane, page }) => ({ id, pane, ...nameOf(page) })),
     listen(hear) {

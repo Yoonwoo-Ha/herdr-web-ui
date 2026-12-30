@@ -78,7 +78,7 @@ async function pcOf(dir: string, open?: OpenPage) {
     draw = onFrame;
     let url = "about:blank";
     const go: ControlledPage["go"] = async (to) => { sent.push(typeof to === "string" ? to : `go ${to.url}`); if (typeof to === "object") ({ url } = to); };
-    return fakePage(url, (line) => sent.push(line), { url: () => url, go, way: () => ({ loading: false, back: true, forward: false }), input: async (given) => { calls.push(...given); } });
+    return fakePage(url, (line) => sent.push(line), { url: () => url, go, navigate: async (to) => { sent.push(`navigate ${to}`); url = to; }, way: () => ({ loading: false, back: true, forward: false }), input: async (given) => { calls.push(...given); } });
   };
   const controls = new BrowserControls({ panels, machines: () => machines, openPage: open ?? openPage });
   return { panels, controls, sent, calls, pages: nextPages(controls), draws: (picture: string, document?: string) => draw?.({ data: `data:image/jpeg;base64,${Buffer.from(picture).toString("base64")}`, width: 1280, height: 800 }, undefined, document) };
@@ -591,4 +591,50 @@ it("names those that a person has though their pane is gone", () => withTempDir(
   expect(pages.left()).toEqual([]);
   controls.left = () => [{ id: "bp_1", pane: "w1:p1", page: fakePage(SITE, () => undefined) }, { id: "bp_2", pane: "w1:p2", page: null }, { id: "bp_3", pane: "w1:p3", page: fakePage("about:blank", () => undefined) }];
   expect(pages.left()).toEqual([{ id: "bp_1", pane: "w1:p1", url: SITE, title: "App" }, { id: "bp_2", pane: "w1:p2", url: "", title: "" }, { id: "bp_3", pane: "w1:p3", url: "", title: "App" }]);
+}));
+
+it("has the pages beside a pane side by side, opens one more, and turns to or closes the one that somebody names", () => withTempDir("ovis-pages-", async (dir) => {
+  const { pages, controls, panels } = await pcOf(dir), shown = () => pages.tabs!("w1:p1").map(({ url, on, agent, asks }) => [url, ...on ? ["on"] : [], ...agent ? ["agent"] : [], ...asks ? ["asks"] : []].join(" "));
+  const id = (at: number) => pages.tabs!("w1:p1")[at]!.id, opens = (url: string) => why(pages, { type: "open", url, tab: "new" });
+  expect(shown()).toEqual([]);
+  await why(pages, { type: "open", url: SITE });
+  await opens(`${SITE}two`);
+  await opens(`${SITE}three`);
+  expect([shown(), pages.tabs!("w1:p2")]).toEqual([[SITE, `${SITE}two`, `${SITE}three on`], []]);
+  await why(pages, { type: "show", tab: id(0) });
+  expect([shown(), pages.of("w1:p1")!.page.url]).toEqual([[`${SITE} on`, `${SITE}two`, `${SITE}three`], SITE]);
+  // an address goes to the one in front, and none of another pane is reached from here
+  await why(pages, { type: "open", url: `${SITE}one` });
+  await why(pages, { type: "close_tab", tab: id(1) }, "w1:p2");
+  expect(shown()).toEqual([`${SITE}one on`, `${SITE}two`, `${SITE}three`]);
+  await why(pages, { type: "close_tab", tab: id(1) });
+  expect(shown()).toEqual([`${SITE}one on`, `${SITE}three`]);
+  // an agent's stands behind theirs, is not closed from there, and comes in front once they turn to it
+  const panel = await panels.open({ machineId: "local", paneId: "w1:p1", url: "https://example.org/" }), { key } = await controls.start(panel.id, "w1:p1");
+  await why(pages, { type: "close_tab", tab: id(2) });
+  expect(shown()).toEqual([`${SITE}one on`, `${SITE}three`, "https://example.org/ agent"]);
+  await controls.handOver(panel.id, key, "Sign in");
+  expect(shown()).toEqual([`${SITE}one on`, `${SITE}three`, "https://example.org/ asks"]);
+  await why(pages, { type: "show", tab: id(2) });
+  expect(pages.of("w1:p1")!.page).toMatchObject({ url: "https://example.org/", reason: "Sign in" });
+}));
+
+it("closes a page and its windows by the names that they had together, whichever goes first", () => withTempDir("ovis-pages-", async (dir) => {
+  const window = fakePage(`${SITE}window`, () => undefined, { targetId: "target-2" });
+  let left: PageWindow[] = [], closed = 0;
+  const { pages } = await pcOf(dir, async () => {
+    const page = fakePage(SITE, () => undefined, {
+      tabs: () => left, front: () => left.at(-1) ?? page, close: () => { closed += 1; },
+      drops: (id) => { if (left.length < 2) return false; left = left.filter(({ targetId }) => targetId !== id); return true; },
+    });
+    left = [page, window];
+    return page;
+  });
+  await why(pages, { type: "open", url: SITE });
+  const names = pages.tabs!("w1:p1").map(({ id }) => id);
+  expect(names).toHaveLength(2);
+  await why(pages, { type: "close_tab", tab: names[0]! });
+  expect(pages.tabs!("w1:p1").map(({ id }) => id)).toEqual([names[1]!]);
+  await why(pages, { type: "close_tab", tab: names[1]! });
+  expect([pages.tabs!("w1:p1"), pages.of("w1:p1"), closed]).toEqual([[], null, 1]);
 }));

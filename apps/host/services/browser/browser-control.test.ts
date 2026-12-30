@@ -79,7 +79,7 @@ function pages() {
     };
     const page = {
       ...plain, targetId: `target-${n}`, wire: wired.wire, closed: false, fresh: options?.fresh === true,
-      url: () => url, title: () => "Test page", ...does(`${n}`, () => url, "Test page"), windows: () => windows, front: (): PageWindow => windows.at(-1) ?? page,
+      url: () => url, title: () => "Test page", ...does(`${n}`, () => url, "Test page"), windows: () => windows, front: (): PageWindow => windows.at(-1) ?? page, tabs: (): PageWindow[] => [page, ...windows],
       navigate: async (to: string, signal?: AbortSignal) => {
         const stopped = new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("wait stopped")), { once: true }));
         url = to;

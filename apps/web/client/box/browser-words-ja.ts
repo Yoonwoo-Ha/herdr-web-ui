@@ -1,7 +1,7 @@
 import type { Words } from "./browser-words.ts";
 
 export const ja: Words = {
-  address: "アドレス", addressSuch: "example.com または localhost:5173", pageBack: "前のページ", pageForward: "次のページ", anAgent: "エージェント",
+  address: "アドレス", addressSuch: "検索またはアドレスを入力", pageBack: "前のページ", pageForward: "次のページ", anAgent: "エージェント",
   uses: (agent) => `${agent} が使用中`, used: (agent) => `${agent} が使っていたページ`, takeOver: "引き継ぐ",
   youHave: "自分が使用中", cannotSee: (agent) => `その間 ${agent} はこの画面を見られません`, giveBack: "返す", handDone: "完了",
   handTo: (agent) => `${agent} に任せる`,
@@ -34,7 +34,8 @@ export const ja: Words = {
     away: (pc) => `${pc} から長い間応答がないため、このページを待つのをやめました。`,
     warned: (pc) => `${pc} の Chrome がこのサイトを警告したため（証明書の問題など）、ページを閉じました。必要な場合は、その Chrome で直接開いてください。`,
   },
-  noPage: "まだ開いているページはありません", opensOn: (pc) => `上にアドレスを入力すると、${pc} のブラウザーで開きます。`, showsToo: (agent) => `${agent} が開いたページもここに表示されます。`,
+  tabs: "開いているページ", newTab: "新しいタブ", openTab: "新しいタブを開く", closeTab: (name) => `${name} を閉じる`, agentHas: "エージェントが使っています", asksYou: "あなたの返答を待っています", foldAway: "折りたたむ",
+  noPage: "まだ開いているページはありません", opensOn: (pc) => `上にアドレスか検索語を入力すると、${pc} のブラウザーで開きます。`, showsToo: (agent) => `${agent} が開いたページもここに表示されます。`,
   pageClosed: "このページは閉じています。", onlyWatches: "このデバイスは閲覧のみのため、ページは表示されません。",
   keysGoThere: (key) => `ページ。入力したキーはページに届き、${key} でアドレス欄に移ります`,
   lost: "接続が切れました。再接続中…",

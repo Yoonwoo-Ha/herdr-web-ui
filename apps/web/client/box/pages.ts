@@ -25,6 +25,20 @@ export function siteTyped(text: string): string | null {
   // a letter of another script takes nine there
   return href && href.length <= MOST_LONG ? href : null;
 }
+/** What only a browser itself, or nobody, is to open. */
+const NO_SEARCH = /^(?:[a-z][a-z\d+.-]*:\/\/|(?:javascript|data|blob|file|about|chrome|edge|brave|view-source|mailto):)/i;
+/** A name with its password, as an address may have them before its site. */
+const SECRET = /\S:[^\s@]+@\S/;
+/**
+ * Where what somebody types is looked for that is no address. In a Chrome of their own that is Google, as they mostly have it there;
+ * Google asks the browser of a PC, which has no window, whether it is a robot.
+ */
+export function searchTyped(text: string, own: boolean): string | null {
+  const typed = text.trim();
+  if (!typed || NO_SEARCH.test(typed) || SECRET.test(typed)) return null;
+  const { href } = new URL(`${own ? "https://www.google.com/search" : "https://duckduckgo.com/"}?${new URLSearchParams({ q: typed })}`);
+  return href.length <= MOST_LONG ? href : null;
+}
 function siteOf(typed: string): string | null {
   const whole = /^https?:\/\//i.test(typed), url = read(whole ? typed : `https://${typed}`), name = url?.hostname ?? "";
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || !(whole || /[^.]\.[^.]/.test(name) || url.port || name.startsWith("["))) return null;

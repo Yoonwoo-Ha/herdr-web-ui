@@ -1,4 +1,4 @@
-import { type BrowserInput, type BrowserQuery, BrowserWord, type PageAct } from "../../../../packages/wire/v1.ts";
+import { type BrowserInput, type BrowserQuery, BrowserWord, type PageAct, type PageTab } from "../../../../packages/wire/v1.ts";
 import { uuid } from "../outbox.ts";
 import { openSocket } from "../way.ts";
 import { WAITS_MS } from "./browser-hand.ts";
@@ -11,12 +11,14 @@ export type Seen = Pick<Page, "front" | "document"> | null;
 export type Room = Omit<Extract<BrowserInput, { type: "size" }>, "type">;
 /** What a person does with the page as a whole. */
 export type Act = "take" | "give" | "close" | "back" | "forward" | "reload";
-export type Ask = { type: Act } | Extract<BrowserInput, { type: "open" | "close_window" | "answer" | "pick" | "files" | "read" }>;
+export type Ask = { type: Act } | Extract<BrowserInput, { type: "open" | "show" | "close_tab" | "close_window" | "answer" | "pick" | "files" | "read" }>;
 
 /** What a person is shown of the page beside a pane, and of the connection. */
 export interface Shown {
   /** undefined until the PC has said it, null where there is none. */
   page: Page | null | undefined;
+  /** All that are open beside the pane, in their order; undefined where the PC has one alone, as an older one does. */
+  tabs: readonly PageTab[] | undefined;
   /** Why there is none any more, where the PC says so. */
   ended: Said<"page">["ended"];
   /** Where somebody sent it from here, until it has left the place where it was, or rests there after all: what they named may be a file, and no page. No longer than the connection that this was said on: it may not have come there. */
@@ -50,7 +52,7 @@ export class BrowserLine {
   readonly #viewer = uuid();
   readonly #changed = new Set<() => void>();
   readonly #watching = new Set<() => void>();
-  #shown: Shown = { page: undefined, ended: undefined, sent: null, uses: true, drawn: null, acts: NO_ACTS, lost: false, failed: null };
+  #shown: Shown = { page: undefined, tabs: undefined, ended: undefined, sent: null, uses: true, drawn: null, acts: NO_ACTS, lost: false, failed: null };
   #draw: (picture: ImageBitmap) => void = () => {};
   /** The room there is, and what of it the PC was told; null for who only looks on, and leaves the page the size it has. */
   #room: Room | null = null;
@@ -148,6 +150,8 @@ export class BrowserLine {
     const said = this.say(what), { page } = this.#shown;
     if (what.type !== "open") return said;
     this.#wants = said ? null : what;
+    // the page that is there goes nowhere
+    if (what.tab) return said;
     this.#left = { url: page?.url ?? "", rested: page?.loading === false, goes: false };
     this.#show({ sent: what.url });
     return said;
@@ -240,7 +244,7 @@ export class BrowserLine {
       if (this.#next) this.say({ type: "seen", frames: this.#came });
       this.#next = null;
     }
-    this.#show({ page: word.page, ended: word.ended, uses: word.uses, lost: false, ...blank && { drawn: null }, /* they are told anew on each connection */ ...(this.#greeted === null || !word.page) && { acts: NO_ACTS }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
+    this.#show({ page: word.page, tabs: word.tabs, ended: word.ended, uses: word.uses, lost: false, ...blank && { drawn: null }, /* they are told anew on each connection */ ...(this.#greeted === null || !word.page) && { acts: NO_ACTS }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();
     if (this.#room) this.size(this.#room);

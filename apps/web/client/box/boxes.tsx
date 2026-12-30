@@ -128,7 +128,7 @@ function OneBox({ pc, pane, workspace, box, busy, tabs, on, order }: { pc: PcVie
   const editing = useCallback((on: boolean): void => { if (on) busy.current.add(id); else busy.current.delete(id); }, [id]);
   const pin = pinned ? t.unpin : t.pin, leaves = useRef<(() => void) | null>(null);
   const after = <>
-    <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={pin} title={pin} aria-pressed={!!pinned} onClick={() => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, pinned: !pinned } : box))}><Pin size={16} className={pinned ? "fill-current" : ""} /></button>
+    {!at.startsWith("web/") && <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={pin} title={pin} aria-pressed={!!pinned} onClick={() => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, pinned: !pinned } : box))}><Pin size={16} className={pinned ? "fill-current" : ""} /></button>}
     <button type="button" className={TOOL} aria-label={t.close} title={t.close} onClick={() => { leaves.current?.(); close(workspace, id); }}><X size={18} /></button>
   </>;
   if (!met.current) return null;

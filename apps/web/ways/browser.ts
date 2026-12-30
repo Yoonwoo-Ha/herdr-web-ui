@@ -1,4 +1,4 @@
-import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct, type PageEnded } from "../../../packages/wire/v1.ts";
+import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct, type PageEnded, type PageTab } from "../../../packages/wire/v1.ts";
 
 type Page = NonNullable<Extract<BrowserWord, { type: "page" }>["page"]>;
 /** What somebody does there, and does not only say of themselves. */
@@ -13,6 +13,8 @@ const NEW: Page = { url: "", title: "", loading: false, back: false, forward: fa
 /** The web page that stands beside one pane in the browser of a scripted PC: a test says which one is open and what it looks like, and reads what was done there. */
 export class ScriptedBrowser {
   page: Page | null = null;
+  /** All that are open beside the pane; undefined as an older PC tells none. */
+  tabs: PageTab[] | undefined;
   /** Why the last one is over that was in the person's own Chrome. */
   ended: PageEnded | undefined;
   /** All that was done there, in its order. */
@@ -68,7 +70,7 @@ export class ScriptedBrowser {
   /** Every connection to it is lost. */
   cut(): void { for (const wire of [...this.#wires]) wire.terminate(); }
 
-  #tell(wire: Wire): void { wire.send(JSON.stringify({ type: "page", uses: this.uses, page: this.page, ended: this.ended } satisfies BrowserWord)); }
+  #tell(wire: Wire): void { wire.send(JSON.stringify({ type: "page", uses: this.uses, page: this.page, tabs: this.tabs, ended: this.ended } satisfies BrowserWord)); }
 
   open(wire: Wire): void {
     const { viewer, width, height, sharpness } = BrowserQuery.parse(Object.fromEntries(wire.data.query));
@@ -92,6 +94,16 @@ export class ScriptedBrowser {
     if (word.type === "copy") wire.send(JSON.stringify({ type: "copied", n: word.n, text: this.marked } satisfies BrowserWord));
     if (this.stands) return;
     if (word.type === "take" || word.type === "give") this.put({ taken: word.type === "take", reason: word.type === "take" ? this.page?.reason : undefined });
+    if (word.type === "show" || word.type === "close_tab") {
+      const left = word.type === "show" ? this.tabs ?? [] : (this.tabs ?? []).filter(({ id }) => id !== word.tab), on = word.type === "show" ? left.find(({ id }) => id === word.tab) : left.find((tab) => tab.on) ?? left.at(-1);
+      this.tabs = left.map((tab) => ({ ...tab, on: tab === on || undefined }));
+      return this.put(on ? { url: on.url, title: on.title, taken: !on.agent, driven: on.agent === true, front: on.id, chrome: undefined } : null);
+    }
+    if (word.type === "open" && word.tab) {
+      const id = `tab${this.did.length}`;
+      this.tabs = [...(this.tabs ?? []).map((tab) => ({ ...tab, on: undefined })), { id, url: word.url, title: "", on: true }];
+      return this.put({ url: word.url, title: "", taken: true, driven: false, front: id });
+    }
     if (word.type === "open") this.put({ url: word.url, title: "", ...!this.page?.driven && { taken: true } });
     if (word.type === "close") this.put(null);
     if (word.type === "answer" && word.dialog === this.page?.dialog?.id) this.put({ dialog: undefined });

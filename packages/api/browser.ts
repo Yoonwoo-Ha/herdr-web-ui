@@ -1,5 +1,5 @@
 import type * as z from "zod/mini";
-import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct, type PageEnded } from "../wire/v1.ts";
+import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct, type PageEnded, type PageTab } from "../wire/v1.ts";
 import type { Until } from "./index.ts";
 import type { Wire, Wired } from "./terminals.ts";
 import type { Handed } from "./upload.ts";
@@ -36,6 +36,8 @@ export type Answer = Exclude<BrowserWord, { type: "page" | "act" | "acts" }>;
  */
 export interface Pages {
   of(pane: string): Beside | null;
+  /** All that are open beside it, in their order. */
+  tabs?(pane: string): PageTab[];
   /** Why there is none any more, where that is to be told. */
   ended?(pane: string): PageEnded | undefined;
   /** Those that a person has though their pane is gone: `of` finds each by its own id too. */
@@ -273,7 +275,7 @@ export class Browsers {
     const its = (name: number | string | undefined) => name !== undefined && begun.has(name) ? begun.get(name) : null;
     switch (deed.type) {
       // an answer and a choice name what they are for
-      case "answer": case "pick": case "read": case "open": case "back": case "forward": case "reload": case "take": case "give": case "close": case "close_window": return undefined;
+      case "answer": case "pick": case "read": case "open": case "back": case "forward": case "reload": case "take": case "give": case "close": case "close_window": case "show": case "close_tab": return undefined;
       case "copy": return deed.front;
       case "key": if (deed.do === "up" || deed.again) return its(nameOf(deed)); break;
       case "pointer":
@@ -289,10 +291,10 @@ export class Browsers {
   #do(viewer: Viewer, deed: Deed, letters = 0): void {
     const { pane, wire, begun } = viewer, { id: page = pane, page: { front } = {} } = this.pages.of(pane) ?? {};
     const tell = (answer?: Answer): void => { if (answer) wire?.send(JSON.stringify(answer)); };
-    // whoever has it next has no button down
-    if (deed.type === "give") for (const one of this.#viewers.values()) if (this.pages.of(one.pane)?.id === page) this.#letGo(one);
+    // whoever has it next has no button down, nor has one that somebody turns away from
+    if (deed.type === "give" || deed.type === "show" || deed.type === "close_tab" || (deed.type === "open" && deed.tab)) for (const one of this.#viewers.values()) if (this.pages.of(one.pane)?.id === page) this.#letGo(one);
     // these ask nothing of the page's browser, or are what the page waits for
-    if (deed.type === "take" || deed.type === "give" || deed.type === "close" || deed.type === "close_window" || deed.type === "answer" || deed.type === "read") return void this.pages.does(pane, deed, viewer).then(tell);
+    if (deed.type === "take" || deed.type === "give" || deed.type === "close" || deed.type === "close_window" || deed.type === "show" || deed.type === "close_tab" || deed.type === "answer" || deed.type === "read") return void this.pages.does(pane, deed, viewer).then(tell);
     const within = this.#within(viewer, deed, front);
     if (within === null) return;
     const does = () => this.pages.does(pane, deed, viewer, within), way = this.#way(deed.type === "open" || deed.type === "back" || deed.type === "forward" || deed.type === "reload" ? "goes" : "does", page);
@@ -346,7 +348,7 @@ export class Browsers {
     if (!beside?.page.taken) viewer.begun.delete(WORD);
     // who only watches is not told either what becomes of it meanwhile, as that a window opened there
     const page = beside && (uses ? beside.page : { ...beside.page, pictured: undefined, wide: undefined, document: undefined, front: undefined, blank: undefined, dialog: undefined, pick: undefined, file: undefined, note: undefined, ...beside.held && { url: undefined, title: undefined, shape: undefined, window: undefined, loading: false, back: false, forward: false } });
-    const told = JSON.stringify({ type: "page", uses, page, ended: uses && !page ? this.pages.ended?.(viewer.pane) : undefined } satisfies BrowserWord);
+    const told = JSON.stringify({ type: "page", uses, page, tabs: uses ? this.pages.tabs?.(viewer.pane) : undefined, ended: uses && !page ? this.pages.ended?.(viewer.pane) : undefined } satisfies BrowserWord);
     if (again || told !== viewer.told) wire.send(told);
     viewer.told = told;
     if (uses) this.#acts(viewer, beside);

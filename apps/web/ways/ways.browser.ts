@@ -287,6 +287,109 @@ export const BROWSER_WAYS: Ways = {
     await did();
   } },
 
+  "a web page beside a chat: what its agent asks there hangs from the agent's sign, beside the site that it is on, until they go on in the page": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser), field = address(page), reason = "Sign in with the account of the company, and then type the code that comes to your phone. The form is there after that.";
+    await open(PLACE);
+    await see(picture(page));
+    await until(async () => await field.inputValue() === "jobs.example.com/apply");
+    const now = (): Promise<number[]> => picture(page).evaluate((canvas) => { const { x, y, width, height } = canvas.parentElement!.parentElement!.getBoundingClientRect(); return [x, y, width, height]; });
+    const before = await now(), sign = button(page, "Waits for you"), asks = page.getByText(`“${reason}”`, { exact: true });
+    // a web page is not pinned
+    equal(await page.locator("[data-box]").getByRole("button", { name: "Keep it here" }).count(), 0);
+    handsOver(pc, browser, reason);
+    await see(asks);
+    await see(page.getByText("Claude Code cannot see it meanwhile"));
+    await until(async () => await sign.getAttribute("aria-expanded") === "true");
+    // a long name of a site loses its beginning: its end says whose it is, and nothing hangs over that
+    browser.put({ url: "https://accounts.google.com.sign-in.example/login" });
+    await until(async () => await field.inputValue() === "accounts.google.com.sign-in.example");
+    equal(await field.evaluate((field) => getComputedStyle(field).direction), "rtl");
+    const site = (await field.boundingBox())!;
+    ok(await page.evaluate(({ x, y, width, height }) => document.elementFromPoint(x + width - 2, y + height / 2)?.tagName, site) === "INPUT");
+    // it is folded away, and is there again by the sign
+    await button(page, "Fold away").click();
+    await gone(asks);
+    await until(async () => await sign.getAttribute("aria-expanded") === "false");
+    await sign.click();
+    await see(asks);
+    // whoever goes on in the page has read it, and that press is the page's
+    await fills(page, browser);
+    await page.mouse.click(...(await within(page))(0.25, 0.75));
+    await gone(asks);
+    await did("move 0.25,0.75 0 of 0 x0", "down 0.25,0.75 0 of 1 x1", "up 0.25,0.75 0 of 0 x1");
+    // the whole address is there for whoever goes to it
+    await sign.click();
+    await field.click();
+    equal(await field.inputValue(), "https://accounts.google.com.sign-in.example/login");
+    await gone(asks);
+    await page.keyboard.press("Escape");
+    await sign.click();
+    await button(page, "Done").click();
+    await did("give");
+    deepEqual(await now(), before);
+  } },
+
+  "a web page beside a chat: words that are no address are looked for, and one more page opens beside those that are there, as a tab of its own": { ...PC, async walk({ page, pc, open }) {
+    const browser = pc.browser("pay"), did = news(browser), field = address(page), tabs = page.getByRole("navigation", { name: "Open pages" }), tab = (name: string) => tabs.getByRole("button", { name, exact: true }), agents = "An agent has it Apply for the job";
+    browses(pc);
+    pc.gone("question:q1");
+    browser.tabs = [];
+    await open(PLACE);
+    await see(page.getByText("No page is open here yet"));
+    // the terminal takes the keyboard once it has come, which may be late
+    await until(async () => await page.getByRole("textbox", { name: "Terminal input" }).evaluateAll(([field]) => field !== undefined && field === field.ownerDocument.activeElement) || await field.evaluate((field) => field === field.ownerDocument.activeElement) && await page.getByRole("textbox", { name: "Terminal input" }).count() > 0);
+    browser.tabs = [{ id: "one", url: "https://duckduckgo.com/?q=aside", title: "aside at DuckDuckGo", on: true }, { id: "two", url: SITE, title: "Apply for the job", agent: true }];
+    await field.fill("aside");
+    await page.keyboard.press("Enter");
+    await did("open");
+    deepEqual(browser.did.at(-1), { type: "open", url: "https://duckduckgo.com/?q=aside" });
+    await until(async () => await tab("aside at DuckDuckGo").getAttribute("aria-current") === "true");
+    // what an agent works in is not closed from here
+    equal(await button(page, "Close aside at DuckDuckGo").count(), 1);
+    equal(await button(page, "Close Apply for the job").count(), 0);
+    await see(page.getByText("You have this page"));
+    await until(async () => browser.rooms.at(-1) === await field.evaluate((field) => { const { clientWidth, clientHeight } = field.closest("section")!.querySelector("canvas")!.parentElement!.parentElement!; return `${clientWidth}x${clientHeight}@1`; }));
+    const rooms = [...browser.rooms];
+    // one more: nothing goes anywhere before it has an address, and Escape leads back
+    await button(page, "Open a new tab").click();
+    await until(() => field.evaluate((field) => field === field.ownerDocument.activeElement));
+    equal(await field.inputValue(), "");
+    await until(async () => await tab("New tab").getAttribute("aria-current") === "true");
+    await page.keyboard.press("Escape");
+    await gone(tab("New tab"));
+    await did();
+    await typesThere(page);
+    await button(page, "Open a new tab").click();
+    await field.fill("example.com/second");
+    // where there is no room for one more it is one more still that they try again
+    browser.stands = true;
+    await page.keyboard.press("Enter");
+    await did("open");
+    browser.say({ type: "failed", why: "full" });
+    await see(page.getByText("That PC has as many pages open as it can. Close one first."));
+    await until(async () => await tab("New tab").getAttribute("aria-current") === "true");
+    equal(await field.inputValue(), "example.com/second");
+    browser.stands = false;
+    await field.click();
+    await page.keyboard.press("Enter");
+    await did("open");
+    deepEqual(browser.did.at(-1), { type: "open", url: "https://example.com/second", chrome: null, tab: "new" });
+    await until(async () => await tab("example.com").getAttribute("aria-current") === "true");
+    await typesThere(page);
+    await tab(agents).click();
+    await did("show");
+    await see(button(page, "Take over"));
+    await tab("aside at DuckDuckGo").click();
+    await did("show");
+    await see(page.getByText("You have this page"));
+    await button(page, "Close example.com").click();
+    await did("close_tab");
+    await gone(tab("example.com"));
+    await see(tab(agents));
+    // over an agent's stands a row that says what it does; one of theirs has none, and the same size again
+    await until(() => browser.rooms.at(-1) === rooms.at(-1));
+  } },
+
   "a web page beside a chat: where none is open the box asks where to go, and shows a site in the browser of the PC and a page that PC serves as it is": { ...PC, async walk({ page, pc, open }) {
     using served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<h1>Payments</h1>", { headers: { "content-type": "text/html" } }) });
     const browser = pc.browser("pay"), did = news(browser), field = address(page);
@@ -297,9 +400,9 @@ export const BROWSER_WAYS: Ways = {
     await see(page.getByText("A page that Claude Code opens shows here, too."));
     // nothing to press but where to write
     equal(await button(page, "Previous page").count() + await button(page, "Load again").count() + await button(page, "Take over").count(), 0);
-    await field.fill("what now");
+    await field.fill("file:///etc/passwd");
     await page.keyboard.press("Enter");
-    await see(page.getByText("This is no address of a web page. One is example.com."));
+    await see(page.getByText("This address does not open here. One that does is example.com."));
     await did();
     await field.fill("example.com/apply");
     await page.keyboard.press("Enter");
@@ -324,7 +427,7 @@ export const BROWSER_WAYS: Ways = {
     await did("down command+Control", "up Control");
     // the PC could not do it
     browser.stands = true;
-    for (const [why, words] of [["address", "This is no address of a web page. One is example.com."], ["full", "That PC has as many pages open as it can. Close one first."], ["stuck", "The page does not answer, so nothing more is sent to it just now."]] as const) {
+    for (const [why, words] of [["address", "This address does not open here. One that does is example.com."], ["full", "That PC has as many pages open as it can. Close one first."], ["stuck", "The page does not answer, so nothing more is sent to it just now."]] as const) {
       browser.say({ type: "failed", why });
       await see(page.getByText(words));
     }
@@ -468,17 +571,17 @@ export const BROWSER_WAYS: Ways = {
     await fills(page, browser);
     await see(boxOf("Apply for the job").getByRole("status").getByText(quoted));
     equal(await closes.count(), 0);
-    const before = { url: SITE, title: "Apply for the job", back: true, loading: false, front: "page", window: undefined, blank: undefined }, its = await address(page).inputValue();
+    const before = { url: SITE, title: "Apply for the job", back: true, loading: false, front: "page", window: undefined, blank: undefined }, site = async (): Promise<string> => (await address(page).inputValue()).split("/")[0]!, its = await site();
     // it can be closed as soon as it comes. What is still to be seen of the one behind it has the name and the address of that
     browser.put({ url: "https://accounts.example.com/login", title: "", back: false, loading: true, ...LOGIN });
     await see(closes);
     await see(boxOf("Apply for the job"));
-    equal(await address(page).inputValue(), its);
+    equal(await site(), its);
     // its page takes long to come: nothing of the one behind it is shown any more
     browser.put({ blank: true });
     await gone(picture(page));
     await see(page.getByText("Opening…"));
-    equal(await address(page).inputValue(), "accounts.example.com/login");
+    equal(await site(), "accounts.example.com");
     browser.put({ title: "Sign in", loading: false, blank: undefined });
     await fills(page, browser, "#3d4f9f");
     // what the agent asked for stands there still
@@ -491,10 +594,10 @@ export const BROWSER_WAYS: Ways = {
     // once it has closed, what is still to be seen is it
     browser.put(before);
     await gone(closes);
-    equal(await address(page).inputValue(), "accounts.example.com/login");
+    equal(await site(), "accounts.example.com");
     await fills(page, browser);
     await see(boxOf("Apply for the job").getByRole("status").getByText(quoted));
-    equal(await address(page).inputValue(), its);
+    equal(await site(), its);
     // the keys go on there
     await typesThere(page);
     // while the agent has it, its windows are the agent's
@@ -1069,7 +1172,7 @@ export const BROWSER_WAYS: Ways = {
   } },
 
   "a web page beside a chat: what an agent asks in a second page is told as long as the first one that a person has stands there": { ...PC, async walk({ page, pc, open }) {
-    const browser = await atWork(page, pc), terminal = pc.terminal("pay"), first = page.getByText("It comes once you are done with the page beside it."), shows = page.getByRole("link", { name: "Show it" });
+    const browser = await atWork(page, pc), terminal = pc.terminal("pay"), first = page.getByText("It is in another tab of the page beside this."), shows = page.getByRole("link", { name: "Show it" });
     terminal.print("$ ");
     browser.put({ taken: true });
     await open("/pane/pay");
@@ -1499,6 +1602,8 @@ export const BROWSER_WAYS: Ways = {
     await page.mouse.click(...(await within(page))(0.5, 0.5));
     await page.keyboard.type("a");
     await did("move 0.50,0.50 0 of 0 x0", "down 0.50,0.50 0 of 1 x1", "up 0.50,0.50 0 of 0 x1", "down a", "up a");
+    // what hung over it was folded away as they went on in the page
+    await button(page, "The terminal it was opened from is closed").click();
     await button(page, "Close page").click();
     await did("close");
     pc.put({ ...pc.entities.get("pc") as Pc, pages: undefined });

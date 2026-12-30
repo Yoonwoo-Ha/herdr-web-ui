@@ -21,7 +21,7 @@ export const words: Words = {
   sending: "送信中…", answerGone: "間に合いませんでした。質問はもう消えていたため、何も入力していません。", dismiss: "閉じる",
   loading: "会話を読み込み中…", tryAgain: "再試行",
   toEnd: "最新へ",
-  seconds: (n) => `${n}秒`, needsYou: "応答待ち", atComputer: "これはパソコンで操作できます。", showIt: "表示", afterThat: "横のページの使用を終えると表示されます。", wrap: "行を折り返す",
+  seconds: (n) => `${n}秒`, needsYou: "応答待ち", atComputer: "これはパソコンで操作できます。", showIt: "表示", afterThat: "横のページの別のタブにあります。", wrap: "行を折り返す",
   copy: "コピー", copied: "コピーしました",
   attach: "ファイルを添付", send: "送信",
   showMore: "さらに表示",

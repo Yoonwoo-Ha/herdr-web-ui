@@ -55,11 +55,11 @@ test("the ninth tab takes the place of the one looked at longest ago, and never 
   expect(shown(withOpen(looked, at("i"), { busy: [2] }))).toEqual("abdefghi".split("").map((name) => `file/${name}`));
 });
 
-test("a page takes the place of the page before it, and one that is pinned keeps its own", () => {
+test("a page takes the place of the page before it, also of one that was pinned when that could be", () => {
   const page = (name: string) => ({ pane: "p", at: `web/${name}` }), one = withOpen(withOpen([], at("a")), page("x"));
   expect(shown(withOpen(one, page("y")))).toEqual(["file/a", "web/y"]);
   expect(shown(withBack(withOpen(one, page("y")), 2))).toEqual(["file/a", "web/x"]);
-  expect(shown(withOpen(one.map((box) => ({ ...box, pinned: true })), page("y")))).toEqual(["file/a", "web/x", "web/y"]);
+  expect(shown(withOpen(one.map((box) => ({ ...box, pinned: true })), page("y")))).toEqual(["file/a", "web/y"]);
 });
 
 test("a box that was opened by a short name goes on to the file, and one that was there already stays the only one", () => {

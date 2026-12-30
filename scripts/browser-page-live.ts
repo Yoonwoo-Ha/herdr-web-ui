@@ -159,7 +159,7 @@ const ROOM: Room = { width: 700, height: 500, sharpness: 2 };
 async function uses(way: string, origin: string, path: string): Promise<Window> {
   const window = await look(origin, path, ROOM);
   await check(`${way}: a person opens a page, which has the size and the sharpness of their window`, async () => {
-    assert.deepEqual(window.words, [{ type: "page", uses: true, page: null }]);
+    assert.deepEqual(window.words, [{ type: "page", uses: true, page: null, tabs: [] }]);
     heard = [];
     window.says({ type: "open", url: at("/") });
     await until("the page is there", () => told("here").length === 1);

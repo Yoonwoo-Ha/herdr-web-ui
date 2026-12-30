@@ -129,7 +129,7 @@ it("connects a phone that comes through the relay to a terminal, and to the page
     const said: unknown = await phone.openSocket("/v1/panes/p/terminal?viewer=v&columns=80&rows=24").until(() => true);
     expect(said).toEqual({ type: "here", mark: expect.any(String), typed: null, goes_on: false, types: true });
     const page: unknown = await phone.openSocket("/v1/panes/p/browser?viewer=v&width=390&height=700&sharpness=2.5").until(() => true);
-    expect(page).toEqual({ type: "page", uses: true, page: null });
+    expect(page).toEqual({ type: "page", uses: true, page: null, tabs: [] });
   } finally { await fixture.close(); }
 });
 

@@ -120,7 +120,7 @@ it("lists another PC and answers its /v1, to who may ask, until it is off", asyn
   page.onopen = () => page.send(JSON.stringify({ type: "text", text: "hunter2" }));
   await until(() => said.length === 1 && written(a.dir).length === 3 && written(b.dir).length === 3);
   page.close();
-  expect(said).toEqual([{ type: "page", uses: true, page: null }]);
+  expect(said).toEqual([{ type: "page", uses: true, page: null, tabs: [] }]);
   // and a file for it, which comes there from that window too
   const gives = (headers: Record<string, string>) => fetch(`${a.base}/pc/${id}/v1/panes/w9%3Ap9/browser/pieces?name=cv.pdf&of=of-one-file&by=w&size=3`, { method: "POST", headers }).then(async (answer) => [answer.status, await answer.json()]);
   expect([await gives(signedIn), await gives({ ...phone, origin: a.base })]).toMatchObject([[403, { error: { code: "browser_control_person_only" } }], [200, { there: 0 }]]);

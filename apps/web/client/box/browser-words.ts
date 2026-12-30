@@ -9,7 +9,7 @@ interface Did { name: string; folder: string; most: number; pc: string }
 
 /** The words of a web page in the browser of a PC, fetched with it. */
 const en = {
-  address: "Address", addressSuch: "example.com or localhost:5173", pageBack: "Previous page", pageForward: "Next page", anAgent: "An agent",
+  address: "Address", addressSuch: "Search or type an address", pageBack: "Previous page", pageForward: "Next page", anAgent: "An agent",
   uses: (agent: string) => `${agent} is using it`, used: (agent: string) => `${agent} was using it`, takeOver: "Take over",
   youHave: "You have this page", cannotSee: (agent: string) => `${agent} cannot see it meanwhile`, giveBack: "Give back", handDone: "Done",
   handTo: (agent: string) => `Hand it to ${agent}`,
@@ -42,13 +42,14 @@ const en = {
     away: (pc: string) => `${pc} did not answer for a long time, so this page is not waited for any more.`,
     warned: (pc: string) => `The Chrome on ${pc} warns of this site, as where its certificate is wrong, so the page was closed. Only you can go on there, in that Chrome itself.`,
   },
-  noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
+  tabs: "Open pages", newTab: "New tab", openTab: "Open a new tab", closeTab: (name: string) => `Close ${name}`, agentHas: "An agent has it", asksYou: "Waits for you", foldAway: "Fold away",
+  noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address or a search above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
   pageClosed: "This page is closed.", onlyWatches: "This device may only watch, and is not shown the page.",
   keysGoThere: (key: string) => `The page. What you type goes there, and ${key} leads to its address`,
   lost: "Connection lost. Coming back…",
   notStarted: (name: string) => `${name} did not start on that PC. Ovis's log there says why.`,
   failed: {
-    browser: "No browser started there. Check that Chrome, Edge or Brave is installed on that PC.", full: "That PC has as many pages open as it can. Close one first.", address: "This is no address of a web page. One is example.com.",
+    browser: "No browser started there. Check that Chrome, Edge or Brave is installed on that PC.", full: "That PC has as many pages open as it can. Close one first.", address: "This address does not open here. One that does is example.com.",
     gone: "The page was closed.", stuck: "The page does not answer, so nothing more is sent to it just now.", file: "The page did not get that file. Check that it is there and that Ovis may open it.", chrome: "Your own Chrome does not answer just now. The settings of Ovis say why.", near: "In your own Chrome Ovis opens sites of the internet alone, and nothing on your PCs or in your networks.", failed: "That did not work. Try again.",
   },
 };
@@ -59,7 +60,7 @@ const closes = (name: string): boolean => { const last = name.charCodeAt(name.le
 const does = (name: string): string => name + (closes(name) ? "이" : "가"), is = (name: string): string => name + (closes(name) ? "은" : "는");
 
 const ko: Words = {
-  address: "주소", addressSuch: "example.com 또는 localhost:5173", pageBack: "이전 페이지", pageForward: "다음 페이지", anAgent: "에이전트",
+  address: "주소", addressSuch: "검색어나 주소", pageBack: "이전 페이지", pageForward: "다음 페이지", anAgent: "에이전트",
   uses: (agent) => `${does(agent)} 쓰는 중`, used: (agent) => `${does(agent)} 쓰던 페이지예요`, takeOver: "넘겨받기",
   youHave: "내가 쓰고 있어요", cannotSee: (agent) => `그동안 ${is(agent)} 이 화면을 보지 못해요`, giveBack: "돌려주기", handDone: "다 했어요",
   handTo: (agent) => `${agent}에게 맡기기`,
@@ -92,13 +93,14 @@ const ko: Words = {
     away: (pc) => `${pc}에서 오래 대답이 없어서 이 페이지는 더 기다리지 않아요.`,
     warned: (pc) => `${pc}의 Chrome이 이 사이트를 경고해서(인증서가 잘못된 경우 등) 페이지를 닫았어요. 꼭 필요하면 그 Chrome에서 직접 열어 주세요.`,
   },
-  noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,
+  tabs: "열린 페이지", newTab: "새 탭", openTab: "새 탭 열기", closeTab: (name) => `${name} 닫기`, agentHas: "에이전트가 쓰고 있어요", asksYou: "내 답을 기다려요", foldAway: "접기",
+  noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소나 검색어를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,
   pageClosed: "닫힌 페이지예요.", onlyWatches: "이 기기는 보기만 할 수 있어서 페이지를 보여 주지 않아요.",
   keysGoThere: (key) => `페이지. 누르는 키는 페이지로 가고, ${key}은 주소로 가요`,
   lost: "연결이 끊겼어요. 다시 잇는 중…",
   notStarted: (name) => `그 PC에서 ${name} 브라우저를 시작하지 못했어요. 이유는 그 PC의 Ovis 로그에 있어요.`,
   failed: {
-    browser: "그 PC에서 브라우저를 시작하지 못했어요. Chrome, Edge, Brave 중 하나가 설치되어 있는지 확인해 주세요.", full: "그 PC에서 열 수 있는 페이지를 다 썼어요. 먼저 다른 페이지를 닫아 주세요.", address: "웹 페이지의 주소가 아니에요. 예: example.com",
+    browser: "그 PC에서 브라우저를 시작하지 못했어요. Chrome, Edge, Brave 중 하나가 설치되어 있는지 확인해 주세요.", full: "그 PC에서 열 수 있는 페이지를 다 썼어요. 먼저 다른 페이지를 닫아 주세요.", address: "여기서는 열 수 없는 주소예요. 예: example.com",
     gone: "페이지가 닫혔어요.", stuck: "페이지가 대답하지 않아서 지금은 더 보내지 않아요.", file: "페이지에 그 파일을 주지 못했어요. 파일이 있는지, Ovis가 열 수 있는 파일인지 확인해 주세요.", chrome: "내 Chrome이 지금 대답하지 않아요. 왜 그런지는 Ovis 설정에 있어요.", near: "내 Chrome에서는 인터넷에 있는 사이트만 열 수 있어요. 내 PC나 집 네트워크의 주소는 열지 않아요.", failed: "하지 못했어요. 다시 해 보세요.",
   },
 };

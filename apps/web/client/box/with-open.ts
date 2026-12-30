@@ -38,13 +38,13 @@ const fileAt = (at: string): string => { const thing = thingAt(at); return thing
 /**
  * The boxes once `place` is open: where it stands already; a file in a tab of its own; a page or a helper in the place of
  * the one before it, which is the one the click came from (`from`) before the last. One that is pinned or being edited
- * (`busy`) keeps what it shows.
+ * (`busy`) keeps what it shows. A web page is not pinned any more, though one may be kept so from before.
  */
 export function withOpen(all: readonly Open[], { pane, at }: Place, { from, busy = [], instead = false, within = false }: { from?: number | undefined; busy?: readonly number[]; /** The other face of what it shows: no step to go back to. */ instead?: boolean; /** The same list one folder on: it stays in its box, and one can go back. */ within?: boolean } = {}): readonly Open[] {
   const place = { pane, at }, there = all.find((box) => same(box, place));
   // where it found nothing it looks again for the name that was pressed now
   if (there) return withFront(at.includes(";") && there.at !== at ? all.map((box) => box === there ? { ...box, at } : box) : all, there.id);
-  const free = all.filter((box) => !box.pinned && !busy.includes(box.id)), file = isFile(place);
+  const free = all.filter((box) => !(box.pinned && kindOf(box) !== "web") && !busy.includes(box.id)), file = isFile(place);
   const isIt = (box: Open): boolean => !box.pinned && box.pane === pane && fileAt(box.at) === fileAt(at), open = file ? all.find(isIt) : undefined;
   // whoever writes in it goes on, wherever the link leads in it
   if (open && busy.includes(open.id)) return withFront(all, open.id);

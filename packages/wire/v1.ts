@@ -601,6 +601,8 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           person has the page it hears that and the `reason`, and nothing of where the page is, how it comes, or a
  *           `window` of it. `shape`: of the mouse where that was last in a page that a person has, as CSS names it
  *           (`cursor`); without it the usual one
+ *           `tabs`, beside the `page`: all that are open beside the pane, in their order, for who `uses` them. An older PC tells none, and has
+ *           one alone. `on`: the one that `page` is of. `agent`: an agent has it. `asks`: it waits there for the person
  *   failed  what this viewer asked for last could not be done: no `browser` starts on the PC, or not the one of that `name`, it is `full`, as it keeps
  *           only so many pages at a time, that is no `address` of a web page, or the page or its pane is `gone`. Or it is
  *           `stuck`: the page has not answered for so long, and so much waits for it, that nothing more is taken just now. `file`: the
@@ -640,8 +642,11 @@ export type PageAct = z.infer<typeof PageAct>;
 /** Why a page is over that was in the person's own Chrome: `there` somebody has closed it or let go of it, that Chrome was `closed`, it was `away` for too long, the page had come to what is `near` it and no site of the internet, or Chrome `warned` of the site and let nobody on. */
 export const PageEnded = z.object({ chrome: z.string(), why: word(["there", "closed", "away", "near", "warned"], "there") });
 export type PageEnded = z.infer<typeof PageEnded>;
+/** One of the pages beside a pane, or a window of one that no agent has. */
+export const PageTab = z.object({ id, url: z.string(), title: z.string(), on: z.optional(z.literal(true)), agent: z.optional(z.literal(true)), asks: z.optional(z.literal(true)) });
+export type PageTab = z.infer<typeof PageTab>;
 export const BrowserWord = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)), chrome: z.optional(z.object({ name: z.string(), away: z.optional(z.literal(true)) })) })), ended: z.optional(PageEnded) }),
+  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)), chrome: z.optional(z.object({ name: z.string(), away: z.optional(z.literal(true)) })) })), tabs: z.optional(z.array(PageTab)), ended: z.optional(PageEnded) }),
   z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "chrome", "near", "failed"], "failed"), file: z.optional(z.string()), name: z.optional(z.string()) }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
   z.object({ type: z.literal("act"), act: PageAct }),
@@ -658,6 +663,9 @@ export type BrowserWord = z.infer<typeof BrowserWord>;
  *   open      goes to that address, in a page of its own where the pane has none or one that nobody has, which stays behind
  *             it: that one a person has from its beginning. `chrome`: in that one of `Pc.chromes`, or with null in Ovis's
  *             browser; a page of theirs that is in another one closes for it. Without it the page stays in the one that it is in
+ *             `tab`: "new" opens it beside all that are there, whoever has those
+ *   show      that one of the `tabs` is the `page` from now on, for all who look on
+ *   close_tab that one of the `tabs` closes, unless an agent has it
  *   take      a person has the page from now on. What its agent does just then ends there
  *   give      its agent has it back. One that a person opened is offered to the agents of the PC, and goes on as it is
  *   close     the page ends, whoever has it
@@ -691,8 +699,9 @@ export type BrowserWord = z.infer<typeof BrowserWord>;
 const part = z.number().check(z.gte(0), z.lte(1)), far = z.number().check(z.gte(-10_000), z.lte(10_000)), held = z.optional(z.array(z.enum(["alt", "ctrl", "shift", "command"])).check(z.maxLength(4)));
 const named = z.string().check(z.minLength(1), z.maxLength(32)), its = z.string().check(z.maxLength(100)), front = z.optional(its);
 export const BrowserInput = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("open"), url: z.string().check(z.minLength(1), z.maxLength(2_048)), chrome: z.optional(z.nullable(its)) }),
+  z.object({ type: z.literal("open"), url: z.string().check(z.minLength(1), z.maxLength(2_048)), chrome: z.optional(z.nullable(its)), tab: z.optional(z.literal("new")) }),
   z.object({ type: z.enum(["take", "give", "close", "back", "forward", "reload"]) }),
+  z.object({ type: z.enum(["show", "close_tab"]), tab: its }),
   z.object({ type: z.literal("close_window"), window: its }),
   z.object({ type: z.literal("answer"), dialog: its, accept: z.boolean(), text: z.optional(z.string().check(z.maxLength(100_000))) }),
   z.object({ type: z.literal("pick"), pick: its, value: z.optional(its) }),

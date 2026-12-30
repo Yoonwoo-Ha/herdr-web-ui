@@ -885,6 +885,39 @@ it.skipIf(process.platform === "win32")("takes a picture for an agent in a windo
   await gone();
 }));
 
+it.skipIf(process.platform === "win32")("has the page or a window of it stand in front as somebody chooses, and lasts for as long as one of them is not closed", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
+  const frames: ControlFrame[] = [];
+  let ended = 0, told = 0;
+  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!), onChange: () => { told = page?.tabs().length ?? 0; }, onExit: () => { ended += 1; } });
+  const opens = async (): Promise<PageWindow> => { const before = page.windows().length; await page.evaluate("window"); await until(() => page.windows().length > before); return page.windows().at(-1)!; };
+  const first = await opens();
+  page.shows(page.targetId);
+  expect([page.front() === page, page.tabs()]).toEqual([true, [page, first]]);
+  await until(() => drawn(frames.at(-1)!).startsWith("session-1"));
+  // one more comes in front, whatever was chosen before
+  const second = await opens();
+  expect(page.front()).toBe(second);
+  page.shows(first.targetId);
+  expect(page.front()).toBe(first);
+  // whoever shows them hears of one that closes behind it, too
+  const third = await opens();
+  page.shows(first.targetId);
+  page.drops(third.targetId);
+  await until(() => told === 3);
+  expect(page.front()).toBe(first);
+  // the page itself goes from their sight alone: its windows may still speak to it
+  expect(page.drops(page.targetId)).toBe(true);
+  expect([page.tabs(), page.front()]).toEqual([[first, second], first]);
+  expect(asked("Target.closeTarget").map(({ params }) => params["targetId"])).not.toContain(page.targetId);
+  expect(page.drops(first.targetId)).toBe(true);
+  await until(() => page.tabs().length === 1);
+  expect([page.front(), page.drops(second.targetId), ended]).toEqual([second, false, 0]);
+  // that one closes by itself
+  await second.evaluate("end").catch(() => undefined);
+  await until(() => ended === 1);
+  page.close();
+  await gone();
+}));
 it.skipIf(process.platform === "win32")("shows a window that the page opens in front of it, in the page's size from before it runs, until it closes: then the page is shown as it is by then", () => withFakeBrowser("", async ({ browser, asked, heard, gone }) => {
   const frames: ControlFrame[] = [], opened: PageWindow[] = [];
   const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!), onWindow: (window) => { opened.push(window); } });

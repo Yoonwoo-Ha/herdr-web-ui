@@ -1,7 +1,7 @@
 import type { Words } from "./browser-words.ts";
 
 export const zh: Words = {
-  address: "地址", addressSuch: "example.com 或 localhost:5173", pageBack: "上一页", pageForward: "下一页", anAgent: "Agent",
+  address: "地址", addressSuch: "搜索或输入地址", pageBack: "上一页", pageForward: "下一页", anAgent: "Agent",
   uses: (agent) => `${agent} 正在使用`, used: (agent) => `${agent} 之前在使用`, takeOver: "接管",
   youHave: "你正在使用此页面", cannotSee: (agent) => `期间 ${agent} 看不到此画面`, giveBack: "交还", handDone: "完成",
   handTo: (agent) => `交给 ${agent}`,
@@ -34,7 +34,8 @@ export const zh: Words = {
     away: (pc) => `${pc} 很久没有响应，所以不再等待这个页面。`,
     warned: (pc) => `${pc} 上的 Chrome 对此网站发出警告（例如证书有误），所以页面已关闭。如确有需要，请直接在那个 Chrome 中打开。`,
   },
-  noPage: "这里还没有打开页面", opensOn: (pc) => `在上方输入地址，就会在 ${pc} 的浏览器中打开。`, showsToo: (agent) => `${agent} 打开的页面也会显示在这里。`,
+  tabs: "打开的页面", newTab: "新标签页", openTab: "打开新标签页", closeTab: (name) => `关闭 ${name}`, agentHas: "Agent 正在使用", asksYou: "正在等待你", foldAway: "收起",
+  noPage: "这里还没有打开页面", opensOn: (pc) => `在上方输入地址或搜索词，就会在 ${pc} 的浏览器中打开。`, showsToo: (agent) => `${agent} 打开的页面也会显示在这里。`,
   pageClosed: "此页面已关闭。", onlyWatches: "此设备只能查看，因此不显示页面。",
   keysGoThere: (key) => `页面。你的按键会发送到页面，按 ${key} 转到地址栏`,
   lost: "连接已断开。正在恢复…",

@@ -93,8 +93,14 @@ export interface PageWindow {
 export interface ControlledPage extends PageWindow {
   /** the windows of it that are open, the newest last */
   windows(): readonly PageWindow[];
-  /** the one that is shown and driven: the newest of those, else the page itself */
+  /** the one that is shown and driven: the one that somebody chose, else the newest of those, else the page itself */
   front(): PageWindow;
+  /** those that a person is shown side by side, the page itself first unless they closed it alone */
+  tabs(): readonly PageWindow[];
+  /** Has that one stand in front, until it closes or another one opens. */
+  shows(targetId: string): void;
+  /** Closes that one alone: its windows stay as the page itself is closed. False where nothing would be left: then the page is to end. */
+  drops(targetId: string): boolean;
   /** the dialog that is open in one of them, the first of several */
   dialog(): PageDialog | undefined;
   /** Answers it, and says whether it was open still. It fails where Chrome says nothing for CALL_WAIT_MS: it may take the answer yet, and no other is given. */
@@ -849,6 +855,7 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
         onWindow?.(opened);
         // before it comes in front, for which Chrome takes some milliseconds: one that was opened with Ctrl is on its way already. It may be closed before it runs
         opened.runs().catch(() => undefined);
+        chosen = undefined;
         turns();
       },
     };
@@ -861,10 +868,12 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
       return driven;
     };
     const main = keeps(made.page, close);
-    let shown = main;
-    /** The newest one stands in front. */
+    /** `chosen`: by a person, among several. `dropped`: they have closed the page itself, which its windows may still speak to */
+    let shown = main, chosen: Driven | undefined, dropped = false;
+    const tabs = (): Driven[] => [...pages.values()].slice(dropped ? 1 : 0);
+    /** The one that was chosen stands in front, else the newest. */
     const turns = (): void => {
-      const next = [...pages.values()].at(-1)!;
+      const next = chosen ?? [...pages.values()].at(-1)!;
       if (next === shown) return;
       shown.hides();
       shown = next;
@@ -882,7 +891,12 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
       if (barred) notes.tells({ kind: barred });
       // what it opened last may still come
       setTimeout(() => known.delete(targetId), ASKED_MS);
+      if (window === chosen) chosen = undefined;
+      // the page itself is closed already
+      if (tabs().length === 0) return exit(barred);
       turns();
+      // one that stood behind is gone from the tabs all the same
+      onChange?.();
     };
     const ended = (params: Record<string, unknown>): void => goes(params as { targetId: string; barred?: Barred });
     offs.push(cdp.on("Target.targetDestroyed", ended), cdp.on("Target.targetCrashed", ended));
@@ -894,6 +908,25 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
       ...main,
       windows: () => [...pages.values()].slice(1),
       front: () => shown === main ? page : shown,
+      tabs: () => tabs().map((one) => one === main ? page : one),
+      shows(targetId) {
+        const one = tabs().find((one) => one.targetId === targetId);
+        if (!one) return;
+        chosen = one;
+        turns();
+      },
+      drops(targetId) {
+        const left = tabs(), one = left.find((one) => one.targetId === targetId);
+        if (!one) return true;
+        if (left.length === 1) return false;
+        if (one === main) {
+          dropped = true;
+          if (chosen === main) chosen = undefined;
+          turns();
+          onChange?.();
+        } else one.close();
+        return true;
+      },
       dialog: () => dialogs.first(),
       answer: (...given) => inTime(dialogs.answer(...given), CALL_WAIT_MS),
       // the name of each begins with the next number
