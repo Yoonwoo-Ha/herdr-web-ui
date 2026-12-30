@@ -13,7 +13,7 @@ function browserOf(answers: Record<string, Record<string, unknown>> = {}) {
   const cdp: Cdp = new Cdp(({ id, method, params, sessionId }) => {
     asked.push(`${method}${sessionId ? ` ${sessionId}` : ""}`);
     if (params?.["expression"] === turnScript) turns.push(asked.length);
-    queueMicrotask(() => cdp.takes({ id: id!, result: answers[method!] ?? {} }));
+    queueMicrotask(() => cdp.takes({ id: id!, result: answers[method!] ?? (method === "Runtime.evaluate" ? { result: { value: ["https://example.com/cart", "Cart"] } } : {}) }));
   });
   const browser: Browser = {
     cdp, mac: false, tabs: new Set(), exits: new Set(), downloads: { begins: () => undefined, saves: () => false },
@@ -56,6 +56,29 @@ it("hears once that its browser is gone", async () => {
   await openTab(browser, { onFrame: () => undefined, onExit: () => ends.push("gone") }, false, () => ends.push("closed"));
   for (const exit of browser.exits) exit();
   expect(ends).toEqual(["gone"]);
+});
+
+it("is a copy of another tab where that is asked for: it is there once what stands in it is, which may be so from the first", async () => {
+  const url = "https://example.com/cart", events = { onFrame: () => undefined, onExit: () => undefined };
+  for (const first of [true, false]) {
+    const { browser, asked, tells } = browserOf(), made: unknown[] = [];
+    const page = await openTab({ ...browser, makes: (...what) => { made.push(what); return browser.makes(...what); } }, events, false, () => undefined, "of theirs");
+    expect(made).toEqual([[false, "of theirs"]]);
+    if (first) tells("Page.frameNavigated", { frame: { id: "page", loaderId: "it", url }, type: "BackForwardCacheRestore" }, "on page");
+    else tells("Page.frameStartedLoading", { frameId: "page" }, "on page");
+    let is = false;
+    const there = page.arrives().then(() => { is = true; });
+    if (!first) {
+      for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+      expect(is).toBe(false);
+      tells("Page.frameNavigated", { frame: { id: "page", loaderId: "it", url } }, "on page");
+      tells("Page.loadEventFired", {}, "on page");
+    }
+    // it asks the page itself where it is, and goes nowhere
+    await there;
+    expect([asked.at(-1), asked.includes("Page.navigate on page"), page.document(), page.url(), page.title()]).toEqual(["Runtime.evaluate on page", false, "it", url, "Cart"]);
+    page.close();
+  }
 });
 
 it("runs no script in its own world for an agent that has lost the page while that world was made", async () => {

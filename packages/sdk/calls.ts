@@ -46,6 +46,7 @@ export const SDK_CALLS = {
   "browser.read": PAGE,
   "browser.screenshot": PAGE,
   "browser.scroll": PAGE,
+  "browser.tabs": never("It changes nothing: make the same call again."),
   "browser.type": PAGE,
   "browser.wait": PAGE,
   "files.upload_image": never("Nothing was typed: a second upload only leaves an unused copy."),

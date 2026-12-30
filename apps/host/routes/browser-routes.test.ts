@@ -349,10 +349,11 @@ async function controlled({ origin, token, context, sdk }: Served) {
   const openPage = async ({ onFrame }: { readonly onFrame: typeof frame }): Promise<ControlledPage> => { frame = onFrame; return page(); };
   /** the person's own Chrome, which has let that agent in, and in whose pane there is another one once that is `left` */
   let there = true;
-  const own = { lets: async () => "theirs", stays: async (chrome: string, terminal: string) => {
+  const /** the browser that each was to go on in, if it could */ before: unknown[] = [];
+  const own = { lets: async (_pane: unknown, _url: unknown, _gone: unknown, _browser: unknown, in_: unknown) => { before.push(in_); return "theirs"; }, stays: async (chrome: string, terminal: string) => {
     if (!there) controls.endsOwn(chrome, BROWSER_CONTROL_END_REASONS.ownTaken, terminal);
     return there;
-  }, openPage: () => openPage, of: () => ({ name: "macbook", mac: true, away: false }) } as unknown as OwnChromes;
+  }, openPage: () => openPage, tabs: async (chrome: string) => [{ id: "7", title: `a tab of ${chrome}`, url: PAGE, active: true }], of: () => ({ name: "macbook", mac: true, away: false }) } as unknown as OwnChromes;
   const controls = new BrowserControls({ own, panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot, openPage });
   const call = async (path: string, who: Who, init: { method?: string; body?: unknown; key?: string } = {}): Promise<Answer> => {
     const headers = new Headers({ host: new URL(origin).host, "x-herdr-machine": "1", ...who.headers });
@@ -369,8 +370,24 @@ async function controlled({ origin, token, context, sdk }: Served) {
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   const { panel } = await sdk.browser.open("t1", PAGE);
-  return { controls, panel, at: `${BROWSER_PANELS_PATH}/${panel.id}/control`, navigated, seconds, show: (shown: ControlFrame): void => frame!(shown), asks: (asked: PageDialog): void => { dialog = asked; }, left: (): void => { there = false; }, call };
+  return { controls, panel, at: `${BROWSER_PANELS_PATH}/${panel.id}/control`, navigated, seconds, before, show: (shown: ControlFrame): void => frame!(shown), asks: (asked: PageDialog): void => { dialog = asked; }, left: (): void => { there = false; }, call };
 }
+
+it("tells an agent on this PC which tabs the person has open in their own browser, and starts it in a copy of one, which goes nowhere", () =>
+  served(async (server) => {
+    const { at, navigated, seconds, before, call } = await controlled(server), tabs = `${BROWSER_PANELS_PATH}/tabs`, asks = (body: unknown, who: Who = {}, method = "POST"): Promise<Answer> => call(tabs, who, { method, ...method === "POST" && { body } });
+    expect(await asks({ pane_id: "t1" })).toEqual({ status: 200, body: { tabs: [{ id: "7", title: "a tab of theirs", url: PAGE, active: true }] } });
+    // they may be asked before that
+    expect(seconds.at(-1)).toBeGreaterThan(25 + 30);
+    for (const body of [{}, { pane_id: "" }, { pane_id: "t1", own: "lynx" }, { pane_id: "t1", own: false }, { pane_id: "t1", all: true }]) expect(code(await asks(body))).toBe("400 invalid_body");
+    expect([code(await asks({ pane_id: "t1" }, { address: "192.168.0.9" })), code(await asks(undefined, {}, "GET")), code(await asks({ pane_id: "t9" }))]).toEqual(["403 browser_control_elsewhere", "405 method_not_allowed", "404 pane_not_found"]);
+    for (const body of [{ pane_id: "t1", tab: "7" }, { pane_id: "t1", own: true, tab: "" }, { pane_id: "t1", own: true, tab: 7 }]) expect(code(await call(at, {}, { method: "POST", body }))).toBe("400 invalid_body");
+    expect(code(await call(at, {}, { method: "POST", body: { pane_id: "t1", own: true, tab: "7" } }))).toBe("200 ok");
+    expect(navigated).toEqual([]);
+    // a page goes on in the browser that it is in, and another copy comes from the one that told of its tab
+    for (const tab of [{}, { tab: "8" }]) expect(code(await call(at, {}, { method: "POST", body: { pane_id: "t1", own: true, ...tab } }))).toBe("200 ok");
+    expect(before.slice(-2)).toEqual(["theirs", undefined]);
+  }));
 
 it("keeps an agent's control to this PC and its loopback, the page's frames to devices that drive, and the hold to the person", () =>
   served(async (server) => {

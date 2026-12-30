@@ -4,12 +4,15 @@ declare namespace chrome {
 
   /** Of a tab Chrome says neither its address nor its title here: that would take a permission of its own. Only of the one in front it does, where its person has just pressed the button of this extension. */
   export namespace tabs {
-    interface Tab { readonly id?: number; readonly windowId: number; readonly groupId: number; readonly active: boolean; readonly openerTabId?: number; readonly url?: string }
+    interface Tab { readonly id?: number; readonly windowId: number; readonly groupId: number; readonly active: boolean; readonly openerTabId?: number; readonly url?: string; /** when its person has looked at it last: since Chrome 121 */ readonly lastAccessed?: number }
     function create(what: { windowId: number; url: string; active: boolean }): Promise<Tab>;
     function discard(id: number): Promise<Tab | undefined>;
+    /** Another tab beside that one, which has all of it: where it is, how it came there, and what was typed. */
+    function duplicate(id: number): Promise<Tab | undefined>;
     function get(id: number): Promise<Tab>;
     function group(what: { tabIds: [number]; groupId: number } | { tabIds: [number]; createProperties: { windowId: number } }): Promise<number>;
-    function query(which: { groupId: number } | { active: true; currentWindow: true }): Promise<Tab[]>;
+    function move(id: number, where: { windowId: number; index: -1 }): Promise<unknown>;
+    function query(which: { groupId?: number } | { active: true; currentWindow: true }): Promise<Tab[]>;
     function remove(id: number): Promise<void>;
     function ungroup(id: number): Promise<void>;
     function update(id: number, what: { active: true }): Promise<unknown>;
@@ -26,6 +29,8 @@ declare namespace chrome {
     interface DebuggerSession extends Debuggee { readonly sessionId?: string }
     function attach(whom: Debuggee, version: string): Promise<void>;
     function detach(whom: Debuggee): Promise<void>;
+    /** What stands open in this Chrome. It says of a tab here what it does not say of it above. */
+    function getTargets(): Promise<{ readonly id: string; readonly type: string; readonly tabId?: number; readonly title: string; readonly url: string }[]>;
     function sendCommand(whom: DebuggerSession, method: string, params?: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
     const onEvent: ChromeEvent<(source: DebuggerSession, method: string, params?: Record<string, unknown>) => void>;
     const onDetach: ChromeEvent<(source: Debuggee, reason: string) => void>;

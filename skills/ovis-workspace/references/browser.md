@@ -134,7 +134,21 @@ not asked for theirs, go on in Ovis's: take control without `own`, then hand the
 for it. Where a site does not let Ovis's browser in that is no help: ask how to go on.
 For `browser_own_paused`, tell the person and stop until they say that it is on again.
 Respect a refusal. Where they asked for their browser, never go on in the other one unless
-they say so. Do not inspect other tabs, cookies, that computer's files or the profile.
+they say so. Do not inspect cookies, that computer's files or the profile.
+
+For the page that they have open or are looking at, ask which tabs are open: the first is
+the one that they looked at last. Open its `url`, and take control with `own` and its `id`
+as `tab`. You work in a copy, with what they have typed there and their sign-in, and their
+own tab stays as it is. What a page has only drawn by itself, as in some editors, is not in
+the copy. Take only the tabs that the task is about.
+
+```sh
+ovis sdk call browser.tabs --input '{"paneId":"PANE_ID"}'
+ovis sdk call browser.open --input '{"paneId":"PANE_ID","url":"URL_OF_THE_TAB"}'
+ovis sdk call browser.control --input '{"panelId":"PANEL_ID","paneId":"PANE_ID","own":true,"tab":"TAB_ID"}'
+```
+
+For `browser_own_tabs`, that browser does not say it: ask for the address.
 `browser.give_files` works here too, with files of this PC, up to 32 MB together. This mode
 has no CDP connection.
 

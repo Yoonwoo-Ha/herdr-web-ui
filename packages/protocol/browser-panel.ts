@@ -123,6 +123,8 @@ export const BROWSER_REFUSALS = {
   browser_own_refused: { status: 403, message: "The person has said no to you working in their own browser. Ask again only if they tell you to." },
   browser_own_away: { status: 409, message: `The person's own browser is not reached just now: its computer may be off or asleep, or the browser is closed there. Ovis's settings say why: ${MY_CHROME}. Tell the person, by the names in their language. ${IN_OVIS}` },
   browser_own_paused: { status: 409, message: `The person has paused their own browser for agents: you can neither act there nor read anything of it now. Your pages there stay as they are. Do not try again by yourself. Tell the person that they turn it on in Ovis's settings: ${MY_CHROME}, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
+  browser_own_tabs: { status: 409, message: "The person's own browser does not say which tabs are open. Only one that Ovis's own extension connects does, in its newest version. Ask them for the address of the page." },
+  browser_own_tab_gone: { status: 404, message: "That tab is not open in the person's own browser any more. browser.tabs says which are." },
   browser_own_address: { status: 403, message: "In the person's own browser an agent goes wherever that gets to, but not to Ovis, on any of their PCs: use the SDK for that." },
 } as const satisfies Record<string, { status: number; message: string }>;
 export type BrowserRefusal = keyof typeof BROWSER_REFUSALS;

@@ -24,8 +24,9 @@ One that was loaded so does not update itself: build it again, and press the rou
 The gate between an agent and the browser is in the extension, not in the server
 ([packages/browser/gate.ts](../../packages/browser/gate.ts)). It holds also where somebody has broken into that server:
 
-- An agent reaches only the tabs that Ovis opened, and the windows that these open. All other tabs are not listed, read or
-  touched.
+- An agent reaches only the tabs that Ovis opened, and the windows that these open. Of the tabs that the person has open
+  themselves it is told the title and the address, and it may have Ovis open a copy of one, in which it works. The tab itself is
+  neither read nor touched. For that it stands behind its copy for some hundredths of a second, until the copy is in Ovis's window.
 - Cookies, other storage, files of that computer and the DevTools Protocol as a whole are not handed out. The server names
   what it wants of a short list, and a script by its name: the extension runs its own text of each, and takes no code from
   anybody.
@@ -39,7 +40,7 @@ The gate between an agent and the browser is in the extension, not in the server
   extension to the PC, and the relay has no key for it. By the relay nobody can connect a Chrome that was not connected before.
 
 What it cannot hold back: a server that somebody has broken into can still have pages opened there in which the person is
-signed in, and read them. The question whether an agent may do that is asked in Ovis, not here.
+signed in, and read them, and hear which tabs are open. The question whether an agent may do that is asked in Ovis, not here.
 
 ## What each permission is for
 

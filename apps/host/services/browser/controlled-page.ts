@@ -81,6 +81,8 @@ export interface PageWindow {
   go(to: { readonly url: string } | "back" | "forward" | "reload"): Promise<void>;
   /** waits for the page's load, unless `signal` ends the wait first (the person took the page) */
   navigate(url: string, signal?: AbortSignal): Promise<void>;
+  /** the same for what stands in a copy of another tab (PageOptions `of`), which goes there by itself */
+  arrives(signal?: AbortSignal): Promise<void>;
   /** asks the page itself for its address and title, which waits for one on its way: what was just done there may have changed them */
   look(): Promise<void>;
   /**
@@ -159,6 +161,8 @@ export interface PageEvents {
 export interface PageOptions {
   /** an empty profile of the page's own, gone with it, instead of the agent profile */
   readonly fresh?: boolean | undefined;
+  /** In the person's own browser: a copy of that tab of theirs, in place of an empty page. */
+  readonly of?: string | undefined;
 }
 
 export type OpenPage = (events: PageEvents, options?: PageOptions) => Promise<ControlledPage>;
@@ -266,8 +270,8 @@ export interface Browser extends News {
   /** what is told as it ends on its own */
   readonly exits: Set<() => void>;
   readonly downloads: Pick<Downloads, "begins" | "saves">;
-  /** makes an empty page, in a profile of its own where it is to be `fresh` */
-  makes(fresh: boolean): Promise<Made>;
+  /** makes an empty page, in a profile of its own where it is to be `fresh`, or a copy `of` another one */
+  makes(fresh: boolean, of?: string): Promise<Made>;
 }
 
 /** A window goes to the page that opened it. One that names none goes to the only page that has just asked for one: of two it might be the other's. */
@@ -902,6 +906,12 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
         await look();
       }).finally(() => load.stop());
     },
+    async arrives(given) {
+      const signal = given ? AbortSignal.any([given, gone.signal]) : gone.signal, load = loaded(cdp, sessionId, signal);
+      // where it is there already nothing more is told of it
+      try { if (document === "" || loading) await load.promise; } catch (error) { if (signal.aborted || document === "") throw error; } finally { load.stop(); }
+      await look();
+    },
     async evaluate(script) {
       const answer = await said(() => call("Runtime.evaluate", { expression: script, returnByValue: true, awaitPromise: true }));
       if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
@@ -932,8 +942,8 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
 }
 
 /** A page of the browser for one control, with the windows that it opens; `released` is told once it is closed. */
-export async function openTab(browser: Browser, { onFrame, onChange, onWindow, onExit }: PageEvents, fresh: boolean, released: () => void): Promise<ControlledPage> {
-  const { cdp } = browser, made = await browser.makes(fresh);
+export async function openTab(browser: Browser, { onFrame, onChange, onWindow, onExit }: PageEvents, fresh: boolean, released: () => void, of?: string): Promise<ControlledPage> {
+  const { cdp } = browser, made = await browser.makes(fresh, of);
   const offs: (() => void)[] = [];
   const pages = new Map<string, Driven>(), known = new Set<string>();
   let closed = false;

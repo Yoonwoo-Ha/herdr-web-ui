@@ -585,6 +585,7 @@ export async function invokeSurface(
       const { control, driver, lastPress } = await target.browser.control(args.panelId, args.paneId, {
         fresh: args.fresh,
         own: args.own,
+        tab: args.tab,
         signal,
       });
       // the key once, as controlKey: the DevTools Protocol's address names the header it goes in
@@ -596,6 +597,8 @@ export async function invokeSurface(
         ...(lastPress === undefined ? {} : { handOver: HAND_OVER[lastPress] }),
       };
     }
+    case "browser.tabs":
+      return { tabs: await target.browser.tabs(args.paneId, { own: args.own, signal }) };
     case "browser.state":
       return args.controlKey === undefined ? target.browser.controlState(args.panelId, { after: args.after, signal }) : target.browser.driver(args.panelId, args.controlKey).state({ after: args.after, signal });
     case "browser.navigate":

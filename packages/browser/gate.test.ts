@@ -165,7 +165,7 @@ describe("what the gate lets through", () => {
       ["DOM.setFileInputFiles", { files: ["/etc/passwd"] }], ["Page.setInterceptFileChooserDialog", { enabled: false }], ["Page.setBypassCSP", { enabled: true }], ["Page.printToPDF", {}], ["Page.captureSnapshot", {}], ["Browser.close", {}],
       ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }], ["Target.attachToTarget", { targetId: "keeper", flatten: true }], ["Target.getTargets", {}], ["Target.closeTarget", { targetId: "keeper" }], ["__proto__", {}], ["constructor", {}],
     ] as const) await expect(stand.call(method, { ...params }, session), `${method} ${JSON.stringify(params)}`).rejects.toThrow("is not for the person's own Chrome");
-    for (const [method, params] of [["Target.createTarget", { url: SITE }], ["Target.createTarget", { url: "about:blank", browserContextId: "x" }], ["Storage.getCookies", {}], ["Browser.getVersion", {}], ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }], ["Target.getTargets", {}]] as const) await expect(stand.call(method, { ...params })).rejects.toThrow("is not for");
+    for (const [method, params] of [["Target.createTarget", { url: SITE }], ["Target.createTarget", { url: "about:blank", browserContextId: "x" }], ["Target.createTarget", { url: SITE, of: "theirs" }], ["Target.createTarget", { url: "about:blank", of: 7 }], ["Storage.getCookies", {}], ["Browser.getVersion", {}], ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }], ["Target.getTargets", {}]] as const) await expect(stand.call(method, { ...params })).rejects.toThrow("is not for");
     expect(stand.heard()).toEqual([]);
   });
 
@@ -666,6 +666,60 @@ describe("an Ovis that nobody has told the gate of", () => {
       await settles();
       expect(closes(stand, targetId)).toBe(true);
     } finally { jest.useRealTimers(); }
+  });
+});
+
+describe("a copy of a tab of theirs", () => {
+  /** What stands in it as it comes: with no address, one that is on its way still. */
+  const copies = async (url: string) => {
+    const stand = await new Stand().begins();
+    stand.answers = ({ method }) => method === "Target.closeTarget" ? undefined : { result: {} };
+    const made = stand.call("Target.createTarget", { url: "about:blank", of: "of theirs" });
+    await settles();
+    const { targetId, sessionId: session } = await made as { targetId: string; sessionId: string }, real = `pw-${targetId}`;
+    stand.urls.set(real, url);
+    return { stand, targetId, session, real, runs: () => stand.call("Runtime.runIfWaitingForDebugger", {}, session) };
+  };
+
+  test("nothing is told of it before whoever drives it listens, and then what stands in it, before all that was asked meanwhile", async () => {
+    const { stand, session, runs } = await copies(SITE);
+    expect(stand.asked.find(({ method }) => method === "Target.createTarget")!.params).toEqual({ url: "about:blank", background: true, of: "of theirs" });
+    stand.events(); stand.heard();
+    let casts = false;
+    const cast = stand.call("Page.startScreencast", { format: "jpeg", quality: 60 }, session).then(() => { casts = true; });
+    await settles();
+    expect([stand.events(), stand.heard(), casts]).toEqual([[], [], false]);
+    await runs();
+    await cast;
+    expect([stand.events().map(([method, what]) => [method, what]), stand.heard()]).toEqual([[["Page.frameNavigated", SITE], ["Target.targetInfoChanged", SITE]], ["Page.enable", "Target.setAutoAttach", "Page.startScreencast"]]);
+  });
+
+  test("one that is on its way still is told of as any page is, by its name and by what it is", async () => {
+    const { stand, targetId, runs } = await copies("");
+    stand.events();
+    await runs();
+    await settles();
+    expect(stand.events().map(([method]) => method)).toEqual(["Page.frameNavigated", "Page.frameStartedLoading", "Target.targetInfoChanged"]);
+    await stand.loads(targetId, SITE);
+    await settles();
+    expect(stand.events().map(([method]) => method)).toEqual(["Page.frameNavigated", "Target.targetInfoChanged"]);
+  });
+
+  test("the Ovis of a PC of theirs is none that an agent has a copy of", async () => {
+    const { stand, targetId, runs } = await copies(HOME);
+    stand.told.length = 0;
+    await runs();
+    await settles();
+    expect([stand.looked, stand.told.filter(({ id }) => id === undefined), stand.heard().includes("Target.closeTarget")]).toEqual([[HOME], [{ method: "Target.targetDestroyed", params: { targetId, barred: "near" } }], true]);
+  });
+
+  test("nor is one that goes by a name of the internet, which its page shows", async () => {
+    const { stand, targetId, runs } = await copies("https://agents.test/");
+    stand.shows = () => true;
+    stand.told.length = 0;
+    await runs();
+    await settles();
+    expect([stand.looked, stand.told.filter(({ id }) => id === undefined)]).toEqual([[], [{ method: "Target.targetDestroyed", params: { targetId, barred: "near" } }]]);
   });
 });
 

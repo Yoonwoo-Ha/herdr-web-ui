@@ -825,6 +825,17 @@ const SURFACE_SPECS = [
       paneId: NON_EMPTY,
       fresh: z.boolean().optional(),
       own: z.union([z.boolean(), z.enum(["chrome", "aside"])]).optional().meta({ description: "In the person's own browser, with what they are signed in to there: true, or the one they named, chrome or aside. Not with fresh." }),
+      tab: NON_EMPTY.optional().meta({ description: "With own: in a copy of that tab of theirs, by its id from browser.tabs, with what they have typed in it and their sign-in. Their own tab stays as it is." }),
+    }),
+  },
+  {
+    name: "browser.tabs",
+    category: "browser",
+    access: "write",
+    description: "List the tabs that the person has open in their own browser, those first that they looked at last: id, title, url, and active where one is in front in its window. For 'the page I am looking at' and the like. Ovis asks them first, as for browser.control with own, unless they have let you in. Only a browser that Ovis's own extension connects says it. To work there, browser.open its url and browser.control that panel with own and tab. Take only the tabs that the task is about.",
+    schema: z.strictObject({
+      paneId: NON_EMPTY,
+      own: z.union([z.literal(true), z.enum(["chrome", "aside"])]).optional().meta({ description: "The browser they named, chrome or aside. Without it, the one that is connected." }),
     }),
   },
   {

@@ -58,7 +58,7 @@ export const OWN_CHROME_WAYS: Ways = {
     await button(connects, "Connect this Chrome").click();
     await see(offered.getByText("ABCD-2345", { exact: true }));
     await offered.getByText("What the extension can do", { exact: true }).click();
-    await see(offered.getByText(/Other tabs, cookies and files it keeps back by itself, from Ovis too\..* a rule that Ovis keeps, not a lock\.$/));
+    await see(offered.getByText(/Your tabs themselves, cookies and files it keeps back by itself, from Ovis too\..* a rule that Ovis keeps, not a lock\.$/));
     equal(address(), place + OFFER.hash);
     // whoever closes that has offered nothing any more, and the address is as it was
     await offered.getByRole("button", { name: "Close" }).click();
@@ -102,7 +102,7 @@ export const OWN_CHROME_WAYS: Ways = {
     else await see(connects.getByText("Open this PC’s Ovis in desktop Chrome to connect the extension."));
     deepEqual([await button(connects, "Choose").count(), await connects.getByText("Your computer is not here?").count(), await connects.getByText(/over SSH/).count()], [0, 0, 0]);
     await connects.getByText("What the extension can do", { exact: true }).click();
-    await see(connects.getByText(/Other tabs, cookies and files it keeps back by itself, from Ovis too/));
+    await see(connects.getByText(/Your tabs themselves, cookies and files it keeps back by itself, from Ovis too/));
   } },
   "nobody has pressed the extension in this Chrome for long: that is said, and it is offered anew": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
@@ -484,8 +484,9 @@ export const OWN_CHROME_WAYS: Ways = {
     await yes.click();
     await gone(card);
     deepEqual(given, ["own-again"]);
-    // or that none asks for it any more
-    asks(pc, { id: "own-always" });
+    // or that none asks for it any more. This one wants to see which tabs are open, and has no address
+    asks(pc, { id: "own-always", about: null });
+    await see(card.getByText("See which tabs are open in your own Chrome?"));
     const always = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/panes/pay/answer"));
     await card.getByRole("button", { name: /Yes, always$/ }).click();
     deepEqual(((await always).postDataJSON() as { options: string[] }).options, ["always"]);

@@ -1,9 +1,12 @@
 /**
  * Chrome's tabs as the gate (packages/browser/gate.ts) has them: as a browser that speaks the DevTools Protocol, in which nothing stands
- * but what is Ovis's own. That is a window with an empty tab that keeps it, the tabs that are made there, and whatever these open. Of no
- * other tab anything is asked here, or told.
+ * but what is Ovis's own. That is a window with an empty tab that keeps it, the tabs that are made there, and whatever these open. Of the
+ * others it is only told what each is called and where it is, to whoever was let in. One that is made may be a copy of one of those, which
+ * itself stays as it is.
  */
 import { aside, Cdp, type Message, onceDropped } from "../../packages/browser/cdp.ts";
+import { NO_TAB } from "../../packages/browser/gate.ts";
+import { sites } from "../../packages/browser/sites.ts";
 import { isScript } from "../../packages/browser/page-scripts.ts";
 
 type Params = Record<string, unknown>;
@@ -66,6 +69,15 @@ async function isEmpty(tabId: number): Promise<boolean> {
   const url = await addressOf(tabId).catch(() => undefined);
   await chrome.debugger.detach({ tabId }).catch(() => undefined);
   return url === EMPTY;
+}
+
+/** The tabs that they have open themselves, and none of `ours`: the one first that they looked at last. One that Chrome has put to sleep says nothing of itself. */
+export async function theirTabs(ours: ReadonlySet<number>): Promise<{ readonly targetId: string; readonly title: string; readonly url: string; readonly active: boolean }[]> {
+  const [targets, tabs] = await Promise.all([chrome.debugger.getTargets(), chrome.tabs.query({})]), at = new Map(tabs.map((tab) => [tab.id, tab])), { named } = sites();
+  return targets.flatMap(({ id: targetId, type, tabId, title, url }) => {
+    const tab = tabId === undefined || ours.has(tabId) ? undefined : at.get(tabId);
+    return tab && type === "page" && /^https?:/.test(url) && named(url) ? [{ looked: tab.lastAccessed ?? 0, its: { targetId, title, url, active: tab.active } }] : [];
+  }).sort((one, other) => other.looked - one.looked).map(({ its }) => its);
 }
 
 /** A tab of Ovis's, as it is kept for the next one of these: the group that it stands in, if it stands in one. Out of that it is the person's. */
@@ -160,7 +172,7 @@ export class Tabs {
       case "Target.setAutoAttach":
         if (this.stands) this.cdp.takes({ method: "Target.attachedToTarget", params: { sessionId: KEEPER, targetInfo: { targetId: KEEPER, type: "page", url: EMPTY } } });
         return {};
-      case "Target.createTarget": return { targetId: (await this.makes()).target };
+      case "Target.createTarget": return { targetId: (await this.makes(params["of"] as string | undefined)).target };
       case "Target.closeTarget": {
         const its = [...this.all.values()].find(({ target }) => target === params["targetId"]);
         if (its) await this.closes(its);
@@ -170,19 +182,36 @@ export class Tabs {
     }
   }
 
-  /** An empty tab in the window of Ovis's, which nobody sees come. */
-  private async made(): Promise<number> {
-    const { id } = await onceDropped(async () => {
-      // they may be taking all of it to another one just now
-      for (const { doubt } of this.all.values()) await doubt;
+  /** A copy of one of theirs, in the window of Ovis's. It comes beside that one, and is in front there for as long as it takes to move it. */
+  private async copies(targetId: string): Promise<chrome.tabs.Tab> {
+    const { tabs } = chrome, its = (await chrome.debugger.getTargets()).find(({ id, type, tabId }) => id === targetId && type === "page" && tabId !== undefined && !this.all.has(tabId))?.tabId;
+    // they may have closed it just now
+    const copy = its === undefined ? undefined : await onceDropped(() => tabs.duplicate(its)).catch(async (error: unknown) => { if (await tabs.get(its).then(() => true, () => false)) throw error; return undefined; });
+    if (copy?.id === undefined) throw new Error(NO_TAB);
+    const { id } = copy;
+    try { await onceDropped(() => tabs.move(id, { windowId: this.window, index: -1 })); } catch (error) {
+      // it is none that they have opened, however long they drag another one
+      aside(() => onceDropped(() => tabs.remove(id), Infinity).catch(() => undefined));
+      throw error;
+    }
+    return copy;
+  }
+
+  /** An empty tab in the window of Ovis's, which nobody sees come, or a copy of that one of theirs. */
+  private async made(of?: string): Promise<number> {
+    // they may be taking all of it to another one just now
+    const waits = async (): Promise<void> => { for (const { doubt } of this.all.values()) await doubt; };
+    if (of !== undefined) await waits();
+    const { id } = of !== undefined ? await this.copies(of) : await onceDropped(async () => {
+      await waits();
       return chrome.tabs.create({ windowId: this.window, url: EMPTY, active: false });
     });
     if (id === undefined) throw new Error("Chrome opens no tab");
     return id;
   }
-  private async makes(): Promise<Its> {
+  private async makes(of?: string): Promise<Its> {
     if (this.over) throw new Error(OVER);
-    const its = this.adds(await this.made());
+    const its = this.adds(await this.made(of));
     try {
       // they have ended all of it meanwhile
       if (this.over) throw new Error(OVER);

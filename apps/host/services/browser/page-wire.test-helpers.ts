@@ -33,7 +33,7 @@ export function fakePage(url: string, sent: (line: string) => void, given: Parti
     targetId: "target-1", wire: fakeWire("target-1").wire, url: () => url, title: () => "App", document: () => "document-1", way: () => ({ loading: false, back: false, forward: false }), size,
     view: async (next) => { view = next; sent(next === null ? "view its own" : `view ${next.width}x${next.height}@${next.sharpness}`); },
     input: async (calls) => { for (const line of inputLines(calls)) sent(line); },
-    go: async (to) => sent(typeof to === "string" ? to : `go ${to.url}`), navigate: async (to) => sent(`navigate ${to}`), look: async () => undefined,
+    go: async (to) => sent(typeof to === "string" ? to : `go ${to.url}`), navigate: async (to) => sent(`navigate ${to}`), arrives: async () => sent("arrives"), look: async () => undefined,
     evaluate: async () => ({ url, title: "App", text: "", cut: false, elements: [] }), screenshot: async () => ({ data: "", ...size() }), opened: async () => null, file: () => undefined, gives: async () => false, close: () => sent("closed"),
     windows: () => [], front: () => page, tabs: () => [page], shows: () => undefined, drops: () => false, dialog: () => undefined, answer: async () => false, isSaving: () => false, note: () => undefined, reads: () => undefined, looked: () => undefined, waitsFor: () => false,
     ...given,

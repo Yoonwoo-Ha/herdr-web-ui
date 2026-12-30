@@ -4,11 +4,12 @@
  * through a cut for a while, and so does the line to it.
  */
 import { Answer, type ByRelay, type FromChrome, fromOvis, HEARD, type Hello, holds, LATE, proofOf, SPEAKS, written } from "../../packages/browser/bridge.ts";
-import { aside, inTime } from "../../packages/browser/cdp.ts";
+import { aside, inTime, type Message } from "../../packages/browser/cdp.ts";
 import { Line, watches } from "../../packages/browser/line.ts";
 import { channelBinding, openClientSecureChannel, type SecureChannel, type Transport } from "../../packages/mux/relay-e2ee.ts";
 import { EXTENSION_PATH } from "../../packages/protocol/browser-control.ts";
 import { Stalls } from "./stalls.ts";
+import type { theirTabs } from "./tabs.ts";
 import type { Visit, VisitOptions } from "./visit.ts";
 
 /** What is kept of it: the address at which its settings stand, the key by which it is known, how it calls itself, and how the person calls this computer. */
@@ -21,6 +22,8 @@ export interface OvisOptions {
   readonly keys: () => Promise<{ readonly own: CryptoKey; readonly key: string }>;
   readonly about: () => Promise<Pick<Hello, "chrome" | "version" | "mac">>;
   readonly visits: (options: Pick<VisitOptions, "says" | "empties">) => Pick<Visit, "takes" | "stands" | "closes">;
+  /** the tabs that the person has open there themselves */
+  readonly lists: () => ReturnType<typeof theirTabs>;
   /** told as anything that is shown of it, or kept, is another */
   readonly changed: () => void;
   /** it is connected no more */
@@ -323,6 +326,8 @@ export class Ovis {
     if (!said) return;
     if ("closes" in said) return aside(() => this.closes().then(() => { this.says({ closed: said.closes }); }));
     const { cdp } = said;
+    // for that no window is opened here
+    if (cdp.method === "Target.getTargets" && cdp.sessionId === undefined && cdp.id !== undefined) return this.lists(cdp.id);
     if (cdp.id !== undefined && !holds(cdp.method) && this.stalls.doubts(cdp.id, cdp.sure)) return this.says({ cdp: { id: cdp.id, error: { code: LATE, message: "this extension has stood still since", data: this.stalls.nth } } });
     if (cdp.sure === false) return;
     // nothing but a page that is wanted opens a window here
@@ -343,6 +348,12 @@ export class Ovis {
     this.stalls.begins();
     this.options.changed();
     return visit;
+  }
+  /** Says which tabs they have open, to whoever they have let in there: that Ovis keeps to itself who that is. */
+  private lists(id: number): void {
+    // one that has started anew has asked for nothing yet
+    const { line } = this, says = (reply: Pick<Message, "result" | "error">): void => { if (this.line === line) this.says({ cdp: { id, ...reply } }); };
+    aside(() => this.options.lists().then((targetInfos) => { says({ result: { targetInfos } }); }, (error: unknown) => { says({ error: { message: error instanceof Error ? error.message : String(error) } }); }));
   }
   /** Closes all that stands open there for it. Over once all of it is closed, whoever has asked for that. */
   private closes(): Promise<void> {

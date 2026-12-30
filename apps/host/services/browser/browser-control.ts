@@ -54,7 +54,7 @@ import type { OwnChromes } from "./own-chromes.ts";
 import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import {
   CONTROL_VIEWPORT, CONTROL_WAIT_MS, KEY_HEADER, PERSON_HOLD_MS, controlUrl,
-  type ActionResult, type AgentAction, type OwnBrowserId, type BrowserControl, type ControlAction, type ControlFrame,
+  type ActionResult, type AgentAction, type OpenTab, type OwnBrowserId, type BrowserControl, type ControlAction, type ControlFrame,
   type ControlHolder, type ControlStarted, type ControlState, type PersonInput,
 } from "../../../../packages/protocol/browser-control.ts";
 import { BROWSER_CONTROL_END_REASONS, browserNotStarted, FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
@@ -93,7 +93,7 @@ export interface BrowserControlsOptions {
   conversation?: ((roster: SessionSnapshot, paneId: string) => Promise<string | null>) | undefined;
   openPage: OpenPage;
   /** the person's own Chromes */
-  own?: Pick<OwnChromes, "lets" | "stays" | "openPage" | "of" | "whyEnded"> | undefined;
+  own?: Pick<OwnChromes, "lets" | "stays" | "openPage" | "of" | "whyEnded" | "tabs"> | undefined;
   now?: (() => number) | undefined;
   newKey?: (() => string) | undefined;
   /** agents' own DevTools Protocol connections to their pages, on a loopback listener that runs while a control is left */
@@ -114,8 +114,9 @@ interface Control extends InPane {
   readonly panelId: string;
   /** an empty profile of its own instead of the agent profile */
   readonly fresh: boolean;
-  /** the person's own Chrome that it is in, if it is */
+  /** the person's own Chrome that it is in, if it is, and the tab of theirs that it began as a copy of */
   readonly own: string | undefined;
+  readonly of?: string | undefined;
   /** another one at each start of an agent; null while none drives it: a person opened it, or its agent is done with it (browser.end) */
   keyHash: Buffer | null;
   /** the address a person opened the page at, or took it at where no agent had it; null for one that is an agent's */
@@ -353,23 +354,24 @@ export class BrowserControls implements PanelPages {
    * empty profile of its own instead of the agent profile, and `own` has it in the person's own browser, or in that one of them. Another agent's live
    * control is not taken over; the same agent starting again gets a new key and the old one ends, unless a person holds the
    * page. The page is another one then, at the panel's address, but where the agent goes on in it (goesOn). In one of the
-   * person's own Chrome it does that only as they have let it in, too. `gone`: whoever asks waits no longer, as they were asked.
+   * person's own Chrome it does that only as they have let it in, too. `tab`: one that they have open there themselves (`tabs`), of which the page is a
+   * copy, wherever that is. `gone`: whoever asks waits no longer, as they were asked.
    */
-  async start(panelId: string, paneId: string, { fresh = false, own = false }: { fresh?: boolean; own?: boolean | OwnBrowserId } = {}, gone?: AbortSignal): Promise<ControlStarted> {
+  async start(panelId: string, paneId: string, { fresh = false, own = false, tab }: { fresh?: boolean; own?: boolean | OwnBrowserId; tab?: string | undefined } = {}, gone?: AbortSignal): Promise<ControlStarted> {
     if (this.options.panels.get(panelId).machine_id !== LOCAL_MACHINE) throw new BrowserPanelRefused("browser_control_unavailable");
     const opener = await this.options.panels.agentPaneFor(panelId, paneId);
     const pane = await this.pane(opener ?? paneId, true), before = this.free(panelId, pane);
     const asks = own !== false || (!fresh && before?.own !== undefined && goesOn(before, pane)), chromes = this.options.own;
     this.options.panels.asksOwn(panelId, pane.agent, asks);
     if (asks && !chromes) throw new BrowserPanelRefused("browser_own_unsupported");
-    const chrome = asks ? await chromes!.lets(pane, this.options.panels.get(panelId).url, gone, typeof own === "string" ? own : undefined, before?.own) : undefined;
+    const chrome = asks ? await chromes!.lets(pane, this.options.panels.get(panelId).url, gone, typeof own === "string" ? own : undefined, tab === undefined ? before?.own : undefined) : undefined;
     if (this.stopped || gone?.aborted) throw new BrowserPanelRefused("browser_control_unavailable");
     // read again after the wait for the roster and for the person: the panel may be gone by now
     const panel = this.options.panels.get(panelId);
     const held = this.free(panelId, pane);
     const key = this.newKey();
     if (held !== undefined) {
-      if (!this.agentLeft(held) && !fresh && held.page !== null && held.own === chrome && goesOn(held, pane)) {
+      if (!this.agentLeft(held) && !fresh && tab === undefined && held.page !== null && held.own === chrome && goesOn(held, pane)) {
         this.unkey(held, false);
         if (pane.conversation === null || pane.conversation !== held.conversation || !sameAgent(pane.agent, held.agent)) held.acts.empties();
         Object.assign(held, { ...pane, keyHash: hash(key), startedAt: this.now(), seen: CONTROL_VIEWPORT, unused: 0 } satisfies Partial<Control>);
@@ -381,7 +383,7 @@ export class BrowserControls implements PanelPages {
       this.end(held);
     }
     this.unchosen(pane.agent);
-    const control = this.keep(panelId, pane, { fresh, own: chrome, keyHash: hash(key) }), admitted = { turn: control.turn, keyHash: control.keyHash };
+    const control = this.keep(panelId, pane, { fresh, own: chrome, of: tab, keyHash: hash(key) }), admitted = { turn: control.turn, keyHash: control.keyHash };
     const page = await this.open(control);
     // they may have paused that browser as the page came there, and nobody has the key yet
     if (chrome !== undefined && control.turn !== admitted.turn && control.holder === "agent") {
@@ -394,14 +396,14 @@ export class BrowserControls implements PanelPages {
       control.inflight = stop;
       act.knows(siteOf(panel.url));
       try {
-        await page.navigate(panel.url, stop.signal);
+        await (tab === undefined ? page.navigate(panel.url, stop.signal) : page.arrives(stop.signal));
         act.ends("done");
       } catch (error) {
         kept = chrome !== undefined && isKept(error);
         // the page says why itself (a dev server not up yet): the control stands
         act.ends("failed", "unloaded");
       }
-      this.did(control, act, "navigate", { target: panel.url });
+      this.did(control, act, "navigate", { target: tab === undefined ? panel.url : page.url() });
       control.inflight = null;
     });
     // its pane, its panel or its browser went while the page loaded: no key for a control that is gone
@@ -412,6 +414,16 @@ export class BrowserControls implements PanelPages {
     }
     this.changed(panelId);
     return this.started(control, key);
+  }
+
+  /** Which tabs the person has open in their own browser themselves, once they have let that agent in there. */
+  async tabs(paneId: string, own: true | OwnBrowserId = true, gone?: AbortSignal): Promise<OpenTab[]> {
+    const pane = await this.pane(paneId, true), { own: chromes } = this.options;
+    if (!chromes) throw new BrowserPanelRefused("browser_own_unsupported");
+    const id = await chromes.lets(pane, null, gone, own === true ? undefined : own), open = await chromes.tabs(id);
+    // their yes may be over by now, or another conversation be there
+    if (!await chromes.stays(id, terminalOf(pane.agent), () => this.pane(paneId, true), gone)) throw new BrowserPanelRefused("browser_own_asked");
+    return open;
   }
 
   /** A control kept before anything is waited for: whoever asks for the panel meanwhile finds it there. */
@@ -460,7 +472,7 @@ export class BrowserControls implements PanelPages {
         onWindow: (window) => { for (const tool of control.cdp.values()) tool.came(window); },
         // the page or its browser crashed or was killed: there is no page left to drive
         onExit: (barred) => { if (own === undefined) this.end(control, BROWSER_CONTROL_END_REASONS.browserClosed); else this.end(control, ...this.options.own!.whyEnded(own, barred)); },
-      }, { fresh });
+      }, { fresh, of: control.of });
     } catch (error) {
       if (this.controls.get(panelId) === control) this.end(control);
       if (error instanceof BrowserPanelRefused) throw error;

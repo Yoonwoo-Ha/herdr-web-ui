@@ -132,6 +132,8 @@ describe("client.browser", () => {
       await expect(browser.open("w1:p1", "https://example.com/", { place: place as never })).rejects.toMatchObject({ kind: "usage", code: "invalid_arguments" });
     }
     await expect(browser.control("bp_0123456789abcdef", "w1:p1", { fresh: "yes" as never })).rejects.toMatchObject({ kind: "usage", code: "invalid_arguments" });
+    for (const given of [{ tab: "7" }, { own: true, tab: "" }, { own: true, tab: 7 as never }] as const) await expect(browser.control("bp_0123456789abcdef", "w1:p1", given)).rejects.toMatchObject({ kind: "usage", code: "invalid_arguments" });
+    for (const own of [false, "lynx"]) await expect(browser.tabs("w1:p1", { own: own as never })).rejects.toMatchObject({ kind: "usage", code: "invalid_arguments" });
     await expect(browser.close(PANEL.id, { tab: "w1:t1" } as never)).rejects.toMatchObject({ kind: "usage", code: "unknown_option" });
     await expect(browser.list({ machineId: "desk" } as never)).rejects.toMatchObject({ kind: "usage", code: "unknown_option" });
     expect(calls).toEqual([]);
@@ -293,6 +295,18 @@ describe("client.browser control", () => {
     expect(await invokeSurface(client, "browser.control", { panelId: PANEL.id, paneId: "w1:p1" })).toEqual({ control: CONTROL, controlKey: "k-secret", cdp });
     // a server that offers none
     expect(await invokeSurface(client, "browser.control", { panelId: PANEL.id, paneId: "w1:p1" })).toEqual({ control: CONTROL, controlKey: "k-2" });
+  });
+
+  it("tells which tabs the person has open in their own browser, and starts in a copy of one", async () => {
+    const tab = { id: "7", title: "A shop", url: "https://shop.test/cart", active: true as const };
+    const { calls, browser, transport } = wire(Response.json({ tabs: [tab] }), Response.json({ control: CONTROL, key: "k-1" }), Response.json({ tabs: [] }), Response.json({ control: CONTROL, key: "k-2" }));
+    expect(await browser.tabs("w1:p1", { own: "chrome" })).toEqual([tab]);
+    await browser.control(PANEL.id, "w1:p1", { own: true, tab: "7" });
+    await using client = createOvisClient({ transport });
+    expect(await invokeSurface(client, "browser.tabs", { paneId: "w1:p1" })).toEqual({ tabs: [] });
+    await invokeSurface(client, "browser.control", { panelId: PANEL.id, paneId: "w1:p1", own: true, tab: "7" });
+    const starts = { path: `/api/browser-panels/${PANEL.id}/control`, body: { pane_id: "w1:p1", own: true, tab: "7" } };
+    expect(calls.map(({ path, body }) => ({ path, body }))).toEqual([{ path: "/api/browser-panels/tabs", body: { pane_id: "w1:p1", own: "chrome" } }, starts, { path: "/api/browser-panels/tabs", body: { pane_id: "w1:p1" } }, starts]);
   });
 
   it("hands the page over with a reason in plain words, and is told who does the last press as it starts", async () => {

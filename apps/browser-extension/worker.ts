@@ -8,7 +8,7 @@ import { forgetsKey, has, keeps, keyFor, left, ovises } from "./keep.ts";
 import { whereIs } from "./near.ts";
 import { type Known, Ovis } from "./ovis.ts";
 import type { Failed, FromWindow, FromWorker } from "./said.ts";
-import { clears, type Standing } from "./tabs.ts";
+import { clears, type Standing, theirTabs } from "./tabs.ts";
 import { Visit } from "./visit.ts";
 
 /** An Ovis that is not reached is tried again as often, also where Chrome has ended this meanwhile. */
@@ -86,6 +86,7 @@ function made(known: Known): Ovis {
         },
       });
     },
+    lists: () => theirTabs(new Set([...visits.values()].flatMap(({ tabs }) => tabs.map(({ id }) => id)))),
     changed: tells,
     over: () => {
       if (all.get(known.key) !== ovis) return;

@@ -305,6 +305,11 @@ exec /bin/sh
     expect([await refusal(starts(ONE)), chromes.asked(ONE)!.id === id]).toEqual(["browser_own_asked", false]);
   }, { answer: 10, stands: 60 }));
 
+  test("one that Microsoft's extension connects does not say which tabs are open, nor copies one", run(async ({ controls, panelOf, let: lets }) => {
+    await lets(ONE);
+    expect([await refusal(controls.tabs(ONE)), await refusal(controls.start(await panelOf(ONE, OTHER), ONE, { own: true, tab: "their-shop" }))]).toEqual(["browser_own_tabs", "browser_own_tabs"]);
+  }));
+
   test("for Ovis itself nobody is even asked, and the page does not go there either. What else stands in their networks opens as any site does", run(async ({ there, chromes, controls, starts, let: lets }) => {
     const never = ["https://app.ovis.sh/pc/1", "https://ovis.sh/"], near = ["http://localhost:3000/", "http://192.168.0.1/", "https://wiki.corp.internal/"];
     for (const url of never) expect([url, await refusal(starts(ONE, url)), chromes.asked(ONE)]).toEqual([url, "browser_own_address", undefined]);
@@ -1228,7 +1233,7 @@ test("a computer that this PC does not know is none to connect", () => withTempD
 }));
 
 test("each refusal says to the agent what it can do", () => {
-  for (const code of ["browser_own_unsupported", "browser_own_none", "browser_own_asked", "browser_own_refused", "browser_own_away", "browser_own_paused", "browser_own_address"] as const) expect(BROWSER_REFUSALS[code].message.length).toBeGreaterThan(80);
+  for (const code of ["browser_own_unsupported", "browser_own_none", "browser_own_asked", "browser_own_refused", "browser_own_away", "browser_own_paused", "browser_own_tabs", "browser_own_tab_gone", "browser_own_address"] as const) expect(BROWSER_REFUSALS[code].message.length).toBeGreaterThan(80);
 });
 
 describe("a Chrome that has come by itself, and is disconnected here", () => {
@@ -1239,6 +1244,24 @@ describe("a Chrome that has come by itself, and is disconnected here", () => {
     expect(await there.ovis.begins(offer.secret)).toBe("welcome");
     return { ...all, way, there, id, left: (): string[] => (JSON.parse(readFileSync(join(dir, OWN_CHROMES_FILE), "utf8")) as { left: string[] }).left };
   }
+
+  test("an agent hears which tabs they have open once they have let it in, for which no window opens, and works in a copy of one", () => withTempDir("ovis-own-", async (dir) => {
+    const { chromes, controls, panelOf, answers, stops, there } = await comes(dir), { own } = there;
+    expect([await refusal(controls.tabs(ONE)), chromes.asked(ONE)]).toMatchObject(["browser_own_asked", { about: null, tool: "my Chrome" }]);
+    const [tabs] = await Promise.all([controls.tabs(ONE), answers(ONE, true)]);
+    expect([tabs, own.windows.size]).toEqual([[{ id: "their-shop", title: "A shop", url: `${SHOP}cart`, active: true }, { id: "their-mail", title: "Inbox", url: "https://mail.test/" }], 0]);
+    const { control } = await controls.start(await panelOf(ONE, tabs[0]!.url), ONE, { own: true, tab: tabs[0]!.id });
+    expect([control.url, control.title, own.heard("Target.createTarget").map(({ params }) => params), own.heard("Page.navigate")]).toEqual([`${SHOP}cart`, "A shop", [{ url: "about:blank", background: true, of: "their-shop" }], []]);
+    expect(await refusal(controls.start(await panelOf(ONE, OTHER), ONE, { own: true, tab: "gone" }))).toBe("browser_own_tab_gone");
+    // they pause it, or take their yes back, just as it is looked which are open
+    const id = chromes.shown()[0]!.id, { lists } = own;
+    for (const [does, says, undoes] of [[() => chromes.pauses(id, true), "browser_own_paused", () => chromes.pauses(id, false)], [() => chromes.forbids(id, ONE), "browser_own_asked", () => true]] as const) {
+      own.lists = () => { does(); return lists(); };
+      expect([says, await refusal(controls.tabs(ONE))]).toEqual([says, says]);
+      undoes();
+    }
+    await stops();
+  }));
 
   test("nothing is kept of one that hears of it, and nobody may come any more", () => withTempDir("ovis-own-", async (dir) => {
     const { chromes, there, id, left, stops } = await comes(dir);

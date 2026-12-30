@@ -400,14 +400,30 @@ describe("an Ovis into which somebody has broken", () => {
   test("gets there what the gate in that Chrome lets through, and no window but for a page", async () => {
     const { there, says, heard } = await brokenInto();
     says({ method: "Page.startScreencast" });
-    for (const method of ["Storage.getCookies", "Target.getTargets", "Page.navigate", "Browser.close"]) says({ id: 5, method });
-    expect([await heard(4), there.own.windows.size]).toEqual([Array.from({ length: 4 }, () => ({ cdp: { id: 5, error: { message: "no page is open there" } } })), 0]);
+    for (const method of ["Storage.getCookies", "Page.navigate", "Browser.close"]) says({ id: 5, method });
+    expect([await heard(3), there.own.windows.size]).toEqual([Array.from({ length: 3 }, () => ({ cdp: { id: 5, error: { message: "no page is open there" } } })), 0]);
+    // which tabs are open is said without one, and not to a page
+    says({ id: 4, method: "Target.getTargets", params: { filter: [{}] } });
+    expect([await heard(1), there.own.windows.size, there.own.heard("Target.getTargets")]).toEqual([[{ cdp: { id: 4, result: { targetInfos: await there.own.lists() } } }], 0, []]);
     says(MAKES);
     const { sessionId } = ((await heard(1))[0] as { cdp: Message }).cdp.result as { sessionId: string };
     says({ id: 6, method: "Storage.getCookies" });
     for (const [id, method, params] of [[7, "Network.getAllCookies", {}], [8, "Runtime.evaluate", { expression: "document.cookie" }], [9, "Page.navigate", { url: "file:///etc/passwd" }]] as const) says({ id, method, params, sessionId });
     expect((await heard(4)).map((said) => "cdp" in said && [said.cdp.id, said.cdp.error !== undefined, said.cdp.result])).toEqual([6, 7, 8, 9].map((id) => [id, true, undefined]));
     for (const method of ["Storage.getCookies", "Network.getAllCookies", "Runtime.evaluate", "Page.navigate"]) expect(there.own.heard(method)).toEqual([]);
+  });
+
+  test("which tabs are open is said to the Ovis that has asked for that, and not to one that has started since", async () => {
+    const { there, says, starts, heard, way } = await brokenInto(), all = await there.own.lists(), late = Promise.withResolvers<typeof all>(), asks: Message = { id: 4, method: "Target.getTargets" };
+    let asked = 0;
+    there.own.lists = () => { asked += 1; return asked === 1 ? late.promise : all.slice(1); };
+    says(asks);
+    await until(() => asked === 1);
+    starts();
+    await until(() => way.wires.length === 2 && there.ovis.is === "here");
+    late.resolve(all);
+    says(asks);
+    expect(await heard(1)).toEqual([{ cdp: { id: 4, result: { targetInfos: all.slice(1) } } }]);
   });
 
   test("a window of before says nothing to the Ovis that has started since, and does not take the next one with it", async () => {

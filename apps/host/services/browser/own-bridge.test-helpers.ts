@@ -3,7 +3,7 @@
  * its gate are the real ones; what stands for something else is the network between the two, and Chrome.
  */
 import { type Answer, type Hello, proofOf } from "../../../../packages/browser/bridge.ts";
-import { Gate } from "../../../../packages/browser/gate.ts";
+import { Gate, NO_TAB } from "../../../../packages/browser/gate.ts";
 import { toBase64Url } from "../../../../packages/crypto/base64url.ts";
 import { channelBinding, exportPublicKey, exportSecretKey, generateKeyPair, openClientSecureChannel, type SecureChannel, type Transport } from "../../../../packages/mux/relay-e2ee.ts";
 import { EXTENSION_PATH } from "../../../../packages/protocol/browser-control.ts";
@@ -65,9 +65,12 @@ export function wayTo(door: () => Comer | undefined) {
   return { dials, wires, is };
 }
 
+type Listed = { targetId: string; title: string; url: string; active: boolean }[];
 /** A Chrome, as the extension has it: the windows of Ovis's in it, and what their pages were asked. */
 export function theirs() {
   const asked: Message[] = [], tabs = new Set<string>(), windows = new Set<{ readonly closes: () => void; readonly draws: () => void }>(), held: (() => void)[] = [];
+  /** those pages that are copies of a tab of theirs */
+  const copies = new Set<string>();
   let made = 0, holds = false;
   return {
     /** the pages that are open, and in how many windows */
@@ -76,6 +79,8 @@ export function theirs() {
     heard: (method: string): Message[] => asked.filter((one) => one.method === method),
     /** so many things wait for their time */
     waits: (): number => held.length,
+    /** the tabs that its person has open themselves */
+    lists: (): Listed | Promise<Listed> => [{ targetId: "their-shop", title: "A shop", url: `${SITE}cart`, active: true }, { targetId: "their-mail", title: "Inbox", url: "https://mail.test/", active: false }],
     /** its pages draw */
     draws: () => { for (const { draws } of windows) draws(); },
     /** what makes a tab or closes one takes its time from now on, until it `does` it */
@@ -106,9 +111,11 @@ export function theirs() {
           return holds ? void held.push(closes) : closes();
         }
         if (method === "Target.createTarget") {
+          if (params["of"] === "gone") return queueMicrotask(() => { chrome.takes({ id: id!, error: { message: NO_TAB } }); });
           const makes = (): void => {
             const targetId = `page-${made += 1}`;
             tabs.add(targetId);
+            if (params["of"] !== undefined) copies.add(targetId);
             comes(targetId);
             answers({ targetId });
           };
@@ -116,8 +123,8 @@ export function theirs() {
         }
         if (method === "Target.getTargetInfo") return answers({ targetInfo: { type: "page", title: "Shop", url: SITE } });
         if (method === "Page.getNavigationHistory") return answers({ currentIndex: 0, entries: [{ id: 1, url: SITE }] });
-        if (method === "Page.getFrameTree") return answers({ frameTree: { frame: { id: sessionId!.slice(3), loaderId: "first", url: "about:blank" } } });
-        if (method === "Runtime.evaluate") return answers({ result: { value: "it did" } });
+        if (method === "Page.getFrameTree") return answers({ frameTree: { frame: { id: sessionId!.slice(3), loaderId: "first", url: copies.has(sessionId!.slice(3)) ? `${SITE}cart` : "about:blank" } } });
+        if (method === "Runtime.evaluate") return answers({ result: { value: copies.has(sessionId!.slice(3)) ? [`${SITE}cart`, "A shop"] : "it did" } });
         answers();
       });
       windows.add(window);
@@ -130,7 +137,7 @@ export function theirs() {
 export async function extension({ way, its: { public_key: key } }: { readonly way: Pick<ReturnType<typeof wayTo>, "dials">; readonly its: RelayIdentity }, own = theirs(), mine = keys(), waits: Partial<typeof WAITS> = {}) {
   const pair = await mine, is = { over: false, /** it has stood still for so long, all in all */ stood: 0, dials: way.dials, /** this computer takes until then to find its key */ finds: Promise.resolve() };
   const ovis = new Ovis({ at: AT, key, name: "?", as: "Mina's MacBook" }, {
-    dials: (address) => is.dials(address), keys: async () => { await is.finds; return pair; }, about: async () => VERSION, stalls: new Stalls(() => Date.now() + is.stood), changed: () => undefined, over: () => { is.over = true; }, waits: { ...THERE, ...waits },
+    dials: (address) => is.dials(address), keys: async () => { await is.finds; return pair; }, about: async () => VERSION, stalls: new Stalls(() => Date.now() + is.stood), changed: () => undefined, over: () => { is.over = true; }, waits: { ...THERE, ...waits }, lists: async () => own.lists(),
     visits: ({ says, empties }) => {
       const { chrome, window, stands } = own.opens(), gate = new Gate(chrome, { named: () => true, near: () => false }, says, empties, { made: new Map(), changed: () => undefined }), begun = gate.begins();
       return { takes: (message) => { void begun.then(() => { gate.takes(message); }); }, stands, closes: async () => { await gate.closes(); window.closes(); } };

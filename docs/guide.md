@@ -340,13 +340,15 @@ be a Mac or run Linux.
    once more. Answer **Yes, always** and no agent asks for that browser again, also after a restart: turn on
    **Ask me before a chat uses it** under **My browsers** to be asked again.
 
-The agent gets only the tabs that Ovis opened for it, in a window of their own: no other tab, no cookies, no files.
-It gets to every site that your Chrome does, also in your company's or your home's network, but not to Ovis itself.
-What it does there is done as you: what a site lets you do without asking again, it lets the agent do.
-**Take over** gives you the page, and the agent sees nothing of it until you press **Give back**. In the settings,
-**Take back** ends it for one conversation while you are asked for each, and the switch beside that browser keeps
-all agents out of it for as long as it is off: the browser stays connected, their pages stay open, and you can
-still use it. **Disconnect** ends it for good.
+The agent gets only the tabs that Ovis opened for it, in a window of their own: no cookies and no files. Where your
+Chrome is connected by Ovis's own extension, it also hears the titles and addresses of your open tabs, and can work
+in a copy of one, as for "fill in the form that I have open". Your own tab stays as it is. It gets to every site
+that your Chrome does, also in your company's or your home's network, but not to Ovis itself. What it does there is
+done as you: what a site lets you do without asking again, it lets the agent do. **Take over** gives you the page,
+and the agent sees nothing of it until you press **Give back**. In the settings, **Take back** ends it for one
+conversation while you are asked for each, and the switch beside that browser keeps all agents out of it for as
+long as it is off: the browser stays connected, their pages stay open, and you can still use it. **Disconnect**
+ends it for good.
 
 An agent runs as you on its PC, so all this is a rule that Ovis keeps, not a lock: a program that runs there as you
 could get at that Chrome without Ovis, on the same PC or over the same SSH.

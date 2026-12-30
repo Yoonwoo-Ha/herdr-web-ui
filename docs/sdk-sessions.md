@@ -279,18 +279,25 @@ browser keeps one profile in Ovis's state folder, so sign-ins last from one cont
 an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
 profile. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
 
-With `own` (`true`, or the one they named: `"chrome"`, `"aside"`), `browser.control` drives the page in the person's own Chrome or Aside instead, where they are signed in: on this PC, or on
-another one that it reaches over SSH. Chrome may be there on macOS or Linux, Aside on macOS alone. They connect it once in the Browser settings of the new Ovis,
-with Microsoft's Playwright Extension from Chrome's store. Ovis then asks them whether that agent may work there, once for each
-conversation and once more after Ovis was started again. After their **Yes, always** no agent asks for that browser any more. No agent
-can connect a Chrome. The call waits for their answer for
-about 25 seconds and then fails with `browser_own_asked`: the same call waits on. Their no is `browser_own_refused`, no Chrome
-connected `browser_own_none`, one that does not answer, as its computer sleeps, `browser_own_away`, one that they have paused for agents `browser_own_paused`, and an Ovis on Windows,
-which cannot do this, `browser_own_unsupported`. The agent gets the tabs that Ovis opened for it in a window of its own, and
-none of theirs, no cookies, no files of that computer and no `cdp`. Every site opens there that this Chrome
-gets to, also one of a private network, but not Ovis itself, on any PC of theirs (`browser_own_address`): an agent could say its own
-"yes" there. One of which that is seen only once it is there closes, and `browser_control_ended` says so. So does a page that Chrome warns of, as one whose certificate
-is wrong: only the person gets past that.
+With `own` (`true`, or the one they named: `"chrome"`, `"aside"`), `browser.control` drives the page in the person's own
+Chrome or Aside instead, where they are signed in: on this PC, or on another one that it reaches over SSH. Chrome may be
+there on macOS or Linux, Aside on macOS alone. They connect it once in the Browser settings of the new Ovis, with Microsoft's
+Playwright Extension from Chrome's store. Ovis then asks them whether that agent may work there, once for each conversation
+and once more after Ovis was started again. After their **Yes, always** no agent asks for that browser any more. No agent can
+connect a Chrome. The call waits for their answer for about 25 seconds and then fails with `browser_own_asked`: the same call
+waits on. Their no is `browser_own_refused`, no Chrome connected `browser_own_none`, one that does not answer, as its
+computer sleeps, `browser_own_away`, one that they have paused for agents `browser_own_paused`, and an Ovis on Windows, which
+cannot do this, `browser_own_unsupported`. The agent gets the tabs that Ovis opened for it in a window of its own, no
+cookies, no files of that computer and no `cdp`. Every site opens there that this Chrome gets to, also one of a private
+network, but not Ovis itself, on any PC of theirs (`browser_own_address`): an agent could say its own "yes" there. One of
+which that is seen only once it is there closes, and `browser_control_ended` says so. So does a page that Chrome warns of, as
+one whose certificate is wrong: only the person gets past that.
+
+`browser.tabs` tells which tabs the person has open there themselves, each with its `id`, `title` and `url`, those first that
+they looked at last. `browser.control` with that `id` as `tab` has the agent work in a copy of one: with what was typed
+there, its scroll, its history and the sign-in that a site keeps for one tab. Their own tab stays as it is. Only Ovis's own
+extension does this; without it both fail with `browser_own_tabs`, and with `browser_own_tab_gone` once that tab is closed.
+Who has not let the agent in yet is asked first, as for a page.
 
 Before each call for such a page, and once more before its answer goes out, Ovis looks which conversation is in the agent's pane.
 After a `/clear` or a `/new` it is another one: the page closes, the call fails with `browser_control_ended`, and that conversation

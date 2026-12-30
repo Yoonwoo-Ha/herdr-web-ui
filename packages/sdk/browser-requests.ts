@@ -3,8 +3,8 @@ import {
   type BrowserPanel, type BrowserPanelClosed, type BrowserPanelDisplay, type BrowserPanelList, type BrowserPanelOpened, type OpenBrowserPanelRequest,
 } from "../protocol/browser-panel.ts";
 import {
-  ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER,
-  type ActionResult, type AgentAction, type BrowserControl, type ControlInputRequest, type ControlStarted, type ControlState, type PersonInput, type StartControlRequest,
+  ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER, TABS_SEGMENT,
+  type ActionResult, type AgentAction, type BrowserControl, type ControlInputRequest, type ControlStarted, type ControlState, type OpenTab, type OpenTabs, type OpenTabsRequest, type PersonInput, type StartControlRequest,
 } from "../protocol/browser-control.ts";
 import type { SdkCallName } from "./calls.ts";
 
@@ -58,8 +58,11 @@ export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
       const query = [...(after === undefined ? [] : [`after=${after}`]), ...(frame ? [] : ["frame=0"])].join("&");
       return ask<ControlState>(one(id, `/${CONTROL_SEGMENT}${query === "" ? "" : `?${query}`}`), { ...read(signal), ...(key !== undefined && { headers: { [KEY_HEADER]: key } }) });
     },
-    startControl(id: string, paneId: string, signal?: AbortSignal, { fresh = false, own = false }: Pick<StartControlRequest, "fresh" | "own"> = {}): Promise<ControlStarted> {
-      return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}), ...(own ? { own } : {}) } satisfies StartControlRequest, {}, signal), "browser.control");
+    startControl(id: string, paneId: string, signal?: AbortSignal, { fresh = false, own = false, tab }: Pick<StartControlRequest, "fresh" | "own" | "tab"> = {}): Promise<ControlStarted> {
+      return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}), ...(own ? { own } : {}), ...(tab !== undefined && { tab }) } satisfies StartControlRequest, {}, signal), "browser.control");
+    },
+    async tabs(paneId: string, own?: OpenTabsRequest["own"], signal?: AbortSignal): Promise<OpenTab[]> {
+      return (await ask<OpenTabs>(`${base}/${TABS_SEGMENT}`, post({ pane_id: paneId, ...(own !== undefined && { own }) } satisfies OpenTabsRequest, {}, signal), "browser.tabs")).tabs;
     },
     async act(id: string, key: string, action: AgentAction, signal?: AbortSignal): Promise<ActionResult> {
       return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), NAMES[action.kind])).result;

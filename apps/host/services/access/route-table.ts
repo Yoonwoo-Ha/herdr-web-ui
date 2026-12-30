@@ -71,6 +71,7 @@ export const ROUTES = {
   "browser-panels/:panel_id/control/hand-over": { pc: null, local: false, watcher: "passes" },
   "browser-panels/:panel_id/control/input": { pc: "panel", wait: "short", local: false, watcher: "passes", methods: ["POST"], person: true, control: false },
   "browser-panels/:panel_id/display": { pc: null, local: false, watcher: "passes" },
+  "browser-panels/tabs": { pc: null, local: false, watcher: "passes" },
   "cliproxy": { pc: null, local: false, watcher: "passes" },
   "cliproxy/callback": { pc: null, local: false, watcher: "passes" },
   "cliproxy/login": { pc: null, local: false, watcher: "passes" },

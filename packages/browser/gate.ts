@@ -5,11 +5,11 @@
  * asks a Chrome of Ovis's own, and only what is known here word by word goes on. All else is refused by its name, and Chrome never
  * hears of it.
  *
- * Whoever asks here has their own tabs alone: those that were made for them, and the windows that these open. Whatever else stands
- * in the group is somebody's own: nobody is told of it, and it stays as it is. Each document of those tabs, and of the frames in
- * them, is let go to its address only where an agent may go (sites.ts). What has come from a network of theirs may be an Ovis: it is asked,
- * and nobody hears of it meanwhile. One that goes by another name, or does not answer, is known by its page as soon as that is read. Where
- * one stands that may not be there its tab is closed, and nobody hears any more of it.
+ * Whoever asks here has their own tabs alone: those that were made for them, and the windows that these open. Whatever else is open is
+ * somebody's own, and stays as it is: Ovis's own extension says what stands open there (ovis.ts), and makes a copy of one. Each document of
+ * those tabs, and of the frames in them, is let go to its address only where an agent may go (sites.ts). What has come from a network of
+ * theirs may be an Ovis: it is asked, and nobody hears of it meanwhile. One that goes by another name, or does not answer, is known by its
+ * page as soon as that is read. Where one stands that may not be there its tab is closed, and nobody hears any more of it.
  */
 import * as z from "zod/mini";
 import { accessiblePage } from "./accessibility.ts";
@@ -86,9 +86,11 @@ const PAGE = new Map(Object.entries({
   // which frames there are is heard here, and told to whoever asks for it
   "Target.setAutoAttach": z.strictObject({ autoAttach: yes, waitForDebuggerOnStart: z.literal(false), flatten: yes, filter: z.tuple([z.strictObject({ type: z.literal("iframe") })]) }),
 }));
+/** What is said where a tab of theirs is to be copied that is not open. */
+export const NO_TAB = "no such tab is open there";
 /** What may be asked of Chrome itself: a tab of one's own, and after that one alone. */
 const BROWSER = new Map(Object.entries({
-  "Target.createTarget": z.strictObject({ url: z.literal("about:blank") }),
+  "Target.createTarget": z.strictObject({ url: z.literal("about:blank"), /** a copy of that tab of theirs */ of: z.optional(short) }),
   "Target.closeTarget": z.strictObject({ targetId: short }),
   "Target.getTargetInfo": z.strictObject({ targetId: short }),
 }));
@@ -195,6 +197,8 @@ interface Tab extends Session {
   anew?: boolean;
   /** it is on its way out, whatever it asks */
   closing?: true;
+  /** a copy of one of theirs, of which nothing is told before whoever drives it listens */
+  isCopy?: true | undefined;
 }
 
 const waits = ({ away, doubts }: Tab): boolean => away || doubts > 0;
@@ -324,6 +328,12 @@ export class Gate {
       return answer({ result: {} });
     }
     if (sessionId !== undefined && !session?.told) return refuse("there is no such page");
+    if (tab?.isCopy && method === "Runtime.runIfWaitingForDebugger") {
+      // it is listened to by now
+      tab.isCopy = undefined;
+      aside(() => this.enters(tab));
+      return answer({ result: {} });
+    }
     if (tab && waits(tab) && !this.off) return void tab.unasked.push([message, stood]);
     // what somebody types is for the page that they see. In which frame of it that goes nobody knows here
     if (tab && stood !== tab.stands && (DOES.test(method) || begins(method, params))) return refuse("another page has come since");
@@ -396,7 +406,7 @@ export class Gate {
 
   private async does(method: string, params: Params): Promise<Params> {
     if (method === "Target.createTarget") {
-      const made = this.makes().finally(() => { this.making.delete(made); });
+      const made = this.makes(params["of"] as string | undefined).finally(() => { this.making.delete(made); });
       this.making.add(made);
       const { targetId, name } = await made;
       return { targetId, sessionId: name };
@@ -408,15 +418,17 @@ export class Gate {
     return {};
   }
 
-  private async makes(): Promise<Tab> {
+  private async makes(of?: string): Promise<Tab> {
     if (this.tabs.size + this.making.size >= MOST_TABS) throw new Error(`${MOST_TABS} pages are open there`);
     // it would come into theirs
     if (this.closing || (!this.keeps() && this.tabs.size === 0)) throw new Error("its window was closed there");
-    const targetId = (await this.chrome.call("Target.createTarget", { url: "about:blank", background: true }))["targetId"] as string, its = this.others.get(targetId);
+    const targetId = (await this.chrome.call("Target.createTarget", { url: "about:blank", background: true, ...of !== undefined && { of } }))["targetId"] as string, its = this.others.get(targetId);
     // the extension tells of a tab before it says whose that is
     if (!its) throw new Error("the tab was closed as it came");
     this.others.delete(targetId);
     const tab = this.adds(targetId, its.real), { visit } = tab;
+    // something stands in it already
+    if (of !== undefined) return Object.assign(tab, { told: true, isCopy: true } as const);
     try {
       await this.holds(tab);
       if (tab.visit !== visit) throw new Error("the tab was gone as it came");

@@ -11,7 +11,7 @@ export const FRESH_MS = 600;
 export const askedIn = ({ id, text, about, options, given, screen, anew }: Question): string => JSON.stringify([id, text, about, options, given, screen?.id, anew]);
 
 /** What a question asks: in the words of its agent, but where those are Ovis's own. */
-export const wordsOf = ({ text, sends, tool, browser }: Question): string => sends ? t.sendsAll : tool ? named(browser, () => t.mayI[tool] ?? t.mayUse(tool)) : text;
+export const wordsOf = ({ text, sends, tool, browser, about }: Question): string => sends ? t.sendsAll : tool ? named(browser, () => tool === OWN_CHROME && about === null ? t.seesTabs : t.mayI[tool] ?? t.mayUse(tool)) : text;
 /** And what an answer to it is called, likewise. */
 export const labelOf = ({ tool }: Question, { id, label }: Question["options"][number]): string => !tool ? label : id === "yes" ? t.yes : id === "no" ? t.no : tool === OWN_CHROME && id === "always" ? t.always : label;
 

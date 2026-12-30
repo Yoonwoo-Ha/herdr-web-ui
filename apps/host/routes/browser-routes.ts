@@ -8,8 +8,8 @@ import {
   type BrowserPanelClosed, type BrowserPanelDisplay, type BrowserPanelList, type BrowserPanelOpened,
 } from "../../../packages/protocol/browser-panel.ts";
 import { isOwnBrowser,
-  ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER, NO_REASON, agentAction, handOverReason, personInput,
-  type ActionResult, type BrowserControl, type ControlStarted, type ControlState,
+  ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER, NO_REASON, TABS_SEGMENT, agentAction, handOverReason, personInput,
+  type ActionResult, type BrowserControl, type ControlStarted, type ControlState, type OpenTabs,
 } from "../../../packages/protocol/browser-control.ts";
 import { fromSdkCaller } from "../../../packages/protocol/delegation.ts";
 import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
@@ -86,13 +86,13 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
     if (method === "POST") {
       agentHere();
       const given = await body();
-      const { pane_id: pane, fresh = false, own = false, ...more } = given ?? {};
-      if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || typeof fresh !== "boolean" || (typeof own !== "boolean" && !isOwnBrowser(own)) || (fresh && own !== false)) {
-        return fail("invalid_body", "Expected { pane_id } and, optionally, fresh or own", 400);
+      const { pane_id: pane, fresh = false, own = false, tab, ...more } = given ?? {};
+      if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || typeof fresh !== "boolean" || (typeof own !== "boolean" && !isOwnBrowser(own)) || (fresh && own !== false) || (tab !== undefined && (typeof tab !== "string" || tab === "" || own === false))) {
+        return fail("invalid_body", "Expected { pane_id } and, optionally, fresh or own, and with own a tab", 400);
       }
       // the person is asked, and their Chrome may have to be opened
       if (own) ctx.timeout(request, OWN_SECONDS);
-      return jsonResponse(await controls.start(id, pane, { fresh, own }, request.signal) satisfies ControlStarted, 200, NO_STORE);
+      return jsonResponse(await controls.start(id, pane, { fresh, own, tab }, request.signal) satisfies ControlStarted, 200, NO_STORE);
     }
     if (method !== "DELETE") return fail("method_not_allowed", "Use GET, POST or DELETE", 405);
     agentHere();
@@ -127,6 +127,18 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
   return jsonResponse({ result: await controls.act(id, key, action, request.signal) } satisfies { result: ActionResult }, 200, NO_STORE);
 }
 
+/** `tabs`: which tabs the person has open in their own browser. An agent on this PC asks, and they are asked whether it may work there, as with a control. */
+async function tabs(route: RouteRequest, controls: BrowserControls): Promise<Response> {
+  const { request, ctx } = route;
+  setRequestRoute(`${BROWSER_PANELS_PATH}/${TABS_SEGMENT}`);
+  if (request.method !== "POST") return fail("method_not_allowed", "Use POST", 405);
+  if (!fromHere(route)) throw new BrowserPanelRefused("browser_control_elsewhere");
+  const given: unknown = await request.json().catch(() => null), { pane_id: pane, own = true, ...more } = isJsonObject(given) ? given : {};
+  if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || (own !== true && !isOwnBrowser(own))) return fail("invalid_body", "Expected { pane_id } and, optionally, own", 400);
+  ctx.timeout(request, OWN_SECONDS);
+  return jsonResponse({ tabs: await controls.tabs(pane, own, request.signal) } satisfies OpenTabs, 200, NO_STORE);
+}
+
 async function answer(route: RouteRequest, panels: BrowserPanels, controls: BrowserControls | null, rest: readonly string[]): Promise<Response> {
   const { request, url, ctx } = route;
   const { method } = request;
@@ -147,6 +159,7 @@ async function answer(route: RouteRequest, panels: BrowserPanels, controls: Brow
     });
     return jsonResponse({ panel } satisfies BrowserPanelOpened, 200, NO_STORE);
   }
+  if (rest[0] === TABS_SEGMENT && rest.length === 1 && controls !== null) return tabs(route, controls);
   const id = rest[0]!;
   if (!BROWSER_PANEL_ID.test(id)) return fail("not_found", "not found", 404);
   if (rest[1] === CONTROL_SEGMENT && controls !== null) return control(route, controls, id, rest.slice(2));

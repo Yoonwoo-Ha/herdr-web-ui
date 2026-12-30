@@ -72,6 +72,8 @@ export const ACT_SEGMENT = "act";
 export const INPUT_SEGMENT = "input";
 /** `<panel>/control/hand-over`: the agent gives the page to the person, `{ reason }`, with the key in KEY_HEADER. */
 export const HAND_OVER_SEGMENT = "hand-over";
+/** `/api/browser-panels/tabs`: no panel has that for its ID. */
+export const TABS_SEGMENT = "tabs";
 /** `<panel>/control/hand-back`: the person gives the page back to the agent. */
 export const HAND_BACK_SEGMENT = "hand-back";
 export const KEY_HEADER = "x-ovis-browser-key";
@@ -199,7 +201,10 @@ export interface ControlState {
  * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile, or `own` for the
  * person's own browser, or for that one of them; the key comes back once and is needed for every action.
  */
-export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: boolean | OwnBrowserId }
+export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: boolean | OwnBrowserId; /** with `own`: in a copy of that tab of theirs (OpenTab) */ tab?: string | undefined }
+/** POST `/api/browser-panels/tabs`, by an agent: which tabs the person has open in their own browser. */
+export interface OpenTabsRequest { pane_id: string; own?: true | OwnBrowserId }
+export interface OpenTabs { tabs: OpenTab[] }
 /**
  * The browsers of a person's own in which Ovis can work, each by its name. All are made of Chromium and take the same extension. Without one
  * that is named, `own` is the one that is connected, or the first of several. How each is found on a computer own-far.ts knows.
@@ -207,6 +212,16 @@ export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: b
 export const OWN_BROWSERS = { chrome: "Chrome", aside: "Aside" } as const;
 export type OwnBrowserId = keyof typeof OWN_BROWSERS;
 export const isOwnBrowser = (given: unknown): given is OwnBrowserId => typeof given === "string" && Object.hasOwn(OWN_BROWSERS, given);
+/** A tab that the person has open in their own browser themselves, as an agent that they have let in hears of it. */
+export interface OpenTab {
+  readonly id: string;
+  readonly title: string;
+  readonly url: string;
+  /** it is in front in its window */
+  readonly active?: true;
+}
+/** So many of them are told of, those first that they looked at last. */
+export const MOST_OPEN_TABS = 200;
 export interface ControlStarted {
   control: BrowserControl;
   key: string;

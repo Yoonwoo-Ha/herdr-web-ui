@@ -1,6 +1,6 @@
 import { BROWSER_REFUSALS, browserPanelUrl, isLocalhostPage, type BrowserPanel, type BrowserPanelDisplay, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { machinePath } from "../protocol/machines.ts";
-import { agentAction, KEY_HEADER, keysOf, NO_REASON, handOverReason, isOwnBrowser, optionChoice, type OptionChoice, type OwnBrowserId, type ActionResult, type AgentAction, type Awaited, type BrowserControl, type Collected, type ControlHolder, type ControlState, type PageRead } from "../protocol/browser-control.ts";
+import { agentAction, KEY_HEADER, keysOf, NO_REASON, handOverReason, isOwnBrowser, optionChoice, type OptionChoice, type OwnBrowserId, type ActionResult, type AgentAction, type Awaited, type BrowserControl, type Collected, type ControlHolder, type ControlState, type OpenTab, type PageRead } from "../protocol/browser-control.ts";
 import { browserRequests } from "./browser-requests.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
 import { type OvisTransport, assertValidMachineId, readSnapshot, requestJson, sendJson } from "./transport.ts";
@@ -41,6 +41,8 @@ export interface ControlOptions extends BrowserPanelOptions {
    * for each turn, and any call of the driver may wait and fail so. Such a page has no DevTools Protocol (`driver.cdp` is null).
    */
   readonly own?: boolean | OwnBrowserId | undefined;
+  /** With `own`: a copy of that tab of theirs, by its `id` from `tabs`, with what they have typed in it and their sign-in. Their own tab stays as it is. */
+  readonly tab?: string | undefined;
 }
 
 export interface ControlStateOptions extends BrowserPanelOptions {
@@ -160,6 +162,11 @@ export interface BrowserApi {
    * sends an application, posts or deletes, as the person has set it for this PC; an Ovis that takes no hand-over yet names nobody.
    */
   control(panelId: string, paneId: string, options?: ControlOptions): Promise<{ control: BrowserControl; driver: BrowserDriver; lastPress?: ControlHolder }>;
+  /**
+   * The tabs that the person has open in their own browser themselves, those first that they looked at last. Only a browser that Ovis's own
+   * extension connects says which (`browser_own_tabs`). They are asked first, as by `control` with `own`.
+   */
+  tabs(paneId: string, options?: BrowserPanelOptions & { readonly own?: true | OwnBrowserId | undefined }): Promise<OpenTab[]>;
   /** The driver of a control started earlier, from its key. */
   driver(panelId: string, key: string): BrowserDriver;
   /** Who holds the panel's page and what was last done, without the image. Of a page in the person's own Chrome it says who holds it, and the rest to its driver alone (`BrowserDriver.state`), while their yes holds. */
@@ -168,7 +175,7 @@ export interface BrowserApi {
 
 const SIGNAL_KEYS = ["signal"] as const;
 const OPEN_KEYS = ["profile", "place", "signal"] as const;
-const CONTROL_KEYS = ["fresh", "own", "signal"] as const;
+const CONTROL_KEYS = ["fresh", "own", "tab", "signal"] as const, TABS_KEYS = ["own", "signal"] as const;
 const STATE_KEYS = ["after", "signal"] as const;
 const CLOSE_KEYS = ["tabId", "signal"] as const;
 const READ_KEYS = ["selector", "accessibility", "visible", "signal"] as const;
@@ -368,10 +375,17 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     async control(panelId, paneId, options) {
       requireText(panelId, "panelId", "browser.control");
       requireText(paneId, "paneId", "browser.control");
-      const { fresh, own, signal } = checked(options, CONTROL_KEYS, "browser.control") ?? {};
+      const { fresh, own, tab, signal } = checked(options, CONTROL_KEYS, "browser.control") ?? {};
       if ([fresh, own].some((given) => given !== undefined && typeof given !== "boolean" && !(given === own && isOwnBrowser(given))) || (fresh && own)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes either fresh as true, or own as true, chrome or aside." });
-      const { control, key, cdp, last_press: lastPress } = await requests.startControl(panelId, paneId, signal, { fresh: fresh === true, own: own ?? false });
+      if (tab !== undefined && (typeof tab !== "string" || tab === "" || !own)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes the id of a tab from browser.tabs, with own." });
+      const { control, key, cdp, last_press: lastPress } = await requests.startControl(panelId, paneId, signal, { fresh: fresh === true, own: own ?? false, tab });
       return { control, driver: driver(panelId, key, cdp?.url ?? null), ...(lastPress === undefined ? {} : { lastPress }) };
+    },
+    async tabs(paneId, options) {
+      requireText(paneId, "paneId", "browser.tabs");
+      const { own, signal } = checked(options, TABS_KEYS, "browser.tabs") ?? {};
+      if (own !== undefined && own !== true && !isOwnBrowser(own)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.tabs takes own as true, chrome or aside." });
+      return requests.tabs(paneId, own, signal);
     },
     driver: (panelId, key) => driver(panelId, key),
     async controlState(panelId, options) {

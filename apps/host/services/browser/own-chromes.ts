@@ -17,11 +17,11 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as z from "zod/mini";
 import { type ChromeComputers, type ChromeOffer, OWN_ANSWERS, OWN_CHROME, type OwnAnswer, type OwnChrome, type PageEnded, type Question } from "../../../../packages/wire/v1.ts";
-import type { Barred } from "../../../../packages/browser/gate.ts";
+import { type Barred, NO_TAB } from "../../../../packages/browser/gate.ts";
 import { hasOngoingWork, isAgentBusy, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
-import { isOwnBrowser, OWN_BROWSERS, type OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
+import { isOwnBrowser, type OpenTab, OWN_BROWSERS, type OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { privateStateRefusal, writePrivateState } from "../../platform/private-state.ts";
 import { readStateDocument } from "../../platform/state-document.ts";
@@ -379,12 +379,12 @@ export class OwnChromes {
   }
 
   /** The browser that an agent may work in, once its person has said so. It fails with what the agent is to know. `gone`: that one waits no longer. `browser`: the one that it is to be; without it the one that it goes on in (`before`), or the first that is not paused. */
-  async lets(pane: InPane, url: string, gone?: AbortSignal, browser?: OwnBrowserId, before?: string): Promise<string> {
+  async lets(pane: InPane, url: string | null, gone?: AbortSignal, browser?: OwnBrowserId, before?: string): Promise<string> {
     const all = [...this.usable()].filter(({ chrome }) => chrome.connected && (browser === undefined || chrome.browser === browser)), one = all.find(({ chrome }) => chrome.id === before) ?? all.find(({ chrome }) => !this.paused.has(chrome.id)) ?? all[0];
     if (!one) throw new BrowserPanelRefused("browser_own_none");
     if (this.paused.has(one.chrome.id)) throw new BrowserPanelRefused("browser_own_paused");
     const who = this.who(pane), asking = this.asking.get(who.terminal), yes = one.yes.find((its) => isAgent(its, who));
-    if (!this.options.sites.named(url)) throw new BrowserPanelRefused("browser_own_address");
+    if (url !== null && !this.options.sites.named(url)) throw new BrowserPanelRefused("browser_own_address");
     // one that nobody can tell opens another page by the yes to its turn
     if (!yes || (who.conversation === null ? !yes.turn || (yes.turn !== "on" && yes.about !== url) || isOther(yes, who) : !isSame(yes, who))) await this.asks(one, who, url, gone);
     // what they are asked for another conversation stands: this one may be heard of late
@@ -428,7 +428,7 @@ export class OwnChromes {
   }
 
   /** Asks them whether that one may work there, and goes on with their yes alone. Where they have said always it has that at once. */
-  private async asks(one: One, who: Who, url: string, gone?: AbortSignal): Promise<void> {
+  private async asks(one: One, who: Who, url: string | null, gone?: AbortSignal): Promise<void> {
     const { terminal, conversation, named } = who, { id, name } = one.chrome;
     if (this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
     let asking = this.asking.get(terminal);
@@ -540,6 +540,16 @@ export class OwnChromes {
     if (next !== Infinity) this.looks = setTimeout(() => { this.observe(); }, next).unref();
   }
 
+  /** Which tabs its person has open there themselves. */
+  async tabs(id: string): Promise<OpenTab[]> {
+    const chrome = this.all.get(id)?.chrome;
+    if (!(chrome instanceof BridgedChrome)) throw new BrowserPanelRefused(chrome ? "browser_own_tabs" : "browser_own_none");
+    // an extension from before opens a window for whatever it is asked, or says that it knows no such thing
+    const open = await chrome.tabs().catch((error: unknown) => { throw new BrowserPanelRefused(error instanceof NoChrome || chrome.is !== "ready" ? "browser_own_away" : "browser_own_tabs"); });
+    if (this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
+    return open;
+  }
+
   /** Opens a page in that one, for the agent in that `terminal`, or for its person themselves. */
   openPage(id: string, terminal?: string): OpenPage {
     return async (events, options) => {
@@ -548,7 +558,9 @@ export class OwnChromes {
       const { chrome } = one, opens = async (tries: number): ReturnType<OpenPage> => {
         // looked at before each try: they may have paused it since
         if (terminal !== undefined && this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
+        if (options?.of !== undefined && !(chrome instanceof BridgedChrome)) throw new BrowserPanelRefused("browser_own_tabs");
         return chrome.openPage(events, options).catch((error: unknown) => {
+          if (options?.of !== undefined && error instanceof Error && error.message === NO_TAB) throw new BrowserPanelRefused("browser_own_tab_gone");
           // its window was closed there while nobody could hear of it, and each yes of before is over with that
           const wasClosed = chrome.is === "ready" && error instanceof NoChrome && error.why === "closed";
           if (wasClosed && tries > 0 && (terminal === undefined || one.yes.some((yes) => yes.terminal === terminal))) return opens(tries - 1);

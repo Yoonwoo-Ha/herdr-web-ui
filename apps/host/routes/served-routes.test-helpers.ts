@@ -36,6 +36,7 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "browser-panels/:panel_id/control/hand-over": "POST",
   "browser-panels/:panel_id/control/input": "POST",
   "browser-panels/:panel_id/display": "POST",
+  "browser-panels/tabs": "POST",
   "cliproxy": "GET PUT DELETE",
   "cliproxy/callback": "POST",
   "cliproxy/login": "GET POST DELETE",

@@ -7,6 +7,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import * as z from "zod/mini";
+import type { OpenTab } from "../../../../packages/protocol/browser-control.ts";
 import type { OwnChrome } from "../../../../packages/wire/v1.ts";
 import { agreed, type Answer, type ByRelay, codeOf, fromChrome, type FromOvis, HEARD, Hello, holds, LATE, type Offer, offered, proves, written } from "../../../../packages/browser/bridge.ts";
 import { Line, watches } from "../../../../packages/browser/line.ts";
@@ -251,15 +252,19 @@ export class BridgedChrome {
     if (had) this.options.ended(line?.line.last);
   }
 
-  readonly openPage: OpenPage = async (events, options) => {
+  /** Has that asked of it, once it is here. */
+  private async reaches<T>(asks: (own: OwnBrowser<FarGate>) => Promise<T>): Promise<T> {
     await this.leaving?.over;
     if (!this.carrier) await inTime((this.awaited ??= Promise.withResolvers<void>()).promise, this.waits.back).catch(() => { throw new NoChrome("closed"); });
     const { line } = this;
     if (!line) throw new NoChrome("closed");
     clearTimeout(this.rest);
     this.own ??= ownBrowser({ mac: this.onMac, gate: (says) => new FarGate(line.line, () => this.serial += 1, says) });
-    try { return await this.own.openPage(events, options); } finally { this.rests(); }
-  };
+    try { return await asks(this.own); } finally { this.rests(); }
+  }
+  readonly openPage: OpenPage = (events, options) => this.reaches((own) => own.openPage(events, options));
+  /** The tabs that its person has open there themselves. */
+  tabs(): Promise<OpenTab[]> { return this.reaches((own) => own.tabs()); }
 
   /** No page may be open there any more: its window goes too then, in a while where an agent may want another one. `byPerson`: whoever sits there has ended it. */
   rests(byPerson = false): void {

@@ -40,7 +40,7 @@ const en = {
   itself: (at: string) => `Or open ${at} in that Chrome and press “Connect this Chrome” there.`,
   openChrome: "Open this PC’s Ovis in desktop Chrome to connect the extension.",
   adds: "Add Ovis's extension", addsHow: "How to install the Ovis extension", presses: "Press the Ovis button", pressesHow: "At the top right of this Chrome (or behind the puzzle icon). Leave this page open meanwhile.", compares: "Press “Connect” there", comparesHow: "Check that the popup shows this code:",
-  onlyOwn: (host: string) => `As you add the extension, Chrome says that it can read and change your data on all websites. It can, but it gives out only the tabs that Ovis opens. Other tabs, cookies and files it keeps back by itself, from Ovis too. Each conversation has to ask you first, until you say “Yes, always”. Your agents run as you on ${host}, so that question is a rule that Ovis keeps, not a lock.`,
+  onlyOwn: (host: string) => `As you add the extension, Chrome says that it can read and change your data on all websites. It can, but it gives out only the tabs that Ovis opens, also as a copy of one of yours, and what your open tabs are called and where they are. Your tabs themselves, cookies and files it keeps back by itself, from Ovis too. Each conversation has to ask you first, until you say “Yes, always”. Your agents run as you on ${host}, so that question is a rule that Ovis keeps, not a lock.`,
   awayOwn: "Offline now. Reconnects automatically once that Chrome is open.", endOwn: (tabs: number) => `${tabs === 0 ? "" : tabs === 1 ? "The tab that an agent has open there closes. " : `The ${tabs} tabs that agents have open there close. `}To use it again you connect it there once more. The extension stays in that Chrome until you remove it there.`,
 };
 export type Words = typeof en;
@@ -83,7 +83,7 @@ const ko: Words = {
   itself: (at) => `그 Chrome에서 Ovis(${at})를 열고 ‘이 Chrome 연결’을 누르면 바로 연결돼요.`,
   openChrome: "확장 프로그램을 연결하려면 데스크톱 Chrome에서 이 PC의 Ovis를 여세요.",
   adds: "Ovis 확장 프로그램을 추가하세요", addsHow: "Ovis 확장 프로그램 설치 방법", presses: "Ovis 버튼을 누르세요", pressesHow: "이 Chrome 오른쪽 위에 있어요. 안 보이면 퍼즐 버튼을 먼저 누르세요. 그동안 이 화면은 열어 두세요.", compares: "거기서 ‘연결’을 누르세요", comparesHow: "열린 창에도 같은 코드가 있는지 확인하세요:",
-  onlyOwn: (host) => `확장 프로그램을 추가할 때 Chrome은 그 프로그램이 모든 사이트의 데이터를 읽고 바꿀 수 있다고 알려 줘요. 그럴 수 있지만, 이 확장 프로그램은 Ovis가 연 탭만 내줘요. 다른 탭이나 쿠키, 파일은 Ovis에게도 스스로 막아요. ‘예, 항상’을 고르기 전에는 대화마다 처음 한 번 먼저 물어봐요. 에이전트는 ${host}에서 내 계정으로 일하므로, 물어보는 것은 잠금장치가 아니라 Ovis가 지키는 규칙이에요.`,
+  onlyOwn: (host) => `확장 프로그램을 추가할 때 Chrome은 그 프로그램이 모든 사이트의 데이터를 읽고 바꿀 수 있다고 알려 줘요. 그럴 수 있지만, 이 확장 프로그램은 Ovis가 연 탭(내 탭의 복사본 포함)과, 열려 있는 탭의 제목과 주소만 내줘요. 내 탭 자체와 쿠키, 파일은 Ovis에게도 스스로 막아요. ‘예, 항상’을 고르기 전에는 대화마다 처음 한 번 먼저 물어봐요. 에이전트는 ${host}에서 내 계정으로 일하므로, 물어보는 것은 잠금장치가 아니라 Ovis가 지키는 규칙이에요.`,
   awayOwn: "지금은 오프라인이에요. 그 Chrome이 열리면 알아서 다시 이어져요.", endOwn: (tabs) => `${tabs ? `에이전트가 거기에 열어 둔 탭 ${tabs}개가 닫혀요. ` : ""}다시 쓰려면 그 Chrome에서 한 번 더 연결해야 해요. 확장 프로그램은 그 Chrome에서 직접 지울 때까지 남아 있어요.`,
 };
 
@@ -125,7 +125,7 @@ const ja: Words = {
   itself: (at) => `その Chrome で ${at} を開き、「この Chrome を接続」を押すと、そのまま接続できます。`,
   openChrome: "拡張機能を接続するには、この PC の Ovis をパソコン版 Chrome で開いてください。",
   adds: "Ovis の拡張機能を追加します", addsHow: "Ovis 拡張機能のインストール方法", presses: "Ovis のボタンを押します", pressesHow: "この Chrome の右上にあります。見えないときはパズルアイコンを先に押してください。このページは開いたままにします。", compares: "そこで「接続」を押します", comparesHow: "開いたウィンドウにも同じコードがあるか確認してください：",
-  onlyOwn: (host) => `拡張機能を追加するとき、Chrome は、それがすべてのサイトのデータを読み取り、変更できると知らせます。それはできますが、この拡張機能が渡すのは、Ovis が開いたタブだけです。ほかのタブや Cookie、ファイルは、Ovis に対しても拡張機能自身が守ります。「はい、常に許可」を選ぶまでは、会話ごとに最初の 1 回は許可を求めます。エージェントは ${host} であなたのアカウントで動くので、許可を求めることはロックではなく、Ovis が守る決まりです。`,
+  onlyOwn: (host) => `拡張機能を追加するとき、Chrome は、それがすべてのサイトのデータを読み取り、変更できると知らせます。それはできますが、この拡張機能が渡すのは、Ovis が開いたタブ（あなたのタブのコピーを含む）と、開いているタブのタイトルとアドレスだけです。あなたのタブそのものや Cookie、ファイルは、Ovis に対しても拡張機能自身が守ります。「はい、常に許可」を選ぶまでは、会話ごとに最初の 1 回は許可を求めます。エージェントは ${host} であなたのアカウントで動くので、許可を求めることはロックではなく、Ovis が守る決まりです。`,
   awayOwn: "いまはオフラインです。その Chrome が開くと自動でつながります。", endOwn: (tabs) => `${tabs ? `エージェントがそこで開いているタブ ${tabs} 個が閉じます。` : ""}もう一度使うには、その Chrome でもう一度接続します。拡張機能は、その Chrome で自分で削除するまで残ります。`,
 };
 
@@ -167,7 +167,7 @@ const zh: Words = {
   itself: (at) => `也可以在那个 Chrome 里打开 ${at}，然后点击“连接这个 Chrome”。`,
   openChrome: "请在桌面版 Chrome 中打开这台电脑的 Ovis 来连接扩展程序。",
   adds: "添加 Ovis 的扩展程序", addsHow: "如何安装 Ovis 扩展程序", presses: "点击 Ovis 按钮", pressesHow: "在这个 Chrome 的右上角（或拼图图标里）。其间请保持此页面打开。", compares: "在那里点击“连接”", comparesHow: "确认弹出窗口里显示同样的代码：",
-  onlyOwn: (host) => `添加扩展程序时，Chrome 会提示它可以读取和更改你在所有网站上的数据。它确实可以，但这个扩展程序只交出 Ovis 打开的标签页。其他标签页、Cookie 和文件由它自己守住，对 Ovis 也一样。在你选择“是，始终允许”之前，每个对话第一次都会先问你。Agent 在 ${host} 上以你的账号运行，所以先问你这件事不是一道锁，而是 Ovis 遵守的规则。`,
+  onlyOwn: (host) => `添加扩展程序时，Chrome 会提示它可以读取和更改你在所有网站上的数据。它确实可以，但这个扩展程序只交出 Ovis 打开的标签页（包括你标签页的副本），以及已打开标签页的标题和地址。你的标签页本身、Cookie 和文件由它自己守住，对 Ovis 也一样。在你选择“是，始终允许”之前，每个对话第一次都会先问你。Agent 在 ${host} 上以你的账号运行，所以先问你这件事不是一道锁，而是 Ovis 遵守的规则。`,
   awayOwn: "现在离线。那个 Chrome 打开后会自动重连。", endOwn: (tabs) => `${tabs ? `Agent 在那里打开的 ${tabs} 个标签页会关闭。` : ""}要再次使用，需要在那个 Chrome 里重新连接。扩展程序会留在那个 Chrome 中，直到你自己在那里移除它。`,
 };
 
