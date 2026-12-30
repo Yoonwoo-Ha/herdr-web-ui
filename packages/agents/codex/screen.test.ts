@@ -28,6 +28,10 @@ it("finds the line for messages of a new conversation under the dots that drift 
   const own = (dot: string, words: string): string => `  >_ OpenAI Codex (v0.180.0)\n     ${dot}\n\n${words}\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
   expect(written(own("\x1b[2m⠈⠙\x1b[0m", "\x1b[1m›\x1b[0m real ⠁ draft \x1b[2m⠂\x1b[0m"))).toBe("real ⠁ draft");
   expect(written(own("\x1b[38;2;58;64;74m⠈⠙\x1b[0m", "\x1b[38;2;255;255;255m\x1b[48;2;65;69;76m› real ⠁ draft\x1b[0m\x1b[38;2;58;64;74m⠂\x1b[0m"))).toBe("real ⠁ draft");
+  // over the ground that the line has in a terminal of many colours they are of any grey, and what somebody wrote is of the colour of its sign
+  const ground = (line: string): string => own("\x1b[38;2;58;64;74m⠈⠙\x1b[0m", `\x1b[38;2;255;255;255m\x1b[48;2;65;69;76m\x1b[1m›\x1b[22m ${line}\x1b[38;2;139;141;145m⠁ \x1b[38;2;82;85;92m⠂\x1b[0m`);
+  expect(input(ground("\x1b[2mAsk Codex to do anything\x1b[22m"))).toBe("empty");
+  expect(written(ground("real ⠁ draft "))).toBe("real ⠁ draft");
   // its name in an answer is no new conversation: the signs in the line are somebody's
   expect(written("• It says >_ OpenAI Codex (v0.180.0) there.\n\n› real ⠁ draft\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n")).toBe("real ⠁ draft");
 });
