@@ -95,6 +95,8 @@ export const MAX_TYPED_TEXT = 4_096;
 /** the longest selector `click`, `type` and `read` take; a read names no element by a longer one */
 export const MAX_SELECTOR = 1_000;
 export const MAX_REASON = 160;
+/** so many files a field is given at a time, and so long a path of one may be */
+export const MAX_GIVEN = 20, MAX_PATH = 4_096;
 
 export type ControlHolder = "agent" | "person";
 
@@ -107,8 +109,8 @@ export interface ControlAgent {
 /** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length; and of a secret field, or one that nobody could ask about, neither that nor which it was. */
 export interface ControlAction {
   by: ControlHolder;
-  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "take-over" | "hand-over" | "hand-back";
-  /** the element clicked or typed into, as the page names it (its label or text), or the address opened */
+  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "give-files" | "take-over" | "hand-over" | "hand-back";
+  /** the element clicked or typed into, as the page names it (its label or text), the address opened, or the names of the files given, never where they lie */
   target?: string;
   chars?: number;
   /** why the agent handed the page over, in its own words (`handOverReason`) */
@@ -243,6 +245,8 @@ export type AgentAction =
   | { kind: "scroll"; dx?: number; dy: number }
   | { kind: "screenshot" }
   | { kind: "close-window" }
+  /** Gives the `file` of that ID, which a field asks for, these files of this PC, by their whole paths. */
+  | { kind: "give-files"; file: string; paths: string[] }
   | AnswerDialog;
 
 /** What whoever has the page says to the `dialog` of that ID: `accept` is its OK, or that the page may be left; `text` is for a prompt, which has its own `value` without. */
@@ -328,6 +332,11 @@ export function agentAction(value: unknown): AgentAction | null {
       return only(action, ["kind", "dx", "dy"]) && isDelta(dx) && isDelta(dy) ? { kind: "scroll", dx, dy } : null;
     }
     case "screenshot": case "close-window": return only(action, ["kind"]) ? { kind: action["kind"] } : null;
+    case "give-files": {
+      const { file, paths } = action;
+      if (!only(action, ["kind", "file", "paths"]) || !isText(file, 100) || !Array.isArray(paths) || paths.length === 0 || paths.length > MAX_GIVEN) return null;
+      return paths.every((path) => isText(path, MAX_PATH)) ? { kind: "give-files", file, paths: paths as string[] } : null;
+    }
     case "answer-dialog": return answerDialog(action);
     default: return null;
   }

@@ -707,6 +707,27 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await comes(() => driver.navigate(at("/")));
     await until("nothing waits there any more", async () => await page.locator(".agents h3", { hasText: /^응답 필요/ }).count() === 0);
   });
+  await check("an agent gives a form the files that it asks for, in a frame of another site too, and none that Ovis keeps to itself", async () => {
+    const before = form.said.length, says = async (...all: string[]): Promise<void> => { await until(all.join(), () => form.said.length >= before + all.length).catch(() => undefined); assert.deepEqual(form.said.slice(before), all); };
+    const cv = join(hub.home, "서류", "이력서.pdf"), secret = join(hub.home, "서류", ".env");
+    await Bun.write(cv, "on the PC");
+    await Bun.write(secret, "KEY=1");
+    await comes(() => driver.navigate(form.url));
+    const asks = async (): Promise<string> => { const pressed = await driver.click("#cv"); assert.ok(pressed.kind === "done" && pressed.file, JSON.stringify(pressed)); return pressed.file.id; };
+    const id = await asks();
+    await assert.rejects(driver.giveFiles(id, [secret]), /gives no page keys/);
+    const given = await driver.giveFiles(id, [cv]);
+    assert.ok(given.kind === "done" && !given.file, JSON.stringify(given));
+    await says("cv 이력서.pdf says on the PC");
+    await assert.rejects(driver.giveFiles(id, [cv]), /asks for that file any more/);
+    await driver.screenshot();
+    const framed = await driver.click({ x: 60, y: 530 });
+    assert.ok(framed.kind === "done" && framed.file, JSON.stringify(framed));
+    assert.match(framed.file.from, /^localhost/);
+    await driver.giveFiles(framed.file.id, [cv]);
+    await says("cv 이력서.pdf says on the PC", "beside 이력서.pdf says on the PC");
+    await comes(() => driver.navigate(at("/")));
+  });
   await check("a file on its way gets to the field that they chose it for, though a window comes in front meanwhile and asks something", async () => {
     const card = page.getByRole("dialog", { name: new URL(form.url).host }), before = form.said.length, held = Promise.withResolvers<void>(), pieces = "**/browser/pieces?*";
     await comes(() => driver.navigate(`${form.url}#hurries`));

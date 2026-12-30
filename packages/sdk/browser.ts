@@ -68,7 +68,7 @@ export interface BrowserCdp {
  * While a window that the page opened is open, every call is of the newest one, and says `window`. While a dialog of the page
  * is open it stands still: the call that it opened on answers with it, and any other than `answerDialog`, `closeWindow`,
  * `handOver`, `state` and `end` is refused with `browser_dialog_open`. Where a field of the page asks for a file, the call that
- * it asked on answers with `file`: the person alone gives one, once they have the page.
+ * it asked on answers with `file`: `giveFiles` gives it one, or the person does once they have the page.
  * While the person holds the page every call but `state` is refused with `browser_control_paused`, `read`, `screenshot`
  * and one that was under way included. Once the control has ended (by `end`, with its pane or the panel, or as nobody used the
  * page for three hours) every call is refused with `browser_control_ended`, one that was under way too.
@@ -95,6 +95,8 @@ export interface BrowserDriver {
   closeWindow(options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Answers the dialog that is open, by the ID in the `dialog` of an answer or of `state`: `accept` is its OK, or that the page may be left; `text` is for a prompt. */
   answerDialog(dialog: string, accept: boolean, options?: BrowserPanelOptions & { readonly text?: string | undefined }): Promise<ActionResult>;
+  /** Gives the field that asks for a file, by the ID in the `file` of an answer or of `state`, these files of this PC, by their whole paths: several only where it takes `many`. None that Ovis keeps to itself, as keys and `.env`. */
+  giveFiles(file: string, paths: readonly string[], options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Who holds the page and what was last done; no image (`screenshot` takes one), and no address or title while the person holds it, nor while their yes for their own Chrome does not hold. */
   state(options?: ControlStateOptions): Promise<ControlState>;
   /**
@@ -243,6 +245,11 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
       answerDialog(dialog, accept, options) {
         const { text, signal } = checked(options, ANSWER_KEYS, "browser.answerDialog") ?? {};
         return act({ kind: "answer-dialog", dialog: requireText(dialog, "dialog", "browser.answerDialog"), accept, ...(text === undefined ? {} : { text }) }, signal);
+      },
+      giveFiles(file, paths, options) {
+        const { signal } = checked(options, SIGNAL_KEYS, "browser.giveFiles") ?? {};
+        if (!Array.isArray(paths) || paths.length === 0) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.giveFiles requires at least one path." });
+        return act({ kind: "give-files", file: requireText(file, "file", "browser.giveFiles"), paths: paths.map((path: string) => requireText(path, "path", "browser.giveFiles")) }, signal);
       },
       state: (options) => state(panelId, options, "browser.state", key),
       async handOver(given, options) {

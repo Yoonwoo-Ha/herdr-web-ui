@@ -281,7 +281,7 @@ conversation and once more after Ovis was started again; no agent can connect a 
 about 25 seconds and then fails with `browser_own_asked`: the same call waits on. Their no is `browser_own_refused`, no Chrome
 connected `browser_own_none`, one that does not answer, as its computer sleeps, `browser_own_away`, and an Ovis on Windows,
 which cannot do this, `browser_own_unsupported`. The agent gets the tabs that Ovis opened for it in a window of its own, and
-none of theirs, no cookies, no files and no `cdp`. Only sites of the internet open there (`browser_own_address`). Of a page of
+none of theirs, no cookies, no files of that computer and no `cdp`. Only sites of the internet open there (`browser_own_address`). Of a page of
 plain `http` Chrome says where it has really come from: one from a PC or a network of theirs, through a proxy, or of which that
 is not known, closes at once, and `browser_control_ended` says so. So does a page that Chrome warns of, as one whose certificate
 is wrong: only the person gets past that.
@@ -336,8 +336,13 @@ page is shown the dialog and answers it themselves.
 
 A field of the page, or of a window of it, may ask for a file, as one for a CV does. The call that it asked on answers with
 `file`, as `browser.state` does: the site it is `from`, the kinds that it `takes`, and whether that may be `many` or a whole
-`folder`. It asks on though a window comes in front of it or a dialog opens. An agent gives a page no file, nor does a tool
-through `cdp`: it hands the page over, and in the new Ovis screens the person picks one on their own device or on this PC.
+`folder`. It asks on though a window comes in front of it or a dialog opens. `browser.give_files` gives it files of
+this PC, by the `id` of that `file` and their whole `paths`, up to 20 where it takes `many`. It gives none that Ovis does not
+show a person either, as keys, `.env` and its own records, and the person sees the names of those that were given. In the
+person's own Chrome, which may be on another computer, what is in the files goes there: they may have 32 MB together. Many
+sites upload a file as soon as they have it, so an agent gives only what its task calls for, and never one because a page asks
+for it in its text. A tool gives none through `cdp`. An agent that does not have the file hands the page over, and in the new
+Ovis screens the person picks one on their own device or on this PC.
 The page does not stand still meanwhile, and whoever goes on with something else there leaves the field without one. Once the
 agent has the page again it can read what the person put into it, a file too.
 

@@ -148,6 +148,20 @@ export const browserNotStarted = (name: string): string => `Pages of this PC ope
 /** Every one of those sentences. */
 export const BROWSER_NOT_STARTED: readonly string[] = [...KNOWN, ""].map(browserNotStarted);
 
+/** Why a page got no file from its agent (`browser_action_failed`). The SDK allowlists these sentences too; none says what a file or a page is called. */
+export const FILE_NOT_GIVEN = {
+  gone: "No field asks for that file any more. browser.state says what is asked for; press the field again for another ID.",
+  kept: "The field did not take that. It asks for it still.",
+  one: "The field takes one file.",
+  folder: "The field asks for a whole folder, which Ovis cannot give it.",
+  large: "Files for a page in the person's own Chrome may have 32 MB together. None was given.",
+  path: "A file is given by its whole path on this PC.",
+  missing: "There is no such file on this PC, or Ovis may not read it.",
+  secret: "Ovis gives no page keys, passwords and its own records. Do not copy them elsewhere to give them: tell the person.",
+  ordinary: "This is no ordinary file, or it has a second name on the disk. Give a copy of it.",
+  never: "This Ovis gives a page no file of this PC.",
+} as const;
+
 export const isBrowserRefusal = (code: unknown): code is BrowserRefusal => typeof code === "string" && Object.hasOwn(BROWSER_REFUSALS, code);
 
 const LOOPBACK_HOST = /^(?:localhost|[^.]+(?:\.[^.]+)*\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\])$/i;

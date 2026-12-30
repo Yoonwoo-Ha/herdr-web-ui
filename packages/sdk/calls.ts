@@ -35,6 +35,7 @@ export const SDK_CALLS = {
   "browser.control": PAGE,
   "browser.display": PAGE,
   "browser.end": PAGE,
+  "browser.give_files": PAGE,
   "browser.hand_over": PAGE,
   "browser.navigate": PAGE,
   "browser.open": PAGE,

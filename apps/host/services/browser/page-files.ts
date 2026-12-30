@@ -7,6 +7,8 @@
 import { begins } from "../../../../packages/browser/cdp.ts";
 import { fileFieldScript, noFileScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import type { PageFile } from "../../../../packages/protocol/browser-control.ts";
+import { DialogOpen } from "./page-dialogs.ts";
+import { TooLarge } from "./page-file-parts.ts";
 import type { Chrome } from "./page-frames.ts";
 
 /** What a field takes is told up to so many letters: one that takes more kinds is said to take any. */
@@ -43,7 +45,7 @@ export class PageFiles {
     /** its own frame */
     private readonly page: string,
     /** has a field take files: over once Chrome says that it has, or as a dialog opens, until which is closed Chrome says nothing: the field has them by then. It fails where that field has gone with its page */
-    private readonly takes: (params: Record<string, unknown>, sessionId: string) => Promise<void>,
+    private readonly takes: (params: { readonly files: readonly string[]; readonly objectId: string }, sessionId: string, agent?: AbortSignal) => Promise<void>,
     /** told as one asks, or does no more */
     private readonly changed: () => void,
   ) {}
@@ -108,8 +110,9 @@ export class PageFiles {
   /**
    * Gives those files to the field that asks with that `id`, or none, in the `document` that is there now, and says whether it has
    * them. The page reads them from the disk whenever it wants to: `gone` is told once it has no more use for them.
+   * `agent`: an agent gives them, for as long as that lasts. It fails where a dialog is in the way of that, or they are too large to go there.
    */
-  async gives(id: string, files: readonly string[], document: string, gone: () => void): Promise<boolean> {
+  async gives(id: string, files: readonly string[], document: string, gone: () => void, agent?: AbortSignal): Promise<boolean> {
     const { asking } = this, file = this.asked(), given: Given = { document, gone };
     if (!asking || file?.id !== id || (files.length > 1 && !file.many)) return false;
     if (files.length === 0) {
@@ -121,10 +124,11 @@ export class PageFiles {
     // before it has them: it may be gone with them by the time that Chrome says so
     this.given.add(given);
     // the field itself, and not its number: another site counts from the beginning, and a field there may have that one by now
-    try { await this.takes({ files, objectId: asking.objectId }, asking.sessionId); } catch {
+    try { await this.takes({ files, objectId: asking.objectId! }, asking.sessionId, agent); } catch (error) {
       asking.answered = false;
       this.given.delete(given);
       if (this.asking === asking) this.changed();
+      if (error instanceof DialogOpen || error instanceof TooLarge) throw error;
       return false;
     }
     if (this.asking === asking) this.drops();

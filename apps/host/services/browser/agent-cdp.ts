@@ -93,7 +93,7 @@ const ENDS: ReadonlySet<unknown> = new Set(["mouseReleased", "keyUp", "touchEnd"
 const BEHIND = "A window that the page opened stands in front of this one. Use that, or close it first.";
 
 const COOKIES = "An agent's connection reads no cookie: the agent profile's sign-ins stay in the browser.";
-const UPLOADS = "An agent's connection sends no file of this PC to a page.";
+const UPLOADS = "An agent's connection sends no file of this PC to a page: browser.give_files does.";
 /** Commands refused by name, with why, rather than as unknown. */
 const REFUSED: ReadonlyMap<string, string> = new Map([
   ["Network.getAllCookies", COOKIES], ["Network.getCookies", COOKIES], ["Page.getCookies", COOKIES], ["Storage.getCookies", COOKIES],

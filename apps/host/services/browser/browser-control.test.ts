@@ -4,7 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { KEY_HEADER, PERSON_HOLD_MS, type AgentAction, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
+import { agentAction, KEY_HEADER, PERSON_HOLD_MS, type AgentAction, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { BROWSER_CONTROL_END_REASONS, BROWSER_REFUSALS, browserNotStarted } from "../../../../packages/protocol/browser-panel.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../../packages/protocol/opencode-session.ts";
@@ -15,6 +15,7 @@ import { type BrowserPanelRefused, BrowserPanels, type PanelRefusal } from "./br
 import { type ControlledPage, IsFile, NotStarted, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { ActionFailed } from "./page-acts.ts";
 import { DialogOpen } from "./page-dialogs.ts";
+import { TooLarge } from "./page-file-parts.ts";
 import type { InputCall } from "./page-input.ts";
 import { coming, fakePage, fakeWire, inputLines } from "./page-wire.test-helpers.ts";
 import { conversation, pane, pc, roster, talks } from "./roster.test-helpers.ts";
@@ -115,13 +116,13 @@ function pages() {
 const TWO_TABS = [pane("w1:p1", "w1:t1", "term-a"), pane("w1:p2", "w1:t2", "term-b"), pane("w1:p3", "w1:t3", "term-c")];
 const ofIts = (more: Partial<HerdrPane>): HerdrPane[] => [{ ...TWO_TABS[0]!, ...more }, ...TWO_TABS.slice(1)];
 
-async function setup(dir: string, open: OpenPage, localSnapshot?: () => Promise<SessionSnapshot>, cdp = false) {
+async function setup(dir: string, open: OpenPage, localSnapshot?: () => Promise<SessionSnapshot>, cdp = false, hands?: (path: string) => Promise<string>) {
   let machines = [pc(TWO_TABS)];
   let clock = 1_000;
   let keys = 0;
   const asks: [string, boolean, string | undefined][] = [];
   const panels = new BrowserPanels({ stateDir: dir, machines: () => machines, now: () => clock, localSnapshot });
-  const controls: BrowserControls = new BrowserControls({ panels, machines: () => machines, openPage: open, now: () => clock, newKey: () => `key-${++keys}-secret`, localSnapshot: localSnapshot ?? (async () => machines[0]!.snapshot ?? roster([])), conversation, cdp, asks: (paneId, waiting) => { asks.push([paneId, waiting, controls.askedBy(paneId)?.reason]); } });
+  const controls: BrowserControls = new BrowserControls({ panels, machines: () => machines, openPage: open, now: () => clock, newKey: () => `key-${++keys}-secret`, localSnapshot: localSnapshot ?? (async () => machines[0]!.snapshot ?? roster([])), conversation, cdp, hands, asks: (paneId, waiting) => { asks.push([paneId, waiting, controls.askedBy(paneId)?.reason]); } });
   const page = await panels.open({ machineId: "local", paneId: "w1:p1", url: "http://localhost:5173/" });
   await panels.open({ machineId: "local", paneId: "w1:p2", url: "http://localhost:5173/" });
   return {
@@ -1951,6 +1952,57 @@ it("tells the agent that a field asks for a file now, and nobody but the person 
   page.opens("https://accounts.example/");
   expect(await control(true)).toMatchObject({ window: true, file });
 }));
+
+describe("files that an agent gives a field", () => {
+  const file: PageFile = { id: "3", from: "jobs.example", takes: ".pdf" }, at = { kind: "done", url: "http://localhost:5173/", title: "Test page" } as const;
+  /** a page whose field asks for that, and a PC that gives only what lies in `/a/` */
+  const asking = (run: (given: Awaited<ReturnType<typeof setup>> & { page: ControlledPage; given: unknown[]; act: (paths: string[], id?: string) => Promise<unknown>; why: (paths: string[], id?: string) => Promise<string> }) => Promise<void>) => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages(), all = await setup(dir, fake.open, undefined, false, async (path) => { if (!path.startsWith("/a/")) throw new ActionFailed("Ovis does not open that."); return `/real${path}`; });
+    const { key } = await all.controls.start(all.panelId, "w1:p1"), page = fake.opened[0]! as ControlledPage, given: unknown[] = [];
+    let asked: PageFile | undefined = file;
+    page.file = () => asked;
+    page.gives = async (id, paths) => { given.push([id, paths]); asked = undefined; return true; };
+    const act = (paths: string[], id = "3") => all.controls.act(all.panelId, key, { kind: "give-files", file: id, paths });
+    await run({ ...all, page, given, act, why: (paths, id) => act(paths, id).then(() => "given", (error: unknown) => error instanceof ActionFailed ? error.message : String((error as { code?: string }).code)) });
+  });
+
+  it("go to it from where they really are, and the person is told their names alone", () => asking(async ({ controls, panelId, given, act }) => {
+    expect(await act(["/a/my/cv.pdf"])).toEqual(at);
+    expect(given).toEqual([["3", ["/real/a/my/cv.pdf"]]]);
+    expect((await controls.state(panelId)).control!.last_action).toEqual({ by: "agent", kind: "give-files", target: "cv.pdf", at: 1_000 });
+    expect(controls.beside("w1:p1")!.acts.at(-1)).toMatchObject({ kind: "give-files", name: "cv.pdf", ends: "done" });
+  }));
+
+  it("are refused, and none of them goes there, where another field asks, it takes one, it wants a folder, or one of them is not to be given", () => asking(async ({ page, given, why }) => {
+    expect(await why(["/a/cv.pdf"], "2")).toContain("No field asks for that file any more");
+    expect(await why(["/a/cv.pdf", "/a/b.pdf"])).toBe("The field takes one file.");
+    page.file = () => ({ ...file, folder: true });
+    expect(await why(["/a/cv.pdf"])).toContain("a whole folder");
+    page.file = () => ({ ...file, many: true });
+    expect(await why(["/a/cv.pdf", "/etc/secret"])).toBe("Ovis does not open that.");
+    expect(given).toEqual([]);
+    page.gives = async () => false;
+    expect(await why(["/a/cv.pdf"])).toContain("asks for it still");
+    page.gives = async () => { throw new TooLarge(); };
+    expect(await why(["/a/cv.pdf"])).toContain("32 MB");
+    page.gives = async () => { throw new DialogOpen(); };
+    expect(await why(["/a/cv.pdf"])).toBe("browser_dialog_open");
+  }));
+
+  it("are on their way no longer once a person takes the page, and none goes there while they have it", () => asking(async ({ controls, panelId, page, given, why }) => {
+    const began = Promise.withResolvers<AbortSignal>();
+    page.gives = (_id, _paths, _gone, agent) => { began.resolve(agent!); return new Promise(() => undefined); };
+    const over = why(["/a/cv.pdf"]), signal = await began.promise;
+    controls.take(panelId);
+    expect([await over, signal.aborted, await why(["/a/cv.pdf"]), given]).toEqual(["browser_control_paused", true, "browser_control_paused", []]);
+  }));
+});
+
+it("takes files to give only by an ID and paths, and not too many", () => {
+  const files = (more: object) => agentAction({ kind: "give-files", file: "3", paths: ["/a"], ...more });
+  expect(files({})).toEqual({ kind: "give-files", file: "3", paths: ["/a"] });
+  for (const no of [{ file: "" }, { file: 3 }, { paths: [] }, { paths: "/a" }, { paths: [""] }, { paths: [1] }, { paths: Array(21).fill("/a") }, { paths: ["a".repeat(4_097)] }, { more: 1 }]) expect([no, files(no)]).toEqual([no, null]);
+});
 
 describe("a dialog that the page opens", () => {
   const confirm: PageDialog = { id: "7", kind: "confirm", from: "shop.example", says: "Pay 30?" }, prompt: PageDialog = { id: "8", kind: "prompt", from: "shop.example", says: "Your name?", value: "" };

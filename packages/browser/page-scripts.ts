@@ -30,6 +30,8 @@ function script<Given extends readonly unknown[]>(name: string, takes: z.ZodMini
 }
 const same = (name: string, text: string): Script => script(name, z.tuple([]), () => text)();
 /** What stands in a text as it is may be nothing but a number. */
+/** So long a part of a file may be, as base64. */
+const MOST_PART = 400_000;
 const words = z.string().check(z.maxLength(MAX_SELECTOR)), count = z.int().check(z.gte(0)), point = z.number();
 
 /** The address and the title of the page. */
@@ -369,5 +371,27 @@ export const chooseScript = script("choose", z.tuple([words]), (value) => `(() =
 
 /** What a field wants that asks for a file (page-files.ts), and whose site it is on. */
 export const fileFieldScript = same("file-field", "function () { return { from: location.host, takes: this.accept, many: this.multiple, folder: this.webkitdirectory }; }");
+/**
+ * A part of a file for a field in a Chrome that has none of this PC's files: so its bytes go there, and wait beside the page until all of
+ * them are there. `set`: what they are given together. Whatever waited there of another one is dropped.
+ */
+export const filePartScript = script("file-part", z.tuple([z.string().check(z.regex(/^[\w-]{1,64}$/)), count, z.string().check(z.maxLength(MOST_PART), z.regex(/^[A-Za-z0-9+/]*={0,2}$/))]), (set, nth, part) => `function () {
+  if (globalThis.ovisFiles?.set !== "${set}") globalThis.ovisFiles = { set: "${set}", parts: [] };
+  (ovisFiles.parts[${nth}] ??= []).push(Uint8Array.from(atob("${part}"), (one) => one.charCodeAt(0)));
+}`);
+/** Gives the field all of that `set`, as if they had been picked there, and says whether it has them: each file by its name, its kind, when it was changed and how long it is. */
+export const giveFilesScript = script("give-files", z.tuple([z.string().check(z.regex(/^[\w-]{1,64}$/)), z.array(z.tuple([z.string().check(z.maxLength(MAX_SELECTOR)), z.string().check(z.maxLength(200)), count, count]))]), (set, files) => `function () {
+  const held = globalThis.ovisFiles, has = new DataTransfer();
+  globalThis.ovisFiles = undefined;
+  if (this.type !== "file" || held?.set !== "${set}") return false;
+  for (const [nth, [name, type, lastModified, size]] of ${JSON.stringify(files)}.entries()) {
+    const file = new File(held.parts[nth] ?? [], name, { type, lastModified });
+    if (file.size !== size) return false;
+    has.items.add(file);
+  }
+  this.files = has.files;
+  for (const type of ["input", "change"]) this.dispatchEvent(new Event(type, { bubbles: true, composed: type === "input" }));
+  return true;
+}`);
 /** Tells it that nobody picked one, as a browser does. */
 export const noFileScript = same("no-file", `function () { this.dispatchEvent(new Event("cancel", { bubbles: true })); }`);

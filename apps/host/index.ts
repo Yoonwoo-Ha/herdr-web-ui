@@ -14,6 +14,7 @@ import { RelayReceiptIds } from "./services/machines/machine-relay.ts";
 import { nextHost } from "./services/machines/next-pcs.ts";
 import { randomUUID } from "node:crypto";
 import { OrderSequence } from "./platform/order-sequence.ts";
+import { stateDirNames } from "./platform/update-state.ts";
 import { accessSync, chmodSync, constants, lstatSync, rmSync, statSync } from "node:fs";
 import { serverUrl } from "./herdr-core/core-lock.ts";
 import { nextOvis } from "./herdr-core/next.ts";
@@ -37,6 +38,7 @@ import { SeenStore } from "./services/notify/seen.ts";
 import { BrowserControls } from "./services/browser/browser-control.ts";
 import { ownChromes } from "./services/browser/own-reached.ts";
 import { BrowserPanels } from "./services/browser/browser-panels.ts";
+import { handsOf } from "./services/browser/page-hands.ts";
 import { AGENT_BROWSER_DIR, AgentBrowser } from "./services/browser/headless-page.ts";
 import { nextPages } from "./services/browser/next-pages.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
@@ -713,6 +715,8 @@ export function createServer(
       conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null), openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage, cdp: true,
       toolConnected: () => options.telemetry?.host.count("browser_agent_tool"),
       lastPress: () => lastPressOf(preferences.get().settings),
+      // of a machine that this server stands for no file is on this PC
+      ...hcMachine() === null ? { hands: handsOf([stateDir, ...Object.values(stateDirNames(process.env))]) } : {},
       asks: core.handedChanged }) : null;
   if (browserPanels) machines?.subscribe((event) => {
     if (event.type === "machines") {

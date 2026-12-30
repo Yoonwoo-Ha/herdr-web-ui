@@ -607,6 +607,7 @@ export async function invokeSurface(
     case "browser.screenshot":
     case "browser.close_window":
     case "browser.answer_dialog":
+    case "browser.give_files":
     case "browser.hand_over":
     case "browser.end": {
       const driver = target.browser.driver(args.panelId, args.controlKey);
@@ -634,6 +635,7 @@ export async function invokeSurface(
         case "browser.screenshot": return driver.screenshot({ signal });
         case "browser.close_window": return driver.closeWindow({ signal });
         case "browser.answer_dialog": return driver.answerDialog(args.dialog, args.accept, { text: args.text, signal });
+        case "browser.give_files": return driver.giveFiles(args.file, args.paths, { signal });
         case "browser.hand_over": return { control: await driver.handOver(args.reason, { signal }), wait: `ovis sdk follow ${args.panelId}` };
         case "browser.end":
           await driver.end({ signal });

@@ -11,6 +11,10 @@ import type { SdkCallName } from "./calls.ts";
 /** `name`: the write this is, as the SDK calls it (calls.ts). */
 type Ask = <T>(url: string, init: RequestInit, name?: SdkCallName) => Promise<T>;
 
+const NAMES: Readonly<Record<AgentAction["kind"], SdkCallName>> = {
+  navigate: "browser.navigate", read: "browser.read", click: "browser.click", type: "browser.type", press: "browser.press", scroll: "browser.scroll", screenshot: "browser.screenshot",
+  "close-window": "browser.close_window", "give-files": "browser.give_files", "answer-dialog": "browser.answer_dialog",
+};
 const FROM_APP = { "x-herdr-machine": "1" };
 const read = (signal?: AbortSignal): RequestInit => ({ method: "GET", cache: "no-store", ...(signal && { signal }) });
 const post = (body: unknown, headers: Record<string, string>, signal?: AbortSignal): RequestInit => ({
@@ -58,7 +62,7 @@ export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
       return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}), ...(own ? { own } : {}) } satisfies StartControlRequest, {}, signal), "browser.control");
     },
     async act(id: string, key: string, action: AgentAction, signal?: AbortSignal): Promise<ActionResult> {
-      return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), `browser.${action.kind === "close-window" ? "close_window" : action.kind === "answer-dialog" ? "answer_dialog" : action.kind}`)).result;
+      return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), NAMES[action.kind])).result;
     },
     async handOver(id: string, key: string, reason: string, signal?: AbortSignal): Promise<BrowserControl> {
       return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${HAND_OVER_SEGMENT}`), post({ reason }, { [KEY_HEADER]: key }, signal), "browser.hand_over")).control;

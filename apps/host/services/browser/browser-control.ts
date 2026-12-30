@@ -18,8 +18,9 @@
  * and says so; its agent is refused any other at once, but to answer, to close the window in front, to hand the page over or
  * to end the control.
  *
- * A field that asks for a file (page-files.ts) holds nobody up. A person who has the page gives it one; an agent gives none, and is
- * told of it, to hand the page over or go on: then the field gets none.
+ * A field that asks for a file (page-files.ts) holds nobody up. Whoever has the page gives it one: a person picks it, and an agent,
+ * which is told of it, names files of this PC (`give-files`), of which it can give none that a person could not. Where it goes on
+ * with something else the field gets none.
  *
  * While a person holds the page its agent is told nothing of it either: a read, a screenshot and what came of an action
  * under way are refused as a click is. A page they took (`take`), or that its agent handed over with a reason (`handOver`),
@@ -56,7 +57,7 @@ import {
   type ActionResult, type AgentAction, type BrowserControl, type ControlAction, type ControlFrame,
   type ControlHolder, type ControlStarted, type ControlState, type PersonInput,
 } from "../../../../packages/protocol/browser-control.ts";
-import { BROWSER_CONTROL_END_REASONS, browserNotStarted } from "../../../../packages/protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, browserNotStarted, FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { AgentCdp, type CdpSocket } from "./agent-cdp.ts";
@@ -101,6 +102,8 @@ export interface BrowserControlsOptions {
   toolConnected?: (() => void) | undefined;
   /** who does the last press, as the person has set it by now */
   lastPress?: (() => ControlHolder) | undefined;
+  /** where the file at a path of this PC stands that an agent gives a page. It fails, in words for that agent, where no page may have it; without it none is given */
+  hands?: ((path: string) => Promise<string>) | undefined;
   /** told as an agent in the pane begins to wait for its person in a page that it handed over, and as such a wait ends (`askedBy`) */
   asks?: ((paneId: string, waiting: boolean) => void) | undefined;
 }
@@ -760,6 +763,10 @@ export class BrowserControls implements PanelPages {
       try {
         const does = agentDoes(action, {
           turn: () => this.agentTurn(control, admitted), isIts: () => control.turn === admitted.turn && control.keyHash === admitted.keyHash, signal: stop.signal, act, own: control.own !== undefined,
+          hands: async (path) => {
+            if (!this.options.hands) throw new ActionFailed(FILE_NOT_GIVEN.never);
+            return this.options.hands(path);
+          },
           saw: () => control.seen, seen: (saw) => { control.seen = saw; }, sends: (sent) => { control.sent = sent; }, did: (...what) => { this.did(control, act, ...what); },
         });
         await does.catch(() => undefined);

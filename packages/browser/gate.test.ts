@@ -2,7 +2,7 @@ import { describe, expect, jest, test } from "bun:test";
 import { Cdp, type CdpReply, type Message } from "./cdp.ts";
 import { Gate, type Standing } from "./gate.ts";
 import { type Sites, sites } from "./sites.ts";
-import { whereScript, WORLD } from "./page-scripts.ts";
+import { filePartScript, giveFilesScript, whereScript, WORLD } from "./page-scripts.ts";
 
 const settles = async (): Promise<void> => { for (let turn = 0; turn < 30; turn += 1) await Promise.resolve(); };
 const HOME = "http://home.test/", SITE = "https://shop.test/", OUT = "chrome-extension://it/out";
@@ -139,7 +139,9 @@ describe("what the gate lets through", () => {
     stand.heard();
     await stand.call("Page.navigate", { url: SITE }, session);
     await stand.call("Runtime.evaluate", { expression: whereScript, returnByValue: true }, session);
-    expect(stand.asked.map(({ method, sessionId }) => [method, sessionId])).toEqual([["Page.navigate", real], ["Runtime.evaluate", real]]);
+    // what is in a file goes there by scripts of Ovis's own; a file of that computer is named to nobody (below)
+    for (const functionDeclaration of [filePartScript("a", 0, "YQ=="), giveFilesScript("a", [["cv.pdf", "application/pdf", 1, 1]])]) await stand.call("Runtime.callFunctionOn", { objectId: "1", functionDeclaration, returnByValue: true }, session);
+    expect(stand.asked.map(({ method, sessionId }) => [method, sessionId])).toEqual([["Page.navigate", real], ["Runtime.evaluate", real], ["Runtime.callFunctionOn", real], ["Runtime.callFunctionOn", real]]);
     stand.heard();
     for (const [method, params] of [
       ["Runtime.evaluate", { expression: "document.cookie" }], ["Runtime.evaluate", { expression: String(whereScript) }], ["Runtime.evaluate", { expression: whereScript, includeCommandLineAPI: true }],

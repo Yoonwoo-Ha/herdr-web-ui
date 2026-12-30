@@ -6,7 +6,7 @@
  * chosen: one opens (`#extras`), one stands open (`#days`). What came of it stands in `#says`, and is told to `said`: of a
  * file its name and what it says, by which it was read, and of all keys F2. It has one to save as well (`#receipt`). Its
  * terms (`/terms`, and the link `#terms`, in a window) ask for a yes before anything else. At the address `#hurries` that
- * window comes by itself a moment after somebody was to pick a file.
+ * window comes by itself a moment after somebody was to pick a file, and at `#asks` the page itself asks something then.
  */
 const LOOK = String.raw`<!doctype html><meta charset="utf-8"><style>
   body { margin: 0; font: 16px "Noto Sans KR", sans-serif; color: #1c2430; background: #f4f6fb; } body > * { position: absolute; left: 20px; box-sizing: border-box; margin: 0; }
@@ -32,7 +32,7 @@ const FORM = (beside: string): string => String.raw`${LOOK}<title>Order</title><
   onkeydown = ({ key }) => { if (key === "F2") say(key); };
   cv.onchange = async () => say("cv " + await filesOf(cv));
   cv.oncancel = () => say("no cv");
-  cv.onclick = () => { if (location.hash === "#hurries") setTimeout(open, 1000, "/terms", "terms"); };
+  cv.onclick = () => { if (location.hash === "#hurries") setTimeout(open, 1000, "/terms", "terms"); if (location.hash === "#asks") setTimeout(() => confirm("이 파일로 할까요?"), 300); };
   onmessage = ({ data }) => say("beside " + data);
   onload = () => { fetch("/loaded", { method: "POST" }); };
 </script>`;

@@ -20,6 +20,7 @@ import { AGENT_CALL_WAIT_MS, CALL_WAIT_MS, type Cdp, type CdpEvent, type CdpRepl
 import { DialogOpen, Dialogs, WindowDialogs } from "./page-dialogs.ts";
 import type { Downloads, Saves } from "./page-downloads.ts";
 import { notesLists, openField, type OpenField } from "./page-fields.ts";
+import { putFiles } from "./page-file-parts.ts";
 import { PageFiles } from "./page-files.ts";
 import { Frames } from "./page-frames.ts";
 import { inDots, type InputCall } from "./page-input.ts";
@@ -112,7 +113,7 @@ export interface ControlledPage extends PageWindow {
    * them still and has them. Over once it has, however long that takes: while a dialog is open Chrome gives it none. `gone` is told once
    * the page has no more use for them.
    */
-  gives(file: string, paths: readonly string[], gone: () => void): Promise<boolean>;
+  gives(file: string, paths: readonly string[], gone: () => void, /** an agent gives them, for as long as that lasts */ agent?: AbortSignal): Promise<boolean>;
   /** whether a file that one of them saves is on its way */
   isSaving(): boolean;
   /** the last thing that one of them did and no picture shows, until somebody has read it */
@@ -304,7 +305,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   const gone = new AbortController();
   /** Chrome for it and its frames: a call fails at once where it has closed, as Chrome does not answer what comes as it closes. */
   const chrome = { on: cdp.on.bind(cdp), call: async (...given: Parameters<Cdp["call"]>) => { gone.signal.throwIfAborted(); return cdp.call(...given); } };
-  const files = new PageFiles(chrome, targetId, (params, on) => does("DOM.setFileInputFiles", params, Infinity, on, true), () => onChange?.());
+  const files = new PageFiles(chrome, targetId, (params, on, agent) => far ? puts(params, on, agent) : does("DOM.setFileInputFiles", { ...params }, Infinity, on, true), () => onChange?.());
   const frames = new Frames(chrome, targetId, sessionId, (on) => {
     if (mac) notesLists(chrome, on);
     const heard = [
@@ -333,14 +334,25 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
    * what a person asks for, or a window: over once Chrome has taken it, however long that takes, unless it is to fail after `waitMs`.
    * Where another page comes meanwhile it is over as well, or `surely` only by Chrome's own answer, which is there LATE_MS after that
    */
-  const does = async (method: string, params: Record<string, unknown> = {}, waitMs = Infinity, on = sessionId, surely = false): Promise<void> => {
+  const does = async (...given: Parameters<typeof told>): Promise<void> => { await told(...given); };
+  /** the same, with what Chrome answers: nothing where it was over before that */
+  const told = async (method: string, params: Record<string, unknown> = {}, waitMs = Infinity, on = sessionId, surely = false): Promise<Record<string, unknown> | undefined> => {
     gone.signal.throwIfAborted();
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const over = (dialog: boolean): void => { if (dialog || !surely) resolve(); else setTimeout(() => reject(new Error("another page came")), LATE_MS); };
-    const drop = cdp.forward(method, params, on, (reply) => { if ("error" in reply) reject(new Error(reply.error.message)); else resolve(); }, waitMs);
+    const { promise, resolve, reject } = Promise.withResolvers<Record<string, unknown> | undefined>();
+    const over = (dialog: boolean): void => { if (dialog || !surely) resolve(undefined); else setTimeout(() => reject(new Error("another page came")), LATE_MS); };
+    const drop = cdp.forward(method, params, on, (reply) => { if ("error" in reply) reject(new Error(reply.error.message)); else resolve(reply.result); }, waitMs);
     under.set(over, on);
     return promise.finally(() => { under.delete(over); drop(); });
   };
+  /** Files for a field in a Chrome that is far away. A person's go on their way behind a dialog that opens meanwhile; an agent has to answer that first, and gives them anew. */
+  const puts = ({ files, objectId }: { readonly files: readonly string[]; readonly objectId: string }, on: string, agent?: AbortSignal): Promise<void> => putFiles(files, async (script) => {
+    const answer = await told("Runtime.callFunctionOn", { objectId, functionDeclaration: script, returnByValue: true }, Infinity, on, true);
+    if (answer?.["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
+    return (answer?.["result"] as { value?: unknown } | undefined)?.value;
+  }, () => {
+    agent?.throwIfAborted();
+    if (agent && dialogs.first()) throw new DialogOpen();
+  });
   /** what only the page itself can say or draw */
   const said = async <T>(ask: () => Promise<T>): Promise<T> => {
     if (dialogs.first()) throw new DialogOpen();
@@ -803,7 +815,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     screenshot: () => seen({ format: "png" }),
     opened: (anew) => said(() => openField(frames, view, mac, anew)),
     file: () => files.asked(),
-    gives: (id, paths, gone) => files.gives(id, paths, document, gone),
+    gives: (id, paths, gone, agent) => files.gives(id, paths, document, gone, agent),
     close: onClose,
   };
 }
