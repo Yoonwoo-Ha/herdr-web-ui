@@ -4,9 +4,9 @@
  */
 import { basename } from "node:path";
 import { randomUUID } from "node:crypto";
-import { findElementScript, findRefElementScript, focusedScript, readRefsPageScript, selectElementScript } from "../../../../packages/browser/page-scripts.ts";
+import { axElementScript, axListScript, findElementScript, findListScript, findRefElementScript, focusedScript, keptScript, readRefsPageScript, type Script, selectScript } from "../../../../packages/browser/page-scripts.ts";
 import { isKept } from "../../../../packages/browser/sites.ts";
-import { type ActionResult, type AgentAction, type ControlAction, MAX_READ_ELEMENTS, MAX_READ_TEXT, type PageRead } from "../../../../packages/protocol/browser-control.ts";
+import { type ActionResult, type AgentAction, type ControlAction, type OptionChoice, MAX_READ_ELEMENTS, MAX_READ_TEXT, type PageRead } from "../../../../packages/protocol/browser-control.ts";
 import { ELEMENT_REFUSALS, FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
 import { BrowserPanelRefused } from "./browser-panels.ts";
 import { inTime } from "./chrome-cdp.ts";
@@ -27,6 +27,8 @@ const SAYS_MS = 1_000;
 /** So much is told of the names of the files that it gives. */
 const MOST_NAMES = 200;
 const GONE = "That dialog is not open any more. browser.state says what is.";
+/** How the gate of the person's own Chrome (gate.ts) begins to say that it has no such script: an extension there may be older than this Ovis. */
+const NO_SCRIPT = /^Runtime\.(?:evaluate|callFunctionOn) is not for/;
 /** How such an action asks something of the window that it was done in. */
 type Asks = <T>(ask: (page: PageWindow) => Promise<T>) => Promise<T>;
 
@@ -159,7 +161,6 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
       did("navigate", { target: action.url });
       return done();
     case "hover":
-    case "select":
     case "click": {
       if ("selector" in action || "ref" in action) {
         const name = await pointAt(asks, action, send, knows, signal);
@@ -194,6 +195,36 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
       did("type", { chars, ...(name === undefined ? {} : { target: name }) });
       return led();
     }
+    case "select": {
+      type Said = { name?: string; facts?: ActFacts; error?: keyof typeof ELEMENT_REFUSALS };
+      /** What the page says to one of the scripts for it, each of which goes there only while the agent has the page. */
+      const says = async (script: Script, may?: () => void, node?: Node): Promise<Said> => {
+        const said = await asks(() => {
+          const asksFirst = may ?? ((): void => { its.turn(); });
+          const runs = node ? onNode(page, node, script, asksFirst) : page.evaluateInWorld?.(script, asksFirst, may !== undefined) ?? (asksFirst(), page.evaluate(script));
+          its.sends(runs.then(() => undefined, () => undefined));
+          return runs;
+        }).catch((error: unknown) => {
+          throw its.own && error instanceof Error && NO_SCRIPT.test(error.message) ? new ActionFailed(ELEMENT_REFUSALS.extension) : error;
+        }) as Said, { facts, error } = said;
+        if (facts) knows(facts);
+        if (error) throw new ActionFailed(ELEMENT_REFUSALS[error], error === "stale" || error === "not_found" ? "missing" : error === "hidden" || error === "covered" ? error : undefined);
+        return said;
+      };
+      // a dialog that opens here is in the way of it: nothing is chosen, now or once that is answered
+      const node = "ref" in action ? nodeOf(page, action.ref, action.snapshot_id) : undefined;
+      // that read has told of no option where it stands
+      if (node && "index" in action) throw new ActionFailed(ELEMENT_REFUSALS.no_index);
+      const { name } = await says(node ? axListScript : findListScript("ref" in action ? [action.ref, action.snapshot_id ?? "", page.document()] : [action.selector]), undefined, node);
+      const option: OptionChoice = "value" in action ? { value: action.value } : "label" in action ? { label: action.label } : { index: action.index };
+      /** it is on its way: a dialog that opens from then on is what came of it, and answers for it */
+      let sent = false;
+      await says(selectScript(option), () => { its.turn(); sent = true; }).catch((error: unknown) => { if (!sent || !(error instanceof DialogOpen)) throw error; });
+      // a page that goes elsewhere for it, or asks something, has taken it
+      if (!whole.dialog() && await asks(() => (page.evaluateInWorld?.(keptScript) ?? page.evaluate(keptScript)).catch(() => true)) === false) throw new ActionFailed(ELEMENT_REFUSALS.kept);
+      did("select", name ? { target: name } : {});
+      return led();
+    }
     case "press":
       goesThere((field) => isNamed(action.key) ? { secret: field.secret, name: action.key } : field);
       await send(...pressed(action.key));
@@ -211,38 +242,46 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
   }
 }
 
-type Target = Extract<AgentAction, { kind: "click" | "hover" | "select" } & ({ selector: string } | { ref: string })>;
-type Found = { x: number; y: number; name: string; facts?: ActFacts } | { error: "not_found" | "stale" | "hidden" | "covered" | "not_select" | "no_option"; facts?: ActFacts };
+/** A node that a ref of the accessibility tree names, for as long as that is the latest read of this document. */
+interface Node { readonly id: number; readonly still: () => boolean }
+/** None where the latest read was of the page itself, which knows its refs. */
+function nodeOf(page: PageWindow, ref: string, snapshot = ""): Node | undefined {
+  const tree = trees.get(page);
+  if (!tree) return undefined;
+  const id = tree.nodes[Number(ref.slice(2)) - 1], still = (): boolean => trees.get(page) === tree && tree.document === page.document();
+  if (!page.onNode || !id || (snapshot && tree.snapshot !== snapshot) || !still()) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
+  return { id, still };
+}
+const onNode = (page: PageWindow, { id, still }: Node, script: Script, may: () => void): Promise<unknown> => page.onNode!(id, script, () => {
+  may();
+  if (!still()) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
+});
+
+type Target = Extract<AgentAction, { kind: "click" | "hover" } & ({ selector: string } | { ref: string })>;
+type Found = { x: number; y: number; name: string; facts?: ActFacts } | { error: "not_found" | "stale" | "hidden" | "covered"; facts?: ActFacts };
 
 async function pointAt(asks: Asks, target: Target, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void, signal: AbortSignal): Promise<string> {
   const selector = "selector" in target ? target.selector : null, ref = "ref" in target ? target.ref : "", snapshot = "snapshot_id" in target ? target.snapshot_id ?? "" : "";
   let verify: (() => void) | undefined;
   const found = await asks(async (page) => {
-    const tree = trees.get(page), document = page.document();
+    const node = ref ? nodeOf(page, ref, snapshot) : undefined, document = page.document();
     verify = () => {
       signal.throwIfAborted();
-      if (page.document() !== document || (ref && trees.get(page) !== tree)) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
+      if (page.document() !== document || (node && !node.still())) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
     };
-    if (ref && tree) {
-      const node = tree.nodes[Number(ref.slice(2)) - 1];
-      if (!page.onNode || !node || (snapshot && tree.snapshot !== snapshot) || tree.document !== page.document()) return { error: "stale" };
-      return page.onNode(node, target.kind === "select" ? target.value : null, verify);
-    }
-    const script = target.kind === "select" ? selectElementScript(selector, ref, snapshot, page.document(), target.value)
-      : selector === null ? findRefElementScript(ref, snapshot, page.document()) : findElementScript(selector);
-    return page.evaluateInWorld?.(script, signal) ?? page.evaluate(script);
+    if (node) return onNode(page, node, axElementScript(null), verify);
+    const script = selector === null ? findRefElementScript(ref, snapshot, page.document()) : findElementScript(selector);
+    return page.evaluateInWorld?.(script, verify) ?? page.evaluate(script);
   }) as Found;
   if (found.facts) knows(found.facts);
   const name = selector ?? ref;
   if ("error" in found) {
-    if (found.error === "not_select") throw new ActionFailed(ELEMENT_REFUSALS.not_select);
-    if (found.error === "no_option") throw new ActionFailed(ELEMENT_REFUSALS.no_option, "missing");
     const message = found.error === "stale" || (ref && found.error === "not_found") ? ELEMENT_REFUSALS.stale
       : found.error === "covered" ? "Another element covers " + name + "."
         : found.error === "hidden" ? name + " is not shown." : "No element matches " + name + ".";
     throw new ActionFailed(message, found.error === "covered" ? "covered" : found.error === "hidden" ? "hidden" : "missing");
   }
-  if (target.kind !== "select") verify?.();
+  verify?.();
   if (target.kind === "hover") await send(hovered(found.x, found.y));
   if (target.kind === "click") await send(...clicked(found.x, found.y));
   return found.facts ? found.facts.name ?? "" : found.name;

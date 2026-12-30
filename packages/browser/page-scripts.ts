@@ -5,7 +5,7 @@
  * scripts/browser-control-live.ts and scripts/browser-page-live.ts run them in a real Chrome.
  */
 import * as z from "zod/mini";
-import { MAX_SELECTOR } from "../protocol/browser-control.ts";
+import { MAX_OPTION, MAX_READ_LABEL, MAX_READ_OPTIONS, MAX_SELECTOR } from "../protocol/browser-control.ts";
 
 /** Those that keep something there, or are asked in a frame, have a world of their own beside the page's, which sees nothing of it. They keep it under the same name. */
 export const WORLD = "ovis";
@@ -18,7 +18,10 @@ export type Script = Text;
 export const isScript = (given: unknown): given is Script => given instanceof Text;
 
 const KNOWN = new Map<string, (given: unknown) => Script | undefined>();
-/** The one of that name, where it takes what it is `given`: an extension of Ovis's own has its text from here, and never from a server. */
+/**
+ * The one of that name, where it takes what it is `given`: an extension of Ovis's own has its text from here, and never from a server. That
+ * may be an older one. So a script that is to do something else than it did gets another name, which an older extension refuses.
+ */
 export const scriptOf = (name: string, given: unknown): Script | undefined => KNOWN.get(name)?.(given);
 function script<Given extends readonly unknown[]>(name: string, takes: z.ZodMiniType<Given>, text: (...given: Given) => string): (...given: Given) => Script {
   const writes = (...given: Given): Script => new Text(text(...given), { script: name, given });
@@ -186,6 +189,29 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
   return { url: location.href, title: document.title, text: text.slice(0, ${maxText}), cut: text.length > ${maxText}, elements, facts };
 })()`);
 
+/** What stands in a list as the page shows it: an option that it hides nobody can choose. */
+const OPTIONS = String.raw`
+  const isShown = (option) => ![option, option.parentElement].some((one) => getComputedStyle(one).display === "none");
+  const wordsOf = (text) => text.replace(/\s+/g, " ").trim();
+  // all by which one is told from another
+  // in two short numbers: a page may have many long ones, and each is kept from a read to the choice
+  const saysOf = (option) => {
+    let one = 7, other = 11;
+    for (const text of [option.value, option.label, option.parentElement?.localName === "optgroup" ? option.parentElement.label : null]) {
+      one = Math.imul(one ^ (text === null ? -1 : text.length), 0x9e3779b1);
+      for (let at = 0; at < (text ?? "").length; at += 1) {
+        one = Math.imul(one ^ text.charCodeAt(at), 0x01000193);
+        other = Math.imul(other + text.charCodeAt(at), 0x5bd1e995) ^ (other >>> 13);
+      }
+    }
+    return one + ":" + other;
+  };
+`;
+/** So many options are told of each list in a read of more than that list, and what each takes of MAX_READ_OPTIONS beside its words. */
+const MOST_LISTED = 50, EACH_OPTION = 40;
+/** For each list so much of that is kept for the one that is chosen there, of which so many letters are told where there is no more. */
+const FOR_CHOSEN = 80, SHORT_LABEL = 39;
+
 /**
  * The page read used by the ref-based browser driver. It keeps the same selector
  * data as `readPageScript`, while also storing the current element map in Ovis's
@@ -206,7 +232,42 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
   };
   const drawn = (element) => shown(element) && element.checkVisibility({ opacityProperty: true });
   ${HINTS}
-  const controls = [...root.querySelectorAll(${JSON.stringify(CONTROLS.join(", "))})].filter((element) => element.matches(${JSON.stringify(CONTROLS[0])}) ? shown(element) : drawn(element)), candidates = [];
+  ${OPTIONS}
+  let room = 0;
+  const told = new Map(), cut = (text, most = ${MAX_READ_LABEL}) => text.length > most ? text.slice(0, most) + "…" : text;
+  const optionsOf = (list) => {
+    const most = list === root ? Infinity : ${MOST_LISTED}, options = [];
+    let more = 0, chosen = false, full = false;
+    // of those too that are only counted: one that comes in the place of such a one later is another one
+    told.set(list, new Map([...list.options].map((one, index) => [index, saysOf(one)])));
+    for (const [index, option] of [...list.options].entries()) {
+      if (!isShown(option)) continue;
+      // the one that is chosen is told wherever it stands and whatever room is left, and of several the first
+      const first = option.selected && !chosen;
+      if (!first && (full || (options.length >= most && !option.selected))) { more += 1; continue; }
+      const { value, parentElement: group } = option, one = { index, label: cut(wordsOf(option.label)) };
+      if (value.length <= ${MAX_OPTION}) one.value = value;
+      if (group.localName === "optgroup") one.group = cut(wordsOf(group.label));
+      if (option.selected) one.selected = true;
+      if (option.matches(":disabled")) one.disabled = true;
+      const takes = ${EACH_OPTION} + one.label.length + (one.value ?? "").length + (one.group ?? "").length;
+      if (!full && takes <= room) room -= takes;
+      else {
+        full = true;
+        if (!first) { more += 1; continue; }
+        if (takes > ${FOR_CHOSEN}) {
+          one.label = cut(one.label, ${SHORT_LABEL});
+          delete one.value;
+          delete one.group;
+        }
+      }
+      chosen ||= first;
+      options.push(one);
+    }
+    return { options, ...more > 0 && { more_options: more }, ...list.multiple && { multiple: true } };
+  };
+  // a list that is read alone is told of itself
+  const controls = [...root.localName === "select" ? [root] : [], ...root.querySelectorAll(${JSON.stringify(CONTROLS.join(", "))})].filter((element) => element.matches(${JSON.stringify(CONTROLS[0])}) ? shown(element) : drawn(element)), candidates = [];
   const tell = (some) => {
     for (const element of some) {
       if (candidates.length >= ${maxElements}) return;
@@ -219,6 +280,7 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
   ranked.forEach(tell);
   if (candidates.length < ${maxElements}) tell(hintsBeside(controls));
   candidates.sort(([one], [other]) => one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  room = ${MAX_READ_OPTIONS} - candidates.filter(([element]) => element.localName === "select").length * ${FOR_CHOSEN};
   const refs = new Map(), elements = candidates.map(([element, selector], index) => {
     const ref = "@e" + (index + 1);
     refs.set(ref, element);
@@ -227,12 +289,13 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
     if (role !== null) found.role = role;
     if (type !== null) found.type = type;
     if (element.getAttribute("href") !== null) found.href = element.href;
+    if (element.localName === "select") Object.assign(found, optionsOf(element));
     return found;
   });
   const clean = (value) => value.replace(/\\s+/g, " ").trim().slice(0, 120).replace(/["\\\\]/g, "\\\\$&");
   const quote = String.fromCharCode(34);
   const snapshot = elements.map(({ ref, tag, role, name }) => ref + " " + (role || tag) + (name ? " " + quote + clean(name) + quote : "")).join("\\n");
-  globalThis.__ovisBrowserRefs = { snapshot: ${JSON.stringify(snapshotId)}, document: ${JSON.stringify(documentId)}, elements: refs };
+  globalThis.__ovisBrowserRefs = { snapshot: ${JSON.stringify(snapshotId)}, document: ${JSON.stringify(documentId)}, elements: refs, told };
   const seen = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
   if (root === document.body) for (let at = walk.nextNode(), left = ${MOST_WALKED}; at && seen.length < ${MOST_SEEN} && left > 0; at = walk.nextNode(), left -= 1) {
     if (!at.matches("h1, h2, h3, h4, p, li, td, label, a, button, input, textarea, select") || seen.some(([one]) => one.contains(at)) || !shown(at)) continue;
@@ -244,7 +307,7 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
 })()`);
 
 /** All targets use the same visibility and hit test, including AX nodes in a shadow root. */
-const atElement = (value: string | null) => `
+const POINTS = `
   ${HELPERS}
   ${FACTS}
   if (!element || !element.isConnected || element.nodeType !== 1) return { error: "not_found" };
@@ -260,18 +323,7 @@ const atElement = (value: string | null) => `
     if (!top || (top !== at && !at.contains(top))) return { error: "covered", facts };
     at = root.host;
   }
-  const value = ${JSON.stringify(value)};
-  if (value !== null) {
-    if (element.localName !== "select" || element.matches(":disabled")) return { error: "not_select", facts };
-    const option = [...element.options].find((one) => one.value === value && !one.matches(":disabled"));
-    if (!option) return { error: "no_option", facts };
-    if (!option.selected || element.selectedOptions.length !== 1) {
-      element.selectedIndex = option.index;
-      for (const type of ["input", "change"]) element.dispatchEvent(new Event(type, { bubbles: true, composed: type === "input" }));
-    }
-  }
-  return { x, y, name: facts.name ?? "", facts };
-`;
+`, POINT = `return { x, y, name: facts.name ?? "", facts };`, AT_ELEMENT = `${POINTS} ${POINT}`;
 const bySelector = (selector: string) => `
   let element;
   try { element = document.querySelector(${JSON.stringify(selector)}); } catch { return { error: "not_found" }; }
@@ -283,13 +335,145 @@ const byRef = (ref: string, snapshotId: string, documentId: string) => `
 `;
 
 export const findElementScript = script("find", z.tuple([words]), (selector) =>
-  `(() => { ${bySelector(selector)} ${atElement(null)} })()`);
+  `(() => { ${bySelector(selector)} ${AT_ELEMENT} })()`);
 export const findRefElementScript = script("find-ref", z.tuple([refWords, refWords, refWords]), (ref, snapshotId, documentId) =>
-  `(() => { ${byRef(ref, snapshotId, documentId)} ${atElement(null)} })()`);
-export const selectElementScript = script("select-option", z.tuple([z.nullable(words), refWords, refWords, refWords, words]), (selector, ref, snapshotId, documentId, value) =>
+  `(() => { ${byRef(ref, snapshotId, documentId)} ${AT_ELEMENT} })()`);
+/**
+ * What an Ovis before this one asks for a choice, which an extension may be newer than: it goes on as it did there. This one chooses by
+ * `findListScript` and `selectScript`.
+ */
+const chosenAsBefore = (value: string) => `
+  if (element.localName !== "select" || element.matches(":disabled")) return { error: "not_select", facts };
+  const option = [...element.options].find((one) => one.value === ${JSON.stringify(value)} && !one.matches(":disabled"));
+  if (!option) return { error: "no_option", facts };
+  if (!option.selected || element.selectedOptions.length !== 1) {
+    element.selectedIndex = option.index;
+    for (const type of ["input", "change"]) element.dispatchEvent(new Event(type, { bubbles: true, composed: type === "input" }));
+  }
+`;
+const atElement = (value: string | null): string => value === null ? AT_ELEMENT : `${POINTS} ${chosenAsBefore(value)} ${POINT}`;
+/** The same for a node of the accessibility tree. `value`: of the option that an Ovis before chooses there. */
+export const axElementScript = script("ax-element", z.tuple([z.nullable(words)]), (value) => `function () { const element = this; ${atElement(value)} }`);
+script("select-option", z.tuple([z.nullable(words), refWords, refWords, refWords, words]), (selector, ref, snapshotId, documentId, value) =>
   `(() => { ${selector === null ? byRef(ref, snapshotId, documentId) : bySelector(selector)} ${atElement(value)} })()`);
-export const axElementScript = script("ax-element", z.tuple([z.nullable(words)]), (value) =>
-  `function () { const element = this; ${atElement(value)} }`);
+
+/** Why nobody could choose from a list just now, once it is brought into view: nothing where somebody could. */
+const USABLE = String.raw`
+  const whyNot = (list) => {
+    if (!list.isConnected) return "not_found";
+    list.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    const box = list.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0 || getComputedStyle(list).visibility !== "visible") return "hidden";
+    if (list.matches(":disabled")) return "disabled";
+    for (let at = list; at; ) {
+      const root = at.getRootNode(), top = root.elementFromPoint(Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1), Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1));
+      if (!top || (top !== at && !at.contains(top))) return "covered";
+      at = root.host;
+    }
+    return undefined;
+  };
+`;
+const FOUND_LIST = `
+  if (!list?.isConnected) return { error: "not_found" };
+  if (list.localName !== "select") return { error: "not_select", facts: factsOf(list) };
+  const before = list.getBoundingClientRect(), error = whyNot(list), box = list.getBoundingClientRect();
+  const facts = { ...factsOf(list), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
+  if (error) return { error, facts };
+  globalThis.__ovisList = { list, root: list.getRootNode(), told, path: selectorOf(list), label: labelOf(list) };
+  list.focus({ preventScroll: true });
+  return { name: labelOf(list), facts };
+`;
+/**
+ * Gives the keyboard to the `<select>` that a selector names, or a ref of the latest read with its snapshot and document, for `selectScript`.
+ * That is asked by itself: a page may fill the list as it gets the keyboard, or open a dialog, and this ends only once somebody has answered.
+ */
+export const findListScript = script("find-list", z.tuple([z.union([z.tuple([words]), z.tuple([refWords, refWords, refWords])])]), (target) => `(() => {
+  ${HELPERS}
+  ${FACTS}
+  ${OPTIONS}
+  ${USABLE}
+  const [name, snapshot, its] = ${JSON.stringify(target)};
+  globalThis.__ovisList = undefined;
+  let list, told;
+  if (its === undefined) {
+    try { list = document.querySelector(name); } catch { list = null; }
+    // its index is of the latest read too, where that had this list
+    told = globalThis.__ovisBrowserRefs?.told.get(list);
+  } else {
+    const state = globalThis.__ovisBrowserRefs;
+    if (!state || state.document !== its || (snapshot !== "" && state.snapshot !== snapshot)) return { error: "stale" };
+    list = state.elements.get(name);
+    told = state.told.get(list);
+  }
+  ${FOUND_LIST}
+})()`);
+/** The same for a list that the accessibility tree has. */
+export const axListScript = same("find-list-node", `function () {
+  ${HELPERS}
+  ${FACTS}
+  ${OPTIONS}
+  ${USABLE}
+  const list = this, told = undefined;
+  globalThis.__ovisList = undefined;
+  ${FOUND_LIST}
+}`);
+
+const choice = z.union([z.strictObject({ value: z.string().check(z.maxLength(MAX_OPTION)) }), z.strictObject({ label: z.string().check(z.maxLength(MAX_OPTION)) }), z.strictObject({ index: count })]);
+/**
+ * Chooses an option of the list that was found last. No menu opens for it: on a Mac that is one of the system, which hears no key of the
+ * DevTools Protocol. All of it is one turn of the page, so what was looked at is what is chosen from. It runs in Ovis's own world, where
+ * the page has put nothing in the place of what sets an option, and the page hears of it as of a person's choice. Whether it keeps that
+ * `keptScript` says. An index names the option that the
+ * latest read found there, in that very element: none that has come in its place, and none of a list that this read did not have.
+ */
+export const selectScript = script("select", z.tuple([choice]), (option) => `(() => {
+  ${OPTIONS}
+  ${USABLE}
+  const { list, root, told, path, label: called } = globalThis.__ovisList ?? {}, wanted = ${JSON.stringify(option)};
+  globalThis.__ovisList = globalThis.__ovisChosen = undefined;
+  if (!list) return { error: "not_found" };
+  const error = whyNot(list);
+  if (error) return { error };
+  // a Mac may write the same Korean in other letters than the page
+  const same = (text) => wordsOf(text.normalize("NFC")), label = wanted.label === undefined ? undefined : same(wanted.label), all = [...list.options];
+  if (wanted.index !== undefined && (!told || (all[wanted.index] && saysOf(all[wanted.index])) !== told.get(wanted.index))) return { error: "changed" };
+  const found = all.filter((one, index) => (label !== undefined ? same(one.label) === label : wanted.value !== undefined ? one.value === wanted.value : index === wanted.index) && isShown(one));
+  if (found.length !== 1) return { error: found.length === 0 ? "no_option" : "ambiguous" };
+  const [option] = found, others = all.filter((one) => one.selected && one !== option);
+  if (option.matches(":disabled")) return { error: "option_disabled" };
+  globalThis.__ovisChosen = { list, option, root, path, called, id: list.id, name: list.name, value: option.value, says: saysOf(option) };
+  if (option.selected && others.length === 0) return {};
+  if (list.multiple) for (const one of others) one.selected = false;
+  option.selected = true;
+  for (const type of ["input", "change"]) list.dispatchEvent(new Event(type, { bubbles: true, composed: type === "input" }));
+  return {};
+})()`);
+
+/** So long a page has to put back what was chosen. */
+const SETTLES_MS = 50;
+/**
+ * Whether the page has kept what `selectScript` chose last, and that alone, once it has drawn itself anew: React puts another option back
+ * as it hears of the choice, Vue a moment later. It is asked by itself: a page that goes elsewhere for the choice answers no more, and has
+ * taken it. Where the list is another element by then it is known by its ID, or by its name, and
+ * where those are of several or it has none by its place and what the page calls it. One that is gone says nothing.
+ */
+export const keptScript = same("kept", `(async () => {
+  ${HELPERS}
+  ${FACTS}
+  ${OPTIONS}
+  const chosen = globalThis.__ovisChosen;
+  globalThis.__ovisChosen = undefined;
+  if (!chosen) return true;
+  await new Promise((resolve) => { setTimeout(resolve, ${SETTLES_MS}); });
+  let { list, option, root, path, called, id, name, value, says } = chosen;
+  if (!list.isConnected) {
+    const those = [...root.querySelectorAll("select")].filter((one) => id ? one.id === id : name ? one.name === name : !one.id && !one.name && labelOf(one) === called);
+    list = (id || name) && those.length === 1 ? those[0] : those.find((one) => one === root.querySelector(path));
+    if (!list) return true;
+  }
+  const now = [...list.options].filter((one) => one.selected);
+  return now.length === 1 && (option.isConnected && list.contains(option) ? now[0] === option && option.value === value : saysOf(now[0]) === says);
+})()`);
 
 /** The `facts` of what has the keyboard, null where nothing has it. */
 export const focusedScript = same("focused", `(() => {

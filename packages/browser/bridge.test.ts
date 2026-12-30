@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { toBase64Url } from "../crypto/base64url.ts";
 import { agreed, Answer, codeOf, fromChrome, fromOvis, Hello, type Offer, offered, offerIn, proofOf, proves, written } from "./bridge.ts";
 import type { Message } from "./cdp.ts";
-import { findElementScript, isScript, whereScript } from "./page-scripts.ts";
+import { findElementScript, findListScript, isScript, selectScript, whereScript } from "./page-scripts.ts";
 
 const PAGE = "https://ovis.test:7317/settings/browser?at=own-chrome", OFFER: Offer = { v: 1, key: `${"A".repeat(43)}=`, secret: "s".repeat(22), name: "home-pc" };
 const keyPair = async (): Promise<{ own: CryptoKey; key: string }> => {
@@ -74,9 +74,17 @@ describe("what is said on the line", () => {
     expect(String(heard?.params?.["expression"])).toBe(String(script));
     for (const name of ["source", "functionDeclaration"]) expect(String(over({ method: "x", params: { [name]: whereScript } })?.params?.[name])).toBe(String(whereScript));
   });
+  test("has the choice of an option by its name and what is chosen, with a list by its selector or its ref", () => {
+    for (const script of [findListScript(["#country"]), findListScript(["@e1", "snap-1", "doc-1"]), selectScript({ label: "\uB300\uD55C\uBBFC\uAD6D" }), selectScript({ index: 2 })]) {
+      const params = { expression: script, contextId: 7, returnByValue: true, awaitPromise: true, userGesture: true }, said = JSON.parse(written({ cdp: { id: 1, method: "Runtime.evaluate", params } })) as { cdp: Message };
+      expect(said.cdp.params!["expression"]).toEqual(script.called);
+      const heard = over({ id: 1, method: "Runtime.evaluate", params })?.params?.["expression"];
+      expect([isScript(heard), String(heard)]).toEqual([true, String(script)]);
+    }
+  });
   test("has no script that is not known, nor one that is given what it does not take, nor any in other words", () => {
     const heard = (expression: unknown): unknown => (fromOvis(JSON.stringify({ cdp: { id: 1, method: "Runtime.evaluate", params: { expression } } })) as { cdp: Message }).cdp.params!["expression"];
-    for (const no of [{ script: "nobody knows", given: [] }, { script: "find", given: [1] }, { script: "find", given: ["#a", "#b"] }, { script: "where", given: ["); alert(1"] }, { script: "constructor", given: [] }, { script: "__proto__", given: [] }]) expect(heard(no)).toBeUndefined();
+    for (const no of [{ script: "nobody knows", given: [] }, { script: "find", given: [1] }, { script: "find", given: ["#a", "#b"] }, { script: "where", given: ["); alert(1"] }, { script: "select", given: [{ value: "a", index: 1 }] }, { script: "find-list", given: [["#a", "b"]] }, { script: "select", given: [{ index: "0); alert(1" }] }, { script: "constructor", given: [] }, { script: "__proto__", given: [] }]) expect(heard(no)).toBeUndefined();
     // the gate hears of these as they are, and lets neither through (gate.test.ts)
     for (const no of ["alert(1)", { text: "alert(1)" }, ["alert(1)"]]) expect(isScript(heard(no))).toBe(false);
   });

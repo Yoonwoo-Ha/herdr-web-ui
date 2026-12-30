@@ -151,8 +151,18 @@ export const BROWSER_NOT_STARTED: readonly string[] = [...KNOWN, ""].map(browser
 /** Safe to repeat through the SDK without exposing field content or a page address. */
 export const ELEMENT_REFUSALS = {
   stale: "That reference is stale. Read the page again.",
-  not_select: "Choose an enabled select element.",
-  no_option: "No enabled option has that value.",
+  not_found: "No element of the page matches that. Read the page again.",
+  not_select: "That is no <select> element. Click a list that the page has made itself, then the option in it.",
+  hidden: "That list is not shown.",
+  covered: "Another element covers that list.",
+  disabled: "That list is disabled.",
+  changed: "The latest read did not find that option at that index of this list. Read the page again before you name one by its index.",
+  no_option: "The list has no such option. browser.read says which it has, each with its value, label and index.",
+  no_index: "The accessibility tree tells no index of an option. Name it by its value or label, or read the page without accessibility.",
+  ambiguous: "Several options of the list are called that. Name the one by its index.",
+  option_disabled: "That option is disabled.",
+  kept: "The page did not keep that choice, though it may have acted on it. Read the page before you try again.",
+  extension: "The Ovis extension in that browser is too old to choose an option. The person has to update it there.",
 } as const;
 
 /** Why a page got no file from its agent (`browser_action_failed`). The SDK allowlists these sentences too; none says what a file or a page is called. */

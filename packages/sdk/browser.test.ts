@@ -325,6 +325,29 @@ describe("client.browser control", () => {
     await expect(fails("/home/me/.env is a secret")).rejects.toMatchObject({ message: "The page did not do it." });
   });
 
+  it("chooses an option of a list by its value, label or index, in the list that a selector or a ref names", async () => {
+    const page = { url: "u", title: "t", text: "x", cut: false, elements: [], snapshot_id: "snap-1" };
+    const { calls, browser, transport } = wire(Response.json({ result: { kind: "read", page } }), ...Array.from({ length: 6 }, () => Response.json(DONE)));
+    const driver = browser.driver(PANEL.id, "k-secret");
+    await driver.read();
+    expect(await driver.select("#country", { label: "\uB300\uD55C\uBBFC\uAD6D" })).toEqual(DONE.result as never);
+    // the snapshot of its latest read, or the one given
+    await driver.select({ ref: "@e1" }, { value: "" });
+    await driver.select({ ref: "@e1", snapshotId: "snap-0" }, { index: 0 });
+    for (const option of [{}, { value: "a", index: 1 }, { index: -1 }]) expect(() => driver.select("#country", option as never)).toThrow("exactly one of value, label or index");
+    await using client = createOvisClient({ transport });
+    const keyed = { panelId: PANEL.id, controlKey: "k-secret" };
+    for (const given of [{ selector: "#country", value: "" }, { ref: "@e2", snapshotId: "snap-2", label: "\uB300\uD55C\uBBFC\uAD6D" }, { ref: "@e2", index: 0 }]) expect(await invokeSurface(client, "browser.select", { ...keyed, ...given })).toEqual(DONE.result);
+    for (const given of [{ value: "a" }, { selector: "#a", ref: "@e1", value: "a" }, { selector: "#a", snapshotId: "s", value: "a" }, { selector: "#a" }, { selector: "#a", value: "a", label: "A" }, { selector: "#a", index: -1 }, { selector: "#a", index: 0.5 }]) {
+      await expect(invokeSurface(client, "browser.select", { ...keyed, ...given }), JSON.stringify(given)).rejects.toMatchObject({ code: "invalid_arguments" });
+    }
+    await expect(invokeSurface(client, "browser.select", { ...keyed, selector: "#a", index: 0 }, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
+    expect(calls.slice(1).map(({ body }) => (body as { action: unknown }).action)).toEqual([
+      { kind: "select", selector: "#country", label: "\uB300\uD55C\uBBFC\uAD6D" }, { kind: "select", ref: "@e1", snapshot_id: "snap-1", value: "" }, { kind: "select", ref: "@e1", snapshot_id: "snap-0", index: 0 },
+      { kind: "select", selector: "#country", value: "" }, { kind: "select", ref: "@e2", snapshot_id: "snap-2", label: "\uB300\uD55C\uBBFC\uAD6D" }, { kind: "select", ref: "@e2", index: 0 },
+    ]);
+  });
+
   it("names the page or the window that a person means as they press there, where it is told which", async () => {
     const { calls, app } = fixture(...Array.from({ length: 2 }, () => Response.json({ control: CONTROL }))), input = { kind: "text", text: "Kim" } as const;
     for (const meant of ["t-1", undefined]) await app.input(PANEL.id, input, meant);

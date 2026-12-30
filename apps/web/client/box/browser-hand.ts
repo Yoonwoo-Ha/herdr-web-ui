@@ -228,7 +228,7 @@ export class Hand {
     if (this.#acts.some(({ n, moved }) => n > act.n && moved)) { this.#come(); return; }
     // it is known by now that this one came to nothing: `#fails` says so
     if (this.#acts.find(({ n }) => n === act.n)?.ends === "failed") { this.#come(); return; }
-    if (kind === "click" || kind === "type") this.#presses(spot);
+    if (kind === "click" || kind === "type" || kind === "select") this.#presses(spot);
     // the press is not to wait for its words
     void this.#speaks(act, spot).catch(() => {});
     await this.#wait(this.given.manner() === "full" ? 110 : 0);

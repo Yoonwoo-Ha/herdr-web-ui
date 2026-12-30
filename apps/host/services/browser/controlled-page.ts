@@ -86,10 +86,11 @@ export interface PageWindow {
   /** Viewer feedback affects only this window's motion frames. */
   setCongested?(congested: boolean): void;
   evaluate(script: string | Script): Promise<unknown>;
-  /** Runs a host-owned script in Ovis's isolated world. */
-  evaluateInWorld?: (script: Script, signal?: AbortSignal) => Promise<unknown>;
+  /** Runs a host-owned script in Ovis's isolated world. `may` is asked right before it goes there, and it does not where that throws. `acts`: it does something there, as input does. */
+  evaluateInWorld?: (script: Script, may?: () => void, acts?: boolean) => Promise<unknown>;
   accessibility?: () => ReturnType<typeof readAccessibility>;
-  onNode?: (node: number, value: string | null, check: () => void) => Promise<unknown>;
+  /** The same on a node of the accessibility tree, as a function. */
+  onNode?: (node: number, script: Script, may: () => void) => Promise<unknown>;
   /** the viewport as a PNG of one pixel to each of its CSS pixels, base64, and its size in it */
   screenshot(): Promise<{ readonly data: string; readonly width: number; readonly height: number }>;
   /** The field there whose list or picker has just opened, which no picture shows and which is closed again: whoever opened it chooses elsewhere. None where somebody looks `anew` by the time it is found: it stays open for them. */
@@ -837,11 +838,17 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
       return (answer["result"] as { value?: unknown }).value;
     },
     accessibility: () => said(() => readAccessibility(call)),
-    onNode: (node, value, check) => said(() => onAccessibleNode(call, targetId, node, value, check)),
-    async evaluateInWorld(script, signal) {
+    onNode: (node, script, may) => said(() => onAccessibleNode(call, targetId, node, script, may)),
+    async evaluateInWorld(script, may, acts = false) {
       const on = sessionId, { executionContextId: contextId } = await said(() => chrome.call("Page.createIsolatedWorld", { frameId: targetId, worldName: WORLD }, on));
-      signal?.throwIfAborted();
-      const answer = await said(() => chrome.call("Runtime.evaluate", { expression: script, contextId, returnByValue: true, awaitPromise: true, userGesture: true }, on));
+      const answer = await said(() => {
+        may?.();
+        if (acts) {
+          files.goesOn();
+          onAct();
+        }
+        return chrome.call("Runtime.evaluate", { expression: script, contextId, returnByValue: true, awaitPromise: true, userGesture: true }, on);
+      });
       if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
       return (answer["result"] as { value?: unknown }).value;
     },

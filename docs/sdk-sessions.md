@@ -326,6 +326,16 @@ A PC keeps eight panels. One more takes the place of the one that nobody has use
 panel with no page open, or a page that its agent has given up with `browser.end`. Where there is none, `browser.open` fails with
 `browser_panels_full`.
 
+`browser.select` chooses one option of a native `<select>`, named by `selector` or by `ref` with its `snapshotId`, and by
+exactly one of the option's `value`, its whole visible `label` or its `index`. No menu opens for it, so it works alike in
+the agent browser and with `own`, and the page hears `input` and `change`. `browser.read` tells the `options` of each list,
+though not with `accessibility`, whose refs take no `index`: that is good only for the list as the latest such read found
+it. It tells up to 50 of one and with the rest counted in `more_options`; a read with that list's `selector` tells more. In
+a list that takes several (`multiple`) the option replaces those that were chosen. A list that is hidden, covered or
+disabled, an option that is disabled, and a label that several options have are refused with `browser_action_failed` and a
+sentence that says which it is. Pages that insist on input of the browser itself (`isTrusted`) may ignore it, and the call
+fails where the page puts another option back within a moment.
+
 A page may open windows of its own, as for a sign-in with another account. The newest stands in front of the page until it
 closes: the panel shows it, every call reads and drives it, and what the calls answer says `window: true`. Whoever has the
 page has its windows, up to five at a time. `browser.close_window` closes the one in front and leads back to the page, as the

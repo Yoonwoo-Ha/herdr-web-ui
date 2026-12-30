@@ -27,7 +27,7 @@ that page.
    A ref can be paired with the returned `snapshot_id` to reject stale snapshots.
    With `accessibility: true`, read the main document's accessibility tree in `snapshot`.
    It contains inline refs instead of CSS selectors. Omit `selector` for that read.
-   Use `hover` to reveal a menu and `select` for a native select by exact option value.
+   Use `hover` to reveal a menu.
    After an action that changes the page, read again.
 
    ```sh
@@ -44,6 +44,14 @@ that page.
    ovis sdk call browser.navigate --input '{"panelId":"PANEL_ID","controlKey":"KEY","url":"https://example.com/next"}'
    ovis sdk call browser.screenshot --input '{"panelId":"PANEL_ID","controlKey":"KEY"}'
    ```
+
+   Choose from a native `<select>` with `browser.select`, never with a click and keys: on
+   a Mac the menu hears no key. A read lists its `options`, but the accessibility tree does not. Name one by exactly one of
+   `value`, `label` or `index`, and the list by `selector` or `ref`. An `index` is good
+   only for the list as the latest read found it. When `more_options`
+   says that some are left out, read again with that list's `selector`. In a list that
+   takes several, the one you name replaces the others. A list that the page draws
+   itself is no `<select>`: click it, read, then click the option.
 
    A dialog is answered with `browser.answer_dialog`, then the page is read again. A
    window is closed with `browser.close_window`. When an answer has `file`, the

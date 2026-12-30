@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_GIVEN, MAX_PATH, MAX_REASON } from "../protocol/browser-control.ts";
+import { MAX_GIVEN, MAX_OPTION, MAX_PATH, MAX_REASON } from "../protocol/browser-control.ts";
 import { JOB_WAIT_MS } from "../protocol/machine-jobs.ts";
 import { EXEC_MAX_SECONDS } from "../protocol/machine-exec.ts";
 import { TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
@@ -853,7 +853,7 @@ const SURFACE_SPECS = [
     name: "browser.read",
     category: "browser",
     access: "write",
-    description: "Read the controlled page: its text, compact interactive snapshot and elements with selector and @eN refs.",
+    description: "Read the controlled page: its text, compact interactive snapshot and elements with selector and @eN refs, a <select> with its options.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional().meta({ description: "Read only this part of the page." }),
@@ -885,17 +885,6 @@ const SURFACE_SPECS = [
     }),
   },
   {
-    name: "browser.select",
-    category: "browser",
-    access: "write",
-    description: "Choose an enabled option in a native select by its exact value. Identify the select by selector or @eN ref.",
-    schema: z.strictObject({
-      ...BROWSER_DRIVER_FIELDS,
-      selector: NON_EMPTY.optional(), ref: BROWSER_REF.optional(), snapshotId: BROWSER_SNAPSHOT_ID.optional(),
-      value: z.string().max(1000),
-    }),
-  },
-  {
     name: "browser.type",
     category: "browser",
     access: "write",
@@ -907,6 +896,21 @@ const SURFACE_SPECS = [
       ref: BROWSER_REF.optional(),
       snapshotId: BROWSER_SNAPSHOT_ID.optional(),
       submit: z.boolean().optional().meta({ description: "Press Enter after the text." }),
+    }),
+  },
+  {
+    name: "browser.select",
+    category: "browser",
+    access: "write",
+    description: "Choose one option of a native <select> by selector or @eN ref from browser.read, and by exactly one of value, label or index. Use it instead of clicking the list.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      selector: NON_EMPTY.optional(),
+      ref: BROWSER_REF.optional(),
+      snapshotId: BROWSER_SNAPSHOT_ID.optional(),
+      value: z.string().max(MAX_OPTION).optional().meta({ description: "The option's value, which may be empty." }),
+      label: NON_EMPTY.max(MAX_OPTION).optional().meta({ description: "The option's whole label as the page shows it." }),
+      index: z.int().min(0).optional().meta({ description: "The option's index in browser.read, from 0 on." }),
     }),
   },
   {

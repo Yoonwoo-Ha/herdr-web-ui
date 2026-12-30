@@ -103,9 +103,12 @@ export class PageFiles {
   /** Input goes to the page. Whether that begins something there. */
   passes(method: string, params: Record<string, unknown>): boolean {
     const is = begins(method, params);
-    if (is && this.asking) this.cancel();
+    if (is) this.goesOn();
     return is;
   }
+
+  /** Somebody goes on in the page: a field that asks still gets none. */
+  goesOn(): void { if (this.asking) this.cancel(); }
 
   /**
    * Gives those files to the field that asks with that `id`, or none, in the `document` that is there now, and says whether it has

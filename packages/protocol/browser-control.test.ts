@@ -8,6 +8,20 @@ describe("browser ref actions", () => {
     expect(agentAction({ kind: "type", ref: "@e2", snapshot_id: "snap-1", text: "hello", submit: true })).toEqual({ kind: "type", ref: "@e2", snapshot_id: "snap-1", text: "hello", submit: true });
   });
 
+  it("takes an option of a list by exactly one of its value, label and index", () => {
+    for (const option of [{ value: "" }, { value: "kr" }, { label: "\uB300\uD55C\uBBFC\uAD6D" }, { index: 0 }]) {
+      expect(agentAction({ kind: "select", selector: "#country", ...option })).toEqual({ kind: "select", selector: "#country", ...option });
+      expect(agentAction({ kind: "select", ref: "@e1", snapshot_id: "snap-1", ...option })).toEqual({ kind: "select", ref: "@e1", snapshot_id: "snap-1", ...option });
+    }
+    for (const option of [{}, { value: "kr", index: 1 }, { value: 1 }, { value: "a".repeat(1_001) }, { label: "" }, { label: "  " }, { index: -1 }, { index: 0.5 }, { index: "0" }, { text: "kr" }]) {
+      expect([option, agentAction({ kind: "select", selector: "#country", ...option })]).toEqual([option, null]);
+    }
+    const option = { index: 1 };
+    for (const target of [{}, { ref: "e1" }, { selector: "" }, { selector: "#a", ref: "@e1" }, { selector: "#a", snapshot_id: "s" }, { ref: "@e1", snapshot_id: "" }, { selector: "#a", more: 1 }]) {
+      expect([target, agentAction({ kind: "select", ...target, ...option })]).toEqual([target, null]);
+    }
+  });
+
   it("rejects malformed refs and mixed selector/coordinate targets", () => {
     expect(agentAction({ kind: "click", ref: "e1" })).toBeNull();
     expect(agentAction({ kind: "click", ref: "@x1" })).toBeNull();

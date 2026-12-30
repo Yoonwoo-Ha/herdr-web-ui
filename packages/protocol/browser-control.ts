@@ -94,8 +94,12 @@ export const MAX_READ_ELEMENTS = 200;
 export const MAX_TYPED_TEXT = 4_096;
 export const MAX_REF = 32;
 export const MAX_SNAPSHOT_ID = 100;
-/** the longest selector `click`, `type` and `read` take; a read names no element by a longer one */
+/** the longest selector `click`, `type`, `select` and `read` take; a read names no element by a longer one */
 export const MAX_SELECTOR = 1_000;
+/** the longest value or label by which `select` names an option; one with a longer value has its index */
+export const MAX_OPTION = 1_000;
+/** so many letters of an option's label a read tells, and so many letters of options in all */
+export const MAX_READ_LABEL = 100, MAX_READ_OPTIONS = 20_000;
 export const MAX_REASON = 160;
 /** so many files a field is given at a time, and so long a path of one may be */
 export const MAX_GIVEN = 20, MAX_PATH = 4_096;
@@ -108,7 +112,7 @@ export interface ControlAgent {
   terminal_id?: string;
 }
 
-/** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length; and of a secret field, or one that nobody could ask about, neither that nor which it was. */
+/** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length, nor which option was chosen; and of a secret field, or one that nobody could ask about, neither that nor which it was. */
 export interface ControlAction {
   by: ControlHolder;
   kind: "navigate" | "read" | "click" | "hover" | "select" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "give-files" | "take-over" | "hand-over" | "hand-back";
@@ -223,7 +227,21 @@ export interface ControlCdp { url: string; header: typeof KEY_HEADER }
 /** The path of a panel's DevTools Protocol on the server's own loopback listener, before the panel's ID. */
 export const CDP_PATH = "/cdp/";
 
-/** An element a read found that can be clicked or typed into; `selector` and `ref` name it to `click` and `type`. */
+/** An option of a `<select>`, as `select` may name it. Those that the page does not show are left out. */
+export interface PageOption {
+  /** its place among all the options of the list, from 0 on */
+  index: number;
+  /** as the page shows it, cut at MAX_READ_LABEL characters, or fewer where the read has no room left, with "…" after them: a longer one is chosen by its value or index */
+  label: string;
+  /** absent where it is longer than MAX_OPTION, or the read has no room left for it */
+  value?: string;
+  /** the label of its `<optgroup>` */
+  group?: string;
+  selected?: true;
+  disabled?: true;
+}
+
+/** An element a read found that can be clicked, typed into or chosen from; `selector` and `ref` name it to `click`, `type` and `select`. */
 export interface PageElement {
   selector: string;
   /** A short reference from the latest `read`, such as `@e1`. */
@@ -233,6 +251,12 @@ export interface PageElement {
   name: string;
   type?: string;
   href?: string;
+  /** of a `<select>`: what can be chosen there. A read of that list alone (its `selector`) tells more of a long one */
+  options?: PageOption[];
+  /** so many more options it has that are not told here */
+  more_options?: number;
+  /** several can be chosen */
+  multiple?: true;
 }
 
 export interface PageRead {
@@ -252,13 +276,17 @@ export interface PageRead {
   window?: true;
 }
 
+/** Names one option: by its `value`, by its label as the page shows it, or by its place among the options, from 0 on. */
+export type OptionChoice = { value: string } | { label: string } | { index: number };
+
 export type AgentAction =
   | { kind: "navigate"; url: string }
   | { kind: "read"; selector?: string; accessibility?: boolean }
   | { kind: "hover"; selector: string }
   | { kind: "hover"; ref: string; snapshot_id?: string }
-  | { kind: "select"; selector: string; value: string }
-  | { kind: "select"; ref: string; snapshot_id?: string; value: string }
+  /** Chooses that option of a `<select>`, and no other one with it. */
+  | { kind: "select"; selector: string } & OptionChoice
+  | { kind: "select"; ref: string; snapshot_id?: string } & OptionChoice
   | { kind: "click"; selector: string }
   | { kind: "click"; ref: string; snapshot_id?: string }
   | { kind: "click"; x: number; y: number }
@@ -313,6 +341,17 @@ const isSnapshotId = (value: unknown): value is string => typeof value === "stri
 const record = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const only = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every((key) => keys.includes(key));
 
+/** The option as the wire carries it: named in one way alone. */
+export function optionChoice(value: unknown): OptionChoice | null {
+  const option = record(value);
+  if (option === null || Object.keys(option).length !== 1) return null;
+  const { value: its, label, index } = option;
+  // the value of "Please choose" is mostly an empty one
+  if (typeof its === "string" && its.length <= MAX_OPTION) return { value: its };
+  if (isText(label, MAX_OPTION) && label.trim() !== "") return { label };
+  return Number.isSafeInteger(index) && (index as number) >= 0 ? { index: index as number } : null;
+}
+
 function answerDialog(given: Record<string, unknown>): AnswerDialog | null {
   const { dialog, accept, text } = given;
   if (!only(given, ["kind", "dialog", "accept", "text"]) || !isText(dialog, 100) || typeof accept !== "boolean" || (text !== undefined && (typeof text !== "string" || text.length > MAX_TYPED_TEXT))) return null;
@@ -349,14 +388,15 @@ export function agentAction(value: unknown): AgentAction | null {
       return action["selector"] === undefined ? { kind: "read" } : { kind: "read", selector: action["selector"] as string };
     case "hover":
     case "select": {
-      const { kind, selector, ref, snapshot_id, value } = action;
-      const keys = kind === "select" ? ["kind", "value"] : ["kind"];
-      if (kind === "select" && (typeof value !== "string" || value.length > MAX_SELECTOR)) return null;
+      const { kind, selector, ref, snapshot_id } = action, named = ["value", "label", "index"].filter((key) => key in action);
+      const option = kind === "select" ? optionChoice(Object.fromEntries(named.map((key) => [key, action[key]]))) : null;
+      if (kind === "select" && option === null) return null;
+      const keys = kind === "select" ? ["kind", ...named] : ["kind"];
       const target = only(action, [...keys, "selector"]) && isSelector(selector) ? { selector }
         : only(action, [...keys, "ref", "snapshot_id"]) && isRef(ref) && (snapshot_id === undefined || isSnapshotId(snapshot_id))
           ? { ref, ...snapshot_id !== undefined && { snapshot_id } } : null;
       if (!target) return null;
-      return kind === "select" ? { kind, ...target, value: value as string } : { kind: "hover", ...target };
+      return option ? { kind: "select", ...target, ...option } : { kind: "hover", ...target };
     }
     case "click":
       if (only(action, ["kind", "selector"]) && isSelector(action["selector"])) return { kind: "click", selector: action["selector"] };

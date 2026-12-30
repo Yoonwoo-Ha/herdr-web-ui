@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 import { Window } from "happy-dom";
 import * as all from "./page-scripts.ts";
-import { chooseScript, closeFieldScript, filePartScript, findElementScript, findRefElementScript, giveFilesScript, isScript, markedScript, noteListsScript, openFieldScript, readPageScript, readRefsPageScript, type Script, scriptOf, shapeScript, toldFieldScript } from "./page-scripts.ts";
+import { chooseScript, closeFieldScript, filePartScript, findElementScript, findListScript, findRefElementScript, giveFilesScript, isScript, keptScript, markedScript, noteListsScript, openFieldScript, readPageScript, readRefsPageScript, type Script, scriptOf, selectScript, shapeScript, toldFieldScript } from "./page-scripts.ts";
 
 /** A page with that list, which its window hears of. scripts/browser-panel-live.ts has a real Chrome open them. */
 const pageOf = (multiple = false, appearance = "none") => {
@@ -239,7 +239,7 @@ it("closes what a field has open and nothing else that is open by then, and has 
 });
 
 it("is written by its name on another computer too, word for word, with nothing in it but what it takes", () => {
-  const given: Script[] = [...Object.values(all).filter(isScript), all.axElementScript(null), all.selectElementScript(null, "@e1", "id", "doc", "x"), readPageScript(null, 20_000, 100), readPageScript("#a", 0, 0), findElementScript('a[title="\\"]'), markedScript(5), shapeScript(-0.5, 1e-9), chooseScript("`${alert(1)}`"), filePartScript("a-1", 0, "YWJj"), giveFilesScript("a-1", [['"); alert(1); ("', "text/plain", 1, 3]])];
+  const given: Script[] = [...Object.values(all).filter(isScript), all.axElementScript(null), readPageScript(null, 20_000, 100), readPageScript("#a", 0, 0), findElementScript('a[title="\\"]'), markedScript(5), findListScript(["`${alert(1)}`\""]), findListScript(["@e1", "s", "d"]), selectScript({ value: "`${alert(1)}`\"" }), selectScript({ index: 1 }), selectScript({ label: "\uB300\uD55C\uBBFC\uAD6D" }), shapeScript(-0.5, 1e-9), chooseScript("`${alert(1)}`"), filePartScript("a-1", 0, "YWJj"), giveFilesScript("a-1", [['"); alert(1); ("', "text/plain", 1, 3]])];
   expect(given.length).toBeGreaterThan(12);
   for (const one of given) {
     const { script, given: its } = JSON.parse(JSON.stringify(one.called)) as Script["called"], there = scriptOf(script, its);
@@ -249,7 +249,7 @@ it("is written by its name on another computer too, word for word, with nothing 
   const ran = "0); fetch('https://elsewhere.test/' + document.cookie); (0";
   for (const [script, ...its] of [
     ["where", 1], ["read", null, ran, 1], ["read", null, 1, ran], ["read", null, 1], ["read", null, 1.5, 1], ["read", null, -1, 1], ["read", {}, 1, 1], ["marked", ran], ["marked", [ran]], ["shape", ran, 1], ["shape", 1, ran], ["shape", 1, null],
-    ["find", "a".repeat(1_001)], ["find"], ["choose", 1], ["file-part", ran, 0, ""], ["file-part", "a", ran, ""], ["file-part", "a", 0, ran], ["file-part", "a", 0, "A".repeat(400_001)], ["give-files", ran, []], ["give-files", "a", [["a", "b", ran, 1]]], ["give-files", "a", [["a", "b", 1]]], ["document.cookie"], ["__proto__"], ["constructor"], [""],
+    ["find", "a".repeat(1_001)], ["find"], ["choose", 1], ["select", { index: ran }], ["select", {}], ["select", { value: "a", label: "a" }], ["select", { value: "a".repeat(1_001) }], ["find-list", ["#a", "b"]], ["find-list", ["a".repeat(1_001)]], ["find-list", "#a"], ["file-part", ran, 0, ""], ["file-part", "a", ran, ""], ["file-part", "a", 0, ran], ["file-part", "a", 0, "A".repeat(400_001)], ["give-files", ran, []], ["give-files", "a", [["a", "b", ran, 1]]], ["give-files", "a", [["a", "b", 1]]], ["document.cookie"], ["__proto__"], ["constructor"], [""],
   ] as const) expect([script, its, scriptOf(script, its)]).toEqual([script, its, undefined]);
   for (const its of [undefined, null, "a", { 0: "#a", length: 1 }]) expect(scriptOf("find", its)).toBeUndefined();
 });
@@ -282,5 +282,259 @@ describe("files that go to a field in parts", () => {
     runs(filePartScript("a", 0, base64("x")));
     runs(filePartScript("b", 0, ""));
     expect(runs(giveFilesScript("a", [["x", "", 1, 1]]))).toBe(false);
+  });
+});
+
+it("points at an element by the names that an extension of an Ovis before knows, given what that takes", () => {
+  expect([findElementScript("#a"), findRefElementScript("@e1", "s", "d"), all.axElementScript(null)].map(({ called }) => called)).toEqual([
+    { script: "find", given: ["#a"] }, { script: "find-ref", given: ["@e1", "s", "d"] }, { script: "ax-element", given: [null] },
+  ]);
+});
+
+describe("the options of a list", () => {
+  /** A page with that in it. happy-dom lays nothing out: each element has a box but one that is `hidden`, and `over` lies over all. */
+  function pageOf(html: string) {
+    const window = new Window(), { document } = window, told: string[] = [];
+    document.body.innerHTML = html;
+    window.Element.prototype.getBoundingClientRect = function (this: typeof document.body) { const side = this.closest("[hidden]") ? 0 : 20; return { left: 0, top: 0, right: side, bottom: side, width: side, height: side }; } as never;
+    window.Element.prototype.checkVisibility = () => true;
+    window.Element.prototype.scrollIntoView = () => undefined;
+    // happy-dom knows no label of an option, nor that one is disabled with its group
+    Object.defineProperty(window.HTMLOptionElement.prototype, "label", { get(this: typeof document.body) { return this.getAttribute("label") || (this as unknown as { text: string }).text.replace(/\s+/g, " ").trim(); }, configurable: true });
+    window.HTMLOptionElement.prototype.matches = function (which: string) { return which === ":disabled" ? this.disabled || this.closest("optgroup[disabled]") !== null : window.Element.prototype.matches.call(this, which); };
+    const styleOf = (element: typeof document.body) => ({ display: element.hasAttribute("hidden") ? "none" : "block", visibility: element.style.getPropertyValue("visibility") || "visible", cursor: "auto", overflowX: "visible", overflowY: "visible", webkitTextSecurity: "none" });
+    document.elementFromPoint = (() => document.querySelector("#over") ?? document.querySelector("#list")) as never;
+    for (const type of ["input", "change"]) document.addEventListener(type, () => told.push(`${type} ${(document.querySelector("#list") as unknown as { value: string }).value}`));
+    const context = createContext({ document, Event: window.Event, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: styleOf, innerWidth: 100, innerHeight: 100, setTimeout, location: { href: "https://page.test/" } });
+    const runs = (script: Script): unknown => JSON.parse(JSON.stringify(runInContext(String(script), context)));
+    return {
+      document, told, runs, list: document.querySelector("#list") as unknown as { value: string; options: ArrayLike<{ value: string; selected: boolean }>; addEventListener: (type: string, listener: () => void) => void },
+      reads: (selector: string | null = null) => (runs(readRefsPageScript(selector, 1_000, 200, "snap-1", "doc-1")) as { elements: { ref: string; tag: string; options?: unknown[]; more_options?: number; multiple?: true }[] }).elements,
+      /** whether the page has kept it, a moment later */
+      kept: (): unknown => runInContext(String(keptScript), context),
+      /** `between`: what the page does as the list gets the keyboard */
+      picks: (option: Parameters<typeof selectScript>[0], target: Parameters<typeof findListScript>[0] = ["#list"], between?: () => void) => {
+        const found = runs(findListScript(target)) as { error?: string; name?: string; facts?: { name?: string } };
+        between?.();
+        return found.error ? found : { ...found, ...runs(selectScript(option)) as { error?: string } };
+      },
+    };
+  }
+  const COUNTRIES = `<select id="list" aria-label="Country"><option value="">Please choose</option><option value="kr">\n  \uB300\uD55C\uBBFC\uAD6D </option><option value="jp" disabled>\u65E5\u672C</option><optgroup label="Europe"><option value="fr">France</option><option value="gone" hidden>Gone</option></optgroup><optgroup label="Closed" disabled><option value="x">Elsewhere</option></optgroup></select>`;
+
+  it("are told by a read as somebody may choose them, and of nothing else", () => {
+    const [list, button] = pageOf(`${COUNTRIES}<button>Go</button>`).reads();
+    expect(list).toMatchObject({ ref: "@e1", tag: "select", options: [
+      { index: 0, label: "Please choose", value: "", selected: true }, { index: 1, label: "\uB300\uD55C\uBBFC\uAD6D", value: "kr" }, { index: 2, label: "\u65E5\u672C", value: "jp", disabled: true },
+      { index: 3, label: "France", value: "fr", group: "Europe" }, { index: 5, label: "Elsewhere", value: "x", group: "Closed", disabled: true },
+    ] });
+    expect([list!.more_options, list!.multiple, button!.options]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("are told of a long list in part, with the one that is chosen, and in whole as that list is read alone", () => {
+    const page = pageOf(`<select id="list">${Array.from({ length: 80 }, (_, n) => `<option value="${n}">Option ${n}</option>`).join("")}</select>`);
+    page.list.value = "70";
+    const [part] = page.reads(), [all] = page.reads("#list");
+    expect([part!.options!.length, part!.options!.at(-1), part!.more_options]).toEqual([51, { index: 70, label: "Option 70", value: "70", selected: true }, 29]);
+    expect([all!.options!.length, all!.more_options]).toEqual([80, undefined]);
+    // one that nobody sees is not counted either
+    const [seen] = pageOf(`<select id="list">${`<option>One</option>`.repeat(50)}<option hidden>Gone</option></select>`).reads();
+    expect([seen!.options!.length, seen!.more_options]).toEqual([50, undefined]);
+    // however many and however long they are, a read keeps to its size
+    const [huge] = pageOf(`<select id="list">${`<option value="${"v".repeat(900)}">${"l".repeat(900)}</option>`.repeat(500)}</select>`).reads("#list");
+    expect(JSON.stringify(huge).length).toBeLessThan(25_000);
+    expect(huge!.options![0]).toMatchObject({ label: `${"l".repeat(100)}…` });
+    expect(huge!.options!.length + huge!.more_options!).toBe(500);
+    // and yet the one that is chosen is told, by the page's read too
+    const far = pageOf(`<select id="list">${`<option value="${"v".repeat(900)}">Long</option>`.repeat(100)}<option value="last">Last</option></select>`);
+    far.list.value = "last";
+    for (const selector of [null, "#list"]) {
+      const [list] = far.reads(selector);
+      expect(list!.options!.at(-1)).toEqual({ index: 100, label: "Last", value: "last", selected: true });
+      expect(list!.options!.length + list!.more_options!).toBe(101);
+    }
+  });
+
+  it("are chosen by value, label or place, and the page hears of it once", () => {
+    for (const option of [{ value: "kr" }, { label: "\uB300\uD55C\uBBFC\uAD6D" }, { label: " \uB300\uD55C\uBBFC\uAD6D\n" }, { label: "\uB300\uD55C\uBBFC\uAD6D".normalize("NFD") }, { index: 1 }]) {
+      const { list, told, picks, reads } = pageOf(COUNTRIES);
+      reads();
+      expect([option, picks(option)]).toMatchObject([option, { name: "Country", facts: { name: "Country" } }]);
+      expect([list.value, told]).toEqual(["kr", ["input kr", "change kr"]]);
+      // it stands there already
+      expect([picks(option).error, told.length]).toEqual([undefined, 2]);
+      expect(picks({ value: "" }).error).toBeUndefined();
+      expect(list.value).toBe("");
+    }
+  });
+
+  it("are called by what the page shows of them, whatever else is written in them", () => {
+    const page = pageOf(`<select id="list"><option value="0">None</option><option value="1" label="Seen">Written</option><option value="2">Written</option></select>`);
+    expect(page.reads()[0]!.options).toMatchObject([{ label: "None" }, { label: "Seen" }, { label: "Written" }]);
+    expect([page.picks({ label: "Written" }).error, page.list.value]).toEqual([undefined, "2"]);
+    expect([page.picks({ label: "Seen" }).error, page.list.value]).toEqual([undefined, "1"]);
+  });
+
+  it("are chosen in the list that a ref names, as long as that is of this document and read", () => {
+    const page = pageOf(COUNTRIES), option = { value: "fr" };
+    expect(page.picks(option, ["@e1", "snap-1", "doc-1"])).toEqual({ error: "stale" });
+    page.reads();
+    for (const target of [["@e1", "snap-0", "doc-1"], ["@e1", "snap-1", "doc-2"]] as [string, string, string][]) expect(page.picks(option, target)).toEqual({ error: "stale" });
+    expect(page.picks(option, ["@e9", "snap-1", "doc-1"])).toEqual({ error: "not_found" });
+    expect(page.list.value).toBe("");
+    expect([page.picks(option, ["@e1", "snap-1", "doc-1"]).error, page.list.value]).toEqual([undefined, "fr"]);
+    expect([page.picks({ value: "kr" }, ["@e1", "", "doc-1"]).error, page.list.value]).toEqual([undefined, "kr"]);
+  });
+
+  it("are left as they are where there is no such option or list, or nobody could use it, and it is said why", () => {
+    for (const [html, option, error] of [
+      [COUNTRIES, { value: "de" }, "no_option"], [COUNTRIES, { label: "Korea" }, "no_option"], [COUNTRIES, { index: 9 }, "no_option"], [COUNTRIES, { value: "gone" }, "no_option"], [COUNTRIES, { index: 4 }, "no_option"],
+      [COUNTRIES, { value: "jp" }, "option_disabled"], [COUNTRIES, { label: "Elsewhere" }, "option_disabled"],
+      [`<select id="list"><option value="0">None</option><option value="1">Same</option><option value="2">Same</option></select>`, { label: "Same" }, "ambiguous"],
+      [COUNTRIES.replace("<select", "<select disabled"), { value: "kr" }, "disabled"], [COUNTRIES.replace("<select", "<select hidden"), { value: "kr" }, "hidden"],
+      [COUNTRIES.replace("<select", `<select style="visibility: hidden"`), { value: "kr" }, "hidden"], [`${COUNTRIES}<div id="over"></div>`, { value: "kr" }, "covered"],
+      [`<input id="list" value="kr">`, { value: "jp" }, "not_select"], [`<div id="list" role="listbox"></div>`, { value: "kr" }, "not_select"], [`<p>none</p>`, { value: "kr" }, "not_found"],
+    ] as const) {
+      const page = pageOf(html), before = page.list?.value;
+      page.reads();
+      expect([html, option, page.picks(option).error]).toEqual([html, option, error]);
+      expect([page.list?.value, page.told]).toEqual([before, []]);
+    }
+    expect(pageOf(COUNTRIES).picks({ value: "kr" }, ["#("]).error).toBe("not_found");
+  });
+
+  it("are chosen alone where several can be", () => {
+    const page = pageOf(`<select id="list" multiple><option value="a" selected>A</option><option value="b" selected>B</option><option value="c">C</option></select>`);
+    expect(page.reads()[0]).toMatchObject({ multiple: true });
+    for (const value of ["c", "a"]) {
+      expect(page.picks({ value }).error).toBeUndefined();
+      expect(Array.from(page.list.options).filter((one) => one.selected).map((one) => one.value)).toEqual([value]);
+    }
+    expect(page.told).toHaveLength(4);
+  });
+
+  it("are chosen for an Ovis before this one as it did that, where the extension is newer", () => {
+    for (const [name, given, asNode] of [["select-option", ["#list", "", "", "", "kr"], false], ["select-option", [null, "@e1", "snap-1", "doc-1", "kr"], false], ["ax-element", ["kr"], true]] as const) {
+      const page = pageOf(COUNTRIES);
+      page.reads();
+      const script = scriptOf(name, given)!, says = asNode ? (page.runs as (text: unknown) => unknown)(`(${String(script)}).call(document.querySelector("#list"))`) : page.runs(script);
+      expect([name, says, page.list.value, page.told]).toMatchObject([name, { x: 10, y: 10, name: "Country" }, "kr", ["input kr", "change kr"]]);
+    }
+    expect(pageOf(COUNTRIES).runs(scriptOf("select-option", ["#list", "", "", "", "jp"])!)).toMatchObject({ error: "no_option" });
+  });
+
+  it("are said not to be kept where the page puts another one back, at once or as it draws itself anew, in that list or in one in its place", async () => {
+    type Page = ReturnType<typeof pageOf>;
+    const anew = (page: Page): void => { page.document.querySelector("#list")!.outerHTML = COUNTRIES; };
+    for (const [what, does, kept] of [
+      ["keeps it", () => undefined, true],
+      ["at once", (page) => { page.list.value = ""; }, false],
+      ["in a microtask", (page) => { queueMicrotask(() => { page.list.value = "fr"; }); }, false],
+      ["in a later turn", (page) => { setTimeout(() => { page.list.value = ""; }, 5); }, false],
+      ["with another list", (page) => { setTimeout(() => { anew(page); }, 5); }, false],
+      ["with another list that has it", (page) => { setTimeout(() => { anew(page); (page.document.querySelector("#list") as unknown as { value: string }).value = "kr"; }, 5); }, true],
+      ["the list is gone", (page) => { page.document.querySelector("#list")!.remove(); }, true],
+    ] as [string, (page: Page) => void, boolean][]) {
+      const page = pageOf(COUNTRIES);
+      page.list.addEventListener("change", () => { does(page); });
+      expect([what, page.picks({ value: "kr" }).error, await page.kept()]).toEqual([what, undefined, kept]);
+      // it is asked of each choice once
+      expect(await page.kept()).toBe(true);
+    }
+  });
+
+  it("are said not to be kept where others stand beside it, or its twin, and where another list has it no more", async () => {
+    const several = pageOf(`<select id="list" multiple><option value="a" selected>A</option><option value="b" selected>B</option></select>`);
+    several.list.addEventListener("change", () => { for (const one of Array.from(several.list.options)) one.selected = true; });
+    expect([several.picks({ value: "a" }).error, await several.kept()]).toEqual([undefined, false]);
+    const twins = pageOf(`<select id="list"><option value="0">None</option><option value="1">Same</option><option value="1">Same</option></select>`);
+    twins.reads();
+    twins.list.addEventListener("change", () => { twins.list.options[1]!.selected = true; });
+    expect([twins.picks({ index: 2 }).error, await twins.kept()]).toEqual([undefined, false]);
+    for (const named of [`id="list"`, `name="slot"`]) {
+      const slots = pageOf(`<select ${named}><option value="9">9:00</option><option value="10">10:00</option></select>`), list = slots.document.querySelector("select")!;
+      if (named.startsWith("name")) slots.document.elementFromPoint = (() => list) as never;
+      list.addEventListener("change", () => { list.outerHTML = `<select ${named}><option value="9">9:00</option></select>`; });
+      expect([named, slots.picks({ value: "10" }, ["select"]).error, await slots.kept()]).toEqual([named, undefined, false]);
+    }
+  });
+
+  it("are said not to be kept in a list without an ID and a name that has come in its place, and nothing is said of another one", async () => {
+    const list = (label: string, name = ""): string => `<select aria-label="${label}"${name}><option value="0">None</option><option value="1">One</option></select>`;
+    for (const [before, after, kept] of [
+      [list("City"), list("City"), false], [list("City"), list("Street"), true], [list("City"), "<p>Thank you</p>", true],
+      // of several with one name it is the one that stands there
+      [list("City", ` name="row"`), list("City", ` name="row"`), false],
+    ] as const) {
+      const page = pageOf(`<p>${list("Other", ` name="row"`)}</p><div>${before}</div>`), its = page.document.querySelector("div select")!;
+      page.document.elementFromPoint = (() => its) as never;
+      its.addEventListener("change", () => { page.document.querySelector("div")!.innerHTML = after; });
+      expect([before, after, page.picks({ value: "1" }, ["div select"]).error, await page.kept()]).toEqual([before, after, undefined, kept]);
+    }
+  });
+
+  it("are asked about for the last choice alone, also where that changed nothing", async () => {
+    const page = pageOf(COUNTRIES);
+    // a dialog came in between, and nobody asked
+    page.picks({ value: "kr" });
+    page.list.value = "";
+    expect([page.picks({ value: "" }).error, await page.kept()]).toEqual([undefined, true]);
+  });
+
+  it("are chosen by their place in a read only where the same one stands there still", () => {
+    const REF: [string, string, string] = ["@e1", "snap-1", "doc-1"], first = (page: ReturnType<typeof pageOf>) => { page.document.querySelector("#list")!.insertAdjacentHTML("afterbegin", `<option value="new">New</option>`); };
+    for (const between of [false, true]) {
+      const page = pageOf(COUNTRIES);
+      page.reads();
+      if (!between) first(page);
+      expect(page.picks({ index: 1 }, REF, between ? () => { first(page); } : undefined).error).toBe("changed");
+      expect([page.list.value, page.told]).toEqual(["", []]);
+      // by its value it is known wherever it stands
+      expect([page.picks({ value: "kr" }, REF).error, page.list.value]).toEqual([undefined, "kr"]);
+    }
+    // by a selector too, once that list was read
+    const read = pageOf(COUNTRIES);
+    read.reads();
+    first(read);
+    expect([read.picks({ index: 1 }).error, read.list.value]).toEqual(["changed", ""]);
+    read.reads();
+    expect([read.picks({ index: 2 }).error, read.list.value]).toEqual([undefined, "kr"]);
+    // not in a list that was not read, nor in one that has come in the place of the one that was
+    expect(pageOf(COUNTRIES).picks({ index: 1 }).error).toBe("changed");
+    const anew = pageOf(COUNTRIES);
+    anew.reads();
+    anew.document.querySelector("#list")!.outerHTML = COUNTRIES;
+    first(anew);
+    expect([anew.picks({ index: 1 }).error, anew.told]).toEqual(["changed", []]);
+    anew.reads();
+    expect([anew.picks({ index: 2 }).error, (anew.document.querySelector("#list") as unknown as { value: string }).value]).toEqual([undefined, "kr"]);
+    // also one that the read has only counted, and one that has come since
+    for (const [what, at, index, error] of [["untouched", undefined, 70, undefined], ["another one is there", "afterbegin", 70, "changed"], ["it is new", "beforeend", 80, "changed"], ["there is none", undefined, 80, "no_option"]] as const) {
+      const long = pageOf(`<select id="list">${Array.from({ length: 80 }, (_, n) => `<option value="${n}">Option ${n}</option>`).join("")}</select>`);
+      expect(long.reads()[0]!.more_options).toBe(30);
+      if (at) long.document.querySelector("#list")!.insertAdjacentHTML(at, `<option value="new">New</option>`);
+      expect([what, long.picks({ index }, REF).error, long.list.value]).toEqual([what, error, error ? "0" : "70"]);
+    }
+    // drawn anew with the same ones
+    const page = pageOf(COUNTRIES), list = page.document.querySelector("#list")!;
+    page.reads();
+    list.innerHTML = `${list.innerHTML}`;
+    expect([page.picks({ index: 1 }, REF).error, page.list.value]).toEqual([undefined, "kr"]);
+  });
+
+  it("are chosen in nothing that nobody can use any more once it has the keyboard", () => {
+    for (const [what, error] of [["disabled", "disabled"], ["hidden", "hidden"]] as const) {
+      const page = pageOf(COUNTRIES);
+      expect([page.picks({ value: "kr" }, ["#list"], () => { page.document.querySelector("#list")!.setAttribute(what, ""); }).error, page.list.value]).toEqual([error, ""]);
+    }
+    expect(pageOf(COUNTRIES).runs(selectScript({ value: "kr" }))).toEqual({ error: "not_found" });
+  });
+
+  it("keep to one size however many lists there are, each with the one that is chosen", () => {
+    const lists = pageOf(`<select><option value="${"v".repeat(900)}">${"l".repeat(900)}</option><option value="b">B</option></select>`.repeat(200)).reads();
+    const all = lists.flatMap(({ options }) => options as { index: number; label: string; value?: string; selected?: true }[]);
+    expect(lists).toHaveLength(200);
+    for (const { options, more_options = 0 } of lists) expect([options!.length + more_options, options![0]]).toMatchObject([2, { index: 0, selected: true }]);
+    expect(all.reduce((sum, { label, value = "" }) => sum + 40 + label.length + value.length, 0)).toBeLessThanOrEqual(20_000);
   });
 });

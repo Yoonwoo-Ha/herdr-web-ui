@@ -1,6 +1,6 @@
 import { BROWSER_REFUSALS, browserPanelUrl, isLocalhostPage, type BrowserPanel, type BrowserPanelDisplay, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { machinePath } from "../protocol/machines.ts";
-import { KEY_HEADER, NO_REASON, handOverReason, isOwnBrowser, type OwnBrowserId, type ActionResult, type AgentAction, type BrowserControl, type ControlHolder, type ControlState, type PageRead } from "../protocol/browser-control.ts";
+import { KEY_HEADER, NO_REASON, handOverReason, isOwnBrowser, optionChoice, type OptionChoice, type OwnBrowserId, type ActionResult, type AgentAction, type BrowserControl, type ControlHolder, type ControlState, type PageRead } from "../protocol/browser-control.ts";
 import { browserRequests } from "./browser-requests.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
 import { type OvisTransport, assertValidMachineId, readSnapshot, requestJson, sendJson } from "./transport.ts";
@@ -84,16 +84,20 @@ export interface BrowserDriver {
   readonly cdp: BrowserCdp | null;
   /** Opens another web page, any http(s) address; any other scheme is `browser_not_web`. */
   navigate(url: string, options?: BrowserPanelOptions): Promise<ActionResult>;
-  /** The page's text and its clickable or typable elements, with a selector and a short ref for `click` and `type`. */
+  /** The page's text and its clickable or typable elements, with a selector and a short ref for `click`, `type` and `select`, and the options of each `<select>`. */
   read(options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly accessibility?: boolean | undefined }): Promise<PageRead>;
   /** Move the pointer over a control without pressing it. */
   hover(target: ElementTarget, options?: BrowserPanelOptions): Promise<ActionResult>;
-  /** Choose an enabled option in a native select by its exact value. */
-  select(target: ElementTarget, value: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Clicks the element a selector or ref names, or the point `{ x, y }` of the page as the latest `screenshot` shows it. */
   click(target: string | { readonly x: number; readonly y: number } | { readonly ref: string; readonly snapshotId?: string | undefined }, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Types into the focused element, or into the one a selector or ref names after clicking it; `submit` presses Enter after. */
   type(text: string, options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly ref?: string | undefined; readonly snapshotId?: string | undefined; readonly submit?: boolean | undefined }): Promise<ActionResult>;
+  /**
+   * Chooses one option of the `<select>` that a selector or ref names, by its `value` (which a string is, too), its visible `label` or its `index`, as `read`
+   * tells them, and the page hears `input` and `change`. Where several can be chosen it is the only one afterwards. Use it instead of
+   * `click` and `press`: a click opens a menu that hears no key on a Mac.
+   */
+  select(target: ElementTarget, option: string | OptionChoice, options?: BrowserPanelOptions): Promise<ActionResult>;
   press(key: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   scroll(dy: number, options?: BrowserPanelOptions & { readonly dx?: number | undefined }): Promise<ActionResult>;
   /** The page's view as a PNG, base64. */
@@ -242,7 +246,6 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
         return result.page;
       },
       hover: (target, options) => act({ kind: "hover", ...element(target) }, checked(options, SIGNAL_KEYS, "browser.hover")?.signal),
-      select: (target, value, options) => act({ kind: "select", ...element(target), value }, checked(options, SIGNAL_KEYS, "browser.select")?.signal),
       click: (target, options) => {
         let action: AgentAction;
         if (typeof target === "string") action = { kind: "click", selector: target };
@@ -265,6 +268,11 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
               : { kind: "type" as const, text, ref, snapshot_id: snapshot, ...(submit === undefined ? {} : { submit }) };
           })();
         return act(action, signal);
+      },
+      select(target, given, options) {
+        const { signal } = checked(options, SIGNAL_KEYS, "browser.select") ?? {}, option = optionChoice(typeof given === "string" ? { value: given } : given);
+        if (option === null) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.select takes exactly one of value, label or index, from 0 on." });
+        return act({ kind: "select", ...element(target), ...option }, signal);
       },
       press: (pressed, options) => act({ kind: "press", key: pressed }, checked(options, SIGNAL_KEYS, "browser.press")?.signal),
       scroll(dy, options) {

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { HAND_OVER, KEY_HEADER } from "../protocol/browser-control.ts";
+import { HAND_OVER, KEY_HEADER, type OptionChoice } from "../protocol/browser-control.ts";
 import type { PromptAnswer } from "../protocol/pane-prompt.ts";
 import type { UsageProviderId } from "../protocol/usage.ts";
 import { OvisError } from "./errors.ts";
@@ -623,7 +623,9 @@ export async function invokeSurface(
             throw new OvisError({ kind: "usage", code: "invalid_arguments", message: toolName + " needs a selector or a ref. Only refs take a snapshotId." });
           }
           const target = selector ?? { ref: ref!, snapshotId };
-          return toolName === "browser.hover" ? driver.hover(target, { signal }) : driver.select(target, args.value, { signal });
+          if (toolName === "browser.hover") return driver.hover(target, { signal });
+          const { value, label, index } = args, option = { ...value !== undefined && { value }, ...label !== undefined && { label }, ...index !== undefined && { index } };
+          return driver.select(target, option as OptionChoice, { signal });
         }
         case "browser.click": {
           const selector = args.selector;

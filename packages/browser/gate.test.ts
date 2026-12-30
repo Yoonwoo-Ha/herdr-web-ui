@@ -2,7 +2,7 @@ import { describe, expect, jest, test } from "bun:test";
 import { Cdp, type CdpReply, type Message } from "./cdp.ts";
 import { Gate, type Standing } from "./gate.ts";
 import { type Sites, sites } from "./sites.ts";
-import { filePartScript, giveFilesScript, whereScript, WORLD } from "./page-scripts.ts";
+import { filePartScript, giveFilesScript, selectScript, whereScript, WORLD } from "./page-scripts.ts";
 
 const settles = async (): Promise<void> => { for (let turn = 0; turn < 30; turn += 1) await Promise.resolve(); };
 const HOME = "http://home.test/", SITE = "https://shop.test/", OUT = "chrome-extension://it/out";
@@ -159,6 +159,19 @@ describe("what the gate lets through", () => {
       ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }], ["Target.attachToTarget", { targetId: "keeper", flatten: true }], ["Target.getTargets", {}], ["Target.closeTarget", { targetId: "keeper" }], ["__proto__", {}], ["constructor", {}],
     ] as const) await expect(stand.call(method, { ...params }, session), `${method} ${JSON.stringify(params)}`).rejects.toThrow("is not for the person's own Chrome");
     for (const [method, params] of [["Target.createTarget", { url: SITE }], ["Target.createTarget", { url: "about:blank", browserContextId: "x" }], ["Storage.getCookies", {}], ["Browser.getVersion", {}], ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }], ["Target.getTargets", {}]] as const) await expect(stand.call(method, { ...params })).rejects.toThrow("is not for");
+    expect(stand.heard()).toEqual([]);
+  });
+
+  test("an option is chosen by Ovis's own script in Ovis's own world, and by no other text", async () => {
+    const stand = await new Stand().begins(), { session, real, targetId } = await stand.opens(), its = selectScript({ value: "kr" });
+    stand.asked.length = 0;
+    await stand.call("Page.createIsolatedWorld", { frameId: targetId, worldName: WORLD }, session);
+    const params = { contextId: 7, returnByValue: true, awaitPromise: true, userGesture: true };
+    await stand.call("Runtime.evaluate", { expression: its, ...params }, session);
+    expect(stand.asked.map(({ method, params, sessionId }) => [method, params?.["expression"], sessionId])).toEqual([["Page.createIsolatedWorld", undefined, real], ["Runtime.evaluate", its, real]]);
+    stand.heard();
+    // also as an extension has it that does not know the script yet
+    for (const expression of [String(its), its.called, undefined]) await expect(stand.call("Runtime.evaluate", { expression, ...params }, session)).rejects.toThrow("Runtime.evaluate is not for the person's own Chrome with that");
     expect(stand.heard()).toEqual([]);
   });
 
