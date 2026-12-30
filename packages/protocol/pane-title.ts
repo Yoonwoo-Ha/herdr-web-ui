@@ -25,14 +25,25 @@ export function codexThreadTitle(title: string): string {
 export const SHELL_PREFIX = /^[^:@\s]+@[^:@\s]+:/;
 /** Herdr's agent glyph and spinner are already represented by the row mark and badge. */
 export const AGENT_CHROME = /^π\s*[^\p{L}\p{N}\s]?\s*/u;
+/** What Antigravity puts before the conversation's name, or in its place: how many need somebody ("1 needs you · <name>"), and its own name on herdr. */
+const AGY_CHROME = /^(?:⚑\s*)?(?:\d+\s+needs?\s+you(?:\s*·\s*|$))?(?:Antigravity CLI(?:\s*·\s*|$))?/u;
+
+const conversationChrome = new Map<string, RegExp>([["agy", AGY_CHROME]]);
+
+/** The reported title belongs to the chat for agents that keep their shell title in the terminal. */
+export function reportedPaneTitle(agent: string | null | undefined, title: unknown): string | undefined {
+  return agent && conversationChrome.has(agent) && typeof title === "string" ? title.trim() || undefined : undefined;
+}
 
 /**
  * A pane's live title without what is drawn beside it: a shell's `user@host:`, an agent's glyph and
- * spinner, and the folder Codex adds after its thread.
+ * spinner, what Antigravity says before its conversation, and the folder Codex adds after its thread.
  */
 export function stripPaneChrome(title: string, agent: string | null | undefined, whole = false): string {
   const shellStripped = title.replace(SHELL_PREFIX, "");
   if (!agent) return shellStripped;
   const marked = shellStripped.replace(AGENT_CHROME, "");
+  const chrome = conversationChrome.get(agent);
+  if (chrome) return marked.replace(chrome, "");
   return agent === "codex" && !whole ? codexThreadTitle(marked) : marked;
 }

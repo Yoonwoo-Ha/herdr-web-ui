@@ -354,6 +354,31 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     }
   }));
 
+  it.if(process.platform === "linux" || process.platform === "darwin")("takes a first message of a pane never visited, and not one that waited while an Agy there held a conversation and began anew", () => withTempDir("agy-cold-", async (root) => {
+    const lock = join(root, "presence", "00000000-0000-4000-8000-000000000009.lock");
+    mkdirSync(join(root, "presence"));
+    writeFileSync(lock, "");
+    let held: string[] = [];
+    spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => ({
+      pane_id: paneId, shell_pid: 1000, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }],
+    }) as unknown as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    spyOn(agyPresence, "heldPaths").mockImplementation(async () => held);
+    spyOn(agyPresence, "processIdentity").mockReturnValue({ started: "1000" } as ReturnType<typeof agyPresence.processIdentity>);
+    const arrive = async (paneId: string, waited: () => Promise<unknown>) => {
+      const submitted = captureSubmittedTarget(paneId, false, () => null, false);
+      expect(submitted.agyVisit).toBeUndefined();
+      await waited();
+      held = [];
+      expect(await agyStore.resolveAgyStore({ agent: "agy", pane_id: paneId })).toBeNull();
+      return () => verifyAgyArrival(submitted, { agent: "agy", agySelection: `unwritten:agy:${paneId}:${process.pid}:1000` });
+    };
+    expect(await arrive("p-agy-cold", async () => {})).not.toThrow();
+    expect(await arrive("p-agy-left", async () => {
+      held = [lock];
+      expect(await agyStore.resolveAgyStore({ agent: "agy", pane_id: "p-agy-left" })).not.toBeNull();
+    })).toThrow(/terminal or agent session changed/);
+  }));
+
   it("rejects a delayed Codex image-path submission when the thread switches while awaiting the serialized lane", async () => {
     spyOn(piMod, "piTranscriptPath").mockResolvedValue(null);
     spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);

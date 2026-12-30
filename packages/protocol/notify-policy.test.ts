@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { alertBodyIn, ENDED_NOTIFICATION_BODY, ERROR_NOTIFICATION_BODY, finishDue, parseAlerts, PERMISSION_NOTIFICATION_BODY, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertLanguage } from "./notify-policy.ts";
+import { alertBodyIn, ENDED_NOTIFICATION_BODY, ERROR_NOTIFICATION_BODY, finishDue, parseAlerts, pushPaneTitle, PERMISSION_NOTIFICATION_BODY, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertLanguage } from "./notify-policy.ts";
 
 const BODIES = [statusNotificationBody("blocked"), statusNotificationBody("done"), PERMISSION_NOTIFICATION_BODY, ENDED_NOTIFICATION_BODY, ERROR_NOTIFICATION_BODY, TERMINALS_LOST_NOTIFICATION_BODY];
 
@@ -35,6 +35,26 @@ describe("an alert's words", () => {
     expect(parseAlerts({ language: "fr" })).toEqual({ input: true, done: "long" });
     expect(parseAlerts({ language: 7 })).toEqual({ input: true, done: "long" });
     expect(parseAlerts({})).toEqual({ input: true, done: "long" });
+  });
+});
+
+describe("what an alert calls a pane", () => {
+  const agy = { pane_id: "t1", cwd: "/work/shop", agent: "agy" };
+  it.each([
+    [{ title: "Fix the login", terminal_title: "" }, "Fix the login"],
+    [{ title: "Fix the login", terminal_title: "sam@desk: ~/shop" }, "Fix the login"],
+    [{ terminal_title: "Antigravity CLI · Fix the login" }, "Fix the login"],
+    [{ terminal_title: "⚑ 1 needs you · Fix the login" }, "Fix the login"],
+    [{ terminal_title: "2 need you · Antigravity CLI · Fix the login" }, "Fix the login"],
+    [{ terminal_title: "2 needs in the shop" }, "2 needs in the shop"],
+    // nothing of that names a conversation, and its folder says more than its number
+    [{ terminal_title: "⚑ 1 needs you" }, "shop"],
+    [{ terminal_title: "Antigravity CLI" }, "shop"],
+    [{ title: "Fix the login", terminal_title: "", label: "Payments" }, "Payments"],
+  ])("of Antigravity is its conversation: %o", (pane, name) => { expect(pushPaneTitle({ ...agy, label: null, ...pane })).toBe(name); });
+
+  it("leaves such words to whoever else writes them", () => {
+    expect(pushPaneTitle({ ...agy, agent: "claude", label: null, terminal_title: "1 needs you · Fix the login" })).toBe("1 needs you · Fix the login");
   });
 });
 

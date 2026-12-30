@@ -933,7 +933,7 @@ export function createPushService(options: PushServiceOptions): PushService {
       return lastStatus.get(key) === "blocked" && (question === undefined || question.sent === true);
     },
 
-    newConversation({ terminal_title: _title, terminal_title_stripped: _stripped, ...pane }, machineId = "local") {
+    newConversation({ title: _reported, terminal_title: _title, terminal_title_stripped: _stripped, ...pane }, machineId = "local") {
       const key = paneStorageId(machineId, pane.pane_id);
       const question = currentQuestion(key);
       if (lastStatus.get(key) === "blocked" && pane.agent_status !== "blocked") forget(key, true);

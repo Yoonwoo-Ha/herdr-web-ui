@@ -189,6 +189,43 @@ describe("startScreenMetadata", () => {
     expect(agyStartScreenUnused(` > hello\n\n ✦ Hi there\n\n${AGY}`)).toBeFalse();
   });
 
+  it("recognizes an empty Agy 1.6+ start screen when statusLine hides, replaces, or stacks under ? for shortcuts", () => {
+    const rule = "─".repeat(60);
+    const start = (boxRows: string[], tail: string[] = [], version = "1.6.4") => [
+      ` ▄▀▀▄        Antigravity CLI ${version}`,
+      " ▀▀▀▀▀▀       user@example.test (Google AI Pro)",
+      "    ▀▀▀▀▀▀▀▀      Gemini Carbon (Medium)",
+      "   ▄▀▀    ▀▀▄     ~/p",
+      "  ▄▀▀      ▀▀▄",
+      "",
+      rule,
+      ...boxRows,
+      rule,
+      ...tail,
+      "",
+    ].join("\n");
+    const modeHint = "> Accept-edits mode: file edits auto-approved (shift+tab to cycle)";
+    const wrappedHint = ["> Auto mode: edits & safe commands", "  auto-approved (shift+tab to", "  cycle)"];
+    for (const tail of [
+      [],
+      ["Hindsight · agent-lcars::ovis"],
+      ["Hindsight"],
+      ["Gemini 4 Neon (High) · Auto · ctx 26% · 5h 4%"],
+      ["? for shortcuts                       auto · Gemini Carbon · medium", "Hindsight · agent-lcars::ovis"],
+    ]) {
+      expect(agyStartScreenUnused(start([">"], tail), undefined, isCustomAgyStatusRow)).toBeTrue();
+      expect(agyStartScreenUnused(start([modeHint], tail), undefined, isCustomAgyStatusRow)).toBeTrue();
+      expect(agyStartScreenUnused(start(wrappedHint, tail), undefined, isCustomAgyStatusRow)).toBeTrue();
+      expect(agyStartScreenUnused(start(["> hello world", "  second line"], tail), "hello world\nsecond line", isCustomAgyStatusRow)).toBeTrue();
+    }
+    // Without ? for shortcuts, an unverified draft, folded paste, older Agy, mismatched rules, or stale shell row fails closed.
+    expect(agyStartScreenUnused(start(["> half a thought"], []), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start(["> [Pasted text #1 +18 lines]"], ["Hindsight · agent-lcars::ovis"]), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start([modeHint], [], "1.5.31"), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start([modeHint], ["main · dirty"]), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start([modeHint], ["esc to cancel", "Hindsight · agent-lcars::ovis"]), undefined, isCustomAgyStatusRow)).toBeFalse();
+  });
+
   it("tells OpenCode's home screen, which shows no session, from a session's screen or one drawn over", () => {
     // recorded from OpenCode 2.2.2 in a herdr pane: wide, narrow ("open" over "code"), and a session after its first prompt
     const recorded = (name: string) => readFileSync(join(import.meta.dir, "../../fixtures", `${name}.txt`), "utf8");

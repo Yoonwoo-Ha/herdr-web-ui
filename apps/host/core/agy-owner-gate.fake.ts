@@ -213,15 +213,17 @@ function fixture(dir: string) {
 
 export type Fixture = ReturnType<typeof fixture>;
 
-export async function withOwner(run: (fixture: Fixture) => Promise<void>) {
+export async function withOwner(run: (fixture: Fixture) => Promise<void>, options?: { fresh?: boolean }) {
   const dir = mkdtempSync(join(tmpdir(), "agy-"));
   const previous = process.env.HERDR_SOCKET;
   try {
     const f = fixture(dir);
     process.env.HERDR_SOCKET = f.socket;
     try {
-      f.move("A");
-      if (!await agySelection(f.id)) throw new TypeError("Fixture owner A not found");
+      if (!options?.fresh) {
+        f.move("A");
+        if (!await agySelection(f.id)) throw new TypeError("Fixture owner A not found");
+      }
       await run(f);
     } finally { f.close(); }
   } finally {

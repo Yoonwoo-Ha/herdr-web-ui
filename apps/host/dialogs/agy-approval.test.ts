@@ -304,7 +304,10 @@ describe("Antigravity CLI 1.5.19 file approval dialogs", () => {
       customPipe,
       "Gemini 4 Neon | 82%",
       "82% | git",
+      "Hindsight · agent-lcars::ovis",
+      "Hindsight",
       `${nativeFooter}\n${customDot}`,
+      `${nativeFooter}\nHindsight · coding-agent::ovis`,
       `${nativeFooter} ▇ 82%(3h)`,
     ]) {
       const candidate = `${withoutFooter}\n${tail}\n`;

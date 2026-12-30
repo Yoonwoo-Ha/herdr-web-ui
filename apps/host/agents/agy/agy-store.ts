@@ -8,6 +8,7 @@ import { argvOf } from "../../platform/linux-process.ts";
 import { probeProcess } from "../../platform/process-owner.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
+import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 import { agyStartScreenUnused } from "../common/start-screen.ts";
 
 export interface AgyStore {
@@ -87,7 +88,7 @@ export async function agyPaneProcess(
 
 // A read through Chat also counts as a visit. Returning to the same PID and file must not revive
 // a previous answer or pending send. Eviction forgets the visit, never reuses its identity.
-const visits = new Map<string, { store: AgyStore | null; id: string; emptyVisit?: string }>();
+const visits = new Map<string, { store: AgyStore | null; id: string; emptyVisit?: string; first?: boolean }>();
 
 export function agyVisit(paneId: string): string | undefined {
   return visits.get(paneId)?.id;
@@ -101,6 +102,12 @@ export function agyVisitStore(paneId: string): AgyStore | null {
 /** Only for knowing a new Agy's first conversation as its own. Never use an old visit to send input. */
 export function agyOpeningVisit(paneId: string): string | undefined {
   return visits.get(paneId)?.emptyVisit;
+}
+
+/** Whether the pane's visit is the first one made there and found an Agy that holds no conversation. */
+export function agyFirstVisitEmpty(paneId: string): boolean {
+  const entry = visits.get(paneId);
+  return entry?.first === true && entry.store === null;
 }
 
 /** Keep the visit until the owner exits or the PID belongs to another process. */
@@ -148,7 +155,7 @@ export async function resolveAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">
   }
   // An older lookup cannot replace a newer observation.
   if (before !== current) return null;
-  visits.set(id, { store, id: crypto.randomUUID(), ...(store && current?.store === null && { emptyVisit: current.id }) });
+  visits.set(id, { store, id: crypto.randomUUID(), ...(store && current?.store === null && { emptyVisit: current.id }), first: !current });
   if (visits.size > 4096) visits.delete(visits.keys().next().value!);
   return store;
 }
@@ -201,12 +208,13 @@ function agyStartedOnNoSession(owner: { pid: number; argv?: string[] | null }): 
  * Keep the same banner, rules, footer and whole-box checks as for visible text.
  */
 function agyFirstScreen(screen: string, pasted?: string): boolean {
-  if (agyStartScreenUnused(screen, pasted)) return true;
+  const unused = (draft?: string) => agyStartScreenUnused(screen, draft, isCustomAgyStatusRow);
+  if (unused(pasted)) return true;
   if (!pasted || !screen.includes("[Pasted text #1 ")) return false;
   const lines = pasted.split("\n");
-  if (lines.length > 1 && agyStartScreenUnused(screen, `[Pasted text #1 +${lines.length} lines]`)) return true;
+  if (lines.length > 1 && unused(`[Pasted text #1 +${lines.length} lines]`)) return true;
   return lines.length <= 15 && lines.some(line => Array.from(line).length > 1000)
-    && agyStartScreenUnused(screen, `[Pasted text #1 ${Array.from(pasted).length} chars]`);
+    && unused(`[Pasted text #1 ${Array.from(pasted).length} chars]`);
 }
 
 export async function agyFreshSession(pane: Pick<HerdrPane, "agent" | "pane_id">, screen: string, pasted?: string): Promise<string | null> {

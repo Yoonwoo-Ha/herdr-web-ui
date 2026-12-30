@@ -1,3 +1,4 @@
+import { reportedPaneTitle } from "../protocol/pane-title.ts";
 import type { AgentInfo, AgentSessionInfo, AgentStatus, PaneInfo, PaneLayoutSnapshot, PaneProcessInfo, SessionSnapshot, TabInfo, WorkspaceInfo } from "../protocol/runtime-api.ts";
 import { HC_OTHER_WORKSPACE_ID } from "../protocol/machines.ts";
 import type { CoreStatusTime, HerdrPane } from "../protocol/protocol.ts";
@@ -413,6 +414,7 @@ export function paneOf(terminal: HcTerminal, workspaceId: string, tabId: string,
   const session = sessionOf?.(terminal) ?? null;
   const status = effectiveStatus(terminal.status, terminal.records);
   const time = terminal.status ? coreStatusTime(status, terminal.status_ms) : undefined;
+  const agent = agentOf(terminal, host);
   return {
     ...(time ? { core_status_time: time } : {}),
     ...(session ? { agent_session: session } : {}),
@@ -424,11 +426,12 @@ export function paneOf(terminal: HcTerminal, workspaceId: string, tabId: string,
     grid: { cols: terminal.cols, rows: terminal.rows },
     workspace_id: workspaceId,
     tab_id: tabId,
-    agent: agentOf(terminal, host),
+    agent,
     agent_status: shownStatusOf(status, terminal.turn, terminal.labels, firstTurn?.(terminal)),
     cwd,
     foreground_cwd: cwd,
-    title: terminal.title ?? null,
+    // Antigravity leaves its terminal the shell's title, and calls its conversation by name in its report
+    title: reportedPaneTitle(agent, status?.title) ?? terminal.title ?? null,
     terminal_title: terminal.title ?? null,
     label: terminal.labels?.[PANE_NAME_LABEL] || terminal.name || null,
     focused: false,

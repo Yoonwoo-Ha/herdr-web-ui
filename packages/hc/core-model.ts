@@ -3,6 +3,7 @@
  * records. The herdr-core adapter turns them into herdr's frames.
  */
 
+import { reportedPaneTitle } from "../protocol/pane-title.ts";
 import { isAgentAtRest } from "../protocol/agent-status.ts";
 import type { AgentStatus } from "../protocol/runtime-api.ts";
 import type { CoreStatusTime } from "../protocol/protocol.ts";
@@ -15,19 +16,23 @@ import { agentOf, agentStatusOf, type CoreHost, coreStatusTime, effectiveStatus,
  * What of a status the rows draw beyond its state, as `coreModel` compares reports: the kind and
  * message of a blocked agent, and its progress, which the rows print as its exact percent. Read with
  * its app, as the snapshot reads them: agy's plan review draws none (snapshot.ts `agyPlanReview`).
+ * `agent`: the one its terminal runs, which a report without an app does not say.
  */
-function shownFacts(report: unknown): string {
+function shownFacts(report: unknown, agent: string | null): string {
   if (!isRecord(report) || typeof report["state"] !== "string") return NO_FACTS;
-  const facts = reportedFacts({
+  const status = {
     state: report["state"],
     ...(typeof report["app"] === "string" ? { app: report["app"] } : {}),
     ...(typeof report["kind"] === "string" ? { kind: report["kind"] } : {}),
     ...(typeof report["msg"] === "string" ? { msg: report["msg"] } : {}),
     ...(typeof report["progress"] === "number" ? { progress: report["progress"] } : {}),
-  });
-  return JSON.stringify([facts.agent_kind ?? null, facts.agent_message ?? null, facts.agent_progress ?? null]);
+  };
+  const facts = reportedFacts(status);
+  // the title that a pane has from the report (snapshot.ts `paneOf`)
+  const title = reportedPaneTitle(agent, report["title"]);
+  return JSON.stringify([facts.agent_kind ?? null, facts.agent_message ?? null, facts.agent_progress ?? null, title || null]);
 }
-const NO_FACTS = JSON.stringify([null, null, null]);
+const NO_FACTS = JSON.stringify([null, null, null, null]);
 
 /** One hc event notification (herdr-core schema/README.md, Events). */
 /** `machine`: the other machine an event is about (a `doc` there names no terminal); none for this core's own */
@@ -122,12 +127,12 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
   const remember = (record: unknown) => {
     if (!isRecord(record) || typeof record["address"] !== "string") return;
     const { raw, status, time } = shownReport(record["status"], record["records"], record["status_ms"]);
-    reported.set(record["address"], shownFacts(raw));
     const turn = typeof record["turn"] === "number" ? record["turn"] : 0;
     const labels = labelsOf(record["labels"]);
     const first = firstTurn({ address: record["address"], turn });
     noteSession?.(record["address"], status, record["records"], labels);
     known.set(record["address"], { status, time, front: foregroundOf(record["foreground"]), cwd: typeof record["cwd"] === "string" ? record["cwd"] : undefined, argv: Array.isArray(record["argv"]) && record["argv"].every((word) => typeof word === "string") ? record["argv"] : undefined, pid: typeof record["pid"] === "number" ? record["pid"] : null, title: typeof record["title"] === "string" ? record["title"] : null, turn, first, labels, shown: shownStatusOf(status, turn, labels, first) });
+    reported.set(record["address"], shownFacts(raw, agentNow(status, known.get(record["address"]))));
     observeSeen?.(record["address"], turn, labels);
   };
   const told = (paneId: string, status: HcStatus | null, shown: AgentStatus, time = known.get(paneId)?.time): CoreChange => ({ type: "status", terminal: paneId, status, shown, agent: agentNow(status, known.get(paneId)), ...(time ? { core_status_time: time } : {}) });
@@ -151,7 +156,7 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
         if (!paneId) return [];
         const { raw, status, time } = shownReport(event.data?.["status"], event.data?.["records"], event.data?.["status_ms"]);
         // a new kind, message or progress step (or one gone) reaches the rows through a fresh snapshot
-        const facts = shownFacts(raw);
+        const facts = shownFacts(raw, agentNow(status, known.get(paneId)));
         const before = reported.get(paneId) ?? NO_FACTS;
         reported.set(paneId, facts);
         const changes = facts !== before ? [changed("updated", paneId)] : [];

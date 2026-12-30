@@ -83,6 +83,7 @@ const AGY_DIAGNOSTIC_ROW_RE = /^(?:error|fatal|panic|warning|traceback|exception
 const AGY_STATUS_SEP_RE = /\S [·|│•] \S/u;
 const AGY_STATUS_TWO_SEPS_RE = /\S [·|│•] \S.* [·|│•] \S/u;
 const AGY_STATUS_PERCENT_RE = /\b\d+(?:\.\d+)?%/u;
+const AGY_HINDSIGHT_STATUS_RE = /^Hindsight(?: · [\w.:/-]+)?$/u;
 
 function isNativeAgyFooter(raw: string): boolean {
   const row = stripAgyFooterSuffixes(Bun.stripANSI(raw));
@@ -103,7 +104,8 @@ export function isCustomAgyStatusRow(raw: string): boolean {
     return false;
   }
   return AGY_STATUS_TWO_SEPS_RE.test(trimmed)
-    || (AGY_STATUS_SEP_RE.test(trimmed) && AGY_STATUS_PERCENT_RE.test(trimmed));
+    || (AGY_STATUS_SEP_RE.test(trimmed) && AGY_STATUS_PERCENT_RE.test(trimmed))
+    || AGY_HINDSIGHT_STATUS_RE.test(trimmed);
 }
 
 /**

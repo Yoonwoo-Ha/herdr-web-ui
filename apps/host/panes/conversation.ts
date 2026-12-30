@@ -59,7 +59,7 @@ import { isContextClear, piMessage, piResults, withHcNotes } from "../agents/com
 import { claudeResultText, entryHostToolResults, isHostHandoff, type TranscriptEntry } from "../agents/claude/claude-transcript.ts";
 import { POLL_TOOL, REPL_TOOL, replDeliveries, replDispatched, replOutput, virtualCallOutput } from "../agents/claude/claude-code-mode.ts";
 import { launchedAgents } from "./launched-agents.ts";
-import { agyInterruptedAtRest, readsStartScreen, startScreenMetadata } from "../agents/common/start-screen.ts";
+import { agyInterruptedAtRest, readsStartScreen, startScreenMetadata, withoutAgyStatusLine } from "../agents/common/start-screen.ts";
 import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
 import { claudeUsageKey } from "../agents/claude/claude-usage-key.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
@@ -272,7 +272,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
         // the model comes from the frame proven to be the unused start screen, not a later read
         const text = await agyStartScreen(paneId);
         const fresh = await agyFreshSession(pane, text);
-        if (fresh !== null) return await notBegun("agy-transcript", fresh, startScreenMetadata("agy-transcript", text));
+        if (fresh !== null) return await notBegun("agy-transcript", fresh, startScreenMetadata("agy-transcript", withoutAgyStatusLine(text, isCustomAgyStatusRow)));
       }
       // an OpenCode at its home screen, which herdr reports no session for until the first prompt (#3600)
       if (pane.agent === "opencode" && (pane.agent_session == null || pane.agent_session.source === OPENCODE_LAST_SEEN_SOURCE) && error.message === "no_session_id" && page.before === undefined && page.since === undefined && page.from === undefined && !isAgentBusy(pane.agent_status)) {

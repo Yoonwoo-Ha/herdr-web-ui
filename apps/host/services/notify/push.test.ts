@@ -1688,7 +1688,8 @@ describe("push resync after lost status events", () => {
 });
 
 describe("another conversation in the pane", () => {
-  const next = (status: AgentStatus) => ({ ...pane("w1:p1", status, "the new one"), cwd: "/work/shop" });
+  // the snapshot of herdr-core gives the terminal's title as the pane's too
+  const next = (status: AgentStatus) => ({ ...pane("w1:p1", status, "the new one"), title: "the new one", cwd: "/work/shop" });
 
   it.each([["waiting", 50], ["under way", 0]] as const)("names a finish that is %s by its place and window", async (_name, short) => {
     const asked = Promise.withResolvers<void>();

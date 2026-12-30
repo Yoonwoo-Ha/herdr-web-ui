@@ -1,5 +1,6 @@
 import { agyUnusedProcess, agyVisit, agyVisitStore } from "../agents/agy/agy-store.ts";
 import { agyStartScreenCleared } from "../agents/common/start-screen.ts";
+import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
 import { agySelection } from "../panes/agy-selection.ts";
 import { inputLedger } from "../terminal/input-ledger.ts";
 import { type ClaudeInputLook, REDRAW_WAIT_MS, RedrawWait } from "./claude-redraw.ts";
@@ -38,7 +39,7 @@ export async function agySelectionToSend(paneId: string, pasted?: string): Promi
       if (selection !== null) return selection === own ? "ready" : "refused";
     }
     first = false;
-    if (screen === undefined || !agyStartScreenCleared(screen)) return "refused";
+    if (screen === undefined || !agyStartScreenCleared(screen, isCustomAgyStatusRow)) return "refused";
     return await inTime(agyUnusedProcess({ agent: "agy", pane_id: paneId })) === unused ? "redrawing" : "refused";
   };
   return await new RedrawWait().passes(look, () => agyVisit(paneId) === visit && inputLedger.inputMark(paneId) === typed) ? selection : null;
