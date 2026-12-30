@@ -9,6 +9,7 @@ import { ovisWriter, inputController } from "../terminal/input-ledger.ts";
 import { requestFault } from "../herdr/worded-errors.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
 import type { CodexServers } from "../approvals/codex-servers.ts";
+import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
 import { launchArgsFault } from "../../../packages/protocol/launch-rules.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
 import { capabilities } from "../runtime/capabilities.ts";
@@ -85,7 +86,7 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     let probePromise: ReturnType<Probe> | undefined;
     const readProbe = (): ReturnType<Probe> => probePromise ??= approvals!.probe(kind);
     const paneCwd = (): Promise<string | null> => {
-      if (launch.shell || !launch.projectSettings) return Promise.resolve(null);
+      if (launch.shell || !(launch.projectSettings || launch.trust)) return Promise.resolve(null);
       if (options.cwd !== undefined) return Promise.resolve(options.cwd);
       return paneGet(paneId, socket).then((pane) => pane.cwd ?? null, () => null);
     };
@@ -99,6 +100,14 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     if (needsApproval) {
       checkRuntime();
       args = approvals!.hub.launchArgs(kind, paneId, plain, probe?.version ?? null, cwd);
+    }
+    // not on Windows, where PowerShell can strip the JSON's quotes (claude-settings-file.ts)
+    if (!launch.shell && launch.trust && approvals !== null && local && platform !== "win32") {
+      const folder = await paneCwd();
+      const trust = folder === null ? null : launch.trust.args(args ?? [], folder, options.home ?? userHome());
+      const version = trust === null ? null : (await readProbe().catch(() => null))?.version ?? null;
+      if (trust !== null && version !== null && meetsMinVersion(version, launch.trust.since)) args = [...trust, ...args ?? []];
+      checkRuntime();
     }
     if (shell) {
       checkRuntime();

@@ -171,6 +171,12 @@ describe("agentResume", () => {
     // Go's flag forms: one dash or two, a value after = or as the next word, a boolean set explicitly
     expect(agyResumeArgv(["/opt/agy/bin/agy", "-sandbox=true", "-mode=auto", "-settings", "/home/u/agy.json"], AGY, there))
       .toEqual(["/opt/agy/bin/agy", "--sandbox=true", "--mode", "auto", "--settings", "/home/u/agy.json", "--conversation", AGY]);
+    // the folder trust Ovis started it with, which agy saved nowhere
+    const trust = JSON.stringify({ trustedWorkspaces: ["/w/tree"] });
+    expect(agyResumeArgv(["agy", "--settings", trust, "--mode", "plan"], AGY)).toEqual(["agy", "--settings", trust, "--mode", "plan", "--conversation", AGY]);
+    for (const other of [{ trustedWorkspaces: ["/w"], theme: "dark" }, { trustedWorkspaces: ["w"] }, { trustedWorkspaces: [] }]) {
+      expect(agyResumeArgv(["agy", "--settings", JSON.stringify(other)], AGY)).toBeNull();
+    }
     // the initial prompt was sent already: it is not sent again
     expect(agyResumeArgv(["agy", "-i", "fix the failing test", "--mode", "accept-edits", "--resume=old", "--continue"], AGY)).toEqual(["agy", "--mode", "accept-edits", "--conversation", AGY]);
   });

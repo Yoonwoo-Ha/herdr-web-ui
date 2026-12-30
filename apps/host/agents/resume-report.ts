@@ -19,6 +19,7 @@ import { codexShownRollout, rolloutThread } from "./codex/codex.ts";
 import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
 import { codexConversationMode } from "../herdr-core/codex-executable.ts";
 import { isAgyProcessName, readAgyStore } from "./agy/agy-store.ts";
+import { onlyTrustsFolders } from "./agy/agy-trust.ts";
 import { darwinProcess, darwinTerminal } from "../platform/darwin-process.ts";
 import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
@@ -100,7 +101,8 @@ const readers: ConversationReaders = {
  * `kept`: how it runs, the same again; a value only where it means the same wherever and whenever it is read (a known
  * mode or effort, a name, an absolute path). Anything else withholds the resume, and the terminal comes back as a shell
  * rather than as an Agy that runs differently: a remote agent, a remote control, a new project, print-mode options,
- * inline settings (the report would hold them whole), settings that are no file of their own now (one gone since, or a
+ * inline settings (the report would hold them whole) but for the folder trust Ovis starts it with (agy-trust.ts),
+ * settings that are no file of their own now (one gone since, or a
  * descriptor of that process's own such as `--settings <(...)`'s /dev/fd/63: agy would not start without them),
  * permissions skipped (`--dangerously-skip-permissions`: an Agy hc starts with no one there would approve every tool by
  * itself; Codex's `--yolo` withholds its resume alike), an option not listed, a word that is no option.
@@ -120,7 +122,7 @@ const AGY_KEPT_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
   "log-file": isAbsolute,
   // /dev and /proc name what the process itself holds (/dev/fd/N, /proc/self/fd/N, /dev/stdin): nothing another reads,
   // also when spelled with `..` or doubled slashes (/tmp/../proc/self/fd/3)
-  settings: (value) => isAbsolute(value) && !/^\/(?:dev|proc)\//.test(posix.normalize(value)),
+  settings: (value) => onlyTrustsFolders(value) || isAbsolute(value) && !/^\/(?:dev|proc)\//.test(posix.normalize(value)),
 };
 /** A settings file agy can read now: a regular file, through any links. */
 function regularFile(path: string): boolean {
@@ -168,7 +170,7 @@ export function agyResumeArgv(argv: readonly string[], conversation: string, isF
     // option with it, such as `-i '' --sandbox` read as `-i --sandbox`
     if (value === undefined || (inline === undefined && value.startsWith("-"))) return null;
     if (keep === null) continue;
-    if (!keep(value) || (name === "settings" && !isFile(value))) return null;
+    if (!keep(value) || (name === "settings" && !onlyTrustsFolders(value) && !isFile(value))) return null;
     kept.push(`--${name}`, value);
   }
   return [program, ...kept, "--conversation", conversation];
