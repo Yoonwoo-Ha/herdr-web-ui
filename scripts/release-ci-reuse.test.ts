@@ -735,7 +735,7 @@ describe("ci.yml", () => {
   const EVENT_READS: Record<string, string> = {
     "concurrency.group": "validation-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || '' }}",
     "concurrency.cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-    ...Object.fromEntries(["rust-pty-host", "herdr-core-live", "fast", "integration", "browser"].map((id) => [`jobs.${id}.runs-on`, guarded("needs.changes.outputs.linux")])),
+    ...Object.fromEntries(["rust-pty-host", "herdr-core-live", "fast", "integration", "browser"].map((id) => [`jobs.${id}.runs-on`, guarded(`needs.changes.outputs.linux${id === "browser" ? "_browser" : ""}`)])),
     // which machines, never which checks: whatever the route says, the same jobs and parts run
     "jobs.changes.steps.route.env.EVENT_NAME": "${{ github.event_name }}",
     "jobs.changes.steps.route.env.HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",

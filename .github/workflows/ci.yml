@@ -52,6 +52,7 @@ jobs:
       draft: ${{ steps.filter.outputs.draft }}
       server: ${{ steps.filter.outputs.server }}
       linux: ${{ steps.route.outputs.linux }}
+      linux_browser: ${{ steps.route.outputs.linux_browser }}
       ratchet_base: ${{ steps.ratchet.outputs.base }}
       pull: ${{ steps.pull.outputs.number }}
       covered: ${{ steps.covered.outputs.run }}
@@ -726,7 +727,7 @@ jobs:
     name: Browser regression
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux_browser) }}
     # a wait for a slot counts against it
     timeout-minutes: 50
     env:

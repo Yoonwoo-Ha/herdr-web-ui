@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Where ci.yml's Linux tests run: GitHub's machines first, our own runners while GitHub is busy
-# (scripts/self-hosted-runner/README.md "When jobs come here"). Prints linux=<labels>, one answer for the whole run, and
-# says why on stderr. A fork's pull request is always GitHub-hosted: ci.yml's runs-on says so before it reads this answer,
+# (scripts/self-hosted-runner/README.md "When jobs come here"). Prints linux=<labels> and, for the browser job,
+# linux_browser=<labels>: one answer for the whole run, whose reason goes to stderr. A fork's pull request is always GitHub-hosted: ci.yml's runs-on says so before it reads this answer,
 # since a fork's pull request runs its own copy of this script, and the runner refuses fork code too (job-started.sh).
 # So is a merge queue run: its group can hold a fork's pull request, which its event does not say.
 #
@@ -18,6 +18,8 @@ set -euo pipefail
 
 hosted='"ubuntu-24.04"'
 ours='["self-hosted","ovis-linux"]'
+# the browser job takes longest on the rented spot hosts, which carry ovis-linux alone: it asks for the permanent ones
+ours_browser='["self-hosted","self-hosted-ovis-dedicated"]'
 # ci.yml's jobs of a full run after Detect changes, without the two short ones that end it (scripts/ci-runner-route.test.ts)
 run_jobs=14
 # GitHub drops a queued job after a day and ends a hosted one after six hours (the default timeout-minutes, 360)
@@ -31,7 +33,14 @@ deadline=40
 # seconds: a heartbeat comes every two minutes, and one of them may fail
 seen_limit=300
 
-answer() { echo "Runner: $1 ($2)" >&2; echo "linux=$1"; exit 0; }
+answer() {
+  local browser=$1
+  if [[ "$1" == "$ours" ]]; then browser=$ours_browser; fi
+  echo "Runner: $1 ($2)" >&2
+  echo "linux=$1"
+  echo "linux_browser=$browser"
+  exit 0
+}
 
 if [[ "${HOSTED_ONLY:-}" == true ]]; then answer "$hosted" "called with hosted_only"; fi
 if [[ "${EVENT_NAME:-}" == pull_request* && "${HEAD_REPO:-}" != "${REPOSITORY:?}" ]]; then answer "$hosted" "a pull request from fork ${HEAD_REPO:-unknown}"; fi
@@ -69,14 +78,14 @@ run_counts() {
   local jobs
   if [[ "$1" == "${GITHUB_RUN_ID:-}" ]]; then echo "0 0 0"; return; fi
   jobs=$(page "runs/$1/jobs?filter=latest&per_page=100") || return 1
-  jq -re --argjson ours "$ours" --argjson run_jobs "$run_jobs" --argjson queued_job "$queued_job" --argjson hosted_job "$hosted_job" --argjson older "$(( $1 < ${GITHUB_RUN_ID:-0} ))" 'def age(t): if t == null then 0 else now - (t | fromdateiso8601) end;
+  jq -re --argjson ours "$ours" --argjson ours_browser "$ours_browser" --argjson run_jobs "$run_jobs" --argjson queued_job "$queued_job" --argjson hosted_job "$hosted_job" --argjson older "$(( $1 < ${GITHUB_RUN_ID:-0} ))" 'def age(t): if t == null then 0 else now - (t | fromdateiso8601) end;
     (.jobs | length) as $listed | ((.total_count // 0) > $listed) as $cut
     | ($listed > 0 and all(.jobs[]; (.name | endswith("Detect changes")) and .status == "completed")) as $ended
     | [.jobs[] | select((.status == "queued" and age(.created_at) < $queued_job) or (.status == "in_progress" and age(.started_at) < $hosted_job))] as $live
     | ([$live[] | select((.labels | length) > 0 and (.labels | index("self-hosted")) == null)] | length
         | if $cut or $ended then [., $run_jobs] | max else . end) as $hosted
     | (if $older == 1 and ($cut | not) and ($listed == 0 or any($live[]; .name | endswith("Detect changes"))) then 1 else 0 end) as $undecided
-    | ([$live[] | select(.status == "queued" and (.labels | sort) == ($ours | sort))] | length) as $waiting
+    | ([$live[] | select(.status == "queued" and ((.labels | sort) == ($ours | sort) or (.labels | sort) == ($ours_browser | sort)))] | length) as $waiting
     | "\($hosted) \($undecided) \($waiting)"' <<<"$jobs"
 }
 
@@ -100,7 +109,7 @@ count() {
 }
 
 export -f page run_counts live_runs count
-export ours run_jobs queued_job hosted_job most_runs REPOSITORY
+export ours ours_browser run_jobs queued_job hosted_job most_runs REPOSITORY
 bound=$(command -v timeout || command -v gtimeout || true)
 if ! counts=$(${bound:+"$bound" "$deadline"} bash -c 'set -euo pipefail; count'); then
   echo "::warning::how many hosted jobs run is unknown, so the limit $limit cannot be kept" >&2

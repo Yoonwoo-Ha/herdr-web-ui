@@ -11,6 +11,8 @@ import { evaluateValue, type Contexts, type Value } from "./workflow-expression.
 // (scripts/self-hosted-runner/job-started.sh).
 const FORK_GUARD = "github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04'";
 const ROUTED = `\${{ inputs.hosted_only && 'ubuntu-24.04' || ${FORK_GUARD} || fromJSON(needs.changes.outputs.linux) }}`;
+// the browser job asks for the permanent runners (ci-runner-route.sh's linux_browser)
+const routed = (id: string): string => id === "browser" ? ROUTED.replace("outputs.linux)", "outputs.linux_browser)") : ROUTED;
 const OURS_TOO = ["rust-pty-host", "herdr-core-live", "fast", "integration", "browser"];
 // the short jobs that begin and end a run, and what our runners cannot do: Windows, macOS, and the hook kill tests' Docker
 const ALWAYS_HOSTED = {
@@ -33,7 +35,7 @@ describe("where jobs run", () => {
   test("every job of every workflow names a GitHub-hosted label, but ci.yml's Linux tests", () => {
     const others = workflows.flatMap(({ name, workflow }) => Object.entries(workflow.jobs)
       .filter(([, job]) => job["runs-on"] !== undefined && !hosted(job)).map(([id, job]) => [`${name} ${id}`, job["runs-on"]]));
-    expect(others).toEqual(OURS_TOO.map((id) => [`ci.yml ${id}`, ROUTED]));
+    expect(others).toEqual(OURS_TOO.map((id) => [`ci.yml ${id}`, routed(id)]));
   });
 
   test("ci.yml's other jobs stay hosted, written literally", () => {
@@ -81,7 +83,7 @@ describe("ci.yml's hosted_only input", () => {
     for (const inputs of [{}, { hosted_only: false }, { hosted_only: null }]) {
       for (const [environment, draft] of [["self-hosted", "false"], ["github-hosted", "false"], ["github-hosted", "true"]]) {
         const github = { workflow, event_name: event, ref, repository: "ovis-sh/ovis", event: pullRequest === null ? {} : { pull_request: { draft: draft === "true", head: { repo: { full_name: pullRequest } } } } };
-        ownRuns.push({ github, vars: {}, inputs, needs: { changes: { outputs: { draft, code: "true", linux: '["self-hosted","ovis-linux"]' } } }, runner: { environment, os: "Linux" } } as Contexts);
+        ownRuns.push({ github, vars: {}, inputs, needs: { changes: { outputs: { draft, code: "true", linux: '["self-hosted","ovis-linux"]', linux_browser: '["self-hosted","self-hosted-ovis-dedicated"]' } } }, runner: { environment, os: "Linux" } } as Contexts);
       }
     }
   }
@@ -130,7 +132,7 @@ describe("ci.yml's hosted_only input", () => {
     const cache = (id: string, mode: string): string => `jobs.${id}.steps../.github/actions/setup-ci.with.cache: \${{ inputs.hosted_only && 'none' || '${mode}' }}`;
     const PLAYWRIGHT = "Cache Playwright browser.if: needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted' && !inputs.hosted_only";
     expect(reads.sort()).toEqual([
-      ...OURS_TOO.map((id) => `jobs.${id}.runs-on: ${ROUTED}`),
+      ...OURS_TOO.map((id) => `jobs.${id}.runs-on: ${routed(id)}`),
       "jobs.changes.steps.route.env.HOSTED_ONLY: ${{ inputs.hosted_only }}",
       ...["windows-install", "macos-session", "rust-pty-host", "fast", "integration", "browser"].map((id) => cache(id, "save")),
       ...["herdr-core-live", "hook-kill-tests"].map((id) => cache(id, "restore")),

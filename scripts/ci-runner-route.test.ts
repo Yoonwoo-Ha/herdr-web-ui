@@ -11,6 +11,9 @@ const heartbeat = fileURLToPath(new URL("./self-hosted-runner/heartbeat.sh", imp
 const repo = "ovis-sh/ovis";
 const github = "ubuntu-24.04";
 const ours = ["self-hosted", "ovis-linux"];
+const oursBrowser = ["self-hosted", "self-hosted-ovis-dedicated"];
+/** What the route prints: the browser job follows the others to GitHub, and to our permanent runners. */
+const printed = (labels: unknown): string => `linux=${JSON.stringify(labels)}\nlinux_browser=${JSON.stringify(labels === github ? github : oursBrowser)}\n`;
 
 const created: string[] = [];
 const tempDir = (): string => {
@@ -75,8 +78,9 @@ function route(env: Record<string, string>, path = script) {
 function linux(env: Record<string, string>): unknown {
   const { status, stdout, stderr } = route(env);
   expect(status, stderr).toBe(0);
-  expect(stdout).toMatch(/^linux=.+\n$/);
-  return JSON.parse(stdout.slice("linux=".length));
+  const labels: unknown = JSON.parse(/^linux=(.+)$/m.exec(stdout)![1]!);
+  expect(stdout).toBe(printed(labels === github ? github : ours));
+  return labels;
 }
 
 describe.skipIf(process.platform === "win32")("CI runner route", () => {
@@ -137,6 +141,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
 
   it("stays at GitHub over the limit once eight jobs wait for our runners too", () => {
     expect(linux({ ...pull, FAKE_GH: actions({ 1: running(50), 2: waiting(8, ["ovis-linux", "self-hosted"]) }) })).toBe(github);
+    expect(linux({ ...pull, FAKE_GH: actions({ 1: running(50), 2: [...waiting(6, ours), ...waiting(2, oursBrowser)] }) })).toBe(github);
     expect(linux({ ...pull, FAKE_GH: actions({ 1: running(50), 2: [...waiting(7, ours), ...waiting(9, ["self-hosted", "another-label"])] }) })).toEqual(ours);
   });
 
@@ -203,8 +208,11 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       return [status === 0, existsSync(join(dir, "set")) ? readFileSync(join(dir, "set"), "utf8") : null];
     };
     const other = { status: "online", labels: ["self-hosted", "another-label"] };
-    expect(beat([other, { status: "online", labels: ours }])).toEqual([true, expect.stringMatching(/^variable set CI_RUNNERS_SEEN --repo ovis-sh\/ovis --body \d{10}\n$/)]);
-    expect(beat([other, { status: "offline", labels: ours }])).toEqual([true, null]);
+    const both = [...ours, "self-hosted-ovis-dedicated"];
+    expect(beat([other, { status: "online", labels: both }])).toEqual([true, expect.stringMatching(/^variable set CI_RUNNERS_SEEN --repo ovis-sh\/ovis --body \d{10}\n$/)]);
+    expect(beat([other, { status: "offline", labels: both }])).toEqual([true, null]);
+    // a spot host alone would leave the browser job waiting
+    expect(beat([{ status: "online", labels: ours }])).toEqual([true, null]);
     expect(beat([])).toEqual([true, null]);
     expect(beat(null)).toEqual([false, null]);
   });
@@ -219,7 +227,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
         const unread = actions({ 1: running(1), 2: running(1) });
         writeFileSync(join(unread, `${how}-${f}`), "");
         const result = route({ ...pull, FAKE_GH: unread });
-        expect([how, f, result.status, result.stdout]).toEqual([how, f, 0, `linux=${JSON.stringify(ours)}\n`]);
+        expect([how, f, result.status, result.stdout]).toEqual([how, f, 0, printed(ours)]);
         expect(result.stderr).toContain("::warning::how many hosted jobs run is unknown");
         if (how === "down") expect(slept(unread)).toBe("2\n4\n");
       }
@@ -245,7 +253,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       const result = route({ ...pull, FAKE_GH }, short);
       // one stalled read alone ends after 15 s
       expect(performance.now() - began).toBeLessThan(10_000);
-      expect([result.status, result.stdout]).toEqual([0, `linux=${JSON.stringify(ours)}\n`]);
+      expect([result.status, result.stdout]).toEqual([0, printed(ours)]);
       expect(result.stderr).toContain("::warning::how many hosted jobs run is unknown");
       const alive = () => statSync(join(FAKE_GH, "alive")).size;
       const answered = alive();
