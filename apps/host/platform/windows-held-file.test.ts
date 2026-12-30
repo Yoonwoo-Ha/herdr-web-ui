@@ -277,3 +277,33 @@ describe("one pane holding several related files", () => {
     } finally { forgetWindowsHeldFile(root); rmSync(root, { recursive: true, force: true }); }
   });
 });
+
+it("rechecks a Windows group without bisecting the store again and discovers changed workers", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "related-refresh-")));
+  try {
+    const names = Array.from({ length: 100 }, (_, i) => join(root, i + ".jsonl"));
+    for (const path of names) writeFileSync(path, "{}");
+    const parent = names[0]!, child = names[1]!, next = names[2]!;
+    const owner = { pid: process.pid + 1, started: 1n };
+    const read = async (held: string[]) => {
+      const probes: (readonly string[])[] = [];
+      const file = await windowsHeldFile({ sessions: root, depth: 1 }, [owner.pid], Date.now(), root, paths => {
+        probes.push(paths);
+        return paths.some(path => held.includes(path)) ? [owner] : [];
+      }, undefined, paths => paths.length === held.length && paths.every(path => held.includes(path)) ? parent : null);
+      expect(file?.name).toBe(parent);
+      for (const path of held) expect(probes.filter(paths => paths.length === 1 && paths[0] === path).length).toBeGreaterThanOrEqual(2);
+      return probes.length;
+    };
+    const cold = await read([parent, child]);
+    const warm = await read([parent, child]);
+    expect(warm).toBeLessThan(cold);
+    expect(warm).toBe(5);
+    await read([parent, next]);
+    await read([parent, next, child]);
+    renameSync(next, next + ".old");
+    writeFileSync(next, "{}");
+    await read([parent, next, child]);
+    await read([parent]);
+  } finally { forgetWindowsHeldFile(root); rmSync(root, { recursive: true, force: true }); }
+});

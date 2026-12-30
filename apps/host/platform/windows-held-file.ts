@@ -53,7 +53,8 @@ function sameHolders(expected: readonly FileUser[], current: readonly FileUser[]
 
 // Per-pane search hints, never authorization. Replacing a slot also prevents an older scan from
 // putting its hint back after a newer refresh or after the pane is forgotten.
-const proofHints = new Map<string, { proof?: Proof }>();
+type Hint = { proof?: Proof; group?: readonly { name: string; id: string }[] };
+const proofHints = new Map<string, Hint>();
 const MAX_PROOF_HINTS = 128;
 /** A query takes up to 1.5 s on a busy PC, and one waits for the two that other panes may have under way. */
 const HELD_FILE_MS = 12_000;
@@ -74,8 +75,9 @@ export function forgetWindowsHeldFile(key?: string): void {
 export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[], askedAt: number | undefined, key: string | undefined,
   holders: HolderQuery = windowsFileUsersAsync, expectedStarts?: ReadonlyMap<number, number>,
   primary?: (paths: readonly string[]) => string | null): Promise<HeldFile | null> {
-  const hint = key === undefined ? undefined : proofHints.get(key)?.proof;
-  const slot: { proof?: Proof } = {};
+  const previous = key === undefined ? undefined : proofHints.get(key);
+  const hint = previous?.proof;
+  const slot: Hint = {};
   if (key !== undefined) {
     proofHints.delete(key);
     proofHints.set(key, slot);
@@ -149,14 +151,31 @@ export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[
       else recentChecked = true;
     }
     if (!proof) {
-      if (!await scan(paths.slice(0, 32))) return null;
-      if ((!found.size || primary) && !await scan(paths.slice(32))) return null;
+      // Only names and file IDs survive a group lookup. Probe every member again and
+      // exclude other recent rollouts before skipping bisection. A change starts a fresh
+      // search with the same PID samples, deadline and query budget.
+      const group = primary && previous?.group;
+      let groupChecked = false;
+      if (group && group.every(file => paths.includes(file.name) && fileId(file.name) === file.id)) {
+        for (const file of group) if (!await scan([file.name])) return null;
+        if (found.size === group.length) {
+          const rest = paths.filter(path => !found.has(path));
+          const more = rest.length ? await owners(rest) : [];
+          if (!more) return null;
+          groupChecked = !more.length;
+        }
+        if (!groupChecked) found.clear();
+      }
+      if (!groupChecked) {
+        if (!await scan(paths.slice(0, 32))) return null;
+        if ((!found.size || primary) && !await scan(paths.slice(32))) return null;
+      }
       if (found.size > 1 && primary) {
         // All files must belong exclusively to the same process. Repeat the probes after
         // excluding every other file, sharing the original time and query limits.
         const files = [...found.keys()], root = primary(files);
         if (!root || !found.has(root)) return null;
-        const others = [...paths.filter(path => !found.has(path)), ...store.rest];
+        const others = groupChecked ? store.rest : [...paths.filter(path => !found.has(path)), ...store.rest];
         for (let at = 0; at < others.length; at += 1024) {
           if ((await owners(others.slice(at, at + 1024)))?.length !== 0) return null;
         }
@@ -167,6 +186,9 @@ export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[
           if (prior.pids.length !== 1 || prior.pids[0] !== heldBy[0] || users?.length !== 1 || users[0]!.pid !== heldBy[0]) return null;
         }
         if (files.some(file => fileId(file) !== found.get(file)!.id) || primary(files) !== root) return null;
+        if (key !== undefined && proofHints.get(key) === slot) {
+          slot.group = files.map(name => ({ name, id: found.get(name)!.id }));
+        }
         return { name: root, id, pids: heldBy };
       }
       const match = found.entries().next().value;
