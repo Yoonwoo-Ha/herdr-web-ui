@@ -231,9 +231,42 @@ jobs:
         run: |
           gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SHA" >/dev/null
           echo "Tagged $SHA as $TAG." >> "$GITHUB_STEP_SUMMARY"
+  # The finished shell of v0.5.19, which the shell carries for PCs that still run it (scripts/before-shell.ts). Checked in a
+  # job of its own: it runs nothing of this repository, and the token to read an attestation stays out of the build.
+  before-shell:
+    needs: pick
+    if: needs.pick.outputs.android == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Fetch and verify the shell of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BEFORE_TAG: v0.5.19
+          BEFORE_SHA256: 92009ed9cda6cc787cb8c26df5330b330915a2d1d0d45ad40c01c39480a6ef26
+          BEFORE_COMMIT: 4f89e4a9521010953ed981c41ba93e6733f4ded4
+        run: |
+          dir="$RUNNER_TEMP/before-shell"
+          mkdir "$dir"
+          gh release download "$BEFORE_TAG" --repo "$GH_REPO" --pattern dist-shell.tar.gz --dir "$dir"
+          echo "$BEFORE_SHA256  $dir/dist-shell.tar.gz" | sha256sum --check --strict
+          # the attestation is of the commit that was released: that of the tag, which nobody can move on to another one unseen
+          gh attestation verify "$dir/dist-shell.tar.gz" --repo "$GH_REPO" \
+            --cert-identity "https://github.com/$GH_REPO/.github/workflows/release.yml@refs/heads/main" \
+            --source-ref refs/heads/main --source-digest "$BEFORE_COMMIT" --deny-self-hosted-runners
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: before-shell
+          path: ${{ runner.temp }}/before-shell/dist-shell.tar.gz
+          if-no-files-found: error
+          retention-days: 1
   # Build an unsigned Nightly with the shell from the selected commit. It needs no tag or host of the beta.
   android:
-    needs: pick
+    needs: [pick, before-shell]
     if: needs.pick.outputs.android == 'build'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -258,9 +291,24 @@ jobs:
         if: hashFiles(format('{0}/bun.lock', needs.pick.outputs.mobile_root)) != ''
         working-directory: ${{ needs.pick.outputs.mobile_root }}
         run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: before-shell
+          path: ${{ runner.temp }}/before-shell
       - name: Build the pages and the shell the app carries
         working-directory: ${{ needs.pick.outputs.mobile_root }}
+        env:
+          OVIS_BEFORE_SHELL: ${{ runner.temp }}/before-shell/dist-shell.tar.gz
         run: bun run build:web && bunx cap sync android
+      # without it the Nightly opens no PC on the stable release, and says that its Ovis is too old
+      - name: Require the shell of the release for PCs that still run it
+        working-directory: ${{ needs.pick.outputs.mobile_root }}
+        run: |
+          shell=bundled-shell/shell
+          if ! test -s "$shell/before.html" || ! grep -q '<meta name="ovis-before"' "$shell/index.html"; then
+            echo "::error::The app carries no shell of v0.5.19, so it could not open a PC that still runs it." >&2
+            exit 1
+          fi
       - name: Build the nightly APK
         working-directory: ${{ needs.pick.outputs.mobile_root }}/android
         env:

@@ -77,6 +77,7 @@ const otherUses = [
   "android-play.yml/verify/Verify release and download attested shell",
   "android-play.yml/upload/Pick versionCode and versionName from Google Play",
   "android-play.yml/upload/Upload to Google Play",
+  "beta.yml/before-shell/Fetch and verify the shell of the release",
   "beta.yml/pick/Pick the beta version",
   "beta.yml/pick/Find the nightly APK",
   "beta.yml/pick/Find the Rust PTY host",

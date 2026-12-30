@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildVersion } from "../apps/host/services/updates/app-revision.ts";
 import { taggedVersion } from "../packages/protocol/update.ts";
+import { BEFORE_MARK } from "./before-shell.ts";
 import { parseWorkflow, root, runScript, scriptProblems, type Job, type Step, type Workflow } from "./shell-workflow-rules.ts";
 import { evaluateValue, truthy } from "./workflow-expression.ts";
 
@@ -112,6 +113,33 @@ test("a beta is named after the next patch, or after the release that .github/ne
   // the updater takes the newest beta: one that went below the last would reach nobody
   for (const taken of [null, "0.5.30"]) expect(await named(taken, [...out, "beta/v0.6.0-beta.1"])).toBe("beta/v0.6.0-beta.2");
   expect(await named(null, [...out, "beta/v0.6.0-beta.1", "v0.6.0"])).toBe("beta/v0.5.20-beta.1");
+});
+
+test("the Nightly carries the shell of 0.5.19, checked as for a release, and is not built without it", async () => {
+  const jobs = loadBeta().jobs, android = jobs["android"]!;
+  const { needs: _needs, if: _if, ...released } = parseWorkflow(join(root, ".github/workflows/release.yml")).jobs["before-shell"]!;
+  const { needs, if: when, ...before } = jobs["before-shell"]!;
+  expect(before).toEqual(released);
+  expect([needs, when]).toEqual(["pick", android.if]);
+  expect(android.needs).toEqual(["pick", "before-shell"] as unknown as string);
+  const at = (name: string): number => android.steps!.findIndex((step) => step.name === name);
+  const fetched = android.steps!.findIndex((step) => step.with?.["name"] === "before-shell"), built = at("Build the pages and the shell the app carries");
+  const required = at("Require the shell of the release for PCs that still run it");
+  expect(fetched).toBeGreaterThan(-1);
+  expect(built).toBeGreaterThan(fetched);
+  expect(required).toBeGreaterThan(built);
+  expect(at("Build the nightly APK")).toBeGreaterThan(required);
+  expect(android.steps![built]!.env).toEqual({ OVIS_BEFORE_SHELL: "${{ runner.temp }}/before-shell/dist-shell.tar.gz" });
+  await withDir(async (dir) => {
+    const shell = join(dir, "bundled-shell/shell"), check = async (): Promise<boolean> => (await runScript(android.steps![required]!.run!, dir, {})).code === 0;
+    mkdirSync(shell, { recursive: true });
+    writeFileSync(join(shell, "index.html"), "<head></head>");
+    expect(await check()).toBe(false);
+    writeFileSync(join(shell, "before.html"), "0.5.19");
+    expect(await check()).toBe(false);
+    writeFileSync(join(shell, "index.html"), BEFORE_MARK);
+    expect(await check()).toBe(true);
+  });
 });
 
 test("every script of the workflow is one the rules can read", () => {
