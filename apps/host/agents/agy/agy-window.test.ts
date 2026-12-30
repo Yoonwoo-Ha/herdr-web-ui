@@ -1,11 +1,14 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as fs from "node:fs";
 import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
+import { LEDGERS_KEPT } from "../common/history-kept.ts";
 import { HistoryChanged } from "../common/conversation-shared.ts";
 import { agyTranscriptPage } from "../../panes/transcript-pages.ts";
-import { AGY_READER } from "./agy-page-reader.ts";
+import { SnapshotUnavailable } from "../../platform/sqlite-snapshot.ts";
+import { AGY_READER, AgyReaderUnavailable, readAgyPages } from "./agy-page-reader.ts";
 import { agyDatabasePath, agyToolOutput, forgetAgyState, withAgyHistory } from "./agy.ts";
 
 const count = 400;
@@ -133,4 +136,63 @@ it("keeps recent turns when a timer repeats a row from before the window", () =>
   expect(questions(fresh)).toEqual(prompts.slice(-3));
   forgetAgyState(path);
   expect(questions(await agyTranscriptPage(path, { prompts: 3 }))).toEqual(prompts.slice(-3));
+}));
+
+it("keeps an AGY model selection before the recent window when replies omit their model", () => withLedger(async (path, db) => {
+  db.exec("INSERT INTO steps(idx) VALUES (0),(1),(2),(3),(4),(5),(6),(7)");
+  const selection = "<USER_REQUEST>choose</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini 4 Neon (Medium).\n</USER_SETTINGS_CHANGE>";
+  writeFileSync(path, step(0, "USER_INPUT", selection) + step(1, "PLANNER_RESPONSE", "an early answer")
+    + step(2, "USER_INPUT", "recent") + step(3, "PLANNER_RESPONSE", "x".repeat(320 * 1024))
+    + step(4, "USER_INPUT", "latest") + step(5, "PLANNER_RESPONSE", "x".repeat(320 * 1024))
+    + step(6, "USER_INPUT", "another") + step(7, "PLANNER_RESPONSE", "done"));
+  const read = () => withAgyHistory(path, value => [value.model, value.reasoning_effort], undefined, { prompts: 1 });
+  expect(await read()).toEqual(["Gemini 4 Neon", "medium"]);
+  expect((await agyTranscriptPage(path, { prompts: 1 })).metadata).toMatchObject({ model: "Gemini 4 Neon", reasoning_effort: "medium" });
+  db.exec("DELETE FROM steps WHERE idx=0");
+  expect(await read()).toEqual([null, null]);
+}));
+
+it("does not publish old repeated AGY prompts as the latest page", () => withLedger(async (path, db) => {
+  db.exec("INSERT INTO steps(idx) VALUES (0),(1),(2),(3),(4),(5)");
+  const first = step(0, "USER_INPUT", "earliest"), second = step(2, "USER_INPUT", "earlier");
+  writeFileSync(path, first + step(1, "PLANNER_RESPONSE", "one") + second + step(3, "PLANNER_RESPONSE", "two")
+    + step(4, "USER_INPUT", "latest") + step(5, "PLANNER_RESPONSE", "three") + (first + second).repeat(5_000));
+  expect(questions(await agyTranscriptPage(path, { prompts: 1 }))).toEqual(["latest"]);
+}));
+
+it.skipIf(process.platform !== "linux")("only treats a loader error as an unavailable AGY reader on exit 1", () => withLedger(async (path) => {
+  const exe = join(dirname(path), "stand-in-reader");
+  const read = () => readAgyPages(exe, agyDatabasePath(path), null);
+  writeFileSync(exe, "#!/bin/sh\necho \"$0: /lib/libc.so.6: version 'GLIBC_9.99' not found (required by $0)\" >&2\nexit 1\n", { mode: 0o700 });
+  expect(read).toThrow(AgyReaderUnavailable);
+  writeFileSync(exe, "#!/bin/sh\nexit 1\n");
+  expect(read).toThrow(SnapshotUnavailable);
+}));
+
+it.skipIf(!AGY_READER)("charges physical repeats to the AGY index budget even after the first scan", () => withLedger(async (path, db) => {
+  const kept = LEDGERS_KEPT.entries;
+  try {
+    LEDGERS_KEPT.entries = 128;
+    db.exec("INSERT INTO steps(idx) VALUES (0),(1),(2)");
+    const timer = step(2, "USER_INPUT", "timer");
+    writeFileSync(path, step(0, "USER_INPUT", "early") + step(1, "PLANNER_RESPONSE", "x".repeat(600 * 1024)) + timer);
+    const read = () => withAgyHistory(path, value => value.revision);
+    const revision = await read();
+    appendFileSync(path, timer.repeat(200));
+    expect(await read()).toBe(revision);
+    await withLedger(async (other, catalog) => {
+      catalog.exec("INSERT INTO steps(idx) VALUES (0)");
+      writeFileSync(other, step(0, "USER_INPUT", "another conversation"));
+      await withAgyHistory(other, () => {});
+    });
+    // Two logical steps fit, but all the replay rows do not. Reopening must scan
+    // again yet keep the existing revision, then a second warm read needs no scan.
+    using reads = spyOn(fs, "readSync");
+    expect(await read()).toBe(revision);
+    const scans = () => reads.mock.calls.filter(call => call[1].byteLength === 64 * 1024).length;
+    expect(scans()).toBeGreaterThan(0);
+    reads.mockClear();
+    expect(await read()).toBe(revision);
+    expect(scans()).toBe(0);
+  } finally { LEDGERS_KEPT.entries = kept; }
 }));

@@ -31,10 +31,15 @@ function runReader(reader: NonNullable<typeof AGY_READER>, op: "catalog" | "pend
       writeFileSync(exe, Bun.gunzipSync(readFileSync(new URL(reader.name, import.meta.url))), { flag: "wx", mode: 0o700 });
     }
     const result = Bun.spawnSync([exe, op, wal === undefined ? "main" : "wal"], {
-      stdio: wal === undefined ? ["ignore", "pipe", "ignore", db] : ["ignore", "pipe", "ignore", db, wal],
+      stdio: wal === undefined ? ["ignore", "pipe", "pipe", db] : ["ignore", "pipe", "pipe", db, wal],
       env: { LC_ALL: "C" }, timeout: 8000, maxBuffer: 20 * 1024 * 1024,
     });
-    if (result.exitCode === 126 || result.exitCode === 127) throw new AgyReaderUnavailable();
+    // The ELF loader and a failed SQLite query can both exit 1. The reader writes
+    // no diagnostics on a query failure, which must never trigger a snapshot retry.
+    if (result.exitCode === 126 || result.exitCode === 127 || (result.exitCode === 1
+      && /: (?:error while loading shared libraries:|version .+ not found \(required by )/.test(result.stderr.toString()))) {
+      throw new AgyReaderUnavailable();
+    }
     return result;
   } catch (error) {
     if (error instanceof AgyReaderUnavailable) throw error;

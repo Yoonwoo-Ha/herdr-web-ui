@@ -35,7 +35,7 @@ const record = (value: unknown): Record<string, unknown> => value !== null && ty
 export class AgyUnavailable extends Error { constructor() { super("Agy history is unavailable"); } }
 interface StepModel { model: string; reasoning_effort: string | null; source: "settings" | "planner" }
 interface Step { index: number; start: number; end: number; type: string; status: string; digest: string; activity?: "working" | "idle" | undefined; model?: StepModel | undefined; compact?: true | undefined }
-interface Index { replayRows: Step[] | undefined; ambiguous: boolean; origin: number; base: number; identity: string; size: number; changed: string; scanned: number; prefix: Hash; revision: string; steps: Step[]; visible: Step[]; retired: Set<number>; resume?: LeftIndex | undefined }
+interface Index { modelChecked?: boolean; repeatedPrompt?: boolean; replayRows: Step[] | undefined; ambiguous: boolean; origin: number; base: number; identity: string; size: number; changed: string; scanned: number; prefix: Hash; revision: string; steps: Step[]; visible: Step[]; retired: Set<number>; resume?: LeftIndex | undefined }
 const indexes = new Map<string, Index>();
 /**
  * What an index let go from memory leaves behind: the state no file holds (the revision, which steps were shown, which
@@ -54,7 +54,7 @@ const leaveIndex = (index: Index): LeftIndex => index.resume ?? {
 
 function keepIndex(path: string, index: Index): void {
   leftIndexes.delete(path);
-  rememberWeighed(indexes, path, index, LEDGERS_KEPT.entries, (kept) => LEDGER_BASE + kept.steps.length,
+  rememberWeighed(indexes, path, index, LEDGERS_KEPT.entries, (kept) => LEDGER_BASE + kept.steps.length + (kept.replayRows?.length ?? 0),
     (other, gone) => remember(leftIndexes, other, leaveIndex(gone), HISTORY_IDS_KEPT));
 }
 
@@ -352,7 +352,10 @@ function foldStep(index: Index, step: Step): void {
   if (step.index <= (index.steps.at(-1)?.index ?? -1)) {
     const held = findStep(index.steps, step.index);
     if (held && held.digest === step.digest && !index.retired.has(held.start)
-      && index.resume?.steps.includes(step.start) !== true) return;
+      && index.resume?.steps.includes(step.start) !== true) {
+      if (index.origin > 0 && step.type === "USER_INPUT") index.repeatedPrompt = true;
+      return;
+    }
     if (index.origin > 0 && step.index < index.steps[0]!.index) {
       index.ambiguous = true;
       return;
@@ -440,6 +443,7 @@ function agyReduce(index: Index, { indices: catalog, stopped }: { indices: Set<n
   if (index.base < 0 || index.visible.some((step, at) => visible[at + added]?.start !== step.start
     || visible[at + added]?.end !== step.end || visible[at + added]?.digest !== step.digest)) {
     index.revision = randomUUID();
+    index.modelChecked = false;
     index.base = index.origin;
   }
   index.visible = visible;
@@ -493,10 +497,32 @@ function needsOlder(projection: AgyProjection, request: AgyPageRequest): boolean
   return projection.promptStarts.filter(start => start < end).length <= request.prompts;
 }
 
-async function extendHistory(path: string, fd: number, index: Index, budget: number, catalog: Awaited<ReturnType<typeof agyCatalogOffThread>>) {
-  const origin = lineBoundary(fd, index.origin, Math.min(8 * 1024 * 1024, Math.max(INITIAL_BYTES, index.size - index.origin)));
+// A suffix of repeated prompts can look like a whole page, even when later turns
+// precede that suffix. A catalog can also have DB-only steps, so expand only on
+// evidence of repeats, within the same paging budget.
+function mayHideTurns(index: Index, catalog: Set<number>): boolean {
+  if (!index.repeatedPrompt) return false;
+  const last = index.steps.at(-1)?.index ?? -1;
+  for (const n of catalog) if (n > last) return true;
+  return false;
+}
+
+// Settings can be much older than the page, and planners need not name a model.
+// Look for a marker in at most 8 MiB before the window. Only a normal replay,
+// including catalog filtering, rewinds and envelope parsing, can supply a model.
+async function modelBoundary(fd: number, index: Index, projection: AgyProjection): Promise<number | undefined> {
+  const bytes = Buffer.alloc(Math.min(index.origin, 8 * 1024 * 1024));
+  const start = index.origin - bytes.length;
+  if ((await readLedger(fd, bytes, 0, bytes.length, start)).bytesRead !== bytes.length) throw new ConversationReadPending();
+  let marker = bytes.indexOf("USER_SETTINGS_CHANGE");
+  if (marker < 0 && projection.model === null) marker = bytes.lastIndexOf('"model"');
+  if (marker >= 0) return lineBoundary(fd, start + marker, 0);
+}
+
+async function extendHistory(path: string, fd: number, index: Index, budget: number, catalog: Awaited<ReturnType<typeof agyCatalogOffThread>>, from?: number) {
+  const origin = from ?? lineBoundary(fd, index.origin, Math.min(8 * 1024 * 1024, Math.max(INITIAL_BYTES, index.size - index.origin)));
   if (index.origin - origin > budget) throw new AgyUnavailable();
-  const expanded: Index = { ...index, origin, replayRows: origin > 0 ? [] : undefined, ambiguous: false, steps: [], retired: new Set(index.retired),
+  const expanded: Index = { ...index, origin, repeatedPrompt: false, modelChecked: false, replayRows: origin > 0 ? [] : undefined, ambiguous: false, steps: [], retired: new Set(index.retired),
     scanned: origin, prefix: createHash("sha256") };
   // Read the earlier lines, then fold the existing suffix in physical order. This is important
   // for timer repeats and rewinds whose original step is in the block we just uncovered.
@@ -552,12 +578,29 @@ async function agyHistoryRead<T>(path: string, read: (projection: AgyProjection,
     // Never expand a tool read or an image lookup just because it has no page size.
     // Keep widening work per request bounded even for a session with no prompts.
     let budget = SCAN_BYTES;
-    while (index.origin > 0 && (index.ambiguous || (request && needsOlder(projection, request)))) {
+    while (index.origin > 0 && (index.ambiguous || (request && (mayHideTurns(index, catalog.indices) || needsOlder(projection, request))))) {
       if (budget <= 0) throw new AgyUnavailable();
       const previous = index.origin;
       ({ index, projection } = await extendHistory(path, fd, index, budget, catalog));
       budget -= previous - index.origin;
       keepIndex(path, index);
+    }
+    if (request && index.origin > 0 && !index.modelChecked && !index.visible.some(step => step.model?.source === "settings")) {
+      try {
+        const from = await modelBoundary(fd, index, projection);
+        if (from !== undefined && index.origin - from <= budget) {
+          const older = await extendHistory(path, fd, index, budget, catalog, from);
+          // Optional metadata must not change a known page into an ambiguous one.
+          if (older.projection.model !== null && !older.index.ambiguous && !mayHideTurns(older.index, catalog.indices)) {
+            ({ index, projection } = older);
+            keepIndex(path, index);
+          }
+        }
+        index.modelChecked = true;
+      } catch (error) {
+        // Unreadable old lines must not prevent opening an otherwise complete page.
+        if (!(error instanceof AgyUnavailable)) throw error;
+      }
     }
     const result = read(projection, fd);
     const current = await agyCatalogOffThread(path);
