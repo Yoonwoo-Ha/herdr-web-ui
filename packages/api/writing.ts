@@ -159,7 +159,7 @@ export class Writing implements Source {
     if (!telling) return { ...before, text: "" };
     const own = turn.words?.part === telling.part ? turn.words : null;
     if (own && !own.over) telling.at = now;
-    await this.#record(telling);
+    await this.#record(telling, turn.read !== undefined);
     const over = telling.landed || now - telling.at > HOLD_MS || (own && telling.old.some(({ text }) => same(text, own.text)));
     // the terminal is compared with the end of what was said, which is in the record from here on
     if (over) this.chats.writes.delete(telling.record);
@@ -187,7 +187,7 @@ export class Writing implements Source {
   }
 
   /** Reads what is new in the record. */
-  async #record(telling: Telling): Promise<void> {
+  async #record(telling: Telling, fromScreen: boolean): Promise<void> {
     const { records, record, cursor, old } = telling, mark = await records.mark(record);
     if (mark === telling.mark) return;
     const { entries, after } = (cursor === null ? null : await records.read(record, { after: cursor })) ?? (await records.read(record))!;
@@ -196,7 +196,12 @@ export class Writing implements Source {
     if (cursor === null) telling.old = texts;
     // the texts come in their order: another one is this part, however it was read from the screen
     else if (texts.some(({ id }) => !old.some((known) => known.id === id))) telling.landed = true;
-    Object.assign(telling, { mark, cursor: after, last: entries.at(-1)?.id ?? telling.last });
+    // A running tool follows the saved reply. Its changing status can look
+    // like more lines of that reply on screen. Retire this part until the
+    // screen reader sees a new one. Native streams have their own boundaries.
+    const last = entries.at(-1);
+    if (fromScreen && last?.type === "tool" && last.ok === null) telling.landed = true;
+    Object.assign(telling, { mark, cursor: after, last: last?.id ?? telling.last });
   }
 }
 

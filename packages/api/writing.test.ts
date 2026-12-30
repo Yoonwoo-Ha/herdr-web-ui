@@ -22,7 +22,7 @@ function pc(host: Host | null = null, agent = "claude") {
     read: async () => (now.reads++, { version: "1", workspaces: [], tabs: [], marks: new Map([["p", "1"]]), panes: [{ kind: "pane", id: "p", agent: now.screen === undefined ? null : { id: agent, name: agent }, status: now.status, given: null, titled: null, terminal: "1", folder: "/shop" }] }),
     screen: async () => { now.looks++; return now.screen ?? ""; },
   };
-  const records = { mark: async () => String(now.entries.length), read: async () => ({ entries: now.entries, shown: [], before: null, after: "end" }) } as unknown as Records;
+  const records = { mark: async () => JSON.stringify(now.entries), read: async () => ({ entries: now.entries, shown: [], before: null, after: "end" }) } as unknown as Records;
   const chats = { marks: async () => new Map(), selection: () => "", writes: new Map(), find: async () => ({ chat: { conversation: now.conversation, records, record: now.conversation, sure: true, agrees: true } }) } as unknown as Chats;
   return { now, next: createNext(runtime, null, host, chats) };
 }
@@ -121,6 +121,28 @@ it("does not tell again what the record had before somebody looked", async () =>
   await one.look({ pane: "p" });
   await until(async () => now.looks > 4);
   expect(one.events.map((event) => event.text)).toEqual([""]);
+});
+
+it("keeps a pending tool last when the screen redraws a saved answer with a changing status", async () => {
+  const { now, next } = pc();
+  const tool = { type: "tool", id: "3", at: null, name: "Bash", summary: "Run checks", ok: null, detail: true } as const;
+  now.entries.push(text("2", FIRST), tool);
+  await using one = await page(next, "one");
+  await one.look({ pane: "p" });
+  await until(() => now.looks > 1);
+  for (const seconds of [6, 7]) {
+    const looks = now.looks;
+    now.screen = LOOKS[1]!.replace(FIRST, FIRST + "\n\n  Checking the results · " + seconds + "s");
+    await until(() => now.looks > looks + 2);
+  }
+  expect(one.events.map(event => event.text)).toEqual([""]);
+  // A redraw must not revive the old part when the tool finishes.
+  now.entries = [...now.entries.slice(0, -1), { ...tool, ok: true }];
+  const looks = now.looks;
+  await until(() => now.looks > looks + 1);
+  now.screen = LOOKS[5]!;
+  await until(() => one.words.get(" p") === SECOND);
+  expect(one.events.map(event => event.text)).toEqual(["", SECOND]);
 });
 
 it("tells an answer that begins like an earlier one, and nothing any more when the agent ends in the middle of it", async () => {
