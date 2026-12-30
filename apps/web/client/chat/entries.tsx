@@ -35,7 +35,7 @@ type Tool = Extract<Entry, { type: "tool" }>;
 /** What the agent does now, for the row that says so: since when it works, or that it waits for an answer. */
 export type Live = { status: "working" | "blocked" | "cut"; since: number | undefined; /** Why nobody can say how it goes on; or while it works, what it does that is no step of its own. */ says?: string | undefined } | null;
 
-const LINE = "flex min-h-8.5 w-full items-center gap-2 rounded-md px-1 text-left text-sm text-dim touch:min-h-11";
+const LINE = "flex min-h-6 w-full items-center gap-2 rounded-md px-1 text-left text-sm text-dim touch:min-h-11";
 
 /** One row of the chat. It is drawn again only when something in it changed, however long the chat is. */
 export const RowView = memo((given: RowProps) => <Held of={given.row} instead={(again) => <RowBroke {...given} again={again} />}><RowIn {...given} /></Held>, (a, b) => a.reader === b.reader && a.act === b.act && a.live?.status === b.live?.status && a.live?.since === b.live?.since && a.live?.says === b.live?.says && a.agent === b.agent && a.within === b.within && a.onFold === b.onFold && same(a.row, b.row));

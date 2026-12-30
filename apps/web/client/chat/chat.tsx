@@ -46,9 +46,11 @@ const NONE: readonly Entry[] = [];
 /** So few of the rows that come at once fill a screen, and so many from the end none is on it any more. */
 const SCREEN = 12, OFF = 40;
 /** Hardly a step of a turn takes less room than this, so a screen has no more of them. */
-const STEP = 40;
+const STEP = 32;
 /** The line below the rows that says how the agent stands; and as high as that is, with what parts it from the rows. */
-const SAYS = "flex min-h-8.5 items-center gap-2 text-sm text-dim touch:min-h-11", ROOM = "min-h-11.5 touch:min-h-14";
+const SAYS = "flex min-h-6 items-center gap-2 text-sm text-dim touch:min-h-11", ROOM = "min-h-8 touch:min-h-13";
+/** A line of work and what is said around it belong together, and stand closer than what else is there. */
+const isWork = (row: AnyRow | undefined): boolean => row?.kind === "work" || row?.kind === "turn";
 /** What leads away from what is read, above the lower edge. */
 const ROUND = "pointer-events-auto flex h-11 min-w-11 items-center justify-center gap-2 border border-hair-strong bg-pop px-3 text-sm shadow-card";
 /** Stands where something is left out. */
@@ -76,6 +78,8 @@ const isWrong = (row: AnyRow): boolean => row.kind === "sent" && isTrouble(row.s
 /** For so long what is new may be on its way before anybody is told. Where what is still to come is as new as `SOON_MS` the chat has caught up, though a busy agent always has more. */
 const LATE_MS = 5_000, SOON_MS = 2_000;
 const touch = matchMedia("(pointer: coarse)");
+/** Whether somebody has marked words in it, which would go with a turn that is folded. */
+const isMarking = (chat: HTMLElement | null): boolean => { const marked = getSelection(); return chat !== null && marked !== null && !marked.isCollapsed && marked.containsNode(chat, true); };
 /** What has a press of its own. */
 const PRESSED = "a, button, summary, input, textarea, [tabindex], [role=button]";
 
@@ -240,7 +244,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
     return answer;
   };
   // what led to the last words of a turn that is over is one line
-  const isSeen = useShown() && inSight, { toggle, open, touch: keepOpen, ...folds } = useFolds({ key, own, further, isAtWork, rests: known && !isAtWork, follows: atEnd && !held.current, isSeen, told: reads, asked: reader.asked, nameOf, settle });
+  const isSeen = useShown() && inSight, { toggle, open, touch: keepOpen, ...folds } = useFolds({ key, own, further, isAtWork, rests: known && !isAtWork, isIdle: known && resting && pane.status !== "unknown" && !writing, follows: atEnd && !held.current && !isMarking(content.current), isSeen, told: reads, asked: reader.asked, nameOf, settle });
   // whoever comes back to it is told what is new, and what comes in after that they see come
   useEffect(() => { if (isSeen && connected && reader.asked() > 0) void reader.read(); }, [reader, isSeen]);
   const lines = useMemo((): (Line | { row: typeof GAP; within?: never; out?: never })[] => folds.further ? [...folds.further, { row: GAP }, ...folds.own] : folds.own, [folds.further, folds.own]), stand = useMemo(() => lines.map(({ row }) => row), [lines]), shownNow = useRef(stand);
@@ -469,15 +473,15 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
               const names = !mine && (first || isOutside(before) || unnamed) && !isOutside(row), behind = stand.length - 1 - i;
               unnamed = names && isAcross(row);
               if (i < from) return null;
-              return <Box key={`${conversation}|${nameOf(row)}`} comes={row.kind !== "foot" && (within === undefined ? looksOn && behind < SCREEN : isThere.current && i - turnAt <= screen.height / STEP)} rests={rests && behind >= OFF} high={() => heightOf(row, content.current?.clientWidth || innerWidth)} data-id={row.id} data-within={within} data-out={out} data-part={part} data-over={near === part || undefined} aria-busy={row.id === writing?.id || undefined} data-found={`${conversation}|${row.id}` === marked || undefined} className={`${row.kind === "foot" ? `ends ${inFoot && row === newestRow ? `flow-root ${ROOM}` : ""}` : within ? "ml-2.5 border-l border-line pt-3 pl-3" : i === 0 ? "" : mine && first ? "mt-8" : row.kind === "unread" ? "" : isUnread(row) ? "mt-1.5" : "mt-3"}`}>
+              return <Box key={`${conversation}|${nameOf(row)}`} comes={row.kind !== "foot" && (within === undefined ? looksOn && behind < SCREEN : isThere.current && i - turnAt <= screen.height / STEP)} rests={rests && behind >= OFF} high={() => heightOf(row, content.current?.clientWidth || innerWidth)} data-id={row.id} data-within={within} data-out={out} data-part={part} data-over={near === part || undefined} aria-busy={row.id === writing?.id || undefined} data-found={`${conversation}|${row.id}` === marked || undefined} className={`${row.kind === "foot" ? `ends ${inFoot && row === newestRow ? `flow-root ${ROOM}` : ""}` : within ? "ml-2.5 border-l border-line pt-2 pl-3" : i === 0 ? "" : mine && first ? "mt-8" : row.kind === "unread" ? "" : isUnread(row) ? "mt-1.5" : !first && (isWork(row) || isWork(before)) ? "mt-2" : "mt-3"}`}>
                 {names && !unnamed && who}
                 {view?.from === "screen" && row.kind === "entry" && row.entry.type === "text" ? <pre tabIndex={0} className="overflow-x-auto overscroll-x-contain text-xs/normal"><Drawing text={row.entry.text} /></pre>
                   : <Answer.Provider value={row.kind === "queued" ? "" : answerIn(row)}><Unfolded.Provider value={row.id === writing?.id}><Grows.Provider value={row.id === writing?.id}><Carded.Provider value={carded !== undefined && i === liveAt}><RowView row={row} live={i === liveAt ? live : null} agent={pane.agent ? shortOf(pane.agent) : undefined} reader={reader} act={act} within={within !== undefined} onFold={toggle} /></Carded.Provider></Grows.Provider></Unfolded.Provider></Answer.Provider>}
               </Box>;
             })}
             {/* where a row of work has it, which may stand here next. An agent can be done a moment before its answer is there: that finds its name and its room, until nobody waits for one any more */}
-            {isTold ? <div className="mt-3">{(isMine(newestRow) || isOutside(newestRow) || unnamed) && who}<p className={`${SAYS} pr-1 pl-[calc(13px+.75rem)]`}><Working since={live.since} says={live.says} /></p></div>
-              : ((isKept && !inFoot) || (cut && view && !live)) && <div className="mt-3">{isKept && isAsked(newestRow) && <div className={rested ? "invisible" : ""}>{who}</div>}<p className={`${SAYS} px-1`} role="status">{cut}</p></div>}
+            {isTold ? <div className={isMine(newestRow) ? "mt-3" : "mt-2"}>{(isMine(newestRow) || isOutside(newestRow) || unnamed) && who}<p className={`${SAYS} pr-1 pl-[calc(13px+.75rem)]`}><Working since={live.since} says={live.says} /></p></div>
+              : ((isKept && !inFoot) || (cut && view && !live)) && <div className={isMine(newestRow) ? "mt-3" : "mt-2"}>{isKept && isAsked(newestRow) && <div className={rested ? "invisible" : ""}>{who}</div>}<p className={`${SAYS} px-1`} role="status">{cut}</p></div>}
             {view?.from === "record" && view.runs?.recap && !live && !isTold && <div className="mt-3"><NoteRow note={{ type: "note", id: "recap", at: null, of: "recap", text: view.runs.recap }} /></div>}
           </div></CollieHome.Provider>
           {/* in the room below the rows: nothing moves for it. Without the PC, or where the chat could not be read, that is said already */}

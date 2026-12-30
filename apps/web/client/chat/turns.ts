@@ -34,6 +34,9 @@ const textIn = (row: Row): Extract<Entry, { type: "text" }> | null => row.kind =
 /** What its program told on the way, where the agent did or said more after it: also a request that failed and that it got over. Not where somebody stopped it or its answer was cut off, nor a usage limit. */
 const isPassed = (row: Row): boolean => row.kind === "entry" && row.entry.type === "note" && !row.entry.limit && row.entry.of !== "stop" && row.entry.of !== "cut";
 
+/** Somebody stopped it there, or its answer was cut off: they may want to see how far it got. */
+const isCut = (row: Row): boolean => row.kind === "entry" && row.entry.type === "note" && (row.entry.of === "stop" || row.entry.of === "cut");
+
 /**
  * The rows, with what was done and said beside the last words of each turn as one line before those. `isOpen` says by the id
  * of an entry whether somebody has opened what it is in, `isWhole` whether that is not folded at all.
@@ -87,16 +90,18 @@ export interface Watched {
   begin: string | undefined; sent: string | undefined;
   /** The last that the agent did, said or was told; what that was when it rested, and when somebody looked on. */
   last: string | undefined; rest: string | undefined; seen: string | undefined;
+  /** The PC said that the agent works, and no last words have come since. `ended`: the last of its words and steps that was here as the PC said that it does not. */
+  worked: boolean; ended: string | undefined;
 }
-/** `isAtWork` as the PC says, and `rests`: that it is not. `follows`: they are at the end of the chat. `looks`: somebody has looked on since the last time. */
-export interface Seen { isAtWork: boolean; rests: boolean; follows: boolean; looks: boolean }
+/** `isAtWork` as the PC says, and `rests`: that it is not. `isIdle`: its PC itself says so, and not only the record, by which an agent rests that has just begun again. `follows`: they are at the end of the chat. `looks`: somebody has looked on since the last time. */
+export interface Seen { isAtWork: boolean; rests: boolean; isIdle: boolean; follows: boolean; looks: boolean }
 
 /**
- * Nothing is folded under somebody's eyes. A turn that they see at work stays as it is until somebody says the next thing. Where
- * the agent goes on by itself the one before stays too: they may be reading that. And for whoever does not follow the end of the
- * chat all of it does. What was over before they look is folded, and stays so. `at` finds the row that an entry is in.
+ * A turn that somebody sees at work stays as it is until the agent rests and its last words are there: then it is folded for
+ * whoever follows the end of the chat. For whoever reads further up as it ends nothing moves, and it stays until somebody says
+ * the next thing. Where the agent goes on by itself the one before stays too: they may be reading that. What was over before they look is folded, and stays so. `at` finds the row that an entry is in.
  */
-export function watched(rows: readonly Row[], before: Watched | null, { isAtWork, rests, follows, looks }: Seen, at: (entry: string) => number): Watched {
+export function watched(rows: readonly Row[], before: Watched | null, { isAtWork, rests, isIdle, follows, looks }: Seen, at: (entry: string) => number): Watched {
   // another record stands there now
   const had = before && before.from !== null && at(before.from) < 0 ? null : before;
   const tail = rows.findLast((row) => row.kind !== "unread" && !(row.kind === "sent" && row.sent.waits)), first = beginOf(rows, rows.findLastIndex((row) => !isBeside(row))), word = rows[first];
@@ -121,7 +126,12 @@ export function watched(rows: readonly Row[], before: Watched | null, { isAtWork
     mid = on >= 0;
     from = (rows[on] ?? word)?.id ?? null;
   }
-  return { from, mid, begin: word?.id, sent, last, rest: rests ? last : had?.rest, seen: looks ? last : had?.seen };
+  // its last words are there: not what it said on the way, nor what stands there before a PC has told that it works
+  const worked = isAtWork || had?.worked === true, end = rows.findLast((row) => row.kind === "work" || (row.kind === "entry" && (textIn(row) !== null || isWord(row) || isCut(row)))), words = end && textIn(end), told = lastIn(end);
+  const isOver = isIdle && words != null && !words.update && (worked || words.ends === true);
+  // only as it ends: whoever was further up then, and comes back to the end, finds it as they left it
+  if (isOver && follows && had !== null && told !== had.ended) { from = null; mid = false; }
+  return { from, mid, begin: word?.id, sent, last, rest: rests ? last : had?.rest, seen: looks ? last : had?.seen, worked: worked && !isOver, ended: isIdle ? told : had?.ended };
 }
 /** The first of the rows from which on nothing is folded. */
 export const wholeFrom = (rows: readonly Row[], { from, mid }: Watched, at: (entry: string) => number): number => from === null ? rows.length : Math.max(0, mid ? at(from) : beginOf(rows, at(from)));

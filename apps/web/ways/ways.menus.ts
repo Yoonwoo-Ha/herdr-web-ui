@@ -1156,7 +1156,8 @@ export const MENU_WAYS: Ways = {
     await until(async () => await box.inputValue() === "then the refund mail");
     equal(new URL(page.url()).pathname, "/pane/pay/chat");
     // each says where it is, those of the same workspace first
-    await menuOf(page, page.getByRole("log").first().or(page.locator(".scroller").first()));
+    // at the agent's name, where no link has a menu of its own
+    await menuOf(page, page.getByRole("log").locator("[data-who]").last());
     await entry(page, "Bring pane here…").click();
     await see(menu(page).getByText("Bring a pane right of 결제 중복 막기"));
     deepEqual((await menu(page).getByRole("menuitem").allInnerTexts()).map((text) => text.replace(/\s*\n\s*/, ": ")), ["재고 세기: Tab 1", "내보내기 버튼: checkout-api · Tab 1", "재시도 테스트: checkout-api · Tab 2", "환불 단추 만들기: 환불 화면"]);

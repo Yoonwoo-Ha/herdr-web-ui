@@ -220,7 +220,10 @@ the extension a pi-ask form stays in Terminal, and a pi pane on `herdr-core` sta
 runs pi under a home of its own: on Linux, install the pi extension there with
 `PI_CODING_AGENT_DIR=~/.gentle-shell/agent bun scripts/install-pi-integration.ts`.
 
-Chat folds a turn's commands, file reads and edits into one row, **Worked** with the time it took.
+While an agent works, Chat shows what it says and what it runs in turn. Once it is done, all of that but its
+last words folds into one row, **Worked** with the time it took. If you are reading further up as it ends, or have
+marked text there, the turn stays open until your next message. So does a turn that you stop. One in which you
+opened a step stays open after that too.
 Expand the row to read them in order. **Settings → Chat → Show thinking** sets whether the agent's
 reasoning is hidden, folded or expanded.
 

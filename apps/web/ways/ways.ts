@@ -6534,11 +6534,13 @@ export const WAYS: Ways = {
     await open();
     const lines = page.locator(".work > button");
     await until(async () => await lines.count() === 3);
-    // a turn that somebody saw at work is not folded at its end
+    // where somebody has marked words as it ends, the turn is not folded
+    await page.getByText("Once more.").evaluate((words) => getSelection()!.selectAllChildren(words));
     pc.say("pay", all.at(-1)!);
     await see(page.getByText("It does not build."));
     pc.change("pay", { status: "idle" });
     await until(async () => (await lines.last().textContent())!.endsWith("in all)"));
+    await page.evaluate(() => getSelection()!.removeAllRanges());
     deepEqual(await lines.allTextContents(), ["1 file edited, 2 read · 1 search · 1 command · 8m", "2 files edited · Updated the plan · brave ×2 · Skill · 6m", "Ran bun run build· failed · 2m (16m in all)"]);
     await lines.nth(1).tap();
     deepEqual(await page.locator(".work li").allTextContents(), ["brave: navigate_page http://localhost:3000", "brave: click", "Edited src/b.ts, src/c.ts", "Skill review", "Updated the plan"]);
@@ -6629,7 +6631,7 @@ export const WAYS: Ways = {
     await until(async () => (await ids()).join() === folded.join());
   } },
 
-  "a turn that one saw at work stays as it is at its end, and is one line from the next word on, but for one in which they opened something": { async walk({ page, pc, open }) {
+  "a turn that one saw at work is one line and its answer as it ends, but for one in which they opened something": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working", since: Date.now() - 600_000 });
     const step = (name: string, summary: string) => ({ type: "tool" as const, name, summary, ok: true });
@@ -6642,12 +6644,12 @@ export const WAYS: Ways = {
     await see(log.getByText("bun lint"));
     const ends = async (id: string, text: string): Promise<void> => { pc.say("pay", { type: "text", id, at: Date.now(), text, ends: true }); pc.change("pay", { status: "idle" }); await see(log.getByText(text)); };
     await ends("done", "It is done.");
-    await Bun.sleep(800);
-    deepEqual([await line.count(), await first.isVisible()], [0, true]);
-    // what one reads last stands right above what one says next
-    await write(page, "And the docs?");
     await see(line);
     await until(async () => !await first.isVisible());
+    ok(await inView(log.getByText("It is done.")));
+    // what one reads last stands right above what one says next
+    await write(page, "And the docs?");
+    await see(log.getByText("And the docs?"));
     ok(await inView(log.getByText("It is done.")));
     pc.say("pay", { type: "user", id: "next", at: Date.now(), text: "And the docs?", files: [] });
     pc.change("pay", { status: "working", since: Date.now() });
@@ -6661,6 +6663,26 @@ export const WAYS: Ways = {
     await see(log.getByText("Thanks"));
     await Bun.sleep(800);
     deepEqual([await line.count(), await log.locator(".work li").count()], [1, 2]);
+  } },
+
+  "a turn that ends while somebody reads further up in it stays as it is, and so it does when they are back at the end": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working", since: Date.now() - 600_000 });
+    pc.another("pay", talk({ type: "user", text: "Fix it" }, ...Array.from({ length: 30 }, (_, i) => [{ type: "text" as const, text: `I look at ${i}.`, update: true as const }, { type: "tool" as const, name: "Read", summary: `src/${i}.ts`, ok: true }]).flat()));
+    await open();
+    const log = page.getByRole("log"), read = log.getByText("I look at 20."), lines = log.locator("[data-turn]"), top = async (): Promise<number> => (await read.boundingBox())!.y;
+    await see(log.getByText("I look at 29."));
+    // a chat that has just come may still go to its end once more
+    await until(async () => { await page.locator(".scroller").evaluate((box) => { if (Math.abs(box.scrollTop + (getComputedStyle(box).flexDirection === "column-reverse" ? 0 : box.clientHeight - box.scrollHeight)) < 200) box.scrollTop -= 600; }); await Bun.sleep(400); return await leftBelow(page.locator(".scroller")) > 200; });
+    const at = await top();
+    pc.say("pay", { type: "text", id: "done", at: Date.now(), text: "It is done.", ends: true });
+    pc.change("pay", { status: "idle" });
+    await Bun.sleep(800);
+    equal(await lines.count(), 0);
+    ok(Math.abs(await top() - at) <= 1);
+    await until(async () => { await page.locator(".scroller").evaluate((box) => { box.scrollTop += 5_000; }); await Bun.sleep(200); return await leftBelow(page.locator(".scroller")) === 0; });
+    await Bun.sleep(500);
+    equal(await lines.count(), 0);
   } },
 
   "steps that come in before their PC says that the agent works are not folded, and what ended while nobody looked is": { async walk({ page, pc, open }) {
@@ -6691,13 +6713,13 @@ export const WAYS: Ways = {
     await see(log.getByText("They pass."));
     await Bun.sleep(300);
     const stands = async (): Promise<unknown[]> => [await lines.count(), await log.getByText("I run them.").isVisible()];
-    deepEqual(await stands(), [2, true]);
-    // and what they saw to its end stays so over a look elsewhere
+    deepEqual(await stands(), [3, false]);
+    // and it stays so over a look elsewhere
     await hide(true);
     await Bun.sleep(300);
     await hide(false);
     await Bun.sleep(500);
-    deepEqual(await stands(), [2, true]);
+    deepEqual(await stands(), [3, false]);
     // what the PC tells only a while after they are back, nobody saw come
     await hide(true);
     pc.delayMs = 700;
