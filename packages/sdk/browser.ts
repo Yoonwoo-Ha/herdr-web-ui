@@ -74,6 +74,8 @@ export interface BrowserCdp {
  * and one that was under way included. Once the control has ended (by `end`, with its pane or the panel, or as nobody used the
  * page for three hours) every call is refused with `browser_control_ended`, one that was under way too.
  */
+type ElementTarget = string | { readonly ref: string; readonly snapshotId?: string | undefined };
+
 export interface BrowserDriver {
   readonly panelId: string;
   /** Needed for every call; keep it to this task, never in a file or a log. */
@@ -83,7 +85,11 @@ export interface BrowserDriver {
   /** Opens another web page, any http(s) address; any other scheme is `browser_not_web`. */
   navigate(url: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** The page's text and its clickable or typable elements, with a selector and a short ref for `click` and `type`. */
-  read(options?: BrowserPanelOptions & { readonly selector?: string | undefined }): Promise<PageRead>;
+  read(options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly accessibility?: boolean | undefined }): Promise<PageRead>;
+  /** Move the pointer over a control without pressing it. */
+  hover(target: ElementTarget, options?: BrowserPanelOptions): Promise<ActionResult>;
+  /** Choose an enabled option in a native select by its exact value. */
+  select(target: ElementTarget, value: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Clicks the element a selector or ref names, or the point `{ x, y }` of the page as the latest `screenshot` shows it. */
   click(target: string | { readonly x: number; readonly y: number } | { readonly ref: string; readonly snapshotId?: string | undefined }, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Types into the focused element, or into the one a selector or ref names after clicking it; `submit` presses Enter after. */
@@ -154,7 +160,7 @@ const OPEN_KEYS = ["profile", "place", "signal"] as const;
 const CONTROL_KEYS = ["fresh", "own", "signal"] as const;
 const STATE_KEYS = ["after", "signal"] as const;
 const CLOSE_KEYS = ["tabId", "signal"] as const;
-const READ_KEYS = ["selector", "signal"] as const;
+const READ_KEYS = ["selector", "accessibility", "signal"] as const;
 const TYPE_KEYS = ["selector", "ref", "snapshotId", "submit", "signal"] as const;
 const SCROLL_KEYS = ["dx", "signal"] as const;
 const ANSWER_KEYS = ["text", "signal"] as const;
@@ -219,16 +225,24 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     requireText(key, "key", "browser.driver");
     const act = (action: AgentAction, signal?: AbortSignal): Promise<ActionResult> => requests.act(panelId, key, action, signal);
     let latestSnapshotId: string | undefined;
+    const element = (target: ElementTarget) => {
+      if (typeof target === "string") return { selector: target };
+      const snapshot = target.snapshotId ?? latestSnapshotId;
+      return { ref: target.ref, ...snapshot !== undefined && { snapshot_id: snapshot } };
+    };
     return {
       panelId, key, cdp: cdpUrl === null ? null : { url: cdpUrl, headers: { [KEY_HEADER]: key } },
       navigate: (url, options) => act({ kind: "navigate", url: requireText(url, "url", "browser.navigate") }, checked(options, SIGNAL_KEYS, "browser.navigate")?.signal),
       async read(options) {
-        const { selector, signal } = checked(options, READ_KEYS, "browser.read") ?? {};
-        const result = await act(selector === undefined ? { kind: "read" } : { kind: "read", selector }, signal);
+        const { selector, accessibility, signal } = checked(options, READ_KEYS, "browser.read") ?? {};
+        if (accessibility && selector !== undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "An accessibility tree covers the whole page. Omit selector." });
+        const result = await act({ kind: "read", ...selector !== undefined && { selector }, ...accessibility && { accessibility } }, signal);
         if (result.kind !== "read") throw new OvisError({ kind: "protocol", code: "unexpected_response", message: "browser.read got no page back." });
         latestSnapshotId = result.page.snapshot_id;
         return result.page;
       },
+      hover: (target, options) => act({ kind: "hover", ...element(target) }, checked(options, SIGNAL_KEYS, "browser.hover")?.signal),
+      select: (target, value, options) => act({ kind: "select", ...element(target), value }, checked(options, SIGNAL_KEYS, "browser.select")?.signal),
       click: (target, options) => {
         let action: AgentAction;
         if (typeof target === "string") action = { kind: "click", selector: target };

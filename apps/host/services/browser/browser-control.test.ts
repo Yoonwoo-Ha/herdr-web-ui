@@ -2377,7 +2377,7 @@ describe("whoever is shown the page", () => {
     /** The page's own scripts find this field, and it has the keyboard. */
     const has = (fake: ReturnType<typeof pages>, attributes: Record<string, string>): OpenPage => async (...given) => {
       const page = await fake.open(...given), others = page.evaluate.bind(page), side = { left: 10, top: 10, right: 110, bottom: 30, width: 100, height: 20 };
-      const field = { localName: "input", tagName: "INPUT", id: "", type: "text", placeholder: "", labels: [], ...attributes, isContentEditable: false, getAttribute: (name: string) => attributes[name] ?? null, matches: () => true, contains: () => true, scrollIntoView: () => undefined, getBoundingClientRect: () => side };
+      const field = { isConnected: true, nodeType: 1, getRootNode: () => ({ elementFromPoint: () => field }), localName: "input", tagName: "INPUT", id: "", type: "text", placeholder: "", labels: [], ...attributes, isContentEditable: false, getAttribute: (name: string) => attributes[name] ?? null, matches: () => true, contains: () => true, scrollIntoView: () => undefined, getBoundingClientRect: () => side };
       const seen = { document: { activeElement: field, body: {}, querySelector: () => field, elementFromPoint: () => field }, getComputedStyle: () => ({}), innerWidth: 200, innerHeight: 100 };
       return Object.assign(page, { evaluate: async (script: string) => /activeElement|elementFromPoint/.test(script) ? JSON.parse(JSON.stringify(runInNewContext(script, seen))) as unknown : others(script) });
     };

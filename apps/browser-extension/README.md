@@ -3,13 +3,16 @@
 It connects a person's own Chrome to their own Ovis. Agents that run on the PC with that Ovis can then open web pages in a
 window of their own in that Chrome, signed in as the person is there, once the person has said yes to it in Ovis.
 
-It is not in Chrome's store yet, and an Ovis takes one only where it is started with `OVIS_OWN_CHROME_EXTENSION=1`.
+You can connect desktop Chrome 145 or later on Windows, macOS and Linux. This works only after
+you pair the extension. Each agent conversation still needs your approval. Set
+`OVIS_OWN_CHROME_EXTENSION=0` on the host to disable this connection method.
+The separate connection over SSH remains available on macOS and Linux.
 
 ## Try it
 
-1. `bun run build:extension` builds it into `dist-extension/`.
+1. From the Ovis source checkout, run `bun install --frozen-lockfile` and `bun run build:extension` to create `dist-extension/`. You can also unpack a trusted Ovis extension ZIP into a new folder.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose that folder.
-3. Start Ovis with `OVIS_OWN_CHROME_EXTENSION=1`, and open it in the same Chrome at its address in your own network
+3. Start Ovis and open it in the same Chrome at its address in your own network
    (`localhost`, a private address, or its name in Tailscale).
 4. Go to **Settings → Browser → My browsers → Connect → Connect this Chrome**, and press the extension's button while that page
    is open. Where both show the same code, press **Connect** there.
@@ -50,6 +53,30 @@ Behind a proxy that has a private address, every site counts as one of a private
 
 It asks for no access to websites, and it counts and reports nothing. The key by which an Ovis knows this Chrome is made here
 and cannot be read, not even by the extension.
+
+## Privacy and removal
+
+The extension stores paired addresses, names and keys in this Chrome profile. It keeps track of
+the tabs it opened for the session. It transmits page pictures, readable text, accessibility
+labels and actions to the paired Ovis while those tabs are in use. Sites can show private
+information on a page. Use a separate profile if you want to limit which accounts can be
+reached. Disconnect from the extension popup or from Ovis settings to revoke the connection.
+Remove the extension in Chrome to clear its local data.
+
+## Preparing a store update
+
+Run `bun run package:extension` with the system `zip` utility to produce `dist-extension.zip`.
+Inspect the archive and test it with a fresh profile. The minimum version was checked with
+Chrome for Testing 145 on Linux, including address-space checks, debugger attachment, tab
+groups and accessibility snapshots.
+
+For an existing Chrome Web Store listing, increase the manifest version and provide the
+publisher ID, item ID and a short-lived Web Store API access token as `CWS_PUBLISHER_ID`,
+`CWS_ITEM_ID` and `CWS_ACCESS_TOKEN` in the release environment. Only
+`bun run package:extension --stage` uploads and submits a package for review. If the store is
+still processing the upload, check the developer dashboard. The publisher releases the
+approved version there. The first listing, screenshots, permission justifications and
+privacy disclosures must be completed in the dashboard.
 
 ## How it is made
 

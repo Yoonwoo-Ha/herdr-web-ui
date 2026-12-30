@@ -178,6 +178,14 @@ export async function skillCommand(args: readonly string[]): Promise<number> {
   return 0;
 }
 
+export async function browserCommand(args: readonly string[]): Promise<number> {
+  const active = activePluginScript(ROOT, port, APP_STATE_DIR);
+  if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(pluginFile)) return await handOn(active, ["browser", ...args]);
+  // Keep status and stop usable when an interrupted checkout has no dependencies.
+  const { runBrowserCommand } = await import("./browser-command.ts");
+  return runBrowserCommand(args, APP_STATE_DIR, env);
+}
+
 export async function phoneSetup(): Promise<number> {
   const active = activePluginScript(ROOT, port, APP_STATE_DIR);
   if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(pluginFile)) return await handOn(active, ["phone-setup"]);

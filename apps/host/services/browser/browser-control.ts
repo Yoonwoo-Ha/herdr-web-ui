@@ -241,7 +241,12 @@ export class BrowserControls implements PanelPages {
   }
 
   /** Which pages somebody looks at by now, by their controls: of one that is far away pictures come for them alone. */
-  looked(ids: ReadonlySet<string>): void { for (const { panelId, page } of this.controls.values()) page?.looked(ids.has(panelId)); }
+  looked(ids: ReadonlySet<string>, congested?: ReadonlySet<string>): void {
+    for (const { panelId, page } of this.controls.values()) {
+      page?.looked(ids.has(panelId));
+      if (page && ids.has(panelId)) page.front().setCongested?.(congested?.has(panelId) ?? false);
+    }
+  }
 
   /** The controls, the one that began last first. */
   private newest(): Control[] {

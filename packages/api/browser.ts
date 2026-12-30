@@ -45,7 +45,7 @@ export interface Pages {
   /** Hears of each change of any of them. */
   listen(changed: () => void): void;
   /** Which pages somebody looks at by now, by their ids. */
-  looked?(pages: ReadonlySet<string>): void;
+  looked?(pages: ReadonlySet<string>, congested: ReadonlySet<string>): void;
   /** Gives a page the room of a window, or takes that back. */
   size(page: string, room: Room | null): Promise<void>;
   /** Does it as a person, and answers what there is to say of that. `by`: whose mouse and keyboard it is done with. `within`: in that one of its windows, though another one stands in front by now. */
@@ -223,8 +223,10 @@ export class Browsers {
     const word = BrowserInput.safeParse(said).data;
     if (word?.type === "there") this.#tell(viewer, true);
     if (word?.type === "seen" && word.frames > viewer.seen && word.frames <= viewer.seen + viewer.waits.count) {
+      const before = viewer.waits.congested;
       viewer.waits.seen(word.frames - viewer.seen, word.stood);
       viewer.seen = word.frames;
+      if (viewer.waits.congested !== before) this.#looked();
       this.#tell(viewer);
     }
     if (!word || word.type === "there" || word.type === "seen" || !viewer.uses) return;
@@ -314,9 +316,25 @@ export class Browsers {
     for (const button of [...viewer.begun.keys()]) if (typeof button === "number") this.#do(viewer, { type: "pointer", do: "up", x: -1, y: -1, button, buttons: 0, clicks: 0 });
   }
 
+  /** One screencast feeds every active viewer of a page. Keep the sharper stream
+   * while anyone can use it. Each slower viewer still has its own pacing window. */
+  #looked(): void {
+    if (!this.pages.looked) return;
+    const active = new Set<string>(), congested = new Set<string>();
+    for (const { pane, wire, uses, waits } of this.#viewers.values()) {
+      if (!wire || !uses) continue;
+      const page = this.pages.of(pane)?.id;
+      if (page === undefined) continue;
+      if (!active.has(page)) congested.add(page);
+      if (!waits.congested) congested.delete(page);
+      active.add(page);
+    }
+    this.pages.looked(active, congested);
+  }
+
   /** A page has the room of the window that was opened or used last, and none of a window that is gone. */
   #size(): void {
-    this.pages.looked?.(new Set([...this.#viewers.values()].flatMap(({ pane, wire, uses }) => wire && uses ? this.pages.of(pane)?.id ?? [] : [])));
+    this.#looked();
     const rooms = new Map([...this.#viewers.values()].flatMap(({ pane, uses, room }) => {
       const page = uses ? this.pages.of(pane)?.id : undefined;
       return page === undefined || !room ? [] : [[page, room] as const];

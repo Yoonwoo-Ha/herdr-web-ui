@@ -114,7 +114,8 @@ export const MOVE_WAYS: Ways = {
     await see(page.locator("[data-tab^='made'] >> nth=0"));
     // who is in it goes along
     equal(new URL(page.url()).pathname.startsWith("/pane/export/"), true);
-    equal(await inHand(page).count(), 0);
+    // The new tab can be drawn before the move's acknowledgement clears the drag indicators.
+    await until(async () => await inHand(page).count() === 0);
   } },
 
   "a tab with a name joins a pane on the screen, its pane is called so from then on, and Undo gives it back its tab and its name": { ...DESK, async walk({ page, pc, open }) {

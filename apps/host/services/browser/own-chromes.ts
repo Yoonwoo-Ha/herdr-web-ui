@@ -79,6 +79,7 @@ export interface OwnChromesOptions extends Omit<ChromeOptions, "changed" | "ende
   readonly stateDir: string;
   readonly machines: () => readonly Machine[];
   /** this PC, and those that it reaches by its own ssh */
+  readonly extensionOnly?: boolean;
   readonly computers: () => Promise<ChromeComputers["computers"]>;
   /** as whom this PC is known to an extension that comes here */
   readonly bridge?: Pick<BridgeOptions, "identity" | "name" | "relay">;
@@ -189,7 +190,7 @@ export class OwnChromes {
   }
 
   /** Those that can be reached at all. One that comes by itself is kept, and is nothing here, while none may come. */
-  private *usable(): Generator<One> { for (const one of this.all.values()) if (this.bridge || !(one.chrome instanceof BridgedChrome)) yield one; }
+  private *usable(): Generator<One> { for (const one of this.all.values()) if (one.chrome instanceof BridgedChrome ? this.bridge : !this.options.extensionOnly) yield one; }
   shown(): OwnChrome[] {
     return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, ...nameOf(chrome), is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []) }));
   }
@@ -207,7 +208,7 @@ export class OwnChromes {
 
   computers(): Promise<ChromeComputers["computers"]> { return this.options.computers(); }
   /** Those that can be connected, by their names. */
-  readonly browsers = Object.entries(OWN_BROWSERS).map(([id, name]) => ({ id, name }));
+  get browsers(): NonNullable<ChromeComputers["browsers"]> { return this.options.extensionOnly ? [] : Object.entries(OWN_BROWSERS).map(([id, name]) => ({ id, name })); }
   /** Connects that `browser` of a computer, and says how it is called from now on; null where there is no such computer, or whoever asks has no `access` any more. What is waited for there `shown` tells. */
   async begins(at: string, access?: AbortSignal, given = "chrome"): Promise<string | null> {
     const browser = isOwnBrowser(given) ? given : "chrome";
@@ -235,6 +236,7 @@ export class OwnChromes {
   /** Goes on with one that was given up, or looks whether one is reached by now. */
   again(id: string): boolean {
     const chrome = this.all.get(id)?.chrome;
+    if (this.options.extensionOnly && !(chrome instanceof BridgedChrome)) return false;
     if (!this.stopped) aside(() => chrome?.connected ? chrome.looks() : chrome?.connects());
     return chrome !== undefined;
   }

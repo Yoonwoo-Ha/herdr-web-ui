@@ -31,6 +31,7 @@
     "dev": "bun --bun vite apps/web/client",
     "build": "bun scripts/build-cache.ts",
     "build:extension": "bun scripts/build-extension.ts",
+    "package:extension": "bun scripts/package-extension.ts",
     "build:shell": "bun --bun vite build apps/web/client --config apps/web/bridge/shell.vite.config.ts",
     "server": "bun run apps/host/index.ts",
     "start": "bun run build && bun run apps/host/managed.ts",
@@ -102,7 +103,8 @@
   "overrides": {
     "dompurify": "3.5.1",
     "katex": "0.19.1",
+    "minimatch": "11.0.25",
     "plist": "5.0.1",
-    "tar": "8.1.12"
+    "tar": "8.2.3"
   }
 }

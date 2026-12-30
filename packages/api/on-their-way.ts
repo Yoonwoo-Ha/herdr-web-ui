@@ -38,12 +38,20 @@ export class OnTheirWay {
   /** Whether one had to wait since it was let have more. */
   #isShort = false;
 
+  // Keep quality changes separate from the per-viewer window. Three bad reports
+  // lower quality, twelve good ones restore it. A single burst does neither.
+  #blocked = false;
+  #congested = false;
+  #reports = 0;
+  get congested(): boolean { return this.#congested; }
+
   get count(): number { return this.#sent.length; }
 
   /** Whether one of that size may go now. */
   takes(size: number): boolean {
     const takes = this.#sent.length === 0 || (this.#sent.length < this.#most && this.#sent.reduce((sum, one) => sum + one.size, size) <= (this.#most > USUAL ? MOST_BYTES : USUAL_BYTES));
     this.#isShort ||= !takes;
+    this.#blocked ||= !takes;
     return takes;
   }
   goes(size: number): void { this.#sent.push({ size, at: performance.now() }); }
@@ -61,6 +69,13 @@ export class OnTheirWay {
     const isNarrow = (this.#passes.toSorted((a, b) => a.ms - b.ms)[this.#passes.length >> 1]?.ms ?? 0) > PASSES_MS, ms = now - last.at, step = Math.round(Math.log(last.size) / Math.log(1.5)), own = this.#best.get(step);
     if (!own || ms <= own.ms || now - own.at > BEST_MS) this.#best.set(step, { ms, at: now });
     const best = Math.min(...[...this.#best].flatMap(([size, one]) => size >= step && now - one.at <= BEST_MS ? [one.ms] : [])), isLate = ms > best + Math.max(LATER_MS, best * LATER), least = stood ? 1 : USUAL;
+    const struggling = stood || (this.#blocked && (isLate || isNarrow || this.#most === 1));
+    this.#blocked = false;
+    this.#reports = struggling === this.#congested ? 0 : this.#reports + 1;
+    if (this.#reports >= (this.#congested ? 12 : 3)) {
+      this.#congested = struggling;
+      this.#reports = 0;
+    }
     if (isNarrow) this.#most = Math.min(this.#most, USUAL);
     // of one that was sent before the last change its time says nothing, but the window's word stands
     if (last.at < this.#changed && !stood) return;

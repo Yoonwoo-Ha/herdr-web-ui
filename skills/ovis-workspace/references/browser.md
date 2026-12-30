@@ -25,6 +25,9 @@ that page.
 
 3. Read before every action and use the selector or `@eN` ref from the latest read.
    A ref can be paired with the returned `snapshot_id` to reject stale snapshots.
+   With `accessibility: true`, read the main document's accessibility tree in `snapshot`.
+   It contains inline refs instead of CSS selectors. Omit `selector` for that read.
+   Use `hover` to reveal a menu and `select` for a native select by exact option value.
    After an action that changes the page, read again.
 
    ```sh
@@ -33,6 +36,9 @@ that page.
    ovis sdk call browser.click --input '{"panelId":"PANEL_ID","controlKey":"KEY","ref":"@e1","snapshotId":"SNAPSHOT_ID"}'
    ovis sdk call browser.type --input '{"panelId":"PANEL_ID","controlKey":"KEY","selector":"SELECTOR","text":"TEXT","submit":false}'
    ovis sdk call browser.type --input '{"panelId":"PANEL_ID","controlKey":"KEY","ref":"@e1","snapshotId":"SNAPSHOT_ID","text":"TEXT","submit":false}'
+   ovis sdk call browser.read --input '{"panelId":"PANEL_ID","controlKey":"KEY","accessibility":true}'
+   ovis sdk call browser.hover --input '{"panelId":"PANEL_ID","controlKey":"KEY","ref":"@e1","snapshotId":"SNAPSHOT_ID"}'
+   ovis sdk call browser.select --input '{"panelId":"PANEL_ID","controlKey":"KEY","ref":"@e2","value":"kr","snapshotId":"SNAPSHOT_ID"}'
    ovis sdk call browser.press --input '{"panelId":"PANEL_ID","controlKey":"KEY","key":"Enter"}'
    ovis sdk call browser.scroll --input '{"panelId":"PANEL_ID","controlKey":"KEY","dy":500}'
    ovis sdk call browser.navigate --input '{"panelId":"PANEL_ID","controlKey":"KEY","url":"https://example.com/next"}'

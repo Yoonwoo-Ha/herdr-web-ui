@@ -600,6 +600,8 @@ export async function invokeSurface(
       return args.controlKey === undefined ? target.browser.controlState(args.panelId, { after: args.after, signal }) : target.browser.driver(args.panelId, args.controlKey).state({ after: args.after, signal });
     case "browser.navigate":
     case "browser.read":
+    case "browser.hover":
+    case "browser.select":
     case "browser.click":
     case "browser.type":
     case "browser.press":
@@ -613,7 +615,16 @@ export async function invokeSurface(
       const driver = target.browser.driver(args.panelId, args.controlKey);
       switch (toolName) {
         case "browser.navigate": return driver.navigate(args.url, { signal });
-        case "browser.read": return driver.read({ selector: args.selector, signal });
+        case "browser.read": return driver.read({ selector: args.selector, accessibility: args.accessibility, signal });
+        case "browser.hover":
+        case "browser.select": {
+          const { selector, ref, snapshotId } = args;
+          if ((selector === undefined) === (ref === undefined) || (ref === undefined && snapshotId !== undefined)) {
+            throw new OvisError({ kind: "usage", code: "invalid_arguments", message: toolName + " needs a selector or a ref. Only refs take a snapshotId." });
+          }
+          const target = selector ?? { ref: ref!, snapshotId };
+          return toolName === "browser.hover" ? driver.hover(target, { signal }) : driver.select(target, args.value, { signal });
+        }
         case "browser.click": {
           const selector = args.selector;
           const ref = args.ref;

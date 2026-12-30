@@ -138,8 +138,16 @@ exec /bin/sh
     for (const [program, data] of [["/trial/chrome", undefined], [undefined, "/trial/profiles"], ["/trial/chrome", ""], ["", "/trial/profiles"], ["", ""]]) expect(given(program, data)).toThrow("given together");
     expect([given(), given("/trial/chrome", "/trial/profiles")].map((has) => has() !== undefined)).toEqual([true, true]);
   }));
-  test("a PC with Windows cannot do that: nobody is offered it, and an agent is told so", () => withTempDir("ovis-own-", async (dir) => {
-    const own = ownChromes(dir, { list: () => [], listSshCandidates: async () => [] }, () => undefined, {}, "win32"), machines = [pc(PANES)], panels = new BrowserPanels({ stateDir: dir, machines: () => machines });
+  test("Windows offers the extension only, without looking at SSH or local profiles", () => withTempDir("ovis-own-", async (dir) => {
+    const own = ownChromes(dir, { list: () => [], listSshCandidates: async () => { throw new Error("unexpected SSH"); } }, () => undefined, {}, "win32")!;
+    try {
+      expect([own.extension, own.browsers, await own.computers(), await own.begins("localhost")]).toEqual([true, [], [], null]);
+      const offer = await own.offers();
+      expect(own.withdraws(offer.chrome)).toBe(true);
+    } finally { await own.stop(); }
+  }));
+  test("Windows without the extension has no path to a person's Chrome", () => withTempDir("ovis-own-", async (dir) => {
+    const own = ownChromes(dir, { list: () => [], listSshCandidates: async () => [] }, () => undefined, { OVIS_OWN_CHROME_EXTENSION: "0" }, "win32"), machines = [pc(PANES)], panels = new BrowserPanels({ stateDir: dir, machines: () => machines });
     const controls = new BrowserControls({ own, panels, machines: () => machines, openPage: async () => { throw new Error("nothing opens"); }, localSnapshot: async () => machines[0]!.snapshot! });
     const { id } = await panels.open({ machineId: "local", paneId: ONE, url: SHOP });
     expect([own, await refusal(controls.start(id, ONE, { own: true }))]).toEqual([undefined, "browser_own_unsupported"]);
@@ -439,10 +447,15 @@ describe("it ends", () => {
   });
 
   test("not by a roster of before the yes: that has the conversation of before still", run(async ({ controls, late, is, let: lets }) => {
+    // Opening a Chrome and taking the screenshot can themselves outlast the grace period on a busy runner.
+    const realNow = Date.now, before = realNow();
+    let held = true;
+    using _clock = spyOn(Date, "now").mockImplementation(() => held ? before : realNow());
     const { panel, key } = await lets(ONE);
     late(its(talks("the one before")));
     expect([await refusal(controls.act(panel, key, { kind: "screenshot" })), is()!.panes]).toEqual(["it did", [ONE]]);
-    // but once that cannot be so any more
+    // Let the scheduled roster check expire the grant without another observation.
+    held = false;
     await until(() => is()!.panes.length === 0);
     expect(await refusal(controls.act(panel, key, { kind: "screenshot" }))).toBe("browser_control_ended");
   }, { lags: 100 }));

@@ -104,3 +104,33 @@ it("hears that a picture stood in the window also of one that was sent before th
   way.seen(1, true);
   expect(fills()).toBe(2);
 });
+
+it("waits for sustained pressure and a longer recovery before changing quality", () => {
+  let now = 0;
+  using _clock = spyOn(performance, "now").mockImplementation(() => now);
+  const way = new OnTheirWay();
+  const sample = (stood: boolean) => {
+    way.goes(80_000);
+    now += 40;
+    way.seen(1, stood);
+    return way.congested;
+  };
+  expect([sample(true), sample(true), sample(false)]).toEqual([false, false, false]);
+  expect([sample(true), sample(true), sample(true)]).toEqual([false, false, true]);
+  for (let n = 0; n < 11; n++) expect(sample(false)).toBe(true);
+  expect(sample(false)).toBe(false);
+});
+
+it("recognizes a full, narrow connection even when the viewer decodes quickly", () => {
+  let now = 0;
+  using _clock = spyOn(performance, "now").mockImplementation(() => now);
+  const way = new OnTheirWay();
+  way.goes(100_000);
+  for (let n = 0; n < 8; n++) {
+    if (way.takes(100_000)) way.goes(100_000);
+    way.takes(100_000);
+    now += 100;
+    way.seen(1);
+  }
+  expect(way.congested).toBe(true);
+});

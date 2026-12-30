@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createHostClient } from "@ovis/sdk/host";
-import { BROWSER_NAMES, BROWSER_REFUSALS, browserNotStarted, FILE_NOT_GIVEN, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
+import { BROWSER_NAMES, BROWSER_REFUSALS, browserNotStarted, ELEMENT_REFUSALS, FILE_NOT_GIVEN, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { KEY_HEADER, NO_REASON, type BrowserControl } from "../protocol/browser-control.ts";
 import { createNativeClient } from "./core.ts";
 import { createOvisClient } from "./index.ts";
@@ -206,6 +206,25 @@ describe("client.browser control", () => {
     expect(JSON.stringify(calls.map(({ path, body }) => ({ path, body })))).not.toContain("k-secret");
   });
 
+  it("sends AX reads, hover and select with the last snapshot, or an explicit target on the surface", async () => {
+    const { calls, browser, transport } = wire(Response.json({ result: { kind: "read", page: { snapshot_id: "s1" } } }), ...Array.from({ length: 3 }, () => Response.json(DONE)));
+    const driver = browser.driver(PANEL.id, "k");
+    await driver.read({ accessibility: true });
+    await driver.hover({ ref: "@e1" });
+    await driver.select({ ref: "@e2" }, "");
+    await using client = createOvisClient({ transport });
+    const key = { panelId: PANEL.id, controlKey: "k" };
+    await invokeSurface(client, "browser.select", { ...key, selector: "#city", value: "busan" });
+    await expect(invokeSurface(client, "browser.hover", { ...key, selector: "#city", ref: "@e1" })).rejects.toMatchObject({ code: "invalid_arguments" });
+    await expect(invokeSurface(client, "browser.hover", { ...key, ref: "@e1" }, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
+    expect(calls.map(({ body }) => body)).toEqual([
+      { action: { kind: "read", accessibility: true } },
+      { action: { kind: "hover", ref: "@e1", snapshot_id: "s1" } },
+      { action: { kind: "select", ref: "@e2", snapshot_id: "s1", value: "" } },
+      { action: { kind: "select", selector: "#city", value: "busan" } },
+    ]);
+  });
+
   it("sends a browser ref and its optional snapshot id as an action", async () => {
     const { calls, browser } = wire(Response.json({ result: { kind: "done", url: "u", title: "t" } }), Response.json({ result: { kind: "done", url: "u", title: "t" } }), Response.json({ result: { kind: "done", url: "u", title: "t" } }));
     const driver = browser.driver(PANEL.id, "k-secret");
@@ -300,9 +319,9 @@ describe("client.browser control", () => {
     expect(calls.map(({ body }) => (body as { action: unknown }).action)).toEqual([{ kind: "give-files", file: "7", paths: ["/a/cv.pdf"] }, { kind: "give-files", file: "8", paths: ["/a/cv.pdf", "~/b.pdf"] }]);
   });
 
-  it("says why a file was not given, in the words of the protocol alone", async () => {
+  it("explains element and file refusals, in the words of the protocol alone", async () => {
     const fails = (message: string) => wire(Response.json({ error: { code: "browser_action_failed", message } }, { status: 422 })).browser.driver(PANEL.id, "k").giveFiles("7", ["/a"]);
-    for (const message of Object.values(FILE_NOT_GIVEN)) await expect(fails(message)).rejects.toMatchObject({ code: "browser_action_failed", message });
+    for (const message of [...Object.values(FILE_NOT_GIVEN), ...Object.values(ELEMENT_REFUSALS)]) await expect(fails(message)).rejects.toMatchObject({ code: "browser_action_failed", message });
     await expect(fails("/home/me/.env is a secret")).rejects.toMatchObject({ message: "The page did not do it." });
   });
 

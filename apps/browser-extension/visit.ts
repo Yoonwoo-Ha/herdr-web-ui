@@ -6,7 +6,7 @@
 import { aside, type Message } from "../../packages/browser/cdp.ts";
 import { Gate } from "../../packages/browser/gate.ts";
 import { sites, type SitesOptions } from "../../packages/browser/sites.ts";
-import { type Standing, Tabs } from "./tabs.ts";
+import { REATTACH_MS, type Standing, Tabs } from "./tabs.ts";
 
 export interface VisitOptions extends SitesOptions {
   /** has a message go to whoever drives the pages */
@@ -24,7 +24,7 @@ export class Visit {
 
   constructor({ says, empties, has, ...options }: VisitOptions) {
     const tabs = this.tabs = new Tabs(has);
-    this.gate = new Gate(tabs.cdp, sites({ answers: (origin) => tabs.answers(origin) }, options), says, empties, { made: new Map(), changed() { /* what stands is known by its tabs */ } });
+    this.gate = new Gate(tabs.cdp, sites({ answers: (origin) => tabs.answers(origin) }, options), says, empties, { made: new Map(), changed() { /* what stands is known by its tabs */ } }, REATTACH_MS);
     this.begun = tabs.opens().then(() => this.gate.begins());
     // each call says so itself
     this.begun.catch(() => undefined);

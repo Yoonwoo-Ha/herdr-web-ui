@@ -4,9 +4,10 @@
  * download URLs. Installed browsers live under Ovis's state directory and are
  * swapped into place atomically after the archive has been extracted.
  */
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { arch, platform } from "node:process";
 import { basename, join } from "node:path";
+import { refuseStateFolderEntry, stateSubfolder } from "../../platform/state-folder.ts";
 
 export const CFT_VERSIONS_URL = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json";
 export const MANAGED_BROWSER_DIR = "browsers/chrome";
@@ -59,20 +60,32 @@ function executablePath(root: string, version: string, target: PlatformName): st
 function readMetadata(root: string): ManagedChromeMetadata | null {
   try {
     const value = JSON.parse(readFileSync(metadataPath(root), "utf8")) as Partial<ManagedChromeMetadata>;
-    if (typeof value.version !== "string" || !VERSION.test(value.version) || typeof value.platform !== "string" || typeof value.executable !== "string") return null;
+    if (typeof value.version !== "string" || !VERSION.test(value.version) || typeof value.platform !== "string" || typeof value.executable !== "string" || typeof value.installed_at !== "string") return null;
     return value as ManagedChromeMetadata;
   } catch { return null; }
 }
 
-export function installedManagedChrome(stateDir: string, options: ManagedChromeOptions = {}): string | null {
-  const target = targetPlatform(options.platform ?? platform, options.arch ?? arch), root = managedChromeRoot(stateDir), metadata = readMetadata(root);
-  if (!target || !metadata || metadata.platform !== target || !existsSync(metadata.executable)) return null;
-  return metadata.executable;
+/** Check the computed location. Metadata never chooses a path to run, inspect or remove. */
+export function managedChromeInfo(stateDir: string, options: ManagedChromeOptions = {}): ManagedChromeMetadata | null {
+  const target = targetPlatform(options.platform ?? platform, options.arch ?? arch), root = managedChromeRoot(stateDir);
+  for (const folder of [join(stateDir, "browsers"), root]) {
+    if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return null;
+  }
+  const metadata = readMetadata(root);
+  if (!target || metadata?.platform !== target || metadata.executable !== executablePath(root, metadata.version, target)) return null;
+  if (!lstatSync(join(root, metadata.version), { throwIfNoEntry: false })?.isDirectory()
+    || !lstatSync(metadata.executable, { throwIfNoEntry: false })?.isFile()) return null;
+  return metadata;
 }
 
-async function withInstallLock<T>(root: string, run: () => Promise<T>): Promise<T> {
+export function installedManagedChrome(stateDir: string, options: ManagedChromeOptions = {}): string | null {
+  return managedChromeInfo(stateDir, options)?.executable ?? null;
+}
+
+async function withInstallLock<T>(stateDir: string, run: () => Promise<T>): Promise<T> {
+  refuseStateFolderEntry(stateDir);
+  const root = stateSubfolder(stateSubfolder(stateDir, "browsers"), "chrome");
   const lock = join(root, ".install-lock");
-  mkdirSync(root, { recursive: true, mode: 0o700 });
   try { mkdirSync(lock, { mode: 0o700 }); }
   catch (error) { throw new ManagedChromeError("Another managed Chrome installation is already in progress", { cause: error }); }
   try { return await run(); } finally { rmSync(lock, { recursive: true, force: true }); }
@@ -126,18 +139,29 @@ function removeOldVersions(root: string, keep: string): void {
   }
 }
 
-/** Returns an installed executable, downloading the official Stable build when needed. */
-export async function ensureManagedChrome(stateDir: string, options: ManagedChromeOptions = {}): Promise<string> {
+/** Only Ovis's version folders and its record. Profiles live outside this directory. */
+export async function removeManagedChrome(stateDir: string): Promise<void> {
+  const root = managedChromeRoot(stateDir);
+  if (!existsSync(root)) return;
+  await withInstallLock(stateDir, async () => {
+    removeOldVersions(root, "");
+    rmSync(metadataPath(root), { force: true });
+  });
+}
+
+/** Return the cached build offline unless explicitly asked to look for a newer Stable. */
+export async function ensureManagedChrome(stateDir: string, options: ManagedChromeOptions & { readonly update?: boolean } = {}): Promise<string> {
   const target = targetPlatform(options.platform ?? platform, options.arch ?? arch);
   if (!target) throw new ManagedChromeError(`Chrome for Testing is not available for ${options.platform ?? platform}/${options.arch ?? arch}`);
   const root = managedChromeRoot(stateDir), existing = installedManagedChrome(stateDir, options);
-  if (existing) return existing;
-  return withInstallLock(root, async () => {
-    const already = installedManagedChrome(stateDir, options);
-    if (already) return already;
+  if (existing && !options.update) return existing;
+  return withInstallLock(stateDir, async () => {
+    const already = managedChromeInfo(stateDir, options);
+    if (already && !options.update) return already.executable;
     const get = options.fetch ?? fetch, response = await get(CFT_VERSIONS_URL);
     if (!response.ok) throw new ManagedChromeError(`Chrome for Testing metadata failed (${response.status})`);
     const selected = chooseDownload(await response.json() as Versions, target);
+    if (already && selected.version === already.version) return already.executable;
     const temporary = join(root, `.download-${crypto.randomUUID()}`), archive = join(temporary, "chrome.zip"), extracted = join(temporary, "extracted"), final = join(root, selected.version), executable = executablePath(root, selected.version, target);
     mkdirSync(extracted, { recursive: true, mode: 0o700 });
     let staged: string | undefined;

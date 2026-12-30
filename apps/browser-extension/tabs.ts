@@ -21,7 +21,7 @@ interface Its {
   /** something has come into the empty one that was not asked for here */
   went: boolean;
   /** when Chrome has let go of it for a moment */
-  again: number;
+  losses: number[];
   /** it stood out of the group a moment ago, and until this is over nobody knows whether it is theirs by that: it is asked nothing until then */
   doubt?: Promise<unknown> | undefined;
 }
@@ -30,10 +30,11 @@ interface Its {
 const KEEPER = "keeper", EMPTY = "about:blank", OVER = "the window of Ovis is closed";
 /**
  * Where a frame asks for a program of that computer Chrome lets go of a tab that is there still, and where a frame of another
- * extension comes into it, for as long as that is there. It is tried so often after that, for as long as the gate waits for it, and
- * that not twice in the other.
+ * extension comes into it, for as long as that is there. Leave the gate time to check the
+ * document again. Bound both a single interruption and repeated interruptions.
  */
-const AGAIN_MS = [150, 150, 300, 300], NOT_TWICE_MS = 3_000;
+const AGAIN_MS = [150, 150, 300, 500, 750, 900];
+export const REATTACH_MS = 3_200;
 /** Where a page says that it opens a window, that comes so soon if it comes at all. Chrome may have kept it from that. */
 const OPENS_MS = 2_000;
 /** The site has so long to answer, and that is good for as long. Of what Chrome tells of it a part may come a moment after the other. */
@@ -200,7 +201,7 @@ export class Tabs {
     return onceDropped(async () => { if (this.empty && (await tabs.get(this.empty.id)).active) await tabs.update(id, { active: true }); });
   }
   private adds(id: number, more: Partial<Its> = {}): Its {
-    const its: Its = { id, keeps: false, inGroup: false, went: false, again: 0, ...more };
+    const its: Its = { id, keeps: false, inGroup: false, went: false, losses: [], ...more };
     this.all.set(id, its);
     this.tells();
     // one that comes too late is there only to be closed
@@ -220,10 +221,10 @@ export class Tabs {
     };
     await chrome.debugger.attach({ tabId }, "1.3");
     // they have taken it as Chrome let the gate at it: it is asked nothing
-    if (known && this.all.get(tabId) !== known) return lets();
-    const { targetInfo } = await chrome.debugger.sendCommand({ tabId }, "Target.getTargetInfo") as { targetInfo: { targetId: string; openerId?: string } };
+    if (known && (this.over || this.all.get(tabId) !== known)) return lets();
+    const { targetInfo } = await chrome.debugger.sendCommand({ tabId }, "Target.getTargetInfo").catch(lets) as { targetInfo: { targetId: string; openerId?: string } };
     const its = known ?? (this.ours.has(targetInfo.openerId ?? "") ? this.adds(tabId) : undefined);
-    if (!its || this.all.get(tabId) !== its) return lets();
+    if (!its || this.all.get(tabId) !== its || (known?.target && known.target !== targetInfo.targetId)) return lets();
     if (this.over) throw new Error(OVER);
     Object.assign(its, { target: targetInfo.targetId, name: `tab ${this.serial += 1}` });
     this.ours.add(targetInfo.targetId);
@@ -323,12 +324,17 @@ export class Tabs {
     const its = this.all.get(id);
     if (its?.name === undefined || its.keeps) return;
     this.lets(its);
-    if (Date.now() - its.again < NOT_TWICE_MS) return;
-    its.again = Date.now();
+    const now = Date.now();
+    its.losses = its.losses.filter((at) => now - at < REATTACH_MS);
+    if (its.losses.length >= 2) return;
+    its.losses.push(now);
     aside(async () => {
       for (const ms of AGAIN_MS) {
         await new Promise((goes) => { setTimeout(goes, ms); });
-        if (this.all.get(id) !== its || await this.holds(id, its).then(() => true, () => false)) return;
+        if (this.over || this.all.get(id) !== its) return;
+        await its.doubt;
+        if (await this.whose(its) !== "ovis's" || this.over || this.all.get(id) !== its || Date.now() - now >= REATTACH_MS) return;
+        if (await this.holds(id, its).then(() => true, () => false)) return;
       }
     });
   };

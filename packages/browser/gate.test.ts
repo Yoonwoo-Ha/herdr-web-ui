@@ -134,6 +134,13 @@ class Stand {
 }
 
 describe("what the gate lets through", () => {
+  test("only the compact tree leaves Chrome, without values or arbitrary frame requests", async () => {
+    const stand = await new Stand().begins(), { session } = await stand.opens();
+    stand.answers = () => ({ result: { nodes: [{ nodeId: "1", role: { value: "textbox" }, backendDOMNodeId: 19, value: { value: "secret" } }] } });
+    await expect(stand.call("Accessibility.getFullAXTree", { frameId: "another" }, session)).rejects.toThrow("is not for");
+    expect(await stand.call("Accessibility.getFullAXTree", {}, session)).toEqual({ snapshot: "@e1 textbox", nodesByRef: [19], cut: false });
+  });
+
   test("a page is asked what is known of it, and nothing else", async () => {
     const stand = await new Stand().begins(), { session, real } = await stand.opens();
     stand.heard();

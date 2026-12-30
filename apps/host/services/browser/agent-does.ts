@@ -4,17 +4,17 @@
  */
 import { basename } from "node:path";
 import { randomUUID } from "node:crypto";
-import { findElementScript, findRefElementScript, focusedScript, readRefsPageScript } from "../../../../packages/browser/page-scripts.ts";
+import { findElementScript, findRefElementScript, focusedScript, readRefsPageScript, selectElementScript } from "../../../../packages/browser/page-scripts.ts";
 import { isKept } from "../../../../packages/browser/sites.ts";
 import { type ActionResult, type AgentAction, type ControlAction, MAX_READ_ELEMENTS, MAX_READ_TEXT, type PageRead } from "../../../../packages/protocol/browser-control.ts";
-import { FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
+import { ELEMENT_REFUSALS, FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
 import { BrowserPanelRefused } from "./browser-panels.ts";
 import { inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.ts";
 import { type ActFacts, ActionFailed, type GoingAct, siteOf } from "./page-acts.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { TooLarge } from "./page-file-parts.ts";
-import { clicked, type InputCall, isNamed, pressed, scrolled, stepsOf, typed } from "./page-input.ts";
+import { clicked, hovered, type InputCall, isNamed, pressed, scrolled, stepsOf, typed } from "./page-input.ts";
 
 /** Characters typed at once: the person's input is honoured between two of them. */
 const TYPE_CHUNK = 32;
@@ -55,6 +55,10 @@ export interface Doing {
   readonly did: (kind: ControlAction["kind"], extra?: Omit<ControlAction, "by" | "kind" | "at">) => void;
 }
 
+/** An AX ref only addresses a backend node of this page's latest read. DOM reads keep
+ * their own map in the isolated world and invalidate this one. */
+const trees = new WeakMap<PageWindow, { snapshot: string; document: string; nodes: readonly number[] }>();
+
 export async function does(action: AgentAction, its: Doing): Promise<ActionResult> {
   const { signal, act, seen, did } = its, whole = its.turn(), page = whole.front(), window = windowOf(whole), said = window && { window: true as const };
   if (whole.dialog() && action.kind !== "answer-dialog" && action.kind !== "close-window") throw new DialogOpen();
@@ -92,11 +96,21 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
   };
   switch (action.kind) {
     case "read": {
-      const snapshotId = randomUUID();
+      const snapshotId = randomUUID(), document = page.document();
+      if (action.accessibility) {
+        if (!page.accessibility) throw new ActionFailed("The accessibility tree is unavailable.");
+        const tree = await asks(() => page.accessibility!());
+        if (its.turn().front() !== page || page.document() !== document) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
+        trees.set(page, { snapshot: snapshotId, document, nodes: tree.nodesByRef });
+        knows({});
+        did("read");
+        return { kind: "read", page: { url: page.url(), title: page.title(), text: "", cut: tree.cut, elements: [], snapshot: tree.snapshot, snapshot_id: snapshotId, document_id: document, ...said } };
+      }
       const readScript = readRefsPageScript(action.selector ?? null, MAX_READ_TEXT, MAX_READ_ELEMENTS, snapshotId, page.document());
       const read = await asks(() => page.evaluateInWorld?.(readScript) ?? page.evaluate(readScript)) as PageRead & { facts?: ActFacts } | { error: string };
       if ("error" in read) throw new ActionFailed(`No element matches ${action.selector}.`, "missing");
       its.turn();
+      trees.delete(page);
       const { facts, ...what } = read;
       knows(facts ?? {});
       did("read");
@@ -144,12 +158,12 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
       });
       did("navigate", { target: action.url });
       return done();
+    case "hover":
+    case "select":
     case "click": {
       if ("selector" in action || "ref" in action) {
-        const name = "selector" in action
-          ? await clickElement(asks, action.selector, send, knows)
-          : await clickRefElement(asks, action.ref, action.snapshot_id ?? "", send, knows);
-        did("click", { target: name });
+        const name = await pointAt(asks, action, send, knows, signal);
+        did(action.kind, { target: name });
       } else {
         const { width, height } = page.size();
         const saw = its.saw();
@@ -168,11 +182,9 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
       const goesTo = (facts: ActFacts): ActFacts => ({ ...field = facts, chars: most });
       const selector = "selector" in action ? action.selector : undefined;
       const ref = "ref" in action ? action.ref : undefined;
-      const name = selector !== undefined
-        ? await clickElement(asks, selector, send, (facts) => knows(goesTo(facts)))
-        : ref !== undefined
-          ? await clickRefElement(asks, ref, "snapshot_id" in action ? action.snapshot_id ?? "" : "", send, (facts) => knows(goesTo(facts)))
-          : undefined;
+      const snapshot = "snapshot_id" in action ? action.snapshot_id : undefined;
+      const target = selector !== undefined ? { selector } : ref !== undefined ? { ref, ...snapshot !== undefined && { snapshot_id: snapshot } } : undefined;
+      const name = target ? await pointAt(asks, { ...target, kind: "click" }, send, (facts) => knows(goesTo(facts)), signal) : undefined;
       if (selector === undefined && ref === undefined) goesThere(goesTo);
       // a dialog that it opens is what it answers with, and what it had left to do is not done
       let chars = 0;
@@ -199,29 +211,36 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
   }
 }
 
-/** Clicks the element `selector` names, at its centre once it is scrolled into view and nothing covers it; its name. */
-async function clickElement(asks: Asks, selector: string, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void): Promise<string> {
-  const found = await asks((page) => page.evaluate(findElementScript(selector))) as { x: number; y: number; name: string; facts?: ActFacts } | { error: "not_found" | "hidden" | "covered"; facts?: ActFacts };
-  if (found.facts) knows(found.facts);
-  if ("error" in found) throw new ActionFailed(found.error === "covered" ? `Another element covers ${selector}.` : found.error === "hidden" ? `${selector} is not shown.` : `No element matches ${selector}.`, found.error === "not_found" ? "missing" : found.error);
-  await send(...clicked(found.x, found.y));
-  // what is written in a field is no name of it
-  return found.facts ? found.facts.name ?? "" : found.name;
-}
+type Target = Extract<AgentAction, { kind: "click" | "hover" | "select" } & ({ selector: string } | { ref: string })>;
+type Found = { x: number; y: number; name: string; facts?: ActFacts } | { error: "not_found" | "stale" | "hidden" | "covered" | "not_select" | "no_option"; facts?: ActFacts };
 
-/** Clicks the element named by the latest isolated-world ref snapshot. */
-async function clickRefElement(asks: Asks, ref: string, snapshotId: string, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void): Promise<string> {
-  const found = await asks((page) => {
-    const script = findRefElementScript(ref, snapshotId, page.document());
-    return page.evaluateInWorld?.(script) ?? page.evaluate(script);
-  }) as { x: number; y: number; name: string; facts?: ActFacts } | { error: "stale" | "not_found" | "hidden" | "covered"; facts?: ActFacts };
+async function pointAt(asks: Asks, target: Target, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void, signal: AbortSignal): Promise<string> {
+  const selector = "selector" in target ? target.selector : null, ref = "ref" in target ? target.ref : "", snapshot = "snapshot_id" in target ? target.snapshot_id ?? "" : "";
+  const found = await asks(async (page) => {
+    const tree = trees.get(page);
+    if (ref && tree) {
+      const node = tree.nodes[Number(ref.slice(2)) - 1];
+      if (!page.onNode || !node || (snapshot && tree.snapshot !== snapshot) || tree.document !== page.document()) return { error: "stale" };
+      return page.onNode(node, target.kind === "select" ? target.value : null, () => {
+        signal.throwIfAborted();
+        if (tree.document !== page.document() || trees.get(page) !== tree) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
+      });
+    }
+    const script = target.kind === "select" ? selectElementScript(selector, ref, snapshot, page.document(), target.value)
+      : selector === null ? findRefElementScript(ref, snapshot, page.document()) : findElementScript(selector);
+    return page.evaluateInWorld?.(script, signal) ?? page.evaluate(script);
+  }) as Found;
   if (found.facts) knows(found.facts);
+  const name = selector ?? ref;
   if ("error" in found) {
-    const message = found.error === "stale" ? `The ref ${ref} is stale. Read the page again.`
-      : found.error === "covered" ? `Another element covers ${ref}.`
-        : found.error === "hidden" ? `${ref} is not shown.` : `No element matches ${ref}.`;
+    if (found.error === "not_select") throw new ActionFailed(ELEMENT_REFUSALS.not_select);
+    if (found.error === "no_option") throw new ActionFailed(ELEMENT_REFUSALS.no_option, "missing");
+    const message = found.error === "stale" || (ref && found.error === "not_found") ? ELEMENT_REFUSALS.stale
+      : found.error === "covered" ? "Another element covers " + name + "."
+        : found.error === "hidden" ? name + " is not shown." : "No element matches " + name + ".";
     throw new ActionFailed(message, found.error === "covered" ? "covered" : found.error === "hidden" ? "hidden" : "missing");
   }
-  await send(...clicked(found.x, found.y));
+  if (target.kind === "hover") await send(hovered(found.x, found.y));
+  if (target.kind === "click") await send(...clicked(found.x, found.y));
   return found.facts ? found.facts.name ?? "" : found.name;
 }

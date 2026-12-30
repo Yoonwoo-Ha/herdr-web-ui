@@ -261,6 +261,32 @@ test("\"Cancel\" is that also where Chrome is only just letting the gate at the 
   expect(left()).toEqual([7, page]);
 });
 
+test("recovers after a long transient detach and another short one, but never after Cancel", async () => {
+  const { letsGo, page, debugged, looked, all, tabs } = await open();
+  const turns = async (): Promise<void> => { for (let turn = 0; turn < 30; turn++) await Promise.resolve(); };
+  jest.useFakeTimers();
+  try {
+    letsGo(page, "target_closed");
+    // The browser refuses debugger.attach while another extension has a popup open.
+    debugged.add(page);
+    for (const delay of [150, 150, 300, 500]) { jest.advanceTimersByTime(delay); await turns(); }
+    debugged.delete(page);
+    jest.advanceTimersByTime(750);
+    await turns();
+    expect(debugged.has(page)).toBe(true);
+    letsGo(page, "target_closed");
+    jest.advanceTimersByTime(150);
+    await turns();
+    expect(debugged.has(page)).toBe(true);
+    const count = looked.length;
+    letsGo(page, "canceled_by_user");
+    await turns();
+    jest.advanceTimersByTime(5_000);
+    await turns();
+    expect([looked.length, debugged.has(page), tabs.has(page)]).toEqual([count, false, true]);
+  } finally { jest.useRealTimers(); await all.ends(); }
+});
+
 test("a page that they take while Chrome has let go of it is not even looked at again", async () => {
   const { letsGo, stands, looked, left, known, page, all } = await open(), turns = async (): Promise<void> => { for (let turn = 0; turn < 30; turn += 1) await Promise.resolve(); };
   jest.useFakeTimers();

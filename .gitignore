@@ -6,6 +6,7 @@ dist/
 dist-shell/
 # Ovis's own extension for Chrome (scripts/build-extension.ts)
 dist-extension/
+dist-extension.zip
 *.log
 .env
 evidence/

@@ -1984,3 +1984,23 @@ it.skipIf(process.platform === "win32")("does not blame a lock that lies on the 
   expect(failure?.message).toBe("Chrome did not start: the browser ended as it started. It said: Failed to create a lock: Permission denied (13)");
   expect(lock()).toBe("another-pc-4242");
 }));
+
+it.skipIf(process.platform === "win32")("adjusts only moving JPEGs and restarts the encoder once per quality change", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
+  const page = await browser.openPage(EVENTS);
+  try {
+    let now = 0;
+    using _clock = spyOn(performance, "now").mockImplementation(() => now);
+    const quality = () => asked("Page.startScreencast").map(({ params }) => params["quality"]);
+    page.setCongested!(true);
+    await page.look();
+    expect(quality()).toEqual([65, 40]);
+    page.setCongested!(false);
+    await page.look();
+    expect(quality()).toEqual([65, 40]);
+    now = 2_100;
+    page.setCongested!(false);
+    await page.look();
+    expect(quality()).toEqual([65, 40, 65]);
+    expect(asked("Page.stopScreencast")).toHaveLength(2);
+  } finally { page.close(); await gone(); }
+}));

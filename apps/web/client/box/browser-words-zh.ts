@@ -22,6 +22,7 @@ export const zh: Words = {
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
     const what = name ? `“${name}”` : "";
     const does = kind === "read" ? what ? `阅读${what}` : box ? "阅读这一部分" : "阅读页面" : kind === "screenshot" ? "查看整个页面" : kind === "type" ? secret ? "填写受保护的字段" : `${what && `在${what}中`}输入${chars ? ` ${chars} 个字符` : ""}`
+      : kind === "hover" ? "悬停" : kind === "select" ? "选择选项"
       : kind === "press" ? name ? `按 ${name} 键` : "按键" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "横向滚动" : down < 0 ? "向上滚动" : "向下滚动" : kind === "navigate" ? name ? `打开 ${name}` : "加载页面" : kind === "close-window" ? "关闭窗口" : kind === "answer-dialog" ? "回答页面的询问" : kind === "give-files" ? what ? `附加${what}` : "附加文件" : what ? `点按${what}` : "点按此处";
     return ends === "failed" ? `${does}：${why === "missing" ? "页面上没有" : why === "hidden" ? "未显示" : why === "covered" ? "被其他内容遮挡" : why === "unloaded" ? "未能加载" : why === "dialog" ? "页面先要求回答" : "未能成功"}` : ends === "stopped" ? `${does}：已停止` : does;
   },

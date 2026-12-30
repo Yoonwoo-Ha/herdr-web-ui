@@ -23,11 +23,12 @@ function host(first: Partial<Beside> | null = {}) {
   const sizes: [string, Room | null][] = [], looked: string[] = [], deeds: Done[] = [], hands: object[] = [], taken = (): Promise<void> | undefined => waiting && new Promise((done) => { waiting!.push(done); });
   let over: PageEnded | undefined;
   const files = { has: true, waits: undefined as Promise<boolean> | undefined, given: [] as [string, string, readonly string[]][], gone: [] as string[], over: (): void => {} };
+  const congested: string[] = [];
   const pages: Pages = {
     of: (pane) => pane === "p" || pane === "before" ? now : null,
     listen: (hear) => { changed = hear; },
     size: async (page, room) => { sizes.push([page, room]); await taken(); },
-    looked: (pages) => { const now = [...pages].join(); if (now !== looked.at(-1)) looked.push(now); },
+    looked: (pages, narrow) => { congested.splice(0, congested.length, ...narrow); const now = [...pages].join(); if (now !== looked.at(-1)) looked.push(now); },
     does: async (pane, deed, by, within) => { hands.push(by); deeds.push(within === undefined ? [pane, deed] : [pane, deed, within]); await taken(); return deed.type === "open" ? { type: "failed", why: "address" } : deed.type === "copy" ? { type: "copied", n: deed.n, text: "marked" } : undefined; },
     gives: async (pane, file, paths, over) => { files.given.push([pane, file, paths]); files.over = over; return files.waits ?? files.has; },
     left: () => [],
@@ -35,7 +36,7 @@ function host(first: Partial<Beside> | null = {}) {
   };
   const handed = async (pane: string, path: string): Promise<Handed> => { if (path.includes("secret")) throw new Error("Nobody is given that"); return { path: `${pane}:${path}`, gone: () => { files.gone.push(path); } }; };
   return {
-    browsers: new Browsers(pages, handed), sizes, deeds,
+    browsers: new Browsers(pages, handed), sizes, deeds, congested,
     /** Which pages somebody looked at, each time that was another. */ looked,
     /** With whose mouse and keyboard each of those was done. */ hands,
     /** The files that the page was given, whether it `has` them, or `waits` until that is known, and those that are not needed any more: it is told so of all of the last ones with `over`. */ files,
@@ -88,6 +89,24 @@ it("says beside an empty panel why the last page is over that was in the person'
   expect(one.words).toEqual([{ type: "page", uses: true, page: PAGE }, { type: "page", uses: true, page: null, ended: why }, { type: "page", uses: true, page: PAGE }]);
   expect([later.words[0], beside.words[0]]).toEqual([{ type: "page", uses: true, page: null, ended: why }, { type: "page", uses: true, page: null }]);
   expect(watches.words).toEqual([{ type: "page", uses: false, page: PAGE }, { type: "page", uses: false, page: null }, { type: "page", uses: false, page: PAGE }]);
+});
+
+it("lowers motion quality only for a page whose active viewers are all congested", async () => {
+  using _clock = spyOn(performance, "now").mockImplementation(() => 0);
+  const { browsers, is, congested } = host({ picture: picture() }), slow = open(browsers, "slow"), fast = open(browsers, "fast");
+  open(browsers, "watches", { watches: "1" });
+  for (let frames = 1; frames <= 3; frames++) {
+    slow.says({ type: "seen", frames, stood: true });
+    await is({ picture: picture() });
+  }
+  expect(congested).toEqual([]);
+  fast.wired.close(1000);
+  expect(congested).toEqual(["one"]);
+  for (let frames = 4; frames <= 15; frames++) {
+    slow.says({ type: "seen", frames });
+    await is({ picture: picture() });
+  }
+  expect(congested).toEqual([]);
 });
 
 it("sends whoever reads slowly the newest picture, and never more than two that are not shown yet", async () => {

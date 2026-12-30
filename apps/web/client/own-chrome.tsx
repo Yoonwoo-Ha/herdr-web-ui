@@ -71,7 +71,7 @@ function Offered({ offer: { hash, code }, until, onLate }: { offer: ChromeOffer;
     return () => { clearTimeout(ends); offered = ""; clears(); };
   }, [hash, until]);
   return <ol className="flex flex-col gap-4">
-    <Step n={1} is={0} title={t.adds}>{t.addsHow}</Step>
+    <Step n={1} is={0} title={t.adds}><a href="https://github.com/ovis-sh/ovis/tree/main/apps/browser-extension#try-it" target="_blank" rel="noreferrer" className="text-accent underline">{t.addsHow}</a></Step>
     <Step n={2} is={0} title={t.presses}>{t.pressesHow}</Step>
     <Step n={3} is={0} title={t.compares}><span className="flex flex-col gap-2">{t.comparesHow}<output className="font-mono text-xl font-semibold tracking-wider text-strong">{code}</output></span></Step>
   </ol>;
@@ -86,6 +86,7 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
   /** What is said of Chrome, of the browser that is meant here. */
   const its = (says: Parameters<typeof named>[1]): string => named(mine ? one?.browser ?? mine.browser : wanted === "chrome" ? undefined : picked?.name, says);
   /** That one comes here by itself: only to the PC that this page is of, whose address the page has. */
+  const extensionOnly = found && found !== "failed" && found.extension && found.browsers?.length === 0;
   const comes = wanted === "chrome" && found !== null && found !== "failed" && found.extension === true && SERVED && pc.id === null;
   const act = async (what: ChromeChange, of: string, then?: (answer: Response) => Promise<void>): Promise<void> => {
     setBusy(of); setFailed(false);
@@ -109,7 +110,7 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
     const asked = Date.now();
     return act({ do: "offer" }, "", async (answer) => { const offer = ChromeOffer.parse(await answer.json()); if (closed.current) leave(offer.chrome, true); else { setLate(false); setMine({ id: offer.chrome, name: "", offer, until: asked + offer.ms }); } });
   };
-  const alert = failed && <p role="alert" className="text-xs text-blocked">{t.notDone}</p>, only = <p className="flex gap-2.5 border-t border-hair pt-4 text-xs text-dim"><LockKeyhole size={14} className="mt-px flex-none" aria-hidden /><span className="min-w-0">{its((keep) => (mine?.offer ? t.onlyOwn : t.only)(keep(host)))}</span></p>;
+  const alert = failed && <p role="alert" className="text-xs text-blocked">{t.notDone}</p>, only = <p className="flex gap-2.5 border-t border-hair pt-4 text-xs text-dim"><LockKeyhole size={14} className="mt-px flex-none" aria-hidden /><span className="min-w-0">{its((keep) => (mine?.offer || extensionOnly ? t.onlyOwn : t.only)(keep(host)))}</span></p>;
   return <Window title={!mine ? t.heading : stopped ? t.stopped : at === STEPS.length ? its((keep) => t.done(keep(one?.name ?? mine.name))) : mine.offer ? t.headingThis : t.heading} wide onClose={() => { closed.current = true; leave(); onClose(); }}
     foot={stopped ? <><button type="button" className={BTN} disabled={busy !== null} onClick={() => { leave(); setLate(false); setMine(null); }}>{t.other}</button><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void (one ? act({ do: "again", chrome: one.id }, one.id) : offers())}>{t.again}</button></> : at === STEPS.length && <button type="button" className={BTN_PRIMARY} onClick={onClose}>{t.close}</button>}>
     <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
@@ -118,13 +119,13 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
           {browsers.map(({ id, name }) => <button key={id} type="button" className={`${BTN} aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent`} aria-pressed={id === wanted} disabled={busy !== null} onClick={() => { setWanted(id); setFailed(false); }}>{name}</button>)}</div>}
         <p className="text-text">{its(() => t.lead)}</p>
         {comes && (IN_CHROME ? <Card><Row icon={AppWindow} label={t.thisOne} note={t.thisNote}><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void offers()}>{busy === "" && <Spins />}{t.connectThis}</button></Row></Card> : ELSEWHERE && <p className="text-sm text-text">{t.itself(ELSEWHERE)}</p>)}
-        {comes && <h3 className="pt-2 text-sm font-semibold text-strong">{t.elsewhere}</h3>}
+        {comes && !extensionOnly && <h3 className="pt-2 text-sm font-semibold text-strong">{t.elsewhere}</h3>}
         {comes && IN_CHROME && ELSEWHERE && <p className="text-xs text-dim">{t.itself(ELSEWHERE)}</p>}
-        <p className="text-xs text-dim">{its(() => t.does)}</p>
+        {extensionOnly ? (!comes || !IN_CHROME) && <p className="text-sm text-text">{t.openChrome}</p> : <p className="text-xs text-dim">{its(() => t.does)}</p>}
         {!found ? <Spins size={18} /> : found === "failed" ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-blocked"><span>{t.unlooked}</span><button type="button" className={BTN} onClick={() => { setFound(null); setLooks((n) => n + 1); }}>{t.again}</button></div>
-          : found.computers.length === 0 ? <p className="text-sm text-text">{its((keep) => t.none(keep(host)))}</p> : <Computers all={found.computers} press={({ at: way, name }) => <button type="button" className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way, ...wanted !== "chrome" && { browser: wanted } }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name, browser: wanted === "chrome" ? undefined : picked?.name }); })}>{busy === way && <Spins />}{t.connect}</button>} />}
+          : extensionOnly ? null : found.computers.length === 0 ? <p className="text-sm text-text">{its((keep) => t.none(keep(host)))}</p> : <Computers all={found.computers} press={({ at: way, name }) => <button type="button" className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way, ...wanted !== "chrome" && { browser: wanted } }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name, browser: wanted === "chrome" ? undefined : picked?.name }); })}>{busy === way && <Spins />}{t.connect}</button>} />}
         {alert}
-        <p className="text-xs text-dim">{t.others(host)}</p>
+        {!extensionOnly && <p className="text-xs text-dim">{t.others(host)}</p>}
         {only}
       </> : stopped ? <><p role="alert" className="text-text">{its((keep) => t.whys(keep(host))[one ? one.why ?? "other" : "late"])}</p>{alert}</> : mine.offer && !one ? <><Offered offer={mine.offer} until={mine.until ?? 0} onLate={() => setLate(true)} />{only}</> : at === STEPS.length ? <p className="text-text">{its(() => t.next)}</p> : <>
         <ol className="flex flex-col gap-4">

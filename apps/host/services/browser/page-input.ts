@@ -11,8 +11,9 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
 
 const mouse = (type: string, x: number, y: number, more: Record<string, unknown> = {}): InputCall => ["Input.dispatchMouseEvent", { type, x, y, ...more }];
 /** The mouse goes to a point, and is pressed and let go there. */
+export const hovered = (x: number, y: number): InputCall => mouse("mouseMoved", x, y);
 export const clicked = (x: number, y: number): InputCall[] =>
-  [mouse("mouseMoved", x, y), ...["mousePressed", "mouseReleased"].map((type) => mouse(type, x, y, { button: "left", clickCount: 1 }))];
+  [hovered(x, y), ...["mousePressed", "mouseReleased"].map((type) => mouse(type, x, y, { button: "left", clickCount: 1 }))];
 export const wheeled = (x: number, y: number, deltaX: number, deltaY: number): InputCall => mouse("mouseWheel", x, y, { deltaX, deltaY });
 /** The wheel over the middle of a page. */
 export const scrolled = (page: { size(): { width: number; height: number } }, dx: number, dy: number): InputCall => wheeled(page.size().width / 2, page.size().height / 2, dx, dy);

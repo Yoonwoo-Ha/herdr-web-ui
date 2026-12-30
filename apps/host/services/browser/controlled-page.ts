@@ -14,6 +14,7 @@
  * A page is CONTROL_VIEWPORT large, or as large and as sharp as it is shown to a person (`view`), and so is a window of it.
  */
 import { type Barred, siteOf } from "../../../../packages/browser/gate.ts";
+import { onAccessibleNode, readAccessibility } from "./page-accessibility.ts";
 import { type Script, whereScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import { CONTROL_VIEWPORT, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { AGENT_CALL_WAIT_MS, CALL_WAIT_MS, type Cdp, type CdpEvent, type CdpReply, inTime } from "./chrome-cdp.ts";
@@ -82,9 +83,13 @@ export interface PageWindow {
   navigate(url: string, signal?: AbortSignal): Promise<void>;
   /** asks the page itself for its address and title, which waits for one on its way: what was just done there may have changed them */
   look(): Promise<void>;
+  /** Viewer feedback affects only this window's motion frames. */
+  setCongested?(congested: boolean): void;
   evaluate(script: string | Script): Promise<unknown>;
   /** Runs a host-owned script in Ovis's isolated world. */
-  evaluateInWorld?: (script: Script) => Promise<unknown>;
+  evaluateInWorld?: (script: Script, signal?: AbortSignal) => Promise<unknown>;
+  accessibility?: () => ReturnType<typeof readAccessibility>;
+  onNode?: (node: number, value: string | null, check: () => void) => Promise<unknown>;
   /** the viewport as a PNG of one pixel to each of its CSS pixels, base64, and its size in it */
   screenshot(): Promise<{ readonly data: string; readonly width: number; readonly height: number }>;
   /** The field there whose list or picker has just opened, which no picture shows and which is closed again: whoever opened it chooses elsewhere. None where somebody looks `anew` by the time it is found: it stays open for them. */
@@ -161,6 +166,7 @@ const LOAD_WAIT_MS = 30_000;
 const FRAME_GAP_MS = 33;
 const FRAMES_AHEAD = 3;
 const FRAME = { format: "jpeg", quality: 60 };
+const CLEAR = { format: "jpeg", quality: 65 }, BUSY = { format: "jpeg", quality: 40 };
 const CATCH_UP_FRAME = { format: "webp" };
 /** What is done in a page that has just come waits so long at most for the first that is drawn of it. */
 const DRAWS_MS = 1_000;
@@ -689,7 +695,22 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   // all of it before it runs, for which whoever opened it stands still: it has its size and is heard from its first script on
   const begins = [call("Emulation.setFocusEmulationEnabled", { enabled: true })];
   setView();
-  begins.push(call("Page.startScreencast", FRAME));
+  begins.push(call("Page.startScreencast", far ? FRAME : CLEAR));
+  let low = false, changing = false, nextChange = -Infinity;
+  // Chrome acknowledges a second start without changing its JPEG encoder.
+  // Send stop and start together, never during a load or while a dialog is up.
+  // The next frame reconsiders feedback that arrived during the cooldown.
+  const setCongested = (wanted: boolean): void => {
+    if (far || !front || loading || dialogs.first() || wanted === low || changing || gone.signal.aborted || performance.now() < nextChange) return;
+    changing = true;
+    nextChange = performance.now() + 2_000;
+    const start = (reduced: boolean) => call("Page.startScreencast", reduced ? BUSY : CLEAR);
+    ask("Page.stopScreencast");
+    void start(wanted).then(() => { low = wanted; }, () => {
+      if (!gone.signal.aborted) return start(low).catch(() => undefined);
+      return undefined;
+    }).finally(() => { changing = false; });
+  };
   // it may be closed before it runs
   for (const one of begins) one.catch(() => undefined);
   /** what is to be over before it runs */
@@ -724,6 +745,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     way,
     size: () => ({ width: view.width, height: view.height }),
     view: sized,
+    setCongested,
     shows(next) {
       front = true;
       ask("Page.bringToFront");
@@ -814,8 +836,11 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
       if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
       return (answer["result"] as { value?: unknown }).value;
     },
-    async evaluateInWorld(script) {
+    accessibility: () => said(() => readAccessibility(call)),
+    onNode: (node, value, check) => said(() => onAccessibleNode(call, targetId, node, value, check)),
+    async evaluateInWorld(script, signal) {
       const on = sessionId, { executionContextId: contextId } = await said(() => chrome.call("Page.createIsolatedWorld", { frameId: targetId, worldName: WORLD }, on));
+      signal?.throwIfAborted();
       const answer = await said(() => chrome.call("Runtime.evaluate", { expression: script, contextId, returnByValue: true, awaitPromise: true, userGesture: true }, on));
       if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
       return (answer["result"] as { value?: unknown }).value;

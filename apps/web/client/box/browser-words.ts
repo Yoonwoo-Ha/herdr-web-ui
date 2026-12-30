@@ -30,6 +30,7 @@ const en = {
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }: PageAct): string => {
     const what = name ? `“${name}”` : "";
     const does = kind === "read" ? what ? `Read ${what}` : box ? "Read this part" : "Read the page" : kind === "screenshot" ? "Look at the whole page" : kind === "type" ? secret ? "Fill in a protected field" : `Type${chars ? ` ${chars} ${chars === 1 ? "letter" : "letters"}` : ""}${what && ` into ${what}`}`
+      : kind === "hover" ? "Hover" : kind === "select" ? "Choose an option"
       : kind === "press" ? name ? `Press ${name}` : "Press a key" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "Scroll sideways" : down < 0 ? "Scroll up" : "Scroll down" : kind === "navigate" ? name ? `Go to ${name}` : "Load the page" : kind === "close-window" ? "Close the window" : kind === "answer-dialog" ? "Answer the page" : kind === "give-files" ? what ? `Attach ${what}` : "Attach a file" : what ? `Press ${what}` : "Press here";
     return ends === "failed" ? `${does}: ${why === "missing" ? "not on the page" : why === "hidden" ? "not shown" : why === "covered" ? "something covers it" : why === "unloaded" ? "did not load" : why === "dialog" ? "the page asks something first" : "did not work"}` : ends === "stopped" ? `${does}: stopped` : does;
   },
@@ -81,6 +82,7 @@ const ko: Words = {
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
     const what = name ? `‘${name}’` : "";
     const does = kind === "read" ? what ? `${what} 읽기` : box ? "이 부분 읽기" : "페이지 읽기" : kind === "screenshot" ? "페이지 전체 보기" : kind === "type" ? secret ? "보호된 칸 채우기" : `${what && `${what}에 `}${chars ? `${chars}자 ` : ""}입력`
+      : kind === "hover" ? "마우스 올리기" : kind === "select" ? "옵션 선택하기"
       : kind === "press" ? name ? `${name} 키 누르기` : "키 누르기" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "옆으로 스크롤" : down < 0 ? "위로 스크롤" : "아래로 스크롤" : kind === "navigate" ? name ? `${name} 열기` : "페이지 불러오기" : kind === "close-window" ? "창 닫기" : kind === "answer-dialog" ? "페이지의 질문에 답하기" : kind === "give-files" ? what ? `${what} 첨부하기` : "파일 첨부하기" : what ? `${what} 누르기` : "여기 누르기";
     return ends === "failed" ? `${does}: ${why === "missing" ? "페이지에 없어요" : why === "hidden" ? "보이지 않아요" : why === "covered" ? "다른 것에 가려져 있어요" : why === "unloaded" ? "불러오지 못했어요" : why === "dialog" ? "페이지가 먼저 답을 기다려요" : "하지 못했어요"}` : ends === "stopped" ? `${does}: 멈춤` : does;
   },

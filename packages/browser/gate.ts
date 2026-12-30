@@ -11,6 +11,7 @@
  * has really answered. Where that may not be its tab is closed, and nobody hears any more of it.
  */
 import * as z from "zod/mini";
+import { accessiblePage } from "./accessibility.ts";
 import { aside, begins, type Cdp, type CdpEvent, type CdpReply, inTime, type Message, onceDropped } from "./cdp.ts";
 import { isScript, WORLD } from "./page-scripts.ts";
 import { isKept, KEPT, type Sites } from "./sites.ts";
@@ -43,6 +44,7 @@ const held = z.optional(z.int().check(z.gte(0), z.lte(15)));
 
 /** What a page may be asked, or a frame in it. */
 const PAGE = new Map(Object.entries({
+  "Accessibility.getFullAXTree": nothing,
   "DOM.describeNode": z.strictObject({ objectId: short }),
   "DOM.resolveNode": z.strictObject({ backendNodeId: whole, executionContextId: whole }),
   "Emulation.setDeviceMetricsOverride": z.strictObject({ width: whole, height: whole, deviceScaleFactor: number, mobile: z.literal(false), scale: z.optional(number), dontSetVisibleSize: z.optional(yes) }),
@@ -77,6 +79,7 @@ const PAGE = new Map(Object.entries({
   "Page.stopLoading": nothing,
   "Runtime.callFunctionOn": z.strictObject({ objectId: short, functionDeclaration: script, returnByValue: z.optional(flag) }),
   "Runtime.evaluate": z.strictObject({ expression: script, contextId: z.optional(whole), returnByValue: z.optional(flag), awaitPromise: z.optional(flag), userGesture: z.optional(flag) }),
+  "Runtime.releaseObject": z.strictObject({ objectId: short }),
   "Runtime.runIfWaitingForDebugger": nothing,
   "Runtime.terminateExecution": nothing,
   // which frames there are is heard here, and told to whoever asks for it
@@ -182,6 +185,7 @@ const untold = ({ id, result = {} }: Message): Message => ({ ...id !== undefined
 function replied(method: string, result: Params, { refused }: Tab): Params {
   // it tries https first where plain http is wanted, and once that is refused it says that it warns of plain http
   if (method === "Page.navigate" && result["errorText"] !== undefined && result["loaderId"] === refused) return { ...result, errorText: KEPT };
+  if (method === "Accessibility.getFullAXTree") return { ...accessiblePage(result) };
   if (method !== "Page.getNavigationHistory") return result;
   // the page may have been where it may not be: what was found there is told to nobody
   const { currentIndex, entries } = result as { currentIndex: number; entries: { id: number; url: string }[] };
@@ -217,6 +221,7 @@ export class Gate {
     private readonly empties: (byPerson: boolean) => void,
     /** whatever an earlier one had left behind is closed, but the keeper */
     private readonly standing: Standing,
+    private readonly reattachMs = AGAIN_MS,
   ) { this.chrome = chrome; }
 
   /**
@@ -637,7 +642,7 @@ export class Gate {
     if (tab) {
       this.lets(tab);
       if (tab.closing || Date.now() - this.left < AGAIN_MS) this.ends(tab);
-      else tab.late = setTimeout(() => aside(() => this.ends(tab)), AGAIN_MS);
+      else tab.late = setTimeout(() => aside(() => this.ends(tab)), this.reattachMs);
       return;
     }
     const { standing } = this;

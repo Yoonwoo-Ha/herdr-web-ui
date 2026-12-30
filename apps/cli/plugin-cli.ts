@@ -8,7 +8,7 @@
 
 import { mcpHelp, sdkHelp } from "./sdk-help.ts";
 
-export type Command = "start" | "stop" | "status" | "audit" | "pair" | "link" | "logout" | "phone" | "phone-setup" | "sdk" | "mcp" | "skill";
+export type Command = "start" | "stop" | "status" | "audit" | "pair" | "link" | "logout" | "phone" | "phone-setup" | "sdk" | "mcp" | "skill" | "browser";
 
 export type Parsed =
   | { readonly kind: "help"; readonly text: string }
@@ -94,6 +94,13 @@ const SPECS: Readonly<Record<string, Spec>> = {
     summary: "Run the Ovis MCP server over stdio or loopback HTTP",
     usage: "ovis mcp [--stdio | --http --port <n> --token-env <ENV>] [options]",
   },
+  browser: {
+    command: "browser", passThrough: true,
+    summary: "Check this PC's browser or manage Chrome for Testing",
+    usage: "ovis browser [status | install | update | remove] [--json]",
+    flags: [["--json", "Print the result as one JSON object"]],
+    more: "status works offline. install reuses a downloaded copy. update checks Google for Stable.\nremove leaves system browsers and your profile alone. Set OVIS_MANAGED_CHROME=0 to prevent automatic downloads.",
+  },
   skill: {
     command: "skill", passThrough: true,
     summary: "Show, install or remove the Ovis skills for coding agents",
@@ -108,7 +115,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Connect", ["login", "logout", "pair", "phone"]],
   ["Run", ["status", "start", "stop", "audit"]],
-  ["Tools", ["sdk", "mcp", "skill"]],
+  ["Tools", ["sdk", "mcp", "skill", "browser"]],
 ];
 
 export const GUIDE = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md";

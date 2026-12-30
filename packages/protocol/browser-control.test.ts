@@ -16,3 +16,12 @@ describe("browser ref actions", () => {
     expect(agentAction({ kind: "type", ref: "@e1", snapshot_id: "", text: "hello" })).toBeNull();
   });
 });
+
+it("requires one target, a select value and whole-document AX reads", () => {
+  for (const action of [{ kind: "select", ref: "@e1", snapshot_id: "abc", value: "" }, { kind: "hover", selector: "#menu" }, { kind: "read", accessibility: true }] as const) {
+    expect(agentAction(action)).toEqual(action);
+  }
+  for (const action of [{ kind: "select", ref: "@e1" }, { kind: "select", selector: "#a", ref: "@e1", value: "one" }, { kind: "hover", snapshot_id: "x", selector: "#menu" }, { kind: "read", selector: "#a", accessibility: true }]) {
+    expect(agentAction(action)).toBeNull();
+  }
+});

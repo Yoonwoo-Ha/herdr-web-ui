@@ -243,43 +243,53 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
   return { url: location.href, title: document.title, text: text.slice(0, ${maxText}), cut: text.length > ${maxText}, elements, snapshot, snapshot_id: ${JSON.stringify(snapshotId)}, document_id: ${JSON.stringify(documentId)}, facts };
 })()`);
 
-/** Where to click the element `selector` names: its centre, once scrolled into view, unless it is hidden or covered. With its `facts` for whoever is shown that. */
-export const findElementScript = script("find", z.tuple([words]), (selector) => `(() => {
+/** All targets use the same visibility and hit test, including AX nodes in a shadow root. */
+const atElement = (value: string | null) => `
   ${HELPERS}
   ${FACTS}
+  if (!element || !element.isConnected || element.nodeType !== 1) return { error: "not_found" };
+  const before = element.getBoundingClientRect();
+  element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  const box = element.getBoundingClientRect();
+  if (!box.width || !box.height) return { error: "hidden", facts: factsOf(element) };
+  const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
+  const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
+  const facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
+  for (let at = element; at; ) {
+    const root = at.getRootNode(), top = root.elementFromPoint(x, y);
+    if (!top || (top !== at && !at.contains(top))) return { error: "covered", facts };
+    at = root.host;
+  }
+  const value = ${JSON.stringify(value)};
+  if (value !== null) {
+    if (element.localName !== "select" || element.matches(":disabled")) return { error: "not_select", facts };
+    const option = [...element.options].find((one) => one.value === value && !one.matches(":disabled"));
+    if (!option) return { error: "no_option", facts };
+    if (!option.selected || element.selectedOptions.length !== 1) {
+      element.selectedIndex = option.index;
+      for (const type of ["input", "change"]) element.dispatchEvent(new Event(type, { bubbles: true, composed: type === "input" }));
+    }
+  }
+  return { x, y, name: facts.name ?? "", facts };
+`;
+const bySelector = (selector: string) => `
   let element;
   try { element = document.querySelector(${JSON.stringify(selector)}); } catch { return { error: "not_found" }; }
-  if (element === null) return { error: "not_found" };
-  const before = element.getBoundingClientRect();
-  element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-  const box = element.getBoundingClientRect();
-  if (box.width === 0 || box.height === 0) return { error: "hidden" };
-  const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
-  const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
-  const top = document.elementFromPoint(x, y);
-  const facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
-  if (top === null || (top !== element && !element.contains(top))) return { error: "covered", facts };
-  return { x, y, name: labelOf(element), facts };
-})()`);
-
-/** Finds an element from the latest isolated-world ref snapshot. */
-export const findRefElementScript = script("find-ref", z.tuple([refWords, refWords, refWords]), (ref, snapshotId, documentId) => `(() => {
+`;
+const byRef = (ref: string, snapshotId: string, documentId: string) => `
   const state = globalThis.__ovisBrowserRefs;
   if (!state || state.document !== ${JSON.stringify(documentId)} || (${JSON.stringify(snapshotId)} !== "" && state.snapshot !== ${JSON.stringify(snapshotId)})) return { error: "stale" };
-  const element = state.elements?.get?.(${JSON.stringify(ref)}) ?? null;
-  if (!element || !element.isConnected) return { error: "not_found" };
-  ${HELPERS}
-  ${FACTS}
-  const before = element.getBoundingClientRect();
-  element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-  const box = element.getBoundingClientRect();
-  if (box.width === 0 || box.height === 0) return { error: "hidden", facts: factsOf(element) };
-  const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
-  const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
-  const top = document.elementFromPoint(x, y), facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
-  if (top === null || (top !== element && !element.contains(top))) return { error: "covered", facts };
-  return { x, y, name: labelOf(element), facts };
-})()`);
+  const element = state.elements.get(${JSON.stringify(ref)});
+`;
+
+export const findElementScript = script("find", z.tuple([words]), (selector) =>
+  `(() => { ${bySelector(selector)} ${atElement(null)} })()`);
+export const findRefElementScript = script("find-ref", z.tuple([refWords, refWords, refWords]), (ref, snapshotId, documentId) =>
+  `(() => { ${byRef(ref, snapshotId, documentId)} ${atElement(null)} })()`);
+export const selectElementScript = script("select-option", z.tuple([z.nullable(words), refWords, refWords, refWords, words]), (selector, ref, snapshotId, documentId, value) =>
+  `(() => { ${selector === null ? byRef(ref, snapshotId, documentId) : bySelector(selector)} ${atElement(value)} })()`);
+export const axElementScript = script("ax-element", z.tuple([z.nullable(words)]), (value) =>
+  `function () { const element = this; ${atElement(value)} }`);
 
 /** The `facts` of what has the keyboard, null where nothing has it. */
 export const focusedScript = same("focused", `(() => {

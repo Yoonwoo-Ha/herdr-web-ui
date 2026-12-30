@@ -52,7 +52,7 @@ import { type AppHealth, appHealth, bridgeHealth, health, healthError, noNetwork
 import { NO_NETWORK, NO_NETWORK_HINT } from "../../packages/sdk/no-network.ts";
 import { stop, stopDependencies, stopSpawned } from "./plugin-stop.ts";
 import { pair, phone } from "./plugin-pair.ts";
-import { handOn, linkCommand, pairRelayCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
+import { browserCommand, handOn, linkCommand, pairRelayCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
 import { exitAfterOutput, watchOutputStreams } from "./cli-output.ts";
 import type { McpCommandDeps } from "./mcp-server.ts";
 
@@ -903,6 +903,7 @@ export async function runPlugin(): Promise<void> {
     case "phone-setup": return await exitAfterOutput(await phoneSetup());
     case "sdk": return await exitAfterOutput(await (await import("./sdk-cmd.ts")).runSdkCommand(args));
     case "mcp": return await runMcpCli(args);
+    case "browser": return await exitAfterOutput(await browserCommand(args));
     case "skill": return await exitAfterOutput(await skillCommand(args));
   }
 }

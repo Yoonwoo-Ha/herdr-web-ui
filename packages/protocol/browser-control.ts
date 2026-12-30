@@ -111,7 +111,7 @@ export interface ControlAgent {
 /** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length; and of a secret field, or one that nobody could ask about, neither that nor which it was. */
 export interface ControlAction {
   by: ControlHolder;
-  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "give-files" | "take-over" | "hand-over" | "hand-back";
+  kind: "navigate" | "read" | "click" | "hover" | "select" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "give-files" | "take-over" | "hand-over" | "hand-back";
   /** the element clicked or typed into, as the page names it (its label or text), the address opened, or the names of the files given, never where they lie */
   target?: string;
   chars?: number;
@@ -242,7 +242,7 @@ export interface PageRead {
   /** the text was cut at MAX_READ_TEXT characters */
   cut: boolean;
   elements: PageElement[];
-  /** A compact list of interactive elements, using the refs in `elements`. */
+  /** A compact list of controls, or the accessibility tree with inline refs when requested. */
   snapshot?: string;
   /** Identifies the set of refs returned by this read. */
   snapshot_id?: string;
@@ -254,7 +254,11 @@ export interface PageRead {
 
 export type AgentAction =
   | { kind: "navigate"; url: string }
-  | { kind: "read"; selector?: string }
+  | { kind: "read"; selector?: string; accessibility?: boolean }
+  | { kind: "hover"; selector: string }
+  | { kind: "hover"; ref: string; snapshot_id?: string }
+  | { kind: "select"; selector: string; value: string }
+  | { kind: "select"; ref: string; snapshot_id?: string; value: string }
   | { kind: "click"; selector: string }
   | { kind: "click"; ref: string; snapshot_id?: string }
   | { kind: "click"; x: number; y: number }
@@ -337,8 +341,23 @@ export function agentAction(value: unknown): AgentAction | null {
   switch (action?.["kind"]) {
     case "navigate": return only(action, ["kind", "url"]) && typeof action["url"] === "string" && action["url"] !== "" ? { kind: "navigate", url: action["url"] } : null;
     case "read":
+      if (action["accessibility"] !== undefined) {
+        if (!only(action, ["kind", "accessibility"]) || typeof action["accessibility"] !== "boolean") return null;
+        return { kind: "read", accessibility: action["accessibility"] };
+      }
       if (!only(action, ["kind", "selector"]) || (action["selector"] !== undefined && !isSelector(action["selector"]))) return null;
       return action["selector"] === undefined ? { kind: "read" } : { kind: "read", selector: action["selector"] as string };
+    case "hover":
+    case "select": {
+      const { kind, selector, ref, snapshot_id, value } = action;
+      const keys = kind === "select" ? ["kind", "value"] : ["kind"];
+      if (kind === "select" && (typeof value !== "string" || value.length > MAX_SELECTOR)) return null;
+      const target = only(action, [...keys, "selector"]) && isSelector(selector) ? { selector }
+        : only(action, [...keys, "ref", "snapshot_id"]) && isRef(ref) && (snapshot_id === undefined || isSnapshotId(snapshot_id))
+          ? { ref, ...snapshot_id !== undefined && { snapshot_id } } : null;
+      if (!target) return null;
+      return kind === "select" ? { kind, ...target, value: value as string } : { kind: "hover", ...target };
+    }
     case "click":
       if (only(action, ["kind", "selector"]) && isSelector(action["selector"])) return { kind: "click", selector: action["selector"] };
       if (only(action, ["kind", "ref", "snapshot_id"]) && isRef(action["ref"]) && (action["snapshot_id"] === undefined || isSnapshotId(action["snapshot_id"]))) {

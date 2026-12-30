@@ -30,6 +30,8 @@ export const SDK_CALLS = {
 
   "browser.answer_dialog": PAGE,
   "browser.click": PAGE,
+  "browser.hover": PAGE,
+  "browser.select": PAGE,
   "browser.close": PAGE,
   "browser.close_window": PAGE,
   "browser.control": PAGE,

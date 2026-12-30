@@ -48,3 +48,25 @@ describe("browser @ref actions", () => {
     expect(sent).toEqual(["click 40,60", "type hello", "press Enter"]);
   });
 });
+
+it("keeps AX node identities local, moves without a press, and rejects stale refs before selecting", async () => {
+  const effects: unknown[] = [];
+  let document = "first";
+  const page = fakePage("https://example.test", () => undefined, {
+    document: () => document,
+    accessibility: async () => ({ snapshot: "@e1 combobox", cut: false, nodesByRef: [82] }),
+    onNode: async (node, value, check) => { check(); effects.push([node, value]); return { x: 5, y: 9, name: "Choice" }; },
+    input: async (calls) => { effects.push(...calls); },
+  });
+  const read = await does({ kind: "read", accessibility: true }, doing(page));
+  if (read.kind !== "read") throw new Error("no tree");
+  expect(JSON.stringify(read)).not.toContain("nodesByRef");
+  const target = { ref: "@e1", snapshot_id: read.page.snapshot_id! };
+  await does({ kind: "hover", ...target }, doing(page));
+  await does({ kind: "select", ...target, value: "kr" }, doing(page));
+  document = "second";
+  await expect(does({ kind: "select", ...target, value: "no" }, doing(page))).rejects.toThrow("stale");
+  await does({ kind: "read", accessibility: true }, doing(page));
+  await expect(does({ kind: "click", ...target }, doing(page))).rejects.toThrow("stale");
+  expect(effects).toEqual([[82, null], ["Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 9 }], [82, "kr"]]);
+});

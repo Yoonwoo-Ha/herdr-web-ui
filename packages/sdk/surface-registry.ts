@@ -857,6 +857,7 @@ const SURFACE_SPECS = [
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional().meta({ description: "Read only this part of the page." }),
+      accessibility: z.boolean().optional().meta({ description: "Return the page accessibility tree with inline refs in snapshot. Omit selector." }),
     }),
   },
   {
@@ -871,6 +872,27 @@ const SURFACE_SPECS = [
       snapshotId: BROWSER_SNAPSHOT_ID.optional(),
       x: z.number().optional(),
       y: z.number().optional(),
+    }),
+  },
+  {
+    name: "browser.hover",
+    category: "browser",
+    access: "write",
+    description: "Move the pointer over one selector or @eN ref without clicking.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      selector: NON_EMPTY.optional(), ref: BROWSER_REF.optional(), snapshotId: BROWSER_SNAPSHOT_ID.optional(),
+    }),
+  },
+  {
+    name: "browser.select",
+    category: "browser",
+    access: "write",
+    description: "Choose an enabled option in a native select by its exact value. Identify the select by selector or @eN ref.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      selector: NON_EMPTY.optional(), ref: BROWSER_REF.optional(), snapshotId: BROWSER_SNAPSHOT_ID.optional(),
+      value: z.string().max(1000),
     }),
   },
   {

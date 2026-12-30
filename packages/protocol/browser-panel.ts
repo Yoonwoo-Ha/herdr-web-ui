@@ -148,6 +148,13 @@ export const browserNotStarted = (name: string): string => `Pages of this PC ope
 /** Every one of those sentences. */
 export const BROWSER_NOT_STARTED: readonly string[] = [...KNOWN, ""].map(browserNotStarted);
 
+/** Safe to repeat through the SDK without exposing field content or a page address. */
+export const ELEMENT_REFUSALS = {
+  stale: "That reference is stale. Read the page again.",
+  not_select: "Choose an enabled select element.",
+  no_option: "No enabled option has that value.",
+} as const;
+
 /** Why a page got no file from its agent (`browser_action_failed`). The SDK allowlists these sentences too; none says what a file or a page is called. */
 export const FILE_NOT_GIVEN = {
   gone: "No field asks for that file any more. browser.state says what is asked for; press the field again for another ID.",

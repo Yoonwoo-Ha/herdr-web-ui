@@ -22,6 +22,7 @@ export const ja: Words = {
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
     const what = name ? `「${name}」` : "";
     const does = kind === "read" ? what ? `${what}を読む` : box ? "この部分を読む" : "ページを読む" : kind === "screenshot" ? "ページ全体を見る" : kind === "type" ? secret ? "保護された欄に入力" : `${what && `${what}に`}${chars ? ` ${chars} 文字` : ""}入力`
+      : kind === "hover" ? "ポインターを合わせる" : kind === "select" ? "項目を選択"
       : kind === "press" ? name ? `${name} キーを押す` : "キーを押す" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "横にスクロール" : down < 0 ? "上にスクロール" : "下にスクロール" : kind === "navigate" ? name ? `${name} を開く` : "ページを読み込む" : kind === "close-window" ? "ウィンドウを閉じる" : kind === "answer-dialog" ? "ページの確認に答える" : kind === "give-files" ? what ? `${what}を添付` : "ファイルを添付" : what ? `${what}を押す` : "ここを押す";
     return ends === "failed" ? `${does}: ${why === "missing" ? "ページにありません" : why === "hidden" ? "表示されていません" : why === "covered" ? "ほかの要素に隠れています" : why === "unloaded" ? "読み込めませんでした" : why === "dialog" ? "ページが先に回答を求めています" : "できませんでした"}` : ends === "stopped" ? `${does}: 中断` : does;
   },
