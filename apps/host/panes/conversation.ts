@@ -47,6 +47,7 @@ import { finish } from "../agents/common/codex-images.ts";
 import { opencodeDatabasePath, opencodeFreshSession, opencodeReadKey, opencodeToolOutput } from "../agents/opencode/opencode.ts";
 import { grokUnifiedPage } from "../agents/grok/grok-unified.ts";
 import { grokProjection, grokToolOutput } from "../agents/grok/grok.ts";
+import { AGY_READER } from "../agents/agy/agy-page-reader.ts";
 import { AGY_CATALOG_BYTES, agyDatabasePath, agyToolOutput } from "../agents/agy/agy.ts";
 import { agyFreshSession, sameAgyStore } from "../agents/agy/agy-store.ts";
 import { agyShownStore } from "../agents/agy/agy-windows-reading.ts";
@@ -354,7 +355,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
           writing ||= age >= 0 && age < AGY_WRITE_RACE_MS;
         } catch {}
       }
-      if (!writing || bytes > AGY_CATALOG_BYTES) throw error;
+      if (!writing || (!AGY_READER && bytes > AGY_CATALOG_BYTES)) throw error;
       const fresh = await sessionSnapshot().catch(() => null);
       const pane = fresh?.panes.find((candidate) => candidate.pane_id === paneId);
       if (!live() || pane === undefined) throw new ConversationUnavailable("no_session_id");

@@ -89,6 +89,10 @@ jobs:
         with:
           name: ovis-pty-sidecar
           path: ${{ runner.temp }}/pty-sidecar
+      - name: Install SQLite headers and static library
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
       - name: Build the server manifest and the separate Ovis launcher manifest
         run: |
           bun run build

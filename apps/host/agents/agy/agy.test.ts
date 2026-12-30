@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { AGY_READER } from "./agy-page-reader.ts";
 import { AGY_CATALOG_BYTES, AGY_MEDIA_REF, AgyUnavailable, agyCatalog, agyDatabasePath, agyImage, forgetAgyState, parseAgyTranscript, withAgyHistory } from "./agy.ts";
 import { LEDGERS_KEPT } from "../common/history-kept.ts";
 
@@ -77,7 +78,7 @@ it.each([
   ["database", AGY_CATALOG_BYTES + 1, 0],
   ["WAL", 8192, AGY_CATALOG_BYTES + 1],
   ["combined", AGY_CATALOG_BYTES / 2, AGY_CATALOG_BYTES / 2 + 1],
-] as const)("rejects an oversized %s before copying the catalog", (_name, dbBytes, walBytes) => {
+] as const)("never copies an oversized %s and reads it only with the pager", (_name, dbBytes, walBytes) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "agy-catalog-limit-")));
   try {
     const transcript = join(dir, "brain", "session", ".system_generated", "logs", "transcript_full.jsonl");
@@ -90,7 +91,8 @@ it.each([
       truncateSync(`${dbPath}-wal`, walBytes);
       using reads = spyOn(fs, "readSync");
       using writes = spyOn(fs, "writeFileSync").mockImplementation(() => { throw new Error("unexpected snapshot write"); });
-      expect(() => agyCatalog(transcript)).toThrow(AgyUnavailable);
+      if (AGY_READER) expect([...agyCatalog(transcript)]).toEqual([0]);
+      else expect(() => agyCatalog(transcript)).toThrow(AgyUnavailable);
       expect(reads).toHaveBeenCalledTimes(1);
       expect(reads.mock.calls[0]?.[1].byteLength).toBe(20);
       expect(writes).not.toHaveBeenCalled();
@@ -166,7 +168,8 @@ it("reads a long session's live WAL catalog past 32 MiB and copies it again only
   expect(agyCatalog(transcript).size).toBe(34);
   writes.mockClear();
   expect(agyCatalog(transcript).size).toBe(34);
-  expect(writes).toHaveBeenCalled();
+  if (AGY_READER) expect(writes).not.toHaveBeenCalled();
+  else expect(writes).toHaveBeenCalled();
   now += 2500;
   expect(agyCatalog(transcript).size).toBe(34);
   now += 60_000;
@@ -176,7 +179,8 @@ it("reads a long session's live WAL catalog past 32 MiB and copies it again only
   await abandonedWal(dbPath, "INSERT INTO steps(idx, payload) VALUES (34, NULL);");
   now = changed() + 100;
   expect(agyCatalog(transcript).has(34)).toBe(true);
-  expect(writes).toHaveBeenCalled();
+  if (AGY_READER) expect(writes).not.toHaveBeenCalled();
+  else expect(writes).toHaveBeenCalled();
   await abandonedWal(dbPath, "INSERT INTO steps(idx, payload) VALUES (35, NULL);");
   now = changed() + 2500;
   expect(agyCatalog(transcript).has(35)).toBe(true);

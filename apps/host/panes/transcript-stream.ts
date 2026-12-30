@@ -382,7 +382,8 @@ export function transcriptStream(source: StreamSource, path: string, stat: { dev
     : branch !== null ? branch.map((segment) => ({ path, start: segment.start, end: segment.end }))
     : [{ path, start: 0, end: stat.size }];
   const files: TranscriptStream["files"] = [];
-  let stream = 0;
+  const base = agy?.base ?? 0;
+  let stream = base;
   for (const segment of segments) {
     const end = segment.path === path ? Math.min(segment.end, stat.size) : segment.end;
     const length = end - segment.start;
@@ -409,7 +410,7 @@ export function transcriptStream(source: StreamSource, path: string, stat: { dev
     chain = earlier.length === 0 ? "" : `-${createHash("sha256").update(earlier.join("\n")).digest("base64url").slice(0, 10)}`;
   }
   const version = streamVersion(source, stat);
-  return { id: streamId(stat, `${chain}${transcriptGeneration(path, stat, !leased)}`), files, length: stream, floor: 0, promptStarts: grok?.promptStarts ?? agy?.promptStarts, fd, version };
+  return { id: streamId(stat, `${chain}${transcriptGeneration(path, stat, !leased)}`), files, length: stream, floor: base, promptStarts: grok?.promptStarts ?? agy?.promptStarts.map(at => at + base), fd, version };
 }
 
 const streamId = (file: { dev: number; ino: number }, rest: string): string => `${file.dev.toString(36)}-${file.ino.toString(36)}${rest}`;

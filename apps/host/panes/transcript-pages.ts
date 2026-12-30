@@ -6,7 +6,7 @@ import { defaultCodexHome, readRange } from "../agents/codex/codex.ts";
 import { ompBlobStore } from "../agents/omp/omp.ts";
 import { transcriptReader } from "../agents/agent-driver.ts";
 import { collectSubagentIds, type StreamReader } from "../agents/agent-transcript.ts";
-import { withAgyHistory, type AgyProjection } from "../agents/agy/agy.ts";
+import { agyDatabasePath, withAgyHistory, type AgyProjection } from "../agents/agy/agy.ts";
 import { FileBusyError } from "../platform/file-pool.ts";
 import { withinRetentionBudget } from "../platform/retention-budget.ts";
 import { piAbandonedTurns } from "../agents/pi/pi-tree.ts";
@@ -346,7 +346,28 @@ export function transcriptPage(source: Exclude<StreamSource, "agy-transcript">, 
   return readBound([], () => transcriptPageRead(source, path, page, codexHome, selection, undefined, piAgentDir));
 }
 
+// One client may refresh a card while another refreshes exactly the same page. Share only
+// overlapping requests with the same file stamps, history and authorization. No settled page
+// is reused here. Every caller still checks its own pane binding on return.
+const agyReads = new Map<string, Promise<RecognizedConversation>>();
 export async function agyTranscriptPage(path: string, page: ConversationPage = {}, codexHome?: string, authorized?: { dev: number; ino: number }): Promise<RecognizedConversation> {
+  let key: string;
+  try {
+    const db = agyDatabasePath(path);
+    const stamps = [path, db, db + "-wal", db + "-shm"].map(file => {
+      const st = statSync(file, { bigint: true, throwIfNoEntry: false });
+      return st && [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(":");
+    });
+    key = JSON.stringify([path, page, codexHome, authorized?.dev, authorized?.ino, stamps]);
+  } catch { return readAgyPage(path, page, codexHome, authorized); }
+  const pending = agyReads.get(key);
+  if (pending) return structuredClone(await pending);
+  const read = readAgyPage(path, page, codexHome, authorized);
+  agyReads.set(key, read);
+  try { return await read; } finally { agyReads.delete(key); }
+}
+
+async function readAgyPage(path: string, page: ConversationPage = {}, codexHome?: string, authorized?: { dev: number; ino: number }): Promise<RecognizedConversation> {
   try {
     return await withAgyHistory(path, (projection, fd) => {
       const read = transcriptPageRead("agy-transcript", path, page, codexHome, projection, fd);
@@ -360,7 +381,7 @@ export async function agyTranscriptPage(path: string, page: ConversationPage = {
         // a stopped reply ends the turn in the database alone, the ledger unchanged: the version must still move
         version: answerVersion(read.version, `${model}\0${reasoning_effort}\0${projection.activity}`),
       };
-    }, authorized);
+    }, authorized, { prompts: pagePrompts(page), before: page.before });
   }
   catch (error) {
     // every file thread busy: worth another try soon (http.ts answers 503); another file than the
