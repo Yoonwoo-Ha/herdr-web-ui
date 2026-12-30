@@ -546,11 +546,11 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     }
     insert.preventDefault();
     const others = [...drafts.of(draftKey).files, ...coming.map(({ file }) => file)].filter(({ name }) => PASTED.test(name)).map(({ name }) => Number(/\d+/.exec(name)?.[0] ?? 1));
-    const file = new File([text], `pasted-text${others.length > 0 ? `-${Math.max(...others) + 1}` : ""}.txt`, { type: "text/plain" });
+    const file = new File([text], `pasted-text${others.length > 0 ? `-${Math.max(...others) + 1}` : ""}.txt`, { type: "text/plain" }), large = fitting([file]).large;
     // what is marked goes only for something that comes in its place
-    if (to > from && !fitting([file]).large) { const [first, end] = wholly(from, to); put(value.slice(0, first) + value.slice(end), first); }
+    if (to > from && !large) { const [first, end] = wholly(from, to); put(value.slice(0, first) + value.slice(end), first); }
     attach([file], true);
-    if (hasAndroidKeys()) composed(stir);
+    if (hasAndroidKeys() && !large) composed(stir);
     return true;
   };
   /** Labels that were copied in a box, or cut out of it, come with their pictures. */
@@ -643,7 +643,9 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   };
   /** The text of a file that was made of a paste, at the caret after all. */
   const unfold = async (file: File): Promise<void> => {
-    const text = await file.text(), field = box.current!, { files } = drafts.of(draftKey);
+    const text = await file.text();
+    settles.current?.();
+    const field = box.current!, { files } = drafts.of(draftKey);
     if (!files.includes(file)) return;
     if (field.value.length - (field.selectionEnd - field.selectionStart) + text.length > MOST) return setRefused(t.tooMuch(MOST));
     const from = field.selectionStart, before = field.value.slice(0, from) + text, rest = field.value.slice(field.selectionEnd);
