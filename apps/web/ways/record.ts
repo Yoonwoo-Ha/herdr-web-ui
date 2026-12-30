@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import type { BrowserContext, Page } from "playwright-core";
 
 interface Told { tellsWay: (what: string) => Promise<void>; standsNow: () => string[] }
@@ -44,13 +45,37 @@ function watches(): void {
     ...[...document.querySelectorAll<HTMLElement>("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")].map((one) => `open: ${nameOf(one)}, ${one.getClientRects().length > 0 && getComputedStyle(one).visibility === "visible" ? "seen" : "not seen"}: ${one.innerText.replace(/\s+/g, " ").slice(0, 160)}`)];
 }
 
+/** Each process that draws pages for this one: how old it is, and how long its main thread, which runs what a page brings, has had a processor. */
+function drawing(): Map<string, { age: number; used: number }> {
+  const stat = (pid: string): string[] => { const all = readFileSync(`/proc/${pid}/task/${pid}/stat`, "utf8"); return all.slice(all.lastIndexOf(")") + 2).split(" "); };
+  const isOurs = (pid: string): boolean => pid === String(process.pid) || (Number(pid) > 1 && isOurs(stat(pid)[1]!));
+  const up = Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000;
+  return new Map(readdirSync("/proc").filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
+    try {
+      if (!/WebProcess\0|--type=renderer/.test(readFileSync(`/proc/${pid}/cmdline`, "utf8")) || !isOurs(pid)) return [];
+      const its = stat(pid);
+      return [[pid, { age: up - Number(its[19]) * 10, used: (Number(its[11]) + Number(its[12])) * 10 }] as const];
+    } catch { return []; } // it has ended meanwhile
+  }));
+}
+
+/** A page that gives no answer goes round without an end, and takes a processor for itself, or waits for something, and takes none (#8870). No browser says which process is whose: it is about as old as its page. */
+async function atWork(since: number): Promise<string[]> {
+  try {
+    const before = drawing(), from = performance.now(), old = (ms: number): string => `${(ms / 1000).toFixed(1)} s old`;
+    await Bun.sleep(1_000);
+    const now = drawing(), took = performance.now() - from;
+    return [`it is ${old(from - since)}. What draws the pages here had of a processor: ${[...before].filter(([pid]) => now.has(pid)).map(([pid, { age, used }]) => `${Math.round((now.get(pid)!.used - used) / took * 100)}% (${old(age)})`).join(", ")}`];
+  } catch { return []; } // only Linux tells it so
+}
+
 /** What was written down of each of them, for whoever reads why a way has fallen. */
 export async function recorded(pages: readonly Page[]): Promise<string> {
   const told = await Promise.all(pages.map(async (page, i) => {
     const now = await Promise.race([
       page.evaluate(() => (globalThis as unknown as Told).standsNow()).catch(() => ["it does not tell how it stands"]),
-      Bun.sleep(TELLS_MS).then(() => ["it does not answer"]),
-    ]);
+      Bun.sleep(TELLS_MS).then(() => null),
+    ]) ?? ["it does not answer", ...await atWork(did.get(page)?.since ?? performance.now())];
     return `page ${i + 1}:\n${[...did.get(page)?.lines ?? [], ...now].map((line) => `  | ${line}`).join("\n")}`;
   }));
   return told.join("\n");
