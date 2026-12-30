@@ -1,10 +1,10 @@
-import { Database } from "bun:sqlite";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Claim, Records, Running } from "../agent.ts";
 import { homedir } from "../homes.ts";
 import { type Json, jsonlRecords, type Named, planOf, type Told } from "../jsonl.ts";
+import { readStore } from "../stores.ts";
 import { ownedLock } from "./presence.ts";
 import { isWorker, swarmOf } from "./swarm.ts";
 
@@ -54,12 +54,13 @@ export async function mainAgyRecord(path: string): Promise<boolean> {
   return path === resolve(home, "brain", session, LOG) && !helpersIn(home, session).size && !await isIgnored(path);
 }
 
+/** Antigravity's own list of its conversations. */
+const listIn = (home: string): string => join(home, "conversation_summaries.db");
 /** Helper conversation IDs in Antigravity's summary database (all, or whether one `id` is a helper). */
 function helpersIn(home: string, id?: string): Set<string> {
   try {
-    using list = new Database(join(home, "conversation_summaries.db"), { readonly: true });
     const sql = `SELECT conversation_id AS id FROM conversation_summaries WHERE (parent_conversation_id != '' OR nesting_depth > 0)${id ? " AND conversation_id = ?" : ""}`;
-    const rows = id ? list.query<{ id: string }, [string]>(sql).all(id) : list.query<{ id: string }, []>(sql).all();
+    const rows = readStore(listIn(home), (list) => id ? list.query<{ id: string }, [string]>(sql).all(id) : list.query<{ id: string }, []>(sql).all());
     return new Set(rows.map(({ id }) => id));
   } catch { return new Set(); }
 }
@@ -103,8 +104,7 @@ const same = (folder: string): string => process.platform === "win32" ? resolve(
 
 function inFolder(home: string, folder: string): Set<string> {
   try {
-    using list = new Database(join(home, "conversation_summaries.db"), { readonly: true });
-    const rows = list.query<{ id: string; uris: string | null }, []>("SELECT conversation_id AS id, workspace_uris AS uris FROM conversation_summaries").all();
+    const rows = readStore(listIn(home), (list) => list.query<{ id: string; uris: string | null }, []>("SELECT conversation_id AS id, workspace_uris AS uris FROM conversation_summaries").all());
     return new Set(rows.filter(({ uris }) => foldersIn(uris).some((one) => same(one) === same(folder))).map(({ id }) => id));
   } catch { return new Set(); /* no such list yet */ }
 }
@@ -112,8 +112,7 @@ function inFolder(home: string, folder: string): Set<string> {
 /** Its folder is only in Antigravity's own list, which it writes later than the conversation. */
 function about(record: string): Named | null {
   const resume = basename(join(record, "../../..")), home = join(record, "../../../../..");
-  using list = new Database(join(home, "conversation_summaries.db"), { readonly: true });
-  const row = list.query<Json, [string]>("SELECT * FROM conversation_summaries WHERE conversation_id = ?").get(resume), [folder, ...others] = foldersIn(row?.["workspace_uris"] ?? null);
+  const row = readStore(listIn(home), (list) => list.query<Json, [string]>("SELECT * FROM conversation_summaries WHERE conversation_id = ?").get(resume)), [folder, ...others] = foldersIn(row?.["workspace_uris"] ?? null);
   // a helper's has a parent
   return folder === undefined || row!["parent_conversation_id"] || row!["nesting_depth"] ? null : { resume, folder, others, title: row!["title"] };
 }

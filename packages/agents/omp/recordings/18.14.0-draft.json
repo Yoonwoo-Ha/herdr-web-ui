@@ -1,5 +1,6 @@
 {
  "question": null,
  "input": "draft",
- "suggestion": null
+ "suggestion": null,
+ "unsaid": true
 }

@@ -317,7 +317,7 @@ export async function conversations(runtime: Runtime, chats: Chats, folder: stri
   // one after the other: each is read whole
   const firsts: (string | undefined)[] = [];
   for (const { agent, record, home, title } of found) {
-    const words = await agentOf(agent.id)?.records?.first?.(record).catch(() => null), first = words && (besideFiles(words, home) || words);
+    const words = await (async () => await agentOf(agent.id)?.records?.first?.(record))().catch(() => null), first = words && (besideFiles(words, home) || words);
     firsts.push(first && first !== title ? first : undefined);
   }
   /** One that was begun again just now, and whose agent has nothing open yet. */

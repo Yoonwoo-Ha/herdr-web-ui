@@ -1,10 +1,10 @@
-import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import * as z from "zod/mini";
 import type { Account, Limits } from "../agent.ts";
 import { digestOf, placeOf, readJson } from "../homes.ts";
 import { momentOf, Num, numberOf, shareOf } from "../numbers.ts";
+import { readStore } from "../stores.ts";
 import { folderOf, storeOf } from "./records.ts";
 
 const MAKER = "https://opencode.ai";
@@ -26,10 +26,11 @@ async function found(): Promise<Found[]> {
   const path = storeOf(), folder = folderOf();
   let known = false, all: Found[] = [];
   try {
-    using store = new Database(path, { readonly: true, create: false });
-    store.run("PRAGMA busy_timeout = 250");
-    known = store.query<{ n: number }, []>("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('session_v2', 'credential')").get()!.n === 2;
-    const rows = known ? ["opencode-go", "opencode"].flatMap((name) => store.query<Row, [string]>("SELECT id, label, active, CASE WHEN length(value) < 65536 THEN value END AS value FROM credential WHERE integration_id = ? ORDER BY active DESC, time_created DESC, id DESC LIMIT 1").get(name) ?? []) : [];
+    const rows = readStore(path, (store) => {
+      store.run("PRAGMA busy_timeout = 250");
+      known = store.query<{ n: number }, []>("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('session_v2', 'credential')").get()!.n === 2;
+      return known ? ["opencode-go", "opencode"].flatMap((name) => store.query<Row, [string]>("SELECT id, label, active, CASE WHEN length(value) < 65536 THEN value END AS value FROM credential WHERE integration_id = ? ORDER BY active DESC, time_created DESC, id DESC LIMIT 1").get(name) ?? []) : [];
+    });
     const values = rows.map((row) => { try { return { row, value: JSON.parse(row.value ?? "") as unknown }; } catch { return { row, value: null }; } });
     const key = values.flatMap(({ row, value }) => { const { data } = Key.safeParse(value); return data ? [{ row, key: data.key }] : []; })[0];
     const signIn = values.flatMap(({ row, value }) => { const { data } = SignIn.safeParse(value); return data && row.active === 1 ? [{ row, signIn: data }] : []; })[0];

@@ -85,7 +85,8 @@ it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("goes by wha
 it("reads what a Mac tells of a process, and not what its command says", () => {
   const argv = ["claude", "why does CLAUDE_CONFIG_DIR=/a fail here"], ps = (more: string): string => `${argv.join(" ")} USER=me HOME=/Users/me${more} PATH=/bin:/usr/bin\n`;
   expect(toldBy(ps(" CLAUDE_CONFIG_DIR=/Users/me/my=2 work"), argv, "CLAUDE_CONFIG_DIR")).toBe("/Users/me/my=2 work");
-  expect(toldBy(ps(""), argv, "CLAUDE_CONFIG_DIR")).toBe("");
+  // one that is empty was given all the same
+  expect([toldBy(ps(""), argv, "CLAUDE_CONFIG_DIR"), toldBy(ps(" CLAUDE_CONFIG_DIR="), argv, "CLAUDE_CONFIG_DIR")]).toEqual([undefined, ""]);
   // it hides that, or calls itself something else by now
   expect([toldBy(argv.join(" "), argv, "CLAUDE_CONFIG_DIR"), toldBy(ps(""), ["node"], "CLAUDE_CONFIG_DIR"), toldBy(ps(""), [], "CLAUDE_CONFIG_DIR")]).toEqual([null, null, null]);
 });

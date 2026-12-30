@@ -93,8 +93,8 @@ export class Chats {
     // text fallback available. Readers return null only for a positive conflict.
     const told = beside ? undefined : await ownerOf(agent, records, running, fresh).catch(() => undefined);
     // Where the screen says that nobody has spoken yet, the one before is over, also in the moment in which nothing proves the
-    // new one, or in which its program still names the one before. Whose empty screen nobody knows shows nothing of that one then
-    const isEmpty = agent.unsaid ? agent.unsaid(terminal) !== null : typeof told === "string" && !agent.namesAtOnce && belongs(without(terminal, said), [await this.#linesOf(records, told)], 0).at < 0;
+    // new one, or in which its program still names the one before. That nothing of a record is on it says nothing: a program may draw all of that otherwise
+    const isEmpty = agent.unsaid !== undefined && agent.unsaid(terminal) !== null;
     const isNew = !beside && isEmpty && (told == null || (typeof told === "string" && !agent.namesAtOnce)), proof = isNew ? undefined : told;
     if (isNew && (this.#known.get(pane)?.order ?? 0) < order) { this.#known.delete(pane); this.#pages.delete(pane); this.#still.delete(pane); }
     const last = beside || isNew ? undefined : this.#known.get(pane);

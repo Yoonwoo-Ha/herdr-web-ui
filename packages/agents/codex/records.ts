@@ -1,17 +1,18 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Records, Running } from "../agent.ts";
 import { type Home, homesFor } from "../homes.ts";
 import { modelOf } from "./models.ts";
 import { goalIn, type Json, jsonlRecords, newestOf, patched, pictureOf, picturesOf, planOf, titled, type Told, unescaped } from "../jsonl.ts";
+import { readStore } from "../stores.ts";
 import { patchedIn } from "../summary.ts";
 import { homeAt, joined } from "./segments.ts";
 
-/** Codex's own list of its conversations in this home; null where there is none yet. */
-function threads(home: string): Database | null {
+/** What Codex's own list of its conversations in this home says; undefined where there is none yet. */
+function inList<Result>(home: string, read: (list: Database) => Result): Result | undefined {
   const list = (existsSync(home) ? readdirSync(home) : []).filter((name) => /^state_\d+\.sqlite$/.test(name)).sort().at(-1);
-  return list ? new Database(join(home, list), { readonly: true }) : null;
+  return list ? readStore(join(home, list), read) : undefined;
 }
 
 /** The conversation its screen is in, by its id: today's Ovis starts Codex through a socket of its own, and notes beside that which one it shows. */
@@ -45,21 +46,19 @@ async function newest({ folder, processes, session, past }: Running): Promise<st
   const named = [await shownBy(processes) ?? session ?? "", words[words.indexOf("resume") + 1] ?? ""].map((name) => /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/.exec(name)?.[0] ?? "");
   const found = (await homesFor({ processes, past }, ".codex", "CODEX_HOME")).flatMap(({ at }) => {
     try {
-      using list = threads(at);
       // the rest is what programs and Codex's own helpers said to it
-      return list?.query<Row, string[]>(NEWEST).all(...named as [string, string], folder) ?? [];
+      return inList(at, (list) => list.query<Row, string[]>(NEWEST).all(...named as [string, string], folder)) ?? [];
     } catch { return []; /* a copy, or an older Codex's */ }
   });
   return found.sort((a, b) => b.named - a.named || b.here - a.here || b.at - a.at).map(({ path }) => path).filter((path) => existsSync(path) || (past && existsSync(`${path}.zst`)));
 }
 
 /** What a home's list says of a conversation. */
-function listed(home: string, record: string): Json | null | undefined {
-  using list = threads(home);
+const listed = (home: string, record: string): Json | null | undefined => inList(home, (list) => {
   // most files end with their conversation's id, which the list finds at once
-  const at = (where: string, ...values: string[]): Json | null | undefined => list?.query<Json, string[]>(`SELECT * FROM threads WHERE ${where}rollout_path = ?`).get(...values, record);
+  const at = (where: string, ...values: string[]): Json | null => list.query<Json, string[]>(`SELECT * FROM threads WHERE ${where}rollout_path = ?`).get(...values, record);
   return at("id = ? AND ", basename(record, ".jsonl").slice(-36)) ?? at("");
-}
+});
 /** The home of these processes: where several may be it, the one that conversation went on in last. One that began as a copy of another lists the same. */
 export async function homeOf(processes: Running["processes"], record?: string): Promise<Home> {
   const homes = await homesFor({ processes }, ".codex", "CODEX_HOME");
@@ -300,9 +299,8 @@ function startedBy(record: string): Map<string, string> {
   const at = new Map<string, string>();
   try {
     const home = homeAt(record), own = listed(home, record)?.["id"] ?? "";
-    using list = threads(home);
-    const all = list?.query<{ id: string; name: string | null; path: string }, [string]>(`SELECT id, agent_path AS name, rollout_path AS path FROM thread_spawn_edges JOIN threads ON id = child_thread_id
-      WHERE parent_thread_id = ? ORDER BY created_at`).all(own) ?? [];
+    const all = inList(home, (list) => list.query<{ id: string; name: string | null; path: string }, [string]>(`SELECT id, agent_path AS name, rollout_path AS path FROM thread_spawn_edges JOIN threads ON id = child_thread_id
+      WHERE parent_thread_id = ? ORDER BY created_at`).all(own)) ?? [];
     for (const { id, name, path } of all) for (const key of [id, name]) if (key) at.set(key, path);
   } catch { /* an older Codex's */ }
   return at;

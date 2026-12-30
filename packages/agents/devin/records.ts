@@ -1,9 +1,10 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Records, Running, Stretch } from "../agent.ts";
 import { homedir, settingsOf } from "../homes.ts";
 import { closed, type Json, type Line, PAGE, picturesOf, planOf, rowsBefore, stretch, titled, type Told } from "../jsonl.ts";
+import { readStore } from "../stores.ts";
 import { begunIn, Work } from "../work.ts";
 import { heldBy } from "./locks.ts";
 
@@ -46,10 +47,9 @@ const of: Records["of"] = async (running) => {
   for (const path of await storesOf(running)) {
     if (!existsSync(path)) continue;
     try {
-      using store = new Database(path, { readonly: true });
-      found.push(...store.query<{ id: string }, [string, string]>(
+      found.push(...readStore(path, (store) => store.query<{ id: string }, [string, string]>(
         "SELECT id FROM sessions WHERE hidden = 0 ORDER BY id IN (SELECT value FROM json_each(?)) DESC, working_directory = ? DESC, last_activity_at DESC LIMIT 40",
-      ).all(JSON.stringify(named), folder).map(({ id }) => `${path}#${id}`));
+      ).all(JSON.stringify(named), folder)).map(({ id }) => `${path}#${id}`));
     } catch { /* one that is still made does not hide the other */ }
   }
   return found;
@@ -129,7 +129,9 @@ type Back = (from?: number) => Generator<Line & { node: number }>;
 
 function conversation<Result>(record: string, read: (back: Back, store: Database, id: string) => Result): Result {
   const { path, id, helper } = partsOf(record);
-  using store = new Database(path, { readonly: true });
+  return readStore(path, (store) => saidIn(store, id, helper, read));
+}
+function saidIn<Result>(store: Database, id: string, helper: string | undefined, read: (back: Back, store: Database, id: string) => Result): Result {
   const one = store.query<Node, [string, number]>(`${NODE} AND node_id = ?`), under = store.query<Node, [string, number, number]>(`${NODE} AND node_id > ? AND parent_node_id = ? ORDER BY node_id DESC`);
   const twin = store.query<{ first: number | null }, [string, number, number, string]>("SELECT min(node_id) AS first FROM message_nodes WHERE session_id = ?1 AND parent_node_id = ?2 AND node_id > ?2 AND node_id < ?3 AND json_extract(chat_message, '$.message_id') = ?4");
   const roleOf = ({ chat_message }: Node): unknown => parsed(chat_message)["role"];
@@ -192,8 +194,7 @@ const kept = <Value>(all: Map<string, Value>, record: string, value: Value): Val
 
 function markOf(record: string): string {
   const { path, id, helper } = partsOf(record);
-  using store = new Database(path, { readonly: true });
-  return store.query("SELECT main_chain_id, (SELECT max(node_id) FROM message_nodes WHERE session_id = ?1), (SELECT chain_node_id FROM subagent_heads WHERE session_id = ?1 AND agent_id = ?2) FROM sessions WHERE id = ?1").values(id, helper ?? null).join();
+  return readStore(path, (store) => store.query("SELECT main_chain_id, (SELECT max(node_id) FROM message_nodes WHERE session_id = ?1), (SELECT chain_node_id FROM subagent_heads WHERE session_id = ?1 AND agent_id = ?2) FROM sessions WHERE id = ?1").values(id, helper ?? null).join());
 }
 
 /** What a person said in these messages, the last of which stands first. */
@@ -210,8 +211,7 @@ export const records: Records = {
       if (held === undefined) continue;
       if (held === null) return null;
       if (!existsSync(path)) return { begun: `${path}#${held}` };
-      using store = new Database(path, { readonly: true });
-      return store.query("SELECT 1 FROM sessions WHERE id = ?").get(held) ? `${path}#${held}` : { begun: `${path}#${held}` };
+      return readStore(path, (store) => store.query("SELECT 1 FROM sessions WHERE id = ?").get(held)) ? `${path}#${held}` : { begun: `${path}#${held}` };
     }
     return undefined;
   },
@@ -253,8 +253,7 @@ export const records: Records = {
   },
   helper(record, task) {
     const { path, id, helper } = partsOf(record);
-    using store = new Database(path, { readonly: true });
-    return Promise.resolve(helper === undefined && store.query("SELECT 1 FROM subagent_heads WHERE session_id = ? AND agent_id = ?").get(id, task) ? `${path}#${id}/${task}` : null);
+    return Promise.resolve(helper === undefined && readStore(path, (store) => store.query("SELECT 1 FROM subagent_heads WHERE session_id = ? AND agent_id = ?").get(id, task)) ? `${path}#${id}/${task}` : null);
   },
   ran: (record) => Promise.resolve(conversation(record, (back) => {
     const answer = until(back(), FAR, ({ value }) => Boolean(value["metadata"]?.generation_model)).lines.at(-1)?.value["metadata"], held: unknown = answer?.metrics?.context_input_tokens;
@@ -289,8 +288,7 @@ export const records: Records = {
   },
   about(record) {
     const { path, id: resume, helper } = partsOf(record);
-    using store = new Database(path, { readonly: true });
-    const row = helper === undefined ? store.query<{ folder: string; title: string | null; at: number; others: string | null }, [string]>("SELECT working_directory AS folder, title, last_activity_at AS at, workspace_dirs AS others FROM sessions WHERE id = ? AND hidden = 0 AND main_chain_id IS NOT NULL").get(resume) : null;
+    const row = helper === undefined ? readStore(path, (store) => store.query<{ folder: string; title: string | null; at: number; others: string | null }, [string]>("SELECT working_directory AS folder, title, last_activity_at AS at, workspace_dirs AS others FROM sessions WHERE id = ? AND hidden = 0 AND main_chain_id IS NOT NULL").get(resume)) : null;
     const title = row && (row.title?.trim() || conversation(record, (back) => wordsIn(until(back(), WHOLE, () => false).lines)[0])), others = parsed(row?.others ?? null);
     return Promise.resolve(row && title ? { resume, folder: row.folder, ...Array.isArray(others) && others.length > 0 && { others: others.filter((one): one is string => typeof one === "string") }, title: titled(title), at: row.at * 1000 } : null);
   },

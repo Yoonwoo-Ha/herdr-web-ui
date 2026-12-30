@@ -1,5 +1,5 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
-import { asProse, type Cell, cells, joined, linesOf, showsText } from "../screen.ts";
+import { asProse, type Cell, cells, joined, linesOf, paragraphs, showsText } from "../screen.ts";
 
 const RULE = /^─{8,}$/, STATUS = " ☤ ";
 /** The line to write on: a sign goes before its `❯`, and stands for it in a narrow pane. */
@@ -40,6 +40,14 @@ export function input(screen: Screen): "empty" | "draft" | null {
 export function stop(screen: Screen): string | null {
   const words = wordsOf(footOf(screen)?.own ?? []).join("").replaceAll(" ", "");
   return /^(?:msg=\w+·.*Ctrl\+Ccancel|typeto(?:steer|redirect|queueamessageforafter)thisturn(?:·Tabqueuesitforafter)?)$/.test(words) ? "ctrl+c" : null;
+}
+
+/** What it says before anybody has said anything there: who it is, or that it has begun anew, a tip, and that there is a newer one. */
+const OWN = /^(?:Welcome to Hermes Agent!|  ✨ .*Fresh start!|✦ Tip: |⚠ update available\b)/, HEAD = /^(?:Welcome to Hermes Agent!|  ✨ .*Fresh start!)/;
+/** Whatever else stands between that and its line may be a message, or what came of one. */
+export function unsaid(terminal: string): string | null {
+  const above = footOf(terminal)?.above ?? [], at = above.findLastIndex((line) => HEAD.test(line));
+  return at >= 0 && input(terminal) !== null && paragraphs(above.slice(at)).every(([line]) => OWN.test(line!)) ? linesOf(terminal).slice(at).join("\n") : null;
 }
 
 /** A box over the line, in which Hermes asks: the numbers of its rows answer. `last` says that the pointer is on the last. */

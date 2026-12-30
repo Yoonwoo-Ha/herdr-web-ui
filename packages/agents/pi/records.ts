@@ -1,8 +1,9 @@
 import { realpath, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import type { Records } from "../agent.ts";
+import { fileURLToPath } from "node:url";
+import type { Records, Running } from "../agent.ts";
 import type { Runs } from "../../wire/v1.ts";
+import { homedir, homeIn, toldTo } from "../homes.ts";
 import { type Json, jsonlRecords, endedOf, type NoteKind, patched, picturesOf, planOf, shortenedBy, type Told } from "../jsonl.ts";
 import { modelOf } from "./models.ts";
 
@@ -11,8 +12,12 @@ const inFolder = (name: string, folder: string): boolean =>
   // on Windows no `-` stands before the whole of one, and letters are the same in either case
   `-${folder.replace(/[/\\:]/g, "-")}`.toLowerCase().endsWith(`-${name.replace(/^-+|-+$/g, "")}`.toLowerCase());
 
+/** The folder that a program made from pi keeps its conversations in, by its command, by what it was given and by where it works. */
+type StoreOf = (running: Pick<Running, "folder" | "processes">) => string | Promise<string>;
+
 /** The one herdr names, then those of this folder, then all others, the newest first. */
-const of = (sessions: string): Records["of"] => async ({ folder, session, past }) => {
+const of = (storeOf: StoreOf): Records["of"] => async (running) => {
+  const { folder, session, past } = running, sessions = await storeOf(running);
   // a store somebody chose has no folders in it
   const files = await Promise.all(["*.jsonl", "*/*.jsonl"].map((names) => Array.fromAsync(new Bun.Glob(names).scan({ cwd: sessions, absolute: true })).catch(() => [])));
   // one that is kept elsewhere is found by its path alone
@@ -142,9 +147,9 @@ const place = (line: Json) => typeof line["id"] !== "string" || line["type"] ===
   prompt: ["user", "bashExecution"].includes(line["message"]?.role) || ["branch_summary", "model_change", "thinking_level_change", "session_info", "label"].includes(line["type"]),
 };
 
-export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sessions = join(homedir(), home, "agent", "sessions")): Records => ({
+export const piRecords = (home: string, own: (line: Json) => Told[] = tell, storeOf: StoreOf = () => join(homedir(), home, "agent", "sessions")): Records => ({
   ...jsonlRecords({
-    of: of(sessions), tell: own, place, choices: true,
+    of: of(storeOf), tell: own, place, choices: true,
     about(_, lines) {
       const first = lines.find((line) => line["type"] === "session");
       // omp writes the title over the file's first line, pi each name on a line of its own
@@ -152,9 +157,9 @@ export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sess
       return first ? { resume: first["id"], folder: first["cwd"], title } : null;
     },
   }),
-  async reported(_, { kind, value }) {
+  async reported(running, { kind, value }) {
     if (kind !== "path" || !isAbsolute(value) || !value.endsWith(".jsonl")) return;
-    const path = await realpath(value).catch(() => null), root = await realpath(sessions).catch(() => null);
+    const path = await realpath(value).catch(() => null), root = await realpath(await storeOf(running)).catch(() => null);
     if (!root) return null;
     if (!path) {
       const parent = await realpath(dirname(value)).catch(() => null);
@@ -165,5 +170,13 @@ export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sess
   },
 });
 
-const { PI_CODING_AGENT_SESSION_DIR: store, PI_CODING_AGENT_DIR: home } = process.env;
-export const records = piRecords(".pi", tell, store || (home ? join(home, "sessions") : undefined));
+/** Pi goes by the folder that it was given, which may begin with `~` or be an address as a browser has one. */
+export const records = piRecords(".pi", tell, async ({ folder, processes: [front] }) => {
+  const told = await toldTo(front), home = homeIn(told), sessions = told("PI_CODING_AGENT_SESSION_DIR");
+  const at = (given: string): string => {
+    let path = given.replace(/^~(?=[\\/]|$)/, () => home);
+    if (/^file:\/\//.test(path)) try { path = fileURLToPath(path); } catch { /* Pi starts with no address of another PC */ }
+    return resolve(folder, path);
+  };
+  return sessions ? at(sessions) : join(at(told("PI_CODING_AGENT_DIR") || join(home, ".pi", "agent")), "sessions");
+});

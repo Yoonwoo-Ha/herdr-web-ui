@@ -32,9 +32,9 @@ it.each(["omo", "pi"])("reads the effort on a page of %s that no longer has the 
   } finally { rmSync(dir, { recursive: true }); }
 });
 
-it("leaves the level unknown when an omp reply has no thinking level", async () => {
+it("tells an omp whose model has no thinking level as one without, as omp wrote it down", async () => {
   const path = join(import.meta.dir, "../omp/recordings/18.8.7-session.jsonl"), page = await agentOf("omp")!.records!.read(path);
-  expect(page?.runs).toEqual({ model: { id: "handoff-fixture/handoff", name: "handoff" } });
+  expect(page?.runs).toEqual({ model: { id: "handoff-fixture/handoff", name: "handoff" }, effort: null });
 });
 
 it.each(["omo", "pi", "omp"])("shows a message to %s that went as words though it begins with the sign of its shell as it was written", async (id) => {

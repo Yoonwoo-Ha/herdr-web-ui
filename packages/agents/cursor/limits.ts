@@ -1,9 +1,9 @@
-import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import * as z from "zod/mini";
 import type { Account, Limits } from "../agent.ts";
 import { claims, configs, fromKeychain, homedir, readJson } from "../homes.ts";
 import { momentOf, Num, numberOf, shareOf } from "../numbers.ts";
+import { readStore } from "../stores.ts";
 
 const Claims = z.object({ sub: z.string().check(z.regex(/\S/)), exp: z.nullish(z.number()) });
 const Told = z.object({ authInfo: z.object({ email: z.string() }) });
@@ -15,10 +15,11 @@ interface SignIn { token: string; email: string | null; plan: string | null }
 function fromApp(): SignIn | null {
   const path = join(process.platform === "darwin" ? join(homedir(), "Library", "Application Support") : configs(), "Cursor", "User", "globalStorage", "state.vscdb");
   try {
-    using store = new Database(path, { readonly: true, create: false });
-    const value = (name: string): string | null => { const kept = store.query<{ value: unknown }, [string]>("SELECT value FROM ItemTable WHERE key = ? AND length(value) < 65536").get(`cursorAuth/${name}`)?.value; return typeof kept === "string" ? kept : null; };
-    const token = value("accessToken");
-    return token ? { token, email: value("cachedEmail"), plan: value("stripeMembershipType") } : null;
+    return readStore(path, (store) => {
+      const value = (name: string): string | null => { const kept = store.query<{ value: unknown }, [string]>("SELECT value FROM ItemTable WHERE key = ? AND length(value) < 65536").get(`cursorAuth/${name}`)?.value; return typeof kept === "string" ? kept : null; };
+      const token = value("accessToken");
+      return token ? { token, email: value("cachedEmail"), plan: value("stripeMembershipType") } : null;
+    });
   } catch { return null; }
 }
 

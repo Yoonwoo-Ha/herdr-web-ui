@@ -143,36 +143,69 @@ export function press(screen: Screen, { options: ids, text }: Choice): Press | n
   return own.length === 0 ? { at, text } : showsText(own, text) ? { at, key: "enter", last: true } : own.length === 1 && write === 0 ? { at, key: "ctrl+u" } : null;
 }
 
+const isRule = (line = ""): boolean => /^─{8,}$/.test(line);
 /**
- * omp's line to write on has six shapes, and a status over it or under it. A hint of omp's own is at the right, and what
- * it proposes to say next has the faint colour of the `π` the status starts with.
+ * Where omp's line to write on stands at the end of these: words go from the row `from` to before `to`, and all from `top` on is part of it.
+ * It has eight shapes, with the status over it or under it. The right end of that may be docked on the rule over it.
  */
+function lineOn(lines: readonly string[]): { top: number; from: number; to: number } | null {
+  const bow = lines.findLastIndex((line) => /^╰─(?: |$)/.test(line)), last = lines.length - 1;
+  // the rows of a box over its last one stand between its sides
+  if (bow > 0) return { top: lines.findLastIndex((line, at) => at < bow && !line.startsWith("│")), from: bow, to: last + 1 };
+  const isTop = (at: number): boolean => isRule(lines[at]) || (/^─{4,}[^─].*─$/.test(lines[at] ?? "") && lines[at + 1]!.startsWith("❯"));
+  const end = lines.findLastIndex((line, at) => at < last && line !== "");
+  let from = lines.findLastIndex((line, at) => at < last && /^[❯▎▐]/.test(line)), to = last, top = from;
+  if (isRule(lines[end])) { top = lines.findLastIndex((_, at) => at < end && isTop(at)); from = top + 1; to = end; } else {
+    // these two stand before each of its rows
+    while (/^[▎▐]/.test(lines[from] ?? "") && lines[from - 1]?.[0] === lines[from]![0]) from--;
+    top = isTop(from - 1) ? from - 1 : from;
+  }
+  return top >= 0 && (/ · .*\d%\/|◫/.test(lines[last]!) || (top < from && /\d%\/|◫/.test(lines[top]!))) ? { top, from, to } : null;
+}
+
+/** A hint of omp's own is at the right of its line, and what it proposes to say next has the faint colour of the `π` the status starts with. */
 export function input(screen: Screen): "empty" | "draft" | null {
   // a box that closes with a key has the keys
   const box = boxOn(linesOf(screen));
   if (box && (/^(?:Ask|Allow tool|Custom answer)\b/.test(box.title) || /⎋|\bEsc\b|\u{f12b7}/iu.test(box.parts.at(-1)!.at(-1) ?? ""))) return null;
   const tail = screen.trimEnd().split(/\r?\n/).slice(-12).map((row) => cells(row).filter(({ dim }) => !dim));
-  const words = (row: readonly Cell[]) => row.map(({ char }) => char).join("").trimEnd();
-  const lines = tail.map(words), bow = lines.findLastIndex((line) => /^╰─(?: |$)/.test(line)), status = tail.at(bow > 0 ? bow - 1 : -1)!;
-  const faint = status.find(({ char }) => !/[╭─ ]/.test(char));
-  const typed = (from: number, to = lines.length) => {
-    const own = tail.slice(from, to).map((row) => words(faint?.char === "π" && faint.color ? row.filter(({ color }) => color !== faint.color) : row).replace(/^(?:╰─|[❯▎▐])|─╯$/g, ""));
-    return own.join("").replace(/^ {10,}\S.*$/, "").trim() ? "draft" : "empty";
-  };
-  if (bow > 0) return lines[bow - 1]!.startsWith("│") ? "draft" : typed(bow);
-  // the other shapes have the status under them
-  if (!/ · .*\d%\/|◫/.test(lines.at(-1) ?? "")) return null;
-  const above = lines.slice(0, -1), end = above.findLastIndex(Boolean);
-  if (/^─{8,}$/.test(above[end] ?? "")) {
-    const top = above.findLastIndex((line, at) => at < end && /^─{8,}$/.test(line));
-    return top < 0 ? null : typed(top + 1, end);
-  }
-  const first = above.findLastIndex((line) => /^[❯▎▐]/.test(line));
-  return first < 0 ? null : typed(first, lines.length - 1);
+  const words = (row: readonly Cell[]) => row.map(({ char }) => char).join("").trimEnd(), at = lineOn(tail.map(words));
+  if (!at) return null;
+  const isUnder = at.to === tail.length;
+  if (isUnder && at.top < at.from - 1) return "draft";
+  const faint = tail.at(isUnder ? at.from - 1 : -1)!.find(({ char }) => !/[╭─ ]/.test(char));
+  const own = tail.slice(at.from, at.to).map((row) => words(faint?.char === "π" && faint.color ? row.filter(({ color }) => color !== faint.color) : row).replace(/^(?:╰─|[❯▎▐])|─╯$/g, ""));
+  return own.join("").replace(/^ {10,}\S.*$/, "").trim() ? "draft" : "empty";
+}
+
+/** Its head ends with its number. */
+const HEAD = /█ +v\d+\.\d/;
+/** What it says there itself before anybody has said anything, each once: a tip, the models to choose from, what is new in it, that there is a newer one, and that a new conversation has begun. */
+const OWN = [/^ *Tip: .*(?:\n.+)*/m, /^ Model scope: .*(?:\n.+)*/m, /^─{8,}\n What's New\n[^]*?\n─{8,}$/m, /^─{8,}\n Update Available\n[^]*?\n─{8,}$/m, /^ \S+ New session started$/m];
+/** A message has no sign of its own there, and so whatever else stands between the head and its line may be one. */
+export function unsaid(terminal: string): string | null {
+  const lines = linesOf(terminal.trimEnd()), at = lines.findLastIndex((line) => HEAD.test(line)), under = lines.slice(at + 1), line = lineOn(under);
+  return at >= 0 && line && input(terminal) !== null && !OWN.reduce((rest, own) => rest.replace(own, ""), under.slice(0, line.top).join("\n")).trim() ? lines.slice(at).join("\n") : null;
 }
 
 /** How many messages wait. They stand under what they wait for, with their number, over the line that says how to edit them. */
 export function queued(screen: Screen): number {
   const lines = linesOf(screen), end = lines.findLastIndex((line) => /^\s*└ .+ to edit$/.test(line)), over = lines.slice(0, Math.max(end, 0));
   return over.slice(over.findLastIndex((line) => !line.trim()) + 1).reduce((all, line) => all + Number(/^ \S.* · (\d+)$/.exec(line)?.[1] ?? 0), 0);
+}
+
+/**
+ * What it proposes to say next: alone in its line, right where words begin there, in the faint colour of the `π` the status starts
+ * with, and never bold, as a model that somebody names is drawn. null where the edge cuts it.
+ */
+export function suggestion(screen: Screen): string | null {
+  const rows = screen.trimEnd().split(/\r?\n/).slice(-12).map(cells), lines = rows.map((row) => row.map(({ char }) => char).join("").trimEnd()), at = lineOn(lines);
+  const faint = rows.map((row) => row.find(({ char }) => !/[╭─ ]/.test(char))).findLast((cell) => cell?.char === "π")?.color;
+  // what stands under it is the rest of a draft, or a list to choose from
+  if (!faint || !at || input(screen) === null || lines.slice(at.from + 1, at.to).some(Boolean)) return null;
+  const line = rows[at.from]!.slice(/^(?:╰─ |[❯▎▐] | )?/.exec(lines[at.from]!)![0].length);
+  // it may draw its cursor itself, and a frame around all that
+  if (line[0]?.inverse || (line[0]?.char === "▏" && line[0].color !== faint)) line.shift();
+  const own = line.slice(0, line.findLastIndex(({ char }) => !/[ ─╯▌]/.test(char)) + 1), words = own.map(({ char }) => char).join("");
+  return own.every(({ char, color, bold }) => char === " " || (color === faint && !bold)) && /^\S/.test(words) && /[\p{L}\p{N}]/u.test(words) && !/…$|^Queueing\b/.test(words) ? words : null;
 }

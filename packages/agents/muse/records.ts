@@ -1,20 +1,21 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Records } from "../agent.ts";
 import { homesFor } from "../homes.ts";
 import { goalIn, type Json, jsonlRecords, newestOf, planOf, type Place, shortenedBy, type Told, unescaped } from "../jsonl.ts";
+import { readStore } from "../stores.ts";
 import { openIn, ownRecord, SIDE } from "./owner.ts";
 
 /** Muse keeps what it has below the folder for data, a person's own or the one it was started with. */
 export const homes = async (running: Parameters<typeof homesFor>[0]): Promise<string[]> =>
   (await homesFor(running, join(".local", "share"), "XDG_DATA_HOME")).map(({ at }) => join(at, "muse"));
 
-/** Its own list of its conversations; null where there is none yet. */
-function index(home: string): Database | null {
+/** What its own list of its conversations says; undefined where there is none yet. */
+function inIndex<Result>(home: string, read: (list: Database) => Result): Result | undefined {
   const path = join(home, "session-index.db");
-  return existsSync(path) ? new Database(path, { readonly: true }) : null;
+  return existsSync(path) ? readStore(path, read) : undefined;
 }
 
 /** The one this process is in, with a side chat of it, then the ones its command names, this folder's, and all others by Muse's own list. One that was branched off and never opened has no folder there. */
@@ -23,9 +24,8 @@ const of: Records["of"] = async (running) => {
   const named = processes.flatMap(({ argv }) => argv.filter((_, at) => argv[at - 1] === "resume"));
   const found = places.flatMap((home) => {
     try {
-      using list = index(home);
-      return list?.query<{ path: string; at: number | null; named: number; here: number }, [string, string]>(`SELECT session_log_path AS path, updated_at_us AS at, session_id IN (SELECT value FROM json_each(?1)) AS named, workspace_root IS ?2 AS here
-        FROM sessions ${past ? "WHERE here " : ""}ORDER BY named DESC, here DESC, at DESC LIMIT ${past ? 100 : 40}`).all(JSON.stringify(named), folder) ?? [];
+      return inIndex(home, (list) => list.query<{ path: string; at: number | null; named: number; here: number }, [string, string]>(`SELECT session_log_path AS path, updated_at_us AS at, session_id IN (SELECT value FROM json_each(?1)) AS named, workspace_root IS ?2 AS here
+        FROM sessions ${past ? "WHERE here " : ""}ORDER BY named DESC, here DESC, at DESC LIMIT ${past ? 100 : 40}`).all(JSON.stringify(named), folder)) ?? [];
     } catch { return []; /* it is being written, or is another version's */ }
   });
   const paths = found.sort((a, b) => b.named - a.named || b.here - a.here || (b.at ?? 0) - (a.at ?? 0)).map(({ path }) => path).filter((path) => existsSync(path));
@@ -38,8 +38,7 @@ function about(record: string, lines: readonly Json[]): { resume: string; folder
   if (basename(dirname(dirname(record))) === "subagent" || lines.some((line) => line["payload_type"] === SIDE)) return null;
   let row: Json | null | undefined;
   try {
-    using list = index(join(record, "../../../../../.."));
-    row = list?.query<Json, [string]>("SELECT * FROM sessions WHERE session_id = ?").get(resume);
+    row = inIndex(join(record, "../../../../../.."), (list) => list.query<Json, [string]>("SELECT * FROM sessions WHERE session_id = ?").get(resume));
   } catch { /* its lines tell the folder too */ }
   const folder = row?.["workspace_root"] ?? root;
   return folder ? { resume, folder, title: row?.["session_name"] || row?.["effective_long_title"] || null } : null;

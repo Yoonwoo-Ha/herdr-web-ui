@@ -16,7 +16,7 @@ import { proving } from "./next-held.ts";
 
 /** A home of its own for a test, in which OmO's records are looked for too: where they lie is settled as their code is loaded. */
 const inHome = (test: (folder: string) => Promise<void>) => () => withTempDir("next-omo-", async (folder) => {
-  const before = process.env["HOME"], home = process.env["HOME"] = realpathSync(folder), of = spyOn(agentOf("omo")!.records!, "of").mockImplementation((running) => piRecords(".omo", undefined, join(home, ".omo", "agent", "sessions")).of(running));
+  const before = process.env["HOME"], home = process.env["HOME"] = realpathSync(folder), of = spyOn(agentOf("omo")!.records!, "of").mockImplementation((running) => piRecords(".omo", undefined, () => join(home, ".omo", "agent", "sessions")).of(running));
   try { await test(home); } finally { of.mockRestore(); if (before === undefined) delete process.env["HOME"]; else process.env["HOME"] = before; }
 });
 
@@ -87,7 +87,7 @@ it("keeps an OmO pane to the record its process holds, whatever its terminal sho
   renameSync(dir, `${dir}-before`);
   symlinkSync(`${dir}-before`, dir);
   rmSync(join(dir, "2026-12-28T00-00-00-000Z_two.jsonl"));
-  const [byWords] = await piRecords(".omo", undefined, dirname(dir)).of({ folder: cwd, processes: [], session: null });
+  const [byWords] = await piRecords(".omo", undefined, () => dirname(dir)).of({ folder: cwd, processes: [], session: null });
   hold("one");
   expect((await new Chats(runtime).read("p")).conversation).toBe(nameOf(byWords!));
   write("two", "Fix the login");

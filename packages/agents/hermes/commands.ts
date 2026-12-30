@@ -1,9 +1,9 @@
 import { dirname, join, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { readdir, realpath } from "node:fs/promises";
-import type { Command } from "../agent.ts";
+import type { Command, Running } from "../agent.ts";
 import { listed, own, skills, yaml } from "../commands.ts";
-import { STORE } from "./records.ts";
+import { homesOf } from "./homes.ts";
 
 const OWN = {
   approvals: "Set what it asks for before it acts", bg: "Run a prompt in a session of its own", branch: "Branch the conversation", btw: "Ask something aside while it works", clear: "Start a new conversation", compress: "Summarize the conversation to free context",
@@ -17,8 +17,9 @@ const OWN = {
 
 /** Written in small letters with a line between the words. */
 const plain = (name: string): string => name.toLowerCase().replace(/[ _]/g, "-").replace(/[^\p{L}\p{N}-]/gu, "").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
-export async function commands(folder = process.cwd()): Promise<Command[]> {
-  const home = dirname(STORE), config = await yaml(join(home, "config.yaml")), settings = Object(config["skills"]);
+export async function commands(folder = process.cwd(), processes: Running["processes"] = [], record?: string): Promise<Command[]> {
+  // its conversation stands in the folder that it runs with, whatever profile somebody has chosen since
+  const home = record ? dirname(record.slice(0, record.lastIndexOf("#"))) : (await homesOf({ processes }))[0]!, config = await yaml(join(home, "config.yaml")), settings = Object(config["skills"]);
   const values = (value: unknown): string[] => {
     if (Array.isArray(value)) return value.filter((one): one is string => typeof one === "string").map((one) => one.trim()).filter(Boolean);
     if (typeof value !== "string") return [];

@@ -48,7 +48,8 @@
   "model": {
    "id": "handoff-fixture/handoff",
    "name": "handoff"
-  }
+  },
+  "effort": null
  },
  "over": true
 }

@@ -1,9 +1,10 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Claim, Records, Running, Stretch } from "../agent.ts";
 import { homedir, settingsOf } from "../homes.ts";
 import { endedOf, type Json, type Line, type NoteKind, PAGE, patched, rowsBefore, stretch, titled, type Told } from "../jsonl.ts";
+import { readStore } from "../stores.ts";
 import { begunIn, Work } from "../work.ts";
 
 /**
@@ -51,8 +52,7 @@ export async function selected(running: Running, id: string): Promise<Claim> {
     const file = database(path);
     if (!file) continue;
     try {
-      using store = new Database(file, { readonly: true });
-      if (store.query(`SELECT 1 FROM ${sessionsIn(store)} WHERE id = ?`).get(id)) matches.add(file);
+      if (readStore(file, (store) => store.query(`SELECT 1 FROM ${sessionsIn(store)} WHERE id = ?`).get(id))) matches.add(file);
     } catch { /* a stale or migrating store does not hide another valid store */ }
   }
   const [path] = matches;
@@ -65,11 +65,10 @@ const of: Records["of"] = async (running) => {
     const path = database(candidate);
     if (!path) continue;
     try {
-      using store = new Database(path, { readonly: true });
       const argv = processes.flatMap(({ argv }) => argv), named = [session, ...argv.filter((_, at) => /^(?:-s|--session)$/.test(argv[at - 1] ?? ""))];
-      const rows = store.query<{ id: string }, [string, string]>(
+      const rows = readStore(path, (store) => store.query<{ id: string }, [string, string]>(
         `SELECT id FROM ${sessionsIn(store)} ORDER BY id IN (SELECT value FROM json_each(?)) DESC, directory = ? DESC, parent_id IS NULL DESC, time_updated DESC LIMIT 40`,
-      ).all(JSON.stringify(named), folder);
+      ).all(JSON.stringify(named), folder));
       found.push(...rows.map(({ id }) => `${path}#${id}`));
     } catch { /* another store may still be readable */ }
   }
@@ -152,8 +151,10 @@ function firstRows(store: Database, id: string, undone: string | undefined, fold
 }
 
 function conversation<Result>(record: string, read: (rows: Rows, undone: string | undefined) => Result): Result {
-  const cut = record.lastIndexOf("#"), id = record.slice(cut + 1);
-  using store = new Database(record.slice(0, cut), { readonly: true });
+  const cut = record.lastIndexOf("#");
+  return readStore(record.slice(0, cut), (store) => saidIn(store, record.slice(cut + 1), read));
+}
+function saidIn<Result>(store: Database, id: string, read: (rows: Rows, undone: string | undefined) => Result): Result {
   const session = store.query<{ revert: string | null; directory: string }, [string]>(`SELECT revert, directory FROM ${sessionsIn(store)} WHERE id = ?`).get(id);
   const undone = JSON.parse(session?.revert ?? "null")?.messageID as string | undefined;
   if (isFirst(store)) return read(firstRows(store, id, undone, session?.directory ?? "/"), undone);
@@ -230,8 +231,7 @@ export const records: Records = {
   })),
   helper(record, task) {
     const cut = record.lastIndexOf("#"), path = record.slice(0, cut);
-    using store = new Database(path, { readonly: true });
-    return Promise.resolve(store.query(`SELECT 1 FROM ${sessionsIn(store)} WHERE id = ? AND parent_id = ?`).get(task, record.slice(cut + 1)) ? `${path}#${task}` : null);
+    return Promise.resolve(readStore(path, (store) => store.query(`SELECT 1 FROM ${sessionsIn(store)} WHERE id = ? AND parent_id = ?`).get(task, record.slice(cut + 1))) ? `${path}#${task}` : null);
   },
   ran: (record) => Promise.resolve(conversation(record, (rows) => {
     const modelIn = (value: Json | undefined): unknown => value?.["model"]?.id ?? value?.["modelID"], heldBy = ({ tokens }: Json): number => (tokens?.input ?? 0) + (tokens?.cache?.read ?? 0) + (tokens?.cache?.write ?? 0);
@@ -250,18 +250,16 @@ export const records: Records = {
   mark: async (record) => conversation(record, markOf),
   first(record) {
     const cut = record.lastIndexOf("#"), id = record.slice(cut + 1);
-    using store = new Database(record.slice(0, cut), { readonly: true });
-    const seq = isFirst(store) ? store.query<{ at: number }, [string]>(`SELECT time_created * ${TIES} AS at FROM message WHERE session_id = ? ORDER BY time_created LIMIT 1`).get(id)?.at : store.query<{ at: number }, [string]>("SELECT seq AS at FROM session_message WHERE session_id = ? AND type = 'user' ORDER BY seq LIMIT 1").get(id)?.at;
-    const said = seq === undefined ? undefined : conversation(record, (rows) => rows(seq, seq + (isFirst(store) ? TIES : 1), -1)).flatMap(({ value }) => tell(value)).find((item) => item.type === "user");
+    const from = readStore(record.slice(0, cut), (store) => store.query<{ at: number; ties: number }, [string]>(isFirst(store) ? `SELECT time_created * ${TIES} AS at, ${TIES} AS ties FROM message WHERE session_id = ? ORDER BY time_created LIMIT 1` : "SELECT seq AS at, 1 AS ties FROM session_message WHERE session_id = ? AND type = 'user' ORDER BY seq LIMIT 1").get(id));
+    const said = from ? conversation(record, (rows) => rows(from.at, from.at + from.ties, -1)).flatMap(({ value }) => tell(value)).find((item) => item.type === "user") : undefined;
     // a command that somebody began with says nothing of what it is about
     return Promise.resolve(said && "text" in said && /^\s*[^\s/!]/.test(said.text) ? titled(said.text) : null);
   },
   about(record) {
     const cut = record.lastIndexOf("#"), resume = record.slice(cut + 1);
-    using store = new Database(record.slice(0, cut), { readonly: true });
-    const row = store.query<{ folder: string; title: string | null; at: number }, [string]>(
+    const row = readStore(record.slice(0, cut), (store) => store.query<{ folder: string; title: string | null; at: number }, [string]>(
       `SELECT directory AS folder, title, time_updated AS at FROM ${sessionsIn(store)} WHERE id = ?1 AND parent_id IS NULL AND EXISTS (SELECT 1 FROM ${isFirst(store) ? "message WHERE session_id = ?1 AND json_extract(data, '$.role')" : "session_message WHERE session_id = ?1 AND type"} = 'user')`,
-    ).get(resume);
+    ).get(resume));
     const title = row && (row.title || conversation(record, (rows) => rows(0, Infinity, -1).flatMap(({ value }) => tell(value)).find((item) => item.type === "user"))?.text);
     return Promise.resolve(row && title ? { ...row, resume, title: titled(title) } : null);
   },

@@ -1,22 +1,24 @@
-import { Database } from "bun:sqlite";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { Records } from "../agent.ts";
 import { seen } from "../pi/records.ts";
 import { closed, type Json, type Line, PAGE, patched, rowsBefore, stretch, titled, type Told } from "../jsonl.ts";
+import { readStore } from "../stores.ts";
+import { homesOf, profilesBeside } from "./homes.ts";
+import { columnsIn, isHelpers, lastOf, pastIn } from "./past.ts";
 
-/** Hermes keeps all conversations in one database, a row for each message. A record is named `<database>#<conversation>`. */
-export const STORE = join(process.env["HERMES_HOME"] || (process.platform === "win32" ? join(process.env["LOCALAPPDATA"] ?? homedir(), "hermes") : join(homedir(), ".hermes")), "state.db");
-
-const of: Records["of"] = ({ folder, processes, session }) => {
-  try {
-    using store = new Database(STORE, { readonly: true });
-    const named = [session, ...processes.flatMap(({ argv }) => argv.filter((_, at) => /^(?:-r|--resume)$/.test(argv[at - 1] ?? "")))];
-    const rows = store.query<{ id: string }, [string, string]>(
-      "SELECT id FROM sessions ORDER BY id IN (SELECT value FROM json_each(?)) DESC, cwd IS ? DESC, source IN ('cli', 'tui') DESC, max(started_at, coalesce(last_activity_at, 0)) DESC LIMIT 40",
-    ).all(JSON.stringify(named), folder);
-    return Promise.resolve(rows.map(({ id }) => `${STORE}#${id}`));
-  } catch { return Promise.resolve([]); }
+/** Hermes keeps all conversations of a home in one database, a row for each message. A record is named `<database>#<conversation>`. */
+const of: Records["of"] = async (running) => {
+  const { folder, processes, session, past } = running, named = [session, ...processes.flatMap(({ argv }) => argv.filter((_, at) => /^(?:-r|--resume)$/.test(argv[at - 1] ?? "")))];
+  const found = (await homesOf(running)).flatMap((home) => {
+    const path = join(home, "state.db");
+    try {
+      return readStore(path, (store) => past ? pastIn(store, folder) : store.query<{ id: string }, [string, string]>(
+        `SELECT id FROM sessions ORDER BY id IN (SELECT value FROM json_each(?)) DESC, cwd IS ? DESC, source IN ('cli', 'tui') DESC, ${columnsIn(store).has("last_activity_at") ? "max(started_at, coalesce(last_activity_at, 0))" : "started_at"} DESC LIMIT 40`,
+      ).all(JSON.stringify(named), folder).map(({ id }) => id)).map((id) => `${path}#${id}`);
+    } catch { return []; }
+  });
+  const isNamed = (record: string): boolean => named.includes(record.slice(record.lastIndexOf("#") + 1));
+  return [...found.filter(isNamed), ...found.filter((record) => !isNamed(record))].slice(0, 40);
 };
 
 const parsed = (json: string): Json | null => {
@@ -24,6 +26,14 @@ const parsed = (json: string): Json | null => {
 };
 
 const inputOf = (given: string | Json): Json => typeof given === "string" ? parsed(given) ?? { arguments: given } : given;
+
+/** The tools that a call uses. One that is loaded only when it is used goes by way of another, which may be told several at once. */
+function toolsOf(call: Json): { name: string; input: Json }[] {
+  const { name, arguments: given } = call["function"] as { name: string; arguments: string }, input = inputOf(given), calls = name === "tool_call" ? inputOf(input["calls"] ?? {}) : null, inner = (Array.isArray(calls) ? calls : []) as Json[];
+  return inner.length > 0 && inner.every((one) => one?.["name"]) ? inner.map((one) => ({ name: String(one["name"]), input: inputOf(one["arguments"] ?? {}) })) : [{ name, input }];
+}
+/** Such a call has one id for all of them, and gets one answer. */
+const partOf = (call: string, n: number): string => n === 0 ? call : `${call}/${n}`;
 
 const EDITS = /^(?:write_file|patch)$/;
 /** A patch says in its first list all that it touched, in the others which of those it made or took away, and what it moved among the changes. */
@@ -46,20 +56,21 @@ function saidBy(row: Json): Told[] {
       return [
         ...reasoning ? [{ type: "thinking" as const, at, text: reasoning }] : [],
         ...text ? [row["display_kind"] === "failed_turn" ? { type: "note" as const, at, text, failed: true as const } : { type: "text" as const, at, text }] : [],
-        ...(called ?? []).map((call): Told => {
-          const { name, arguments: given } = call["function"] as { name: string; arguments: string }, input = inputOf(given);
-          // a tool that is loaded only when it is called, called by way of another
-          const calls = name === "tool_call" ? inputOf(input["calls"] ?? {}) : null, [inner, ...more] = (Array.isArray(calls) ? calls : []) as Json[];
-          const made = inner && more.length === 0 ? { name: String(inner["name"]), input: inputOf(inner["arguments"] ?? {}) } : { name, input };
-          return { type: "call", at, call: call["id"], ...made, ...EDITS.test(made.name) && { edits: [made.input["path"]] } };
-        }),
+        ...(called ?? []).flatMap((call) => toolsOf(call).map(({ name, input }, n): Told => ({ type: "call", at, call: partOf(call["id"], n), name, input, ...EDITS.test(name) && { edits: [input["path"]] } }))),
         ...called?.length ? [] : [{ type: "over" as const }],
       ];
     }
     case "tool": {
       // under the answer, one line of JSON, Hermes may write what else the model should know. A service that is connected answers with a list
-      const said = parsed(text) ?? parsed(text.split("\n")[0]!), code = said?.["exit_code"], failed = [said, ...Array.isArray(said?.["results"]) ? said["results"] as (Json | null)[] : []].some((one) => one?.["error"]);
-      return [{ type: "answer", call: row["tool_call_id"], ok: !code && !failed && !/^\[Tool execution (?:cancelled|skipped)/.test(text), text: typeof code === "number" ? [said!["output"], said!["error"]].filter(Boolean).join("\n") : text, edits: editedBy(said ?? {}) }];
+      const said = parsed(text) ?? parsed(text.split("\n")[0]!), results = Array.isArray(said?.["results"]) ? said["results"] as (Json | null)[] : [], code = said?.["exit_code"], uses = Array.from({ length: row["uses"] ?? 1 }, (_, n) => n);
+      const answer = (n: number, ok: boolean, text: string): Extract<Told, { type: "answer" }> => ({ type: "answer", call: partOf(row["tool_call_id"], n), ok, text });
+      if (row["tool_name"] === "tool_call" && results.length > 0) return uses.map((n) => {
+        const own = results.find((one) => one?.["index"] === n) ?? { error: "" }, came = own["error"] ?? own["response"] ?? "";
+        return answer(n, !("error" in own), typeof came === "string" ? came : JSON.stringify(came));
+      });
+      const failed = [said, ...results].some((one) => one?.["error"]), ok = !code && !failed && !/^\[Tool execution (?:cancelled|skipped)/.test(text);
+      // what became of all of them at once is told of the first
+      return uses.map((n) => n > 0 ? answer(n, ok, "") : { ...answer(n, ok, typeof code === "number" ? [said!["output"], said!["error"]].filter(Boolean).join("\n") : text), edits: editedBy(said ?? {}) });
     }
     default: return [];
   }
@@ -79,29 +90,34 @@ const SAID = "FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 
 
 function conversation<Result>(record: string, read: (rows: (from: number, to: number, most: number) => Line[]) => Result): Result {
   const cut = record.lastIndexOf("#"), id = record.slice(cut + 1);
-  using store = new Database(record.slice(0, cut), { readonly: true });
-  const query = store.query<Json, [string, number, number, number]>(`SELECT * ${SAID} AND id >= ? AND id < ? ORDER BY id DESC LIMIT ?`);
-  return read((from, to, most) => query.all(id, from, to, most).reverse().map((value) => ({ at: value["id"], end: value["id"] + 1, value })));
+  return readStore(record.slice(0, cut), (store) => {
+    const query = store.query<Json, [string, number, number, number]>(`SELECT * ${SAID} AND id >= ? AND id < ? ORDER BY id DESC LIMIT ?`);
+    return read((from, to, most) => {
+      const several = new Map<string, number>();
+      return query.all(id, from, to, most).reverse().map((value) => {
+        for (const [call, uses] of severalIn(value)) several.set(call, uses);
+        const uses = several.get(value["tool_call_id"]);
+        // some models give a later call the same id: with this count its answer would be of tools that are not there, and no page would end before it
+        several.delete(value["tool_call_id"]);
+        return { at: value["id"], end: value["id"] + 1, value: uses ? { ...value, uses } : value };
+      });
+    });
+  });
+}
+/** By its id how many tools a call of this row uses, where those are several: an answer does not tell that where all of them failed at once. */
+function severalIn(row: Json): [call: string, uses: number][] {
+  if (!row["tool_calls"]?.includes('"tool_call"')) return [];
+  try { return ((parsed(row["tool_calls"]) ?? []) as Json[]).flatMap((call) => { const uses = toolsOf(call).length; return uses > 1 ? [[call["id"], uses]] : []; }); } catch { return []; }
 }
 
 const END = Number.MAX_SAFE_INTEGER;
 
-/** Whether something was said in what followed this session: Hermes opens that in its place, unless it is a branch, a helper's or a fresh start, which name this one. */
-function wentOn(store: Database, id: string): boolean {
-  const after = store.query<Json, [string]>("SELECT id, model_config, EXISTS (SELECT 1 FROM messages WHERE session_id = sessions.id) AS said FROM sessions WHERE parent_session_id = ? AND source <> 'tool' ORDER BY started_at DESC, id DESC");
-  for (let at: string | undefined = id, steps = 0; at !== undefined && steps < 32; steps += 1) {
-    const next: Json | undefined = after.all(at).find((row) => { const how = parsed(row["model_config"] || "null"); return !["_branched_from", "_delegate_from", "_reset_from"].some((kind) => how?.[kind] === at); });
-    if (next?.["said"]) return true;
-    at = next?.["id"];
-  }
-  return false;
-}
-
 export const records: Records = {
   async reported(running, { kind, value }) {
     if (kind !== "id") return;
-    const path = `${STORE}#${value}`;
-    return (await of(running)).includes(path) ? path : { begun: path };
+    const homes = await homesOf(running), all = [...homes, ...await profilesBeside(homes)].map((home) => join(home, "state.db"));
+    const store = all.find((path) => { try { return readStore(path, (store) => store.query("SELECT 1 FROM sessions WHERE id = ?").get(value) !== null); } catch { return false; } });
+    return store ? `${store}#${value}` : { begun: `${all[0]!}#${value}` };
   },
   of,
   read: (record, from = {}) => Promise.resolve(conversation(record, (rows) => {
@@ -121,32 +137,29 @@ export const records: Records = {
   detail: (record, entry) => Promise.resolve(conversation(record, (rows) => {
     const [at, index] = entry.split(".").map(Number) as [number, number], call = rows(at, at + 1, 1).flatMap(({ value }) => tell(value))[index];
     if (call?.type !== "call") return null;
-    const answer = rows(at, END, -1).flatMap(({ value }) => value["role"] === "tool" && value["tool_call_id"] === call.call ? tell(value) : [])[0];
+    const answer = rows(at, END, -1).flatMap(({ value }) => value["role"] === "tool" && call.call.startsWith(value["tool_call_id"]) ? tell(value) : []).find((item) => item.type === "answer" && item.call === call.call);
     return { given: call.input, answer: answer?.type === "answer" ? answer.text : null };
   })),
   // a row stays as it was written, and is only taken back later
   mark(record) {
     const cut = record.lastIndexOf("#");
-    using store = new Database(record.slice(0, cut), { readonly: true });
-    return Promise.resolve(store.query(`SELECT count(*), max(id) ${SAID}`).values(record.slice(cut + 1)).join());
+    return Promise.resolve(readStore(record.slice(0, cut), (store) => store.query(`SELECT count(*), max(id) ${SAID}`).values(record.slice(cut + 1)).join()));
   },
   first(record) {
     const cut = record.lastIndexOf("#");
-    using store = new Database(record.slice(0, cut), { readonly: true });
-    // a command that somebody began with says nothing of what it is about
-    for (const row of store.query<Json, [string]>(`SELECT * ${SAID} AND role = 'user' ORDER BY id`).iterate(record.slice(cut + 1))) {
-      const said = tell(row).find((item) => item.type === "user");
-      if (said && "text" in said && /^\s*[^\s/!]/.test(said.text)) return Promise.resolve(titled(said.text));
-    }
-    return Promise.resolve(null);
+    return Promise.resolve(readStore(record.slice(0, cut), (store) => {
+      // a command that somebody began with says nothing of what it is about
+      for (const row of store.query<Json, [string]>(`SELECT * ${SAID} AND role = 'user' ORDER BY id`).iterate(record.slice(cut + 1))) {
+        const said = tell(row).find((item) => item.type === "user");
+        if (said && "text" in said && /^\s*[^\s/!]/.test(said.text)) return titled(said.text);
+      }
+      return null;
+    }));
   },
   about(record) {
-    const cut = record.lastIndexOf("#"), resume = record.slice(cut + 1);
-    using store = new Database(record.slice(0, cut), { readonly: true });
-    const row = store.query<Json, [string]>("SELECT *, max(started_at, coalesce(last_activity_at, 0)) AS at FROM sessions WHERE id = ? AND source IN ('cli', 'tui')").get(resume);
-    // a helper's, and one Hermes opens another for
-    if (parsed(row?.["model_config"] || "null")?.["_delegate_from"] || wentOn(store, resume)) return Promise.resolve(null);
-    const title = row?.["title"] || conversation(record, (rows) => rows(0, END, -1).flatMap(({ value }) => tell(value)).find((item) => item.type === "user"))?.text;
-    return Promise.resolve(row?.["cwd"] && title ? { resume, folder: row["cwd"], title: titled(title), at: row["at"] * 1000 } : null);
+    const cut = record.lastIndexOf("#"), resume = record.slice(cut + 1), row = readStore(record.slice(0, cut), (store) => store.query<Json, [string]>("SELECT * FROM sessions WHERE id = ?").get(resume));
+    if (!row || isHelpers(row)) return Promise.resolve(null);
+    const title = row["title"] || conversation(record, (rows) => rows(0, END, -1).flatMap(({ value }) => tell(value)).find((item) => item.type === "user"))?.text;
+    return Promise.resolve(row["cwd"] && title ? { resume, folder: row["cwd"], title: titled(title), at: lastOf(row) * 1000 } : null);
   },
 };
