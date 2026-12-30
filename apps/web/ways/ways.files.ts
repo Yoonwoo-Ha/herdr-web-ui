@@ -734,6 +734,10 @@ export const FILE_WAYS: Ways = {
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
     await swipe(60);
     await see(box.getByRole("heading", { name: "Words" }));
+    // the browser is left no turn of it, and goes back to no page over the box
+    const keeps = (): Promise<unknown> => page.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorX");
+    equal(await keeps(), "none");
+    await page.evaluate("{ globalThis.left = 0; addEventListener('wheel', (event) => { if (!event.defaultPrevented) globalThis.left++; }); }");
     // there is none behind the last one, and nobody leaves the page by that
     const url = page.url();
     await swipe(60);
@@ -741,6 +745,9 @@ export const FILE_WAYS: Ways = {
     await swipe(-60);
     await see(box.getByRole("img", { name: "b.svg" }));
     equal(page.url(), url);
+    equal(await page.evaluate("left"), 0);
+    await page.mouse.move(200, 400);
+    await until(async () => await keeps() !== "none");
   } },
   "a picture in a file box that is none says so, and a very long one is seen whole": { async walk({ page, pc, open }) {
     pc.files.set(`${SHOP}/broken.png`, "no picture");

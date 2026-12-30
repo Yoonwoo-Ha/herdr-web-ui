@@ -106,7 +106,7 @@ export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }
   useEffect(() => swiped(column.current!, (by) => {
     const { tabs, front } = now.current, next = tabs[tabs.indexOf(front!) + by];
     if (next) change(workspace, (all) => withFront(all, next.id));
-  }, (at) => { const { tabs, front } = now.current; return tabs.length > 1 && at.closest<HTMLElement>("[data-box]")?.dataset["box"] === String(front?.id); }), [workspace]);
+  }, (at) => { const { front } = now.current; return /* also for one alone: a browser would go back a page */ at.closest<HTMLElement>("[data-box]")?.dataset["box"] === String(front?.id); }), [workspace]);
   return <OpenFiles.Provider value={open}>
     <Edge way="across" label={t.widthOfBoxes} size={size} least={(room) => room / 4} most={(room) => room * 3 / 4} resize={resize}
       className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />

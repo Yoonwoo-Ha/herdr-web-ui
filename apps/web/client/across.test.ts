@@ -17,6 +17,11 @@ test("another swipe counts after a rest, and also while the one before runs out"
   expect(led(turns(new Swipe(), [...one.slice(0, 16), ...one, ...one]))).toEqual([1, 1, 1]);
 });
 
+test("no turn of a swipe is left to the browser, which would go back a page by it", () => {
+  expect(turns(new Swipe(), back.map(([x]) => [x, 0] as const)).includes(null)).toBe(false);
+  expect(turns(new Swipe(), [[-1, 0], [-1, 0], [-2, 1]])).toEqual([0, 0, 0]);
+});
+
 test("what goes down, makes larger, is too short or is not allowed there is left to what lies there", () => {
   expect(turns(new Swipe(), [[1, 9], [9, 30], [40, 30], [80, 2]])).toEqual([null, null, null, null]);
   expect(led(turns(new Swipe(), [[10, 0], [20, 1], [10, 0]]))).toEqual([]);
