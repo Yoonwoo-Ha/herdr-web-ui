@@ -94,16 +94,9 @@ A start whose answer was lost is listed apart, for the person to check that pane
 After an interruption, use **Earlier sessions** to reopen OmO once its copy on herdr-core has ended.
 Ovis cannot target the recorded herdr socket with OmO's shell launcher, so it leaves this step to you.
 
-The journal has one lock, `flock(2)` on `runtime-move-<port>.journal.lock` beside it (`apps/host/services/machines/runtime-move-journal.ts`),
-so servers that reach the state folder by another path or from another namespace still share it.
-A move holds it from its first save to its outcome, and a reopen while it runs, so a journal whose lock
-is held belongs to a live writer: nothing settles it, sets it aside or starts a move over it, and other
-servers show a move in progress. The kernel frees it when that server dies, and the next server to read
-the journal settles it, an idle one included. Setting a result aside takes the lock and names the move
-it showed (a DELETE carries that journal id); another move there now is looked at again, never set aside.
-A new move sets the last result aside only once its plan and the earlier-terminal check hold. A journal that cannot be read is kept and shown
-as a result; a new move sets it aside, never deleted.
-Settings > Runtime keeps the result reachable while an earlier move's terminals still run there.
+Settings → Runtime keeps the result available while earlier terminals still run.
+The [recovery tests](../apps/host/services/machines/runtime-move-service.test.ts) cover an interrupted
+move and the [journal](../apps/host/services/machines/runtime-move-journal.ts) records its outcome.
 
 To go back after a move, switch the runtime to herdr in Settings: herdr's workspaces, tabs and
 shells are where they were, but the agents the move ended there stay ended (their conversations
@@ -111,13 +104,9 @@ run on herdr-core); end those on herdr-core first, then reopen them in herdr fro
 
 ## One move at a time
 
-Two Ovis servers can serve one herdr session: the installed one and one started from a checkout, say. Only one
-moves it at a time: each takes an `flock(2)` lock on `runtime-move.lock` in the folder of that session's
-socket (`apps/host/services/machines/runtime-move-lock.ts`), and a second server is refused (409 `already_moving`) while the
-holder lives. Where the lock cannot be taken safely, no move starts (409 `move_lock_unsafe`). The server
-also listens on `runtime-move.sock`, the lock of the previous Ovis version, so such a server sees the move;
-two servers of that version can still race to remove a dead holder's socket file, so the guarantee holds
-once every Ovis on the PC runs this version. Moves run on Linux and macOS only.
+A second server cannot start a move while the first holds the session lock. If you see
+`already_moving`, check the other server. If the lock is unsafe, Ovis refuses the move.
+Update all Ovis instances on the PC for [consistent locking](../apps/host/services/machines/runtime-move-lock.test.ts).
 
 ## On another PC
 

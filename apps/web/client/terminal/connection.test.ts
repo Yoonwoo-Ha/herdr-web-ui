@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, jest, spyOn } from "bun:test";
 import type { TerminalWord } from "../../../../packages/wire/v1.ts";
-import { TerminalConnection } from "./connection.ts";
+import { type Screen, TerminalConnection } from "./connection.ts";
 
 /** What was typed into the terminal, whether an agent runs there, which question the list of its PC tells of (undefined: that is not here), and whether the screen asks for a password. */
 let typed: string, agent: boolean, question: string | null | undefined, hides: boolean;
@@ -62,7 +62,7 @@ afterEach(() => { for (const one of lines.splice(0)) one.close(); clock.mockRese
 
 /** All that a test opened: one that is left open would find in the next test that the machine slept, and begin all anew there. */
 const lines: TerminalConnection[] = [];
-const opens = (left?: number): void => { line = new TerminalConnection("/v1/panes/p/terminal", { show: async () => {}, print: async () => {}, resized() {} }, { columns: 80, rows: 24 }, 0, "alone", { hasAgent: () => agent, hides: () => hides, question: () => question }, left); lines.push(line); };
+const opens = (left?: number, screen: Screen = { show: async () => {}, print: async () => {}, resized() {} }): void => { line = new TerminalConnection("/v1/panes/p/terminal", screen, { columns: 80, rows: 24 }, 0, "alone", { hasAgent: () => agent, hides: () => hides, question: () => question }, left); lines.push(line); };
 const there = async (): Promise<void> => { while (line.line().state !== "live" || !line.line().caught) await Bun.sleep(1); };
 /** Each of these is a key, but `whole` ones are a line that is sent. */
 const press = (keys: readonly string[], { secret = false, whole = false } = {}): void => { for (const key of keys) line.type(new TextEncoder().encode(key), secret, whole); };
@@ -788,3 +788,37 @@ it("tells nothing of what had arrived before a silent line was left, once the ne
     expect([typed.slice(had.length), told]).toEqual(arrived ? ["ls", []] : ["", ["ls"]]);
   }
 }, 10_000);
+
+it("delivers a snapshot once and appends live PTY bytes without decoding split UTF-8 or escape sequences", async () => {
+  line.close();
+  const snapshots: number[][] = [], appended: number[][] = [];
+  opens(undefined, {
+    show: async (_grid, _whose, bytes) => { snapshots.push([...bytes]); },
+    print: async bytes => { appended.push([...bytes]); },
+    resized() {},
+  });
+  await there();
+  const socket = sockets.at(-1)!;
+  const parts = [[0xe2], [0x82, 0xac, 0x1b], [0x5b, 0x4b, 0]];
+  for (const bytes of parts) socket.onmessage!({ data: Uint8Array.from(bytes).buffer });
+  expect(snapshots).toEqual([[36, 32]]);
+  expect(appended).toEqual(parts);
+});
+
+it("refuses keystrokes and queued Enter in observe mode and after the pane ends", () => {
+  const socket = sockets.at(-1)!;
+  const refused = () => {
+    for (const byte of [65, 13, 3]) expect(line.type(Uint8Array.of(byte), false)).toBe(false);
+    expect(line.line().held).toBeNull();
+  };
+  socket.says({ type: "here", mark: "one", typed: null, goes_on: false, types: false });
+  expect(line.line().types).toBe(false);
+  refused();
+  for (const why of ["exited", "gone", "taken"] as const) {
+    socket.says({ type: "here", mark: "one", typed: null, goes_on: false, types: true });
+    expect(line.line().types).toBe(true);
+    socket.says({ type: "end", why });
+    expect(line.line().state).toBe(why);
+    refused();
+  }
+});

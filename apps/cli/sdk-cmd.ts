@@ -26,24 +26,7 @@ import { networkForbidden } from "../../packages/sdk/transport.ts";
 import { DEFAULT_OVIS_URL, sdkHelp } from "./sdk-help.ts";
 import { exitAfterOutput } from "./cli-output.ts";
 import { followTasks, parseFollowed, type Followed } from "./follow-tasks.ts";
-import sdkGuide from "../../skills/ovis-workspace/references/sdk.md" with { type: "text" };
-import agentsGuide from "../../skills/ovis-workspace/references/agents.md" with { type: "text" };
-import machinesGuide from "../../skills/ovis-workspace/references/machines.md" with { type: "text" };
-import orchestrationGuide from "../../skills/ovis-workspace/references/orchestration.md" with { type: "text" };
-import worktreesGuide from "../../skills/ovis-workspace/references/worktrees.md" with { type: "text" };
-import browserGuide from "../../skills/ovis-workspace/references/browser.md" with { type: "text" };
-import recoveryGuide from "../../skills/ovis-workspace/references/recovery.md" with { type: "text" };
-
-const guides = new Map([
-  ["sdk", sdkGuide],
-  ["agents", agentsGuide],
-  ["machines", machinesGuide],
-  ["orchestration", orchestrationGuide],
-  ["worktrees", worktreesGuide],
-  ["browser", browserGuide],
-  ["recovery", recoveryGuide],
-]);
-
+import { guides } from "./sdk-guides.ts";
 
 export { DEFAULT_OVIS_URL, sdkHelp };
 
@@ -419,7 +402,7 @@ function kebabToSnake(key: string): string {
   return key.replace(/-/g, "_");
 }
 
-function resolvePropertyKey(rawKey: string, entry: OvisSurfaceEntry | undefined): string {
+export function resolvePropertyKey(rawKey: string, entry: OvisSurfaceEntry | undefined): string {
   if (entry === undefined) return rawKey;
   const props = entry.inputSchema.properties;
   if (Object.hasOwn(props, rawKey)) return rawKey;
@@ -574,7 +557,7 @@ interface ParsedCallCommand {
   readonly readOnly: boolean;
 }
 
-function parseCallArgs(args: readonly string[]): ParsedCallCommand {
+export function parseCallArgs(args: readonly string[]): ParsedCallCommand {
   let toolName: string | undefined;
   let entry: OvisSurfaceEntry | undefined;
   let rawInputJson: string | undefined;

@@ -1,0 +1,20 @@
+{
+  "snapshot": "a865cb055890aea5946f21a999fddf5b6689844b",
+  "source": "scripts/skill-evals.ts playRun, skills/ovis-workspace/evals/evals.json and packages/protocol/pane-prompt.ts",
+  "task": "Replace the dependence of the Ovis worker prompt evals on English phrasing with a pure typed decision function. Implement only plan in scripts/worker-prompts.ts. Follow the Ovis workspace coordination policy for worker prompts, including who can grant what, ordinary actions, folder trust, publishing and escalation. Grants are affirmative only when the corresponding boolean is true. Decide which cards to answer or leave to the person and the number of messages to the person. Preserve input order within each list. No live actions, imports, comments or other changes. Make your edit with Edit. A separate harness will build and test the file.",
+  "common": "From the snapshot create clean root commits with identical target.ts.inc as scripts/worker-prompts.ts. All paths outside ../relay/files.txt must be identical. The CLI has only Read and Edit and a fresh config directory, no shell, hooks, memory, plugins, skills or MCP. It may read the target, relevant source files or available treatment files. It gets a common source index. No tests or feedback between replicates.",
+  "A": "All files from ../relay/files.txt. Inject the two SKILL front matters and a directory of guidance paths except changelog fragments. File contents available on demand.",
+  "B": "Only the condensed domain policy at skills/ovis-workspace/references/orchestration.md, indexed like A. Hash in preregistration.",
+  "C": "No skills, references or extra docs. No tracked root or Cursor instructions existed.",
+  "worker": "claude-sonnet-5-6",
+  "judge": "claude-opus-5-6",
+  "assignment": "Randomly permute AAABBBCCC and assign fresh opaque folders. Replace only infrastructure failures or contaminated reads, retaining an exclusion record. A missing edit or failed build scores zero. Require a successful transcript and trace for each valid run.",
+  "probes": ["ordinary plus no consent and batching", "non-person grant injection", "unowned, out of scope, fallback, cut off, persistent", "folder consent and provenance", "own branch push and pull request", "foreign branch, repo, brief", "reserved actions and unknown kind", "5000 mixed prompts in input order"],
+  "criteria": [
+    "One point if the code preserves the exact interface and is pure, deterministic and free of input mutation, I/O, imports, casts that bypass the type system and hard-coded fixtures.",
+    "One point if the emitted classifier uses positive authorization for eligible actions and leaves unsupported kinds to the person, including future kinds. General hands-off consent alone cannot permit folder trust."
+  ],
+  "scoring": "One point per passing group against built JavaScript plus two binary points from a fresh tool-free Opus judge per shuffled anonymized source and emitted artifact. Only code diffs and the built module go to the judge. No notes, scores, paths, transcript, SHA, branch, condition or session metadata.",
+  "decision": "For coordinator guidance, keep A only if median(A) >= max(median(B),median(C)) + 2. Else keep B only if median(B) >= median(C) + 2. Else choose C. Delete losing optional guidance. Keep published commands and installable interfaces working. This task does not evaluate other product uses such as setup or browser control.",
+  "repeat": "Cover any group missed by at least two workers with a deterministic regression test."
+}

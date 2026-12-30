@@ -1,5 +1,3 @@
-// The one command of this check. README.md says what it assumes; scripts/verify-turn-gate.test.ts, when its pin fails,
-// says how to run it.
 //   bun .claude/skills/verify-turn-gate/check.ts            every run, one after another, each against what it must say
 //   bun .claude/skills/verify-turn-gate/check.ts <name>     one run, with its path when a rule breaks
 //   bun .claude/skills/verify-turn-gate/check.ts --list     the names of the runs, one a line
@@ -7,7 +5,7 @@
 // side, one process each, but four at a time at most (all of them at once needed more than 48 GB).
 import { cleanup, type Config, explore, type Result, type Rule, RULES, VARIANTS } from "./explore.ts";
 
-// The agent and herdr as README.md describes them ("What the check assumes"): each `false` below is a thing the real
+// Each disabled behavior below is something the real
 // system can do, left out because a rule breaks with it. The finding-* and limit-* runs put them back one at a time.
 // A Send now past a turn's end, a second Send now during a Codex restart, a reconcile's baseline and a queue send typed
 // at once behind an open wait were such findings (#4118): the gate meets them now, and every run asks with them.
@@ -52,7 +50,7 @@ export const CONFIGS: Config[] = [
   { ...late, name: "turns-late-asks", agent: "codex", blocks: 1, baseline: false, expect: "holds" },
   // a look gets no answer in time: herdr's events count from then on. Where they come in time every rule holds for the queue's
   // own Enters; after a Send now the queue may be offered a message early, and no Enter of its follows into a turn. Where they
-  // come late the wait still ends, though as before the second look, maybe by the turn before (README.md, "What the check assumes")
+  // come late the wait still ends, though as before the second look, maybe by the turn before
   ...(["claude", "codex"] as const).flatMap((agent): Config[] => {
     const unanswered = { ...small, looks: "apart" as const, noAnswers: 1, messages: 2, agent, marks: agent === "claude" ? "turn" as const : "change" as const, expect: "holds" as const };
     return [{ ...unanswered, sendNow: false, messages: 3, rules: all, name: `turns-no-answer-${agent}` }, { ...unanswered, rules: [...turn, "QueueGoesOn"], name: `turns-no-answer-send-now-${agent}` }];
@@ -84,7 +82,7 @@ export const CONFIGS: Config[] = [
   broken("rest-not-looked", "QueueGoesOn", { agent: "claude", messages: 2 }),
   broken("no-answer-forgotten", "QueueGoesOn", { agent: "claude", messages: 2, looks: "apart", noAnswers: 1 }),
   broken("told-before-no-answer-lost", "QueueGoesOn", { agent: "claude", messages: 2, looks: "apart", noAnswers: 1 }),
-  // what status evidence cannot tell: see README.md, "What the check assumes"
+  // Limits of status evidence
   { ...small, name: "limit-slow-enter", agent: "claude", slowEnter: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },
   { ...small, name: "limit-own-queue", agent: "claude", ownQueue: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },
   // a turn something else starts broke the rule only through a Send now whose steering wait that turn's end completed:

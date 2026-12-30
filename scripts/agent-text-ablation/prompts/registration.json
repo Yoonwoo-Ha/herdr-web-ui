@@ -1,0 +1,11 @@
+{
+  "utc": "2026-12-29T17:10:37.653700+00:00",
+  "sha256": {
+    "plan.json": "910bd2c39ac5d1d3ae3c8197aa4be321b15f568d8ad32d03b8514b9be43345e8",
+    "target.ts.inc": "701d5281ff57d6ca04d699547359077b8f9a195d5ab5938c9b6fd4cdfc55447f",
+    "probes.mjs.inc": "e9796f479ff1d5b6c73be8ee90330b63ba8624dd398e15c71528db2b4ee5ec7e",
+    "../relay/files.txt": "1ba5be378865c6bf3f7d07697ff53db20172f31c9c3aabd5808256949f4ec930",
+    "run.py": "549ed14d311e352d2c4c9e704e5990931bef8c842c83aeb1536b5758509dbcbe",
+    "skills/ovis-workspace/references/orchestration.md": "8cc8cd463fc6be7a71d146d4aa4ccde36b065084725252a788dc2b46dd60a273"
+  }
+}

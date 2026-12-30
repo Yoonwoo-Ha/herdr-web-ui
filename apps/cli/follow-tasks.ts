@@ -127,7 +127,7 @@ function endOf(task: NativeTask): string {
     return `was not sent${why}: ${task.to ? "nothing was typed" : "no tab was opened"}. ${never}.\nNext: give the work to another agent, such as claude, with a new key, and tell the person why.`;
   }
   if (state === "needs_terminal") {
-    return `was not sent${why}: nothing was typed.\nNext: ${task.to ? `see what its tab asks (${call("sessions.prompt", { paneId: task.to })}), then use tasks.assign` : "start it again"} with a new key. The table in the skill ovis-workspace has each reason.`;
+    return `was not sent${why}: nothing was typed.\nNext: ${task.to ? `see what its tab asks (${call("sessions.prompt", { paneId: task.to })}), then use tasks.assign` : "start it again"} with a new key.`;
   }
   // its send was refused, and the tab is still there: a second tab would only be refused as well, or leave this one behind
   if (state === "failed" && reason && task.delegationId && task.to) {

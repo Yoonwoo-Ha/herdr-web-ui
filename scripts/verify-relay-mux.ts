@@ -1,7 +1,6 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { recordVerified } from "./record-verified.ts";
 import * as ts from "typescript/ast";
-import { fail, read, repo } from "./source-scan.ts";
+import { fail, read } from "./source-scan.ts";
 import { parseSourceFile, printNode } from "./ts-api.ts";
 
 export const pinsPath = ".claude/skills/verify-relay-mux/pins.json";
@@ -71,14 +70,9 @@ export function drift(): string[] {
   return [...new Set([...Object.keys(expected), ...Object.keys(actual)])].filter(key => expected[key] !== actual[key]);
 }
 
-export const procedure = [
-  "The verified relay mux code changed in the slices below.",
-  "1. Read those decisions and .claude/skills/verify-relay-mux/README.md. Update the workload, oracle, independence argument and broken variants if their assumptions changed.",
-  "2. Run bun .claude/skills/verify-relay-mux/check.ts (or use --list, then bun .claude/skills/verify-relay-mux/check.ts <run>); all runs one after another take about five minutes. All real runs must finish; each broken run must find its named rule.",
-  "3. Investigate any unexpected path on the actual pair. Only then run bun scripts/verify-relay-mux.ts --record and commit pins.json with the change. Give the runs' results in the pull request, not in README.md.",
-].join("\n");
+export const procedure = "Check changed steps against the relay-mux explorer, then run bun scripts/verify-relay-mux.ts --record.";
 
 if (import.meta.main) {
-  if (process.argv[2] === "--record") writeFileSync(join(repo, pinsPath), `${JSON.stringify(computePins(), null, 2)}\n`);
+  if (process.argv[2] === "--record") recordVerified(pinsPath, computePins);
   else fail(drift(), procedure);
 }

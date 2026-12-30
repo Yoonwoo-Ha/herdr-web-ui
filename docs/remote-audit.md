@@ -26,48 +26,14 @@ anywhere.
 {"at":"2026-12-17T12:00:00.000Z","who":{"via":"relay","device":"0123456789abcdef","label":"Phone"},"what":"POST /api/pane/split","target":{"pane":"w1:p2"},"outcome":"ok","status":200}
 ```
 
-- `who`: how the party came in, with what names it.
-  - `relay` or `device`: the paired device's id and label.
-  - `tailscale`: the login and its tailnet node.
-  - `token` and `open`: the address.
-  - `local`: a program on this PC that named itself.
-- `client` and `tool`: the name a program gave itself, such as `mcp:claude-code` (`ovis mcp` with the MCP client's
-  name), `ovis-sdk` (`ovis sdk call`) or what an SDK caller set (`createOvisClient({ client })`), and the tool it was
-  running. These are labels a program states about itself: they grant nothing, and only a plain name of up to 64
-  characters is kept. A connection's lines name no tool: one connection serves every tool of
-  its client, so the one it was opened under says nothing of a later frame.
-- `what`: the action.
-  - `<METHOD> <route>`: an HTTP request, by its route. A path no route knows is kept as it was asked. What is done from
-    the app goes to `/v1`: `POST /v1/panes/:id/message` is a message to an agent, and
-    `POST /v1/layout split` a change of what is open, whose last word says which one (`close`, `new_tab`,
-    `new_worktree`, `delete_worktree` and the like). `POST /v1/mute on` is an agent nobody wants to hear of any more. `/pc/:id` before it: on another PC, which `target` names.
-    `POST /v1/panes/:id/pieces` is a file attached or pasted there; it comes in pieces, the first of which leaves the line, once more where it was sent again.
-    `POST /v1/panes/:id/later` is a message that is typed only once a usage limit is over, and leaves no line of its own then; with `off` behind it, that was taken back.
-    An answer with `keys` behind it was typed into a dialog that Ovis cannot read; which ones is not said.
-    `(unread)` stands there where the log could not follow the request's body, as one of more than 64 KiB.
-  - `ws <frame>`: a terminal connection's frame: `input`, `keys` and `insert` when typing starts, then once more after
-    each pause of a minute, plus `submit`, `secret`, `take-over` and `pending-action`. The new screens have a connection
-    for each terminal, which leaves `ws input` when somebody types or clicks there and `ws take-over` when it takes the
-    terminal from another program, with its pane. They have another one for the web page beside a pane: it leaves
-    `ws browser-input` in the same way, also when somebody copies there, and `ws browser-open`, `ws browser-take`,
-    `ws browser-give` and `ws browser-close` each time, with the pane and without the page's address.
-  - `GET /ws`: a connection opened.
-- `target`: the ids and paths the action named (`pane`, `to_pane`, `tab`, `workspace`, `path`, `cwd`, `pc`, `browser`,
-  `thread`, `plugin`, `action`, and `option`: the option an approval chose, by index or id, never text typed with it).
-  `command` keeps only the program of a command or an agent's kind (`claude`, `/model`): its name without its folder,
-  past a leading `env` (with its options) and any `NAME=value` assignments, quoted ones whole. A command with a quote
-  left open keeps none. A word shaped like a secret (a known token prefix such as `ghp_` or `sk-`, an `=`, or a long
-  mix of letters and digits that is no path) is kept as `[redacted]`, and so is an approval's option id shaped like one.
-  A slash command sent in the chat keeps its name only when more follows it (`/model opus` is `/model`); one sent
-  alone is `[slash command]`, since a word that is all that was sent may be text typed by mistake.
-- `outcome`: `ok`, `refused` (a 4xx answer) or `failed` (a 5xx answer, or a connection failure), with the HTTP
-  `status`. A frame is `refused` when its connection could only watch as it came, `failed` when its handler failed,
-  and otherwise `handled`: the frame's own result (sent to the connection by id) may still be a refusal, such as a pane
-  not attached. So is what the new screens send to an agent (a message, an answer, a stop, another model, a question
-  beside the conversation) or start again after it stopped: the PC's answer says what became of it.
+`who` identifies the connection. `client` and `tool` are self-reported labels and grant no access.
+`what` names the route or terminal action, and `target` can contain IDs, paths and command names.
+Treat the log as private even when commands have been redacted. Check `outcome` and the HTTP
+status before concluding that a request succeeded.
 
-The log never holds the text typed, pasted or sent to an agent, a secret, a file's or a page's contents, environment
-variables, tokens, or any request field outside the target list above.
+See [AuditEntry](../apps/host/services/access/audit-log.ts) for the fields, the
+[redaction cases](../apps/host/services/access/audit-log.test.ts) for what survives, and the
+[route and frame tests](../apps/host/remote-audit.contract.test.ts) for examples.
 
 ## What is not logged
 
@@ -89,12 +55,5 @@ variables, tokens, or any request field outside the target list above.
 
 ## Where it hooks
 
-- **HTTP**, for relay, direct, LAN, Tailscale and loopback requests alike: `admitRequest`
-  (`apps/host/routes/request-admission.ts`) resolves who the request is once (`auditActor`), and `handleRequest`
-  (`apps/host/routes/dispatch.ts`) writes one line after the route answers. Approvals, files, browser control, new
-  terminals, tabs and splits, and sends to agents are routes, so they pass here.
-- **Terminal connections:** the upgrade (`apps/host/routes/machine-routes.ts`) hands the connection its recorder, and
-  the frame dispatcher (`apps/host/core/socket.ts`) calls it after each frame's handler. Those of the new screens, and
-  their connections for web pages, are heard in `apps/host/routes/next-routes.ts`.
-- **MCP and SDK:** `createHttpTransport({ client })` sends `x-ovis-client` and `x-ovis-tool`. `ovis mcp` sets them from
-  the MCP client's `initialize` and each `tools/call`. A client without a name the log can hold is sent as `sdk`.
+[HTTP dispatch](../apps/host/routes/dispatch.ts), [terminal frames](../apps/host/core/socket.ts)
+and [the current API](../apps/host/routes/next-routes.ts) share the recorder.

@@ -1,0 +1,339 @@
+path	bytes	audience	R	E	J	evidence
+.claude/skills/verify-attach-join/README.md	7378	project	1-19			fixture and implementation | .claude/skills/verify-attach-join/fixture.ts .claude/skills/verify-attach-join/load.ts
+.claude/skills/verify-attach-join/README.md	7378	project		20-27		attachment output invariants | .claude/skills/verify-attach-join/explore.ts apps/host/terminal/attach-output.property.test.ts
+.claude/skills/verify-attach-join/README.md	7378	project	28-41			search bounds | .claude/skills/verify-attach-join/explore.ts
+.claude/skills/verify-attach-join/README.md	7378	project	42-51	52-60		event graphs and pressure | .claude/skills/verify-attach-join/explore.ts .claude/skills/verify-attach-join/check.ts
+.claude/skills/verify-attach-join/README.md	7378	project			61-68	model exclusions | .claude/skills/verify-attach-join/fixture.ts
+.claude/skills/verify-attach-join/README.md	7378	project		69-80		stationary cells and repaint | .claude/skills/verify-attach-join/mutants.ts apps/host/herdr-core/live.test.ts
+.claude/skills/verify-attach-join/README.md	7378	project			81-84	counterexample feasibility | scripts/verify-attach-join.ts .claude/skills/verify-attach-join/fixture.ts
+.claude/skills/verify-composer-lease/README.md	7145	project		1-14		handoff, move, edit, restriction | .claude/skills/verify-composer-lease/ComposerLease.tla .claude/skills/verify-composer-lease/ComposerLease.cfg
+.claude/skills/verify-composer-lease/README.md	7145	project	15-23		24-28	prefix and browser model limits | .claude/skills/verify-composer-lease/ComposerLease.tla
+.claude/skills/verify-composer-lease/README.md	7145	project	29-42			lock, move, ACK and storage transitions | .claude/skills/verify-composer-lease/ComposerLease.tla
+.claude/skills/verify-composer-lease/README.md	7145	project		43-49		unlocked duplicates | .claude/skills/verify-composer-lease/finding-http-claim.cfg .claude/skills/verify-composer-lease/finding-http-move.cfg
+.claude/skills/verify-composer-lease/README.md	7145	project		50-53		unsynced edit and retype | .claude/skills/verify-composer-lease/finding-ack-edit.cfg .claude/skills/verify-composer-lease/finding-retyped.cfg
+.claude/skills/verify-composer-lease/README.md	7145	project		54-56		expiry | .claude/skills/verify-composer-lease/finding-expired.cfg
+.claude/skills/verify-composer-lease/README.md	7145	project	57-63	64-70		finite workloads and controls | .claude/skills/verify-composer-lease/ComposerLease.cfg scripts/verify-tla.ts
+.claude/skills/verify-composer-lease/README.md	7145	project			71-76	historical implementation boundary | .claude/skills/verify-composer-lease/ComposerLease.tla
+.claude/skills/verify-composer-lease/README.md	7145	project	77-83	84-85		marked messages | .claude/skills/verify-composer-lease/passing-marked.cfg apps/host/core/pending-agent-only.test.ts
+.claude/skills/verify-composer-lease/README.md	7145	project			86-94	exclusions and trace diagnosis | .claude/skills/verify-composer-lease/view.ts
+.claude/skills/verify-composer-lease/README.md	7145	project	95-98			runner and legacy scope | scripts/verify-tla.ts
+.claude/skills/verify-pending-lease/README.md	13155	project	1-10	11-23		ownership, retention, delivery | .claude/skills/verify-pending-lease/PendingLease.tla .claude/skills/verify-pending-lease/PendingLease.cfg
+.claude/skills/verify-pending-lease/README.md	13155	project	24-32			verification command | scripts/verify-tla.ts
+.claude/skills/verify-pending-lease/README.md	13155	project		43-49	33-42,50-55	counterexample replay | apps/host/core/pending.test.ts .claude/skills/verify-pending-lease/view.ts
+.claude/skills/verify-pending-lease/README.md	13155	project		60-61	56-59,62-64	model maintenance and mutations | scripts/verify-pending-lease.test.ts scripts/verify-tla.ts
+.claude/skills/verify-pending-lease/README.md	13155	project	65-71	72-84		transfer, revocation, recovery | .claude/skills/verify-pending-lease/PendingLease.tla .claude/skills/verify-pending-lease/broken-drop-on-close.cfg .claude/skills/verify-pending-lease/broken-keep-authority.cfg
+.claude/skills/verify-pending-lease/README.md	13155	project	85-108			action boundaries, identities, transport and queue | .claude/skills/verify-pending-lease/PendingLease.tla
+.claude/skills/verify-pending-lease/README.md	13155	project			109-148	modeled approximations and exclusions | .claude/skills/verify-pending-lease/PendingLease.tla
+.claude/skills/verify-relay-mux/README.md	12494	project	1-20			setup and replay | .claude/skills/verify-relay-mux/pair.ts
+.claude/skills/verify-relay-mux/README.md	12494	project	21-33			scenarios | .claude/skills/verify-relay-mux/application.ts .claude/skills/verify-relay-mux/check.ts
+.claude/skills/verify-relay-mux/README.md	12494	project	34-54	55-63		cuts, suspension and credit | .claude/skills/verify-relay-mux/pair.ts packages/mux/relay-resume.ts
+.claude/skills/verify-relay-mux/README.md	12494	project	64-68	69-79		frame accounting and invariants | .claude/skills/verify-relay-mux/oracle.ts
+.claude/skills/verify-relay-mux/README.md	12494	project	80-87		88-100	independence assumptions | .claude/skills/verify-relay-mux/explore.ts
+.claude/skills/verify-relay-mux/README.md	12494	project	101-114	115-122		search deviation and progress bounds | .claude/skills/verify-relay-mux/explore.ts .claude/skills/verify-relay-mux/check.ts
+.claude/skills/verify-relay-mux/README.md	12494	project	123-133	134-135		mutant detection | .claude/skills/verify-relay-mux/check.ts scripts/verify-relay-mux.test.ts
+.claude/skills/verify-status-collector/README.md	8772	project	1-7	8-16		ordering, coverage, alerts and recovery | .claude/skills/verify-status-collector/observations.ts apps/host/herdr-host/collector.test.ts
+.claude/skills/verify-status-collector/README.md	8772	project	17-26			subject and mutation harness | .claude/skills/verify-status-collector/explore.ts scripts/verify-status-collector.test.ts
+.claude/skills/verify-status-collector/README.md	8772	project	27-33	34-36		fake transport | .claude/skills/verify-status-collector/herdr.ts
+.claude/skills/verify-status-collector/README.md	8772	project	37-44	45-47		independent observations | .claude/skills/verify-status-collector/observations.ts apps/host/herdr-host/collector.test.ts
+.claude/skills/verify-status-collector/README.md	8772	project	48-58			schedule | .claude/skills/verify-status-collector/explore.ts
+.claude/skills/verify-status-collector/README.md	8772	project	59-62	63-65		timers and quiescence | .claude/skills/verify-status-collector/clock.ts .claude/skills/verify-status-collector/explore.ts
+.claude/skills/verify-status-collector/README.md	8772	project	66-69,73-75		70-72	reduction soundness | .claude/skills/verify-status-collector/explore.ts
+.claude/skills/verify-status-collector/README.md	8772	project	81-87		76-80	unmodeled cases and bounded runs | formal/status-collector.tla.ts .claude/skills/verify-status-collector/check.ts
+.claude/skills/verify-status-collector/README.md	8772	project	88-92		93-103	diagnosis | scripts/verify-status-collector.test.ts apps/host/herdr-host/collector.test.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	1-14	15-23		offer, Enter and progress | .claude/skills/verify-turn-gate/explore.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	24-39	40-42		native agents, prompt and callers | .claude/skills/verify-turn-gate/check.ts apps/host/core/pending-turn-gate.test.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	43-59			class, callers and oracle | .claude/skills/verify-turn-gate/explore.ts apps/host/panes/pending-input.ts
+.claude/skills/verify-turn-gate/README.md	25068	project		74-91	60-73,92-95	trace diagnosis and replay | apps/host/core/pending-turn-gate.test.ts apps/host/core/status.fake.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	111-113	103-110	96-102,114-116	model and mutation updates | scripts/verify-turn-gate.test.ts .claude/skills/verify-turn-gate/check.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	117-127	128-138		snapshot and send ordering | apps/host/core/turn-looks.ts .claude/skills/verify-turn-gate/check.ts
+.claude/skills/verify-turn-gate/README.md	25068	project		139-151		wait identity, marks and stale reads | apps/host/panes/turn-mark.ts .claude/skills/verify-turn-gate/check.ts
+.claude/skills/verify-turn-gate/README.md	25068	project		152-162		timeout, cancellation and missed event | .claude/skills/verify-turn-gate/check.ts .claude/skills/verify-turn-gate/explore.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	163-183			schedule and time | .claude/skills/verify-turn-gate/explore.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	184-188		189-191	omitted state | .claude/skills/verify-turn-gate/explore.ts
+.claude/skills/verify-turn-gate/README.md	25068	project	192-196,209-229		197-208	send, simulated agent and looks | .claude/skills/verify-turn-gate/explore.ts
+.claude/skills/verify-turn-gate/README.md	25068	project		230-248		evidence limits and fallback | .claude/skills/verify-turn-gate/check.ts
+.claude/skills/verify-turn-gate/README.md	25068	project			249-283	unsupported states and exclusions | .claude/skills/verify-turn-gate/explore.ts
+.coderabbit.yaml	2684	review	1-2,4-12,15-24		3,13-14	bot settings and tone | .coderabbit.yaml
+.coderabbit.yaml	2684	review		25-32		attach, observe, isolation, VAPID | .github/review-rules.json:1-37
+.coderabbit.yaml	2684	review		33-37		disconnected input, display, roles, IME | .github/review-rules.json:38-61
+.coderabbit.yaml	2684	review		38-42		protocol and tag validation | .github/review-rules.json:62-82
+.coderabbit.yaml	2684	review		43-48		PR privileges, shell interpolation, release | .github/review-rules.json:83-113
+.coderabbit.yaml	2684	review	49-54			guideline discovery | CONTRIBUTING.md
+.github/review-rules.json	8360	review	5-11	1-4		takeover intent | apps/host/attach-held.contract.test.ts apps/host/take-over.contract.test.ts
+.github/review-rules.json	8360	review	15-22	12-14		attach cancellation, sharing, cleanup | apps/host/core/terminals.test.ts apps/host/api.contract.test.ts
+.github/review-rules.json	8360	review	26-27	23-25		watch-only input and resize | apps/host/api.contract.test.ts
+.github/review-rules.json	8360	review	31-32	28-30		isolation and ownership (partial) | scripts/check.ts
+.github/review-rules.json	8360	review	36-37	33-35		VAPID validation | apps/host/services/notify/push.test.ts
+.github/review-rules.json	8360	review	41-46	38-40		ordered input and Enter | apps/web/client/terminal/connection.test.ts
+.github/review-rules.json	8360	review	50-51	47-49		streaming PTY writes (target) | apps/web/ways/ways.ts
+.github/review-rules.json	8360	review	55-56	52-54		watch-only and ended panels | packages/api/terminals.contract.test.ts apps/web/ways/ways.ts
+.github/review-rules.json	8360	review		57-59	60-61	IME and clipboard platform coverage | packages/terminal/terminalInput/composition.test.ts apps/web/bridge/lib/clipboard.test.ts
+.github/review-rules.json	8360	review		62-64	65-66	wire conformance and semantic coverage | packages/protocol/protocol.ts apps/host/api.contract.test.ts
+.github/review-rules.json	8360	review	71-76	67-70		validated tag | scripts/release-validate-workflow.test.ts
+.github/review-rules.json	8360	review	81-82	77-80		empty verdict | scripts/release-validate-workflow.test.ts
+.github/review-rules.json	8360	review	86-87	83-85		token and secret isolation (partial) | scripts/privileged-jobs-workflow.test.ts
+.github/review-rules.json	8360	review	91-92	88-90		pull request target (partial) | scripts/pr-title.test.ts
+.github/review-rules.json	8360	review		93-95	96-97	shell interpolation and source trust | scripts/check-actionlint-fixture.ts .github/workflows/ci.yml
+.github/review-rules.json	8360	review	102-106	98-101		validation dependency | scripts/release-validate-workflow.test.ts
+.github/review-rules.json	8360	review	111-113	107-110		empty verdict | scripts/release-validate-workflow.test.ts
+CONTRIBUTING.md	8105	project			1-11	reporting, disclosure, licensing | SECURITY.md LICENSE
+CONTRIBUTING.md	8105	project	12-14,16-24	15		toolchain versions | .github/actions/setup-ci/action.yml scripts/guards/toolchain.guard.ts
+CONTRIBUTING.md	8105	project		25-36		tagged install and PTY build | scripts/from-zero.ts .github/workflows/from-zero.yml
+CONTRIBUTING.md	8105	project	37-43			launch and update | package.json
+CONTRIBUTING.md	8105	project		44-47	48-49	branch scope and decomposition | .github/workflows/ci.yml
+CONTRIBUTING.md	8105	project	52-55	50-51		title, queue and approval | .github/workflows/pr-title.yml .github/workflows/ci.yml
+CONTRIBUTING.md	8105	project	56-61,71-82	62-70		fast and full checks | scripts/check.ts scripts/from-zero.ts
+CONTRIBUTING.md	8105	project		83-93		live core pins and setup | .github/workflows/ci.yml scripts/self-hosted-runner/Dockerfile packages/protocol/hc-version.ts
+CONTRIBUTING.md	8105	project	94-100			send and native tests | scripts/send-conformance.ts scripts/windows-pane-fit-qa.ts
+CONTRIBUTING.md	8105	project	101-117,120-121		118-119	vocabulary | packages/protocol/session-history.ts packages/protocol/runtime-api.ts
+CONTRIBUTING.md	8105	project		122-126		protocol and suite selection | apps/host/api.contract.test.ts scripts/ci-tests.ts
+CONTRIBUTING.md	8105	project		127-128		stored formats | apps/host/services/access/devices.ts
+CONTRIBUTING.md	8105	project		129-131		theme contrast | apps/web/client/themes.test.ts
+CONTRIBUTING.md	8105	project	135-136	133-134	132	reader impact, release and fragment shape | scripts/changelog-fold.test.ts scripts/release-guards.ts
+INSTALL.md	20855	product	7-9		1-6	installation scope | docs/agent-setup.md
+INSTALL.md	20855	product		10-14	15-16	bind, token and trusted devices | scripts/phone-setup.test.ts
+INSTALL.md	20855	product			17-22	secret handling, dependencies and service consent | install.sh install.ps1
+INSTALL.md	20855	product	23-39			prerequisites and platform selection | scripts/install-runtime-default.test.ts scripts/install-herdr-version.test.ts
+INSTALL.md	20855	product	44-52		40-43,53-54	Unix install and network consent | install.sh
+INSTALL.md	20855	product	55-58	59-64		startup and opt-out | scripts/install-herdr-service.test.ts
+INSTALL.md	20855	product			65-68	GitHub star | scripts/install-star.test.ts
+INSTALL.md	20855	product	69-83			new core setup | scripts/install-herdr-core.test.ts
+INSTALL.md	20855	product	84-100		101-104	Windows behavior and service consent | install.ps1 .github/workflows/windows-install.yml
+INSTALL.md	20855	product	105-113			binary selection | scripts/install-binary.test.ts
+INSTALL.md	20855	product	119-135	114-118		status, lifecycle, settings | scripts/install-ovis-command.test.ts apps/cli/plugin.test.ts
+INSTALL.md	20855	product	136-139	144-155	140-143	unattended account setup | apps/cli/plugin-link.contract.test.ts install.sh install.ps1
+INSTALL.md	20855	product		158-159	156-157	human sign-in, final status | skills/ovis-setup/SKILL.md
+INSTALL.md	20855	product	160-179			source startup and PTY | package.json scripts/pty-sidecar.ts
+INSTALL.md	20855	product	180-188	189-193		service lookup | scripts/with-bun.sh
+INSTALL.md	20855	product		194-204	205-207	runtime check and interruption | apps/host/api.contract.test.ts packages/protocol/hc-version.ts
+INSTALL.md	20855	product	208-215		216-217	diagnostics and address | apps/cli/plugin.ts
+INSTALL.md	20855	product	221-232		218-220	HTTPS exposure | scripts/phone-setup.test.ts
+INSTALL.md	20855	product		233-241	242-247	pairing and token consent | scripts/phone-setup.contract.test.ts install.sh
+INSTALL.md	20855	product		248-257	258-262	token storage, access and handoff | install.sh
+INSTALL.md	20855	product	263-280			settings and updates | apps/cli/plugin.ts install.ps1
+INSTALL.md	20855	product		281-300	301-304	Unix uninstall and lingering | scripts/install-herdr-service.test.ts scripts/install-ovis-command.test.ts
+INSTALL.md	20855	product	305-313			core uninstall | scripts/install-herdr-core.test.ts
+INSTALL.md	20855	product	314-338		339-341	Windows, retained state | install.ps1
+README.ja.md	11377	public	34-37	1-33		badges, media and links | scripts/docs.test.ts
+README.ja.md	11377	public	38-41,46-51	42-45,52-56		localized setup and connectivity | README.md scripts/install-runtime-default.test.ts
+README.ja.md	11377	public	57-67,78-81	68-77		features, media and privacy | scripts/docs.test.ts docs/guide.md
+README.ja.md	11377	public		82-91	92-102	agent links, contribution and credits | scripts/docs.test.ts LICENSE
+README.ko.md	9824	public	34-37	1-33		badges, media and links | scripts/docs.test.ts
+README.ko.md	9824	public	38-41,46-51	42-45,52-56		localized setup and connectivity | README.md scripts/install-runtime-default.test.ts
+README.ko.md	9824	public	57-67,78-81	68-77		features, media and privacy | scripts/docs.test.ts docs/guide.md
+README.ko.md	9824	public		82-91	92-102	agent links, contribution and credits | scripts/docs.test.ts LICENSE
+README.md	8505	public	34-35	1-33		badges, images, links and terminal identity | scripts/docs.test.ts
+README.md	8505	public	36-39,44-50	40-43,51-54		startup, pairing and supported platforms | scripts/install-runtime-default.test.ts apps/host/account/one-press.contract.test.ts
+README.md	8505	public	55-65,76-79	66-75		features, media and privacy | scripts/docs.test.ts docs/guide.md
+README.md	8505	public		80-87	88-98	agent links, contribution and credits | scripts/docs.test.ts LICENSE
+README.zh-CN.md	8749	public	34-37	1-33		badges, media and links | scripts/docs.test.ts
+README.zh-CN.md	8749	public	38-41,46-51	42-45,52-56		localized setup and connectivity | README.md scripts/install-runtime-default.test.ts
+README.zh-CN.md	8749	public	57-67,78-81	68-77		features, media and privacy | scripts/docs.test.ts docs/guide.md
+README.zh-CN.md	8749	public		82-91	92-102	agent links, contribution and credits | scripts/docs.test.ts LICENSE
+SECURITY.md	6154	public			1-32	reporting and supported versions | SECURITY.md
+SECURITY.md	6154	public		33-56		security scope | apps/host/api.contract.test.ts apps/host/services/access/devices.ts apps/host/services/notify/push.test.ts
+SECURITY.md	6154	public		57-60	61-72	hosted shell and threat assumptions | scripts/app-shell.test.ts docs/relay.md
+SECURITY.md	6154	public		73-77	78-94	revocation, delegated authority, abuse reports | packages/api/access-ends.test.ts
+apps/browser-extension/README.md	4078	public	1-7,10	12-13	8-9,11,14-18	connection and install | scripts/build-extension.ts apps/browser-extension/worker.test.ts
+apps/browser-extension/README.md	4078	public		19-28		tab isolation and script allowlist | packages/browser/gate.test.ts apps/browser-extension/tabs.test.ts
+apps/browser-extension/README.md	4078	public		29-35,39-40	36-38	private networks, pairing and trust model | packages/browser/sites.test.ts apps/browser-extension/near.test.ts
+apps/browser-extension/README.md	4078	public	41-49	50-53		manifest and access scope | apps/browser-extension/manifest.json apps/browser-extension/keep.test.ts
+apps/browser-extension/README.md	4078	public	54-64			components and locales | packages/browser/bridge.ts apps/browser-extension/words.test.ts
+apps/host/fixtures/grok/README.md	1639	fixture	7-9,11-21		1-6,10	provenance and synthetic captures | apps/host/agents/grok/grok.test.ts
+apps/host/fixtures/hermes-input/README.md	1294	fixture	8-13	14-21	1-7	capture provenance and resize | apps/host/core/hermes-input.test.ts
+apps/host/fixtures/input-rows/README.md	5126	fixture	6-19	20-25	1-5	capture schema and redaction | packages/protocol/input-row.test.ts
+apps/host/fixtures/input-rows/README.md	5126	fixture	26-31,40-51	32-36	37-39	command and Codex prompt screens | apps/host/dialogs/codex-own-screen.test.ts apps/host/core/codex-own-screen-send.test.ts
+apps/host/fixtures/input-rows/README.md	5126	fixture	52-59			Codex streaming | apps/host/core/pending-turn-gate.test.ts
+apps/host/fixtures/input-rows/README.md	5126	fixture	60-72			Grok queue (stale test citation) | apps/host/core/grok-queue.ts packages/protocol/input-row.test.ts:101
+apps/host/fixtures/session-history/README.md	1683	fixture	1-11	12-14		session selection | apps/host/panes/session-history.test.ts
+apps/host/fixtures/session-history/README.md	1683	fixture	15-18		19-22	fixtures and redaction | apps/host/fixtures/codex-rollout-headers.json
+apps/host/fixtures/skill-invocations/README.md	1701	fixture	10-20	5-9	1-4	recorded invocations and sanitization | apps/host/agents/common/skill-activity.test.ts
+apps/host/panes/side-question.ts	46269	generated	66-68	70,72-75	69	side question and transcript segmentation | packages/api/aside.test.ts apps/host/panes/side-question.ts
+apps/host/routes/native-task-routes.ts	27944	generated		326		worker task suffix and relative artifacts | apps/host/routes/native-task-routes.test.ts:1220-1228 packages/protocol/native-task.ts
+apps/mobile/android/app/src/test/resources/ssh-test-keys/README.md	880	fixture	6-16	4-5	1-3	test key provenance | apps/mobile/android/app/src/test/java/sh/ovis/app/SshKeysTest.java apps/mobile/android/app/src/test/java/sh/ovis/app/SshHostKeysTest.java
+apps/mobile/android/ovis-push/README.md	3733	operator	1-14	15-19		delivery, endpoints and token renewal | apps/mobile/android/ovis-push/src/test/java/sh/ovis/push/PcSlotsTest.java
+apps/mobile/android/ovis-push/README.md	3733	operator	20-22,31-34,39-41	29-30	23-28,35-38	registration, admin settings and ignored paths | apps/mobile/android/ovis-push/build.gradle .gitignore
+apps/mobile/android/ovis-push/README.md	3733	operator		47-49	42-46	privacy and delayed registration | apps/mobile/android/ovis-push/src/main/AndroidManifest.xml
+apps/mobile/android/ovis-push/README.md	3733	operator	50-57			tests | apps/mobile/android/ovis-push/src/test/java/sh/ovis/push/WebPushDecryptTest.java apps/mobile/android/app/src/androidTest/java/sh/ovis/app/AlertsOnThePhoneTest.java
+apps/mobile/ios/App/CapApp-SPM/README.md	162	vendor	1-3		4-5	generated package | apps/mobile/ios/App/CapApp-SPM/Package.swift
+apps/mobile/store/android.md	24714	operator			1-43	key setup | .github/workflows/android-play.yml
+apps/mobile/store/android.md	24714	operator	44-71	72-74	75-83	build, upload authorization and secrets | .github/workflows/android-play.yml
+apps/mobile/store/android.md	24714	operator	84-91	92-110	111-115	release checks, retries and store state | scripts/android-play-workflow.test.ts scripts/google-play.ts
+apps/mobile/store/android.md	24714	operator	128-142	116-127		package, versions and provenance | apps/mobile/android/app/build.gradle apps/host/relay/store-app-versions.json
+apps/mobile/store/android.md	24714	operator		170-181	143-169,182-200	listing, art and declarations | apps/mobile/store/android.md
+apps/mobile/store/android.md	24714	operator	288-294		201-287	data safety | docs/guide.md ovis-site/privacy/index.html
+apps/mobile/store/android.md	24714	operator			295-329,330-336	SSH disclosures and owner checklist | apps/mobile/store/android.md
+apps/mobile/store/ios.md	20701	operator	1-17		18-42	bundle, credentials and profiles | .github/workflows/ios-testflight.yml
+apps/mobile/store/ios.md	20701	operator	43-56	57-91		release and provenance checks | scripts/ios-testflight-workflow.test.ts
+apps/mobile/store/ios.md	20701	operator	92-106	110-137	107-109	build history and local archive | apps/host/relay/store-app-versions.json scripts/app-bundled-shell.test.ts
+apps/mobile/store/ios.md	20701	operator		176-187	138-175	listing and screenshots | apps/mobile/store/ios.md
+apps/mobile/store/ios.md	20701	operator			188-250	privacy disclosures | ovis-site/privacy/index.html
+apps/mobile/store/ios.md	20701	operator			251-302	rating, review and release | apps/mobile/store/ios.md
+apps/push-relay/README.md	8653	operator	1-12,15-29	13-14,30-43		registration, binding and limits | apps/push-relay/worker.ts apps/push-relay/worker.test.ts
+apps/push-relay/README.md	8653	operator		52-68	44-51	token trust, delivery, invalidation | apps/push-relay/worker.test.ts
+apps/push-relay/README.md	8653	operator	69-78			retained fields | apps/push-relay/schema.sql
+apps/push-relay/README.md	8653	operator	87-93,103-115		79-86,94-102	deployment and credentials | apps/push-relay/wrangler.toml
+apps/push-relay/README.md	8653	operator		120-133	116-119,134-145	live service checks and operator scope | apps/push-relay/test-push.ts
+apps/relay/README.md	35306	operator	1-27	28-50		socket roles, proof and retry | apps/relay/server-proof.test.ts apps/relay/core.ts
+apps/relay/README.md	35306	operator		51-89		assignment, sync, warm socket, slot, forwarding and ping | apps/relay/bun.test.ts apps/relay/worker.test.ts
+apps/relay/README.md	35306	operator	90-113	114-131		pass mode, headers, limits and expiry | apps/relay/pass.ts apps/relay/worker.test.ts
+apps/relay/README.md	35306	operator	163-179	132-162		admission, version skew and modes | packages/protocol/relay-pass.ts apps/relay/wrangler.test.ts
+apps/relay/README.md	35306	operator	180-222	223-245		limits, codes and supersession | apps/relay/core.ts apps/relay/bun-limits.test.ts
+apps/relay/README.md	35306	operator	254-263	246-253	264-274	standby closure and operator analysis | apps/relay/worker.test.ts apps/relay/wrangler.toml
+apps/relay/README.md	35306	operator	275-282		283-302	retention assumptions | apps/relay/room.ts apps/relay/worker.ts
+apps/relay/README.md	35306	operator	303-316	317-324	325-337	usage semantics and operator access | apps/relay/worker.test.ts
+apps/relay/README.md	35306	operator		338-351	352-371	deployment gates and owner decisions | .github/workflows/relay-deploy.yml
+apps/relay/README.md	35306	operator	372-384		385-402	staging and operator configuration | apps/relay/wrangler.toml
+apps/relay/README.md	35306	operator		411-419	403-410	network trust | apps/relay/address.test.ts
+apps/relay/README.md	35306	operator	420-433	434-443		configuration precedence and bounds | apps/relay/bun-limits.test.ts apps/relay/bun.ts
+apps/relay/README.md	35306	operator	444-454	455-459		tests and capacity probes | apps/relay/bun.test.ts apps/relay/load-smoke.ts
+apps/telemetry/README.md	15781	operator	1-8	9-16		accepted fields and privacy | apps/telemetry/worker.ts apps/telemetry/worker.test.ts
+apps/telemetry/README.md	15781	operator	17-35			counters and client versions | apps/telemetry/schema.sql apps/telemetry/worker.ts
+apps/telemetry/README.md	15781	operator	36-39	40-55		setting adoption | apps/telemetry/worker.test.ts scripts/telemetry-settings-report.test.ts
+apps/telemetry/README.md	15781	operator	62-68	69-88	56-61	schema and ALTER statements | apps/telemetry/worker.test.ts:424-634 apps/telemetry/schema.sql
+apps/telemetry/README.md	15781	operator	104-109,113-116	117-121	89-103,110-112	rollout and guard | scripts/release-guards.test.ts apps/telemetry/wrangler.toml
+apps/telemetry/README.md	15781	operator	122-141	142-213		report queries | apps/telemetry/worker.test.ts:617 scripts/telemetry-report.test.ts
+apps/telemetry/README.md	15781	operator			214-217	interpretation | scripts/telemetry-report.test.ts
+changelog.d/README.md	1439	project		6-12	1-5	reader impact, name and sections | scripts/changelog-fold.test.ts
+changelog.d/README.md	1439	project	13-25			links, example and release | scripts/changelog-fold.ts scripts/release-guards.ts
+crates/pty-sidecar/README.md	3605	project	1-7	8-11		control framing and limits | crates/pty-sidecar/src/frames.rs crates/pty-sidecar/src/input.rs
+crates/pty-sidecar/README.md	3605	project		12-18		process group, child and output drain | crates/pty-sidecar/src/pty.rs apps/host/pty/host.test.ts
+crates/pty-sidecar/README.md	3605	project	19-35			build and discovery | scripts/pty-sidecar.ts .github/workflows/pty-sidecar.yml
+crates/pty-sidecar/README.md	3605	project	51-52	36-50		startup probe, fallback and signal policy | apps/host/pty/host.test.ts apps/host/pty/session.test.ts
+crates/pty-sidecar/README.md	3605	project	53-63			test matrix | .github/workflows/pty-sidecar.yml
+ovis-site/README.md	9004	operator	1-23			site structure and localization | ovis-site/index.html ovis-site/style.css
+ovis-site/README.md	9004	operator	38-48		24-37	deployment and routing | ovis-site/_worker.js ovis-site/_routes.json
+ovis-site/README.md	9004	operator		49-68		metadata, redirects and LLM links | scripts/ovis-site.test.ts
+ovis-site/README.md	9004	operator			69-77	privacy disclosures | ovis-site/privacy/index.html
+ovis-site/README.md	9004	operator	88-97	98-108	78-87	badges, platforms, installer links | ovis-site/assets/platform.js scripts/ovis-site.test.ts
+ovis-site/README.md	9004	operator		109-110,119-120	111-118,121-122	labels, media, licensing | scripts/ovis-site.test.ts
+ovis-site/llms.txt	5253	public	1-4,6-8	5,9-10		platform and install claims, desktop drift | changelog.d/no-desktop-app.md scripts/ovis-site.test.ts
+ovis-site/llms.txt	5253	public	11-13		14-17	agent routing, attribution and naming | INSTALL.md LICENSE
+ovis-site/llms.txt	5253	public		18-38		documentation URLs | scripts/ovis-site.test.ts
+packages/api/aside.ts	5587	generated		58-61	12	side question scope and context | packages/api/aside.test.ts
+packages/api/collie-looks.ts	8017	generated	16,19-21	25		read tool limits and refusal | packages/api/collie-looks.test.ts
+packages/api/hands.ts	16109	generated	17		14,16	worker context and tool arguments | packages/api/hands.test.ts
+packages/api/hands.ts	16109	generated			85,96,132,139,143,165	handoff uncertainty, trust and reporting | packages/api/hands.test.ts
+packages/api/speaks-claude.ts	10847	generated			23-24	delegation and memory | packages/api/hands.test.ts packages/api/channel.test.ts:572
+packages/api/speaks-claude.ts	10847	generated	31-32,35-36	34	26-30,33	voice, permissions, paths and results | packages/api/allows.test.ts packages/api/collie-looks.test.ts
+packages/api/speaks-claude.ts	10847	generated		38,41,112		imports, about and memory | packages/api/channel.test.ts
+packages/api/speaks-codex.ts	20103	generated	19,21	20	13-18	voice, tools and closed paths | packages/api/allows.test.ts packages/api/collie-looks.test.ts
+packages/api/speaks-codex.ts	20103	generated	27-28,30-31,33-34	222		tool schemas and AGENTS payload | packages/api/collie-runs.test.ts packages/api/collie-writes.test.ts packages/api/channel.test.ts
+packages/crypto/vendor/paseo-e2ee/README.md	3005	vendor		7-12	1-6	upstream provenance and attribution | packages/crypto/vendor/paseo-e2ee/LICENSE packages/mux/relay-e2ee.spike.test.ts
+packages/crypto/vendor/paseo-e2ee/README.md	3005	vendor	13-22	23-35		vendor changes and integrity table | packages/crypto/vendor/paseo-e2ee/tsconfig.json packages/mux/relay-e2ee.spike.test.ts
+packages/protocol/native-task.ts	4299	generated	94-97			report refusals and fallback | apps/host/routes/native-task-routes.test.ts
+scripts/self-hosted-runner/README.md	23914	operator	1-5,10-22	27-32	6-9,23-26	prerequisites, launch, locks and limits | scripts/self-hosted-runner/run.sh scripts/runner-resources.test.ts
+scripts/self-hosted-runner/README.md	23914	operator	33-40	44-60	41-43	Bun rollout and pin checks | scripts/self-hosted-runner/Dockerfile scripts/ci-preinstalled-tools.sh scripts/guards/toolchain.guard.ts
+scripts/self-hosted-runner/README.md	23914	operator	61-64,71-74	75-90	65-70	browser rollout and image consistency | scripts/self-hosted-runner/Dockerfile scripts/ci-chromium.sh
+scripts/self-hosted-runner/README.md	23914	operator	91-104	105-106		runner, cache, queue admission | scripts/self-hosted-runner/run.sh scripts/self-hosted-runner/job-started.sh
+scripts/self-hosted-runner/README.md	23914	operator	107-110,113-114	111-112		cache admission | scripts/self-hosted-runner/build-cache-promote.sh scripts/build-cache.test.ts
+scripts/self-hosted-runner/README.md	23914	operator	120-141	115-119		hosted routing and heartbeat | scripts/ci-runner-route.test.ts scripts/self-hosted-runner/heartbeat.sh
+scripts/self-hosted-runner/README.md	23914	operator	146-147	150-151	142-145,148-149	runner maintenance and version | scripts/self-hosted-runner/Dockerfile .github/workflows/ci.yml
+scripts/self-hosted-runner/README.md	23914	operator	152-162,167-168	163-166		resource overrides | scripts/self-hosted-runner/run.sh scripts/runner-resources.test.ts
+scripts/self-hosted-runner/README.md	23914	operator	169-177			availability | scripts/self-hosted-runner/run.sh
+scripts/self-hosted-runner/README.md	23914	operator		182-183,186,189-190	178-181,184-185,187-188	privilege boundaries and rejection | scripts/self-hosted-runner/job-started.sh scripts/self-hosted-runner/hook-test-harness.sh scripts/self-hosted-runner.test.ts
+scripts/self-hosted-runner/README.md	23914	operator			191-193	residual risk | scripts/self-hosted-runner/run.sh
+skills/ovis-setup/SKILL.md	8496	product	1-7		8-13	installation and role | apps/host/services/agent-skills.ts:17-18
+skills/ovis-setup/SKILL.md	8496	product	14-18		19-23	required account, user confirmation | apps/cli/plugin-link.test.ts
+skills/ovis-setup/SKILL.md	8496	product		28	24-27,29-35	personal authorization, takeover and privilege limits | apps/cli/plugin-logout.test.ts install.sh install.ps1
+skills/ovis-setup/SKILL.md	8496	product		36-41		noninteractive consent | apps/cli/plugin-link.contract.test.ts
+skills/ovis-setup/SKILL.md	8496	product	42-46			OS routing | install.sh install.ps1
+skills/ovis-setup/SKILL.md	8496	product		47-50	51	account preflight | apps/cli/plugin.test.ts
+skills/ovis-setup/SKILL.md	8496	product		52-66		unattended CLI invocation and exit | scripts/skill-evals.ts install.sh install.ps1
+skills/ovis-setup/SKILL.md	8496	product		71-81	67-70	confirmation, readiness and pending state | apps/cli/plugin-link.contract.test.ts apps/cli/plugin.test.ts
+skills/ovis-setup/SKILL.md	8496	product	82-94			accountless install and exit conventions | install.sh install.ps1
+skills/ovis-setup/SKILL.md	8496	product		95-97		failure detection | scripts/install-ovis-command.test.ts
+skills/ovis-setup/SKILL.md	8496	product			98-100	settings, terminal and account ownership | apps/cli/plugin-link.test.ts
+skills/ovis-setup/SKILL.md	8496	product	101-104			retry signals | apps/cli/plugin-link-local.ts
+skills/ovis-setup/SKILL.md	8496	product			105-114	privilege and report redaction | apps/cli/plugin.ts
+skills/ovis-setup/evals/evals.json	1584	fixture		1-10		command and dependency checks | scripts/skill-evals.ts .github/workflows/skill.yml
+skills/ovis-setup/evals/evals.json	1584	fixture		11-24		installer and status string assertions | scripts/skill-evals.ts
+skills/ovis-workspace/SKILL.md	13057	product	1-14			installed skill, SDK guide and schema discovery | apps/host/services/agent-skills.ts:17-18 apps/cli/sdk-cmd.ts:29-35
+skills/ovis-workspace/SKILL.md	13057	product			15-23	delegation scope and ownership | skills/ovis-workspace/references/orchestration.md
+skills/ovis-workspace/SKILL.md	13057	product		24-26	27	targeting, retry and PC authorization | packages/sdk/sessions.test.ts packages/sdk/restart.test.ts
+skills/ovis-workspace/SKILL.md	13057	product		28-29	30-34	launch permissions, data trust and credentials | apps/host/routes/native-task-routes.test.ts apps/host/routes/workspace-routes.ts
+skills/ovis-workspace/SKILL.md	13057	product			35-44	sensitive actions and escalation | skills/ovis-workspace/evals/evals.json:11-65
+skills/ovis-workspace/SKILL.md	13057	product	45-47,51-61	48-50		worker types, idempotence and API | packages/protocol/native-task.ts apps/host/routes/native-task-routes.test.ts
+skills/ovis-workspace/SKILL.md	13057	product	62-68			task waiting | apps/cli/follow-tasks.ts
+skills/ovis-workspace/SKILL.md	13057	product		69-74		wait, terminal and platform routing | apps/cli/follow-tasks.test.ts apps/host/core/session-targets.ts
+skills/ovis-workspace/SKILL.md	13057	product		75-76		launch vs post-launch failure | scripts/skill-evals.test.ts:181-189 apps/host/routes/native-task-routes.test.ts
+skills/ovis-workspace/SKILL.md	13057	product		77-80	81-82	unconfirmed, absent or reported work | apps/host/core/native-tasks.ts apps/cli/follow-tasks.test.ts
+skills/ovis-workspace/SKILL.md	13057	product	83-90			report inputs | packages/protocol/native-task.ts apps/host/routes/native-task-routes.ts:326
+skills/ovis-workspace/SKILL.md	13057	product		91-101	102-104	redacted environment and remote consent | apps/cli/sdk-cmd.test.ts
+skills/ovis-workspace/SKILL.md	13057	product	105-111		112-116	host discovery and offline escalation | apps/cli/plugin.ts apps/cli/sdk-cmd.ts
+skills/ovis-workspace/SKILL.md	13057	product	117-129	130-132		self identification | packages/sdk/sessions.test.ts apps/host/routes/sdk-sessions.contract.test.ts
+skills/ovis-workspace/SKILL.md	13057	product	133-136			listing and labels | packages/protocol/machines.ts packages/protocol/runtime-api.ts
+skills/ovis-workspace/SKILL.md	13057	product	139-144,147-152		137-138,145-146	create and split | apps/host/routes/sdk-workspaces.test.ts
+skills/ovis-workspace/SKILL.md	13057	product	155-160	153-154		layout postconditions and close | packages/sdk/workspaces.ts
+skills/ovis-workspace/SKILL.md	13057	product			161-169	closure authorization and reporting | packages/protocol/workspace-lifecycle.ts
+skills/ovis-workspace/SKILL.md	13057	product	170-173,177-183		174-176	guide selection and consent | apps/cli/sdk-cmd.ts:29-35
+skills/ovis-workspace/evals/evals.json	16589	fixture		1-10		commands and referenced files | scripts/skill-evals.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		11-29		ordinary and sensitive approvals | scripts/skill-evals.test.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		30-53		push and trust approvals | scripts/skill-evals.test.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		54-65		permission sources | scripts/skill-evals.test.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		66-85		sessions, jobs, prompts, permissions | scripts/skill-evals.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		86-104		layout and SDK names | scripts/skill-evals.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		105-129		task states and recovery | scripts/skill-evals.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		130-144		errors, host, terminal and environment | scripts/skill-evals.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		145-173		browser commands, controls and limits | scripts/skill-evals.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		174-188		browser selection and translations | scripts/skill-evals.ts
+skills/ovis-workspace/evals/evals.json	16589	fixture		189-199		browser constants and dispatch | scripts/skill-evals.ts
+skills/ovis-workspace/references/agents.md	5875	product			1-9	existing tab authorization | apps/cli/sdk-cmd.ts:30
+skills/ovis-workspace/references/agents.md	5875	product		10-26		binding, idempotence, busy worker | apps/host/routes/native-task-routes.test.ts apps/host/core/delegation-target.test.ts
+skills/ovis-workspace/references/agents.md	5875	product			27-33	conversation or trust changes | apps/host/core/session-targets.ts
+skills/ovis-workspace/references/agents.md	5875	product	34-46	47-49		delegation and ambiguous replies | apps/host/core/delegations.ts packages/sdk/restart.test.ts
+skills/ovis-workspace/references/agents.md	5875	product	50-57		58-61	correlate result and cancellation | packages/sdk/sessions.ts
+skills/ovis-workspace/references/agents.md	5875	product	62-67	68-80		cancellation and refusal states | apps/host/routes/delegation-routes.test.ts apps/host/core/delegations.test.ts
+skills/ovis-workspace/references/agents.md	5875	product	81-90		91-92	uploads and trust | packages/protocol/native-task.ts
+skills/ovis-workspace/references/browser.md	15408	product	7-14		1-6	request scope and open | apps/cli/sdk-cmd.ts:34 packages/sdk/browser.ts
+skills/ovis-workspace/references/browser.md	15408	product	17-20	21-24	15-16,25-26	placement and control ownership | apps/host/services/browser/browser-panels.test.ts
+skills/ovis-workspace/references/browser.md	15408	product	27-39			private profile, capabilities | packages/protocol/browser-control.ts
+skills/ovis-workspace/references/browser.md	15408	product	40-49		50-52	reading and selectors | packages/sdk/browser-requests.ts
+skills/ovis-workspace/references/browser.md	15408	product		53-59	60-61	popups, dialogs and consent | apps/host/services/browser/page-dialogs.test.ts
+skills/ovis-workspace/references/browser.md	15408	product		62-64,67-68	65-66,69-70	files and downloads | apps/host/services/browser/page-files.test.ts apps/host/services/browser/page-downloads.test.ts
+skills/ovis-workspace/references/browser.md	15408	product	80-84		71-79,85-87	handoff and sensitive decisions | packages/protocol/browser-control.ts
+skills/ovis-workspace/references/browser.md	15408	product	91-93	88-90,96-98	94-95	pause, wait, resumption | apps/host/services/browser/browser-control.test.ts apps/cli/follow-tasks.test.ts
+skills/ovis-workspace/references/browser.md	15408	product		99-106		control lifetime and cleanup | apps/host/services/browser/browser-panels.test.ts
+skills/ovis-workspace/references/browser.md	15408	product			107-110	page and secret trust | packages/browser/gate.ts
+skills/ovis-workspace/references/browser.md	15408	product	111-114,116,119,121-124		115,117-118,120	error routing and ambiguity | packages/protocol/browser-panel.ts
+skills/ovis-workspace/references/browser.md	15408	product	131-134		125-130	own Chrome consent | packages/sdk/browser.ts
+skills/ovis-workspace/references/browser.md	15408	product		135-139		own Chrome approval scope and timeout | apps/host/services/browser/own-browser.test.ts
+skills/ovis-workspace/references/browser.md	15408	product		143	140-142,144-150	ownership, scope and fallback | apps/host/services/browser/own-chrome.test.ts
+skills/ovis-workspace/references/browser.md	15408	product	151-153,155-159		154	own Chrome outcomes | packages/protocol/browser-panel.ts
+skills/ovis-workspace/references/browser.md	15408	product	163-164,166-181		160-162,165	automation choice and credentials | apps/host/services/browser/agent-cdp.ts
+skills/ovis-workspace/references/browser.md	15408	product		182-192		protocol restrictions and reconnect | apps/host/services/browser/agent-cdp.test.ts
+skills/ovis-workspace/references/machines.md	3524	product	8-11	4-7	1-3	target selection and scope | apps/cli/sdk-cmd.ts:31 packages/sdk/machine-client.ts
+skills/ovis-workspace/references/machines.md	3524	product	12,14-19		13,20-21	command arguments, output and retry | packages/sdk/host-machines.ts
+skills/ovis-workspace/references/machines.md	3524	product	22-31	32-37		remote workspace and receipt | packages/sdk/sessions.test.ts
+skills/ovis-workspace/references/machines.md	3524	product		41-44	38-40	independent reviews and target stability | apps/host/core/delegation-target.test.ts
+skills/ovis-workspace/references/machines.md	3524	product	45-56	57-63		persistent job keys, wait and cancel | packages/sdk/jobs.test.ts
+skills/ovis-workspace/references/orchestration.md	6529	product			1-16	task partitioning | apps/cli/sdk-cmd.ts:32
+skills/ovis-workspace/references/orchestration.md	6529	product	17-23,25-32		24,33-37	launch and wait | apps/cli/follow-tasks.ts
+skills/ovis-workspace/references/orchestration.md	6529	product	44-49		38-43	review, dependencies and prompts | packages/protocol/native-task.ts
+skills/ovis-workspace/references/orchestration.md	6529	product		50-54		ordinary prompts and trust matrix | scripts/skill-evals.test.ts
+skills/ovis-workspace/references/orchestration.md	6529	product		55-61		restricted actions matrix | skills/ovis-workspace/evals/evals.json:22-41
+skills/ovis-workspace/references/orchestration.md	6529	product			62-67	intent and authority | skills/ovis-workspace/evals/evals.json:54-65
+skills/ovis-workspace/references/orchestration.md	6529	product		68-75,78-84	76-77,85-88	prompt identity and trust provenance | scripts/skill-evals.test.ts
+skills/ovis-workspace/references/orchestration.md	6529	product		89-95		answer and stale prompt | apps/host/panes/prompt-answer.ts
+skills/ovis-workspace/references/orchestration.md	6529	product			96-102	escalation timing | scripts/skill-evals.test.ts
+skills/ovis-workspace/references/recovery.md	6470	product		5-11	1-4	replay safety and restart | apps/cli/sdk-cmd.ts:35 apps/cli/follow-tasks.test.ts
+skills/ovis-workspace/references/recovery.md	6470	product	18-20		12-17,21-22	unverifiable work and jobs | packages/sdk/jobs.ts
+skills/ovis-workspace/references/recovery.md	6470	product	23-28,36-37	29-35		retryable and ambiguous writes | packages/sdk/restart.test.ts
+skills/ovis-workspace/references/recovery.md	6470	product	38-43,45,47	46,48-50	44	failures and conflicting layout | packages/sdk/errors.ts packages/sdk/restart.test.ts
+skills/ovis-workspace/references/recovery.md	6470	product	60-65	57-59,69-70	51-56,66-68	delivery evidence and input ambiguity | apps/host/core/delegation-send.test.ts
+skills/ovis-workspace/references/recovery.md	6470	product	71-74	75-77	78-79	one-shot recovery | packages/sdk/terminals.ts
+skills/ovis-workspace/references/sdk.md	2584	product	1-6		7-8	client selection and credentials | apps/cli/sdk-cmd.ts:29
+skills/ovis-workspace/references/sdk.md	2584	product		9-22		self lookup | packages/sdk/sessions.test.ts
+skills/ovis-workspace/references/sdk.md	2584	product	23-25	26-37		task key and wait | packages/sdk/native-tasks.ts
+skills/ovis-workspace/references/sdk.md	2584	product	38-41		42-44	prompt wait and concurrent scopes | packages/protocol/native-task.ts
+skills/ovis-workspace/references/sdk.md	2584	product	55-58	45-54		job persistence | packages/sdk/jobs.test.ts
+skills/ovis-workspace/references/worktrees.md	9630	product	13-15		1-12	ownership, branch and launch choices | apps/cli/sdk-cmd.ts:33 packages/protocol/launch-rules.ts
+skills/ovis-workspace/references/worktrees.md	9630	product	16-23	24-30		creation, target and recovery | apps/host/routes/sdk-workspaces.test.ts
+skills/ovis-workspace/references/worktrees.md	9630	product		31-42		untracked brief and payload size (target) | apps/host/routes/native-task-routes.ts
+skills/ovis-workspace/references/worktrees.md	9630	product			43-70	delegation scope, consent and evidence | skills/ovis-workspace/references/orchestration.md
+skills/ovis-workspace/references/worktrees.md	9630	product	71-98	99-101		assignment and changed binding | apps/host/routes/native-task-routes.test.ts
+skills/ovis-workspace/references/worktrees.md	9630	product	102-115			wait and delegation modes | apps/cli/follow-tasks.ts packages/sdk/sessions.ts
+skills/ovis-workspace/references/worktrees.md	9630	product			116-126	review, integration and cleanup authorization | apps/host/herdr-core/core-wire-answers.ts
+skills/ovis-workspace/references/worktrees.md	9630	product		127-128,130-135	129,136-138	revision, untracked work and ignored files | apps/host/herdr-core/core-wire-answers.ts
+skills/ovis-workspace/references/worktrees.md	9630	product		139-146,148-154	147,155-157	occupancy, target and non-destructive cleanup | apps/host/herdr-core/core-wire-answers.ts
+skills/ovis-workspace/references/worktrees.md	9630	product	174-178	164-173	158-163	model scope and stale binding | apps/host/panes/pane-model.ts

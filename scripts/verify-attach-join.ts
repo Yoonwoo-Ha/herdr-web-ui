@@ -1,7 +1,6 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { recordVerified } from "./record-verified.ts";
 import * as ts from "typescript/ast";
-import { fail, read, repo } from "./source-scan.ts";
+import { fail, read } from "./source-scan.ts";
 import { parseSourceFile, printNode } from "./ts-api.ts";
 import { processFile, registryFile } from "../.claude/skills/verify-attach-join/mutants.ts";
 
@@ -50,17 +49,14 @@ export function slices(file: string, text: string): Record<string, string> {
 export function computePins() {
   return Object.assign({}, ...Object.keys(owners).map(file => slices(file, read(file)))) as Record<string, string>;
 }
-export const procedure = `PROCEDURE: Read the changed terminal slices and .claude/skills/verify-attach-join/README.md.
-Check the event boundaries, the fixture's external contracts and the independent wire/process observations.
-Run bun .claude/skills/verify-attach-join/check.ts (or pass a name from --list).
-The unmodified runs must hold except documented findings; each broken-* must break its named rule.
-Replay any unexpected trace before changing the oracle. Only then run bun scripts/verify-attach-join.ts --record and commit pins.json.`;
+export const procedure = "Check changed steps against the attach-join explorer, then run bun scripts/verify-attach-join.ts --record.";
+
 export function checkPins() {
   const current = computePins();
   const expected: Record<string, string> = JSON.parse(read(pinPath));
   fail([...new Set([...Object.keys(expected), ...Object.keys(current)])].filter(key => expected[key] !== current[key]), procedure);
 }
 if (import.meta.main) {
-  if (process.argv[2] === "--record") writeFileSync(join(repo, pinPath), `${JSON.stringify(computePins(), null, 2)}\n`);
+  if (process.argv[2] === "--record") recordVerified(pinPath, computePins);
   else checkPins();
 }

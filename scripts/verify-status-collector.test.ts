@@ -3,14 +3,7 @@ import { runs } from "../.claude/skills/verify-status-collector/check.ts";
 import { fail, read, repo } from "./source-scan.ts";
 import { collectorPins, drift } from "./verify-status-collector.ts";
 
-const procedure = `Collector or wire code changed in the declarations below.
-1. Read the changed guards against .claude/skills/verify-status-collector/README.md. If the wire or scheduling contract changed, update the fake, bounds and mutations first.
-2. From the repo root, export TMPDIR=$HOME/.cache/ovis-tmp/status-collector; mkdir -p "$TMPDIR"
-   check=.claude/skills/verify-status-collector/check.ts
-   for run in $(bun "$check" --list); do bun "$check" "$run" || break; done
-   (each run is one process; growth, the longest, takes about seven minutes on a loaded P620)
-3. Read each path: real runs must hold unless documented as a finding; every broken-* must break its named rule. Investigate WRONG as described in the README. Do not weaken a check or just re-record.
-4. After verifying the runs, run bun scripts/verify-status-collector.ts --record and commit the new pins with the change. Give the runs' results in the pull request, not in README.md.`;
+const procedure = "Check changed steps against the status-collector model, then run bun scripts/verify-status-collector.ts --record.";
 
 it("keeps the verified collector and wire declarations in sync", () => fail(drift(), procedure));
 

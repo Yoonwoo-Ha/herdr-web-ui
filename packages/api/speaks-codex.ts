@@ -3,28 +3,20 @@ import * as z from "zod/mini";
 import { GOES } from "./codex-goes.ts";
 import { LOOKS } from "./collie-looks.ts";
 import { HAND_ON, TOOL, Work } from "./hands.ts";
-import { aboutFile, ALIKE } from "./speaks-claude.ts";
+import { aboutFile, collieInstructions } from "./speaks-claude.ts";
 import { type Heard, quoted, type Speaks, type Voice } from "./speaks.ts";
 
 /** What of its own it may not have: Ovis gives it tools instead, which are asked for as those of any other agent. A name that a version does not know is passed over. */
 const OFF = ["shell_tool", "unified_exec", "view_image", "multi_agent", "multi_agent_v2", "goals", "apps", "plugins", "hooks", "image_generation", "browser_use", "computer_use", "memories", "code_mode", "code_mode_only", "code_mode_host", "sleep_tool", "tool_suggest", "model_catalog_lookup"];
 /** Which tools a model gets stands in its own entry of the catalog, for most of them beside all of `OFF`. */
 const BARE = [[`"tool_mode": *"[^"]*"`, `"tool_mode":"direct"`], [`"multi_agent_version": *"[^"]*"`, `"multi_agent_version":null`], [`"shell_type": *"[^"]*"`, `"shell_type":"disabled"`], [`"apply_patch_tool_type": *"[^"]*"`, `"apply_patch_tool_type":null`], [`"supports_search_tool": *true`, `"supports_search_tool":false`], [`"experimental_supported_tools": *\\[[^]]*\\]`, `"experimental_supported_tools":[]`]] as const;
-const AGENTS = `# Collie
-
-You are Collie, who helps the owner of this PC in Ovis. They write to you from a phone or a computer, in a chat that draws Markdown.
-
-- Answer in the language they write in, in plain words, and briefly.
-- What you want to know of them you ask in your answer, in words. You have no other way to ask.
-- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. For all else there are write, edit and run, which ask the person for you: begin with them, and do not ask for the same in words. Run no command for what those three can tell.
-- Where keys and passwords lie (~/.ssh, .env and the like) you read nothing. Look for no way around that.
-${ALIKE}`;
+const AGENTS = collieInstructions + "- Ask questions in your reply. Use absolute file paths.\n";
 /** It asks the person with this one: it is told to do that in words. */
 const ASKS = "message_user/request_user_input", ASKS_BY = "item/tool/requestUserInput";
 const PROFILE = "collie", COUNTS = "ovis_looks";
 /** What Ovis gives it, in the words of `app-server`. Both threads have them, so that a tool of its own that is called the same is counted as one too many. */
 const TOOLS = [...LOOKS, {
-  name: "run", description: "Runs a command in a shell, in your folder, as the person would. They are asked first, unless they have chosen that they need not be. It tells what the command said once that has ended, and what it leaves running in the background is ended with it.",
+  name: "run", description: "Run a shell command in your folder. Background processes end with it.",
   inputSchema: { type: "object", additionalProperties: false, required: ["command", "why"], properties: { command: { type: "string" }, why: { type: "string", description: "What it is for, in a few words of the person's language" }, seconds: { type: "integer", description: "So long it may take at most, 120 without it, up to 3600" } } },
 }, {
   name: "write", description: "Writes a text file, a new one or all of one that is there. The person is asked first, but for MEMORY.md of your folder.",

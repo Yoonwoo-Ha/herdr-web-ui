@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpa
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chats } from "./chats.ts";
-import { type Handed, Hands, newsIn } from "./hands.ts";
+import { type Handed, Hands, newsIn, HAND_ON, TOOL, Work } from "./hands.ts";
 import type { Runtime } from "./runtime.ts";
 
 const open: string[] = [];
@@ -315,4 +315,17 @@ it("tells of one that was done between two looks, or rests without ever having b
     await hands.look();
   } finally { setSystemTime(); }
   expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", isDone: true, text: "Two drafts are there." }]);
+});
+
+it("advertises the handoff tool and input limits accepted by both workers", () => {
+  expect(HAND_ON).toBe("mcp__ovis__" + TOOL.name);
+  const schema = TOOL.inputSchema.properties;
+  const task = { name: "Check", work: "Review the change", agent: "claude" };
+  for (const agent of schema.agent.enum) expect(Work.safeParse({ ...task, agent }).success).toBe(true);
+  expect(Work.safeParse({ ...task, agent: "unknown" }).success).toBe(false);
+  for (const key of ["name", "folder", "work"] as const) {
+    const atLimit = "x".repeat(schema[key].maxLength);
+    expect(Work.safeParse({ ...task, [key]: atLimit }).success).toBe(true);
+    expect(Work.safeParse({ ...task, [key]: atLimit + "x" }).success).toBe(false);
+  }
 });

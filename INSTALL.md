@@ -29,87 +29,49 @@ hc --version         # 0.1.23 or newer, where herdr-core is installed
 ```
 
 - Supported platforms: Linux x64 and arm64, macOS, Windows x64. Windows uses the screen mirror and has no Rust PTY host. Other platforms (Alpine, 32-bit ARM) have no build.
-- herdr missing: on Linux or macOS with no herdr and no earlier Ovis plugin, the installer in step 2
-  sets up herdr-core instead and needs no herdr (with the Herdr app, its herdr-core where it answers; the
-  Herdr app with no answering herdr-core takes herdr and never makes it download herdr-core). Otherwise, and on Windows unless herdr-core is
-  installed and herdr is not, it installs herdr for the user. herdr not running: the installer starts
-  it, or the user starts `herdr` in a terminal first. Say which when you **Ask** in step 2.
-  herdr: <https://herdr.dev>.
-- Bun, Node, a compiler and Python are not needed. Windows needs Git for Windows.
+- The standard install needs no build tools. Windows needs Git for Windows.
+- Check which runtime and startup settings the user wants. The installer can start a missing
+  runtime and arrange automatic startup. See the [runtime selection tests](scripts/install-runtime-default.test.ts)
+  for existing installations.
 
 ## 2. Install
 
-<a id="2-choose-the-install-method"></a>**Ask** the user first. On Linux or macOS:
+<a id="2-choose-the-install-method"></a>**Ask** before changing the runtime, login or boot settings,
+or Tailscale configuration. On Linux and macOS the installer can enable lingering for the user
+and run `tailscale serve` on a connected PC. If the user declines a change, check the installer's
+options before proceeding. Never answer a GitHub star prompt for the user.
+
+On Linux or macOS, run as the user who owns the sessions.
 
 ```bash
 curl -fsSL https://ovis.sh/install.sh | sh
 ```
 
-Where herdr or an earlier Ovis plugin is on the PC, or the Herdr app is with no herdr-core answering, it installs
-herdr where it is missing, for the user only (no sudo), and the release's signed,
-compiled server into `~/.local/share/ovis`, with no Bun or Node (a source install, below, installs
-Bun). It links that server into herdr (a small plugin folder, `~/.local/share/ovis/plugin`, under the
-id `devswha.ovis`), so Ovis starts with herdr, and starts it now when herdr runs. When Tailscale runs
-on the PC, it serves the app to the tailnet (`tailscale serve`) and prints the address as a QR code.
-That changes the user's Tailscale configuration, so it needs the same **Ask** as step 5.
+Use `sh -s -- --help` after the pipe to see options. Pass `--no-service` to skip automatic startup.
+`OVIS_RUNTIME=herdr` or `OVIS_RUNTIME=herdr-core` selects a runtime explicitly.
+Leave a running herdr server alone.
 
-Where herdr is not running, the installer starts herdr's server headless, and the app with it, and sets up what
-starts herdr again: on a Linux PC used without a desktop, the user service `ovis-herdr`
-(`systemctl --user`), only where lingering is on or can be turned on without a password; on a Mac, the
-`sh.ovis.herdr-server` LaunchAgent. Elsewhere it starts herdr once. That is a service and possibly
-lingering for the user's account: say so when you **Ask**, and pass `--no-service`
-(`OVIS_NO_SERVICE=1`) if the user does not want them. A herdr that runs is left as it is, and nothing
-it sets up stops herdr. It ends by saying what runs and what starts it again, `ovis status` to see it
-and `ovis stop` to stop it.
+On Windows x64, use PowerShell.
 
-On a first install it may ask at a terminal about a GitHub star: do not answer the question, and do
-not star the repository for the user. `sh -s -- --help` lists the options; `OVIS_REF`,
-`OVIS_FROM_SOURCE=1` and `OVIS_RELEASES_URL` change what it installs ([one rule](#binary-or-source)).
+```powershell
+irm https://ovis.sh/install.ps1 | iex
+```
 
-On a Linux or macOS PC with no trace of herdr (no herdr file, config or socket) and no earlier Ovis
-plugin, the installer installs no herdr and links nothing into it. It takes the herdr-core (`hc`, the
-core the Herdr desktop app runs on) already there, or, with no Herdr app, installs herdr-core 0.1.23 into
-`~/.local/bin` (checked against a pinned SHA-256, no sudo): Ovis runs on herdr-core, started at login by
-a user service (`ovis.service` with `systemctl --user` on Linux, the `sh.ovis.server` LaunchAgent on
-macOS), or started once and no service with `--no-service`. The installer starts Ovis once itself before
-it sets up that service; on supported releases (0.5.17 and later) that start has the server save
-herdr-core as **Settings → Runtime**'s choice (`runtime-<port>.json` in its own state folder, for the port
-it serves on), which Settings changes. It writes no `OVIS_RUNTIME` there and leaves one an earlier install
-wrote as it is (that one decides, and Settings cannot change it while it is there). With an earlier
-release it writes `OVIS_RUNTIME=herdr-core`, as before. The traces are the fresh-install rule: a PC an
-earlier install set up on herdr-core stays on it when herdr shows up later. `OVIS_RUNTIME=herdr` or
-`OVIS_RUNTIME=herdr-core` before `sh` picks the runtime for this install instead.
-Where herdr already runs Ovis, it adds no second one and says how to switch that one to herdr-core.
+For a noninteractive agent, keep the installer in the background and record its exit:
 
-On Windows x64, use `irm https://ovis.sh/install.ps1 | iex` in PowerShell. It requires Git for
-Windows, installs a missing herdr for the user (no Node or WSL, and Bun only for a source install),
-installs the compiled server into `%LOCALAPPDATA%\ovis` and links it into herdr, which starts it when
-herdr runs. Phone access stays optional: use the **Phone setup** action. Where herdr is installed, it
-links Ovis into herdr, even where herdr-core is installed; **Settings → Runtime** then switches to the
-Herdr app's terminals. On a PC with herdr-core and no herdr, or with `OVIS_RUNTIME=herdr-core`, it
-installs no herdr and links nothing into it, and Ovis starts at every sign-in on herdr-core. To update a
-Windows install, run the installer again.
+```powershell
+Start-Process powershell -WindowStyle Hidden -RedirectStandardOutput "$HOME\ovis-install.log" -RedirectStandardError "$HOME\ovis-install.err" -ArgumentList '-NoProfile -Command try { irm https://ovis.sh/install.ps1 | iex; Write-Output install-exit=0 } catch { Write-Output $_; Write-Output install-exit=1 }'
+```
 
-Where herdr is not running, the Windows installer starts herdr's server with no window, and the app
-with it, in the user's signed-in desktop, and sets herdr to start at the user's sign-in (shown in Task
-Manager's Startup apps). It installs no Windows service, leaves no task behind and asks for no
-administrator. Signing out of Windows ends that herdr with every terminal in it (lock the PC instead).
-Run over SSH with nobody of the account signed in at the PC, it starts nothing unless given
-`-Headless` (`OVIS_HEADLESS=1`): herdr then runs without a desktop until the PC restarts, where
-programs in its terminals cannot use the desktop and some Codex commands fail, so ask the user first.
-`-NoService` (`OVIS_NO_SERVICE=1`) starts herdr once and sets up no sign-in start: say so when you
-**Ask**, and pass `-NoService` if the user does not want one. `irm | iex` passes no arguments: give
-them as `& ([scriptblock]::Create((irm https://ovis.sh/install.ps1))) -NoService`, or as the variables.
-`-Help` lists the options.
+For options use `& ([scriptblock]::Create((irm https://ovis.sh/install.ps1))) -Help`.
+Use `-NoService` to skip startup at sign-in. Signing out can end the terminals, so lock the PC
+to leave them running. If nobody is signed in, ask before using `-Headless`. Programs without
+a desktop can fail, including some Codex commands.
 
-<a id="binary-or-source"></a>**Binary or source.** Ovis builds from source instead (`bun install`, `bun run build`,
-and `apps/cli/plugin.ts` run by Bun) with `OVIS_FROM_SOURCE=1`, for a release with no `ovis-server.json`
-(up to v0.5.3), and for a checkout whose host, CLI or shared sources do not match the trees the signed manifest
-names (a branch, or `main` between releases). A manifest that fails its signature, version, size or
-SHA-256 check fails the install, and so do a server error and a network failure. When `install.sh`'s
-manifest probe gets an HTTP error, it reads the release as one from before the compiled server: it
-builds that tag from source, or, where a compiled server is already installed, leaves Ovis as it is and
-exits 0.
+<a id="binary-or-source"></a>**Binary or source.** The normal installation uses a signed server.
+`OVIS_FROM_SOURCE=1`, older releases and development checkouts can require Bun and a source build.
+If verification fails, stop and report the error. See [installer coverage](scripts/install-binary.test.ts)
+and verify the running version even if the installer exited successfully.
 
 ### Start, stop and settings
 
@@ -135,47 +97,13 @@ exits 0.
 
 ### Add the PC to an account
 
-To add the PC to the user's Ovis account in the same run, with no terminal, pass the account's id
-(the user reads it from `ovis status` on a PC already in the account, or **Settings → PCs & devices → Manage account**).
-Never guess the id, and do not sign in for the user. The run waits up to 10 minutes for the user, and
-the sign-in address and code it prints are needed while it waits, so start it in the background with
-its output in a file:
-
-```bash
-nohup sh -c 'curl -fsSL https://ovis.sh/install.sh | sh -s -- --add --account <id>; echo "install-exit=$?"' >"$HOME/ovis-install.log" 2>&1 </dev/null &
-```
-
-```powershell
-$env:OVIS_ADD_ACCOUNT = '<id>'
-Start-Process powershell -WindowStyle Hidden -RedirectStandardOutput "$HOME\ovis-install.log" -RedirectStandardError "$HOME\ovis-install.err" -ArgumentList '-NoProfile -Command try { irm https://ovis.sh/install.ps1 | iex; Write-Output install-exit=0 } catch { Write-Output $_; Write-Output install-exit=1 }'
-```
-
-(One string for `-ArgumentList`, with no double quotes in it: Windows PowerShell joins a list unquoted, and the
-command line would lose them.)
-
-Then follow step 3 of the [ovis-setup skill](skills/ovis-setup/SKILL.md#steps): give the user the
-sign-in address and code as soon as the log shows them, read it until it ends with `install-exit=<n>`,
-and check the PC with `ovis status --json`.
+Use the [setup skill](skills/ovis-setup/SKILL.md) with the account ID the user supplied.
+The user signs in and confirms **Add**. If another account is present, stop and ask before changing it.
 
 ## 3. From a source checkout (developers)
 
-A checkout is for developing Ovis, not for a user's install. It needs Bun 1.5 or newer and git.
-
-```bash
-git clone https://github.com/ovis-sh/ovis.git
-cd ovis
-bun install
-bun run start
-```
-
-`bun run start` runs in the foreground. Start it in a separate herdr pane, or under the user's
-service manager, so it keeps running. Settings are environment variables on that command.
-`bun run server` and `bun run dev` are development commands and do not update themselves.
-
-A checkout has no Rust PTY host until one is put in `bin/`: on a release tag,
-`bun scripts/pty-sidecar.ts install` fetches that release's, checked; on any branch,
-`cargo build --release --manifest-path crates/pty-sidecar/Cargo.toml` builds one. Without one,
-terminals are mirrored.
+Follow [the development setup](CONTRIBUTING.md#set-up) to install dependencies and build the PTY host.
+`bun run start` runs in the foreground. Use a separate pane or the user's service manager.
 
 On Linux and macOS, a service manager may start with a smaller `PATH` than an interactive shell.
 Use the existing launcher so Bun, Node and agents installed in `~/.local/bin` are discoverable.

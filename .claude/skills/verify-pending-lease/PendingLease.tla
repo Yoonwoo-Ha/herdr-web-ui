@@ -5,8 +5,7 @@
 (* message of a create request ("F").                                       *)
 (*                                                                          *)
 (* Every action is one stretch of code that runs without an `await` on      *)
-(* I/O. Each names the code it stands for. README.md beside this file lists *)
-(* what is covered, what is left out and how to read a result.              *)
+(* I/O. Each names the code it stands for.                                  *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -108,7 +107,7 @@ LeaseFailRetries(c, l) ==
   ELSE IF held THEN FALSE                    \* attach_held
   ELSE TRUE                                  \* input_not_ready
 
-\* pending-input.ts next(pane), without the agent's status and the turn gate of statuses (see README.md): of what holds
+\* pending-input.ts next(pane), without the agent's status and the turn gate of statuses: of what holds
 \* the queue for a turn, only the wait for an end the agent itself tells is here (turnWait)
 Queued == SelectSeq(order, LAMBDA m : st[m] = "queued")
 \* "review": uncertain, kept for review alone (pending-input.ts reviewOnly): it does not stop the queue (blocksQueue)

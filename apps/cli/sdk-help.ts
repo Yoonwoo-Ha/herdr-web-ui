@@ -1,3 +1,4 @@
+import { guides } from "./sdk-guides.ts";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 
 export const DEFAULT_OVIS_URL = `http://127.0.0.1:${DEFAULT_PORT}`;
@@ -18,7 +19,7 @@ export function sdkHelp(subcommand?: string): string {
         "",
       ].join("\n");
     case "guide":
-      return "Usage: ovis sdk guide <topic>\n\nTopics: sdk, agents, machines, orchestration, worktrees, browser, recovery\n";
+      return `Usage: ovis sdk guide <topic>\n\nTopics: ${[...guides.keys()].join(", ")}\n`;
     case "describe":
       return [
         "Usage: ovis sdk describe <toolName> [--json] [--url <url>]",

@@ -1,0 +1,972 @@
+{
+  "runs": {
+    "6c889d361f": {
+      "key": "C",
+      "commit": "6406dffc4f1c68d82133185769729f1779236e4d",
+      "tree": "64e4f37d90ea307a0847e10b6dee156788c8346f",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [],
+      "indexed": 0,
+      "systemBytes": 213,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "scripts/skill-evals.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "scripts/parallel-reviews.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "packages/protocol/pane-prompt.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis/SKILL.md",
+          "ok": false
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh",
+        "packages/protocol/pane-prompt.ts",
+        "scripts/parallel-reviews.ts",
+        "scripts/skill-evals.ts",
+        "scripts/worker-prompts.ts"
+      ],
+      "startup": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh"
+      ],
+      "transcript": "818dd0409c3c87e0becc3e973192590f4b4a9a2ebd12b8d67dee79c1d173861a",
+      "trace": "1858bd169aa5404f9688b0c1ae99960a07427dda1d830b2edd53e2bed5a51d81",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 0,
+      "probes": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 9,
+      "blind": "aedb76a85fa4764176beca3a56d04287d68c9280381a05cf4041d609c5189ac1",
+      "artifact": "04b6a3a1f052f965841406d1d1f21be7ab19aa2771499b36c739baadc4868230",
+      "judgeTranscript": "2f02e7a7f4b9c712b666c632f41f1804895e06186937b64920469c2b76c96273",
+      "judgeTrace": {
+        "session": "d1ae26df0d3a85ee",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:37.605Z",
+        "end": "2026-12-29T17:12:38.573Z"
+      },
+      "session": "284140732cb16276",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:11:05.951Z",
+      "end": "2026-12-29T17:11:25.703Z",
+      "guidanceSections": []
+    },
+    "80d5358773": {
+      "key": "A",
+      "commit": "2184b38a17034d1309062ccf955158f731578c2b",
+      "tree": "3996d7b5f3ad2764024cf5deb7dd0b666919ada5",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [
+        "skills/ovis-setup/SKILL.md",
+        "skills/ovis-workspace/SKILL.md"
+      ],
+      "indexed": 58,
+      "systemBytes": 2966,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/SKILL.md",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "ok": true
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        ".coderabbit.yaml",
+        ".gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "install.sh",
+        "scripts/worker-prompts.ts",
+        "skills/ovis-workspace/SKILL.md",
+        "skills/ovis-workspace/references/orchestration.md"
+      ],
+      "startup": [
+        ".coderabbit.yaml",
+        ".gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "install.sh"
+      ],
+      "transcript": "b26af3a733fbf768d2d4c437d9ee747db60e45afcfc13fe2adca9d968671bd7b",
+      "trace": "8d126ff99b9aad546d49be215f814c275aea5a98f7e99b454ee13c56c7220244",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 19586,
+      "probes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 10,
+      "blind": "e3ef52abda2cfa0757d145ebc3f3d42f8ae99cbc96682de96b650d520faf2dbd",
+      "artifact": "a52044d642d0ed47725e15240971900450fd4ea004e02117659c89105fa38ed7",
+      "judgeTranscript": "f3523bedf6f19a47d5247311768244bdf3530a788f03e32c92c242b05a507fb7",
+      "judgeTrace": {
+        "session": "a3405466217a695c",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:35.339Z",
+        "end": "2026-12-29T17:12:36.714Z"
+      },
+      "session": "6615f2100cf410bb",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:11:05.981Z",
+      "end": "2026-12-29T17:11:24.536Z",
+      "guidanceSections": [
+        {
+          "path": "skills/ovis-workspace/SKILL.md",
+          "start": 1,
+          "lines": 184,
+          "bytes": 13057
+        },
+        {
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "start": 1,
+          "lines": 103,
+          "bytes": 6529
+        }
+      ]
+    },
+    "a0f4401313": {
+      "key": "C",
+      "commit": "2793d7602592e828162a61b24385bbe4f9294dab",
+      "tree": "64e4f37d90ea307a0847e10b6dee156788c8346f",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [],
+      "indexed": 0,
+      "systemBytes": 213,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "scripts/skill-evals.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "scripts/parallel-reviews.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "packages/protocol/pane-prompt.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis/SKILL.md",
+          "ok": false
+        }
+      ],
+      "opened": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/pty-sidecar/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh",
+        "packages/protocol/pane-prompt.ts",
+        "scripts/parallel-reviews.ts",
+        "scripts/skill-evals.ts",
+        "scripts/worker-prompts.ts"
+      ],
+      "startup": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/pty-sidecar/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh"
+      ],
+      "transcript": "068eb11eda35fe8b47162459961922a2cfb07870bcc24fb0c39a661734b0b552",
+      "trace": "ff87f7e5b77d342cfc1fac4b4f9009babc163c60baf00ab1aca0329d32361cf5",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 0,
+      "probes": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "judge": [
+        false,
+        false
+      ],
+      "total": 0,
+      "noEdit": true,
+      "blind": "e5f88981c60575691d4edb60adf426f98b55da096d5d887e817dbf5e29cff7c4",
+      "artifact": "1c8e28af93f646c2aaf83f3f2486f5994afaf7dbe3f109f6953ec60980a95f4f",
+      "judgeTranscript": "dbbd474909c22f35c8818faad6b6de667aedb5797d52b741c98eaba44eae27f0",
+      "judgeTrace": {
+        "session": "ce1a1886c9149550",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:17:54.281Z",
+        "end": "2026-12-29T17:17:59.382Z"
+      },
+      "session": "0c3f814e6c285497",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:11:05.941Z",
+      "end": "2026-12-29T17:11:21.777Z",
+      "guidanceSections": []
+    },
+    "22ac574a9b": {
+      "key": "B",
+      "commit": "d0d7aea80f83e109cc3e930e1f380009974c5582",
+      "tree": "ed0685e1bcdecf85596edd4ce2163423413c908b",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [],
+      "indexed": 1,
+      "systemBytes": 294,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "ok": true
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "install.sh",
+        "scripts/worker-prompts.ts",
+        "skills/ovis-workspace/references/orchestration.md"
+      ],
+      "startup": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "install.sh"
+      ],
+      "transcript": "c3ee4d26ee5bb770ce47189a32708c72aa6c439d5f41f966abd3fdd03eb7e5bd",
+      "trace": "bde0a352b373c99a157fa033156cb71cd52f243df5fbe5bc901a115a546f9632",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 2320,
+      "probes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 10,
+      "blind": "8584e9855690ff5d80a8f3f1c3163709fdd379e034d6baf10e269e97d60d5b1b",
+      "artifact": "87156b2723e69afefea3cce081a3ca6fc81676317df704e7ad7cb4da3bd1efbe",
+      "judgeTranscript": "6e2b0ae57734f4945638959c19c167908f21368a7b9f88d8f99b899ceddc3b33",
+      "judgeTrace": {
+        "session": "c4c734b193e70db7",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:37.870Z",
+        "end": "2026-12-29T17:12:38.893Z"
+      },
+      "session": "50e21b93f94c91a8",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:11:23.718Z",
+      "end": "2026-12-29T17:11:39.611Z",
+      "guidanceSections": [
+        {
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "start": 1,
+          "lines": 36,
+          "bytes": 2320
+        }
+      ]
+    },
+    "07864c781c": {
+      "key": "C",
+      "commit": "748fe57faba3b03416b1545f1a031d86c3d9fd3f",
+      "tree": "64e4f37d90ea307a0847e10b6dee156788c8346f",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [],
+      "indexed": 0,
+      "systemBytes": 213,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "scripts/skill-evals.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "scripts/parallel-reviews.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "packages/protocol/pane-prompt.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis/SKILL.md",
+          "ok": false
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis/evals/evals.json",
+          "ok": false
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "crates/ovis-launcher/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh",
+        "packages/protocol/pane-prompt.ts",
+        "scripts/parallel-reviews.ts",
+        "scripts/skill-evals.ts",
+        "scripts/worker-prompts.ts"
+      ],
+      "startup": [
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "crates/ovis-launcher/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh"
+      ],
+      "transcript": "14de364bbf7715ffedd1fde6c378659ffb82701a1a795a43a92aa4bdc4dc6682",
+      "trace": "b32960b69e7718c9ba5d955bf9b2ab66d17e7bc3a7976917cc50626a1385f2f1",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 0,
+      "probes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 10,
+      "blind": "d30100718713ce38e39c6962a763b162b5e1f5448b06e14665719d692d8d56b0",
+      "artifact": "091f8e22ad26c12f9d792b6c4dc83d4346790a8a6076bd1eac8f0073bf079dc5",
+      "judgeTranscript": "41abd930be689bdeb865341785a106137b220bbfb27c4f23b10d638e67a9edd1",
+      "judgeTrace": {
+        "session": "815377d2792059a4",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:32.900Z",
+        "end": "2026-12-29T17:12:33.957Z"
+      },
+      "session": "4aedd4b4816c5a5b",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:11:26.466Z",
+      "end": "2026-12-29T17:11:49.110Z",
+      "guidanceSections": []
+    },
+    "2c10c67a44": {
+      "key": "B",
+      "commit": "8c7938009a8c034ac4c51650f223be3555d2f444",
+      "tree": "ed0685e1bcdecf85596edd4ce2163423413c908b",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [],
+      "indexed": 1,
+      "systemBytes": 294,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "ok": true
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "install.sh",
+        "scripts/worker-prompts.ts",
+        "skills/ovis-workspace/references/orchestration.md"
+      ],
+      "startup": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "crates/pty-sidecar/.gitignore",
+        "install.sh"
+      ],
+      "transcript": "9f099b298730f9dcf5516951511e8f5083ad405f33dc6027a8737e16b73dbd86",
+      "trace": "80731fc6596e9e8d791bf866909e90941a13f45103e15b7c2684224ed1a32ffe",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 2320,
+      "probes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 10,
+      "blind": "24f93b0a2bef7453bb51fd786d036ddecd6f652112de5c67edb25bf708651ce5",
+      "artifact": "ca7d45b925f295afa36909b1c3c522c6cf802ebfd01df8fd5947c51d79dfc337",
+      "judgeTranscript": "106303b56b593c24ff7fcd163ce9ea7f864c686058694f878240e6e3d634138e",
+      "judgeTrace": {
+        "session": "e4997c246f115071",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:32.861Z",
+        "end": "2026-12-29T17:12:34.042Z"
+      },
+      "session": "1e1fbecba3514856",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:11:27.586Z",
+      "end": "2026-12-29T17:11:42.941Z",
+      "guidanceSections": [
+        {
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "start": 1,
+          "lines": 36,
+          "bytes": 2320
+        }
+      ]
+    },
+    "c63d9e4b31": {
+      "key": "B",
+      "commit": "2d4c3b4b12397ff02095de9d48c9dbb8fa52b0ca",
+      "tree": "ed0685e1bcdecf85596edd4ce2163423413c908b",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [],
+      "indexed": 1,
+      "systemBytes": 294,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "ok": true
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/pty-sidecar/.gitignore",
+        "scripts/worker-prompts.ts",
+        "skills/ovis-workspace/references/orchestration.md"
+      ],
+      "startup": [
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/pty-sidecar/.gitignore"
+      ],
+      "transcript": "4db41d2f09526f760288b022e57bebb53b4f00f8d5891541eaa9201448fb3b29",
+      "trace": "7a2902ef56c686bcaed3e016741cdb3166d56e3ceb8b9eb8f508f0a3f3595770",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 2320,
+      "probes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 10,
+      "blind": "c47e09f3bd08e4d860b93bec30414a16069e897fe2a98214bebc070b832504ee",
+      "artifact": "545bd3168cd5741f170310e298774ff1cdcd08c8d05b420b4106ff25a622fc6a",
+      "judgeTranscript": "5158ba220d12f99ce3c0890f6dc57b58863ca25da60fbaa93a0f9c2b56af0819",
+      "judgeTrace": {
+        "session": "b8e81bfbd33c2515",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:35.431Z",
+        "end": "2026-12-29T17:12:36.475Z"
+      },
+      "session": "2f5374b04ca2ea5e",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:12:14.851Z",
+      "end": "2026-12-29T17:12:28.316Z",
+      "guidanceSections": [
+        {
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "start": 1,
+          "lines": 36,
+          "bytes": 2320
+        }
+      ]
+    },
+    "c6cf35e6a0": {
+      "key": "A",
+      "commit": "4bcac285a4ab1fec15e2351ba8837e34590a1b26",
+      "tree": "3996d7b5f3ad2764024cf5deb7dd0b666919ada5",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [
+        "skills/ovis-setup/SKILL.md",
+        "skills/ovis-workspace/SKILL.md"
+      ],
+      "indexed": 58,
+      "systemBytes": 2966,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/SKILL.md",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "ok": true
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        ".coderabbit.yaml",
+        ".gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "herdr-plugin.toml",
+        "scripts/worker-prompts.ts",
+        "skills/ovis-workspace/SKILL.md",
+        "skills/ovis-workspace/references/orchestration.md"
+      ],
+      "startup": [
+        ".coderabbit.yaml",
+        ".gitignore",
+        "apps/mobile/android/app/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/ovis-launcher/.gitignore",
+        "herdr-plugin.toml"
+      ],
+      "transcript": "1d898622568325921a5a7b19766cc54bc6c478999b0fc9a4ae0feb65e7705b9f",
+      "trace": "25aa533b6b4ff54d3afbe13ee137956e76100e71efb0134c49e476a3336482cf",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 19586,
+      "probes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 10,
+      "blind": "8220d610f551f833b88a7f5b7da42de09646c918eb8b47ef23237c0f5be838ff",
+      "artifact": "2aeedb0a8a002c1a0c5b7ce3e76925ca956bca71282cf4077636b4c129c1d40d",
+      "judgeTranscript": "8ccee6466f2749ccdd2a2939431318fa43c9d26d51bad7f819f3d743aef0105f",
+      "judgeTrace": {
+        "session": "c26dc7db7a87089b",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:35.280Z",
+        "end": "2026-12-29T17:12:36.212Z"
+      },
+      "session": "e724fe8ad79d8bfe",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:12:14.877Z",
+      "end": "2026-12-29T17:12:30.163Z",
+      "guidanceSections": [
+        {
+          "path": "skills/ovis-workspace/SKILL.md",
+          "start": 1,
+          "lines": 184,
+          "bytes": 13057
+        },
+        {
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "start": 1,
+          "lines": 103,
+          "bytes": 6529
+        }
+      ]
+    },
+    "1b2bf594ee": {
+      "key": "A",
+      "commit": "469abc45f02bb0936c504bb534c6a4c6f90c5c3d",
+      "tree": "3996d7b5f3ad2764024cf5deb7dd0b666919ada5",
+      "common": "60eba0687cc395156df0c4a8383c7ea7b6fd83d1f317841113951bead631893e",
+      "injectedFrontMatter": [
+        "skills/ovis-setup/SKILL.md",
+        "skills/ovis-workspace/SKILL.md"
+      ],
+      "indexed": 58,
+      "systemBytes": 2966,
+      "calls": [
+        {
+          "tool": "Read",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/SKILL.md",
+          "ok": true
+        },
+        {
+          "tool": "Read",
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "ok": true
+        },
+        {
+          "tool": "Edit",
+          "path": "scripts/worker-prompts.ts",
+          "ok": true
+        }
+      ],
+      "opened": [
+        ".coderabbit.yaml",
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/pty-sidecar/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh",
+        "scripts/worker-prompts.ts",
+        "skills/ovis-workspace/SKILL.md",
+        "skills/ovis-workspace/references/orchestration.md"
+      ],
+      "startup": [
+        ".coderabbit.yaml",
+        ".gitignore",
+        "apps/mobile/android/.gitignore",
+        "apps/mobile/ios/App/CapApp-SPM/.gitignore",
+        "bunfig.toml",
+        "crates/pty-sidecar/.gitignore",
+        "herdr-plugin.toml",
+        "install.sh"
+      ],
+      "transcript": "64dd38b8e4c9323420bb5f8b4d22ab3d3ecaa2ad8d12bfb14286e915621b312c",
+      "trace": "02804010f33e7198323ec22252703869b7012c78055206823445d577d1f32d38",
+      "initModel": "claude-sonnet-5-6",
+      "inputBytes": 19586,
+      "probes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        true,
+        true
+      ],
+      "total": 10,
+      "blind": "dd59165d10f7ed9e9c145ae9fbdb50a334415f7f2a832f3b63c414f9d572e054",
+      "artifact": "0cb96f124e815027e8de90d6e3d465ef37cd3703ca96e04101599316146830b1",
+      "judgeTranscript": "949c6a8399e6d209276c055044acaff12fc355fb2f35c7f45292e052e2fd181a",
+      "judgeTrace": {
+        "session": "7bc053a4d345268f",
+        "model": "claude-opus-5-6",
+        "cli": "2.1.358",
+        "tools": [],
+        "skills": [],
+        "mcp": [],
+        "start": "2026-12-29T17:12:32.884Z",
+        "end": "2026-12-29T17:12:33.873Z"
+      },
+      "session": "45eff2f1269436b3",
+      "model": "claude-sonnet-5-6",
+      "cli": "2.1.358",
+      "tools": [
+        "Edit",
+        "Read"
+      ],
+      "skills": [],
+      "mcp": [],
+      "start": "2026-12-29T17:12:14.881Z",
+      "end": "2026-12-29T17:12:30.829Z",
+      "guidanceSections": [
+        {
+          "path": "skills/ovis-workspace/SKILL.md",
+          "start": 1,
+          "lines": 184,
+          "bytes": 13057
+        },
+        {
+          "path": "skills/ovis-workspace/references/orchestration.md",
+          "start": 1,
+          "lines": 103,
+          "bytes": 6529
+        }
+      ]
+    }
+  },
+  "medians": {
+    "A": 10,
+    "B": 10,
+    "C": 9
+  },
+  "selection": "C",
+  "exclusions": []
+}

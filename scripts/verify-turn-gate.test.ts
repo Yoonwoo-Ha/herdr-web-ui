@@ -15,20 +15,7 @@ import {
 
 afterAll(() => cleanup());
 
-/**
- * What to do when the pin fails, whole: the one place the procedure is written, so it reaches whoever changed the code
- * at the moment it matters. The runs' times were measured on a loaded P620 since #4118; all the runs started at once were
- * killed at a 48 GB memory cap. The states and memory of turns-late-asks and turns-claude were read from such runs, four at a time, shortly before their end.
- */
-const PROCEDURE = [
-  "The turn-gate code that .claude/skills/verify-turn-gate/pins.json pins changed, in the slices listed below: #TurnGate is the gate methods of PendingInputs, #SEND_NOW Codex's Send now, #readSnapshot CompletionTracker's reads, #serialize the pane's lane, #gate-calls the calls into the gate in that file. The check explores the real PendingInputs class, but its steps describe the callers.",
-  "1. If your change moved, added or removed a step (a call on `pending`, an `await` between two such calls, a new source of `pending.status`), first change the steps of .claude/skills/verify-turn-gate/explore.ts that stand for that code: each step's comment names its code.",
-  "2. Run the check from the repository root, each run as its own process, side by side. A main run takes from a few minutes (gate-two-pages) to about an hour (turns-late-asks, about 25 million states and more than 12 GB; turns-claude, about 19 million and more than 8 GB) and holds its states in memory: start four at a time, never all of them at once, which needs more than 48 GB; on a 16 GB machine run each of these two alone. This starts them four at a time, one log a run, and prints each run's exit code as it ends:",
-  "     mkdir -p ~/.cache/ovis-tmp/turn-gate && bun .claude/skills/verify-turn-gate/check.ts --list | TMPDIR=$HOME/.cache/ovis-tmp/turn-gate xargs -P 4 -I{} sh -c 'bun .claude/skills/verify-turn-gate/check.ts {} > $HOME/.cache/ovis-tmp/turn-gate/{}.log 2>&1; echo \"{}: exit $?\"'",
-  "   One run alone: bun .claude/skills/verify-turn-gate/check.ts <run>. With no run, check.ts does every run one after another in one process.",
-  "3. It holds when every run exits 0 and no log has a WRONG line: a gate-* or turns-* run says \"every rule holds\", and a broken-*, finding-* or limit-* run says its rule \"breaks\" and shows the path. A WRONG run, or a broken-* run that says its text is not in apps/host/panes/pending-input.ts, is your change or a wrong check: .claude/skills/verify-turn-gate/README.md says how to tell them apart, what the check assumes and what it leaves out.",
-  "4. Then record the pins and commit pins.json with your change: bun scripts/verify-turn-gate.ts --record. Never record only to make this test quiet.",
-].join("\n");
+const PROCEDURE = "Check changed steps against the turn-gate model, then run bun scripts/verify-turn-gate.ts --record.";
 
 describe("verify-turn-gate enforcement", () => {
   it("keeps the targeted turn-gate AST pins in sync with the check", () => {

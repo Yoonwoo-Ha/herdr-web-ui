@@ -166,6 +166,47 @@ function privilegeProblems(workflows: Workflows): string[] {
   );
 }
 
+/** Check every job reachable from a PR, including calls to local reusable workflows. */
+function pullRequestProblems(workflows: Workflows): string[] {
+  const problems: string[] = [];
+  const visited = new Set<string>();
+  function visit(file: string): void {
+    if (visited.has(file)) return;
+    visited.add(file);
+    const workflow = workflows[file]!;
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      const condition = job.if ?? "";
+      if (!mixedCondition(condition) && topLevelTerms(condition).includes("github.event_name != 'pull_request'")) continue;
+      const reasons = privileges(workflows, file, job);
+      if (job.secrets === "inherit") reasons.push("inherited secrets");
+      const called = calledFile(job);
+      if (called && workflows[called]) visit(called);
+      else if (job.uses) reasons.push("unverified workflow");
+      for (const step of job.steps ?? []) {
+        // Only literal matrix words may be pasted into shell source. Other values travel via env.
+        const rest = step.run?.replace(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g, (expression: string, key: string) => {
+          const values = matrixValues(job.strategy?.matrix, key);
+          return values?.length && values.every(v => typeof v === "string" && /^[\w.-]+$/.test(v)) ? "" : expression;
+        });
+        if (rest?.includes("${{")) reasons.push("shell expression");
+      }
+      if (reasons.length) problems.push(`${file} ${id}: ${reasons.join(", ")}`);
+    }
+  }
+  for (const [file, workflow] of Object.entries(workflows)) {
+    const triggers = Object.keys(events(workflow.on)).map(name => name.toLowerCase());
+    if (triggers.includes("pull_request_target")) {
+      for (const [id, job] of Object.entries(workflow.jobs)) {
+        if (job.uses || job.steps?.some(step => step.run || (step.uses && (action(step.uses).startsWith("./") || actionRepo(step.uses) === "actions/checkout")))) {
+          problems.push(`${file} ${id}: keep checkout and code execution out of pull_request_target`);
+        }
+      }
+    }
+    if (triggers.includes("pull_request")) visit(file);
+  }
+  return problems;
+}
+
 function labelsOf(job: AnyJob): string[] {
   const runsOn = job["runs-on"];
   if (typeof runsOn !== "string") return [];
@@ -430,6 +471,38 @@ const HOSTED_JOB: AnyJob = { "runs-on": "ubuntu-24.04", steps: [{ uses: CHECKOUT
 const cacheIf = (condition: string): AnyJob => ({ "runs-on": HOSTED_ONLY, steps: [{ uses: CACHE, if: condition, with: { path: "x", key: "k" } }] });
 
 describe("jobs that hold a write permission, an environment or a secret", () => {
+  test("pull requests cannot reach write tokens, secrets, deployments or shell expressions from event data", () => {
+    expect(pullRequestProblems(repository)).toEqual([]);
+    const fromPR = (job: AnyJob): Workflows => ({
+      "pr.yml": { on: ["pull_request"], permissions: { contents: "read" }, jobs: { build: job } },
+    });
+    const guarded = { ...HOSTED_JOB, permissions: { "id-token": "write" }, if: "github.event_name != 'pull_request' && success()" };
+    expect(pullRequestProblems(fromPR(guarded))).toEqual([]);
+    for (const job of [
+      { ...guarded, if: "github.event_name != 'pull_request' || always()" },
+      { ...guarded, if: "${{ github.event_name != 'pull_request' }} && success()" },
+      { ...HOSTED_JOB, environment: "release" },
+      { ...HOSTED_JOB, env: { TOKEN: "${{ secrets.SERVICE }}" } },
+      { ...HOSTED_JOB, steps: [{ run: "echo ${{ github.event.pull_request.title }}" }] },
+      { ...HOSTED_JOB, steps: [{ run: "echo ${{ matrix.target }}" }], strategy: { matrix: { target: ["x", "${{ github.head_ref }}"] } } },
+    ]) expect(pullRequestProblems(fromPR(job))).toHaveLength(1);
+    const nested = called({}, { ...HOSTED_JOB, permissions: { contents: "write" } });
+    nested["caller.yml"]!.on = "pull_request";
+    expect(pullRequestProblems(nested)).toEqual(["called.yml job: contents: write"]);
+    nested["caller.yml"]!.jobs.call!.secrets = "inherit";
+    expect(pullRequestProblems(nested)).toContain("caller.yml call: inherited secrets");
+    nested["caller.yml"]!.on = { pull_request_target: null };
+    expect(pullRequestProblems(nested)).toHaveLength(1);
+    const metadata = fromPR(HOSTED_JOB);
+    metadata["pr.yml"]!.on = "pull_request_target";
+    expect(pullRequestProblems(metadata)).toHaveLength(1);
+    metadata["pr.yml"]!.jobs.build = { steps: [{ uses: "actions/labeler@v6" }] };
+    expect(pullRequestProblems(metadata)).toEqual([]);
+    expect(pullRequestProblems(fromPR({ ...HOSTED_JOB, steps: [
+      { env: { TITLE: "${{ github.event.pull_request.title }}" }, run: 'echo "$TITLE"' },
+    ] }))).toEqual([]);
+  });
+
   test("every workflow and action file GitHub loads ends in .yml, so these tests read it, and none is a symlink", () => {
     expect(workflowFileProblems()).toEqual([]);
     expect(unreadWorkflowFiles([

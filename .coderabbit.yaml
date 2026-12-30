@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 language: en-US
-tone_instructions: 'Be concise. Prioritize reproducible correctness, security, lifecycle and regression issues. Explain the failing scenario. Avoid cosmetic suggestions and speculative rewrites.'
 reviews:
   profile: chill
   request_changes_workflow: false
@@ -10,8 +9,6 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
-    # Review once when a PR opens, so each push does not spend the per-developer review
-    # allowance. Ask again with `@coderabbitai review` only after a behaviour change.
     auto_incremental_review: false
   path_filters:
     - '!apps/host/herdr/legacy/herdr-api.generated.ts'
@@ -22,33 +19,6 @@ reviews:
     - '!apps/web/public/icons/*.png'
     - '!bun.lock'
     - '!apps/host/fixtures/input-rows/**'
-  path_instructions:
-    - path: '{apps/host,apps/cli,server,packages/hc}/**'
-      instructions: >-
-        Pass --takeover to herdr terminal attach only on a user's explicit
-        request for that pane, never on an automatic attach or retry. Verify attach cancellation, shared
-        pending attaches and last-client cleanup. Observe clients must never send
-        input or resize a pane. Tests mutate only owned panes and use temporary state directories.
-        Malformed VAPID state must fail without rotating the key.
-    - path: '{apps/web/client,apps/web/bridge,packages/terminal}/**'
-      instructions: >-
-        What was typed without a connection goes in once and in its order, an Enter never by itself, or it is
-        left to the person. Render the append-only PTY stream with term.write. Keep observe and ended panes
-        read-only. Preserve IME input and native clipboard behavior.
-    - path: '{packages/protocol,packages/crypto,packages/mux,packages/ghostty-wasm,scripts,apps/cli}/**'
-      instructions: >-
-        Keep HTTP and WebSocket contracts consistent on
-        both sides. Release tags are visible to installed updaters immediately;
-        publish them only after the exact commit passes validation.
-    - path: '.github/workflows/**'
-      instructions: >-
-        PR code runs without write tokens or repository secrets. Avoid
-        pull_request_target for checkout and execution of PR code. Do not
-        interpolate untrusted input directly into shell scripts. Release
-        publishing must depend on successful validation of the same commit.
 knowledge_base:
   code_guidelines:
-    enabled: true
-    filePatterns:
-      - 'CONTRIBUTING.md'
-      - '**/AGENTS.md'
+    enabled: false

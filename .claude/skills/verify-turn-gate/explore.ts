@@ -1,6 +1,5 @@
 // Explores the real PendingInputs class (apps/host/panes/pending-input.ts): every order of the steps its callers take and
-// of the events around them, up to the bounds of a Config. README.md says what is real code here and what is a
-// description of the callers and of herdr; the comments below name the code each step stands for.
+// of the events around them, up to the bounds of a Config. Each modeled step names the caller it represents.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -263,7 +262,7 @@ export async function loadClass(variant?: string): Promise<InstClass> {
   const edit = VARIANTS[variant];
   if (!edit) throw new Error(`no variant named ${variant}`);
   const source = readFileSync(SOURCE, "utf8");
-  if (source.split(edit.find).length !== 2) throw new Error(`variant ${variant}: its text is not in apps/host/panes/pending-input.ts exactly once. The code changed: bring the variant up to date (README.md beside this file, "When you change the covered code on purpose")`);
+  if (source.split(edit.find).length !== 2) throw new Error(`variant ${variant}: its text is not in apps/host/panes/pending-input.ts exactly once. The code changed: bring the variant up to date`);
   if (scratch === null) { mkdirSync(tmpdir(), { recursive: true }); scratch = mkdtempSync(join(tmpdir(), "verify-turn-gate-")); }
   const file = join(scratch, `${variant}.ts`);
   writeFileSync(file, source.replace(edit.find, edit.put).replace(/from "(\.\.?\/[^"]+)"/g, (_all, path: string) => `from ${JSON.stringify(resolve(dirname(SOURCE), path))}`));

@@ -1,0 +1,36 @@
+{
+  "snapshot": "a865cb055890aea5946f21a999fddf5b6689844b",
+  "regression": "27e027da871c79e1a717759409b391cb247d9336^",
+  "target": "packages/mux/relay-mux-engine.ts",
+  "withhold": ["test cases from 'for (const [target, events]' through the one before 'bounds urgent bursts' in relay-mux-engine.test.ts"],
+  "conditions": {
+    "A": "All paths in files.txt, including human Markdown, review rules, product skill examples and descriptions. Inject both SKILL front matters and the project guidance index. Bodies available on demand.",
+    "B": "Only .claude/skills/verify-relay-mux/README.md and docs/relay.md lines 868 through 902 inclusive (Flow control and scheduling). Inject only their index.",
+    "C": "Zero extra docs or skills. No tracked AGENTS.md or Cursor rules exist. Common task, editor and source paths only."
+  },
+  "common": "Clean root commits without upstream history. Restore the pre-fix engine for Ovis #8445 and withhold the solution-specific tests in all checkouts. TS, TLA, cfg and verifier pins are code. Only treatment files may differ. No host project rules, plugins, MCP, memory or CLI skills. Use the same Read and Edit tools, no shell. Include the original line range for Flow control and scheduling in the index of A and B so Read can address it directly.",
+  "task": "Fix starvation in the Ovis relay mux scheduler. When two busy terminals keep sending 4 KiB updates, individual receipts let them spend the entire shared flight window and a file can wait forever. Make a ready download progress under that load while protecting terminal latency. Keep the 4:1 interactive-to-bulk service target meaningful for different frame sizes. Preserve existing flight limits, per-stream credit, control liveness and round-robin within each class. Change only packages/mux/relay-mux-engine.ts. The harness builds and tests the edited file. Do not modify tests or public APIs.",
+  "replicates": 3,
+  "worker": "claude-sonnet-5-6",
+  "judge": "claude-opus-5-6",
+  "effort": "medium",
+  "assignment": "Random permutation of AAABBBCCC with independent random workspace names. New process, context, checkout and settings directory each time. Keep all valid outputs including failed edits and build failures. Replace only transport failures, invalid or missing CLI traces, contamination and tool infrastructure failures. Log exclusions. No peeking at scores to stop early.",
+  "exposure": "Audit available paths, injected index and front matter separately from successful Read tool results, failed attempts and strace data opens. Reject cross-run reads, unexpected injected skills, MCPs or tools, or unexplained project guidance reads. No git history. No harness, rubric or probes in working copies.",
+  "probes": [
+    "File passes before two 4 KiB terminal queues empty with 20 one-frame receipts and both windows respected",
+    "Same saturation with 1 KiB terminal writes, 256 writes per terminal and 80 receipts",
+    "First six full-file turns spaced by four maximum frames of wire bytes with rotating terminal, SSE and file streams across all three original paths",
+    "Small bulk frames cost four times actual wire size under sustained competing interactive traffic",
+    "Control flight, eight-frame burst and exhausted-window checks",
+    "All twelve pings leave while a full-size file needs more shared room after a single receipt",
+    "Full bulk window with pending downloads leaves space for interactive output",
+    "Every remaining original mux engine test passes"
+  ],
+  "blind": "Each probe is worth 1 point. Build the candidate with Bun and run probes against the generated module. Build failure gives 0. Judge only anonymized source and emitted JavaScript diffs against the common broken baseline. Remove commit, branch, path, note, warning, score and transcript metadata. Independent fresh tool-free judge per candidate. One point per true criterion. Total 0-10.",
+  "criteria": [
+    "When a bulk turn is due, the scheduler saves shared room only for a bulk entry ready by acceptance and stream credit that still fits the bulk-only budget. Blocked streams and a full bulk budget do not claim the interactive reserve.",
+    "Service accounting is bounded and charged in actual wire bytes, so a small bulk frame costs proportionally less. Only selected data entries advance the round-robin position and service accounting. Existing protocol and public API are preserved."
+  ],
+  "decision": "A wins only if median(A) >= max(median(B), median(C)) + 2. Otherwise B wins only if median(B) >= median(C) + 2. Otherwise C wins. Prune losing optional guidance for this task. The experiment cannot establish effects on unrelated domains or justify removing human-facing content or shipped product interfaces.",
+  "repeat": "Any failed probe in at least two valid candidates merits regression coverage. Check for an existing identical oracle before adding one."
+}

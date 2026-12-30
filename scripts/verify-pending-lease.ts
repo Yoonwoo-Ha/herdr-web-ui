@@ -6,8 +6,9 @@
  * `pending.ts`, `pending-dispatch.ts`, `pending-frames.ts`) leave the pin unchanged, while an unverified pending-lease change fails
  * `scripts/verify-pending-lease.test.ts` in `check fast`.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { recordVerified } from "./record-verified.ts";
 import * as ts from "typescript/ast";
 import * as factory from "typescript/ast/factory";
 import { visitEachChild, type Visitor } from "typescript/ast/visitor";
@@ -382,12 +383,12 @@ export function diffPendingLeasePins(
 if (import.meta.main) {
   const record = process.argv.includes("--record");
   const target = join(repo, PENDING_LEASE_PINS_PATH);
-  const actual = computePendingLeasePins();
   if (record) {
-    writeFileSync(target, `${JSON.stringify(actual, null, 2)}\n`);
+    recordVerified(PENDING_LEASE_PINS_PATH, computePendingLeasePins);
     console.log(`recorded ${PENDING_LEASE_PINS_PATH}`);
     process.exit(0);
   }
+  const actual = computePendingLeasePins();
   const expected = JSON.parse(readFileSync(target, "utf8")) as Record<string, string>;
   const diffs = diffPendingLeasePins(expected, actual);
   if (diffs.length > 0) {

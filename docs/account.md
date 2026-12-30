@@ -72,10 +72,8 @@ In a browser or in a phone app, expand another account PC in the
 sidebar to open it directly over the relay with the client's registered sign-in key (`OtherPcs` /
 `RelayTransport`). The client checks the directory's `server_public_key` against the PC's
 `server_id`, connects directly to that PC over its relay (with global fallback to `relay.ovis.sh`),
-and that PC decides what this device may do. The page keeps at most three such sessions open at
-once; folding an unused PC releases its session after two minutes (`FOLD_CLOSE_MS`); hiding the
-page closes them; and signing out drops the client's trees. A PC that the host already reaches by its
-address keeps its host route ([guide.md](guide.md#remote-pcs)).
+and that PC decides what this device may do. Signing out closes the sidebar connections.
+See [Remote PCs](guide.md#remote-pcs) for what happens on switching apps or browser tabs.
 
 ## Pairing without an account
 
@@ -216,7 +214,6 @@ A tab can forget that it already launched if its navigation storage is cleared. 
 | `ovis-launch-join` | An automatic join request is conveyed only by the one-use offer handoff. The bare join entry keeps a restriction: reloading it is not a press to open by account key. An old entry's restriction is imported, not its consent. |
 | `ovis-confirmed-pc`, `ovis-pairing-return` | A short-lived, one-use account-store handoff (`pairing_handoffs`) binds the confirmation and return target to the **exact offer digest** and the sign-in that confirmed it. Only a reference crosses in history state, not in a shareable URL. Old positive marks do not authorize pairing. |
 | `ovis-device-only-pc`, `ovis-confirmed-sign-in` | An interrupted pairing resumes under its confirmed identity only. When the PC admits a pairing, the same transaction saves its confirmation on that pairing row: a consent ID bound to the exact offer digest and the named account/sign-in, or device-only, never tokens. Every new pairing replaces that confirmation. A missing or changed identity falls back to the device key. An older build's unfinished choice resumes device-only. |
-| `ovis:seen-pcs:*`, `ovis-unseen-retry:*` | A successful authenticated session records the peer key under its account. A refusal checks that fact across sign-outs. At startup, and again for the refusing account before classifying a bare refusal, the shell merges older session history. A session recorded later by an old tab can suppress retry and rejoin; it grants no access. Spending the one delayed retry is an account-store transaction for the sign-in and PC, shared across tabs. |
 | `ovis-account-pcs`, `ovis-removed-pcs` | Display only: remembered names, removal badges and dismissed offline placeholders. A dismissal does not hide a current account row or delete a pairing. |
 | `ovis-account-pc-retry:*`, `ovis-pc-check-at`, `ovis-pc-check-cursor`, `ovis-pc-check-returned` | Throttle and rotate background checks. A launch checks its candidates; a timestamp, cursor or check result is not an admission. |
 | `ovis-pc-found:*`, `ovis-pc-open-failed:*` | Display only: what a check or an open on another page or tab of this browser last found of each PC, said by a list that loads within the check minute, for 15 minutes: a check's finding on the same key and relay only, what an open session found on any. Whether a tree opens by itself reads the page's own checks and opens, never these; a launch, and a PC page moving by itself after its own PC went away, read a kept failed open only to skip that PC; Check again on such a row opens the PC on this page. They go with the account's PCs at sign-out. |

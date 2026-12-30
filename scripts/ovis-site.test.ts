@@ -1,4 +1,4 @@
-import { describe, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BETA_LINKS } from "../ovis-site/assets/beta.js";
@@ -301,9 +301,13 @@ describe("ovis-site/llms.txt", () => {
     fail(offenders, "Fix these links in ovis-site/llms.txt: an ovis.sh link names a file in ovis-site/ or a path ovis-site/_redirects hands on, a repository link names a file on main.");
   });
 
-  it("links every desktop installer the site offers", () => {
-    fail((INSTALLERS as string[]).filter((name) => !links.includes(`${ORIGIN}/${name}`)),
-      "ovis-site/llms.txt names the desktop app first, as the README does: link each installer in INSTALLERS (ovis-site/assets/platform.js) as https://ovis.sh/<file>. Missing:");
+  it("points agents at the maintained installers and setup skill", () => {
+    for (const path of ["install.sh", "install.ps1"]) {
+      expect(links).toContain(`${ORIGIN}/${path}`);
+      expect(read("README.md")).toContain(`${ORIGIN}/${path}`);
+    }
+    expect(links).toContain("https://github.com/ovis-sh/ovis/blob/main/skills/ovis-setup/SKILL.md");
+    expect(links.filter(url => (INSTALLERS as string[]).some(name => url.endsWith(`/${name}`)))).toEqual([]);
   });
 
   it("names the herdr version the plugin requires", () => {

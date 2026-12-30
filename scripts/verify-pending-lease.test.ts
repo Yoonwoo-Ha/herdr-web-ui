@@ -19,16 +19,7 @@ import {
   PENDING_LEASE_PINS_PATH,
 } from "./verify-pending-lease.ts";
 
-/** What to do when the pin fails, whole: the one place the procedure is written, so it reaches whoever changed the code. */
-const PROCEDURE = [
-  "The pending-lease code that .claude/skills/verify-pending-lease/pins.json pins changed, in the slices listed below: a lease, typing-guard or attachment step, a connection's end, a first message's ask, a write to herdr or to Codex's server, or a caller of them (computePendingLeasePins in scripts/verify-pending-lease.ts). The TLA+ model .claude/skills/verify-pending-lease/PendingLease.tla describes that code, one action per stretch of code without an `await` on I/O, each naming its code; view.ts beside it gives each action its words for /statechart.",
-  "1. If your change moved, added or removed a step, first change the actions of PendingLease.tla that stand for it. A new event that takes the pane or the right to type from a connection calls Lose, a new way to type a pending message goes through Write, and a new action of Next needs its case in view.ts (a test below checks that).",
-  "2. Run PendingLease.cfg and every broken-*.cfg with tla-ts (no Java needed; copies to a temp dir automatically):",
-  "     bun run verify:tla pending",
-  "   (To cross-check with official Java TLC instead, set TLA2TOOLS_JAR and pass --engine tlc. The pstack /statechart skill, given a config and view.ts, tells the path of a break in words.)",
-  "3. It holds when `bun run verify:tla pending` exits 0: PendingLease.cfg completes with no error (its eight invariants and no deadlock, about 8.9 million distinct states) and each broken-*.cfg violates the one invariant its .cfg names. A break of PendingLease.cfg, or a broken-*.cfg that no longer breaks, is your change or a wrong model: .claude/skills/verify-pending-lease/README.md says how to tell them apart, what the model assumes and what it leaves out.",
-  "4. Then record the pins and commit pins.json with your change: bun scripts/verify-pending-lease.ts --record. Never record only to make this test quiet.",
-].join("\n");
+const PROCEDURE = "Check changed steps against the pending-lease model, then run bun scripts/verify-pending-lease.ts --record.";
 
 describe("verify-pending-lease enforcement", () => {
   it("keeps the targeted pending-lease AST pins in sync with the TLA+ model", () => {

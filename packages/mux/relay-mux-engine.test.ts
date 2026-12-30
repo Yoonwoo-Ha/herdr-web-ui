@@ -1128,7 +1128,29 @@ describe("scheduling and isolation", () => {
     console.log(scheduled.slice(0, 35).map((f, i) => `${i}: stream=${f.id} ${interactiveIds.includes(f.id) ? f.id === terminal.remote.id ? "terminal" : "SSE" : "download"} bytes=${f.bytes}`).join("\n"));
     console.log(`fairness: bulk turns at ${turns.join(",")} peak_bulk_flight=${p.peaks.bulk}`);
   });
-  it("saves room for a file while two terminals spend each small receipt", async () => {
+  it("small files are charged their actual wire size", async () => {
+    const p = pair();
+    const terminal = await socket(p);
+    const file = await socket(p, "/asset");
+    terminal.local.onMessage = file.local.onMessage = () => undefined;
+    const start = p.traces.length;
+    for (let i = 0; i < 512; i++) terminal.remote.send(new Uint8Array(256));
+    for (let i = 0; i < 14; i++) file.remote.send(new Uint8Array(768));
+    await p.flush();
+    const frames = p.traces.slice(start).filter(f => f.side === "server" && f.type === FrameType.WS_DATA);
+    const bulk = frames.flatMap((f, i) => f.id === file.remote.id ? [i] : []);
+    expect(bulk.length).toBe(14);
+    // Measure the service between successive bulk frames. Allow one terminal frame of rounding.
+    for (let i = 1; i < bulk.length; i++) {
+      const last = bulk[i - 1]!;
+      const target = 4 * (frames[last]!.bytes + 36);
+      const between = frames.slice(last + 1, bulk[i]);
+      const wire = between.reduce((sum, f) => sum + f.bytes + 36, 0);
+      expect(Math.abs(wire - target)).toBeLessThan(frames[0]!.bytes + 36);
+    }
+  });
+
+  it.each([1024, 4096])("saves room for a file while two terminals spend each receipt on %i-byte writes", async (size) => {
     const p = pair();
     const first = await socket(p, "/ws"), second = await socket(p, "/ws");
     p.client.openHttp({ method: "GET", target: "/download", headers: [], body: "none" });
@@ -1137,17 +1159,17 @@ describe("scheduling and isolation", () => {
     file.headers(200);
     await p.flush();
     p.hold.server = true;
-    for (let i = 0; i < 64; i++) {
-      first.remote.send(new Uint8Array(4096));
-      second.remote.send(new Uint8Array(4096));
+    for (let i = 0; i < 256 * KiB / size; i++) {
+      first.remote.send(new Uint8Array(size));
+      second.remote.send(new Uint8Array(size));
     }
     await p.flush();
     const writing = outcome(file.write(new Uint8Array(WS_CONTINUATION_CAPACITY)));
     await p.flush();
     const moved = () => p.held.some(({ bytes }) => decodeFrame(bytes).type === FrameType.HTTP_DATA);
     expect(moved()).toBe(false);
-    // Twenty small receipts suffice for 64 KiB of interactive traffic and one full file frame.
-    for (let n = 0; n < 20; n++) {
+    // Allow 64 KiB of interactive traffic and one full file frame.
+    for (let n = 0; n < 80 * KiB / size; n++) {
       p.server.receive(receipt(p.server.stats.acknowledged + 1n));
       await p.flush();
     }

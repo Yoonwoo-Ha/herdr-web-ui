@@ -1,7 +1,6 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { recordVerified } from "./record-verified.ts";
 import * as ts from "typescript/ast";
-import { fail, read, repo } from "./source-scan.ts";
+import { fail, read } from "./source-scan.ts";
 import { parseSourceFile, printNode } from "./ts-api.ts";
 
 export const pinsFile = ".claude/skills/verify-status-collector/pins.json";
@@ -41,6 +40,6 @@ if (import.meta.main) {
     for (const [file, names] of Object.entries(declarations)) {
       for (const name of names) if (!pins[`${file}#${name}`]) throw new Error(`missing ${file}#${name}`);
     }
-    writeFileSync(join(repo, pinsFile), `${JSON.stringify(pins, null, 2)}\n`);
+    recordVerified(pinsFile, collectorPins);
   } else fail(drift(), "Collector pins drifted: follow scripts/verify-status-collector.test.ts.");
 }

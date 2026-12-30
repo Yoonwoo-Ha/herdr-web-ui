@@ -1,0 +1,538 @@
+path	kind	before_bytes	after_bytes	claims	relay_reads	prompt_reads	front_matter	incidental_opens
+.claude/skills/verify-attach-join/README.md	project-skill	7378	0	REJ	0	0	0	0
+.claude/skills/verify-attach-join/check.ts	skill-asset	1499	1499	executable/data	0	0	0	0
+.claude/skills/verify-attach-join/explore.ts	skill-asset	12181	12181	executable/data	0	0	0	0
+.claude/skills/verify-attach-join/fixture.ts	skill-asset	7105	7105	executable/data	0	0	0	0
+.claude/skills/verify-attach-join/load.ts	skill-asset	5146	5146	executable/data	0	0	0	0
+.claude/skills/verify-attach-join/mutants.ts	skill-asset	1775	1775	executable/data	0	0	0	0
+.claude/skills/verify-attach-join/pins.json	skill-asset	3312	3312	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/ComposerLease.cfg	skill-asset	265	265	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/ComposerLease.tla	skill-asset	7679	7679	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/README.md	project-skill	7145	0	REJ	0	0	0	0
+.claude/skills/verify-composer-lease/broken-lease.cfg	skill-asset	185	185	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/broken-move.cfg	skill-asset	189	189	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/broken-prefix.cfg	skill-asset	188	188	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/broken-restriction.cfg	skill-asset	197	197	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/finding-ack-edit.cfg	skill-asset	194	194	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/finding-expired.cfg	skill-asset	177	177	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/finding-http-claim.cfg	skill-asset	179	179	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/finding-http-move.cfg	skill-asset	184	184	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/finding-retyped.cfg	skill-asset	205	205	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/passing-marked.cfg	skill-asset	192	192	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/passing-secure-claim.cfg	skill-asset	250	250	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/passing-secure-move-keys.cfg	skill-asset	199	199	executable/data	0	0	0	0
+.claude/skills/verify-composer-lease/view.ts	skill-asset	1859	1859	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/PendingLease.cfg	skill-asset	678	678	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/PendingLease.tla	skill-asset	39138	39043	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/README.md	project-skill	13155	0	REJ	0	0	0	0
+.claude/skills/verify-pending-lease/broken-drain-before-turn-end.cfg	skill-asset	503	503	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-drop-on-close.cfg	skill-asset	505	505	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-ignore-confirmation.cfg	skill-asset	498	498	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-keep-authority.cfg	skill-asset	501	501	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-keep-host-lease.cfg	skill-asset	501	501	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-keep-requester.cfg	skill-asset	504	504	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-list-after-leave.cfg	skill-asset	504	504	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-no-hold-on-leave.cfg	skill-asset	507	507	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-no-wait-for-turn.cfg	skill-asset	503	503	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-requeue-lost-lease.cfg	skill-asset	497	497	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-retry-after-typing.cfg	skill-asset	494	494	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-stale-write-guard.cfg	skill-asset	501	501	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/broken-type-unanswered-data.cfg	skill-asset	494	494	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/pins.json	skill-asset	2622	2622	executable/data	0	0	0	0
+.claude/skills/verify-pending-lease/view.ts	skill-asset	6913	6913	executable/data	0	0	0	0
+.claude/skills/verify-relay-mux/README.md	project-skill	12494	0	REJ	0	0	0	0
+.claude/skills/verify-relay-mux/application.ts	skill-asset	7766	7766	executable/data	0	0	0	0
+.claude/skills/verify-relay-mux/check.ts	skill-asset	6227	6227	executable/data	0	0	0	0
+.claude/skills/verify-relay-mux/explore.ts	skill-asset	3515	3515	executable/data	0	0	0	0
+.claude/skills/verify-relay-mux/oracle.ts	skill-asset	7946	7946	executable/data	0	0	0	0
+.claude/skills/verify-relay-mux/pair.ts	skill-asset	10514	10514	executable/data	0	0	0	0
+.claude/skills/verify-relay-mux/pins.json	skill-asset	1352	1352	executable/data	0	0	0	0
+.claude/skills/verify-status-collector/README.md	project-skill	8772	0	REJ	0	0	0	0
+.claude/skills/verify-status-collector/check.ts	skill-asset	1817	1817	executable/data	0	0	0	0
+.claude/skills/verify-status-collector/clock.ts	skill-asset	1457	1457	executable/data	0	0	0	0
+.claude/skills/verify-status-collector/explore.ts	skill-asset	4997	4997	executable/data	0	0	0	0
+.claude/skills/verify-status-collector/herdr.ts	skill-asset	7266	7266	executable/data	0	0	0	0
+.claude/skills/verify-status-collector/observations.ts	skill-asset	4393	4393	executable/data	0	0	0	0
+.claude/skills/verify-status-collector/pins.json	skill-asset	1952	1952	executable/data	0	0	0	0
+.claude/skills/verify-turn-gate/README.md	project-skill	25068	0	REJ	0	0	0	0
+.claude/skills/verify-turn-gate/check.ts	skill-asset	12054	11761	executable/data	0	0	0	0
+.claude/skills/verify-turn-gate/explore.ts	skill-asset	92126	91949	executable/data	0	0	0	0
+.claude/skills/verify-turn-gate/pins.json	skill-asset	1969	1969	executable/data	0	0	0	0
+.coderabbit.yaml	review	2684	657	REJ	0	0	0	6
+.github/review-rules.json	review	8360	0	REJ	0	0	0	0
+CHANGELOG.md	document	491036	491036	release data	0	0	0	0
+CODE_OF_CONDUCT.md	document	5472	5472	legal/community	0	0	0	0
+CONTRIBUTING.md	document	8105	4892	REJ	0	0	0	0
+INSTALL.md	document	20855	14929	REJ	0	0	0	0
+README.ja.md	document	11377	11377	REJ	0	0	0	0
+README.ko.md	document	9824	9824	REJ	0	0	0	0
+README.md	document	8505	8505	REJ	0	0	0	0
+README.zh-CN.md	document	8749	8749	REJ	0	0	0	0
+SECURITY.md	document	6154	6154	EJ	0	0	0	0
+THIRD_PARTY_NOTICES.md	document	168927	168927	legal/community	0	0	0	0
+apps/browser-extension/README.md	document	4078	4078	REJ	0	0	0	0
+apps/host/fixtures/grok/README.md	document	1639	1639	RJ	0	0	0	0
+apps/host/fixtures/hermes-input/README.md	document	1294	1294	REJ	0	0	0	0
+apps/host/fixtures/input-rows/README.md	document	5126	5126	REJ	0	0	0	0
+apps/host/fixtures/session-history/README.md	document	1683	1683	REJ	0	0	0	0
+apps/host/fixtures/skill-invocations/README.md	document	1701	1701	REJ	0	0	0	0
+apps/mobile/android/app/src/test/resources/ssh-test-keys/README.md	document	880	880	REJ	0	0	0	0
+apps/mobile/android/ovis-push/README.md	document	3733	3733	REJ	0	0	0	0
+apps/mobile/ios/App/CapApp-SPM/README.md	document	162	162	RJ	0	0	0	0
+apps/mobile/store/android.md	document	24714	24714	REJ	0	0	0	0
+apps/mobile/store/ios.md	document	20701	20701	REJ	0	0	0	0
+apps/push-relay/README.md	document	8653	8653	REJ	0	0	0	0
+apps/relay/README.md	document	35306	35306	REJ	0	0	0	0
+apps/telemetry/README.md	document	15781	15781	REJ	0	0	0	0
+audit/agent-text/report.md	document	0	6839	audit result	0	0	0	0
+changelog.d/README.md	document	1439	1439	REJ	0	0	0	0
+changelog.d/access-ends-what-waits.md	document	254	254	release data	0	0	0	0
+changelog.d/account-list-keeps-no-sign-in.md	document	151	151	release data	0	0	0	0
+changelog.d/account-lists-agree.md	document	724	724	release data	0	0	0	0
+changelog.d/account-name-pattern.md	document	162	162	release data	0	0	0	0
+changelog.d/account-read-after-wake.md	document	196	196	release data	0	0	0	0
+changelog.d/activity-order-herdr-core.md	document	327	327	release data	0	0	0	0
+changelog.d/add-pc-signed-out.md	document	258	258	release data	0	0	0	0
+changelog.d/agent-browser-edge-profile.md	document	796	796	release data	0	0	0	0
+changelog.d/agent-list-typing.md	document	96	96	release data	0	0	0	0
+changelog.d/agy-first-task-herdr1.md	document	362	362	release data	0	0	0	0
+changelog.d/agy-native-tool-summaries.md	document	132	132	release data	0	0	0	0
+changelog.d/agy-policy-blocks.md	document	160	160	release data	0	0	0	0
+changelog.d/agy-queue-model-label.md	document	99	99	release data	0	0	0	0
+changelog.d/agy-swarm-board.md	document	357	357	release data	0	0	0	0
+changelog.d/agy-windows-read-only.md	document	300	300	release data	0	0	0	0
+changelog.d/alerts-off-every-pc.md	document	512	512	release data	0	0	0	0
+changelog.d/alerts-stay-with-their-pairing.md	document	410	410	release data	0	0	0	0
+changelog.d/alerts-when-you-leave.md	document	811	811	release data	0	0	0	0
+changelog.d/android-lost-letters.md	document	221	221	release data	0	0	0	0
+changelog.d/app-cover-until-drawn.md	document	195	195	release data	0	0	0	0
+changelog.d/app-names-pcs-and-devices.md	document	136	136	release data	0	0	0	0
+changelog.d/approval-beside-another.md	document	205	205	release data	0	0	0	0
+changelog.d/approval-keys-at-once.md	document	460	460	release data	0	0	0	0
+changelog.d/browser-end-keeps-page.md	document	602	602	release data	0	0	0	0
+changelog.d/browser-far-line.md	document	209	209	release data	0	0	0	0
+changelog.d/browser-file-to-its-own-field.md	document	235	235	release data	0	0	0	0
+changelog.d/browser-hand-over.md	document	661	661	release data	0	0	0	0
+changelog.d/browser-moves-smoothly.md	document	195	195	release data	0	0	0	0
+changelog.d/browser-not-started.md	document	332	332	release data	0	0	0	0
+changelog.d/browser-old-press.md	document	206	206	release data	0	0	0	0
+changelog.d/browser-own-chrome.md	document	1726	1726	release data	0	0	0	0
+changelog.d/browser-page-asks-on.md	document	306	306	release data	0	0	0	0
+changelog.d/browser-page-calendar-safari.md	document	213	213	release data	0	0	0	0
+changelog.d/browser-page-downloads.md	document	617	617	release data	0	0	0	0
+changelog.d/browser-page-files.md	document	437	437	release data	0	0	0	0
+changelog.d/browser-page-forms.md	document	913	913	release data	0	0	0	0
+changelog.d/browser-page-goes-with-pane.md	document	234	234	release data	0	0	0	0
+changelog.d/browser-page-held-by-you.md	document	1070	1070	release data	0	0	0	0
+changelog.d/browser-page-in-a-split.md	document	668	668	release data	0	0	0	0
+changelog.d/browser-page-input-at-once.md	document	520	520	release data	0	0	0	0
+changelog.d/browser-page-key-after-colour.md	document	231	231	release data	0	0	0	0
+changelog.d/browser-page-keyboard-stays.md	document	244	244	release data	0	0	0	0
+changelog.d/browser-page-list-after-press.md	document	263	263	release data	0	0	0	0
+changelog.d/browser-page-lists-mac.md	document	211	211	release data	0	0	0	0
+changelog.d/browser-page-shown.md	document	324	324	release data	0	0	0	0
+changelog.d/browser-page-unused.md	document	709	709	release data	0	0	0	0
+changelog.d/browser-page-windows.md	document	655	655	release data	0	0	0	0
+changelog.d/browser-pictures-while-looked-at.md	document	586	586	release data	0	0	0	0
+changelog.d/browser-secret-told.md	document	182	182	release data	0	0	0	0
+changelog.d/cancel-to-your-pcs.md	document	491	491	release data	0	0	0	0
+changelog.d/card-behind-a-shell.md	document	595	595	release data	0	0	0	0
+changelog.d/card-keys-at-once.md	document	462	462	release data	0	0	0	0
+changelog.d/central-merge-coordinator.md	document	167	167	release data	0	0	0	0
+changelog.d/chat-agent-just-ended.md	document	324	324	release data	0	0	0	0
+changelog.d/chat-keeps-place-on-slow-page.md	document	193	193	release data	0	0	0	0
+changelog.d/chat-links-signs-footnotes.md	document	634	634	release data	0	0	0	0
+changelog.d/chat-many-panes-keeps-place.md	document	252	252	release data	0	0	0	0
+changelog.d/chat-never-types-into-shell.md	document	337	337	release data	0	0	0	0
+changelog.d/chat-opened-by-a-link-stays-a-chat.md	document	237	237	release data	0	0	0	0
+changelog.d/chat-send-waits-for-terminal.md	document	258	258	release data	0	0	0	0
+changelog.d/chat-stays-chat.md	document	492	492	release data	0	0	0	0
+changelog.d/check-again-always-checks.md	document	341	341	release data	0	0	0	0
+changelog.d/claude-354-approval-card.md	document	802	802	release data	0	0	0	0
+changelog.d/claude-clear-keys-at-once.md	document	859	859	release data	0	0	0	0
+changelog.d/claude-counts-below-box.md	document	342	342	release data	0	0	0	0
+changelog.d/claude-first-message-goes.md	document	415	415	release data	0	0	0	0
+changelog.d/claude-hint-in-theme-color.md	document	305	305	release data	0	0	0	0
+changelog.d/claude-invisible-characters.md	document	325	325	release data	0	0	0	0
+changelog.d/claude-long-message-sent.md	document	321	321	release data	0	0	0	0
+changelog.d/claude-low-pane.md	document	336	336	release data	0	0	0	0
+changelog.d/claude-moved-to-background.md	document	478	478	release data	0	0	0	0
+changelog.d/claude-native-install-path.md	document	439	439	release data	0	0	0	0
+changelog.d/claude-picture-huge-transcript.md	document	178	178	release data	0	0	0	0
+changelog.d/claude-picture-long-transcript.md	document	182	182	release data	0	0	0	0
+changelog.d/claude-read-overtaken.md	document	378	378	release data	0	0	0	0
+changelog.d/claude-record-half-written.md	document	200	200	release data	0	0	0	0
+changelog.d/claude-record-renamed.md	document	710	710	release data	0	0	0	0
+changelog.d/claude-redraw-check.md	document	484	484	release data	0	0	0	0
+changelog.d/claude-send-session-changed.md	document	172	172	release data	0	0	0	0
+changelog.d/claude-slow-paste.md	document	257	257	release data	0	0	0	0
+changelog.d/claude-subagent-still-waiting.md	document	282	282	release data	0	0	0	0
+changelog.d/claude-trust-card-answer.md	document	407	407	release data	0	0	0	0
+changelog.d/claude-withheld-line-end-space.md	document	249	249	release data	0	0	0	0
+changelog.d/clone-then-pull.md	document	219	219	release data	0	0	0	0
+changelog.d/codex-approval-taken.md	document	486	486	release data	0	0	0	0
+changelog.d/codex-chat-flicker.md	document	109	109	release data	0	0	0	0
+changelog.d/codex-cut-ids-mac-windows.md	document	292	292	release data	0	0	0	0
+changelog.d/codex-default-status-line.md	document	267	267	release data	0	0	0	0
+changelog.d/codex-far-windows-follow-up.md	document	674	674	release data	0	0	0	0
+changelog.d/codex-known-lines.md	document	222	222	release data	0	0	0	0
+changelog.d/codex-launch-folder-removed.md	document	102	102	release data	0	0	0	0
+changelog.d/codex-list-by-index.md	document	199	199	release data	0	0	0	0
+changelog.d/codex-open-files-at-once.md	document	130	130	release data	0	0	0	0
+changelog.d/codex-question-shortcut.md	document	367	367	release data	0	0	0	0
+changelog.d/codex-rollout-read-once.md	document	390	390	release data	0	0	0	0
+changelog.d/codex-shared-app-server.md	document	556	556	release data	0	0	0	0
+changelog.d/codex-side-chat.md	document	462	462	release data	0	0	0	0
+changelog.d/codex-split-and-cut-ids.md	document	399	399	release data	0	0	0	0
+changelog.d/codex-tasks-say-the-truth.md	document	773	773	release data	0	0	0	0
+changelog.d/codex-view-listens-first.md	document	186	186	release data	0	0	0	0
+changelog.d/codex-windows-chat-finds-its-thread.md	document	814	814	release data	0	0	0	0
+changelog.d/codex-windows-npm-cmd.md	document	216	216	release data	0	0	0	0
+changelog.d/codex-windows-queued-enter.md	document	236	236	release data	0	0	0	0
+changelog.d/codex-windows-side-chat-and-other-pc.md	document	497	497	release data	0	0	0	0
+changelog.d/codex-windows-typed-line.md	document	201	201	release data	0	0	0	0
+changelog.d/collie-of-a-project.md	document	373	373	release data	0	0	0	0
+changelog.d/colours-on-a-slow-start.md	document	293	293	release data	0	0	0	0
+changelog.d/composed-where-typed.md	document	423	423	release data	0	0	0	0
+changelog.d/composer-usage-account.md	document	222	222	release data	0	0	0	0
+changelog.d/count-features.md	document	637	637	release data	0	0	0	0
+changelog.d/count-new-screens.md	document	418	418	release data	0	0	0	0
+changelog.d/count-settings.md	document	684	684	release data	0	0	0	0
+changelog.d/draw-pace-hangul.md	document	205	205	release data	0	0	0	0
+changelog.d/effort-before-first-turn.md	document	491	491	release data	0	0	0	0
+changelog.d/errors-alert-by-default.md	document	496	496	release data	0	0	0	0
+changelog.d/fewer-agents.md	document	616	616	release data	0	0	0	0
+changelog.d/file-beside-comes-back.md	document	166	166	release data	0	0	0	0
+changelog.d/file-editor-colours.md	document	174	174	release data	0	0	0	0
+changelog.d/file-list-double-click.md	document	110	110	release data	0	0	0	0
+changelog.d/files-of-every-kind-in-a-split.md	document	403	403	release data	0	0	0	0
+changelog.d/files-on-a-disk-mounted-twice.md	document	211	211	release data	0	0	0	0
+changelog.d/firefox-chat-drawn.md	document	117	117	release data	0	0	0	0
+changelog.d/firefox-copy-lines.md	document	122	122	release data	0	0	0	0
+changelog.d/first-look-long-claude-session.md	document	256	256	release data	0	0	0	0
+changelog.d/git-repo-real-reason.md	document	537	537	release data	0	0	0	0
+changelog.d/grok-long-conversation.md	document	192	192	release data	0	0	0	0
+changelog.d/hermes-code-summary.md	document	103	103	release data	0	0	0	0
+changelog.d/hermes-send-after-update.md	document	144	144	release data	0	0	0	0
+changelog.d/hidden-pc-stays-hidden.md	document	197	197	release data	0	0	0	0
+changelog.d/host-long-lines-read-once.md	document	201	201	release data	0	0	0	0
+changelog.d/large-paste-slow-pc.md	document	175	175	release data	0	0	0	0
+changelog.d/left-in-agent-input.md	document	343	343	release data	0	0	0	0
+changelog.d/link-missing-pane.md	document	187	187	release data	0	0	0	0
+changelog.d/linked-pc-local-reads.md	document	269	269	release data	0	0	0	0
+changelog.d/list-hears-in-time.md	document	189	189	release data	0	0	0	0
+changelog.d/long-claude-record-checked-at-its-pace.md	document	361	361	release data	0	0	0	0
+changelog.d/long-text-twice.md	document	189	189	release data	0	0	0	0
+changelog.d/lost-device-list.md	document	618	618	release data	0	0	0	0
+changelog.d/mac-home-acl-advice.md	document	364	364	release data	0	0	0	0
+changelog.d/mac-without-git.md	document	528	528	release data	0	0	0	0
+changelog.d/many-windows-of-one-pc.md	document	406	406	release data	0	0	0	0
+changelog.d/mark-then-type.md	document	363	363	release data	0	0	0	0
+changelog.d/masked-input-stays.md	document	166	166	release data	0	0	0	0
+changelog.d/merge-request-status.md	document	168	168	release data	0	0	0	0
+changelog.d/more-code-languages.md	document	253	253	release data	0	0	0	0
+changelog.d/move-child-to-other.md	document	117	117	release data	0	0	0	0
+changelog.d/move-suggestion-leftovers.md	document	279	279	release data	0	0	0	0
+changelog.d/mute-follows-pane.md	document	334	334	release data	0	0	0	0
+changelog.d/mute-over-herdr-restart.md	document	195	195	release data	0	0	0	0
+changelog.d/new-conversation-first-alert.md	document	413	413	release data	0	0	0	0
+changelog.d/new-screens-account-ends.md	document	213	213	release data	0	0	0	0
+changelog.d/new-screens-account.md	document	144	144	release data	0	0	0	0
+changelog.d/new-screens-client-floor.md	document	205	205	release data	0	0	0	0
+changelog.d/new-screens-first-door-small.md	document	257	257	release data	0	0	0	0
+changelog.d/new-screens-first-door.md	document	166	166	release data	0	0	0	0
+changelog.d/new-screens-first-page-scrolls.md	document	303	303	release data	0	0	0	0
+changelog.d/new-screens-first.md	document	663	663	release data	0	0	0	0
+changelog.d/new-screens-forget-pc.md	document	133	133	release data	0	0	0	0
+changelog.d/new-screens-keep-what-is-saved.md	document	265	265	release data	0	0	0	0
+changelog.d/new-screens-let-a-device-in.md	document	535	535	release data	0	0	0	0
+changelog.d/new-screens-sign-in-ways.md	document	210	210	release data	0	0	0	0
+changelog.d/new-screens-who-asks-to-be-let-in.md	document	274	274	release data	0	0	0	0
+changelog.d/new-tab-says-folder-closed.md	document	232	232	release data	0	0	0	0
+changelog.d/next-access-refusals.md	document	324	324	release data	0	0	0	0
+changelog.d/next-address-waits.md	document	199	199	release data	0	0	0	0
+changelog.d/next-address-words.md	document	149	149	release data	0	0	0	0
+changelog.d/next-agent-moves.md	document	333	333	release data	0	0	0	0
+changelog.d/next-agent-picked.md	document	132	132	release data	0	0	0	0
+changelog.d/next-agent-rest.md	document	286	286	release data	0	0	0	0
+changelog.d/next-agent-start-windows.md	document	482	482	release data	0	0	0	0
+changelog.d/next-agent-state.md	document	1146	1146	release data	0	0	0	0
+changelog.d/next-agy-line-over-swarm.md	document	206	206	release data	0	0	0	0
+changelog.d/next-agy-title.md	document	146	146	release data	0	0	0	0
+changelog.d/next-alert-opens-its-pane.md	document	151	151	release data	0	0	0	0
+changelog.d/next-app-page-alerts.md	document	179	179	release data	0	0	0	0
+changelog.d/next-as-before-small.md	document	197	197	release data	0	0	0	0
+changelog.d/next-back-while-loading.md	document	409	409	release data	0	0	0	0
+changelog.d/next-bang-is-words.md	document	249	249	release data	0	0	0	0
+changelog.d/next-bang-more-agents.md	document	129	129	release data	0	0	0	0
+changelog.d/next-box-not-loaded.md	document	196	196	release data	0	0	0	0
+changelog.d/next-busy-for-a-moment.md	document	397	397	release data	0	0	0	0
+changelog.d/next-changes-once.md	document	181	181	release data	0	0	0	0
+changelog.d/next-changes-while-away.md	document	175	175	release data	0	0	0	0
+changelog.d/next-chat-back-and-late.md	document	326	326	release data	0	0	0	0
+changelog.d/next-chat-place-over-letters.md	document	222	222	release data	0	0	0	0
+changelog.d/next-chosen-file-stays.md	document	181	181	release data	0	0	0	0
+changelog.d/next-clone-end-keeps-draft.md	document	105	105	release data	0	0	0	0
+changelog.d/next-close-asks-its-pc.md	document	198	198	release data	0	0	0	0
+changelog.d/next-codex-dots.md	document	161	161	release data	0	0	0	0
+changelog.d/next-codex-editor-open.md	document	200	200	release data	0	0	0	0
+changelog.d/next-codex-message-behind-new.md	document	218	218	release data	0	0	0	0
+changelog.d/next-collie-cards.md	document	223	223	release data	0	0	0	0
+changelog.d/next-collie-key-names.md	document	241	241	release data	0	0	0	0
+changelog.d/next-collie-shield-words.md	document	162	162	release data	0	0	0	0
+changelog.d/next-colours-at-once.md	document	142	142	release data	0	0	0	0
+changelog.d/next-connect-phone.md	document	318	318	release data	0	0	0	0
+changelog.d/next-copy-keeps-the-keyboard.md	document	100	100	release data	0	0	0	0
+changelog.d/next-copy-on-select.md	document	207	207	release data	0	0	0	0
+changelog.d/next-deep-quotes.md	document	217	217	release data	0	0	0	0
+changelog.d/next-drag-at-once.md	document	211	211	release data	0	0	0	0
+changelog.d/next-draw-pick-hold.md	document	1319	1319	release data	0	0	0	0
+changelog.d/next-draw-rows.md	document	405	405	release data	0	0	0	0
+changelog.d/next-drawn-by-its-head.md	document	344	344	release data	0	0	0	0
+changelog.d/next-early-presses.md	document	221	221	release data	0	0	0	0
+changelog.d/next-ended-news.md	document	204	204	release data	0	0	0	0
+changelog.d/next-file-in-a-page.md	document	175	175	release data	0	0	0	0
+changelog.d/next-files-and-documents.md	document	485	485	release data	0	0	0	0
+changelog.d/next-files-as-before-2.md	document	313	313	release data	0	0	0	0
+changelog.d/next-files-as-before-3.md	document	188	188	release data	0	0	0	0
+changelog.d/next-files-as-before.md	document	375	375	release data	0	0	0	0
+changelog.d/next-files-of-other-machines.md	document	201	201	release data	0	0	0	0
+changelog.d/next-find-stays.md	document	166	166	release data	0	0	0	0
+changelog.d/next-finish-beside-a-watch.md	document	200	200	release data	0	0	0	0
+changelog.d/next-finished-is-read.md	document	253	253	release data	0	0	0	0
+changelog.d/next-first-message-npm.md	document	356	356	release data	0	0	0	0
+changelog.d/next-first-twins.md	document	108	108	release data	0	0	0	0
+changelog.d/next-follow-focus.md	document	191	191	release data	0	0	0	0
+changelog.d/next-found-line-in-sight.md	document	161	161	release data	0	0	0	0
+changelog.d/next-four-sides.md	document	632	632	release data	0	0	0	0
+changelog.d/next-git-address.md	document	318	318	release data	0	0	0	0
+changelog.d/next-grok-pi-skills.md	document	348	348	release data	0	0	0	0
+changelog.d/next-held-record-cost.md	document	170	170	release data	0	0	0	0
+changelog.d/next-herdr-prefix-keys.md	document	233	233	release data	0	0	0	0
+changelog.d/next-hermes-commands.md	document	104	104	release data	0	0	0	0
+changelog.d/next-hermes-enter.md	document	79	79	release data	0	0	0	0
+changelog.d/next-hosted-alerts.md	document	163	163	release data	0	0	0	0
+changelog.d/next-hub-sign-in.md	document	124	124	release data	0	0	0	0
+changelog.d/next-image-labels.md	document	244	244	release data	0	0	0	0
+changelog.d/next-japanese-chinese.md	document	229	229	release data	0	0	0	0
+changelog.d/next-last-of-the-earlier-settings.md	document	218	218	release data	0	0	0	0
+changelog.d/next-leads-to-what-stands-open.md	document	212	212	release data	0	0	0	0
+changelog.d/next-left-at-once.md	document	173	173	release data	0	0	0	0
+changelog.d/next-lighter-start.md	document	105	105	release data	0	0	0	0
+changelog.d/next-line-picture.md	document	238	238	release data	0	0	0	0
+changelog.d/next-link-to-a-settings-group.md	document	155	155	release data	0	0	0	0
+changelog.d/next-link-to-new-work.md	document	245	245	release data	0	0	0	0
+changelog.d/next-list-as-today.md	document	994	994	release data	0	0	0	0
+changelog.d/next-list-hears-settings.md	document	231	231	release data	0	0	0	0
+changelog.d/next-list-on-hover.md	document	212	212	release data	0	0	0	0
+changelog.d/next-lock-at-its-pc.md	document	730	730	release data	0	0	0	0
+changelog.d/next-lone-pane-no-head.md	document	347	347	release data	0	0	0	0
+changelog.d/next-long-line.md	document	118	118	release data	0	0	0	0
+changelog.d/next-many-words-at-once.md	document	123	123	release data	0	0	0	0
+changelog.d/next-marked-before-colours.md	document	222	222	release data	0	0	0	0
+changelog.d/next-menu-keeps-its-place.md	document	329	329	release data	0	0	0	0
+changelog.d/next-menus-as-before.md	document	1014	1014	release data	0	0	0	0
+changelog.d/next-menus-as-today.md	document	541	541	release data	0	0	0	0
+changelog.d/next-menus-end-with-their-run.md	document	212	212	release data	0	0	0	0
+changelog.d/next-menus-tell-more.md	document	352	352	release data	0	0	0	0
+changelog.d/next-message-of-its-run.md	document	232	232	release data	0	0	0	0
+changelog.d/next-move-to-herdr-core.md	document	290	290	release data	0	0	0	0
+changelog.d/next-names-and-drags-end-with-their-run.md	document	320	320	release data	0	0	0	0
+changelog.d/next-new-work-type-ahead.md	document	220	220	release data	0	0	0	0
+changelog.d/next-newest-line.md	document	191	191	release data	0	0	0	0
+changelog.d/next-newest-press.md	document	99	99	release data	0	0	0	0
+changelog.d/next-note-of-its-run.md	document	166	166	release data	0	0	0	0
+changelog.d/next-omo-own-record.md	document	460	460	release data	0	0	0	0
+changelog.d/next-omo-skills.md	document	158	158	release data	0	0	0	0
+changelog.d/next-omp-side-conversations.md	document	230	230	release data	0	0	0	0
+changelog.d/next-omp-skills.md	document	277	277	release data	0	0	0	0
+changelog.d/next-one-enter.md	document	208	208	release data	0	0	0	0
+changelog.d/next-opencode-skills.md	document	160	160	release data	0	0	0	0
+changelog.d/next-opencode-stop.md	document	146	146	release data	0	0	0	0
+changelog.d/next-own-record-all.md	document	196	196	release data	0	0	0	0
+changelog.d/next-page-on-phone.md	document	220	220	release data	0	0	0	0
+changelog.d/next-page-taken-on-phone.md	document	192	192	release data	0	0	0	0
+changelog.d/next-pc-not-set-up.md	document	152	152	release data	0	0	0	0
+changelog.d/next-pcs-in-order.md	document	154	154	release data	0	0	0	0
+changelog.d/next-phone-chat-as-today.md	document	731	731	release data	0	0	0	0
+changelog.d/next-phone-chat-rest.md	document	433	433	release data	0	0	0	0
+changelog.d/next-plus-takes-keys.md	document	270	270	release data	0	0	0	0
+changelog.d/next-predictive-echo.md	document	286	286	release data	0	0	0	0
+changelog.d/next-proposal-goes-with-the-message.md	document	212	212	release data	0	0	0	0
+changelog.d/next-pull-merge.md	document	190	190	release data	0	0	0	0
+changelog.d/next-pull-window.md	document	305	305	release data	0	0	0	0
+changelog.d/next-question-may-be-left.md	document	253	253	release data	0	0	0	0
+changelog.d/next-question-stays.md	document	125	125	release data	0	0	0	0
+changelog.d/next-quick-replies-base.md	document	165	165	release data	0	0	0	0
+changelog.d/next-relay-reset-lists.md	document	191	191	release data	0	0	0	0
+changelog.d/next-room-for-messages.md	document	197	197	release data	0	0	0	0
+changelog.d/next-row-menu-less.md	document	487	487	release data	0	0	0	0
+changelog.d/next-rows-4.md	document	209	209	release data	0	0	0	0
+changelog.d/next-run-is-known.md	document	227	227	release data	0	0	0	0
+changelog.d/next-said-on-leaving.md	document	258	258	release data	0	0	0	0
+changelog.d/next-says-what-is-so.md	document	469	469	release data	0	0	0	0
+changelog.d/next-second-press.md	document	251	251	release data	0	0	0	0
+changelog.d/next-settings-bookmarks.md	document	554	554	release data	0	0	0	0
+changelog.d/next-settings-come-first.md	document	210	210	release data	0	0	0	0
+changelog.d/next-settings-no-not-yet.md	document	228	228	release data	0	0	0	0
+changelog.d/next-settings-small-phone.md	document	201	201	release data	0	0	0	0
+changelog.d/next-settings-windows.md	document	1077	1077	release data	0	0	0	0
+changelog.d/next-shared-change-order.md	document	177	177	release data	0	0	0	0
+changelog.d/next-shown-stays.md	document	532	532	release data	0	0	0	0
+changelog.d/next-size-says.md	document	113	113	release data	0	0	0	0
+changelog.d/next-small-settings.md	document	515	515	release data	0	0	0	0
+changelog.d/next-start-in-worktree.md	document	159	159	release data	0	0	0	0
+changelog.d/next-tab-no-dots.md	document	200	200	release data	0	0	0	0
+changelog.d/next-tab-pins.md	document	194	194	release data	0	0	0	0
+changelog.d/next-tab-row-stays.md	document	121	121	release data	0	0	0	0
+changelog.d/next-tap-before-its-menu.md	document	182	182	release data	0	0	0	0
+changelog.d/next-tap-cell.md	document	144	144	release data	0	0	0	0
+changelog.d/next-terminal-leaves-the-keyboard.md	document	169	169	release data	0	0	0	0
+changelog.d/next-terminal-line-grows-over.md	document	186	186	release data	0	0	0	0
+changelog.d/next-terminal-old-lines.md	document	355	355	release data	0	0	0	0
+changelog.d/next-terminal-reads-on.md	document	224	224	release data	0	0	0	0
+changelog.d/next-typed-into-a-dead-line.md	document	336	336	release data	0	0	0	0
+changelog.d/next-typed-whole.md	document	181	181	release data	0	0	0	0
+changelog.d/next-unconfirmed-stays.md	document	174	174	release data	0	0	0	0
+changelog.d/next-windows-ctrl-enter.md	document	181	181	release data	0	0	0	0
+changelog.d/next-words-back-once.md	document	133	133	release data	0	0	0	0
+changelog.d/next-words-have-room.md	document	586	586	release data	0	0	0	0
+changelog.d/next-worktree-under-an-agent.md	document	321	321	release data	0	0	0	0
+changelog.d/nfs-home-connects.md	document	425	425	release data	0	0	0	0
+changelog.d/no-alerts-to-other-services.md	document	446	446	release data	0	0	0	0
+changelog.d/no-connection-map.md	document	226	226	release data	0	0	0	0
+changelog.d/no-desktop-app.md	document	409	409	release data	0	0	0	0
+changelog.d/no-portal.md	document	267	267	release data	0	0	0	0
+changelog.d/no-right-side-panel.md	document	1178	1178	release data	0	0	0	0
+changelog.d/no-stray-answer-in-terminal.md	document	134	134	release data	0	0	0	0
+changelog.d/no-terminal-screen.md	document	272	272	release data	0	0	0	0
+changelog.d/no-voice-input.md	document	430	430	release data	0	0	0	0
+changelog.d/not-confirmed-row-goes.md	document	351	351	release data	0	0	0	0
+changelog.d/not-sent-note-goes.md	document	221	221	release data	0	0	0	0
+changelog.d/old-alerts-closed.md	document	454	454	release data	0	0	0	0
+changelog.d/older-pc-opens-its-own-page.md	document	284	284	release data	0	0	0	0
+changelog.d/omo-claude-code-helper.md	document	371	371	release data	0	0	0	0
+changelog.d/omo-effort.md	document	165	165	release data	0	0	0	0
+changelog.d/omo-header-within-a-tick.md	document	166	166	release data	0	0	0	0
+changelog.d/omo-looks.md	document	223	223	release data	0	0	0	0
+changelog.d/omo-read-in-turns.md	document	234	234	release data	0	0	0	0
+changelog.d/omo-sdk-send-with-helper.md	document	292	292	release data	0	0	0	0
+changelog.d/omo-short-lines.md	document	177	177	release data	0	0	0	0
+changelog.d/one-alert-per-codex-question.md	document	195	195	release data	0	0	0	0
+changelog.d/one-draft-sent-once.md	document	169	169	release data	0	0	0	0
+changelog.d/one-text-once.md	document	220	220	release data	0	0	0	0
+changelog.d/open-page-after-update.md	document	334	334	release data	0	0	0	0
+changelog.d/other-pc-back-after-update.md	document	111	111	release data	0	0	0	0
+changelog.d/own-theme-contrast.md	document	218	218	release data	0	0	0	0
+changelog.d/page-finds-its-pc-again.md	document	303	303	release data	0	0	0	0
+changelog.d/page-takes-no-keyboard.md	document	248	248	release data	0	0	0	0
+changelog.d/pairing-says-why.md	document	469	469	release data	0	0	0	0
+changelog.d/pane-area-at-rest.md	document	140	140	release data	0	0	0	0
+changelog.d/pane-frame-short-window.md	document	283	283	release data	0	0	0	0
+changelog.d/pc-cannot-read-devices.md	document	808	808	release data	0	0	0	0
+changelog.d/pc-move-stays-in-its-account.md	document	626	626	release data	0	0	0	0
+changelog.d/pc-of-another-version-stays.md	document	262	262	release data	0	0	0	0
+changelog.d/pc-state-spoken-break.md	document	195	195	release data	0	0	0	0
+changelog.d/pcs-over-ssh-gone.md	document	290	290	release data	0	0	0	0
+changelog.d/phone-app-alerts-per-pc.md	document	924	924	release data	0	0	0	0
+changelog.d/phone-back-reconnects-sooner.md	document	261	261	release data	0	0	0	0
+changelog.d/phone-korean-size.md	document	179	179	release data	0	0	0	0
+changelog.d/pi-first-task.md	document	288	288	release data	0	0	0	0
+changelog.d/pi-pick-session.md	document	351	351	release data	0	0	0	0
+changelog.d/pi-question-herdr.md	document	284	284	release data	0	0	0	0
+changelog.d/plus-and-signs-as-herdr.md	document	554	554	release data	0	0	0	0
+changelog.d/pr-number-and-worktree-form.md	document	500	500	release data	0	0	0	0
+changelog.d/push-delivery.md	document	661	661	release data	0	0	0	0
+changelog.d/push-subscription-replaced.md	document	256	256	release data	0	0	0	0
+changelog.d/question-asked-while-away.md	document	445	445	release data	0	0	0	0
+changelog.d/question-steps-touch.md	document	100	100	release data	0	0	0	0
+changelog.d/queue-keys-at-once.md	document	424	424	release data	0	0	0	0
+changelog.d/queue-late-status.md	document	281	281	release data	0	0	0	0
+changelog.d/queue-over-open-menu.md	document	238	238	release data	0	0	0	0
+changelog.d/queued-result-kept.md	document	118	118	release data	0	0	0	0
+changelog.d/quiet-workers.md	document	346	346	release data	0	0	0	0
+changelog.d/quote-and-panes-open-in.md	document	342	342	release data	0	0	0	0
+changelog.d/record-grows-under-a-read.md	document	162	162	release data	0	0	0	0
+changelog.d/refuse-codeless-pairing.md	document	219	219	release data	0	0	0	0
+changelog.d/relay-change-keeps-pages.md	document	364	364	release data	0	0	0	0
+changelog.d/relay-client-on-a-dead-warm-socket.md	document	203	203	release data	0	0	0	0
+changelog.d/relay-files-under-output.md	document	108	108	release data	0	0	0	0
+changelog.d/relay-identity-broken-link.md	document	222	222	release data	0	0	0	0
+changelog.d/relay-one-attempt.md	document	144	144	release data	0	0	0	0
+changelog.d/relay-pc-offline-retry.md	document	98	98	release data	0	0	0	0
+changelog.d/relay-silent-cut.md	document	140	140	release data	0	0	0	0
+changelog.d/relay-terminal-priority.md	document	164	164	release data	0	0	0	0
+changelog.d/remove-unused-settings.md	document	248	248	release data	0	0	0	0
+changelog.d/report-after-restart.md	document	367	367	release data	0	0	0	0
+changelog.d/review-card-rows-language.md	document	116	116	release data	0	0	0	0
+changelog.d/roster-leftovers.md	document	854	854	release data	0	0	0	0
+changelog.d/safari-late-korean.md	document	148	148	release data	0	0	0	0
+changelog.d/safari-second-space.md	document	200	200	release data	0	0	0	0
+changelog.d/safari-terminal-rows.md	document	200	200	release data	0	0	0	0
+changelog.d/saved-tailnet-address.md	document	184	184	release data	0	0	0	0
+changelog.d/say-what-to-do-when-a-pc-is-not-ready.md	document	601	601	release data	0	0	0	0
+changelog.d/say-why-a-pc-did-not-open.md	document	1000	1000	release data	0	0	0	0
+changelog.d/sdk-follow-tasks.md	document	370	370	release data	0	0	0	0
+changelog.d/sdk-in-a-sandbox.md	document	357	357	release data	0	0	0	0
+changelog.d/sdk-restart-token.md	document	225	225	release data	0	0	0	0
+changelog.d/sdk-survives-restart.md	document	583	583	release data	0	0	0	0
+changelog.d/search-chat-on-another-pc.md	document	155	155	release data	0	0	0	0
+changelog.d/search-focus-line.md	document	259	259	release data	0	0	0	0
+changelog.d/select-all-syllable.md	document	148	148	release data	0	0	0	0
+changelog.d/send-after-upload.md	document	401	401	release data	0	0	0	0
+changelog.d/send-still-open-flash.md	document	550	550	release data	0	0	0	0
+changelog.d/settings-hold-where-nothing-is-stored.md	document	138	138	release data	0	0	0	0
+changelog.d/setup-guide-keeps-its-height.md	document	177	177	release data	0	0	0	0
+changelog.d/setup-guide-on-a-phone.md	document	206	206	release data	0	0	0	0
+changelog.d/setup-guide-way-back.md	document	278	278	release data	0	0	0	0
+changelog.d/show-delegated-tasks.md	document	254	254	release data	0	0	0	0
+changelog.d/sign-in-code-not-kept.md	document	141	141	release data	0	0	0	0
+changelog.d/sign-in-return-new-screens.md	document	133	133	release data	0	0	0	0
+changelog.d/site-demo.md	document	179	179	release data	0	0	0	0
+changelog.d/skill-added-during-scan.md	document	227	227	release data	0	0	0	0
+changelog.d/skill-book-icon.md	document	336	336	release data	0	0	0	0
+changelog.d/slash-menu-names.md	document	685	685	release data	0	0	0	0
+changelog.d/start-reads-in-pieces.md	document	210	210	release data	0	0	0	0
+changelog.d/status-change-in-a-gap.md	document	414	414	release data	0	0	0	0
+changelog.d/table-number-and-unit.md	document	103	103	release data	0	0	0	0
+changelog.d/task-start-followups.md	document	348	348	release data	0	0	0	0
+changelog.d/terminal-ctrl-slash.md	document	112	112	release data	0	0	0	0
+changelog.d/terminal-text-without-a-key.md	document	318	318	release data	0	0	0	0
+changelog.d/terminal-wait-for-input.md	document	296	296	release data	0	0	0	0
+changelog.d/test-alert-own-device.md	document	165	165	release data	0	0	0	0
+changelog.d/unsent-text-in-the-new-screens.md	document	452	452	release data	0	0	0	0
+changelog.d/usage-each-pc-its-own.md	document	336	336	release data	0	0	0	0
+changelog.d/windows-claude-ctrl-enter.md	document	230	230	release data	0	0	0	0
+changelog.d/windows-codex-editor-send.md	document	268	268	release data	0	0	0	0
+changelog.d/windows-root-codex.md	document	211	211	release data	0	0	0	0
+changelog.d/words-as-it-opens.md	document	193	193	release data	0	0	0	0
+changelog.d/words-kept-at-once.md	document	194	194	release data	0	0	0	0
+changelog.d/worker-gone-ends-its-task.md	document	367	367	release data	0	0	0	0
+changelog.d/worktree-bad-branch-name.md	document	118	118	release data	0	0	0	0
+changelog.d/worktree-remove-in-use.md	document	200	200	release data	0	0	0	0
+crates/pty-sidecar/README.md	document	3605	3605	RE	0	0	0	0
+docs/account.md	document	18945	18279	REJ	0	0	0	0
+docs/agent-setup.md	document	3378	2255	REJ	0	0	0	0
+docs/development.md	document	8281	7226	REJ	0	0	0	0
+docs/guide.md	document	131363	131363	REJ	0	0	0	0
+docs/herdr-core-layout.md	document	4616	1462	REJ	0	0	0	0
+docs/relay.md	document	112493	103021	REJ	6	0	0	0
+docs/remote-audit.md	document	8585	4181	RE	0	0	0	0
+docs/runtime-move.md	document	10379	9168	REJ	0	0	0	0
+docs/sdk-sessions.md	document	57193	54412	REJ	0	0	0	0
+docs/themes.md	document	7078	7078	REJ	0	0	0	0
+ovis-site/README.md	document	9004	9004	REJ	0	0	0	0
+ovis-site/llms.txt	document	5253	2355	REJ	0	0	0	0
+packages/crypto/vendor/paseo-e2ee/README.md	document	3005	3005	REJ	0	0	0	0
+scripts/self-hosted-runner/README.md	document	23914	23914	REJ	0	0	0	0
+skills/ovis-setup/SKILL.md	distributed-skill	8496	3984	REJ	0	0	6	0
+skills/ovis-setup/evals/evals.json	skill-asset	1584	1584	E	0	0	0	0
+skills/ovis-workspace/SKILL.md	distributed-skill	13057	2393	REJ	0	3	6	0
+skills/ovis-workspace/evals/evals.json	skill-asset	16589	4094	E	0	0	0	0
+skills/ovis-workspace/references/agents.md	distributed-skill	5875	1032	REJ	0	0	0	0
+skills/ovis-workspace/references/browser.md	distributed-skill	15408	4282	REJ	0	0	0	0
+skills/ovis-workspace/references/machines.md	distributed-skill	3524	1056	REJ	0	0	0	0
+skills/ovis-workspace/references/orchestration.md	distributed-skill	6529	0	REJ	0	6	0	0
+skills/ovis-workspace/references/recovery.md	distributed-skill	6470	2547	REJ	0	0	0	0
+skills/ovis-workspace/references/sdk.md	distributed-skill	2584	1318	REJ	0	0	0	0
+skills/ovis-workspace/references/worktrees.md	distributed-skill	9630	2650	REJ	0	0	0	0

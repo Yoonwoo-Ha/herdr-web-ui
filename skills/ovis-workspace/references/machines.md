@@ -1,63 +1,23 @@
-## Another PC
+# Another PC
 
-Only when the person named it. `ovis sdk call machines.list` gives each PC's `id` and `name`. Add
-`"machineId":"<id>"` to the `--input` of a machine-scoped call meant for that PC, reads and writes alike. A
-workspace, pane, task or job ID means something only on the PC it was read from, and this PC is no stand-in for
-one that does not answer. `not_found` from `machines.list` means this Ovis does not manage PCs: they are managed
-on the server it connects through. Tell the person.
+Use `machines.list` to identify the PC the person named. Pass its `machineId` on every
+machine-scoped call. Keep IDs with their PC. Never substitute a local operation for an
+unreachable target.
 
-Tracked tasks and delegation need a direct connection: a coordinator in a pane on that PC, with that PC's own Ovis.
-From here, use `sessions.spawn` for a visible worker on the other PC, and keep local work local.
-
-For a short program on a PC with herdr-core, use `machines.exec` with an absolute directory on it and an argument
-array. Keep secrets out of arguments and output.
+For a short command on herdr-core, use an absolute working directory. Check both
+output streams, exit code, timeout and truncation. Keep secrets out of arguments.
 
 ```sh
-ovis sdk call machines.exec --input '{"machineId":"PC_ID","cwd":"/work/repo","argv":["git","status"],"timeoutSeconds":15}'
+ovis sdk call machines.exec --input '{"machineId":"PC_ID","cwd":"/work/repo","argv":["git","status"]}'
 ```
 
-Check `code`, `timedOut`, `truncated` and both output streams. The maximum is 60 seconds.
-If the connection drops, check the remote state before considering another run.
+For longer commands use `jobs.start` with a new key. Save the job ID. A timeout in
+`jobs.wait` leaves the job running. Check `jobs.read` before considering another run.
 
-## Start an agent on a selected PC
-
-Use `workspaces.list` with the machine ID to select a workspace on that PC. Keep every response
-with its machine ID. The agent starts in the mode saved for it in that PC's own Ovis.
-
-```sh
-ovis sdk call sessions.spawn --input '{"machineId":"PC_ID","workspaceId":"WORKSPACE_ID","agent":"claude","label":"Review","prompt":"Review the current diff without editing. Report the checks you ran."}'
-```
-
-The destination opens a tab and returns its verified selection. The SDK sends your prompt over
-your existing authorized connection. Only a successful `receipt` confirms submission.
-If `reason` is present, read `sessions.prompt` there: `ovis sdk guide orchestration`. After a lost response
-the tab may already be open: list that PC's sessions, and do not launch again.
-Read the worker's reply with `sessions.read` on the returned PC and pane. This launch does
-not create a local delegated task or a journaled one. For a journaled task, connect to the
-destination host directly from a pane there.
-
-For two independent reviews, choose a workspace on each named PC and verify the relevant
-revision and diff on both. Start at most one review per chosen destination. Keep the exact
-`target`, terminal and pane alongside each machine ID. A read must still match all of them
-and the original prompt. If the selection changed during the read, discard the result and
-name that tab to the person.
-
-## Long jobs
-
-A build or a service can run in an independent terminal. Choose a unique request key before
-launch and keep it with the machine ID. Choose an executable and each argument explicitly.
+For a visible worker choose the workspace from `workspaces.list` on that PC.
+Tracked delegation needs a coordinator on that PC. A spawn opens a tab without
+creating a local task. Inspect it before retrying a lost reply.
 
 ```sh
-ovis sdk call jobs.start --input '{"machineId":"PC_ID","key":"UUID","cwd":"/work/repo","argv":["bun","run","build"]}'
-ovis sdk call jobs.wait --input '{"machineId":"PC_ID","id":"JOB_ID","waitMs":60000}'
-ovis sdk call jobs.read --input '{"machineId":"PC_ID","id":"JOB_ID"}'
-ovis sdk call jobs.list --input '{"machineId":"PC_ID"}'
-```
-
-A job may outlive its caller. Each wait is bounded to one minute. Wait again on the same ID when
-needed. The terminal tail combines standard output and errors. Check the exit code, signal and
-truncation flag. To stop your own job, cancel it by its ID on its PC. This stops the job's own program only.
-
-```sh
-ovis sdk call jobs.cancel --input '{"machineId":"PC_ID","id":"JOB_ID"}'
+ovis sdk call sessions.spawn --input '{"machineId":"PC_ID","workspaceId":"WORKSPACE_ID","agent":"claude","label":"Review","prompt":"Review the diff without editing."}'
 ```

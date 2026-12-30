@@ -462,17 +462,9 @@ until the prompt is sent. The host follows the tab for 30 minutes, then ends the
 its verified target a new `tasks.assign` with a new key. The wait also ends if the caller
 loses access (`task_access`), and a host restart ends it as `unknown`.
 
-A task for a Codex that Ovis could never send to ends as `needs_terminal`, with a reason of its own:
-
-| `reason` | When | What to tell the person |
-| --- | --- | --- |
-| `codex_herdr_unsupported` | At once | On Herdr, Codex takes no task from Ovis: a task needs the app server Ovis starts for a Codex on herdr-core. A first message or Herdr's Codex integration does not change that. |
-| `codex_target_off` | At once | herdr-core needs the Ovis host to run with `OVIS_CODEX_SHELL=1`. Set it, restart Ovis, then start a new task. `OVIS_CODEX_APP_SERVER=1` alone lets Chat send to a Codex, but no task. |
-| `platform_unsupported` | At once | Ovis cannot confirm a Codex conversation on Windows. |
-| `codex_version_unsupported` | After 10 seconds, in the new tab | herdr-core needs Codex 0.169.0 or later, below 0.179.1. The tab's first lines name the version it runs. |
-
-The first three are known before a tab opens: the answer of `tasks.start` has the reason already, and no `to`.
-Nothing was sent in any of these. An agent without this limit, such as Claude Code, can take the work instead.
+If a Codex task returns `needs_terminal` with a `codex_*` reason or `platform_unsupported`,
+nothing was sent. Choose another agent or follow the host's [runtime and version
+diagnostic](../apps/host/core/session-targets.ts). Check `to` before looking for a tab.
 
 Each wait returns on a question, report or end state, or after at most 60 seconds. A timeout
 returns the latest state. Use `taskNeedsAttention` from `@ovis/sdk/core` to decide when to stop
@@ -487,30 +479,10 @@ The worker can submit one result using its own pane ID.
 ovis sdk call tasks.report --input '{"id":"TASK_ID","by":"WORKER_PANE","outcome":"completed","summary":"Ran 12 tests","artifacts":["reports/check.txt"]}'
 ```
 
-A task can end without a report. Its `reason` says what the host saw:
-
-| `state` | `reason` | What it means |
-| --- | --- | --- |
-| `accepted` | none | The pane took the prompt. Nothing shows it running yet. |
-| `working` | none | The worker's turn is running, or resting on its own background work. |
-| `done` | `task_report_missing` | Codex named its turn and that turn finished. The worker reported nothing. |
-| `unknown` | `task_report_missing` | The worker went back to rest. Claude Code, Antigravity and Pi name no turn, so the host cannot say how it ended. |
-| `unknown` | `task_turn_unknown` | The worker ran, and the host lost sight of the turn: its pane closed, its time ran out, or a Codex on a server of its own ended. |
-| `unknown` | `task_worker_gone` | The worker's process ended while its tab stayed open, and nobody started it again there in the same conversation. A Pi that was new when it got the task counts as gone even then. |
-| `unknown` | `task_delivery_unknown` | The host did not see the worker go from rest to work. The prompt may or may not have arrived. |
-
-None of these is a result. Read the worker's conversation, and never resend a prompt whose delivery
-is unknown. A worker can still report after its turn ended, which clears the reason.
-
-The host looks whether a worker's process still runs each time its pane is not at work, and every ten seconds from then
-on. Once that process has ended, the person has 30 seconds to start the agent again in that tab. The same conversation
-in a new process keeps the task. It then waits at its prompt, which ends nothing: the task goes on with the next turn
-there, or reads `task_turn_unknown` after ten minutes without one. The host takes the report of a new process of Claude
-Code or Codex, and of Antigravity unless the task was the first prompt of its conversation. It refuses that of a new Pi
-process (`task_target_changed`): its result is then in its reply. For Antigravity the host cannot tell which
-conversation a new process shows. One started there is not called gone, but its turns do not end the task: it reads
-`task_turn_unknown` ten minutes after the old process ended, or at the end of a turn that runs longer. A worker on
-another PC, or one whose process the host cannot read, is never called gone.
+A finished turn without a report is inconclusive. Read the conversation and check the
+[task state](../packages/protocol/native-task.ts). Never repeat an uncertain delivery.
+A late report can still complete a task. The host [tracks worker identity](../apps/host/core/native-tasks.ts)
+across restarts and refuses a replacement conversation.
 
 The report can say `completed`, `blocked` or `failed`. It accompanies the turn state, even
 when the agent cannot prove the turn ended. It is a claim to verify. Ovis checks the
@@ -738,7 +710,7 @@ The underlying terminal history follows herdr-core's own retention policy.
 
 ### Agent guides and verification
 
-`ovis sdk guide` lists the six guides built into the CLI. Use `ovis sdk guide machines` for
+`ovis sdk guide` lists the guides available offline. Use `ovis sdk guide machines` for
 command examples and `ovis sdk guide recovery` for a lost response. MCP grants for
 `sessions.spawn`, `tasks.assign`, `tasks.artifact` and each `jobs.*` tool require the exact tool names in `--only`.
 

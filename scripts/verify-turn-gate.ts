@@ -6,8 +6,9 @@
  * turn gate, with comments stripped. Unrelated edits in those shared files leave the pin unchanged,
  * while an unverified turn-gate change fails `scripts/verify-turn-gate.test.ts` in `check fast`.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { recordVerified } from "./record-verified.ts";
 import * as ts from "typescript/ast";
 import * as factory from "typescript/ast/factory";
 import { visitEachChild, type Visitor } from "typescript/ast/visitor";
@@ -301,12 +302,12 @@ export function diffTurnGatePins(
 if (import.meta.main) {
   const record = process.argv.includes("--record");
   const target = join(repo, TURN_GATE_PINS_PATH);
-  const actual = computeTurnGatePins();
   if (record) {
-    writeFileSync(target, `${JSON.stringify(actual, null, 2)}\n`);
+    recordVerified(TURN_GATE_PINS_PATH, computeTurnGatePins);
     console.log(`recorded ${TURN_GATE_PINS_PATH}`);
     process.exit(0);
   }
+  const actual = computeTurnGatePins();
   const expected = JSON.parse(readFileSync(target, "utf8")) as Record<string, string>;
   const diffs = diffTurnGatePins(expected, actual);
   if (diffs.length > 0) {

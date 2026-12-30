@@ -6,15 +6,18 @@ import type { Chats } from "./chats.ts";
 import type { Runtime } from "./runtime.ts";
 
 /** What Claude calls the one tool that Ovis gives it, in the pipe they talk through. */
-export const HAND_ON = "mcp__ovis__hand_on";
-export const Work = z.strictObject({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(60), z.regex(/^.+$/)), agent: z.enum(["claude", "codex"]), folder: z.optional(z.string().check(z.maxLength(4_096))), work: z.string().check(z.regex(/\S/), z.maxLength(20_000)) });
+const toolName = "hand_on";
+export const HAND_ON = `mcp__ovis__${toolName}`;
+const agents = ["claude", "codex"] as const;
+const limits = { name: 60, folder: 4096, work: 20_000 } as const;
+export const Work = z.strictObject({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(limits.name), z.regex(/^.+$/)), agent: z.enum(agents), folder: z.optional(z.string().check(z.maxLength(limits.folder))), work: z.string().check(z.regex(/\S/), z.maxLength(limits.work)) });
 export type Work = z.infer<typeof Work>;
 export const TOOL = {
-  name: "hand_on",
-  description: "Hands a larger piece of work to another agent, which does it on its own in a folder and is seen in Ovis. It knows nothing of this conversation: write all that it needs into `work`. You are told when it is done, so do not wait for it. What it asks goes to the person.",
+  name: toolName,
+  description: "Start a visible worker with a self-contained brief. Ovis forwards its questions to the person and reports completion here.",
   inputSchema: { type: "object", additionalProperties: false, required: ["name", "agent", "work"], properties: {
-    name: { type: "string", maxLength: 60, description: "What the person calls it, two or three words in their language" }, agent: { type: "string", enum: ["claude", "codex"] },
-    folder: { type: "string", description: "The whole path of the folder to work in. Without one it gets a new, empty one" }, work: { type: "string", maxLength: 20_000 },
+    name: { type: "string", maxLength: limits.name, description: "What the person calls it, two or three words in their language" }, agent: { type: "string", enum: [...agents] },
+    folder: { type: "string", maxLength: limits.folder, description: "The whole path of the folder to work in. Without one it gets a new, empty one" }, work: { type: "string", maxLength: limits.work },
   } },
 };
 

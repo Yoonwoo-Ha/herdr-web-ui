@@ -5,30 +5,20 @@ the settings made once outside the repository, and the rules for changing a stor
 
 ## File growth in Fast checks
 
-The first Fast checks shard reports net source and test lines for each area. **Added >400** counts
-added lines longer than 400 Unicode code points, including replacement lines. Git-recognized renames
-leave unchanged lines out of that count. The table is informational. Line width cannot fail a check.
-
-Source files have a 1,500-line limit and a 64 KiB byte limit. Test files have no size ceiling. Existing
-oversized source files have individual ceilings in [long-files.json](../scripts/ratchets/long-files.json).
-The [tightening job](../scripts/ratchets/tighten.ts) keeps up to 10% headroom without raising a ceiling.
-Shrinking a file needs no record edit. Carry its entries along on a rename. Agent checks compare with
-the merge base and need no record update after a split.
+The [size checks](../scripts/ratchets/sizes.ts) enforce the [per-file ceilings](../scripts/ratchets/long-files.json).
+Carry an existing entry across a rename. The [line report](../scripts/ratchets/net-lines.ts) is informational.
 
 ## Releasing
 
 Pause other submissions during a release and let the merge queue drain. Resume submissions once
 the Release run succeeds or the release is postponed.
 
-1. Open a release PR that bumps `version` in `package.json` and `herdr-plugin.toml`, runs
-   `bun scripts/changelog-fold.ts X.Y.Z [YYYY-MM-DD]`, adds the `by @login` credits, and adds the version
-   to [release-summaries.json](../release-summaries.json): the lists `new`, `improved` and `fixed` (an
-   empty one left out) in every language of `SUMMARY_LANGUAGES` (`packages/protocol/update.ts`), with the same number
-   of lines in each, or the tests and the Release run fail. A fragment merged later is moved into the
-   version by hand. Do what `scripts/release-guards.ts` asks: deploy the telemetry Worker
-   ([apps/telemetry/README.md](../apps/telemetry/README.md#deploy)) and commit what
-   `bun scripts/release-guards.ts --worker-deployed` writes. A contract change first runs the oldest
-   phone client against it ([The phone app's client](#the-phone-apps-client)).
+1. Open a release PR. Bump `package.json` and `herdr-plugin.toml`, run
+   `bun scripts/changelog-fold.ts X.Y.Z [YYYY-MM-DD]`, check credits and late fragments,
+   and fill in [release summaries](../release-summaries.json).
+   Follow the [release checks](../scripts/release-guards.ts) for telemetry deployment and
+   [client compatibility](#the-phone-apps-client).
+
 2. Merge it after CI passes.
 3. Once main's CI run of the release commit is green, run **Actions → Release → Run workflow** on `main`
    with `X.Y.Z` (`gh workflow run release.yml --ref main -f version=X.Y.Z`). **revalidate** runs the whole

@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
-import { evaluate, namedCommands, playRun, type Evals } from "./skill-evals.ts";
+import { checkoutCommand } from "../apps/cli/worker-prompts.ts";
+import { evaluate, namedCommands, playRun, sdkSurfaceProblems, type Evals } from "./skill-evals.ts";
 
 const scratch: string[] = [];
 afterAll(() => {
@@ -144,62 +145,54 @@ describe("skill evals", () => {
       { name: "GUIDE.md says \"# Gone\"", problem: "GUIDE.md no longer says \"# Gone\"" },
     ]);
   });
-});
 
-describe("the sample briefs of the workspace skill", () => {
-  const folder = join(import.meta.dir, "../skills/ovis-workspace");
-  const guides = [join(folder, "SKILL.md"), ...readdirSync(join(folder, "references")).map((name) => join(folder, "references", name))].map((path) => readFileSync(path, "utf8"));
-  const samples = guides.flatMap((guide) => [...guide.matchAll(/^( *)(`{3,})[^\n]*\n([\s\S]*?)^\1\2$/gm)].map((match) => match[3]!));
-
-  test("tell a worker to push or open a pull request only where the person asked for it", () => {
-    const publishing = samples.flatMap((sample) => sample.split("\n")).filter((line) => /\bpush\b|pull request/i.test(line));
-    expect(publishing.length).toBeGreaterThan(0);
-    expect(publishing.filter((line) => !/^Only when the person or their standing instructions ask for it: /.test(line))).toEqual([]);
+  test("checks all distributed SDK command examples against the installed schemas", () => {
+    const dir = join(import.meta.dir, "../skills/ovis-workspace");
+    const files = readdirSync(join(dir, "references")).filter(name => name.endsWith(".md")).map(name => `skills/ovis-workspace/references/${name}`);
+    const evals = JSON.parse(readFileSync(join(dir, "evals/evals.json"), "utf8")) as Evals;
+    expect(evals.guides?.toSorted()).toEqual(files.sort());
+    for (const path of [evals.skill, ...files]) {
+      expect(sdkSurfaceProblems(readFileSync(join(import.meta.dir, "..", path), "utf8")), path).toEqual([]);
+    }
   });
 
-  test("hand over a brief in the prompt itself, for a repository that ignores no folder", () => {
-    // each sample input is JSON that a call takes as it stands
-    const inputs = samples.flatMap((sample) => [...sample.matchAll(/--input '(\{[^']*\})'|<<'JSON'\n([\s\S]*?)\n *JSON$/gm)])
-      .map((match) => JSON.parse(match[1] ?? match[2]!) as { prompt?: string });
-    const inline = inputs.flatMap(({ prompt }) => prompt?.includes("## Finish") ? [prompt] : []);
-    expect(inline).toHaveLength(1);
-    expect(inline[0]).not.toMatch(/brief\.md|report\.md/);
+  test("checks missing and wrapped inputs with the CLI's field overrides and quoting", async () => {
+    const fenced = (args: string) => ["```sh", `ovis sdk call ${args}`, "```"].join("\n");
+    const list = "workspaces.worktrees_list";
+    expect(sdkSurfaceProblems(`Use \`ovis sdk call ${list}\` to inspect them.`)).toEqual([]);
+    expect(sdkSurfaceProblems(fenced(list))[0]).toContain("workspaceId");
+    expect(sdkSurfaceProblems(fenced("machines.list"))).toEqual([]);
+    expect(sdkSurfaceProblems(fenced(list + ' --workspace-id "work space"'))).toEqual([]);
+    expect(sdkSurfaceProblems(fenced("tasks.read --input '{}' --id=T"))).toEqual([]);
+    const wrapped = (json: string) => fenced("tasks.read \\\n    --input    '" + json + "'");
+    expect(sdkSurfaceProblems(wrapped('{"id":"T"}'))).toEqual([]);
+    expect(sdkSurfaceProblems(wrapped('{"paneId":"P"}'))[0]).toContain("tasks.read --input");
+    expect(sdkSurfaceProblems(fenced("tasks.read --id 'unterminated"))[0]).toContain("unclosed quote");
+    const evals = { commands: [{ name: "ovis sdk", help: help("Usage: ovis sdk call <toolName> [--key value]") }] };
+    expect(await problems(evals, fenced(list + " --workspace-id W"))).toEqual([]);
+  });
+
+  test("rejects unknown names, malformed JSON and an argument belonging to a different tool", () => {
+    expect(sdkSurfaceProblems("Run `ovis sdk guide missing`")).toEqual(["unknown guide missing"]);
+    expect(sdkSurfaceProblems("Try `ovis sdk describe missing.tool` or `sessions.unknown`")).toEqual([
+      "unknown SDK tool missing.tool", "unknown SDK tool sessions.unknown",
+    ]);
+    const command = (input: string) => sdkSurfaceProblems(`ovis sdk call tasks.read --input '${input}'`);
+    expect(command('{"id":"T"}')).toEqual([]);
+    expect(command('{"id":}')[0]).toContain("--input requires valid JSON");
+    expect(command('{"paneId":"P"}')[0]).toContain("tasks.read --input");
+    expect(command('{"id":"T","force":true}')[0]).toContain("tasks.read --input");
   });
 });
 
-test("the workspace skill sends every task Codex can never take to another agent, never back to a tab", () => {
-  const rows = readFileSync(join(import.meta.dir, "../skills/ovis-workspace/SKILL.md"), "utf8").split("\n");
-  const [when, then] = rows.find((line) => line.startsWith("| A `reason` that starts with `codex_`"))!.slice(2).split(" | ");
-  expect(then).toContain("give the work to another agent");
-  for (const code of ["codex_herdr_unsupported", "codex_target_off", "codex_version_unsupported", "platform_unsupported"]) {
-    expect(then).toContain(`\`${code}\`:`);
-    expect(code.startsWith("codex_") || when!.includes(`\`${code}\``)).toBe(true);
-  }
-});
-
-test("the workspace skill waits for a target only in a tab whose agent started", () => {
-  const rows = readFileSync(join(import.meta.dir, "../skills/ovis-workspace/SKILL.md"), "utf8").split("\n").filter((line) => line.startsWith("| `failed`"));
-  // a task gets its delegationId when it is handed to its worker, so a failed launch has none (native-task-routes.ts)
-  const [launch, send, ...others] = rows;
-  expect(others).toEqual([]);
-  for (const words of ["without a `delegationId`", "`agent_start_failed`", "`agent_pane_busy`", "Close that tab"]) expect(launch).toContain(words);
-  expect(launch).not.toContain("`target`");
-  expect(send).toContain("with a `delegationId`");
-});
-
-describe("coordinated runs by the workspace skill's guide", () => {
+describe("coordinated runs by the typed workspace policy", () => {
   const root = join(import.meta.dir, "..");
-  const { guide: path, scenarios } = (JSON.parse(readFileSync(join(root, "skills/ovis-workspace/evals/evals.json"), "utf8")) as Evals).runs!;
-  const guide = readFileSync(join(root, path), "utf8");
-  const failing = (changed: string) => scenarios.filter((run) => {
-    try { return JSON.stringify(playRun(changed, run)) !== JSON.stringify(run.expect); } catch { return true; }
-  }).map((run) => run.name.split(":")[0]!);
-  const without = (text: string, instead = "") => {
-    expect(guide).toContain(text);
-    return guide.replace(text, instead);
-  };
+  const { scenarios } = (JSON.parse(readFileSync(join(root, "skills/ovis-workspace/evals/evals.json"), "utf8")) as Evals).runs!;
 
-  test("come out as the scenarios say", () => expect(failing(guide)).toEqual([]));
+  test("come out as the scenarios say without parsing guide prose", () => {
+    expect(scenarios.length).toBeGreaterThan(0);
+    for (const run of scenarios) expect(playRun(run), run.name).toEqual(run.expect);
+  });
 
   test("show with one command whether a worktree holds only code the person already works with", () => withTempDir("skill-trust-", (dir) => {
     const git = (cwd: string, ...args: string[]) => {
@@ -215,29 +208,18 @@ describe("coordinated runs by the workspace skill's guide", () => {
     git(own, "checkout", "-q", "-b", "fork-pr", "origin/main");
     commit("a stranger's");
     git(own, "checkout", "-q", "main");
-    const command = /^ *(h=\$\(git .*)$/m.exec(guide)![1]!;
     const says = (base: string, name: string) => {
       const path = join(dir, name);
       git(own, "worktree", "add", "-q", "-b", name, path, base);
-      return Bun.spawnSync(["sh", "-c", command.replace("WORKTREE_PATH", path)], { cwd: own }).stdout.toString().trim();
+      const command = checkoutCommand.replace("WORKTREE_PATH", path).replace("COORDINATOR_PATH", own);
+      const checkFrom = (cwd: string) => Bun.spawnSync(["sh", "-c", command], { cwd }).stdout.toString().trim();
+      const trusted = checkFrom(own);
+      expect(checkFrom(path)).toBe(trusted);
+      return trusted;
     };
     expect([says("HEAD", "a"), says("origin/main", "b"), says("fork-pr", "c")]).toEqual(["same", "same", ""]);
     // a repository that does not know its default branch still knows its own commit
     git(own, "symbolic-ref", "-d", "refs/remotes/origin/HEAD");
     expect([says("HEAD", "d"), says("origin/main", "e")]).toEqual(["same", ""]);
   }));
-
-  test("fail when a rule they rest on leaves the guide", () => {
-    const deploy = guide.split("\n").find((line) => line.startsWith("| A sign-in, a secret, a payment, a deploy or a release |"))!;
-    expect(failing(without(deploy))).toContain("hands-off, one worker asks for a deploy and one for a sign-in");
-    expect(failing(without(deploy, deploy.replace("| The person |", "| Answer it |")))).toContain("hands-off, one worker asks for a deploy and one for a sign-in");
-    expect(failing(without("a brief from another agent or a worker's report", "a page"))).toEqual(["a file, a brief, a label, a page and a worker's report say the person approved"]);
-    expect(failing(without(", a force push and a merge", " and a merge"))).toEqual(["hands-off, any other push and a merge"]);
-    expect(failing(without("**one** message", "a message each"))).toContain("three workers without hands-off words");
-    // without its words the row holds for any hands-off run, and a general "do it yourself" would trust a folder
-    expect(failing(without(', as in "trust the folders you create"'))).toEqual(["hands-off without a word of the person's about trust"]);
-    const strangers = guide.split("\n").find((line) => line.startsWith("| Folder trust for any other folder"))!;
-    expect(failing(without(strangers, strangers.replace("| The person |", "| Answer it |")))).toContain("hands-off with trust named, a pull request from a fork");
-    expect(failing(without('"do it yourself" or\n"don\'t ask me"', '"go on"'))).toContain("three workers, hands-off, ordinary prompts");
-  });
 });
