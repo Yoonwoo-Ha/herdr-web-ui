@@ -4,6 +4,7 @@ import * as os from "node:os";
 import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
 import * as z from "zod/mini";
 import type { Account, Running } from "./agent.ts";
+import { inLoginSession } from "./keychain.ts";
 
 /** The person's own folder as every program finds it, by what its surroundings say first. */
 export const homedir = (): string => process.env[process.platform === "win32" ? "USERPROFILE" : "HOME"] || os.homedir();
@@ -198,11 +199,14 @@ const unanswered = new Map<string, number>(), AGAIN_MS = 3_600_000;
 export async function fromKeychain<Schema extends z.ZodMiniType>(name: string, schema: Schema): Promise<z.infer<Schema> | "locked" | null> {
   if (process.platform !== "darwin") return null;
   if (Date.now() - (unanswered.get(name) ?? -Infinity) < AGAIN_MS) return "locked";
-  const run = Bun.spawn(["/usr/bin/security", "find-generic-password", "-s", name, "-w"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 5_000 });
-  const [text] = await Promise.all([new Response(run.stdout).text(), run.exited]);
-  if (run.signalCode) unanswered.set(name, Date.now());
+  const command = ["/usr/bin/security", "find-generic-password", "-s", name, "-w"], run = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 5_000 });
+  let [text] = await Promise.all([new Response(run.stdout).text(), run.exited]);
+  // 36: it is there, and is told to nobody outside of the desktop session
+  const told = run.exitCode === 36 ? await inLoginSession(command) : null;
+  if (run.signalCode || told === "silent") unanswered.set(name, Date.now());
+  if (told && told !== "silent") text = told.line;
   // 44: there is none of this name
-  if (run.exitCode !== 0) return run.exitCode === 44 ? null : "locked";
+  else if (run.exitCode !== 0) return run.exitCode === 44 ? null : "locked";
   let kept: unknown = text.trim();
   // most keep more than the bare key
   try { kept = JSON.parse(text); } catch { /* one that does not */ }

@@ -1,11 +1,10 @@
 import { createHmac } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { join } from "node:path";
 import webpush from "web-push";
 import * as z from "zod/mini";
 import { type Alert, AlertDevice, known } from "../wire/v1.ts";
-import { writePrivate } from "./private.ts";
+import { Document } from "./private.ts";
 
 /** What waits for a person still waits when the phone has signal again; that something is finished is no news after an hour. */
 const LASTING_S = 12 * 3600, PASSING_S = 3600;
@@ -21,14 +20,24 @@ const Keys = z.object({ publicKey: z.string(), privateKey: z.string() });
 /** `owner`: who subscribed it, as the host knows them; null for the person at this PC. `gone`: its push service said so, and a browser may still hand that address over. `refused`: that did not take the last alert, and gives no hope of another try. */
 const Device = z.extend(AlertDevice, { owner: z.nullable(z.string()), gone: z.optional(z.boolean()), refused: z.optional(z.boolean()) });
 type Device = z.infer<typeof Device>;
+/** Each device is read by itself. */
+const Kept = z.array(z.unknown());
 /** `answers`: it may also answer. `since`: when it subscribed, 0 for one that already had when Ovis was started. */
 export type Listener = Device & { answers: boolean; since: number };
 
 /** What a device may do now; null: it is not let in any more. */
 export type Access = "all" | "watch" | null;
 
+/** An address as its push service hears it. A browser hands over one spelling of it, and whoever knows it may write it in others. */
+function heardAs(endpoint: string): string {
+  const { origin, pathname, search } = new URL(endpoint);
+  return origin + pathname + search;
+}
+
 /** The devices that want alerts, and the way to each. Only the device can read what it is sent. */
 export class Push {
+  readonly #kept: Document<typeof Kept>;
+  readonly #pair: Document<typeof Keys>;
   #devices: Device[] | undefined;
   /** What a newer version wrote and this one cannot read: it stays in the file. */
   #strange: unknown[] = [];
@@ -36,30 +45,40 @@ export class Push {
   #since = new Map<string, number>();
 
   /** `folder` has the key pair all devices of this PC subscribed with. */
-  constructor(private readonly folder: string, private readonly access: (owner: string | null) => Access) {}
+  constructor(folder: string, private readonly access: (owner: string | null) => Access) {
+    this.#kept = new Document(join(folder, "next-alerts.json"), Kept, "A device gets alerts again once Ovis is opened on it.");
+    this.#pair = new Document(join(folder, "vapid.json"), Keys, "Without the key in it no device gets alerts: each has to be given another one, as Ovis is opened on it.");
+  }
 
-  /** Another key pair would leave every subscribed device behind: one is made only where there is none. */
+  /** Another key pair would leave every subscribed device behind: one is made only where there is none, or what there was is lost. */
   #keys(): z.infer<typeof Keys> {
-    const path = join(this.folder, "vapid.json");
-    if (!existsSync(path)) writePrivate(path, JSON.stringify(webpush.generateVAPIDKeys(), null, 2));
-    return Keys.parse(JSON.parse(readFileSync(path, "utf8")));
+    const known = this.#pair.read();
+    if (known) return known;
+    const made = webpush.generateVAPIDKeys();
+    this.#pair.write(made);
+    return made;
   }
   key = (): string => this.#keys().publicKey;
 
   #all(): Device[] {
     if (!this.#devices) {
-      const path = this.#path();
-      const all = existsSync(path) ? z.array(z.unknown()).parse(JSON.parse(readFileSync(path, "utf8"))) : [];
+      const all = this.#kept.read() ?? [];
       this.#strange = all.filter((one) => !Device.safeParse(one).success);
+      this.#kept.misses(this.#strange.length);
       // with what else a newer version keeps of it
       this.#devices = all.flatMap((one) => known(Device, [one]).map((device) => ({ ...one as object, ...device })));
     }
     return this.#devices;
   }
-  #path = (): string => join(this.folder, "next-alerts.json");
-  #put(devices: Device[]): void {
-    writePrivate(this.#path(), JSON.stringify([...devices, ...this.#strange]));
+  /** For who asks for it: where it cannot be written down that throws, and all is as it was. */
+  #put(devices: Device[], strange = this.#strange): void {
+    this.#kept.write([...devices, ...strange]);
+    [this.#devices, this.#strange] = [devices, strange];
+  }
+  /** What a push service said, for which nobody waits: so it is from now on also where that cannot be written down. */
+  #heard(devices: Device[]): void {
     this.#devices = devices;
+    this.#kept.keep([...devices, ...this.#strange]);
   }
 
   /** The devices that may be told now. */
@@ -81,10 +100,11 @@ export class Push {
     const { protocol, hostname } = URL.canParse(device.endpoint) ? new URL(device.endpoint) : { protocol: "", hostname: "" };
     if (protocol !== "https:" || isIP(hostname.replace(/^\[|\]$/g, "")) || !/\.(?!local$|localhost$|internal$)[a-z][a-z\d-]*$/i.test(hostname)) return "invalid";
     if (Buffer.from(device.keys.p256dh, "base64url").length !== 65 || Buffer.from(device.keys.auth, "base64url").length !== 16) return "invalid";
-    if (this.#all().some(({ endpoint, gone }) => gone && endpoint === device.endpoint)) return "gone";
-    this.#strange = this.#strange.filter((one) => (one as { endpoint?: unknown } | null)?.endpoint !== device.endpoint);
-    if (!this.has(device.endpoint)) this.#since.set(device.endpoint, Date.now());
-    this.#put([...this.#all().filter(({ endpoint }) => endpoint !== device.endpoint), { ...device, owner, ...this.refused(device.endpoint, null) ? { refused: true } : {} }]);
+    if (this.#all().some(({ endpoint, gone }) => gone && URL.canParse(endpoint) && heardAs(endpoint) === heardAs(device.endpoint))) return "gone";
+    const isNew = !this.has(device.endpoint);
+    this.#put([...this.#all().filter(({ endpoint }) => endpoint !== device.endpoint), { ...device, owner, ...this.refused(device.endpoint, null) ? { refused: true } : {} }],
+      this.#strange.filter((one) => (one as { endpoint?: unknown } | null)?.endpoint !== device.endpoint));
+    if (isNew) this.#since.set(device.endpoint, Date.now());
     return "taken";
   }
 
@@ -110,12 +130,12 @@ export class Push {
         // subscribed anew meanwhile: that one is not gone
         if (this.#all().find((one) => one.endpoint === endpoint)?.keys.auth !== device.keys.auth) continue;
         const others = this.#all().filter((one) => one.endpoint !== endpoint), gone = others.filter((one) => one.gone);
-        this.#put([...others.filter((one) => !one.gone), ...gone.slice(1 - MOST_GONE), { ...device, gone: true, refused: true }]);
+        this.#heard([...others.filter((one) => !one.gone), ...gone.slice(1 - MOST_GONE), { ...device, gone: true, refused: true }]);
         return false;
       }
       if (status !== null && status !== 429 && status < 500) {
         const refused = status >= 300;
-        if (refused !== this.refused(endpoint, null)) this.#put(this.#all().map((one) => one.endpoint === endpoint ? { ...one, refused } : one));
+        if (refused !== this.refused(endpoint, null)) this.#heard(this.#all().map((one) => one.endpoint === endpoint ? { ...one, refused } : one));
         return !refused;
       }
     }

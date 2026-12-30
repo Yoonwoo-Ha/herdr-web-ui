@@ -559,7 +559,8 @@ export class CLIProxyService {
         this.entries = this.entries.filter((entry) => skipped.has(entry.key) || hidden.has(entry.key));
         return this.entries;
       }
-      this.learn(entries, learned);
+      this.entries = entries;
+      this.learn(learned);
       if (!answer.whole) { this.skipped = new Set([...this.skipped, ...shown]); return this.entries; }
       if (due) { this.readAt = now; this.nextAt = now + FRESH_MS; this.shownAt.clear(); }
       else for (const key of shown) this.shownAt.set(key, now);
@@ -570,14 +571,12 @@ export class CLIProxyService {
   }
 
   /**
-   * Takes in the rows a completed report listed and what it learned of each, in one synchronous pass linear in the rows
+   * Takes in what a completed report learned of each row it listed, in one synchronous pass linear in the rows
    * however many of them one account has (#3453): what this report learned is kept only now it completed, as a report an
    * invalidation (a Hub change) overtook teaches nothing, what it read being of the Hub before.
    */
-  private learn(entries: readonly ProviderUsage[], learned: ReadonlyMap<string, { identities: readonly string[]; shown: boolean; kept?: ProviderUsage }>): void {
-    this.entries = entries;
-    const listedKeys = new Set(entries.map((entry) => entry.key));
-    for (const key of this.shownIdentities.keys()) if (!listedKeys.has(key)) this.shownIdentities.delete(key);
+  private learn(learned: ReadonlyMap<string, { identities: readonly string[]; shown: boolean; kept?: ProviderUsage | undefined }>): void {
+    for (const key of this.shownIdentities.keys()) if (!learned.has(key)) this.shownIdentities.delete(key);
     let widenedHidden = false;
     const listed = new Set([...learned.values()].flatMap(({ identities }) => identities));
     this.listed = listed;
@@ -606,6 +605,26 @@ export class CLIProxyService {
       if (next.length !== account.length || next.some((identity, at) => identity !== account[at])) { this.hiddenAccounts.set(hiddenKey, next); widenedHidden = true; }
     }
     if (widenedHidden) this.saveHidden();
+  }
+
+  /**
+   * What the new screens' limits (packages/api/limits.ts) found listed, each file by its key with the identities of its
+   * account: they ask the Hub by themselves every few minutes, and no report does while nobody is in Settings. So a hidden
+   * account stays known where it went, here and after a restart, and one hidden from now on is known by what it was shown
+   * as. `hub`: the Hub that was asked (`hub()`); one that was replaced meanwhile teaches nothing. Answers which account
+   * each hidden key is now, also where that could not be saved.
+   */
+  listedElsewhere(hub: string, files: readonly { key: string; marks: readonly string[] }[]): ReadonlyMap<string, readonly string[]> {
+    if (hub === this.hub()) {
+      const hidden = this.hidden();
+      // the row that somebody still sees in Settings, where it is of the same account
+      const rowOf = (key: string, marks: readonly string[]) => this.entries.find((row) => row.key === key && knownAs(this.identities.get(row) ?? [], marks));
+      // while blind, a hidden key naming a file the Hub lists is taken to be that file's account, as from a report
+      if (this.blind) for (const { key, marks } of files) if (hidden.has(key) && !this.hiddenAccounts.has(key)) this.hiddenAccounts.set(key, marks);
+      this.syncHidden(hidden);
+      this.learn(new Map(files.map(({ key, marks }) => [key, { identities: marks, shown: !hidden.has(key), kept: rowOf(key, marks) }])));
+    }
+    return this.hiddenAccounts;
   }
 
   /**

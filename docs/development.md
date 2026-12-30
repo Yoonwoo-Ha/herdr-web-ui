@@ -103,7 +103,8 @@ rewrites whole) keeps these rules:
 
 - **Tabs already open keep their old code**: an old tab's save must not erase the new shape.
 - **Migrate passively**: derive the new shape into the reader's own state; never write the reading back.
-- **Never write over data too new to read**: keep the bytes and refuse to write that store.
+- **Never write over data too new to read**: keep the bytes and refuse to write that store. In `packages/api`
+  a `Document` ([`private.ts`](../packages/api/private.ts)) does so, and puts aside what is damaged.
 - **Devices fail closed**: a damaged, too-new or lost `devices.json` keeps the gate closed
   (lost: once `account-pc.json` notes that the PC keeps one; before that it reads as a new PC)
   ([`apps/host/services/access/devices.ts`](../apps/host/services/access/devices.ts)).

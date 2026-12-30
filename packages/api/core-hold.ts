@@ -1,12 +1,12 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import * as z from "zod/mini";
 import { type Channel, CLOSE, DATA, EXITED, Frames } from "./core-frames.ts";
+import { Document } from "./private.ts";
 import { type Grid, same } from "./terminal.ts";
 
 /** A phone's width is not left to an agent that goes on working: what it prints would stay that narrow everywhere. */
 const WIDE = 80;
-/** So long after a change of what is kept it is written down. */
-const KEEP_MS = 100;
+/** So long after a change of what is kept it is written down, and so long after the last time: all wait for the disk then, and while somebody drags a window it changes all the while. */
+const KEEP_MS = 100, APART_MS = 1_000;
 /** So many are kept at most. */
 const MOST = 500;
 /** So long after somebody else was found to have the size it is tried again: they may have left it held as it was. */
@@ -29,18 +29,21 @@ export class Holds {
   #frames: Frames | undefined;
   readonly #held = new Map<string, { grid: Grid; channel: Channel }>();
   /** The size each had last from somebody here with a wide screen. */
-  #wide = new Map<string, Wide>();
+  readonly #wide: Map<string, Wide>;
+  readonly #file: Document<typeof Kept>;
   /** The size that is to be written down. */
   readonly #coming = new Map<string, Grid>();
   #keeping: ReturnType<typeof setTimeout> | undefined;
+  #keptAt = 0;
   /** The size that somebody else had as it was last tried to have another. */
   readonly #theirs = new Map<string, { grid: Grid; at: number }>();
   /** What is done to one goes one after another. */
   readonly #last = new Map<string, Promise<unknown>>();
 
   /** `file` keeps those sizes for the server after this one: null only while this runs. */
-  constructor(private readonly socket: string, private readonly file: string | null = null) {
-    if (file) try { this.#wide = new Map(Object.entries(Kept.parse(JSON.parse(readFileSync(file, "utf8"))))); } catch { /* none yet */ }
+  constructor(private readonly socket: string, file: string | null = null) {
+    this.#file = new Document(file, Kept, "A terminal that nobody looks at has herdr-core's own size until somebody does.");
+    this.#wide = new Map(Object.entries(this.#file.read() ?? {}));
   }
 
   /**
@@ -119,15 +122,12 @@ export class Holds {
 
   #forget(terminal: string): void { if (this.#wide.delete(terminal)) this.#keep(); }
   #keep(): void {
-    const { file } = this;
-    if (!file || this.#keeping) return;
+    if (this.#keeping) return;
     this.#keeping = setTimeout(() => {
       this.#keeping = undefined;
-      try {
-        writeFileSync(`${file}.new`, JSON.stringify(Object.fromEntries(this.#wide)), { mode: 0o600 });
-        renameSync(`${file}.new`, file);
-      } catch { /* they have herdr-core's own size then, until somebody looks */ }
-    }, KEEP_MS).unref();
+      this.#keptAt = Date.now();
+      this.#file.keep(Object.fromEntries(this.#wide));
+    }, Math.min(APART_MS, Math.max(KEEP_MS, this.#keptAt + APART_MS - Date.now()))).unref();
   }
 
   #inTurn<T>(terminal: string, act: () => Promise<T>): Promise<T> {

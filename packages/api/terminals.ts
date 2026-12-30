@@ -1,8 +1,8 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import * as z from "zod/mini";
 import { TerminalQuery, type TerminalWord, ViewerWord } from "../wire/v1.ts";
 import type { Until } from "./index.ts";
 import { Packer } from "./pack.ts";
+import { Document } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
 import { focusOf, type Grid, type Look, type Looks, same, type Terminal } from "./terminal.ts";
 import type { Turns } from "./turns.ts";
@@ -37,8 +37,8 @@ export const AGAIN = 1012;
 const QUICK_MS = 150, QUICK_PART = 1 / 4;
 /** What a message costs besides what is in it: the relay lets only so many through in a second. So a small one counts whole for the quick too. */
 const MESSAGE = 64;
-/** So long after a change of who has the size it is written down. */
-const KEEP_MS = 100;
+/** So long after a change of who has the size it is written down, and so long after the last time: all wait for the disk then, and while somebody drags a window it changes all the while. */
+const KEEP_MS = 100, APART_MS = 1_000;
 /** How often it is seen whether somebody opened a window of herdr since, or closed it. */
 const WATCH_MS = 2_000;
 
@@ -97,15 +97,18 @@ export class Terminals {
   readonly #leaving = new Map<string, Promise<void>>();
   readonly #viewers = new Map<string, Viewer>();
   /** By pane, who was there when the server before this one ended. */
-  #before = new Map<string, z.output<typeof Kept>[string]>();
+  readonly #before: Map<string, z.output<typeof Kept>[string]>;
+  #file: Document<typeof Kept> | null;
   #keeping: ReturnType<typeof setTimeout> | undefined;
+  #keptAt = 0;
   /** Until those are given up who have not come back. */
   readonly #waiting: ReturnType<typeof setTimeout>;
   #written = "";
 
   /** `typed`: a person typed into this pane. `file` keeps who has the size of which one: null only while this runs. */
-  constructor(private readonly runtime: Runtime, private readonly turns: Turns, private readonly typed: (pane: string) => void = () => {}, private file: string | null = null) {
-    if (file) try { this.#before = new Map(Object.entries(Kept.parse(JSON.parse(readFileSync(file, "utf8"))))); } catch { /* none yet */ }
+  constructor(private readonly runtime: Runtime, private readonly turns: Turns, private readonly typed: (pane: string) => void = () => {}, file: string | null = null) {
+    this.#file = new Document(file, Kept, "Whoever comes first gives a terminal its size.");
+    this.#before = new Map(Object.entries(this.#file.read() ?? {}));
     this.#waiting = setTimeout(() => {
       // nobody has come back to these, and herdr 1 leaves each the size they gave it
       if (runtime.kind === "herdr") for (const pane of this.#before.keys()) if (!this.#rooms.has(pane)) this.#letGo(pane, runtime.open(pane, null, false));
@@ -117,7 +120,7 @@ export class Terminals {
   stop(): void {
     clearTimeout(this.#keeping);
     clearTimeout(this.#waiting);
-    this.file = null;
+    this.#file = null;
   }
 
   /** `may`: whether it may type, and size the terminal, or only look, and `until` when it may do neither any more. null: the address is not as it has to be. */
@@ -232,8 +235,8 @@ export class Terminals {
 
   /** Writes down who is there and who has the size, soon after it changed. */
   #keep(): void {
-    if (!this.file || this.#keeping) return;
-    const { file } = this;
+    const file = this.#file;
+    if (!file || this.#keeping) return;
     this.#keeping = setTimeout(() => {
       this.#keeping = undefined;
       const all = new Map(this.#before);
@@ -241,13 +244,11 @@ export class Terminals {
         const wanting = [...sizing, ...[...places].filter((place) => place.alone && !sizing.includes(place))];
         if (wanting.length) all.set(pane, wanting.map((place) => ({ key: place.viewer.key, wish: place.viewer.wish, grid: place.grid, alone: place.alone, behind: place.behind, sizing: sizing.includes(place) })));
       }
-      const now = JSON.stringify(Object.fromEntries(all));
-      if (now !== this.#written) try {
-        writeFileSync(`${file}.new`, now, { mode: 0o600 });
-        renameSync(`${file}.new`, file);
-        this.#written = now;
-      } catch { /* the first who comes has it then */ }
-    }, KEEP_MS).unref();
+      const now = Object.fromEntries(all), text = JSON.stringify(now);
+      if (text === this.#written) return;
+      this.#keptAt = Date.now();
+      if (file.keep(now)) this.#written = text;
+    }, Math.min(APART_MS, Math.max(KEEP_MS, this.#keptAt + APART_MS - Date.now()))).unref();
   }
 
   async #open(room: Room, take: boolean): Promise<Terminal> {

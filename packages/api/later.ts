@@ -1,6 +1,7 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import * as z from "zod/mini";
 import type { Later as Wish, Receipt } from "../wire/v1.ts";
 import type { Chats } from "./chats.ts";
+import { Document } from "./private.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import type { Talk } from "./talk.ts";
 import type { Turns } from "./turns.ts";
@@ -13,7 +14,10 @@ const LOOK_MS = 15_000;
 const LOOKS = 40;
 
 /** `owner`: whose device asked for it. */
-interface Kept { conversation: string; entry: string; text: string; at: number; owner: string | null }
+const Kept = z.object({ conversation: z.string(), entry: z.string(), text: z.string(), at: z.number(), owner: z.nullable(z.string()) });
+type Kept = z.infer<typeof Kept>;
+/** By pane. */
+const All = z.record(z.string(), Kept);
 
 /**
  * What an agent is told once the limit that ended its turn is over, because somebody pressed for it: once, and only
@@ -21,7 +25,8 @@ interface Kept { conversation: string; entry: string; text: string; at: number; 
  * is typed: if Ovis ends in that moment the agent is told nothing, and not twice.
  */
 export class Later {
-  #kept = new Map<string, Kept>();
+  readonly #file: Document<typeof All>;
+  #kept: ReadonlyMap<string, Kept>;
   /** Those that are being said. Until that is done the chats go on telling of them: else somebody might say the same meanwhile. */
   #saying = new Map<string, Kept>();
   /** How many looks it was due at. */
@@ -30,8 +35,9 @@ export class Later {
   #stopped = false;
 
   /** `may`: whether that owner may type now, and `ends` says when that is over, until what it answers is called. One that came in with this PC's token or a login has no name here (null), and cannot be told from this PC itself. */
-  constructor(private readonly chats: Pick<Chats, "limit" | "later">, private readonly talk: Pick<Talk, "goOn" | "staysPut">, private readonly receipts: Receipts, private readonly turns: Turns, private readonly file: string | null = null, private readonly may: (owner: string | null) => boolean = () => true, private readonly ends: (owner: string | null, end: () => void) => () => void = () => () => {}) {
-    if (file) try { this.#kept = new Map(Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, Kept>)); } catch { /* none yet */ }
+  constructor(private readonly chats: Pick<Chats, "limit" | "later">, private readonly talk: Pick<Talk, "goOn" | "staysPut">, private readonly receipts: Receipts, private readonly turns: Turns, file: string | null = null, private readonly may: (owner: string | null) => boolean = () => true, private readonly ends: (owner: string | null, end: () => void) => () => void = () => () => {}) {
+    this.#file = new Document(file, All, "An agent that was to go on once its limit is over is told nothing.");
+    this.#kept = new Map(Object.entries(this.#file.read() ?? {}));
     this.#tell();
   }
 
@@ -67,10 +73,7 @@ export class Later {
   #put(pane: string, kept: Kept | null): void {
     const all = new Map(this.#kept);
     if (kept) all.set(pane, kept); else all.delete(pane);
-    if (this.file) {
-      writeFileSync(`${this.file}.new`, JSON.stringify(Object.fromEntries(all)), { mode: 0o600 });
-      renameSync(`${this.file}.new`, this.file);
-    }
+    this.#file.write(Object.fromEntries(all));
     this.#kept = all;
     this.#tell();
   }

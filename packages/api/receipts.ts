@@ -1,5 +1,7 @@
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
 import type { Receipt } from "../wire/v1.ts";
+import { writePrivate } from "./private.ts";
 
 type Without<Kind, Key extends string> = Kind extends unknown ? Omit<Kind, Key> : never;
 /** What became of a request. */
@@ -7,6 +9,7 @@ export type Result = Without<Receipt, "request">;
 
 /** About a month of a busy PC: a phone may ask again after days in a drawer. */
 const KEPT = 10_000;
+const BEGINS = '{"request":';
 
 /**
  * What became of each answer and message, by its request, so that one tap types once however often it is sent. A request
@@ -34,12 +37,18 @@ export class Receipts {
     this.#read = true;
     if (text && !text.endsWith("\n")) this.#end = "\n";
     const lines = text.split("\n").filter(Boolean);
+    let lost = 0;
     for (const line of lines) {
       try {
         const receipt = JSON.parse(line) as Receipt | { request: string };
+        if (typeof receipt.request !== "string") throw new Error("It is of no request");
         this.#keep(receipt.request, Promise.resolve("result" in receipt ? receipt : { ...receipt, result: "unclear" }));
-      } catch { /* that line */ }
+      } catch {
+        // one that was cut begins as any does, and nothing is lost with it: nothing was typed for it yet, or it stands there as begun
+        if (!line.startsWith(BEGINS.slice(0, line.length))) lost += 1;
+      }
     }
+    if (lost > 0) console.warn(`${basename(this.file!)} cannot be read in ${lost} of its lines. What a device sends once more may be typed twice.`);
     this.#lines = lines.length;
   }
 
@@ -85,8 +94,7 @@ export class Receipts {
     if (++this.#lines <= 4 * KEPT) return;
     try {
       const kept = readFileSync(this.file, "utf8").split("\n").slice(-2 * KEPT);
-      writeFileSync(`${this.file}.new`, kept.join("\n"), { mode: 0o600 });
-      renameSync(`${this.file}.new`, this.file);
+      writePrivate(this.file, kept.join("\n"));
       this.#lines = kept.length;
     } catch { /* it stays long until the next line */ }
   }

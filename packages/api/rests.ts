@@ -1,10 +1,13 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import * as z from "zod/mini";
 import { agentOf } from "../agents/index.ts";
 import type { Pane } from "../wire/v1.ts";
 import { activity, type Activity, lineOf } from "./activity.ts";
 import type { Chats } from "./chats.ts";
+import { Document } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
 
+/** By pane, when the work ended that somebody looked at, or the mark of it where its record says no time. */
+const Seen = z.record(z.string(), z.union([z.number(), z.string()]));
 /** What the list tells of a pane besides what its runtime says. */
 type More = Pick<Pane, "since" | "said" | "failed" | "suggestion" | "asks">;
 
@@ -54,13 +57,14 @@ export class Rests {
   #known: Map<string, Known> | undefined;
   #due: Due[] = [];
   #looking = 0;
-  /** By pane, when the work ended that somebody looked at, or the mark of it where its record says no time: where the runtime keeps no word of it. */
-  #seen: Map<string, number | string>;
+  /** What somebody looked at, where the runtime keeps no word of it. */
+  readonly #seen: Map<string, number | string>;
+  readonly #file: Document<typeof Seen>;
 
   /** `file` null keeps what was seen only while this runs. */
-  constructor(private readonly runtime: Runtime, private readonly chats: Chats, private readonly file: string | null = null) {
-    this.#seen = new Map();
-    if (file) try { this.#seen = new Map(Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, number | string>)); } catch { /* none yet */ }
+  constructor(private readonly runtime: Runtime, private readonly chats: Chats, file: string | null = null) {
+    this.#file = new Document(file, Seen, "An agent that has finished may be told as not looked at yet.");
+    this.#seen = new Map(Object.entries(this.#file.read() ?? {}));
   }
 
   /** Somebody looked at the work of `pane` that ended at `since`; of work that ended later it says nothing. */
@@ -76,16 +80,9 @@ export class Rests {
     if (status !== "done") return false;
     if (seen && end !== kept) {
       this.#seen.set(pane, end);
-      this.#write();
+      this.#file.keep(Object.fromEntries(this.#seen));
     }
     return seen || end === kept;
-  }
-
-  #write(): void {
-    if (this.file) try {
-      writeFileSync(`${this.file}.new`, JSON.stringify(Object.fromEntries(this.#seen)), { mode: 0o600 });
-      renameSync(`${this.file}.new`, this.file);
-    } catch (error) { console.warn(error); }
   }
 
   /** `panes` with what is known of them. A first look is waited for, but not long: the next reading tells what it saw. */

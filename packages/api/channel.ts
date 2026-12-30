@@ -8,7 +8,7 @@ import { look } from "./collie-looks.ts";
 import { RUNNER, Runs } from "./collie-runs.ts";
 import { writes } from "./collie-writes.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
-import { writePrivate } from "./private.ts";
+import { Document, writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
 import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, USUAL_PLACES, type Voice } from "./speaks.ts";
 import { speaksOf } from "./speaks-all.ts";
@@ -111,7 +111,7 @@ export class Channel {
   readonly home: string;
   readonly #folder: string; readonly #own: readonly string[]; readonly #others: NonNullable<Place["others"]> | undefined; readonly #about: NonNullable<Place["about"]>;
   readonly #born: Place["born"];
-  readonly #kept: string;
+  readonly #kept: Document<typeof Kept>;
   /** Its home as it was found, which nothing else that comes there later is. */
   readonly #found: string;
   #known: z.infer<typeof Kept> = {};
@@ -137,6 +137,8 @@ export class Channel {
   #isUnsaved = false;
   /** Those before this one are needed no more. */
   #gone = 0;
+  /** So long whoever writes them may still rest, as MOST_FILES of them waited. */
+  #rests = 0;
   /** Which of Ovis's own requests it has answered. */
   #heard = new Set<string>();
   #due: Due[] = []; #writing = false;
@@ -160,9 +162,10 @@ export class Channel {
     this.#found = this.#homeNow();
     [this.#others, this.#about] = [others, about];
     this.#own = [...new Set([folder, ...closed].flatMap(bothOf))];
-    this.#kept = join(this.#folder, "session.json");
+    const kept = join(this.#folder, "session.json"), isKept = lstatSync(kept, { throwIfNoEntry: false }) !== undefined;
+    this.#kept = new Document(kept, Kept, "Collie does not know its conversation any more, and asks before each thing it does.");
     // without one nobody has said anything to it yet; of one that cannot be read nobody can say what they had chosen. One from before there was a choice has a start or a conversation
-    if (lstatSync(this.#kept, { throwIfNoEntry: false })) try { this.#known = Kept.parse(JSON.parse(readFileSync(this.#kept, "utf8"))); } catch { this.#known = { allows: "ask" }; } else this.#known = { allows: "small" };
+    this.#known = this.#kept.read() ?? { allows: isKept ? "ask" : "small" };
     this.#known.allows ??= this.#known.run ?? this.#known.session ? "small" : "ask";
     // none that was told before what was written down got lost
     this.#known.turn ??= Math.floor(Math.random() * 2 ** 50);
@@ -750,7 +753,7 @@ sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id
   }
   /** Reads what it said before it ended, until nothing more of it comes. */
   async #last(): Promise<void> {
-    for (let before = ""; before !== (before = `${this.#file} ${this.#at}`);) { await Bun.sleep(LATE_MS); this.#read(); }
+    for (let before = ""; before !== (before = `${this.#file} ${this.#at}`) || Date.now() < this.#rests;) { await Bun.sleep(LATE_MS); this.#read(); }
   }
   #drop(which: (ask: Ask) => boolean): void {
     const left = this.#asks.filter((ask) => !which(ask));
@@ -787,7 +790,7 @@ sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id
 
   /** Reads what it has said since. False where there may be more that cannot be read now. */
   #read(): boolean {
-    const { words, status } = this, changes = this.#changes;
+    const { words, status } = this, changes = this.#changes, first = this.#file;
     let isAll = true;
     for (let isOver = true; isOver;) {
       // nothing more comes into one once the next is there, so that is asked before the rest of it is read
@@ -800,6 +803,8 @@ sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id
       // the next one may have come since, and more before it
       if (isOver) this.#turn(); else isOver = isAll && existsSync(this.#said(this.#file + 1));
     }
+    // once for all that were read, as that waits for the disk
+    if (this.#file !== first) this.#tidy();
     if (this.status !== status && this.#changes === changes) this.#tell("state");
     if (this.words !== words) this.#tell("words");
     this.#isBegun ||= isAll;
@@ -824,15 +829,19 @@ sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id
     if (this.#isUnsaved) this.#keep({});
     if (this.#gone < this.#whole.file && this.#keep({ from: { ...this.#whole, ...this.#long > MOST_LINE && { skips: true }, works: this.#works, asks: [...this.#asks], ...this.#uses.size > 0 && { uses: Object.fromEntries(this.#uses) }, message: this.#message, voice: this.#voice.kept, words: this.words }, answered: [] })) this.#gone = this.#whole.file;
     if (this.#gone === 0) return;
-    try { for (const name of readdirSync(this.#run)) if (/^\d+$/.test(name) && Number(name) < this.#gone) try { rmSync(this.#said(Number(name)), { force: true }); } catch { /* the next time */ } } catch { /* it has ended, and its folder with it */ }
+    try {
+      const all = readdirSync(this.#run).filter((name) => /^\d+$/.test(name)).map(Number);
+      // it looks again after a second, and one more may have come just now
+      if (all.length >= MOST_FILES - 1) this.#rests = Date.now() + 1_500;
+      for (const one of all) if (one < this.#gone) try { rmSync(this.#said(one), { force: true }); } catch { /* the next time */ }
+    } catch { /* it has ended, and its folder with it */ }
   }
-  /** Goes on to the next file. Those before the line that is under way go once what they told is written down: until then an Ovis that starts anew needs them. */
+  /** Goes on to the next file. Those before the line that is under way go once what they told is written down (`#tidy`): until then an Ovis that starts anew needs them. */
   #turn(): void {
     this.#file += 1;
     this.#at = 0;
     // of a line that is let go nobody needs the beginning
     if (this.#long === 0 || this.#long > MOST_LINE) this.#whole = { file: this.#file, at: 0 };
-    this.#tidy();
   }
 
   #hear(line: string): void {
@@ -935,7 +944,7 @@ sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id
   #keep(more: z.infer<typeof Kept>): boolean {
     this.#known = { ...this.#known, ...more };
     if (this.#isLeft) return false;
-    try { writePrivate(this.#kept, JSON.stringify(this.#known)); this.#isUnsaved = false; } catch { this.#isUnsaved = true; }
+    this.#isUnsaved = !this.#kept.keep(this.#known);
     return !this.#isUnsaved;
   }
 }

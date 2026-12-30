@@ -752,6 +752,7 @@ export function createServer(
         const skipped = skippedAccounts();
         return removedReadable ? skipped : null;
       },
+      hubLists: (hub, files) => cliProxy.listedElsewhere(hub, files),
       order: () => {
         const saved: unknown = preferences.get().settings.usageOrder;
         return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];

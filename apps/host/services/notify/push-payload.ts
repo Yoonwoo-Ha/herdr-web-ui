@@ -5,7 +5,9 @@
  * the keys to encrypt for it); we POST encrypted payloads there, signed with our VAPID
  * key. Both halves persist in the state dir (default ~/.config/ovis):
  * - vapid.json: every subscription is bound to this key pair. Regenerating it silently
- *   orphans every subscribed device, so a malformed file is an error, never a rotation.
+ *   orphans every subscribed device, so a malformed file is an error, never a rotation. The new
+ *   screens' alerts (packages/api/push.ts) put aside one that is no JSON, whose key is lost, and make
+ *   another: a device subscribes anew with it when Ovis is next opened there.
  * - push-subscriptions.json: survives restarts, so a reboot does not unsubscribe phones.
  *   A 404/410 from a push service means the device dropped it; the record is deleted.
  * - push-retired.json: the endpoint is also remembered, as a hash with the owner it was retired for

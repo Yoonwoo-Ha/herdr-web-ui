@@ -1,9 +1,11 @@
-import { readFileSync } from "node:fs";
-import { writePrivate } from "./private.ts";
+import * as z from "zod/mini";
+import { Document } from "./private.ts";
 
 interface Named { pane_id: string; terminal_id: string }
 /** A pane is told by `id`, while herdr itself has it by `own`. */
-interface Known { id: string; own: string; terminal: string }
+const Known = z.object({ id: z.string(), own: z.string(), terminal: z.string() });
+type Known = z.infer<typeof Known>;
+const Kept = z.array(Known);
 
 /**
  * The ids the panes of herdr are told by. herdr gives a pane another one as it goes to another workspace, whoever takes
@@ -12,12 +14,13 @@ interface Known { id: string; own: string; terminal: string }
  * another terminal for each, and the ids of its own as they were. In `file` this outlives the server.
  */
 export class PaneIds {
-  #panes: Known[] = [];
+  #panes: Known[];
+  readonly #file: Document<typeof Kept>;
   #written = "";
-  #failed = "";
 
-  constructor(private readonly file: string | null) {
-    if (file) try { const kept: unknown = JSON.parse(readFileSync(file, "utf8")); if (Array.isArray(kept)) this.#panes = kept as Known[]; } catch { /* none yet */ }
+  constructor(file: string | null) {
+    this.#file = new Document(file, Kept, "A pane that went to another workspace has another id: what was written for it does not go along.");
+    this.#panes = this.#file.read() ?? [];
   }
 
   /** The id herdr has for it. */
@@ -38,14 +41,8 @@ export class PaneIds {
     }
     this.#panes = known as Known[];
     const text = JSON.stringify(known);
-    if (this.file && text !== this.#written) try {
-      writePrivate(this.file, text);
-      [this.#written, this.#failed] = [text, ""];
-    } catch (error) {
-      // it is tried again at the next reading, and said once
-      if (this.#failed !== text) console.warn(error);
-      this.#failed = text;
-    }
+    // what cannot be written is tried again at the next reading
+    if (text !== this.#written && this.#file.keep(this.#panes)) this.#written = text;
     const moved = new Map(this.#panes.flatMap(({ id, own }) => id === own ? [] : [[own, id]]));
     return moved.size === 0 ? snapshot : JSON.parse(JSON.stringify(snapshot), (key, value: unknown) => isId(key) ? moved.get(value as string) ?? value : value) as Snapshot;
   }
