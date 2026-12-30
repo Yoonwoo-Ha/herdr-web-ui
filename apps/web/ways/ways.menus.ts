@@ -610,6 +610,44 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.layouts[2], { do: "open_worktree", workspace: "checkout", path: "/home/me/old" });
   } },
 
+  "a worktree is called by its first message, but for what somebody wrote": { ...PC, async walk({ page, pc, open }) {
+    withTrees(pc);
+    pc.agents = pc.agents.map((one) => one.id === "claude" ? { ...one, first: true } : one);
+    await open("/pane/pay");
+    const checkout = row(page, "workspace", "|checkout"), branch = field(page, "Branch"), name = field(page, "Name"), first = field(page, "First message (optional)");
+    await menuOf(page, checkout);
+    await entry(page, "New worktree").click();
+    await picks(page, "Claude Code");
+    const proposed = await branch.inputValue(), end = proposed.slice(-4);
+    await first.fill("Please fix the login error");
+    equal(await branch.inputValue(), `worktree/fix-login-error-${end}`);
+    equal(await name.inputValue(), "Please fix the login error");
+    await first.fill("로그인 오류 고쳐줘");
+    deepEqual([await branch.inputValue(), await name.inputValue()], [proposed, "로그인 오류 고쳐줘"]);
+    await first.fill("");
+    deepEqual([await branch.inputValue(), await name.inputValue()], [proposed, proposed.replace("/", "-")]);
+    // a name of one's own stays, and the branch still follows; both wait for whoever looks something up
+    await name.fill("Mine");
+    await first.fill("Fix the login error");
+    await page.keyboard.press("Escape");
+    await gone(make(page));
+    await menuOf(page, checkout);
+    await entry(page, "New worktree").click();
+    await see(make(page));
+    deepEqual([await branch.inputValue(), await name.inputValue()], [`worktree/fix-login-error-${end}`, "Mine"]);
+    await make(page).click();
+    await until(() => /\/pane\/new\d+/.test(page.url()));
+    const { start, ...made } = pc.layouts.at(-1) as unknown as { start: { first: { text: string } } };
+    deepEqual([made, start.first.text], [{ do: "new_worktree", workspace: "checkout", branch: `worktree/fix-login-error-${end}`, name: "Mine" }, "Fix the login error"]);
+    // the next one begins with a proposal of its own, and a branch of one's own stays
+    await menuOf(page, checkout);
+    await entry(page, "New worktree").click();
+    ok(/^worktree\/[a-z]+-[a-z]+-[0-9a-f]{4}$/.test(await branch.inputValue()));
+    await branch.fill("fix/mine");
+    await first.fill("Fix the payment");
+    deepEqual([await branch.inputValue(), await name.inputValue()], ["fix/mine", "fix-mine"]);
+  } },
+
   "what is typed as a worktree is opened that has an agent in it already goes to no agent": { ...PC, async walk({ page, pc, open }) {
     withTrees(pc);
     pc.gone("question:q1");
