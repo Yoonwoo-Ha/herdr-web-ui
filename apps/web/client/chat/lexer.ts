@@ -8,6 +8,33 @@ import { isLined } from "./paths.ts";
 let isNote = (_id: string): boolean => false;
 /** Whether `from` begins with the label of a picture of the message that is read now: that says neither where a link leads nor is it one, whatever stands behind it. */
 let isLabel = (_from: string): boolean => false;
+/** Whether the text that is read now still grows. */
+let isGrowing = false;
+/** Code of these is written about, and may have code of its own in it. */
+const HOLDS = /^(?:text|txt|plain|plaintext|prompt|markdown|md)?$/i, FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\n]*?)[ \t]*$/;
+/** Each such block looks through all that is behind it. */
+const MOST_READ = 60_000;
+/**
+ * A prompt that an agent hands over in ```text has commands in it as ```bash, with no more backticks around the whole than around
+ * these: by the rules the first ``` behind the commands ends all of it, and the end of the whole begins code that never ends. Such a block
+ * goes to its own end, where that leaves no block open. Otherwise the rules hold.
+ */
+function holding(src: string): Tokens.Code | undefined {
+  const [first = ""] = src.split("\n", 1), [, sign, info = ""] = FENCE.exec(first) ?? [];
+  if (!sign || src.length > MOST_READ || !HOLDS.test(info)) return undefined;
+  const open = [sign.length], lines = src.split("\n");
+  let end = 0, holds = false;
+  for (let at = 1; at < lines.length; at++) {
+    const [, run, says = ""] = FENCE.exec(lines[at]!) ?? [];
+    if (!run || run[0] !== sign[0] || (run[0] === "`" && says.includes("`"))) continue;
+    if (says === "" && open.length > 0) { if (run.length >= open.at(-1)!) open.pop(); } else if (open.length === 0 || run.length >= open.at(-1)!) open.push(run.length);
+    if (end === 0 && open.length === 0) { if (!holds) return undefined; end = at; } else if (end === 0) holds ||= open.length > 1;
+  }
+  if (!holds || (open.length > 0 && !(isGrowing && end === 0))) return undefined;
+  const last = end || lines.length, indent = /^ */.exec(first)![0].length;
+  const text = lines.slice(1, last).map((line) => line.slice(Math.min(indent, /^ */.exec(line)![0].length))).join("\n");
+  return { type: "code", raw: lines.slice(0, last + 1).join("\n") + (last + 1 < lines.length ? "\n" : ""), lang: info, text };
+}
 /** So deep quotes and lists stand in each other. One with deeper ones in it stands there as it was written, all of it: in the innermost there would be room for one letter in a line. The stack ends somewhere else on each device, and what goes past it takes the whole text with it. */
 const DEEPEST = 200;
 let deep = 0, isDeeper = false;
@@ -29,6 +56,7 @@ export const reader = new Marked(cjkFriendly(), { breaks: true, extensions: [...
   escape: (rest) => /^\\__\w{1,40}?__\\/.test(rest) ? undefined : false,
   def: (from) => isLabel(from) ? undefined : false,
   link: (from) => isLabel(from) ? undefined : false,
+  fences: (src) => holding(src) ?? false,
   blockquote(src) { return within(this.rules.block.blockquote, src, () => Tokenizer.prototype.blockquote.call(this as Tokenizer, src)); },
   list(src) { return within(this.rules.block.list, src, () => Tokenizer.prototype.list.call(this as Tokenizer, src)); },
   // only two strike out: with one, Korean and Japanese write from where to where ("3~6개를 300~800줄")
@@ -66,6 +94,7 @@ const MOST_CELL = 10_000;
 /** Reads all of a text. Where an address ends may hang on the notes, which stand behind it: then it is read twice. While it `grows` they may still come. `opens` gives null for a number that no picture of it has. */
 export function tokensOf(text: string, grows = false, opens: (n: number) => unknown = () => null): TokensList {
   try {
+    isGrowing = grows;
     isLabel = (from) => { const n = /^ {0,3}\[Image #(\d+)\]/.exec(from)?.[1]; return n !== undefined && opens(Number(n)) !== null; };
     isNote = (id) => grows && mayBeNote(id);
     const tokens = reader.lexer(text), there = new Set<string>();
@@ -75,7 +104,7 @@ export function tokensOf(text: string, grows = false, opens: (n: number) => unkn
     isNote = (id) => there.has(id) || (grows && mayBeNote(id));
     return reader.lexer(text);
     // a few words that are read by themselves next have none of these
-  } finally { isNote = isLabel = () => false; }
+  } finally { isNote = isLabel = () => false; isGrowing = false; }
 }
 
 export const isHtml = ({ type }: Token): boolean => type === "html";
