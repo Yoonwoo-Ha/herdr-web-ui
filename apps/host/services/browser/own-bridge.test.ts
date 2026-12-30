@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
-import { type FromChrome, fromOvis, HEARD, fromChrome, type FromOvis, type Hello, offerIn, proofOf, written } from "../../../../packages/browser/bridge.ts";
+import { type FromChrome, fromOvis, HEARD, fromChrome, type FromOvis, type Hello, LATE, offerIn, proofOf, written } from "../../../../packages/browser/bridge.ts";
 import { Line } from "../../../../packages/browser/line.ts";
 import { channelBinding } from "../../../../packages/mux/relay-e2ee.ts";
 import type { WAITS } from "../../../browser-extension/ovis.ts";
-import { CALL_WAIT_MS, type Message } from "./chrome-cdp.ts";
+import { CALL_WAIT_MS, Cdp, type Message } from "./chrome-cdp.ts";
 import { Bridge, type BRIDGE_WAITS, BridgedChrome, FarGate, type KeptBridged, OFFER_MS } from "./own-bridge.ts";
 import { AT, extension, hello, identity, keys, SITE, stranger, VERSION, wayTo } from "./own-bridge.test-helpers.ts";
 import { until } from "./own-computer.test-helpers.ts";
+import { clicked } from "./page-input.ts";
 
 const HERE: Partial<typeof BRIDGE_WAITS> = { asks: 20, rarely: 40, hears: 60, back: 80, rests: 20, closes: 200, gives: 60_000 };
 
@@ -688,5 +689,56 @@ describe("the way to the gate", () => {
     gate.gives();
     gate.hears({ method: "Target.targetDestroyed", params: { targetId: "T" } });
     expect([gate.has(), said()]).toEqual([false, [{ id: 8, error: NOT_REACHED }, { method: "Target.targetDestroyed", params: { targetId: "T" } }]]);
+  });
+});
+
+describe("an extension that has stood still", () => {
+  test("does what is wanted still once, and in its order", async () => {
+    const { there, here, opens } = await connected(), page = await opens(), done = (): unknown[] => there.own.heard("Input.dispatchMouseEvent").map(({ params }) => [params!["type"], params!["x"]]);
+    const [first, second, third] = [1, 3, 5].map((x) => ["mouseMoved", "mousePressed", "mouseReleased"].map((type) => [type, x]));
+    there.is.stood += 7_000;
+    await page.input([...clicked(1, 2), ...clicked(3, 4)]);
+    expect(done()).toEqual([...first!, ...second!]);
+    // it stands still again as each of these comes there, also as Ovis has just said that it is wanted
+    let left = 6;
+    here.way.is.moment = () => { if (left-- > 0) there.is.stood += 7_000; };
+    await page.input(clicked(5, 6));
+    expect(done()).toEqual([...first!, ...second!, ...third!]);
+    // or once more, at whichever moment of all that is said
+    for (let at = 1; at <= 16; at += 1) {
+      let moment = 0;
+      there.is.stood += 7_000;
+      here.way.is.moment = () => { if (++moment === at) there.is.stood += at % 2 === 0 ? 7_000 : 20_000; };
+      await page.input(clicked(at, 0));
+      expect([at, done().slice(-3)]).toEqual([at, ["mouseMoved", "mousePressed", "mouseReleased"].map((type) => [type, at])]);
+    }
+  });
+
+  test("does nothing that nobody waits for any more, as a press that its agent has given up and made once more", async () => {
+    const said: (Message & { holds?: boolean })[] = [], line = { carried: true, says: ({ cdp }: { cdp: Message }, _: string, holds: boolean) => { said.push({ ...cdp, holds }); } } as unknown as Line<FromOvis>;
+    let serial = 100;
+    const gate = new FarGate(line, () => ++serial, (message) => { cdp.takes(message); }), cdp: Cdp = new Cdp((message) => { gate.takes(message); }, (id) => { gate.forgets(id); });
+    const late = (id: number, nth = 1): void => { gate.hears({ id, error: { code: LATE, message: "late", data: nth } }); }, press = { type: "mousePressed", x: 1, y: 2 };
+    const wanted = cdp.call("Input.dispatchMouseEvent", press, "page");
+    late(101);
+    late(101, 2);
+    expect(said.splice(0)).toMatchObject([{ id: 101 }, ...[1, 2].map((sure) => ({ id: 101, sure, method: "Input.dispatchMouseEvent", params: press, sessionId: "page", holds: false }))]);
+    gate.hears({ id: 101, result: {} });
+    expect(await wanted).toEqual({});
+    // it has waited for as long as it does, does not want to know any more, or has closed the page
+    await expect(cdp.call("Input.dispatchMouseEvent", press, "page", 1)).rejects.toThrow("no answer");
+    cdp.forward("Input.dispatchMouseEvent", press, "page", () => undefined)();
+    const closed = cdp.call("Input.dispatchMouseEvent", press, "page").catch((error: Error) => error.message);
+    cdp.leave("page");
+    expect(await closed).toBe("the window closed");
+    said.length = 0;
+    // it hears that nobody does, as what comes after that waits there
+    for (const id of [102, 103, 104]) late(id);
+    expect(said.splice(0)).toEqual([102, 103, 104].map((id) => ({ id, sure: false, holds: true })));
+    // so it does of one that was on its way there as the line was cut
+    const cut = cdp.call("Input.dispatchMouseEvent", press, "page").catch((error: Error) => error.message);
+    late(105);
+    gate.lost(said.at(-1)!);
+    expect([await cut, said.at(-1)]).toEqual(["the person's own Chrome is not reached just now", { id: 105, sure: false, holds: true }]);
   });
 });

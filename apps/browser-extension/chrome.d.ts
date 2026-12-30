@@ -43,6 +43,11 @@ declare namespace chrome {
     function clear(name: string): Promise<boolean>;
     const onAlarm: ChromeEvent<() => void>;
   }
+  /** A document that nobody sees. There is one at most, and Chrome wants to know what for, by a list of its own. */
+  export namespace offscreen {
+    function createDocument(what: { url: string; reasons: ["WORKERS"]; justification: string }): Promise<void>;
+    function closeDocument(): Promise<void>;
+  }
   export namespace action {
     function setBadgeText(what: { text: string }): Promise<void>;
     function setBadgeBackgroundColor(what: { color: string }): Promise<void>;

@@ -18,11 +18,11 @@ export interface OwnBrowser<Gate> {
   readonly openPage: OpenPage;
 }
 
-export function ownBrowser<Gate extends { takes(message: Message): void }>({ mac, gate: makes }: OwnBrowserOptions<Gate>): OwnBrowser<Gate> {
+export function ownBrowser<Gate extends { takes(message: Message): void; /** nobody waits for the answer to that any more */ forgets?(id: number): void }>({ mac, gate: makes }: OwnBrowserOptions<Gate>): OwnBrowser<Gate> {
   const tabs = new Set<Tab>(), saving = new Map<unknown, { readonly page: Saves; readonly name: string }>();
   /** That computer has a clock of its own: so far ours is ahead of it, by the frame that was on its way for the least time. */
   let ahead = Infinity;
-  const cdp: Cdp = new Cdp((message) => gate.takes(message)), gate = makes((message) => {
+  const cdp: Cdp = new Cdp((message) => gate.takes(message), (id) => gate.forgets?.(id)), gate = makes((message) => {
     const { metadata } = message.params ?? {};
     if (message.method === "Page.screencastFrame") {
       const its = metadata as { timestamp: number };

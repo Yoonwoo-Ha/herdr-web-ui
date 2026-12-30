@@ -8,6 +8,7 @@ import { toBase64Url } from "../../../../packages/crypto/base64url.ts";
 import { channelBinding, exportPublicKey, exportSecretKey, generateKeyPair, openClientSecureChannel, type SecureChannel, type Transport } from "../../../../packages/mux/relay-e2ee.ts";
 import { EXTENSION_PATH } from "../../../../packages/protocol/browser-control.ts";
 import { Ovis, type OvisOptions, type WAITS } from "../../../browser-extension/ovis.ts";
+import { Stalls } from "../../../browser-extension/stalls.ts";
 import type { RelayIdentity } from "../../relay/identity.ts";
 import { Cdp, type Message } from "./chrome-cdp.ts";
 import type { Comer } from "./own-bridge.ts";
@@ -127,9 +128,9 @@ export function theirs() {
 
 /** The extension in a Chrome, connected to that Ovis or about to be. */
 export async function extension({ way, its: { public_key: key } }: { readonly way: Pick<ReturnType<typeof wayTo>, "dials">; readonly its: RelayIdentity }, own = theirs(), mine = keys(), waits: Partial<typeof WAITS> = {}) {
-  const pair = await mine, is = { over: false, dials: way.dials, /** this computer takes until then to find its key */ finds: Promise.resolve() };
+  const pair = await mine, is = { over: false, /** it has stood still for so long, all in all */ stood: 0, dials: way.dials, /** this computer takes until then to find its key */ finds: Promise.resolve() };
   const ovis = new Ovis({ at: AT, key, name: "?", as: "Mina's MacBook" }, {
-    dials: (address) => is.dials(address), keys: async () => { await is.finds; return pair; }, about: async () => VERSION, changed: () => undefined, over: () => { is.over = true; }, waits: { ...THERE, ...waits },
+    dials: (address) => is.dials(address), keys: async () => { await is.finds; return pair; }, about: async () => VERSION, stalls: new Stalls(() => Date.now() + is.stood), changed: () => undefined, over: () => { is.over = true; }, waits: { ...THERE, ...waits },
     visits: ({ says, empties }) => {
       const { chrome, window, stands } = own.opens(), gate = new Gate(chrome, { named: () => true, leads: async () => true, came: () => true }, says, empties, { made: new Map(), changed: () => undefined }), begun = gate.begins();
       return { takes: (message) => { void begun.then(() => { gate.takes(message); }); }, stands, closes: async () => { await gate.closes(); window.closes(); } };

@@ -27,6 +27,7 @@
     "activeTab",
     "alarms",
     "debugger",
+    "offscreen",
     "storage",
     "tabGroups"
   ],

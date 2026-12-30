@@ -38,7 +38,7 @@ const GOES_ON = /^(?:mouseMoved|mouseReleased|mouseWheel|keyUp|touchMove|touchEn
 export const begins = (method: string, { type }: Record<string, unknown>): boolean => method.startsWith("Input.") && !GOES_ON.test(String(type));
 
 /** What one end says to the other: a call, its answer, or an event. */
-export interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message: string; data?: unknown }; sessionId?: string }
+export interface Message { id?: number; /** whether that is wanted still, though it was said before (bridge.ts, LATE) */ sure?: number | false; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message: string; data?: unknown }; sessionId?: string }
 type Listener = (params: Record<string, unknown>) => void;
 
 /** An event is heard by its session. */
@@ -50,7 +50,7 @@ export class Cdp {
   private readonly taps = new Set<(event: CdpEvent) => void>();
   private ended: Error | null = null;
 
-  constructor(/** has a message go to the browser */ private readonly sends: (message: Message) => void) {}
+  constructor(/** has a message go to the browser */ private readonly sends: (message: Message) => void, /** told of a call for whose answer nobody waits any more */ private readonly forgets: (id: number) => void = () => undefined) {}
 
   /** A message has come from the browser, as JSON. */
   hears(text: string): void {
@@ -88,6 +88,7 @@ export class Cdp {
     const id = ++this.next;
     const timer = waitMs === Infinity ? undefined : setTimeout(() => {
       this.waiting.delete(id);
+      this.forgets(id);
       answer({ error: { message: `${method} got no answer` } });
     }, waitMs);
     this.waiting.set(id, { answer, timer, sessionId });
@@ -117,6 +118,7 @@ export class Cdp {
       if (id === null || call === undefined) return;
       clearTimeout(call.timer);
       this.waiting.delete(id);
+      this.forgets(id);
     };
   }
 
@@ -141,6 +143,7 @@ export class Cdp {
       if (sessionId !== undefined && call.sessionId !== sessionId) continue;
       clearTimeout(call.timer);
       this.waiting.delete(id);
+      this.forgets(id);
       call.answer({ error: { message } });
     }
   }

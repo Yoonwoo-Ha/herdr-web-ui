@@ -8,7 +8,7 @@
 import { timingSafeEqual } from "node:crypto";
 import * as z from "zod/mini";
 import type { OwnChrome } from "../../../../packages/wire/v1.ts";
-import { agreed, type Answer, type ByRelay, codeOf, fromChrome, type FromOvis, HEARD, Hello, type Offer, offered, proves, written } from "../../../../packages/browser/bridge.ts";
+import { agreed, type Answer, type ByRelay, codeOf, fromChrome, type FromOvis, HEARD, Hello, holds, LATE, type Offer, offered, proves, written } from "../../../../packages/browser/bridge.ts";
 import { Line, watches } from "../../../../packages/browser/line.ts";
 import { toBase64Url } from "../../../../packages/crypto/base64url.ts";
 import { channelBinding, importPublicKey, importSecretKey, openDaemonSecureChannel, type SecureChannel, type Transport } from "../../../../packages/mux/relay-e2ee.ts";
@@ -45,8 +45,6 @@ interface Carrier {
   readonly closes: () => void;
 }
 
-/** What holds whenever it is heard there: how a page is to look, what is to be heard of it, and that it closes. All else is done at once, or not at all. */
-const HOLDS = /^(?:Emulation\.set|Page\.(?:add|enable|set|startScreencast)|Target\.(?:closeTarget|setAutoAttach)$)/;
 const AWAY = { code: -32_000, message: "the person's own Chrome is not reached just now" };
 
 /** The gate, as whoever drives the pages has it here (own-browser.ts). It stands in that Chrome, and what they ask goes there. */
@@ -54,7 +52,7 @@ export class FarGate {
   /** the pages that they know of, by their targets, each with its session */
   private readonly tabs = new Map<string, string>();
   /** What they wait for, by its number on the line. One that opened a page only after they had given it up has nobody. */
-  private readonly asked = new Map<number, { readonly id: number; readonly method: string; readonly late?: ReturnType<typeof setTimeout> | undefined }>();
+  private readonly asked = new Map<number, { readonly id: number; readonly method: string; readonly message: Message; readonly late?: ReturnType<typeof setTimeout> | undefined }>();
   /** what each page was asked to show, by its session: the last picture may be lost on the way */
   private readonly shown = new Map<string, Message>();
 
@@ -62,13 +60,20 @@ export class FarGate {
   constructor(private readonly line: Line<FromOvis>, private readonly next: () => number, private readonly says: (message: Message) => void) {}
 
   private tells(message: Message, holds: boolean): void { this.line.says({ cdp: message }, written({ cdp: message }), holds); }
+  /** Nobody waits for that any more: it is not said again where the extension comes to it late. */
+  forgets(id: number): void {
+    for (const [number, its] of this.asked) if (its.id === id) {
+      clearTimeout(its.late);
+      this.asked.delete(number);
+    }
+  }
 
   takes(message: Message): void {
-    const { id, method = "", params = {}, sessionId } = message, holds = HOLDS.test(method), { carried } = this.line, number = this.next();
+    const { id, method = "", params = {}, sessionId } = message, isHeld = holds(method), { carried } = this.line, number = this.next();
     if (method === "Page.startScreencast") this.shown.set(sessionId ?? "", message);
-    if (id !== undefined) this.asked.set(number, { id, method, late: method === "Target.createTarget" ? setTimeout(() => { this.answers(number, { error: AWAY }); }, CALL_WAIT_MS) : undefined });
-    if (!carried && !holds) return this.answers(number, { error: AWAY });
-    this.tells({ ...message, id: number }, holds);
+    if (id !== undefined) this.asked.set(number, { id, method, message, late: method === "Target.createTarget" ? setTimeout(() => { this.answers(number, { error: AWAY }); }, CALL_WAIT_MS) : undefined });
+    if (!carried && !isHeld) return this.answers(number, { error: AWAY });
+    this.tells({ ...message, id: number }, isHeld);
     if (carried) return;
     this.answers(number, { result: {} });
     if (method === "Target.closeTarget") this.ends(params["targetId"] as string);
@@ -81,11 +86,20 @@ export class FarGate {
     this.says({ id: its.id, ...reply });
   }
   /** That was never heard there, and nobody does it any more. */
-  lost({ id = -1 }: Message): void { this.answers(id, { error: AWAY }); }
+  lost({ id = -1, sure }: Message): void {
+    this.answers(id, { error: AWAY });
+    if (sure !== undefined) this.unwanted(id);
+  }
+  /** What comes after a late one waits there until that is known. */
+  private unwanted(id: number): void { this.tells({ id, sure: false }, true); }
 
   /** The gate says something there. */
   hears({ id, method, params = {}, result, error, sessionId }: Message): void {
     if (id !== undefined) {
+      if (error?.code === LATE) {
+        const late = this.asked.get(id);
+        return late ? this.tells({ ...late.message, id, sure: error.data as number }, false) : this.unwanted(id);
+      }
       const { targetId, sessionId: its } = result ?? {};
       if (typeof targetId === "string" && typeof its === "string") {
         if (!this.asked.has(id)) return this.tells({ method: "Target.closeTarget", params: { targetId } }, true);

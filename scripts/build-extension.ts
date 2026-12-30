@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 
 const FROM = resolve(import.meta.dir, "../apps/browser-extension");
 /** All of it that is no code. */
-const AS_IT_IS = ["manifest.json", "window.html", "window.css", "icons", "_locales"];
+const AS_IT_IS = ["manifest.json", "offscreen.html", "window.html", "window.css", "icons", "_locales"];
 
 const CODE = ["worker.ts", "window.ts"], MADE = new Set([...AS_IT_IS, ...CODE.map((file) => file.replace(/ts$/, "js"))]);
 

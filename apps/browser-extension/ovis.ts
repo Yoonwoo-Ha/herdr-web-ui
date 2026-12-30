@@ -3,11 +3,12 @@
  * connected: that Ovis need not reach this computer, nor know where it is. What its agents ask goes to a visit (visit.ts), which stands
  * through a cut for a while, and so does the line to it.
  */
-import { Answer, type ByRelay, type FromChrome, fromOvis, HEARD, type Hello, proofOf, SPEAKS, written } from "../../packages/browser/bridge.ts";
+import { Answer, type ByRelay, type FromChrome, fromOvis, HEARD, type Hello, holds, LATE, proofOf, SPEAKS, written } from "../../packages/browser/bridge.ts";
 import { aside, inTime } from "../../packages/browser/cdp.ts";
 import { Line, watches } from "../../packages/browser/line.ts";
 import { channelBinding, openClientSecureChannel, type SecureChannel, type Transport } from "../../packages/mux/relay-e2ee.ts";
 import { EXTENSION_PATH } from "../../packages/protocol/browser-control.ts";
+import { Stalls } from "./stalls.ts";
 import type { Visit, VisitOptions } from "./visit.ts";
 
 /** What is kept of it: the address at which its settings stand, the key by which it is known, how it calls itself, and how the person calls this computer. */
@@ -25,6 +26,7 @@ export interface OvisOptions {
   /** it is connected no more */
   readonly over: () => void;
   readonly waits?: Partial<typeof WAITS>;
+  readonly stalls?: Stalls;
 }
 export const WAITS = {
   /** It has so long to let this one in. After that, and after a cut, it is tried again, the last of these again and again: a laptop may be away from home for days. */
@@ -69,7 +71,13 @@ export class Ovis {
   /** It is reached over the relay just now. */
   get isFar(): boolean { return this.carrier?.isFar ?? false; }
 
-  constructor(public known: Known, private readonly options: OvisOptions) { this.waits = { ...WAITS, ...options.waits }; }
+  /** looked at while a page is open here */
+  private readonly stalls: Stalls;
+
+  constructor(public known: Known, private readonly options: OvisOptions) {
+    this.waits = { ...WAITS, ...options.waits };
+    this.stalls = options.stalls ?? new Stalls();
+  }
 
   private tells(is: Ovis["is"], why?: Refused): void {
     if (is === this.is && why === this.why) return;
@@ -315,6 +323,8 @@ export class Ovis {
     if (!said) return;
     if ("closes" in said) return aside(() => this.closes().then(() => { this.says({ closed: said.closes }); }));
     const { cdp } = said;
+    if (cdp.id !== undefined && !holds(cdp.method) && this.stalls.doubts(cdp.id, cdp.sure)) return this.says({ cdp: { id: cdp.id, error: { code: LATE, message: "this extension has stood still since", data: this.stalls.nth } } });
+    if (cdp.sure === false) return;
     // nothing but a page that is wanted opens a window here
     if (!this.visit && cdp.method !== "Target.createTarget") return cdp.id === undefined ? undefined : this.says({ cdp: { id: cdp.id, error: { message: "no page is open there" } } });
     (this.visit ??= this.visits()).takes(cdp);
@@ -330,6 +340,7 @@ export class Ovis {
         if (!visit.stands()) aside(() => this.closes());
       },
     });
+    this.stalls.begins();
     this.options.changed();
     return visit;
   }
@@ -337,6 +348,7 @@ export class Ovis {
   private closes(): Promise<void> {
     const { visit } = this;
     clearTimeout(this.gone);
+    this.stalls.ends();
     this.visit = undefined;
     if (visit) this.closing = Promise.all([this.closing, visit.closes()]).then(() => undefined);
     return this.closing;

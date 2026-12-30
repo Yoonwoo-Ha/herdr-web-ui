@@ -36,6 +36,16 @@ function only(name: string, value: unknown, does: () => Promise<unknown>): void 
   }));
 }
 
+/**
+ * Chrome gives an extension without a document the least of the processor. Where the computer is busy, this would answer an agent seconds later, or not in
+ * time. An empty document, which nobody sees, has Chrome treat it as any page, for as long as an Ovis is connected.
+ */
+const weighs = (is: boolean): Promise<void> => (is
+  ? chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["WORKERS"], justification: "Keeps the extension's worker answering the person's own Ovis while the computer is busy." })
+  : chrome.offscreen.closeDocument())
+  // an earlier one of these has left it there, or there is none
+  .catch((error: unknown) => { if (!/offscreen document/i.test(error instanceof Error ? error.message : "")) throw error; });
+
 /** The one that keeps the window is none of them. */
 const pagesOf = (ovis: Ovis): number => [...visits.values()].flatMap(({ of, tabs }) => of === ovis ? tabs.filter(({ keeps }) => !keeps) : []).length;
 const shown = (): FromWorker => ({ ovises: [...all.values()].map((ovis) => ({ at: ovis.known.at, key: ovis.known.key, name: ovis.known.name, as: ovis.known.as, is: ovis.is, ...ovis.why && { why: ovis.why }, ...ovis.isFar && { isFar: true as const }, pages: pagesOf(ovis) })) });
@@ -51,6 +61,7 @@ function tells(): void {
     only("tabs", tabs, () => has(tabs));
     only("pages", pages, () => chrome.action.setBadgeText({ text: pages > 0 ? String(pages) : "" }));
     only("wakes", known.length > 0, () => known.length > 0 ? chrome.alarms.create(WAKES, { periodInMinutes: WAKES_MINUTES }) : chrome.alarms.clear(WAKES));
+    only("weighs", known.length > 0, () => weighs(known.length > 0));
     for (const window of windows) window.postMessage(shown());
     // a newer one of this would close the pages of an agent that is at work
     if (!updates || visits.size > 0) return;

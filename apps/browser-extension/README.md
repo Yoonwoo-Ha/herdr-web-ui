@@ -50,6 +50,7 @@ Behind a proxy that has a private address, every site counts as one of a private
 | `activeTab` | To read, as the person presses the button, the address of that one page: Ovis offers itself there. |
 | `storage` | Which Ovis this Chrome is connected to, and under which name. |
 | `alarms` | To connect again after the PC was off or Chrome was asleep. |
+| `offscreen` | An empty document that nobody sees. Without one Chrome gives an extension the least of the processor, and on a busy computer it answers seconds late. |
 
 It asks for no access to websites, and it counts and reports nothing. The key by which an Ovis knows this Chrome is made here
 and cannot be read, not even by the extension.
@@ -85,6 +86,7 @@ privacy disclosures must be completed in the dashboard.
 | [worker.ts](worker.ts) | The life of the extension: every Ovis that it is connected to |
 | [ovis.ts](ovis.ts) | One of them, and the ways there, which go on after a cut: by itself, or over the relay |
 | [visit.ts](visit.ts), [tabs.ts](tabs.ts) | What agents have open, and Chrome's tabs as the gate has them |
+| [stalls.ts](stalls.ts) | Whether the worker has stood still, so that nothing is done late that nobody wants any more |
 | [window.ts](window.ts) | The window behind the button |
 | [packages/browser/bridge.ts](../../packages/browser/bridge.ts) | All that Ovis and the extension say to each other, by version |
 

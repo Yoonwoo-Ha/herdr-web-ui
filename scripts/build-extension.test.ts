@@ -9,7 +9,7 @@ test("the extension is built into a folder of its own, again and again, and clea
   try {
     await buildExtension(to);
     await buildExtension(to);
-    expect(readdirSync(to).toSorted()).toEqual(["_locales", "icons", "manifest.json", "window.css", "window.html", "window.js", "worker.js"]);
+    expect(readdirSync(to).toSorted()).toEqual(["_locales", "icons", "manifest.json", "offscreen.html", "window.css", "window.html", "window.js", "worker.js"]);
     writeFileSync(join(to, "worker.ts"), "somebody's own");
     expect(await buildExtension(to).then(() => "it did", (error: Error) => error.message)).toContain("worker.ts");
     expect([existsSync(join(to, "worker.ts")), existsSync(join(to, "manifest.json"))]).toEqual([true, true]);

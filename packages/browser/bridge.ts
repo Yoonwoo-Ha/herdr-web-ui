@@ -91,7 +91,17 @@ export function offerIn(address: string): Offer | "newer" | undefined {
 export const codeOf = ({ key, secret }: Offer): Promise<string> => pairFingerprint("my-chrome", secret, key);
 
 const Params = z.record(z.string(), z.unknown());
-const Cdp = z.object({ id: z.optional(z.int()), method: z.optional(z.string()), params: z.optional(Params), result: z.optional(Params), error: z.optional(z.object({ code: z.optional(z.number()), message: z.string(), data: z.optional(z.unknown()) })), sessionId: z.optional(z.string()) });
+const Cdp = z.object({ id: z.optional(z.int()), sure: z.optional(z.union([z.int(), z.literal(false)])), method: z.optional(z.string()), params: z.optional(Params), result: z.optional(Params), error: z.optional(z.object({ code: z.optional(z.number()), message: z.string(), data: z.optional(z.unknown()) })), sessionId: z.optional(z.string()) });
+/** What holds whenever it is heard there: how a page is to look, what is to be heard of it, and that it closes. All else is done at once, or not at all. */
+const HOLDS = /^(?:Emulation\.set|Page\.(?:add|enable|set|startScreencast)|Target\.(?:closeTarget|setAutoAttach)$)/;
+export const holds = (method = ""): boolean => HOLDS.test(method);
+/**
+ * The code by which the extension says that it has just stood still, and has done nothing of what it was asked: nobody may want that any more. A press that its agent
+ * has given up, and made once more, would order twice. Ovis says then whether somebody wants it still: it says it again, `sure` by the number of that standstill
+ * (`data`), or no more than that it is not (`false`). What comes meanwhile is late too, so that all is done in its order. The clocks of the two need not agree for that.
+ */
+export const LATE = -32_097;
+
 /** What Ovis says on the line: something for the gate (gate.ts), or that all that stands open there is to close. */
 const FromOvis = z.union([z.object({ cdp: Cdp }), z.object({ closes: z.int() })]);
 export type FromOvis = { readonly cdp: Message } | { readonly closes: number };

@@ -19,12 +19,12 @@ test("each word stands in every language, and has the same given to it", () => {
 
 test("it asks for no more rights than it had, makes no code of a text, and brings none from elsewhere", async () => {
   const { permissions, host_permissions: hosts, optional_permissions: optional, content_scripts: scripts, web_accessible_resources: open, content_security_policy: policy } = JSON.parse(read("manifest.json")) as Record<string, unknown>;
-  // one more right has Chrome turn the extension off until its person has said yes to that
-  expect([permissions, hosts, optional, scripts, open]).toEqual([["activeTab", "alarms", "debugger", "storage", "tabGroups"], undefined, undefined, undefined, undefined]);
+  // one more right that Chrome warns of has it turn the extension off until its person has said yes to that. It warns of nothing for `offscreen`
+  expect([permissions, hosts, optional, scripts, open]).toEqual([["activeTab", "alarms", "debugger", "offscreen", "storage", "tabGroups"], undefined, undefined, undefined, undefined]);
   expect((policy as { extension_pages: string }).extension_pages).toStartWith("default-src 'none'; script-src 'self';");
   const to = mkdtempSync(join(tmpdir(), "ovis-extension-"));
   try {
     for (const file of await buildExtension(to)) expect([file, readFileSync(file, "utf8").match(/\beval\(|new Function|import\(["'`]https?:|importScripts/)]).toEqual([file, null]);
-    expect(readdirSync(to).toSorted()).toEqual(["_locales", "icons", "manifest.json", "window.css", "window.html", "window.js", "worker.js"]);
+    expect(readdirSync(to).toSorted()).toEqual(["_locales", "icons", "manifest.json", "offscreen.html", "window.css", "window.html", "window.js", "worker.js"]);
   } finally { rmSync(to, { recursive: true, force: true }); }
 });

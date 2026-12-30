@@ -15,11 +15,15 @@ function event() {
 /** What this extension asks of Chrome, and what has become of it. This Chrome takes its time with who may debug it, and then lets nobody. */
 function browser(before: { local: object; session: object }) {
   const isFull = (): boolean => is.full, isDeaf = (): boolean => is.deaf, area = (all: Record<string, unknown>) => ({ all, get: async (name: string) => { if (isDeaf()) throw new Error("the disk does not answer"); return { [name]: all[name] }; }, set: async (what: object) => { if (isFull()) throw new Error("no space left"); Object.assign(all, structuredClone(what)); } });
-  const is = { closed: [] as number[], ungrouped: [] as number[], badge: "", alarms: new Set<string>(), reloads: 0, windows: 0, /** those tabs take until then to close */ closes: new Map<number, Promise<void>>(), /** a window takes until then to open */ opens: Promise.resolve(), /** Chrome takes until then to say on what it runs */ says: Promise.resolve(), /** the disk takes nothing */ full: false, /** nor says it anything */ deaf: false }, debugs = Promise.withResolvers<void>(), keys = new Map<string, unknown>(), tabs = new Set<number>();
+  const is = { /** the document that nobody sees */ document: false, closed: [] as number[], ungrouped: [] as number[], badge: "", alarms: new Set<string>(), reloads: 0, windows: 0, /** those tabs take until then to close */ closes: new Map<number, Promise<void>>(), /** a window takes until then to open */ opens: Promise.resolve(), /** Chrome takes until then to say on what it runs */ says: Promise.resolve(), /** the disk takes nothing */ full: false, /** nor says it anything */ deaf: false }, debugs = Promise.withResolvers<void>(), keys = new Map<string, unknown>(), tabs = new Set<number>();
   const onAlarm = event(), onUpdateAvailable = event(), onConnect = event(), onRemoved = event();
   const chrome = {
     storage: { local: area(before.local as Record<string, unknown>), session: area(before.session as Record<string, unknown>) },
     alarms: { onAlarm, create: async (name: string) => { is.alarms.add(name); }, clear: async (name: string) => is.alarms.delete(name) },
+    offscreen: {
+      createDocument: async () => { if (is.document) throw new Error("Only a single offscreen document may be created."); is.document = true; },
+      closeDocument: async () => { if (!is.document) throw new Error("No current offscreen document."); is.document = false; },
+    },
     action: { setBadgeText: async ({ text }: { text: string }) => { is.badge = text; }, setBadgeBackgroundColor: async () => undefined },
     runtime: { onConnect, onUpdateAvailable, onInstalled: event(), onStartup: event(), getManifest: () => ({ version: "0.1.0" }), getPlatformInfo: async () => { await is.says; return { os: "mac" }; }, reload: () => { is.reloads += 1; } },
     windows: { create: async () => { is.windows += 1; await is.opens; const id = 100 + is.windows; tabs.add(id); return { id: is.windows, tabs: [{ id }] }; } },
@@ -96,6 +100,7 @@ test("the worker of the extension: what an earlier one has left, who is let in, 
     return (await until(() => told.find((one) => "connected" in one))).connected;
   };
   await until(() => told.length > 0 && shown()?.length === 0);
+  await until(() => !is.document);
   expect([kept(), keys.size, [...is.alarms]]).toEqual([[], 0, []]);
 
   // a site of the internet is not gone to at all, nor is one that does not answer
@@ -112,7 +117,7 @@ test("the worker of the extension: what an earlier one has left, who is let in, 
   expect(await connects({ offer, at: home.at })).toBeNull();
   const mine = { at: home.at, key: home.its.public_key, name: "home-pc", as: "Mina's MacBook" };
   await until(() => shown()?.length === 1);
-  expect([shown(), kept(), keys.size, [...is.alarms]]).toEqual([[{ ...mine, is: "here", pages: 0 }], [mine], 1, ["goes"]]);
+  expect([shown(), kept(), keys.size, [...is.alarms], is.document]).toEqual([[{ ...mine, is: "here", pages: 0 }], [mine], 1, ["goes"], true]);
   expect([...home.chromes.values()].map((one) => one.kept())).toMatchObject([{ name: "Mina's MacBook", mac: true }]);
 
   // connected once more, it is the same one, by the same key. Where that could not be written down it is as soon as it can be
@@ -181,7 +186,7 @@ test("the worker of the extension: what an earlier one has left, who is let in, 
   platform.resolve();
   expect((await until(() => told.find((one) => "connected" in one))).connected).toBe("late");
   expect([shown(), home.chromes.size]).toEqual([[], 0]);
-  await until(() => keys.size === 0 && is.alarms.size === 0);
+  await until(() => keys.size === 0 && is.alarms.size === 0 && !is.document);
   expect([kept(), is.badge]).toEqual([[], ""]);
   // nobody is told anything once that window is closed
   closes.comes();
@@ -195,11 +200,14 @@ test("a worker that begins anew knows the Ovis of before still, and is connected
   const home = ovis("http://192.168.0.6:7317", true), mine = { at: home.at, key: home.its.public_key, name: "home-pc", as: "Mac" }, its = browser({ local: { ovises: [mine] }, session: { tabs: [{ id: 11, group: 3 }] } });
   Object.assign(globals, { chrome: its.chrome, indexedDB: its.indexedDB, WebSocket: function dials(address: string) { return home.way.dials(address); } });
   const { is, chrome } = its, written: unknown[] = [], { set } = chrome.storage.local;
+  // the one before has left its document there
+  is.document = true;
   chrome.storage.local.set = async (what) => { written.push(structuredClone(what)); return set(what); };
   // the same worker, begun once more
   const another = "./worker.ts?anew";
   await import(another);
   await until(() => is.closed.length === 1 && home.way.wires.length > 0);
+  expect(is.document).toBe(true);
   // nothing was ever written but what it knew
   expect([chrome.storage.local.all["ovises"], written.filter((what) => "ovises" in (what as object) && JSON.stringify(what) !== JSON.stringify({ ovises: [mine] }))]).toEqual([[mine], []]);
 });

@@ -95,7 +95,7 @@ describe("what is said on the line", () => {
     expect(() => fromOvis("{")).toThrow();
   });
   test("comes as it was said", () => {
-    const messages: Message[] = [{ id: 3, result: {} }, { id: 4, error: { code: -32_000, message: "no" } }, { method: "Page.screencastFrame", params: { data: "abc", metadata: { timestamp: 1.5 }, sessionId: 2 }, sessionId: "s" }, { method: "Target.targetDestroyed", params: { targetId: "t", barred: "near" } }];
+    const messages: Message[] = [{ id: 3, result: {} }, { id: 4, error: { code: -32_000, message: "no" } }, { id: 5, sure: 2, method: "Page.reload", params: {} }, { id: 6, sure: false }, { method: "Page.screencastFrame", params: { data: "abc", metadata: { timestamp: 1.5 }, sessionId: 2 }, sessionId: "s" }, { method: "Target.targetDestroyed", params: { targetId: "t", barred: "near" } }];
     for (const cdp of messages) expect(fromChrome(written({ cdp }))).toEqual({ cdp });
   });
 });
