@@ -4,6 +4,7 @@
  * tab group for each connection, and closes nothing as that ends: the group is grey then, and the next one may take it up. Chrome keeps
  * a group whose last tab closes with a window.
  */
+import { SAYS_OVIS, siteOf } from "../../../../packages/browser/gate.ts";
 import type { Message } from "./chrome-cdp.ts";
 import { EXTENSION, STORE } from "./own-extension.ts";
 import { type Far, type FarOptions, NotReached } from "./own-far.ts";
@@ -11,15 +12,17 @@ import { type Far, type FarOptions, NotReached } from "./own-far.ts";
 const MANAGE = `chrome-extension://${EXTENSION}/manage.html`;
 /** A site with a wrong certificate. */
 export const WARNED = "https://warned.test/";
+/** The Ovis of another PC of theirs. */
+export const MINI = "http://mac-mini.local:7317/";
 /** A tab group of the extension's, and its connection: none where it is grey. */
 interface Group { ws?: WebSocket | undefined; readonly name: string | null; /** in the bar of their tabs */ readonly shown: boolean; /** it is in a window of its own */ readonly alone: boolean; /** another connection from there */ readonly shows: (url: URL, tab: Tab) => void }
-interface Tab { readonly id: string; url: string; /** the name of what stands in it */ loaderId: string; /** Chrome tells where that comes from */ says?: boolean; /** a warning of Chrome's own stands there, which lets no extension in */ warns?: boolean; group: Group | undefined }
+interface Tab { readonly id: string; url: string; /** the name of what stands in it */ loaderId: string; /** a warning of Chrome's own stands there, which lets no extension in */ warns?: boolean; group: Group | undefined }
 /** A connection of ssh. */
 interface Line { /** that computer has ended it */ ends(): void; /** only this side has heard that it is over */ lost(): void; readonly heard: Set<() => void> }
 
 export class Computer {
   /** what is so there now. `reached`: ssh gets there. `awake`: anything there answers */
-  readonly is = { reached: true, awake: true, installed: true, open: true, screen: true, extension: "0.7.0" as string | undefined, key: "the-key-that-the-extension-has", profiles: ["Their own"], /** which address its Chrome gets to, whatever a name leads to for whoever looks */ gets: "93.184.215.14" };
+  readonly is = { reached: true, awake: true, installed: true, open: true, screen: true, extension: "0.7.0" as string | undefined, key: "the-key-that-the-extension-has", profiles: ["Their own"] };
   /** what was asked of it, and what its Chrome was handed */
   readonly asked: string[] = [];
   readonly handed: string[] = [];
@@ -64,7 +67,7 @@ export class Computer {
       this.asked.push(what);
     };
     return {
-      port: 4_711, self, ended: ended.promise, networks: () => ["192.168.0.7/24"], resolve: async (host) => [host === "near.test" ? "192.168.0.9" : "93.184.215.14"],
+      port: 4_711, self, ended: ended.promise,
       close: () => { over = true; if (reached()) line.ends(); else line.lost(); },
       looks: async () => {
         await asks("look");
@@ -155,10 +158,6 @@ export class Computer {
         }
         return this.goes(group, tab, url, (loaderId, errorText) => { answers({ frameId: tab.id, loaderId, ...errorText !== undefined && { errorText } }); });
       }
-      case "Network.enable":
-      case "Network.disable":
-        tab.says = method === "Network.enable";
-        return answers();
       case "Fetch.failRequest":
       case "Fetch.continueRequest": {
         const loaderId = params["requestId"] as string, one = this.going.get(loaderId);
@@ -170,7 +169,6 @@ export class Computer {
           return one.ends?.("net::ERR_CERT_AUTHORITY_INVALID");
         }
         const { url } = Object.assign(tab, { url: one.url, loaderId });
-        if (tab.says) tells("Network.responseReceived", { type: "Document", frameId: tab.id, loaderId, response: { url, remoteIPAddress: this.is.gets, remotePort: Number(new URL(url).port || (url.startsWith("https:") ? 443 : 80)) } });
         one.ends?.();
         tells("Page.frameNavigated", { frame: { id: tab.id, loaderId, url }, type: "Navigation" });
         tells("Page.loadEventFired", {});
@@ -180,7 +178,7 @@ export class Computer {
       case "Target.getTargetInfo": return answers({ targetInfo: { type: "page", title: "its title", url: tab.url } });
       case "Page.getNavigationHistory": return answers({ currentIndex: 0, entries: [{ id: 1, url: tab.url }] });
       case "Page.captureScreenshot": return answers({ data: "iVBORw0KGgo=" });
-      case "Runtime.evaluate": return answers({ result: { value: tab.url === MANAGE ? this.is.key : [tab.url, "its title"] } });
+      case "Runtime.evaluate": return answers({ result: { value: tab.url === MANAGE ? this.is.key : params["expression"] === SAYS_OVIS ? [siteOf(tab.url), tab.url.startsWith(MINI)] : [tab.url, "its title"] } });
       default: return answers();
     }
   }

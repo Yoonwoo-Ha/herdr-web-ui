@@ -29,8 +29,10 @@ The gate between an agent and the browser is in the extension, not in the server
 - Cookies, other storage, files of that computer and the DevTools Protocol as a whole are not handed out. The server names
   what it wants of a short list, and a script by its name: the extension runs its own text of each, and takes no code from
   anybody.
-- Pages of private networks and of Ovis itself are refused, whatever a name leads to. A device at home may have an address of the
-  internet, too (IPv6), and Chrome does not tell an extension which: so a page from such an address is let through only with https.
+- Ovis itself is refused, at its own site and on any PC of the person's: they are signed in there, and an agent could say yes to
+  itself. A page from a private network is asked whether it is an Ovis before anything of it is told, and each page of an Ovis is
+  known by its head, whatever its address. All else that this Chrome reaches is open to an agent that was let in, also a site of
+  a company or a server on that computer.
 - It is connected only to an Ovis that answers from the person's own network ([near.ts](near.ts)). From then on it goes by the
   key of that Ovis: whoever else answers at its address is told nothing.
 - Away from that network it comes back over Ovis's relay, where the PC has one on. What goes through is encrypted from the
@@ -38,8 +40,6 @@ The gate between an agent and the browser is in the extension, not in the server
 
 What it cannot hold back: a server that somebody has broken into can still have pages opened there in which the person is
 signed in, and read them. The question whether an agent may do that is asked in Ovis, not here.
-
-Behind a proxy that has a private address, every site counts as one of a private network, and is refused.
 
 ## What each permission is for
 

@@ -1,4 +1,4 @@
-import { AlertCircle, AppWindow, Ban, Check, ChevronDown, ChevronRight, Globe, LoaderCircle, LockKeyhole, MessageSquare, Monitor, Plus, Search, ShieldCheck, Unplug } from "lucide-react";
+import { AlertCircle, AppWindow, Check, ChevronDown, ChevronRight, Globe, LoaderCircle, LockKeyhole, MessageSquare, Monitor, Plus, Search, ShieldCheck, Unplug } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ChromeBegun, type ChromeChange, ChromeComputers, ChromeOffer, chromesIn, type OwnChrome } from "../../../packages/wire/v1.ts";
 import { Mark } from "./parts.tsx";
@@ -214,7 +214,7 @@ export function WhichBrowser({ pc }: { pc: PcView }) {
     : paused > 0 && away === 0 ? { dot: "bg-line-strong", text: "text-dim", label: t.paused }
     : away > 0 ? { dot: "bg-notice", text: "text-notice", label: t.off }
     : { dot: "bg-line-strong", text: "text-dim", label: t.notConnected };
-  const mineIcons = [Check, ShieldCheck, Ban] as const, mineIconTones = ["text-done", "text-accent", "text-dim"] as const;
+  const mineIcons = [Check, ShieldCheck, Check] as const, mineIconTones = ["text-done", "text-accent", "text-done"] as const;
   const cards = <div className="grid grid-cols-2 gap-2 rounded-lg border border-hair bg-well p-1.5 shadow-sunk max-[540px]:grid-cols-1">
     <Found text={[t.ovis, t.usual, t.ovisWho, t.ovisReady, ...t.ovisPoints]}>
       <div className="flex h-full flex-col gap-2 rounded-md border border-hair bg-box p-3 shadow-control">

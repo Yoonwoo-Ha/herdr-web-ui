@@ -287,9 +287,9 @@ can connect a Chrome. The call waits for their answer for
 about 25 seconds and then fails with `browser_own_asked`: the same call waits on. Their no is `browser_own_refused`, no Chrome
 connected `browser_own_none`, one that does not answer, as its computer sleeps, `browser_own_away`, one that they have paused for agents `browser_own_paused`, and an Ovis on Windows,
 which cannot do this, `browser_own_unsupported`. The agent gets the tabs that Ovis opened for it in a window of its own, and
-none of theirs, no cookies, no files of that computer and no `cdp`. Only sites of the internet open there (`browser_own_address`). Of a page of
-plain `http` Chrome says where it has really come from: one from a PC or a network of theirs, through a proxy, or of which that
-is not known, closes at once, and `browser_control_ended` says so. So does a page that Chrome warns of, as one whose certificate
+none of theirs, no cookies, no files of that computer and no `cdp`. Every site opens there that this Chrome
+gets to, also one of a private network, but not Ovis itself, on any PC of theirs (`browser_own_address`): an agent could say its own
+"yes" there. One of which that is seen only once it is there closes, and `browser_control_ended` says so. So does a page that Chrome warns of, as one whose certificate
 is wrong: only the person gets past that.
 
 Before each call for such a page, and once more before its answer goes out, Ovis looks which conversation is in the agent's pane.

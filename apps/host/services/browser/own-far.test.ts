@@ -4,7 +4,6 @@ import { writeFile } from "node:fs/promises";
 import { type AddressInfo, createConnection, createServer } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { sites } from "../../../../packages/browser/sites.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { EXTENSION } from "./own-extension.ts";
 import { far, type FarOptions, NotReached, THIS_PC } from "./own-far.ts";
@@ -93,7 +92,7 @@ ${REACHES}`, async ({ reaches }) => {
   }));
 });
 
-describe.skipIf(!has("ip", "ifconfig"))("what stands there", () => {
+describe("what stands there", () => {
   /** a program of that name that runs until the tests are over */
   const runs = (name: string): number => {
     const dir = mkdtempSync(join(tmpdir(), "ovis-far-runs-")), program = join(dir, name);
@@ -133,9 +132,6 @@ describe.skipIf(!has("ip", "ifconfig"))("what stands there", () => {
     const there = await reaches({ program, data });
     try {
       expect(await there.looks()).toEqual({ mac: process.platform === "darwin", there: true, open: true, version: 157, screen: expect.any(Boolean), last: "Profile 1", having: new Map([["Profile 1", "0.7.0"]]), profiles: new Map([["Default", "Ha\\neul"], ["Profile 1", `하늘 (${ODD})`], ["Profile 2", "At home"], ["Profile 3", "Ada (Person 3)"], ["Profile 4", "Ada (Person 4)"]]) });
-      expect(there.networks()).toContain("127.0.0.1/8");
-      expect([await there.resolve("localhost"), await there.resolve("$(touch pwned)"), await there.resolve("a b")]).toEqual([expect.arrayContaining(["127.0.0.1"]), [], []]);
-      expect([await there.resolve("93.184.216.36"), await there.resolve("2606:2800:220::3")]).toEqual([["93.184.216.36"], ["2606:2800:220::3"]]);
       expect(there.self).toMatch(/^(?:|\d+ .+)$/);
     } finally { there.close(); chrome.close(); }
     await there.ended;
@@ -223,79 +219,6 @@ env() { for one; do shift; case $one in */open) one='${dir}/open' ;; esac; set -
     expect(environment.filter((one) => !/^(?:PWD|OLDPWD|SHLVL|_)=/.test(one))).toEqual([]);
   }));
 
-  /** That computer is this one, but for the system that it says it has, what that says of its networks, and where each name leads. */
-  const says = (system: "Darwin" | "Linux"): string => `echo "Allocated port ${PORT} for remote forward to $OVIS_TEST_SOCKET:-2" >&2
-{ printf '%s\\n' 'uname() { echo ${system}; }' '${system === "Darwin" ? "ifconfig" : "ip"}() { cat "$OVIS_TEST_SOCKET.networks"; }' 'getent() { echo "93.184.215.14  STREAM $2"; }'; cat; } | /bin/sh`;
-  const looks = (system: "Darwin" | "Linux", networks: string, run: (given: { networks: () => Promise<readonly string[]>; opens: (host: string) => Promise<boolean>; moves: (networks: string) => void }) => Promise<void>): Promise<void> => withSsh(says(system), async ({ dir, reaches }) => {
-    const moves = (now: string): void => { writeFileSync(join(dir, "own.networks"), now); };
-    moves(networks);
-    const there = await reaches({ program: "/nowhere", data: "/nowhere" });
-    try {
-      await run({ moves, networks: async () => { await there.looks(); return there.networks(); }, opens: async (host) => { const its = sites(there); return its.named(`http://${host}/`) && await its.leads(`http://${host}/`); } });
-    } finally { there.close(); }
-  });
-
-  test.each([
-    ["Linux", "3: ppp0    inet 93.184.216.34 peer 93.184.216.35/32 scope global ppp0\\       valid_lft forever preferred_lft forever\n"],
-    ["Darwin", "utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380\n\tinet 93.184.216.34 --> 93.184.216.35 netmask 0xffffffff\n"],
-  ] as const)("%s: a line from one point to another has two ends, and neither is a site", (system, line) => looks(system, line, async ({ networks, opens }) => {
-    expect((await networks()).toSorted()).toEqual(["93.184.216.34/32", "93.184.216.35/32"]);
-    expect([await opens("93.184.216.34"), await opens("93.184.216.35"), await opens("93.184.216.36")]).toEqual([false, false, true]);
-  }));
-
-  test("each address that a system writes in its own way is known, with its bits", async () => {
-    await looks("Darwin", [
-      "lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384", "\tinet 127.0.0.1 netmask 0xff000000", "\tinet6 ::1 prefixlen 128", "\tinet6 fe80::1%lo0 prefixlen 64 scopeid 0x1", "\tnd6 options=201<PERFORMNUD,DAD>",
-      "en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500", "\tether a4:83:e7:00:00:01", "\tinet 192.168.0.7 netmask 0xffffff00 broadcast 192.168.0.255", "\tinet6 2a00:1450:4001::7 prefixlen 64 autoconf secured",
-      "utun3: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1280", "\tinet 100.101.102.103 --> 100.101.102.103 netmask 0xffffffff", "\tinet6 2606:2800:220::1 --> 2606:2800:220::2 prefixlen 128", "\tinet 93.184.216.34 --> 93.184.216.35 netmask 0x0",
-    ].join("\n"), async ({ networks }) => {
-      expect(await networks()).toEqual(["127.0.0.1/8", "::1/128", "fe80::1/64", "192.168.0.7/24", "2a00:1450:4001::7/64", "100.101.102.103/32", "100.101.102.103/32", "2606:2800:220::1/128", "2606:2800:220::2/128", "93.184.216.34/32", "93.184.216.35/32"]);
-    });
-    await looks("Linux", [
-      "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever", "1: lo    inet6 ::1/128 scope host noprefixroute \\       valid_lft forever preferred_lft forever",
-      "2: eth0@if7    inet 172.17.0.2/16 brd 172.17.255.255 scope global eth0\\       valid_lft forever preferred_lft forever", "4: wg0    inet6 2a00:1450:4001::7 peer 2a00:1450:4001::8/127 scope global \\       valid_lft forever preferred_lft forever",
-    ].join("\n"), async ({ networks }) => {
-      expect(await networks()).toEqual(["127.0.0.1/8", "::1/128", "172.17.0.2/16", "2a00:1450:4001::7/127", "2a00:1450:4001::8/127"]);
-    });
-  });
-
-  test("one that cannot be read whole is not left out: an agent could not be kept out of it, so nothing is opened there", async () => {
-    const known = "1: lo    inet 127.0.0.1/8 scope host lo\n";
-    for (const [system, line] of [
-      ["Linux", `${known}3: ppp0    inet 93.184.216.34 peer ? scope global ppp0`], ["Linux", `${known}3: tun0    inet 93.184.216.34 scope global tun0`], ["Linux", `${known}3: tun0    inet 93.184.216.34/33 scope global tun0`], ["Linux", `${known}3: tun0    inet6 2606:2800:220:1 scope global`],
-      ["Darwin", "\tinet 127.0.0.1 netmask 0xff000000\n\tinet 93.184.216.34 --> 93.184.216.35 netmask"], ["Darwin", "\tinet 127.0.0.1 netmask 0xff000000\n\tinet6 2606:2800:220::1"], ["Darwin", ""],
-    ] as const) await looks(system, line, async ({ networks }) => { expect([line, await whyOf(networks())]).toEqual([line, "system"]); });
-  });
-
-  test("it says which networks it is in each time that it is asked for a site, by its name or in numbers: somebody may have carried it into another one, or joined one from it, and it is kept out of that from then on", () => {
-    const lo = "1: lo    inet 127.0.0.1/8 scope host lo\n";
-    return looks("Linux", lo, async ({ networks, opens, moves }) => {
-      const joins = (its: string): void => moves(`${lo}2: tun0    ${its} scope global tun0\n`), all = async (...hosts: string[]): Promise<boolean[]> => { const is: boolean[] = []; for (const host of hosts) is.push(await opens(host)); return is; };
-      expect([await networks(), await all("93.184.216.36", "[2606:2800:220::3]", "shop.test")]).toEqual([["127.0.0.1/8"], [true, true, true]]);
-      joins("inet 93.184.216.34/24");
-      expect(await all("93.184.216.36", "[2606:2800:220::3]", "shop.test")).toEqual([false, true, true]);
-      joins("inet6 2606:2800:220::1/64");
-      expect(await all("[2606:2800:220::3]", "93.184.216.36", "shop.test")).toEqual([false, true, true]);
-      // one that is not understood opens nothing
-      joins("inet 93.184.216.34");
-      expect(await all("93.184.217.1", "[2606:2800:220::3]", "shop.test")).toEqual([false, false, false]);
-    });
-  });
-
-  test("where a name leads is asked each time, and an answer is good for nobody who asks later: it may lead somewhere else by then", () => withSsh(`echo "Allocated port ${PORT} for remote forward to $OVIS_TEST_SOCKET:-2" >&2
-{ printf '%s\\n' 'uname() { echo Linux; }' 'getent() { echo "$2" >> "$OVIS_TEST_SOCKET.looked"; cat "$OVIS_TEST_SOCKET.names"; }'; cat; } | /bin/sh`, async ({ dir, reaches }) => {
-    const leads = (address: string): void => { writeFileSync(join(dir, "own.names"), `${address}  STREAM shop.test\n${address}  DGRAM\n`); };
-    leads("93.184.215.14");
-    const there = await reaches();
-    try {
-      expect(await Promise.all([there.resolve("shop.test"), there.resolve("shop.test")])).toEqual([["93.184.215.14"], ["93.184.215.14"]]);
-      // both have asked at once
-      expect(readFileSync(join(dir, "own.looked"), "utf8")).toBe("shop.test\n");
-      leads("192.168.0.1");
-      expect(await there.resolve("shop.test")).toEqual(["192.168.0.1"]);
-    } finally { there.close(); }
-  }));
-
   for (const [by, does] of [["nc", REACHES], ["python3", REACHES.replace("exec /bin/sh", `{ echo 'command() { [ "$2" != nc ]; }'; cat; } | /bin/sh`)]] as const) test.skipIf(!has(by))(`its Chrome is handed an address as a second start of it would, which stands in no list of programs: by ${by}`, () => withSsh(does, async ({ dir, reaches }) => {
     const { program, data, socket } = stands(dir), heard = Promise.withResolvers<string>(), args = [`--profile-directory=${ODD}`, "--new-window", "chrome-extension://it/connect.html?token=a%20key&more='$(touch pwned)'"];
     const chrome = createServer((line) => { line.once("data", (data) => { heard.resolve(data.toString()); line.end("ACK"); }); }).listen(socket), there = await reaches({ program, data });
@@ -307,14 +230,13 @@ env() { for one; do shift; case $one in */open) one='${dir}/open' ;; esac; set -
   }));
 });
 
-describe.skipIf(!has("ip", "ifconfig"))("this PC itself", () => {
+describe("this PC itself", () => {
   test("is reached without ssh, by a port of its own that leads to the socket here, both ways and whole", () => withSsh(REACHES, async ({ dir, asked, reaches }) => {
     const says = Buffer.alloc(3_000_000, "to them "), answers = Buffer.alloc(5_000_000, "to us "), heard: Buffer[] = [], door = createServer({ allowHalfOpen: true }, (line) => { line.on("data", (part) => { heard.push(part); }).on("end", () => { line.end(answers); }); });
     await new Promise<void>((done) => { door.listen(join(dir, "own"), done); });
     const here = await reaches({ host: THIS_PC, data: "/nowhere", program: "/nowhere" });
     try {
       expect([await here.looks(), here.self, asked()]).toMatchObject([{ mac: process.platform === "darwin", there: false, open: false }, "", []]);
-      expect(await here.resolve("localhost")).toContain("127.0.0.1");
       const got: Buffer[] = [], line = createConnection({ host: "127.0.0.1", port: here.port, allowHalfOpen: true });
       const over = new Promise<void>((done) => { line.on("data", (part) => { got.push(part); }).on("end", done); });
       line.end(says);
@@ -350,11 +272,11 @@ ${there ? `${passes} | /bin/sh` : `/bin/sh | ${passes}`}'`;
     let there: Awaited<ReturnType<typeof far>>;
     try { there = await reaches(); } catch (error) { return [(error as NotReached).why]; }
     const is = ["it is there"];
-    for (const ask of [() => there.looks(), () => there.resolve("localhost"), () => there.opens(), () => there.looks()]) is.push(await whyOf(ask()) as string);
+    for (const ask of [() => there.looks(), () => there.looks(), () => there.opens(), () => there.looks()]) is.push(await whyOf(ask()) as string);
     await there.ended;
     return is;
   };
-  test.skipIf(!has("setsid") || !has("ip", "ifconfig"))("after each line that it has said, or that was said to it", async () => {
+  test.skipIf(!has("setsid"))("after each line that it has said, or that was said to it", async () => {
     const answers = ["it is there", "it did", "it did", "it did", "it did"], data = "/nowhere", program = "/bin/true";
     for (let lines = 0; lines < answers.length; lines += 1) await withSsh(cuts(lines, false), async ({ reaches }) => {
       expect(await asks(() => reaches({ program, data }))).toEqual(lines === 0 ? ["silent"] : [...answers.slice(0, lines), ...answers.slice(lines).map(() => "silent")]);

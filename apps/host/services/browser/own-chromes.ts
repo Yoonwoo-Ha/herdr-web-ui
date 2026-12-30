@@ -384,7 +384,7 @@ export class OwnChromes {
     if (!one) throw new BrowserPanelRefused("browser_own_none");
     if (this.paused.has(one.chrome.id)) throw new BrowserPanelRefused("browser_own_paused");
     const who = this.who(pane), asking = this.asking.get(who.terminal), yes = one.yes.find((its) => isAgent(its, who));
-    if (!this.options.sites({ resolve: async () => [], networks: () => [] }).named(url)) throw new BrowserPanelRefused("browser_own_address");
+    if (!this.options.sites.named(url)) throw new BrowserPanelRefused("browser_own_address");
     // one that nobody can tell opens another page by the yes to its turn
     if (!yes || (who.conversation === null ? !yes.turn || (yes.turn !== "on" && yes.about !== url) || isOther(yes, who) : !isSame(yes, who))) await this.asks(one, who, url, gone);
     // what they are asked for another conversation stands: this one may be heard of late

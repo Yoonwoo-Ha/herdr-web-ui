@@ -5,10 +5,6 @@
 import { sites } from "../../packages/browser/sites.ts";
 import { EXTENSION_PATH } from "../../packages/protocol/browser-control.ts";
 
-/** Devices of a tailnet have this name, the PC of an Ovis among them, and with Funnel by an address of the internet. */
-export const TAILNETS = "ts.net";
-/** Nobody has a name of the internet that ends so, and could have it lead wherever they like. */
-const OWN_NAMES = [TAILNETS, "local", "lan", "internal", "home.arpa", "localhost"];
 /** An address has so long to answer. */
 const ANSWERS_MS = 4_000;
 
@@ -21,5 +17,5 @@ export async function whereIs(at: string, fetches: (address: URL, how: RequestIn
   const [local, loopback, open] = await Promise.all([answers("local"), answers("loopback"), answers("public")]);
   if (open) return "public";
   if (!local && !loopback) return "silent";
-  return new URL(at).protocol === "http:" && sites({ answers: async () => undefined }, { homes: OWN_NAMES }).named(at) ? "public" : "near";
+  return new URL(at).protocol === "http:" && !sites().near(at) ? "public" : "near";
 }

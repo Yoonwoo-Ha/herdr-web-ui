@@ -727,7 +727,7 @@ export const OWN_CHROME_WAYS: Ways = {
     await see(page.locator(".opened").getByText("Using your Chrome on macbook"));
     await open(PLACE);
     await see(page.getByText("Claude Code is using it"));
-    for (const [why, says] of [["there", /^This page ended in the Chrome on macbook: .* are yours to close\.$/], ["closed", "The Chrome on macbook was closed, and this page with it."], ["near", /^In your own Chrome Ovis opens sites of the internet alone/], ["warned", /^The Chrome on macbook warns of this site/], ["away", /^macbook did not answer for a long time/]] as const) {
+    for (const [why, says] of [["there", /^This page ended in the Chrome on macbook: .* are yours to close\.$/], ["closed", "The Chrome on macbook was closed, and this page with it."], ["near", /^In your own Chrome Ovis does not open itself/], ["warned", /^The Chrome on macbook warns of this site/], ["away", /^macbook did not answer for a long time/]] as const) {
       browser.ends({ chrome: "macbook", why });
       await see(page.getByText(says));
     }

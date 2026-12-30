@@ -5,10 +5,12 @@
  */
 import { aside, type Message } from "../../packages/browser/cdp.ts";
 import { Gate } from "../../packages/browser/gate.ts";
-import { sites, type SitesOptions } from "../../packages/browser/sites.ts";
+import { sites } from "../../packages/browser/sites.ts";
 import { REATTACH_MS, type Standing, Tabs } from "./tabs.ts";
 
-export interface VisitOptions extends SitesOptions {
+export interface VisitOptions {
+  /** names of the PC whose agents these are */
+  readonly homes?: readonly string[];
   /** has a message go to whoever drives the pages */
   readonly says: (message: Message) => void;
   /** told once no page is left, and as the window goes without one. `byPerson`: whoever sits here has ended it all */
@@ -22,9 +24,9 @@ export class Visit {
   private readonly gate: Gate;
   private readonly begun: Promise<unknown>;
 
-  constructor({ says, empties, has, ...options }: VisitOptions) {
+  constructor({ says, empties, has, homes }: VisitOptions) {
     const tabs = this.tabs = new Tabs(has);
-    this.gate = new Gate(tabs.cdp, sites({ answers: (origin) => tabs.answers(origin) }, options), says, empties, { made: new Map(), changed() { /* what stands is known by its tabs */ } }, REATTACH_MS);
+    this.gate = new Gate(tabs.cdp, sites({ homes }), says, empties, { made: new Map(), changed() { /* what stands is known by its tabs */ } }, REATTACH_MS);
     this.begun = tabs.opens().then(() => this.gate.begins());
     // each call says so itself
     this.begun.catch(() => undefined);

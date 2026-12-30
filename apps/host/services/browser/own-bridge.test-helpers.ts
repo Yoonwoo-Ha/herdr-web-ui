@@ -132,7 +132,7 @@ export async function extension({ way, its: { public_key: key } }: { readonly wa
   const ovis = new Ovis({ at: AT, key, name: "?", as: "Mina's MacBook" }, {
     dials: (address) => is.dials(address), keys: async () => { await is.finds; return pair; }, about: async () => VERSION, stalls: new Stalls(() => Date.now() + is.stood), changed: () => undefined, over: () => { is.over = true; }, waits: { ...THERE, ...waits },
     visits: ({ says, empties }) => {
-      const { chrome, window, stands } = own.opens(), gate = new Gate(chrome, { named: () => true, leads: async () => true, came: () => true }, says, empties, { made: new Map(), changed: () => undefined }), begun = gate.begins();
+      const { chrome, window, stands } = own.opens(), gate = new Gate(chrome, { named: () => true, near: () => false }, says, empties, { made: new Map(), changed: () => undefined }), begun = gate.begins();
       return { takes: (message) => { void begun.then(() => { gate.takes(message); }); }, stands, closes: async () => { await gate.closes(); window.closes(); } };
     },
   } satisfies OvisOptions);

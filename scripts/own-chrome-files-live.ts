@@ -40,7 +40,7 @@ try {
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   const there = new Cdp((message) => { const text = JSON.stringify(message); sent.push(text); socket.send(text); });
   socket.onmessage = ({ data }) => { there.hears(String(data)); };
-  const { gate, openPage } = ownBrowser({ mac: false, gate: (says) => new Gate(there, { named: () => true, leads: async () => true, came: () => true }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
+  const { gate, openPage } = ownBrowser({ mac: false, gate: (says) => new Gate(there, { named: () => true, near: () => false }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
   assert.equal(await gate.begins(), true);
   const page = await openPage({ onFrame: () => undefined, onExit: () => undefined });
   page.looked(true);

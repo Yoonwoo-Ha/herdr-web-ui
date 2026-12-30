@@ -5,7 +5,7 @@
 import "./jitless.ts";
 import { aside, inTime } from "../../packages/browser/cdp.ts";
 import { forgetsKey, has, keeps, keyFor, left, ovises } from "./keep.ts";
-import { TAILNETS, whereIs } from "./near.ts";
+import { whereIs } from "./near.ts";
 import { type Known, Ovis } from "./ovis.ts";
 import type { Failed, FromWindow, FromWorker } from "./said.ts";
 import { clears, type Standing } from "./tabs.ts";
@@ -79,7 +79,7 @@ function made(known: Known): Ovis {
       // from its first moment on, though it has no window yet
       visits.set(its, { of: ovis, tabs: [] });
       return new Visit({
-        ...options, homes: [new URL(known.at).hostname, TAILNETS],
+        ...options, homes: [new URL(known.at).hostname],
         has: (tabs) => {
           if (tabs.length > 0) visits.set(its, { of: ovis, tabs }); else visits.delete(its);
           tells();

@@ -17,7 +17,7 @@ export const zh: Words = {
     saving: ({ name }) => `正在保存 ${name}…`, saved: ({ name, folder, pc }) => `${name} 已保存到 ${pc}${folder && ` 的 ${folder}`}`, unsaved: ({ name, pc }) => `无法将 ${name} 保存到 ${pc}`,
     large: ({ name, most }) => `${name} 超过 ${most / 2 ** 30} GB，未保存`, many: ({ most }) => `页面一次最多可以保存 ${most} 个文件。要继续保存，请在页面上再按一次`,
     windows: ({ most }) => `页面最多可以打开 ${most} 个窗口。要再打开，请先关闭一个`, anew: ({ pc }) => `${pc} 的 Ovis 浏览器已重新设置。之前登录过的网站，请再登录一次`,
-    near: () => "已关闭一个窗口：在你自己的 Chrome 中只能打开互联网上的网站", warned: ({ pc }) => `已关闭一个窗口：${pc} 上的 Chrome 对该网站发出警告。如确有需要，请直接在那个 Chrome 中打开`,
+    near: () => "已关闭一个窗口：在你自己的 Chrome 中不会打开 Ovis 页面", warned: ({ pc }) => `已关闭一个窗口：${pc} 上的 Chrome 对该网站发出警告。如确有需要，请直接在那个 Chrome 中打开`,
   },
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
     const what = name ? `“${name}”` : "";
@@ -43,6 +43,6 @@ export const zh: Words = {
   notStarted: (name) => `无法在那台电脑上启动 ${name}。原因记录在那台电脑的 Ovis 日志中。`,
   failed: {
     browser: "无法在那台电脑上启动浏览器。请检查是否安装了 Chrome、Edge 或 Brave。", full: "那台电脑打开的页面已达上限。请先关闭一个。", address: "这不是网页地址。例如 example.com。",
-    gone: "页面已关闭。", stuck: "页面没有响应，因此暂时不再向它发送内容。", file: "未能把该文件交给页面。请检查文件是否存在，以及 Ovis 是否可以打开它。", chrome: "你自己的 Chrome 暂时没有响应。原因可在 Ovis 的设置中查看。", near: "在你自己的 Chrome 中只能打开互联网上的网站，不会打开你的电脑或网络中的地址。", failed: "未能成功。请重试。",
+    gone: "页面已关闭。", stuck: "页面没有响应，因此暂时不再向它发送内容。", file: "未能把该文件交给页面。请检查文件是否存在，以及 Ovis 是否可以打开它。", chrome: "你自己的 Chrome 暂时没有响应。原因可在 Ovis 的设置中查看。", near: "在你自己的 Chrome 中不会打开 Ovis 页面，因为 Agent 可能会在那里自己批准自己。", failed: "未能成功。请重试。",
   },
 };

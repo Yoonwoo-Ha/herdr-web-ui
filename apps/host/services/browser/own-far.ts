@@ -8,9 +8,8 @@
  *
  * This PC may have their Chrome, too. The shell and the port are here then, and all else is the same.
  */
-import { type AddressInfo, createConnection, createServer, isIP, type Server } from "node:net";
+import { type AddressInfo, createConnection, createServer, type Server } from "node:net";
 import * as z from "zod/mini";
-import type { Place } from "../../../../packages/browser/sites.ts";
 import type { OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
 import { inTime } from "./chrome-cdp.ts";
 import { EXTENSION } from "./own-extension.ts";
@@ -66,7 +65,7 @@ export interface Found {
   readonly profiles: ReadonlyMap<string, string>;
 }
 
-export interface Far extends Place {
+export interface Far {
   /** the port there that leads here */
   readonly port: number;
   looks(): Promise<Found>;
@@ -82,8 +81,6 @@ export interface Far extends Place {
 }
 
 const ANSWERS_MS = 15_000;
-/** A line of `ifconfig` or of `ip` that has an address, and what it says of that: the address, the other end of a line from one point to another, and the bits of both. */
-const ADDRESS = /^(?:\d+: \S+)?\s+inet6? (.*)/, NETWORK = /^([\d.:a-f]+)(?:%[^\s/]+)?(?: (?:peer|-->) ([\d.:a-f]+)(?:%[^\s/]+)?)?(?:\/(\d+)| netmask 0x([\da-f]{1,8})| prefixlen (\d+))(?=\s|$)/;
 const coded = (given: string, from: "utf8" | "base64", to: "utf8" | "base64"): string => Buffer.from(given, from).toString(to);
 const Profiles = z.record(z.string(), z.object({ name: z.string(), gaia_given_name: z.optional(z.string()), is_using_default_name: z.optional(z.boolean()) }));
 /** As Chrome names them itself: by who is signed in there, and by the profile's own name where they gave it one, or are in two. */
@@ -94,19 +91,6 @@ function called(given: string): Map<string, string> {
       [profile, !whose || whose === name ? name : plain && all.filter(([, other]) => other.gaia_given_name === whose).length === 1 ? whose : `${whose} (${name})`]));
   } catch { return new Map(); }
 }
-/** None, as a number, where it is not one run of ones. */
-const bitsOf = (mask: string): number => { const bits = 32 - Math.log2(2 ** 32 - parseInt(mask, 16)); return Number.isInteger(bits) ? bits : NaN; };
-/** The networks that such a line says, each as an address and its bits. An agent could not be kept out of one that is not understood, so that fails. */
-function networksOf(line: string): string[] {
-  const [, given] = ADDRESS.exec(line) ?? [];
-  if (given === undefined) return [];
-  const [, own = "", other, bits, mask, prefix] = NETWORK.exec(given) ?? [], ends = other === undefined ? [own] : [own, other], family = isIP(own), most = family === 4 ? 32 : 128;
-  const its = mask === undefined ? Number(bits ?? prefix) : bitsOf(mask);
-  if (family === 0 || ends.some((end) => isIP(end) !== family) || !(its <= most)) throw new NotReached("system", "it says of a network what is not understood");
-  // one of all addresses is that address alone
-  return ends.map((end) => `${end}/${its || most}`);
-}
-
 /**
  * What the shell does there. It is given on the connection, as all that it is asked: `<number> <what> <for what>`. Each answer is one
  * line, which begins with `mark`: what else the computer says as somebody comes is none.
@@ -144,9 +128,7 @@ look() {
   # what the profiles are called, without the addresses of their accounts. Some an echo makes other signs of a backslash
   printf 'profiles %s\\n' "$(sed -nE 's/"(user_name|gaia_name|gaia_id)":"([^"\\\\]|\\\\.)*"/"\\1":""/g; s/.*"info_cache":(\\{.*\\}),"last_active_profiles".*/\\1/p' "$data/Local State")"
   for one in "$data"/*/Extensions/${EXTENSION}/*/manifest.json; do [ -f "$one" ] && echo "has \${one#"$data"/}"; done
-  networks
 }
-networks() { echo networks; if [ "$system" = Darwin ]; then ifconfig; else ip -o address; fi; }
 # not every Linux has nc
 hand() {
   at=$(readlink "$data/SingletonSocket")
@@ -161,15 +143,12 @@ start() {
   # it lasts as long as any program of it, as Chrome starts itself anew for an update
   else systemd-run --user --collect -p StandardOutput=null -p StandardError=null systemd-run --user --scope --collect "$program"; fi
 }
-name() { if [ "$system" = Darwin ]; then dscacheutil -q host -a name "$1" | sed -n 's/^ip.*_address: //p'; else getent ahosts "$1" | cut -d ' ' -f 1; fi; }
 self "$its" | says 0
 while read -r id what one; do
   case $what in
   look) look | says "$id" ;;
   hand) hand "$one" | says "$id" ;;
   start) start; echo | says "$id" ;;
-  name) { name "$one"; networks; } | says "$id" & ;;
-  networks) networks | says "$id" & ;;
   esac
 done
 } 2>/dev/null
@@ -257,20 +236,10 @@ export async function far({ host, socket, config, program, data, before, browser
   };
   const close = (): void => ssh.kill();
   port.promise.catch(() => undefined);
-  let networks: string[] = [];
-  /** It says so with each site that it is asked for, too: somebody may have carried it into another one since, or joined one from it. The lines that are left are what it was asked. */
-  const isIn = (answer: string): string[] => {
-    const all = answer.split("\n"), at = all.lastIndexOf("networks"), its = at < 0 ? [] : all.slice(at).flatMap(networksOf);
-    if (its.length === 0) throw new NotReached("system", "it does not say which networks it is in");
-    networks = its;
-    return all.slice(0, at);
-  };
-  /** what is looked up just now */
-  const looking = new Map<string, Promise<string[]>>();
   try {
     const [there, self] = await Promise.all([inTime(port.promise, ANSWERS_MS), asks(shell(mark, ...[program, data, here ? "" : before, its.app, its.folder, its.linux?.program, its.linux?.folder, its.runs].map((one = "") => coded(one, "utf8", "base64"))))]);
     const looks = async (): Promise<Found> => {
-      const all = isIn(await asks("look")), one = (word: string): string | undefined => all.find((line) => line.startsWith(`${word} `))?.slice(word.length + 1).trim() || undefined;
+      const all = (await asks("look")).split("\n"), one = (word: string): string | undefined => all.find((line) => line.startsWith(`${word} `))?.slice(word.length + 1).trim() || undefined;
       return {
         mac: one("system") === "Darwin", there: all.includes("there"), open: all.includes("open"), screen: all.includes("screen"), version: parseInt(one("version") ?? "0"), last: one("last"), profiles: called(one("profiles") ?? ""),
         having: new Map(all.flatMap((line) => { const [, profile, version] = /^has ([^/]+)\/Extensions\/\w+\/([^/_]+)/.exec(line) ?? []; return profile === undefined ? [] : [[profile, version!]]; })),
@@ -284,18 +253,6 @@ export async function far({ host, socket, config, program, data, before, browser
         if (!said.startsWith("ACK")) throw new Error("their Chrome does not answer");
       },
       async opens() { await asks("start"); },
-      networks: () => networks,
-      resolve(host) {
-        const inNumbers = isIP(host) !== 0;
-        if (!inNumbers && !/^[\w.-]+$/.test(host)) return Promise.resolve([]);
-        const before = looking.get(host);
-        if (before) return before;
-        const found = asks(inNumbers ? "networks" : "name", host).then(isIn).then((all) => inNumbers ? [host] : [...new Set(all.filter((one) => isIP(one) !== 0))]), over = (): void => { looking.delete(host); };
-        looking.set(host, found);
-        // whoever has that name may have it lead somewhere else a moment later
-        found.then(over, over);
-        return found;
-      },
     };
   } catch (error) {
     close();

@@ -12,7 +12,7 @@ import * as z from "zod/mini";
 import type { OwnChrome } from "../../../../packages/wire/v1.ts";
 import { OWN_BROWSERS, type OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
 import { Gate, type Standing } from "../../../../packages/browser/gate.ts";
-import type { Place, Sites } from "../../../../packages/browser/sites.ts";
+import type { Sites } from "../../../../packages/browser/sites.ts";
 import { aside, type Cdp, inTime } from "./chrome-cdp.ts";
 import { ROSTER_LAG_MS } from "./browser-panels.ts";
 import type { OpenPage } from "./controlled-page.ts";
@@ -67,7 +67,7 @@ export const WAITS = {
 export interface ChromeOptions {
   readonly far: (options: Pick<FarOptions, "host" | "socket" | "before" | "browser">) => Promise<Far>;
   readonly door: () => Door;
-  readonly sites: (place: Place) => Sites;
+  readonly sites: Sites;
   /** told as anything that is shown of it, or kept, is another */
   readonly changed: () => void;
   /** Told as nobody may use it any more without another yes: whoever sits there has ended what went on, or it has to be connected anew. `before`: but for whom they have let in since then. */
@@ -182,7 +182,7 @@ export class PersonsChrome {
   }
   /** They have said yes there: what is left of that is the key. The tab that they did it in goes, but nothing that they picked there themselves. */
   private async asks(chrome: Cdp, { far }: Way): Promise<string> {
-    const nobody = (): void => { /* nothing of it is kept, and there are no pages */ }, gate = new Gate(chrome, this.sites(), nobody, nobody, { made: new Map(), changed: nobody });
+    const nobody = (): void => { /* nothing of it is kept, and there are no pages */ }, gate = new Gate(chrome, this.options.sites, nobody, nobody, { made: new Map(), changed: nobody });
     const asks = async (): Promise<string> => {
       await gate.begins();
       const key = await keyOf(chrome);
@@ -234,14 +234,6 @@ export class PersonsChrome {
   private hands(far: Far, profile: string, ...args: string[]): Promise<void> {
     return far.hands([`--profile-directory=${profile}`, ...args]).catch((error: unknown) => { throw error instanceof NotReached ? error : new NoChrome("closed"); });
   }
-  /** Where an agent may go there, by what that computer says itself. */
-  private sites(): Sites {
-    return this.options.sites({
-      resolve: async (host) => await this.link?.far.resolve(host) ?? [],
-      networks: () => this.link?.far.networks() ?? [],
-    });
-  }
-
   /** It was not reached the last time, and may be by now. */
   async looks(): Promise<void> {
     if (this.is !== "away" || this.joining) return;
@@ -307,7 +299,7 @@ export class PersonsChrome {
       const cdp = await within(Promise.race([door.came, gone(way)]), this.waits.comes, "refused").catch((error: NoChrome) => { if (error.why === "refused") return this.silence(far, "refused"); throw error; });
       // the gate asks by it where a name leads
       const link: Link = this.link = { ...way, cdp };
-      const { gate } = this.own ??= ownBrowser({ mac: this.mac, gate: (says) => new Gate(cdp, this.sites(), says, (byPerson) => { this.rests(byPerson); }, standing) });
+      const { gate } = this.own ??= ownBrowser({ mac: this.mac, gate: (says) => new Gate(cdp, this.options.sites, says, (byPerson) => { this.rests(byPerson); }, standing) });
       if (!await gate.begins(cdp, resume, () => door.out(far.port, key)).catch(() => this.silence(far, "other"))) {
         this.lost();
         return false;

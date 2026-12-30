@@ -33,7 +33,7 @@ function theirs(is: { dots: number; behind?: number }) {
     if (method === "Page.getFrameTree") return answers({ frameTree: { frame: { id: sessionId!.slice(3), loaderId: "first", url: SITE } } });
     answers();
   });
-  const { gate, openPage } = ownBrowser({ mac: true, gate: (says) => new Gate(chrome, { named: () => true, leads: async () => true, came: () => true }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
+  const { gate, openPage } = ownBrowser({ mac: true, gate: (says) => new Gate(chrome, { named: () => true, near: () => false }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
   return Object.assign(its, {
     openPage, begins: () => gate.begins(),
     says: (method: string, params: Record<string, unknown>, page = 1) => chrome.takes({ method, params, sessionId: `on page-${page}` }),

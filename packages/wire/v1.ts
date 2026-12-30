@@ -607,7 +607,7 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           only so many pages at a time, that is no `address` of a web page, or the page or its pane is `gone`. Or it is
  *           `stuck`: the page has not answered for so long, and so much waits for it, that nothing more is taken just now. `file`: the
  *           page has none of the files that this viewer gave for the `file` of that id, which an older PC does not name. `chrome`:
- *           the person's own Chrome is not reached just now. `near`: it opens sites of the internet alone, and that is none
+ *           the person's own Chrome is not reached just now. `near`: that is an Ovis, which it does not open
  *   copied  the answer to the `copy` with its number `n`: "" where nothing is marked, null where that could not be read, as it
  *           is longer than a `text` may be or stands in a frame of another site
  *   act     what the page's agent does there, told as it begins and again with the same `n` once more is known of it, before
@@ -639,7 +639,7 @@ export const PageAct = z.object({
   across: z.optional(z.number()), down: z.optional(z.number()), front: z.optional(z.string()), document: z.optional(z.string()),
 });
 export type PageAct = z.infer<typeof PageAct>;
-/** Why a page is over that was in the person's own Chrome: `there` somebody has closed it or let go of it, that Chrome was `closed`, it was `away` for too long, the page had come to what is `near` it and no site of the internet, or Chrome `warned` of the site and let nobody on. */
+/** Why a page is over that was in the person's own Chrome: `there` somebody has closed it or let go of it, that Chrome was `closed`, it was `away` for too long, the page had come to an Ovis (`near`), or Chrome `warned` of the site and let nobody on. */
 export const PageEnded = z.object({ chrome: z.string(), browser: z.optional(z.string()), why: word(["there", "closed", "away", "near", "warned"], "there") });
 export type PageEnded = z.infer<typeof PageEnded>;
 /** One of the pages beside a pane, or a window of one that no agent has. */

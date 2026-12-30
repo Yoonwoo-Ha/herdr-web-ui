@@ -16,13 +16,13 @@ import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
 import { NoChrome, type PersonsChrome, type WAITS } from "./own-chrome.ts";
 import { ALWAYS_FILE, OWN_CHROMES_FILE, OwnChromes, PAUSED_FILE } from "./own-chromes.ts";
 import { extension, hello, stranger, wayTo } from "./own-bridge.test-helpers.ts";
-import { Computer, until, WARNED } from "./own-computer.test-helpers.ts";
+import { Computer, MINI, until, WARNED } from "./own-computer.test-helpers.ts";
 import { door } from "./own-extension.ts";
 import { THIS_PC } from "./own-far.ts";
 import { ownChromes } from "./own-reached.ts";
 import { conversation, pane, pc, talks } from "./roster.test-helpers.ts";
 
-const SHOP = "https://shop.test/", OTHER = "https://other.test/", NEAR = "https://near.test/", PLAIN = "http://plain.test/", AT = "their-mac", ONE = "w1:p1", TWO = "w1:p2";
+const SHOP = "https://shop.test/", OTHER = "https://other.test/", AT = "their-mac", ONE = "w1:p1", TWO = "w1:p2";
 const SOON: Partial<typeof WAITS> = { looks: 2, opens: 300, comes: 200, rests: 20, asks: 5, again: [2], closes: 500, answer: 40, lags: 0, tells: 20 };
 /** Two agents, each in a conversation. */
 const PANES: HerdrPane[] = [{ ...pane(ONE, "w1:t1", "term-a"), ...talks("one") }, { ...pane(TWO, "w1:t2", "term-b"), ...talks("two", "codex") }];
@@ -34,7 +34,7 @@ async function ovis(dir: string, { there = new Computer(), waits = {}, looks = c
   let machines = [pc(PANES)], now = machines, controls: BrowserControls;
   const panels = new BrowserPanels({ stateDir: dir, machines: () => machines });
   const chromes = new OwnChromes({
-    stateDir: dir, machines: () => machines, computers: async () => { await computers?.(); return [{ at: AT, name: "MacBook", detail: null }]; }, far: there.far, door, sites, waits: { ...SOON, ...waits },
+    stateDir: dir, machines: () => machines, computers: async () => { await computers?.(); return [{ at: AT, name: "MacBook", detail: null }]; }, far: there.far, door, sites: sites(), waits: { ...SOON, ...waits },
     ...isOpen && { bridge: { identity: () => loadRelayIdentity(dir), name: () => "home-pc" } },
     over: (...ends) => { controls.endsOwn(...ends); },
     halts: (chrome) => { controls.haltsOwn(chrome); },
@@ -283,7 +283,7 @@ exec /bin/sh
     await answers(ONE, false);
     expect([await refusal(starts(ONE)), said()]).toEqual(["browser_own_refused", undefined]);
     chromes.typed(ONE);
-    expect([await refusal(starts(ONE, "http://localhost:7317/")), said()]).toEqual(["browser_own_address", undefined]);
+    expect([await refusal(starts(ONE, "https://app.ovis.sh/")), said()]).toEqual(["browser_own_address", undefined]);
     await lets(ONE);
     // while it works there that says so itself
     expect([controls.drivenBy(ONE)?.url, said()]).toEqual([SHOP, undefined]);
@@ -305,36 +305,30 @@ exec /bin/sh
     expect([await refusal(starts(ONE)), chromes.asked(ONE)!.id === id]).toEqual(["browser_own_asked", false]);
   }, { answer: 10, stands: 60 }));
 
-  test("for a PC or a network of theirs nobody is even asked, and the page does not go there either", run(async ({ there, chromes, controls, starts, let: lets }) => {
-    const near = ["http://localhost:7317/", "http://192.168.0.1/", "https://app.ovis.sh/"];
-    for (const url of near) expect([url, await refusal(starts(ONE, url)), chromes.asked(ONE)]).toEqual([url, "browser_own_address", undefined]);
+  test("for Ovis itself nobody is even asked, and the page does not go there either. What else stands in their networks opens as any site does", run(async ({ there, chromes, controls, starts, let: lets }) => {
+    const never = ["https://app.ovis.sh/pc/1", "https://ovis.sh/"], near = ["http://localhost:3000/", "http://192.168.0.1/", "https://wiki.corp.internal/"];
+    for (const url of never) expect([url, await refusal(starts(ONE, url)), chromes.asked(ONE)]).toEqual([url, "browser_own_address", undefined]);
     const { panel, key } = await lets(ONE);
-    for (const url of near) expect([url, await refusal(controls.act(panel, key, { kind: "navigate", url }))]).toEqual([url, "browser_own_address"]);
-    expect([there.ours(), await refusal(controls.act(panel, key, { kind: "navigate", url: OTHER }))]).toEqual([["about:blank", SHOP], "it did"]);
-    // its name says nothing of that: it is found out there, and no page of it is left
-    expect(await refusal(starts(ONE, NEAR))).toBe("browser_own_address");
-    await until(() => there.ours().join() === ["about:blank", OTHER].join());
+    for (const url of never) expect([url, await refusal(controls.act(panel, key, { kind: "navigate", url }))]).toEqual([url, "browser_own_address"]);
+    for (const url of near) expect([url, await refusal(controls.act(panel, key, { kind: "navigate", url })), there.ours().at(-1)]).toEqual([url, "it did", url]);
   }));
 
   for (const [what, goes] of [
     ["by itself", async ({ there, controls, key, panel }) => {
-      there.leads(PLAIN);
+      there.leads(MINI);
       await until(() => controls.beside(ONE) === undefined);
       return controls.act(panel, key, { kind: "read" });
     }],
-    ["as the agent has it go there", ({ controls, key, panel }) => controls.act(panel, key, { kind: "navigate", url: PLAIN })],
-    ["as the agent begins there", ({ starts }) => starts(ONE, PLAIN)],
+    ["as the agent has it go there", ({ controls, key, panel }) => controls.act(panel, key, { kind: "navigate", url: MINI })],
+    ["as the agent begins there", ({ starts }) => starts(ONE, MINI)],
   ] satisfies [string, (given: Awaited<ReturnType<typeof ovis>> & { panel: string; key: string }) => Promise<unknown>][]) {
-    test(`a page that gets to a PC of theirs ${what}, though its name led to a site, is closed: the agent hears that it is not to go there again, whoever looks why, and the yes holds`, run(async (given) => {
+    test(`a page that gets to the Ovis of a PC of theirs ${what} is closed: the agent hears that it is not to go there again, whoever looks why, and the yes holds`, run(async (given) => {
       const { there, controls, is, starts, let: lets } = given, { panel, key } = await lets(ONE);
-      there.is.gets = "192.168.0.9";
       await expect(goes({ ...given, panel, key })).rejects.toMatchObject({ code: "browser_control_ended", message: BROWSER_CONTROL_END_REASONS.ownStrayed });
       expect([controls.endedBeside(ONE), is()!.panes]).toEqual([{ chrome: "MacBook", why: "near" }, [ONE]]);
-      await until(() => !there.ours().includes(PLAIN));
-      // it may go on elsewhere, there too once that is a site again
-      expect(await refusal(starts(ONE, OTHER))).toBe("it did");
-      there.is.gets = "93.184.215.14";
-      expect([await refusal(starts(ONE, PLAIN)), there.ours().at(-1)]).toEqual(["it did", PLAIN]);
+      await until(() => !there.ours().includes(MINI));
+      // it may go on elsewhere, and there it is known by now
+      expect([await refusal(starts(ONE, OTHER)), await refusal(starts(ONE, `${MINI}settings`))]).toEqual(["it did", "browser_own_address"]);
     }));
   }
 

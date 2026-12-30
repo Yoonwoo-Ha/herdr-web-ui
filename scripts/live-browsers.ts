@@ -51,7 +51,7 @@ export async function inBrowsers(goes: (browser: string, page: ControlledPage, o
         if (method === "Target.attachedToTarget" && sessionId === undefined && params?.targetInfo?.type !== "page") return;
         there.hears(String(data));
       };
-      const { gate, openPage } = ownBrowser({ mac: false, gate: (says) => new Gate(there, { named: () => true, leads: async () => true, came: () => true }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
+      const { gate, openPage } = ownBrowser({ mac: false, gate: (says) => new Gate(there, { named: () => true, near: () => false }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
       assert.equal(await gate.begins(), true);
       const page = await openPage({ onFrame: () => undefined, onExit: () => undefined });
       page.looked(true);

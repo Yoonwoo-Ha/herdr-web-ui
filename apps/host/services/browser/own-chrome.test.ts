@@ -14,7 +14,7 @@ function chromeOf({ there = new Computer(), kept = {}, waits = {}, awaited = tru
   const was: string[] = [], told = { ended: 0 };
   let runs = true;
   const chrome: PersonsChrome = new PersonsChrome({ id: ID, at: AT, name: NAME, ...kept }, {
-    far: (given) => runs ? far(given) : new Promise(() => undefined), door, sites, waits: { ...SOON, ...waits }, awaited: () => awaited, ended: () => { told.ended += 1; },
+    far: (given) => runs ? far(given) : new Promise(() => undefined), door, sites: sites(), waits: { ...SOON, ...waits }, awaited: () => awaited, ended: () => { told.ended += 1; },
     changed: () => { const now = `${chrome.is}${chrome.why ? ` ${chrome.why}` : ""}`; if (was.at(-1) !== now) was.push(now); },
   });
   return {
@@ -142,10 +142,14 @@ describe("a page in it", () => {
     await chrome.lets();
   });
 
-  test("goes only to the internet: not to Ovis, nor to a network of theirs", async () => {
+  test("goes wherever that Chrome gets to, but not to Ovis", async () => {
     const { chrome } = connected(), page = await opens(chrome);
-    for (const url of ["https://app.ovis.sh/", "http://192.168.0.1/", "http://localhost:7317/", "http://93.184.215.14:1@10.0.0.1/"]) await expect(page.navigate(url), url).rejects.toThrow("ERR_ACCESS_DENIED");
+    for (const url of ["https://app.ovis.sh/", "http://93.184.215.14:1@10.0.0.1/"]) await expect(page.navigate(url), url).rejects.toThrow("ERR_ACCESS_DENIED");
     expect(page.url()).toBe(SHOP);
+    for (const url of ["http://192.168.0.1/", "http://localhost:3000/"]) {
+      await page.navigate(url);
+      expect(page.url()).toBe(url);
+    }
   });
 
   test("a Chrome that is closed is opened first, as they would open it", async () => {
