@@ -44,6 +44,13 @@ it("has no line for messages while an editor that it opened has the terminal, th
   }
 });
 
+it("has no line for messages while Ctrl+R looks through what was sent before", () => {
+  const screen = readFileSync(new URL("recordings/0.180.0-editor.ansi", import.meta.url), "utf8"), shows = (row: string): string => screen.replace(/Save and close external.*/, row);
+  // the row that Codex 0.180.0 has there then, before and after somebody typed
+  expect(["reverse-i-search:", "reverse-i-search: tests"].map((row) => input(shows(row)))).toEqual([null, null]);
+  expect(input(shows("? for shortcuts").replace("say ok CONTROL", "$&\n  reverse-i-search: x"))).toBe("empty");
+});
+
 it("knows by its own count that commands run on", () => {
   const rests = (count: string): string => `• started.\n\n${count}\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
   expect(["  1 background terminal running · /ps to view · /stop to close", "  12 background terminals running · /ps…", "", "• 1 background terminal is what it needs"].map((count) => leaves(rests(count)))).toEqual([true, true, false, false]);

@@ -25,6 +25,8 @@ const KEYS = /^(?:press enter to confirm or esc to cancel|enter to submit [|]? ?
 const CUT = /^\s*\[… \d+ lines\]/;
 /** Under its input line, which stays on the screen, while a program that Ctrl+G opened has the terminal: whatever is typed goes to that one. It begins to write right behind these words. */
 const EDITOR = /^ {2}Save and close external\b/;
+/** In the same place while Ctrl+R looks through what was sent before: what is typed is looked for, and Enter takes what was found. */
+const SEARCH = /^ {2}reverse-i-search:/;
 /** Right over its input line, while it goes on with its work: questions that wait for no answer. It takes them away after half a minute, with the end of the turn and with the next message. */
 const ASIDE = /^ {2}\? (\d+) questions?(?: · \S+)?$/;
 
@@ -156,7 +158,7 @@ export function press(screen: Screen, { options, text, over }: Choice): Press | 
  */
 export function input(given: Screen): "empty" | "draft" | null {
   const screen = withoutDots(given), raw = screen.split(/\r?\n/), lines = linesOf(screen), [at, end] = composer(lines) ?? [];
-  if (at === undefined || lines.slice(end).some((line) => EDITOR.test(line))) return null;
+  if (at === undefined || lines.slice(end).some((line) => EDITOR.test(line) || SEARCH.test(line))) return null;
   const [mark, ...typed] = cells(raw[at]!).filter(({ char }) => char.trim());
   if (mark!.char === "!") return "draft";
   // blanks somebody typed stand in the place of its grey words
