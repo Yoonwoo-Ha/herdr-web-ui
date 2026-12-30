@@ -124,7 +124,7 @@ async function omoEffort({ page, pc, open }: Way): Promise<void> {
 export const AGENT_WAYS: Ways = {
   "OmO shows its thoughts and keeps the chosen effort at the box and in the picker on a phone": { walk: omoEffort },
   "OmO shows its thoughts and keeps the chosen effort at the box and in the picker on a PC": { ...DESK, walk: omoEffort },
-  "an agent at rest whose jobs go on in the background is shown as done, with no other sign, and has no Stop until it wakes": { ...DESK, async walk({ page, pc, open }) {
+  "an agent at rest whose jobs go on in the background has the ring of those and no count, and no Stop until it wakes; that it is done or has stopped comes first": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.another("pay", [{ type: "user", id: "ask", at: Date.now(), text: "Watch the build", files: [] }]);
     pc.change("pay", { agent: { id: "omo", name: "OmO" }, status: "working", since: Date.now() });
@@ -133,19 +133,31 @@ export const AGENT_WAYS: Ways = {
     const stop = page.getByRole("button", { name: "Stop", exact: true }), line = page.getByText("Working…");
     await see(stop);
     await see(line);
-    pc.change("pay", { status: "done", since: Date.now(), backgroundCount: 2 });
+    pc.change("pay", { status: "idle", since: Date.now(), backgroundCount: 2 });
     await gone(stop);
     await gone(line);
-    await gone(row.getByRole("img", { name: "Working", exact: true }));
-    // nor how many: in its row, over the pane and in its tab stands what stands there without them
-    for (const on of [row, tabs, page.locator("main")]) equal(await on.getByRole("img", { name: "Background" }).count(), 0);
+    await draws(row, ["Background: ring behind"]);
+    await see(tabs.getByRole("img", { name: "Background" }));
+    // but not how many
     equal(await row.getByText("2", { exact: true }).count(), 0);
     equal(await tabs.getByText("2", { exact: true }).count(), 0);
     await gone(page.locator('.agents section[aria-label="Working"]').getByText("결제 중복 막기"));
-    pc.change("pay", { status: "working", since: Date.now(), backgroundCount: 1 });
+    // what nobody has looked at yet is done first of all, and an error is no rest
+    pc.change("export", { backgroundCount: 1 });
+    pc.change("pay", { failed: true });
+    await draws(row, ["Stopped on an error: icon"]);
+    await draws(rowOf(page, "내보내기 버튼"), ["Done: point behind"]);
+    pc.change("pay", { status: "working", failed: undefined, since: Date.now(), backgroundCount: 1 });
     await see(stop);
     await see(line);
-    await see(row.getByRole("img", { name: "Working", exact: true }));
+    await draws(row, ["Working: turns"]);
+    // the last of them has ended
+    pc.change("pay", { status: "idle", since: Date.now(), backgroundCount: undefined });
+    await draws(row, ["-: ring faint"]);
+    // the list folded to its marks has the ring too
+    pc.change("pay", { backgroundCount: 1 });
+    await page.getByRole("button", { name: "Hide workspace list" }).click();
+    await draws(page.getByRole("navigation", { name: "Workspaces" }).getByRole("link", { name: "결제 중복 막기" }), ["Background: ring behind"]);
   } },
 
   "on a phone Antigravity reports its finish once across a watch, and still reports an error": { async walk({ page, pc, open }) {
@@ -199,8 +211,11 @@ export const AGENT_WAYS: Ways = {
       await page.reload();
       await all();
     }
+    // one at rest whose jobs go on has the sign of those
+    pc.change("retry", { status: "idle", background: undefined, backgroundCount: 1 });
+    await draws(tabs, ["Question: ×", "Done: ✓", "Background: ◐"]);
     // at rest one is seen and not heard, and a terminal has none
-    pc.change("retry", { status: "idle", background: undefined });
+    pc.change("retry", { backgroundCount: undefined });
     pc.put({ ...pc.entities.get("pane:export") as Pane, agent: null, status: "unknown" });
     await draws(tabs, ["Question: ×", "-: ○"]);
     await signed(page, SIGNS.herdr);

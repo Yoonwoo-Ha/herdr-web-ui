@@ -48,7 +48,7 @@ const OPENS = "hover:bg-row-hover aria-[current]:bg-row aria-[current]:font-semi
 export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, hide, newSpace }: ScreenProps & { chosen?: string | undefined; front?: string | undefined; hide?: (() => void) | undefined; newSpace: NewSpace }) {
   const pcs = shownOf(all), own = ownOf(all);
   // nobody knows what an agent does on a PC that is off
-  const panesOf = (pc: PcView, workspace: Workspace): Pane[] => panesNow(pc, workspace).map((pane) => isAway(all, pc) ? { ...pane, status: "idle", failed: false, background: false, since: undefined, context: undefined, plan: undefined } : pane);
+  const panesOf = (pc: PcView, workspace: Workspace): Pane[] => panesNow(pc, workspace).map((pane) => isAway(all, pc) ? { ...pane, status: "idle", failed: false, background: false, backgroundCount: undefined, since: undefined, context: undefined, plan: undefined } : pane);
   const sent = useSyncExternalStore(outbox.subscribe, outbox.items);
   const seen = useSyncExternalStore(read.subscribe, read.panes);
   useSyncExternalStore(placings.subscribe, placings.now);
@@ -120,7 +120,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, h
       const status = statusOf(each);
       // work that ended beside it does not hide that what it opens still works
       if (status === "done" && !each.pane.failed && each.workspace === workspace && statusOf(opens) === "working" && !opens.pane.background) return 5;
-      return troubleIn(sent, each) ? 0 : status === "blocked" ? 1 : each.pane.failed ? 2 : status === "done" ? 3 : status === "working" ? each.pane.background ? 4.5 : 4 : openIn(sent, each) ? 6 : 7;
+      return troubleIn(sent, each) ? 0 : status === "blocked" ? 1 : each.pane.failed ? 2 : status === "done" ? 3 : status === "working" ? each.pane.background ? 4.5 : 4 : status === "idle" && each.pane.backgroundCount ? 4.5 : openIn(sent, each) ? 6 : 7;
     };
     const those = [...twig ? [] : own, ...hidden].filter(({ pane }) => pane.agent).sort((a, b) => urgency(a) - urgency(b));
     // that a message did not arrive is no sign of how one stands, and the list of the agents may have that one folded away

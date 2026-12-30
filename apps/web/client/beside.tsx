@@ -97,7 +97,7 @@ function Strip({ pcs, read, chosen, open, plus, unfold, peeks }: StripProps & { 
                           <a href={linkTo(pc, pane.id)} title={name} aria-current={chosen === key ? "page" : undefined} className="group/pane relative grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-strong aria-[current]:bg-row aria-[current]:text-strong aria-[current]:shadow-control aria-[current]:hover:bg-row touch:size-11">
                             {pane.agent ? <Mark agent={pane.agent} size={16} tint="text-text" /> : <Terminal size={16} />}
                             <span className="sr-only">{name}</span>
-                            {pane.agent && !isAway(pcs, pc) && <span className="absolute right-0.5 bottom-0.5 grid h-3 min-w-3 place-items-center rounded-full bg-chrome bg-[linear-gradient(var(--row-hover),var(--row-hover))] group-hover/pane:bg-hover group-hover/pane:bg-none group-aria-[current]/pane:bg-row group-aria-[current]/pane:bg-none group-aria-[current]/pane:group-hover/pane:bg-row empty:hidden"><StatusSign status={standOf(seen, key, pane)} failed={pane.failed} background={pane.background} /></span>}
+                            {pane.agent && !isAway(pcs, pc) && <span className="absolute right-0.5 bottom-0.5 grid h-3 min-w-3 place-items-center rounded-full bg-chrome bg-[linear-gradient(var(--row-hover),var(--row-hover))] group-hover/pane:bg-hover group-hover/pane:bg-none group-aria-[current]/pane:bg-row group-aria-[current]/pane:bg-none group-aria-[current]/pane:group-hover/pane:bg-row empty:hidden"><StatusSign {...pane} status={standOf(seen, key, pane)} /></span>}
                           </a>
                         </li>
                       );

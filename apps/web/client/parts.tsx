@@ -71,10 +71,12 @@ const INKS: Record<Stands, string> = { idle: "text-done", working: "text-working
 /**
  * How a pane stands, as the one small sign the tabs and the list have for it, drawn as somebody chose. At rest Ovis has
  * none; one that others have for that is not told to a screen reader, which hears the same with all of them. `pill`: there
- * is room to say that it needs somebody, and nothing else there does.
+ * is room to say that it needs somebody, and nothing else there does. `backgroundCount`: so many jobs go on though it is
+ * ready for a message. At rest it has the sign of those; that it is done, asks or has stopped comes first.
  */
-export function StatusSign({ status, failed = false, background = false, pill = false }: { status: Status; failed?: boolean | undefined; background?: boolean | undefined; pill?: boolean }): ReactNode {
+export function StatusSign({ status, failed, background, backgroundCount, pill }: { status: Status; failed?: boolean | undefined; background?: boolean | undefined; backgroundCount?: number | undefined; pill?: boolean }): ReactNode {
   const signs = useSigns();
+  if (status === "idle" && !failed && backgroundCount) { status = "working"; background = true; }
   if (signs === "dots" || signs === "symbols") {
     const stands: Stands = failed ? "failed" : status === "working" && background ? "background" : status;
     const says = stands === "idle" || stands === "unknown" ? null : stands === "failed" ? t.stopped : stands === "blocked" ? t.question : t[stands];
