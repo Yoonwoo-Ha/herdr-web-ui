@@ -46,11 +46,11 @@ export class RevokeAllIntent {
   }
 
   /** Ordinary denials and the binding clear are durable. Only the unavailable listed registry remains. */
-  awaitListed(): void {
+  awaitListed(missing: boolean): void {
     writePrivateState(this.path, { ...JSON.parse(readFileSync(this.path, "utf8")), rows: [], listedOnly: true });
     this.targets = [];
     this.listedOnly = true;
-    this.problem = "Revoke all is waiting for account-devices.json: only this PC itself gets in until it is restored.";
+    this.problem = `Revoke all is waiting for account-devices.json: only this PC itself gets in until it is restored${missing ? ", this PC is added to an account again, or a device is paired at this PC" : ""}.`;
   }
 
   finish(write: (rows: readonly StoredDevice[]) => void): boolean {

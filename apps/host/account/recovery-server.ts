@@ -42,7 +42,7 @@ export function openPcAccountSocket(options: { readonly stateDir: string; readon
           return { error: "The account changed while devices were being revoked. Check this PC's current account." };
         }
         pendingProof = { account: action.account, server_id: action.server_id, bindingId };
-        return { revoked: removed.length };
+        return { revoked: removed.length, ...(devices.failsClosed ? { closed: devices.accountError } : {}) };
       }
       case "pc_proof": {
         if (pendingProof?.account !== action.account || pendingProof.server_id !== action.server_id) {

@@ -18,8 +18,8 @@
  * here: they are cheap to lose and would pay an fsync each time.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeSync, type Stats } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, closeSync, existsSync, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeSync, type Stats } from "node:fs";
+import { basename, dirname } from "node:path";
 import { harmlessGroups } from "./harmless-groups.ts";
 
 /**
@@ -74,7 +74,7 @@ export function privateStateRefusal(path: string, platform: NodeJS.Platform = pr
   return own(entry, path, false);
 }
 
-export const privateStateFs = { mkdirSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync };
+export const privateStateFs = { mkdirSync, openSync, writeSync, fsyncSync, closeSync, linkSync, renameSync, unlinkSync };
 
 /** Writes all of `bytes` to `fd`, however many writes it takes (from `position`, when given); `what` names it in the error. */
 export function writeAll(fd: number, bytes: Uint8Array, what: string, position?: number): void {
@@ -115,11 +115,25 @@ export function publishPrivateState(temporary: string, path: string, platform: N
  * writePrivateState for a file that is gone: one that is there again once the new bytes are flushed stays as it is, and
  * this throws. Only that look and the rename are left between the two: a rename that replaces nothing is not on every disk.
  */
-export function writeAbsentPrivateState(path: string, value: unknown): PrivateStateWrite {
-  const temporary = preparePrivateState(path, value);
+export function writeAbsentPrivateState(path: string, value: unknown, platform: NodeJS.Platform = process.platform): PrivateStateWrite {
+  const temporary = preparePrivateState(path, value, platform);
   try {
-    if (existsSync(path)) throw new Error(`${path} is there again`);
-    return publishPrivateState(temporary, path);
+    // A hard link publishes without replacing a destination another writer created after the
+    // existence check. Filesystems without hard links retain the older check-and-rename fallback.
+    if (platform !== "win32" && basename(path) === "account-devices.json") {
+      try {
+        privateStateFs.linkSync(temporary, path);
+        privateStateFs.unlinkSync(temporary);
+        return syncDirectory(dirname(path), platform);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+          throw error;
+        }
+        if (!["EOPNOTSUPP", "ENOSYS", "EPERM", "EXDEV"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      }
+    }
+    if (existsSync(path)) throw new Error(String(path) + " is there again");
+    return publishPrivateState(temporary, path, platform);
   } catch (error) {
     // Cleanup failures must not mask the write failure the caller has to see.
     try { privateStateFs.unlinkSync(temporary); } catch {}

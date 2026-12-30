@@ -16,8 +16,12 @@ export class DeviceAccountAdds {
 
   accountRows(): { members: number; unlinked: string[]; own_word: string[] } {
     const groups = this.accountGroups();
+    // the account's own devices stand in its list (account-devices.json), and those paired here before it in devices.json:
+    // one that is in both is one device
+    const members = this.state.devices.filter((d) => d.account !== undefined), held = new Set(members.map((d) => d.relay_public_key));
+    const listed = this.core.account() !== null && this.core.joinedRows?.account?.() === this.core.account() ? this.core.joinedRows.rows().filter((row) => row.state === "live" && !held.has(row.key)) : [];
     return {
-      members: this.state.devices.filter((d) => d.account !== undefined).length,
+      members: members.length + listed.length,
       unlinked: groups.unlinked.map((d) => d.id), own_word: groups.own_word.map((d) => d.id),
     };
   }

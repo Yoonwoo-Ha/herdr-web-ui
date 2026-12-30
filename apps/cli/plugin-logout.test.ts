@@ -39,6 +39,20 @@ describe("ovis logout", () => {
     expect(at.text()).toContain("This PC left Ovis account acct_1. 2 devices were revoked.");
   });
 
+  test("says why no device gets in, where the PC stays closed after the Revoke all", async () => {
+    const at = io({ answers: ["yes"] });
+    expect(await runLogout({ ...at.value, send: async () => ({ revoked: 0, closed: "Revoke all is waiting." }), label: "desk", account: inAccount, leave: async () => true })).toBe(0);
+    expect(at.text()).toContain("No device gets in here yet. Revoke all is waiting.");
+  });
+
+  test("says that the revoked devices stay out after the next login, and how each comes back", async () => {
+    const at = io({ answers: ["yes"] });
+    await runLogout({ ...at.value, label: "desk", account: inAccount, leave: async () => true });
+    expect(at.text()).toMatch(/To join again: ovis login\nThe devices revoked here stay out after that\. On each, sign out of your Ovis account and in again/);
+    // a PC that never had the account's list knows only some of its devices, and the rest are not kept out
+    expect(at.text()).toContain("A device of your account that this PC does not know yet can use it once it joins again.");
+  });
+
   test("names the account in the short form ovis login uses, never its whole id", async () => {
     const at = io({ answers: ["no"] });
     await runLogout({ ...at.value, label: "desk", account: async () => ({ account: "acct_0123456789abcdef", members: 1, serverId }), leave: async () => false });
@@ -220,7 +234,7 @@ describe("ovis logout", () => {
       const before = challenges();
       const send = (fields: object) => askRecovery(pc.stateDir, fields);
       expect(await send(proof)).toHaveProperty("error");
-      expect(await send({ act: "revoke_all", account, server_id })).toEqual({ revoked: 1 });
+      expect(await send({ act: "revoke_all", account, server_id })).toMatchObject({ revoked: 1 });
       for (const payload of [{ act: "pc_proof" }, { ...proof, server_id: "bad" }, { ...proof, server_id: "0".repeat(32) }, { ...proof, account: "acct_2" }]) {
         expect(await send(payload)).toHaveProperty("error");
       }
@@ -289,7 +303,7 @@ describe("ovis logout", () => {
     try {
       const server_id = pc.app.context.services.relay.currentIdentity()!.server_id;
       const proof = () => askRecovery(pc.stateDir, { act: "pc_proof", account, server_id });
-      expect(await askRecovery(pc.stateDir, { act: "revoke_all", account, server_id })).toEqual({ revoked: 1 });
+      expect(await askRecovery(pc.stateDir, { act: "revoke_all", account, server_id })).toMatchObject({ revoked: 1 });
       let duplicate: unknown;
       duringChallenge = async () => {
         duringChallenge = undefined;

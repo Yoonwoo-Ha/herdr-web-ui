@@ -112,7 +112,7 @@ describe("the gate closing", () => {
     const root = mkdtempSync(join(dir, "off-listed-intent-"));
     const intent = new RevokeAllIntent(root, []);
     intent.begin([], new Date().toISOString(), 1, 2, null);
-    intent.awaitListed();
+    intent.awaitListed(true);
     const path = join(root, "revoke-all.json");
     const pending = readFileSync(path, "utf8");
     const store = new DeviceStore(root);

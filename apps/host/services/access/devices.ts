@@ -144,12 +144,14 @@ export class DeviceStore {
   /**
    * A person pairs a device at this PC, or adds it to their account, while its list is gone (DeviceStoreCore.lost): the PC
    * keeps a new one from here, empty and behind the closed gate, and tells the devices of the old one that it does not
-   * know them. Nothing is written while a devices.json is there: one put back since is read at the next start. Does
-   * nothing in any other state. A machine (the machine profile) starts a new one by itself, as its server starts: nobody
+   * know them. Nothing is written while a devices.json is there: one put back since is read at the next start. A Revoke all
+   * that waits for the account's missing list is over then too (DeviceRevocations.endListedWait). Does nothing in any
+   * other state. A machine (the machine profile) starts a new one by itself, as its server starts: nobody
    * is there to pair at, and it lets no stranger in, list or not.
    */
   startOver(): void {
     const { core } = this;
+    if (core.error === null) core.revocations.endListedWait();
     if (!core.lost) return;
     try { core.save([], this.state.gateClosedAt, writeAbsentPrivateState); }
     catch (error) {

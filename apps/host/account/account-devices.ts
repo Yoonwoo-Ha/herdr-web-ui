@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
 import { accountLabel } from "../../../packages/protocol/account-asker.ts";
 import type { SnapshotDevice, UsedReport } from "../../../packages/protocol/account-snapshot.ts";
-import { writePrivateState } from "../platform/private-state.ts";
+import { writeAbsentPrivateState, writePrivateState } from "../platform/private-state.ts";
 import { CLEARED, loadAccountDevices, type DevicesFile, type AccountRow, type AccountRowPorts, type AccountRowSource, type AccessAnswer, type DropReason, type ListCommit } from "./account-device-state.ts";
 export type { AccountRow, AccountRowPorts, AccountRowSource, AccessAnswer, DropReason, ListCommit } from "./account-device-state.ts";
 
@@ -37,6 +37,17 @@ export class AccountDeviceStore implements AccountRowSource {
   blocked(): string | null { return this.error; }
 
   missing(): boolean { return !existsSync(this.path); }
+
+  startOver(): boolean {
+    if (this.error !== null || !this.missing()) return false;
+    try { this.write(this.file, false, writeAbsentPrivateState); }
+    catch (error) {
+      // one put back while the new list was written stays, and is read at the next start
+      if (this.missing()) throw error;
+      return false;
+    }
+    return true;
+  }
 
   account(): string | null { return this.file.account; }
 
@@ -176,10 +187,10 @@ export class AccountDeviceStore implements AccountRowSource {
     if (this.error !== null) throw new Error(this.error);
   }
 
-  private write(next: DevicesFile, complete = false): void {
+  private write(next: DevicesFile, complete = false, save: typeof writePrivateState = writePrivateState): void {
     // A pre-upgrade hold or expired row is not evidence of current eligibility. Keep its state until a whole read replaces it.
-    if ((this.legacy && !complete) || next.devices.some(row => row.state !== "live")) writePrivateState(this.path, { v: 1, server_id: this.serverId, ...next });
-    else writePrivateState(this.path, { v: 2, server_id: this.serverId, ...next,
+    if ((this.legacy && !complete) || next.devices.some(row => row.state !== "live")) save(this.path, { v: 1, server_id: this.serverId, ...next });
+    else save(this.path, { v: 2, server_id: this.serverId, ...next,
       devices: next.devices.map(({ state: _state, hold_until: _until, approval: _approval, ...row }) => row) });
     this.file = next;
   }
