@@ -60,6 +60,24 @@ it("reads what pi, OmO and Antigravity run under their boxes", async () => {
   expect(agyRuns(await recorded("agy/recordings/1.6.3-changed.ansi"), {})).toEqual({ model: model("Gemini 4 Carbon"), effort: "high" });
   // also with nothing before it, or with what waits
   for (const name of ["input-draft-46", "input-queued"]) expect(agyRuns(await recorded(`agy/recordings/1.6.3-${name}.ansi`), {})).toEqual({ model: model("Claude Sonnet 5.5"), effort: "low" });
+  // and with what goes on besides, or what is left of a limit, behind it
+  for (const name of ["menu-over-tray", "tray-draft", "tray-focus", "tray-swarm"]) expect(agyRuns(await recorded(`agy/recordings/1.6.4-${name}-130.ansi`), {})).toEqual({ model: model("Gemini 4 Neon"), effort: "high" });
+  expect(agyRuns(await recorded("agy/recordings/1.6.3-edit.ansi"), {})).toEqual({ model: model("Claude Sonnet 5.5"), effort: "low" });
+  const box = "────────\n>\n────────", ran = (screen: string): string => { const { model, effort } = agyRuns(screen, null); return model ? `${model.name}/${effort}` : ""; };
+  for (const mode of ["", "auto · ", "accept-edits · "]) for (const more of ["", " ▇ 82%", " ▇ 82%(3h)", " resets 3h", " · 1 task(s) · /tasks", " · 2 tasks(s) · /tasks"]) {
+    expect(ran(`${box}\n? for shortcuts    ${mode}Gemini Neon · high${more}`)).toBe("Gemini Neon/high");
+  }
+  // a narrow pane leaves less room between, and cuts what stands at the left
+  expect(["esc to cancel   ", "esc to can  ", "      "].map((left) => ran(`${box}\n${left}Gemini Neon · high · 1 task(s) · /tasks`))).toEqual(Array(3).fill("Gemini Neon/high"));
+  // a mode is one word: with more before it, it is another row
+  expect(["", " · 1 task(s) · /tasks"].map((more) => ran(`${box}\n? for shortcuts    test cases · Release notes · high${more}`))).toEqual(["", ""]);
+  // its own row alone, and the last one of it: never a line of the person's own, a dialog or a command
+  const asks = "Question\n────────\n     Gemini Neon · high · 1 task(s) · /tasks\n> 1. Yes\n  2. No", keys = "\n↑/↓ Navigate · enter Select · esc Skip";
+  expect([`${await recorded("agy/recordings/1.6.3-ask-46.ansi")}\nmain · clean    CPU · high ▇ 82%`, asks, asks + keys, "● Ran metrics\n  ⎿     CPU · high ▇ 82%"].map(ran)).toEqual(["", "", "", ""]);
+  expect([`${asks}${keys}\nesc to cancel    Claude · low`, `${box}\n? for shortcuts    Neon · high · 1 task(s) · /tasks\nesc to cancel    Claude · low`, `${box}\n      Claude · low\nmain · clean    CPU · high`].map(ran)).toEqual(Array(3).fill("Claude/low"));
+  const began = performance.now();
+  expect(ran(`${box}\n${" ".repeat(50_000)}${"x".repeat(50_000)}`)).toBe("");
+  expect(performance.now() - began).toBeLessThan(1_000);
   // what their records said is the whole of it
   const known = { model: model("a/b", "b"), effort: "low" };
   expect([omoRuns(at("0.0%/128k (auto)", "x • high"), known), omoRuns(at("0.0%/128k (auto)", "x • high"), null)]).toEqual([known, {}]);

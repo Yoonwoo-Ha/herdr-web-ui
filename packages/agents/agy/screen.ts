@@ -146,6 +146,21 @@ function place(lines: readonly string[]): { from: number; end: number; more: boo
   return null;
 }
 
+const KEYS = /^ *(?:Keyboard: |↑\/↓ Navigate\b|enter Submit\b)/;
+/** What its status row says at the left. A narrow pane cuts that. */
+const isHint = (words = ""): boolean => words.length > 6 && ["? for shortcuts", "esc to cancel", "Press up to edit queued messages"].some((hint) => hint.startsWith(words));
+/**
+ * What its own status row says at the right. That row stands under its line, or under the keys of what lies over that, and nowhere
+ * else: the same words in a dialog, in what a command printed or in a status line of the person's own are none of it.
+ */
+export function status(screen: Screen): string | null {
+  const lines = linesOf(screen), over = lines.findLastIndex((line) => /^─{8,}$/.test(line) || KEYS.test(line));
+  if (over < 0 || !KEYS.test(lines[over]!) && !place(lines)) return null;
+  const rows = lines.slice(over + 1).filter(Boolean).map((line) => line.split(/ {2,}/));
+  // with nothing at the left it is the first one
+  return (rows.findLast((parts) => isHint(parts.find(Boolean))) ?? rows.slice(0, 1).find(([left]) => left === ""))?.at(-1) ?? null;
+}
+
 export function input(screen: Screen): "empty" | "draft" | null {
   const typed = written(screen);
   return typed === null ? null : typed === "" ? "empty" : "draft";

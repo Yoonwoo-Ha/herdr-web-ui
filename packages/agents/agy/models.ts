@@ -1,14 +1,13 @@
 import type { Models, Runs } from "../../wire/v1.ts";
 import type { Screen } from "../agent.ts";
 import { askProgram, keptList, literal, type ModelChoice } from "../models.ts";
+import { status } from "./screen.ts";
 
 const LEVELS = ["none", "minimal", "extra-low", "low", "medium", "high", "xhigh", "max"];
 
-/** The row under its box: `Gemini 4 Carbon · medium`. It writes the name alone, by which the list knows it. */
+/** Its status row at the right: `Gemini 4 Carbon · medium`, a mode in front of it, and behind it what else it tells. It writes the name alone, by which the list knows it. */
 export function runs(screen: Screen, recorded: Runs | null): Runs {
-  const footer = Bun.stripANSI(screen).split(/^─{8,}$/m).at(-1)!
-    .replace(/^ *Press up to edit queued messages(?= {2,}|$)/gm, "    ");
-  const [, name, level] = /^.*? {4,}(\S(?:(?! {4}).)*) · ([a-z-]+)\s*$/m.exec(footer) ?? [];
+  const [, name, level] = /^(?:[a-z][a-z-]* · )?([^·]*[^· ]) · ([a-z-]+)(?: |$)/.exec(status(screen) ?? "") ?? [];
   return name && LEVELS.includes(level!) ? { model: { id: name, name }, effort: level! } : recorded ?? {};
 }
 
