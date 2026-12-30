@@ -1053,7 +1053,7 @@ export const THUMB_WAYS: Ways = {
     await until(async () => { const under = (await foot.boundingBox())!.y - await bottom(); return under >= 8 && under <= 24; });
   } },
 
-  "what stands at the end of a terminal keeps clear of the home bar that lies over it, and leaves no room for one over another pane or the line at the foot of the page": { on: "chromium", device: { platform: "MacIntel", touch: 5 }, async walk({ page, pc, open }) {
+  "what stands at the end of a terminal keeps clear of the home bar that lies over it, and leaves no room for one over another pane or the line at the foot of the page (#943)": { on: "chromium", device: { platform: "MacIntel", touch: 5 }, async walk({ page, pc, open }) {
     pc.gone("question:q1", "tab:export-tab", "tab:retry-tab");
     pc.put({ ...pc.entities.get("workspace:checkout") as Workspace, panes: ["pay", "export", "retry"], tabs: ["pay-tab"] });
     for (const pane of ["pay", "export", "retry"]) pc.terminal(pane).print("$ ");
@@ -1084,7 +1084,7 @@ export const THUMB_WAYS: Ways = {
     }
   } },
 
-  "on a phone that is no higher than 700 px the only tab of a workspace takes no row, and the menu of the page has what that offers": { async walk({ page, pc, open }) {
+  "on a phone that is no higher than 700 px the only tab of a workspace takes no row, and the menu of the page has what that offers (#2622)": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const space = pc.entities.get("workspace:checkout") as Workspace, strip = page.getByRole("navigation", { name: space.name }), sheet = page.getByRole("dialog"), entry = (name: string): Locator => sheet.getByRole("button", { name, exact: true });
     // the part that has the menu of a tab comes last of all, and what leads to that is there before
@@ -1150,6 +1150,33 @@ export const THUMB_WAYS: Ways = {
     await until(() => names().length === 2);
     await gone(sheet);
     deepEqual([names(), await strip.count()], [["Tills", "Kiosk"], 0]);
+  } },
+
+  "where the only tab of a low phone has no row, the menu of the page makes a new one as the plus of that row would": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const space = pc.entities.get("workspace:checkout") as Workspace, strip = page.getByRole("navigation", { name: space.name }), sheet = page.getByRole("dialog"), entry = (name: string): Locator => sheet.getByRole("button", { name, exact: true });
+    const news = async (): Promise<string[]> => {
+      await tap(page.locator("main > header").getByRole("button", { name: "More" }));
+      await see(entry("Copy link"));
+      return (await sheet.getByRole("button").allTextContents()).filter((label) => label.startsWith("New tab"));
+    };
+    pc.put({ ...space, panes: ["pay"], tabs: ["pay-tab"] });
+    // one script for all three: of several nobody says which runs last
+    await page.addInitScript(() => { localStorage.setItem("ovis:new-session-agent", "codex"); localStorage.setItem("ovis:settings", JSON.stringify({ newTabButton: localStorage.getItem("plus") ?? "terminal" })); });
+    await page.setViewportSize({ width: 390, height: 600 });
+    for (const [chosenPlus, offered] of [["terminal", []], ["choose", []], ["agent", ["New tab with the last agent"]]] as const) {
+      if (chosenPlus !== "terminal") await page.evaluate((plus) => localStorage.setItem("plus", plus), chosenPlus);
+      await open("/pane/pay/chat");
+      await see(page.locator("[role=log]"));
+      equal(await strip.count(), 0);
+      deepEqual(await news(), ["New tab with agent…", ...offered, "New tab"], chosenPlus);
+    }
+    // a sheet takes no finger in its first half second
+    await page.waitForTimeout(600);
+    await tap(entry("New tab with the last agent"));
+    await until(() => pc.layouts.length === 1);
+    deepEqual(pc.layouts, [{ do: "new_tab", workspace: "checkout", start: { agent: "codex" } }]);
+    await see(strip);
   } },
 
   "nothing inside the list adds horizontal safe-area padding on a phone held sideways": { size: { width: 874, height: 402 }, async walk({ page, pc, open }) {

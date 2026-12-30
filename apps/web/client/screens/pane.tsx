@@ -40,7 +40,7 @@ import { t } from "../words.ts";
 import { nameOf as spaceOf, onOf } from "../workspaces.ts";
 import { Head } from "./head.tsx";
 import { Panes } from "./split.tsx";
-import { Strip, useLayout } from "./tabs.tsx";
+import { plusMakes, Strip, useLayout } from "./tabs.tsx";
 import type { Does } from "./talks.tsx";
 
 /** What a right click has for a tab and a pane; main.tsx fetches it after the first picture. */
@@ -244,6 +244,7 @@ export function PaneScreen(props: ScreenProps) {
       ...holdsUnsent ? [{ icon: ArchiveRestore, label: t.recoverUnsent, act: () => askUnsent(`${address}|${pane.id}`) }] : [],
       ...collie ? [] : [{ icon: Globe, label: t.webPage, href: linkTo(pc, pane.id, BROWSER) }],
       ...workspace && !pc.watch ? [{ icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) }] : [],
+      ...isLone && layout.may && plusMakes() === "agent" ? [{ icon: Bot, label: t.lastAgentTab, off: layout.begins, act: () => layout.begin() }] : [],
       ...isLone && layout.may ? [{ icon: Plus, label: t.newTab, act: () => void layout.change({ do: "new_tab", workspace: workspace!.id }) }] : [],
       ...isLone && (layout.may || own.length > 1) ? [{ icon: SquareTerminal, label: `${t.tab(1)}…`, act: () => asksMenu(document.querySelector("[data-title]")!) }] : [],
       ...narrow && pulls ? pullChoices(pulls, pc.watch ? undefined : (url) => openPulls({ of: home, url })) : [],

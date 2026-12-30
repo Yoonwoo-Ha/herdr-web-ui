@@ -4053,7 +4053,7 @@ export const TERMINAL_WAYS: Ways = {
     ok(!await isUp(), "a zoom is taken for it");
   } },
 
-  "in half of the screen the terminal in the app of an Android phone is as large as that, also while its line has the focus and no keyboard is up": { on: "chromium", device: ANDROID, size: { width: 412, height: 914 }, async walk({ page, pc, open }) {
+  "in half of the screen the terminal in the app of an Android phone is as large as that, also while its line has the focus and no keyboard is up (#6625)": { on: "chromium", device: ANDROID, size: { width: 412, height: 914 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // the only tab there, whose row goes while the window is so low
     pc.put({ ...pc.entities.get("workspace:checkout") as Workspace, panes: ["pay"], tabs: ["pay-tab"] });

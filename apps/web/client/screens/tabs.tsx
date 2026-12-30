@@ -266,6 +266,9 @@ function pastesNot(): void {
   addEventListener("mouseup", () => setTimeout(() => removeEventListener("paste", none, true)), { once: true, capture: true });
 }
 
+/** What the plus of the tabs makes. Where no agent was started here yet there is none to start: the form is opened then. */
+export const plusMakes = () => settings.newTab === "agent" && lastAgent() === "" ? "choose" : settings.newTab;
+
 /** The tabs of a workspace, one tap apart. A tab shows the pane of it that was looked at last. */
 export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { pcs: readonly PcView[]; pc: PcView; away: boolean; workspace: Workspace; pane: Pane; read: ScreenProps["read"]; layout: Layout; /** The menu of a tab is here, with all that can be done with it. */ asks: boolean }) {
   useLocks();
@@ -350,8 +353,7 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
   const of = useRef<Parameters<NonNullable<typeof part>["orders"]>[2]>(undefined);
   of.current = (id) => { const it = tabs.find(({ tab }) => tab.id === id); return it && { pcs: () => all.current, pc, workspace, layout, ...it }; };
   useEffect(() => part?.orders(row.current!, layout.may && ((...given) => put.current!(...given)), (id) => of.current!(id)), /* a tab that is held is another one in the next run */ [part, layout.may, countOf(pc)]);
-  // where none was started here yet there is none to start: the form is opened then
-  const plus = settings.newTab === "agent" && lastAgent() === "" ? "choose" : settings.newTab, makes = { terminal: t.newTab, choose: t.newAgentTab, agent: t.lastAgentTab }[plus];
+  const plus = plusMakes(), makes = { terminal: t.newTab, choose: t.newAgentTab, agent: t.lastAgentTab }[plus];
   return (
     <nav className="flex bg-chrome max-wide:flex-none max-wide:border-b max-wide:border-line wide:items-center" aria-label={workspace.name}>
       <div ref={row} onPointerEnter={useOrder.want} onFocus={useOrder.want}

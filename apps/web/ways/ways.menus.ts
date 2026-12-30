@@ -4197,7 +4197,7 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.typed, [`pay gets ${words}`, "pay gets something else"]);
   } },
 
-  "what an agent proposes to say next is taken on a phone by a finger that goes along the empty box, and by nothing else it does there": { async walk({ page, pc, open }) {
+  "what an agent proposes to say next is taken on a phone by a finger that goes along the empty box, and by nothing else it does there (#4251)": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const words = "run the tests", box = page.locator(".composer textarea");
     pc.change("pay", { status: "done", suggestion: words });
