@@ -75,7 +75,7 @@ async function colours({ page, pc, open }: Way): Promise<void> {
   }
   await goes("/pane/pay/changes");
   for (const [, path, word] of codes) {
-    await page.locator(`button[aria-label="${path}"]`).tap();
+    await page.locator(`li button[aria-label="${path}"]`).tap();
     await seen(page.getByLabel(path, { exact: true }).locator('[data-s="+"]'), word);
   }
 }
@@ -11979,7 +11979,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const boxes = page.locator("[data-box]:not([hidden])"), at = (line: string): string => `/pane/pay/file/${encodeURIComponent(path + line)}`;
     await see(boxes);
     await open(at(""));
-    await page.getByRole("button", { name: "Keep it here" }).click();
+    await boxes.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByText("Show on its own below", { exact: true }).click();
     await boxes.getByRole("button", { name: "Edit" }).click();
     // the other file of that name, which somebody still writes in, has kept its tab
     await field.nth(1).fill("first");
@@ -12354,7 +12355,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const chat = page.getByRole("log"), boxes = page.locator("[data-box]:not([hidden])"), refund = chat.getByRole("link", { name: "refund.ts" }), notes = chat.getByRole("link", { name: "notes.md" });
     for (let n = 0; n < 2; n++) { await tap(refund); await see(boxes.getByText(`this is ${deep}`)); await Bun.sleep(200); }
     deepEqual([await boxes.count(), await boxes.getByRole("button", { name: "Back" }).count()], [1, 0]);
-    await tap(boxes.getByRole("button", { name: "Keep it here" }));
+    await boxes.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByText("Show on its own below", { exact: true }).click();
     await tap(refund);
     await Bun.sleep(500);
     equal(await boxes.count(), 1);
@@ -12388,28 +12390,29 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.change("pay", { status: "working" });
     await until(async () => await field.inputValue() === "mine");
   } },
-  "boxes beside a pane on a PC: each file has a tab, a pinned one a place of its own, and all stand there after a reload": { size: { width: 1280, height: 800 }, async walk({ page, open }) {
-    const boxes = page.locator("[data-box]:not([hidden])"), names = () => boxes.locator("h2 > span").allTextContents(), stand = (...wanted: string[]) => until(async () => String(await names()) === String(wanted));
-    const tabs = boxes.getByRole("navigation", { name: "Open files" }), files = (...wanted: string[]) => until(async () => String(await tabs.locator("button:not([aria-label])").allTextContents()) === String(wanted)), tab = (name: string) => tabs.getByRole("button", { name, exact: true });
+  "boxes beside a pane on a PC: each file has a tab, a pinned one a place of its own, and all stand there after a reload": { size: { width: 1700, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, open }) {
+    const boxes = page.locator("[data-box]:not([hidden])"), names = () => boxes.locator("h2 > span, h2 button > span").allTextContents(), stand = (...wanted: string[]) => until(async () => String(await names()) === String(wanted));
+    const tabs = boxes.filter({ hasNot: page.getByRole("button", { name: "Do not keep it here" }) }).getByRole("navigation", { name: "Open files" }), files = (...wanted: string[]) => until(async () => String(await tabs.locator("button > span").allTextContents()) === String(wanted)), tab = (name: string) => tabs.getByRole("button", { name, exact: true });
     const openChanges = async (): Promise<void> => { await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click(); await page.getByRole("menuitem", { name: /^Changed files/ }).click(); };
     using served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<h1>Payments</h1><input aria-label=note>", { headers: { "content-type": "text/html" } }) });
     await open("/pane/pay");
     await page.getByRole("link", { name: "Files", exact: true }).click();
-    // a single one needs no tabs
+    // a single one is a tab too, in place of a title
     await stand("shop");
-    equal(await tabs.count(), 0);
+    await files("shop");
     await boxes.getByRole("link", { name: "README.md" }).click();
     await stand("README.md");
     await files("shop", "README.md");
     ok(page.url().endsWith("/pane/pay"));
     // pinned it stands beside the others, and what is opened from it is one of them
-    await boxes.getByRole("button", { name: "Keep it here" }).click();
+    await boxes.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByText("Show on its own below", { exact: true }).click();
     await stand("shop", "README.md");
     await boxes.getByRole("link", { name: "처음 답" }).click();
     await stand("README.md", "idempotency.ts");
     await openChanges();
     await stand("README.md", "Changed files 3");
-    await files("shop", "idempotency.ts", "Changes");
+    await files("shop", "idempotency.ts", "Changed files 3");
     // from one to the other nothing is lost
     await tab("idempotency.ts").click();
     await stand("README.md", "idempotency.ts");
@@ -12420,10 +12423,11 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await tab("idempotency.ts").click();
     equal(await boxes.getByRole("textbox", { name: "idempotency.ts" }).inputValue(), "half a thought");
     // the one that was looked at before comes once this one is closed
-    await tabs.getByRole("button", { name: "Close idempotency.ts" }).click();
+    await tabs.getByRole("button", { name: "Close", exact: true }).click();
     await stand("README.md", "Changed files 3");
+    await tab("shop").hover();
     await tabs.getByRole("button", { name: "Close shop" }).click();
-    await until(async () => await tabs.count() === 0);
+    await files("Changed files 3");
     // a page the PC serves, which is not loaded anew because another box closes
     await page.getByRole("button", { name: "More" }).first().click();
     await page.getByText("Web page").click();
@@ -12451,20 +12455,21 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.locator("main > header").getByRole("link", { name: "내보내기 버튼" }).click();
     await openChanges();
     await stand("README.md", `localhost:${served.port}`, "Changed files 3");
-    await files("Changes", "Changes");
+    await files("Changes", "Changed files 3");
     await openChanges();
-    await files("Changes", "Changes");
+    await files("Changes", "Changed files 3");
     // after a reload the tabs are there, and one of them is read once somebody looks at it
     await page.reload();
-    await files("Changes", "Changes");
-    await tabs.getByRole("button", { name: "Changes", exact: true }).first().click();
+    await files("Changes", "Changed files 3");
+    await tab("Changes").click();
     await stand("README.md", `localhost:${served.port}`, "Changed files 3");
     for (const left of [1, 0]) { await boxes.nth(2).getByRole("button", { name: "Close", exact: true }).click(); await until(async () => await page.locator("[data-box] h2", { hasText: "Changed files" }).count() === left); }
     await stand("README.md", `localhost:${served.port}`);
     // the list of the files that stands there already becomes that of the documents, where what changed leads to those
     await page.locator("main > header").getByRole("link", { name: "Files", exact: true }).click();
     const list = boxes.filter({ has: page.locator("h2", { hasText: "shop" }) }), face = (name: string) => list.getByRole("button", { name, exact: true });
-    await list.getByRole("button", { name: "Keep it here" }).click();
+    await list.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByText("Show on its own below", { exact: true }).click();
     equal(await face("Files").getAttribute("aria-pressed"), "true");
     await openChanges();
     await boxes.getByRole("link", { name: "Documents", exact: true }).click();
@@ -12652,9 +12657,9 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await find.inputValue(), "");
     ok(await find.evaluate((field) => field === document.activeElement));
     await box.getByRole("link", { name: "README.md" }).click();
-    await see(box.getByRole("heading", { name: /^README\.md ?\d+ B$/ }));
+    await see(box.getByRole("heading", { name: "README.md", exact: true }));
     // one that stands there from before takes the keys from nobody
-    await box.getByRole("button", { name: "Close README.md" }).click();
+    await box.getByRole("button", { name: "Close", exact: true }).click();
     await page.reload();
     await see(find);
     equal(await find.evaluate((field) => field === document.activeElement), false);
@@ -17978,18 +17983,17 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     };
     await open("/pane/pay/file/README.md");
     await settled();
-    await page.getByRole("button", { name: "Keep it here" }).hover();
+    await page.getByRole("button", { name: "Close", exact: true }).hover();
     await page.mouse.down();
     const here = page.waitForResponse(/\/v1\/files\?/);
     read.resolve();
     await (await here).finished();
     await Bun.sleep(300);
     await page.mouse.up();
-    await see(page.getByRole("button", { name: "Do not keep it here" }));
-    await see(page.getByRole("heading", { name: "checkout-api" }));
+    await until(async () => await page.locator("[data-box]").count() === 0);
     // where nothing tells of its end, as over a page within this one, the file comes all the same
     read = Promise.withResolvers();
-    await page.reload();
+    await open("/pane/pay/file/README.md");
     await settled();
     await page.getByText("Opening…").hover();
     await page.mouse.down();

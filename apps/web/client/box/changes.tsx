@@ -12,7 +12,7 @@ import { besides, type Find, findsOf, folded, patchOfNew } from "./diff.ts";
 import { Faces } from "./faces.tsx";
 import { branchesOf, linkToFile, lostBy, lostNow, nameOf, patchOf, SIGNS } from "./files.ts";
 import { FindBar } from "./find-bar.tsx";
-import { type BoxProps, Frame, Note, PART_OF_SWITCH, Switch } from "./frame.tsx";
+import { BoxMenu, type BoxProps, Frame, Note, PART_OF_SWITCH, Switch } from "./frame.tsx";
 import { keptRun, runOf } from "../run.ts";
 import { LineNotes } from "./line-notes.tsx";
 import { type Line, Lines, Parts } from "./lines.tsx";
@@ -82,7 +82,7 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
       <Patch key={JSON.stringify([changes.from, changes.to, file.was, file.path])} pc={pc} pane={pane} changes={changes} file={file} />
   </>;
   const tests = hides ? t.showTests : t.hideTests, folds = open ? t.foldAll : t.unfoldAll;
-  return <Frame icon={GitCompare} name={files?.length ? t.changedFiles(files.length) : t.changes} place={files?.length ? <Counts added={count("added")} removed={count("removed")} /> : undefined} {...ends}
+  return <Frame icon={GitCompare} name={files?.length ? t.changedFiles(files.length) : t.changes} place={files?.length ? <Counts added={count("added")} removed={count("removed")} /> : undefined} {...ends} tools={<BoxMenu more={ends.more} />}
     said={[main !== null && t.comparedWith(main), seen > 0 && t.seenOf(seen, files!.length), hidden > 0 && t.testsHidden(hidden)].filter(Boolean).join(" · ")}>
     <div className="flex flex-none flex-wrap items-center gap-x-1 gap-y-1.5 px-safe-2 py-2">
       <Faces pc={pc} pane={pane} on="changes" />

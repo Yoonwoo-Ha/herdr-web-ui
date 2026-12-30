@@ -19,7 +19,7 @@ export const ja: Words = {
   downloaded: { saved: "ダウンロードに保存しました。", again: "ファイルを受け取りました。もう一度「ダウンロード」を押してください。", too_large: "大きすぎてスマートフォンに保存できません。PC でダウンロードしてください。", update: "ファイルをダウンロードするには Ovis アプリを更新してください。", failed: "ファイルを保存できませんでした。" },
   lineAt: { added: (n) => `追加行 ${n}`, removed: (n) => `削除行 ${n}`, unchanged: (n) => `未変更行 ${n}` }, pickLine: "メモする行を選んでください。",
   pickByKeys: "矢印キーで選び、Enter で書きます。", addNote: "メモを追加", note: "メモ", aboutThisLine: "この行についてエージェントに伝えることは？", addToMessage: "次のメッセージに追加",
-  noteAdded: (chat) => `メモを追加しました。「${chat}」への次のメッセージの先頭に入ります。`, noteNotKept: "このデバイスにメモを保存できませんでした。", pin: "ここに固定", unpin: "固定を解除",
+  noteAdded: (chat) => `メモを追加しました。「${chat}」への次のメッセージの先頭に入ります。`, noteNotKept: "このデバイスにメモを保存できませんでした。", onItsOwn: "下に分けて表示", closeAll: "すべて閉じる", pin: "ここに固定", unpin: "固定を解除",
   widthOfBoxes: "枠の幅。ドラッグで変更、ダブルクリックで元に戻す", reload: "再読み込み", whichPage: "この PC でのアドレス", onlyLocalPages: "ここで開けるのは、localhost:5173 のようにこの PC が提供するページだけです。",
   notFramed: "このページは http のため、https で開いた Ovis の中にはブラウザーが表示しません。", onOtherPc: (name) => `このページは ${name} からしか開けません。`, inBrowserOf: (name) => `${name} のブラウザーで開く`, showsNoPage: (name) => `${name} の Ovis が古いため、ここにウェブページを表示できません。先にその PC の Ovis を更新してください。`, save: "保存", saving: "保存中…",
   notSaved: "保存できませんでした。", dropEdit: "変更を破棄しますか？", changedMeanwhile: "その間に PC でこのファイルが変更されました。どちらを残しますか？", yours: "自分の変更", onThePc: "PC の内容",

@@ -1,8 +1,13 @@
-import type { LucideIcon } from "lucide-react";
+import { Ellipsis, type LucideIcon } from "lucide-react";
 import { createContext, type PointerEventHandler, type ReactNode } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
+import { type Choice, More } from "../more.tsx";
 import { CARD, SMALL } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
+import { t } from "../words.ts";
+
+/** What the tab in sight says of its box: `title` is all of where it is, and `count` how much there is of it. */
+export interface InSight { name: string; icon: LucideIcon; title?: string | undefined; count?: ReactNode }
 
 /** What stands at the two ends of a box's title, by where it is shown: the way back on a phone, the pin and the cross on a PC. */
 export interface Ends {
@@ -19,6 +24,10 @@ export interface Ends {
   large?: (() => void) | undefined;
   /** Opens the box again that was closed last, where there is one. */
   reopen?: (() => void) | undefined;
+  /** The tabs that stand over it in place of its title. Its size and its place are in its menu then. */
+  rail?: ((shown?: InSight) => ReactNode) | undefined;
+  /** What its menu does with the box itself. */
+  more?: readonly Choice[];
   /** The address at which a link in it shows another file, where that is not a box of the pane. */
   linkFor?: (at: string) => string;
 }
@@ -26,14 +35,32 @@ export interface Ends {
 /** On a phone the page is the box, and its tools are those of a header. */
 export const TOOL = `${SMALL} max-wide:size-8.5 max-wide:text-text`;
 
+/** What can be done with the box itself, where what it shows has no menu of its own. */
+export const BoxMenu = ({ more = [] }: { more: Ends["more"] | undefined }): ReactNode => more.length > 0 && <More label={t.more} look={TOOL} trigger={<Ellipsis size={18} />} choices={more} />;
+
 /** The files that stand in the boxes of this workspace, by their paths, and whether each is in sight. */
 export const OpenFiles = createContext<ReadonlyMap<string, boolean>>(new Map());
 
 /** `covered`: something lies over it, as the open list on a phone. */
 export interface BoxProps { pc: PcView; pane: Pane; ends: Ends; covered?: boolean }
 
+/** The row over a box with tabs, which is no part of its card, as the tabs of the workspace are none of a pane's. The switch goes below where it would leave them no room. */
+export const Rail = ({ before, tabs, tools, after }: Pick<Ends, "before" | "after"> & { tabs: ReactNode; tools?: ReactNode }) => <header className="@container flex-none bg-chrome pb-0.75">
+  <div className="flex min-h-8.5 items-center @max-[389px]:has-[>nav]:flex-wrap @max-[389px]:has-[>nav]:gap-y-1 @max-[389px]:[&>nav]:order-last @max-[389px]:[&>nav]:basis-full @max-[389px]:[&>nav>*]:flex-1 @max-[389px]:[&>nav>*]:justify-center">
+    {before}{tabs}<span className="w-1 flex-none" />{tools}{after}
+  </div>
+</header>;
+
 /** A box that hangs on a pane: what it shows, by name and place, and its tools. On a phone a place without room beside the name is left out, and no crumb of it stays. */
-export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, before, after, onPointerDown, children }: Pick<Ends, "before" | "after"> & { icon: LucideIcon; name: string; /** Whether somebody is in it: one of which nobody asks that is lit as it is. */ on?: boolean; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; /** They stand where its name and its sign would, which one of them says already. */ tabs?: ReactNode; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => (
+export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, before, after, rail, onPointerDown, children }: Pick<Ends, "before" | "after" | "rail"> & { icon: LucideIcon; name: string; /** Whether somebody is in it: one of which nobody asks that is lit as it is. */ on?: boolean; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; /** They stand where its name and its sign would, which one of them says already. */ tabs?: ReactNode; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => rail ? (
+  <section className="box flex h-full min-h-0 min-w-0 flex-1 flex-col" aria-label={name} onPointerDown={onPointerDown}>
+    <Rail before={before} tabs={rail({ name, icon: Icon, title: whole, count: whole === undefined && place })} tools={tools} after={after} />
+    <div className={CARD}>
+      <p role="status" className="flex-none border-b border-hair px-safe-3 py-2 text-xs text-dim empty:hidden">{said}</p>
+      {children}
+    </div>
+  </section>
+) : (
   <section data-on={on || undefined} className={`box h-full min-h-0 min-w-0 flex-1 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
     <header className={`@container flex-none border-b border-hair pt-safe wide:pt-0 ${on ? "bg-tab" : "bg-chrome"}`}>
       {/* where a switch would leave no room for the name or the cross it stands below, on a small phone or in a narrow box */}
