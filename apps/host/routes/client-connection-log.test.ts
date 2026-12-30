@@ -38,6 +38,16 @@ describe("operator-local client diagnostic endpoint", () => {
     });
   });
 
+  it("writes down when a page had lost this PC and for how long, as apps/web/client/lost-line.ts tells it", async () => {
+    const lines: string[] = [], log = new ClientConnectionLog((line) => lines.push(line), () => 3000);
+    const events = [
+      { seq: 1, at: 1000, connection: 1, kind: "close", socket_state: null, visibility: "hidden", online: true, elapsed_ms: 604_800_000 },
+      { seq: 2, at: 2500, connection: 2, kind: "open", socket_state: null, visibility: "visible", online: true, elapsed_ms: 1500 },
+    ];
+    expect((await log.handle(request(body({ events })), "peer")).status).toBe(204);
+    expect((JSON.parse(lines[0]!) as { events: unknown }).events).toEqual(events);
+  });
+
   it("refuses arbitrary strings, oversized batches and malformed metadata without echoing it", async () => {
     for (const value of [body({ client_id: "private-credential" }), body({ target: "private-host" }), body({ events: Array(17).fill(body().events[0]) }), body({ events: [{ ...body().events[0], kind: "private-message" }] }), body({ events: [{ ...body().events[0], visibility: ["visible"] }] }), body({ events: [{ ...body().events[0], socket_state: 9 }] }), body({ events: [{ ...body().events[0], elapsed_ms: -1 }] })]) {
       const lines: string[] = [];

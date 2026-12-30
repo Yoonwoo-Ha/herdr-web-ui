@@ -325,6 +325,34 @@ try {
   assert.equal(desk.devices.account(), "acct_mine", "the PC itself is in the account");
   note("one press then brings the PC and this device into the account, and opens the new screens");
 
+  const returns = await device(), known = new Set(desk.devices.list(null).map(({ id }) => id));
+  await returns.page.goto(links(await desk.offer()));
+  await read(returns.page);
+  await button(returns.page, "Connect").tap();
+  await inNew(returns.page, wants.server_id);
+  for (const { id } of desk.devices.list(null)) if (!known.has(id)) desk.devices.revoke(id);
+  await returns.page.getByRole("alert").getByText("That PC has removed this device.").waitFor();
+  assert.equal(await button(returns.page, "Desk").count(), 0, "it is not offered to who is not signed in");
+  // the stand-in of the service takes the key of a sign-in here alone, by which the PC tells it from the pairing that it ended
+  const cors = { "access-control-allow-origin": APP };
+  await returns.context.route(`${ACCOUNT}/v1/devices/challenge`, (route) => route.request().method() === "POST" ? route.fulfill({ headers: cors, json: { challenge_id: "12".repeat(16), challenge: "register-this-sign-in" } }) : route.fallback());
+  await returns.context.route(`${ACCOUNT}/v1/devices`, async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    const { key } = request.postDataJSON() as { key: string }, token = (await request.headerValue("authorization"))!.replace(/^Bearer /, "");
+    await route.fulfill({ headers: cors, json: { key, no: fake.registerSessionKey(token, key, "Phone") } });
+  });
+  // the PC tells its account that it is there, as it does every five minutes. That it asks for a key that it does not know brings nothing just now
+  const { accountMailbox } = desk.app.context.services, readsFor = accountMailbox.pullForRefusedSignIn.bind(accountMailbox);
+  await accountMailbox.pull();
+  accountMailbox.pullForRefusedSignIn = async () => {};
+  await button(returns.page, "Sign in with GitHub").tap();
+  await returns.page.getByText("That PC cannot confirm your sign-in yet. This page tries again by itself.").waitFor();
+  accountMailbox.pullForRefusedSignIn = readsFor;
+  await accountMailbox.pull();
+  await inNew(returns.page, wants.server_id);
+  await returns.context.close();
+  note("a device that a PC has removed comes in again once it signs in to its account, by itself as soon as the PC has read of that, and not before");
 
   for (const [at, leads] of [["/#pcs", "/manifest.webmanifest"], [`/s/${wants.server_id}/next/#/`, `/s/${wants.server_id}/manifest.webmanifest`]] as const) {
     const named = await other.context.newPage();

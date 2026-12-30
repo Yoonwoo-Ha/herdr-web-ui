@@ -24,7 +24,7 @@ export type Refused = keyof typeof w.why;
 export const FAILURES: Readonly<Record<string, Refused>> = {
   forged: "forged", "identity-changed": "forged", "bad-offer": "damaged", "code-expired": "code", "pair-declined": "code", sign_in: "sign_in", account: "account", link: "link",
   "pc-offline": "off", "pc-unresponsive": "off", "pair-unanswered": "off", "relay-unreachable": "relay", "relay-refused": "relay", "new-devices-refused": "full", "pc-full": "full",
-  "pc-older": "older", "needs-update": "older", "app-older": "app_older", revoked: "removed",
+  "pc-older": "older", "needs-update": "older", "app-older": "app_older", revoked: "removed", "account-unreachable": "failed",
 };
 
 /** Something on the way to a PC changed what the two agree on for their security, so nothing was opened. It is final until somebody tries again: they are told it on a page of its own. */
@@ -46,8 +46,8 @@ export interface Entrance {
   readonly drop: () => void;
   /** `forget`: of one that this device was paired with. False where that is another pairing by now. */ readonly pcs: () => readonly { readonly id: string; readonly name: string; /** The beginning of its id, where another one is called the same. */ readonly tail?: string | undefined; /** It has a page of its own, and neither the account nor a pairing here has a part in it. */ readonly byAddress?: true; readonly forget?: () => Promise<boolean> }[]; readonly follow: (changed: () => void) => void;
   /** Whether that PC answers just now, without anything of it being opened; null where nobody can tell. */ readonly isOn: (id: string, signal: AbortSignal) => Promise<boolean | null>;
-  /** Each leads on, or says why not. `as` is the sign-in that the card named, or null for none. */
-  readonly visit: (id: string, signal: AbortSignal) => Promise<Ended>; readonly pair: (as: string | null, signal: AbortSignal) => Promise<Ended>; readonly open: (text: string, signal: AbortSignal) => Promise<Ended>;
+  /** Each leads on, or says why not. `as` is the sign-in that the card named, or null for none. `waits` hears that the PC cannot tell yet whether it lets this device in, and is asked again and again for some minutes. */
+  readonly visit: (id: string, signal: AbortSignal, waits: () => void) => Promise<Ended>; readonly pair: (as: string | null, signal: AbortSignal) => Promise<Ended>; readonly open: (text: string, signal: AbortSignal, waits: () => void) => Promise<Ended>;
   /** The page of this app in the store of its phone. */ readonly store?: string;
   /** Reads a QR code by the app's own camera. */ readonly scan?: (says: string) => Promise<string | null>;
 }
@@ -80,7 +80,7 @@ const Sheep = () => <img src="/icons/icon-192.png?v=sheep2" alt="" width="72" he
 
 function First({ to }: { to: Entrance }) {
   const [account, setAccount] = useState<Account | null>(), { again: renews } = useAsks(), [who, setWho] = useState<SignedIn | null>(), [pcs, setPcs] = useState(to.pcs), [asked, setAsked] = useState(to.asked);
-  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(to.manages), [notAdded, setNotAdded] = useState(to.notAdded), [forgets, setForgets] = useState<{ readonly name: string; readonly forget: () => Promise<boolean>; readonly byAddress: true | undefined; readonly busy: boolean } | null>(null), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null), [isUnread, setUnread] = useState(false), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(to.manages), [notAdded, setNotAdded] = useState(to.notAdded), [forgets, setForgets] = useState<{ readonly name: string; readonly forget: () => Promise<boolean>; readonly byAddress: true | undefined; readonly busy: boolean } | null>(null), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
   const reached = pcs.filter(({ byAddress }) => !byAddress).length;
   const [cleared, setCleared] = useState(false);
   useEffect(() => { void to.cleared.then(setCleared); }, [to]);
@@ -106,11 +106,11 @@ function First({ to }: { to: Entrance }) {
   }, [who, reached]);
 
   /** One at a time. `at` names what is under way. */
-  const run = async (at: string, act: (signal: AbortSignal) => Promise<Ended>): Promise<void> => {
+  const run = async (at: string, act: (signal: AbortSignal, waits: () => void) => Promise<Ended>): Promise<void> => {
     if (under.current) return;
     const mine = under.current = new AbortController();
-    setBusy(at); setWhy(null); setBlocked(null);
-    const refused = await act(mine.signal).catch(() => mine.signal.aborted ? null : "failed" as const);
+    setBusy(at); setUnread(false); setWhy(null); setBlocked(null);
+    const refused = await act(mine.signal, () => { if (under.current === mine) setUnread(true); }).catch(() => mine.signal.aborted ? null : "failed" as const);
     if (under.current !== mine) return;
     under.current = null;
     setBusy(null); setAsked(to.asked());
@@ -121,7 +121,8 @@ function First({ to }: { to: Entrance }) {
     if (refused === "changed") look();
   };
   const stop = (): void => { under.current?.abort(); under.current = null; setBusy(null); };
-  const comes = (): void => { if (to.here) void run(to.here, (signal) => to.visit(to.here!, signal)); };
+  const visits = (id: string): void => void run(id, (signal, waits) => to.visit(id, signal, waits));
+  const comes = (): void => { if (to.here) visits(to.here); };
   const came = useRef(to.blocked !== null);
   useEffect(() => { if (!came.current) { came.current = true; comes(); } });
   /** Somebody signed in on this very page: the PC of the address is opened then, as soon as the account has it. */
@@ -172,7 +173,7 @@ function First({ to }: { to: Entrance }) {
       {to.mayClear && asked.id && <p className={`border-t border-hair pt-4 ${NOTE}`}>{w.mayClear}</p>}
     </>);
   }
-  if (busy === to.here && busy !== null) return frame(<><p role="status">{t.connection.connecting}</p><button type="button" className={BTN} onClick={stop}>{w.others}</button></>);
+  if (busy !== null && (isUnread || busy === to.here)) return frame(<><p role="status">{isUnread ? w.unread : t.connection.connecting}</p><button type="button" className={BTN} onClick={stop}>{w.others}</button></>);
   const forget = async (): Promise<void> => {
     if (!forgets || forgets.busy) return;
     setForgets({ ...forgets, busy: true }); setWhy(null);
@@ -182,10 +183,10 @@ function First({ to }: { to: Entrance }) {
     setPcs(to.pcs());
     if (!isGone) setWhy("failed");
   };
-  const submit = (event: FormEvent): void => { event.preventDefault(); const text = field.current?.value.trim(); if (text) void run("open", (signal) => to.open(text, signal)); else field.current?.focus(); };
-  const scan = to.scan && ((): void => void run("open", async (signal) => { const text = await to.scan!(w.point).catch(() => undefined); return text === undefined ? "camera" : text === null ? null : to.open(text, signal); }));
+  const submit = (event: FormEvent): void => { event.preventDefault(); const text = field.current?.value.trim(); if (text) void run("open", (...how) => to.open(text, ...how)); else field.current?.focus(); };
+  const scan = to.scan && ((): void => void run("open", async (...how) => { const text = await to.scan!(w.point).catch(() => undefined); return text === undefined ? "camera" : text === null ? null : to.open(text, ...how); }));
   const opens = (what: "open" | "signIn"): void => { setWhy(null); setSheet(what); }, by = who ? PROVIDERS[who.provider] ?? who.provider : null;
-  const again = to.here && why && !sheet && <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void run(to.here!, (signal) => to.visit(to.here!, signal))}>{t.tryAgain}</button>;
+  const again = to.here && why && !sheet && <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={comes}>{t.tryAgain}</button>;
   const over = <>
     {sheet === "open" && <Window title={pcs.length > 0 ? w.add : w.direct} onClose={() => { stop(); setSheet(null); setWhy(null); }}>
       <form className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain px-5 pt-1 pb-5" onSubmit={submit}>
@@ -222,7 +223,7 @@ function First({ to }: { to: Entrance }) {
     {!(sheet && why) && said}
     {again}
     <ul className="flex flex-col gap-1.5 rounded-xl bg-well p-2 shadow-sunk">{pcs.map(({ id, name, tail, byAddress, forget }) => { const whole = tail ? `${name} · ${tail}` : name, isHere = id === to.here; return <li key={id} className={`flex items-center rounded-lg border bg-frame shadow-edge ${isHere ? "border-accent/50" : "border-hair"}`}>
-      <div className="relative min-w-0 flex-1"><button type="button" className="flex min-h-15 w-full items-center gap-3 rounded-lg pr-24 pl-4 text-left font-medium text-strong hover:bg-hover disabled:opacity-50" aria-current={isHere || undefined} disabled={busy !== null} onClick={() => void run(id, (signal) => to.visit(id, signal))}><Laptop size={17} className="flex-none text-dim" aria-hidden="true" /><span className="min-w-0 truncate">{name}</span>{tail && <span className="flex-none text-dim"> · {tail}</span>}</button>
+      <div className="relative min-w-0 flex-1"><button type="button" className="flex min-h-15 w-full items-center gap-3 rounded-lg pr-24 pl-4 text-left font-medium text-strong hover:bg-hover disabled:opacity-50" aria-current={isHere || undefined} disabled={busy !== null} onClick={() => visits(id)}><Laptop size={17} className="flex-none text-dim" aria-hidden="true" /><span className="min-w-0 truncate">{name}</span>{tail && <span className="flex-none text-dim"> · {tail}</span>}</button>
         <span role="status" className="pointer-events-none absolute inset-y-0 right-8 flex items-center gap-1.5 text-xs text-dim">{busy === id ? t.connection.connecting : on.has(id) && <><i aria-hidden="true" className={`size-2 rounded-full ${on.get(id) ? "bg-done" : "border border-dim"}`} />{on.get(id) ? w.on : w.off}</>}</span><ChevronRight size={16} className="pointer-events-none absolute inset-y-0 right-2.5 my-auto text-faint" aria-hidden="true" /></div>
       {forget && <span className="flex-none border-l border-hair p-1"><More label={w.actions(whole)} head={<span className="font-sans">{whole}</span>} trigger={<Ellipsis size={17} aria-hidden="true" />} choices={[{ icon: X, label: w.forget, ends: true, off: busy !== null, act: () => setForgets({ name: whole, forget, byAddress, busy: false }) }]} /></span>}
     </li>; })}</ul>

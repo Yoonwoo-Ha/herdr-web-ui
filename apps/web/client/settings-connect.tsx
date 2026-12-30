@@ -44,6 +44,11 @@ export function relayText(s: RelayStatus): string {
   return s.phase === "off" ? dw.devices.relayOff : s.phase === "connecting" ? dw.devices.relayConnecting : s.phase === "online" ? dw.devices.relayOnline(s.sessions) : dw.devices.relayError(s.error ?? t.notDone);
 }
 
+/** GET /api/machines/settings (packages/protocol/machines.ts, MachineSettings). */
+export interface DamagedLists { set_aside?: string[] }
+/** Which lists of other PCs this one started without, as they were damaged: a PC that stood on one is missing until somebody adds it again. */
+export const damagedText = ({ set_aside: files = [] }: DamagedLists): string | null => files.length > 0 ? dw.devices.setAside(files.join(", ")) : null;
+
 const isLoopback = (host: string): boolean => /^(?:(?:.+\.)?localhost|127(?:\.\d+){3}|\[::1\]|::1)$/.test(host);
 /** The address by which a phone finds this PC: that of this page, where it is one, or what Tailscale has for it. One without https is for the same network alone, and comes last. null: there is none; undefined: the PC has not told yet. */
 export function phoneAddress(access: Access | null | undefined, page: Pick<Location, "protocol" | "hostname" | "origin"> = location, served = SERVED): string | null | undefined {

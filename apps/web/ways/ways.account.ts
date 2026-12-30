@@ -92,6 +92,29 @@ export const OVIS_ACCOUNT_WAYS: Ways = {
     deepEqual(await did(page), ["device Pixel of acct_one_of_mine", "pc attic"]);
   } },
 
+  "an open list of the account drops a device that was removed elsewhere and shows one that came, under a question that somebody is asked": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, true);
+    await page.clock.install();
+    await open("/settings/account");
+    await see(settings(page).getByText("Pixel", { exact: true }));
+    await button(page, "Remove attic").click();
+    const sure = page.getByRole("alertdialog", { name: "Remove attic from your account?" });
+    await see(sure);
+    await page.evaluate("window.devices = [window.devices[0], { id: 'k9', name: 'Unknown phone', no: 9, os: 'Android', lastUse: null, current: false }]");
+    await page.clock.fastForward(61_000);
+    // what lies under the question has no role meanwhile
+    await see(page.getByText("Unknown phone", { exact: true }));
+    equal(await page.getByText("Pixel", { exact: true }).count(), 0);
+    await see(sure);
+    // a minute in which the service does not answer takes nothing away, and moves nothing under a finger
+    await page.evaluate("Object.assign(window, { had: window.devices, devices: null })");
+    await page.clock.fastForward(61_000);
+    await page.evaluate("Object.assign(window, { devices: window.had })");
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    for (const name of ["Unknown phone", "attic"]) await see(settings(page).getByText(name, { exact: true }));
+    equal(await settings(page).getByRole("alert").count(), 0);
+  } },
+
   "a removal that wants a newer sign-in says so, leaves all as it was and offers one": { ...DESKTOP, async walk({ page, open }) {
     await account(page, true);
     await open("/settings/account");

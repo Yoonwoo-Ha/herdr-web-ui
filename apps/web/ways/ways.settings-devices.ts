@@ -1646,4 +1646,23 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     pc.put({ ...own, others: [{ id: "mini", name: "lab", way: "ssh" }] });
     await gone(page.getByText("This PC does not know that PC's host key yet."));
   } },
+
+  "a PC that could not read its lists of other PCs names each file it keeps them in, to whoever can add those PCs again": { ...DESKTOP, async walk({ page, pc, open }) {
+    const said = page.getByText("Saved PC data was damaged");
+    const kept = ["address-pcs.json.corrupt-2026-12-29T07-06-23-123Z", "ssh-pcs.json.corrupt-2026-12-29T07-06-23-130Z"];
+    for (const files of [kept.slice(0, 1), kept.slice(1), kept]) {
+      pc.dev.setAside = files;
+      await open("/settings/devices");
+      await see(said);
+      for (const file of kept) equal((await said.textContent())!.includes(file), files.includes(file));
+    }
+    // a device that only watches adds none, and one of a PC that lost none has nothing to be told
+    for (const none of [() => { pc.watch = true; }, () => { pc.watch = false; pc.dev.setAside = []; }]) {
+      none();
+      await open("/settings/devices");
+      await see(page.getByText("맥미니", { exact: true }));
+      await page.waitForLoadState("networkidle");
+      equal(await said.count(), 0);
+    }
+  } },
 };

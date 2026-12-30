@@ -303,7 +303,7 @@ export class PhonePc {
 interface Listed extends AccountListing { readonly at?: number }
 const toKeep = ({ account, pcs, browserSignInId = null }: AccountListing, at?: number): Listed => ({ account, pcs, browserSignInId, ...at !== undefined && { at } });
 
-/** Where this device keeps its pairings and its sign-in, and whom it asks for the account's PCs. */
+/** Where this device keeps its pairings and its sign-in, and whom it asks for the account's PCs. With `opens` a PC is opened otherwise than by the relay. */
 const RECORDS = { devices: indexedDeviceStore, accounts: indexedAccountStore, account: signedInAccount, registers: () => keyAgain(indexedAccountStore, indexedAccountService, thisDeviceLabel()) };
 
 /** One very pairing: a PC that is paired anew has another. */
@@ -318,6 +318,7 @@ export class PhonePcs {
   #sought: Promise<void> | undefined;
   /** Who is signed in: null for nobody, undefined until it was read. */
   #signIn: string | null | undefined;
+  /** When it was asked last for somebody who came to the page. */
   #read = -Infinity;
   /** Of two looks at this device's records the older one may be read last, and says nothing any more then. */
   #looks = 0;
@@ -326,8 +327,9 @@ export class PhonePcs {
   #asks = 0;
   #answered = 0;
   #again: ReturnType<typeof setTimeout> | undefined;
+  #next: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly shown: Shown<string | null>, private readonly told: (serverId: string, blocked?: PhonePc["blocked"]) => void, private readonly from: { devices: Pick<typeof indexedDeviceStore, "list">; accounts: Pick<typeof indexedAccountStore, "get">; account: () => Pick<ReturnType<typeof signedInAccount>, "list">; registers?: () => Promise<void> } = RECORDS, private readonly otherwise: () => ReadonlySet<string> = () => new Set(), private readonly leaves: (serverId: string, version: string) => boolean = () => false) {
+  constructor(private readonly shown: Shown<string | null>, private readonly told: (serverId: string, blocked?: PhonePc["blocked"]) => void, private readonly from: { devices: Pick<typeof indexedDeviceStore, "list">; accounts: Pick<typeof indexedAccountStore, "get">; account: () => Pick<ReturnType<typeof signedInAccount>, "list">; registers?: () => Promise<void>; opens?: Opens } = RECORDS, private readonly otherwise: () => ReadonlySet<string> = () => new Set(), private readonly leaves: (serverId: string, version: string) => boolean = () => false) {
     this.#account = from.account();
     shown.again = (serverId) => { this.#pcs.get(serverId)?.again(); };
     shown.renew = async (serverId) => await this.#pcs.get(serverId)?.renew() ?? false;
@@ -345,7 +347,7 @@ export class PhonePcs {
       for (const pc of this.#pcs.values()) pc.wake();
       // what this page was not told of while it lay aside, too
       void this.look();
-      if (Date.now() - this.#read > PC_RECHECK_MS) void this.#ask();
+      if (Date.now() - this.#read >= PC_RECHECK_MS) void this.#ask();
     };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
@@ -354,10 +356,12 @@ export class PhonePcs {
     setTimeout(wake, 1_000);
   }
 
-  /** One that this page may have shown before the device's records were read is waited for, and one of the account until that was asked once. */
-  readonly find = async (serverId: string): Promise<PhonePc | undefined> => {
+  /** One that this page may have shown before the device's records were read is waited for, and one of the account until that was asked once. It is asked `anew` for somebody who wants a PC that it did not name, or could not. */
+  readonly find = async (serverId: string, anew = false): Promise<PhonePc | undefined> => {
     await this.#known;
-    if (!this.#pcs.has(serverId)) await (this.#sought ?? this.#seek());
+    const sought = this.#sought;
+    if (!this.#pcs.has(serverId)) await (sought ?? this.#seek());
+    if (anew && sought && !this.#pcs.has(serverId)) await this.#seek();
     return this.#pcs.get(serverId);
   };
   /** What this device was paired with, as its records have it now: a PC may be open by the account, or by what it was paired with before. */
@@ -371,8 +375,13 @@ export class PhonePcs {
   async each(act: (fetch: PhonePc["fetch"]) => Promise<void>): Promise<void> { await this.#known; await Promise.allSettled([...this.#pcs.values()].map((pc) => act((target, init) => pc.fetch(target, init)))); }
   #seek(): Promise<void> { return this.#sought = Promise.race([this.#ask(), sleep(ACCOUNT_MS)]); }
 
-  async #ask(): Promise<void> {
-    const at = this.#read = Date.now(), ask = ++this.#asks;
+  /** `byClock`: nobody has come for it, who would have it asked at once. */
+  async #ask(byClock = false): Promise<void> {
+    const at = Date.now(), ask = ++this.#asks;
+    if (!byClock) this.#read = at;
+    // a PC may come to the account or leave it elsewhere, while somebody goes on looking at this page
+    clearTimeout(this.#next);
+    this.#next = setTimeout(() => { if (!document.hidden) void this.#ask(true); }, PC_RECHECK_MS);
     try {
       const listing = await this.#account.list("directory", "remote");
       // one that was asked for before may have a PC in it that has left since
@@ -413,7 +422,7 @@ export class PhonePcs {
     const were = [...this.#pcs.keys()];
     for (const [id, pc] of this.#pcs) if (!candidates.some((now) => now.server_id === id && pc.isStill(now))) { this.#pcs.delete(id); pc.close(); this.shown.because(id, undefined); }
     for (const candidate of candidates) if (!this.#pcs.has(candidate.server_id)) {
-      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id, pc.blocked); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed, pc.update); }, (version) => this.leaves(candidate.server_id, version));
+      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id, pc.blocked); }, this.from.opens, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed, pc.update); }, (version) => this.leaves(candidate.server_id, version));
       this.#pcs.set(candidate.server_id, pc);
     }
     // by the name it was paired under, which the PC itself sent, and not by that of the account (apps/web/bridge/lib/pcNames.ts)

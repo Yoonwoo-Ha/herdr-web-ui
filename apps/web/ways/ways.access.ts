@@ -379,6 +379,23 @@ export const ACCESS_WAYS: Ways = {
     }
   } },
 
+  "a PC that a page had lost hears for its log how long that was, once the page has it again and not before": { ...DESKTOP, async walk({ page, pc, open }) {
+    await open("/");
+    await see(page.locator(".agents li").first());
+    await page.waitForLoadState("networkidle");
+    pc.off = true;
+    pc.cut();
+    const lost = Date.now();
+    await see(page.getByText("No connection").first());
+    equal(pc.losses.length, 0);
+    pc.off = false;
+    await until(() => pc.losses.length > 0);
+    const { events } = pc.losses[0]!, [close, open_] = events;
+    deepEqual(events.map(({ kind, visibility, online }) => [kind, visibility, online]), [["close", "visible", true], ["open", "visible", true]]);
+    // it is lost as the PC is heard last, which may be some seconds before
+    ok(close!.at <= lost && open_!.elapsed_ms >= lost - close!.at + 4_000);
+  } },
+
   "a PC that is reached by Tailscale Serve alone offers no relay, and says why": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.dev.relayStatus = { phase: "off", blocked: "serve_only", error: null, sessions: 0 };

@@ -25,8 +25,48 @@ function shellOf(argv: readonly string[]): string | undefined {
   return [/^python/.test(first) ? second : first].find((name) => SHELL.test(name))?.replace(/^-/, "");
 }
 
-/** Makes a change, and starts the agent it names in the new terminal: typed there as a person would, so that it has all their shell gives it. */
-export async function change(runtime: Runtime, wanted: Change, turns: Turns, access: AbortSignal, asks: Asking = () => [], tells?: Tells, adds: Adding = () => []): Promise<string | null> {
+/** An earlier conversation that was begun again: its pane, as soon as that is there, and since when its command stands in it. */
+interface Again { readonly pane: Promise<string | null>; typed?: number }
+/** By its agent and what that goes on with. Only once the agent has it open the list of conversations knows that by itself. */
+const again = new Map<string, Again>();
+const talkOf = (agent: string, resume: string): string => `${agent} ${resume}`;
+/** So long an agent may take until it has it open, and its shell until the agent is told to be in front: of one that ended sooner nobody knows that, and its terminal says why. */
+const OPENS_MS = 2 * 60_000, FRONT_MS = 2_000;
+/** Where a conversation comes up that was begun again; null where it does not any more, as its terminal is gone or its shell waits for its owner. */
+async function comesUp(runtime: Runtime, talk: string): Promise<string | null> {
+  const one = again.get(talk), pane = await one?.pane;
+  if (!one || !pane) return null;
+  const ms = one.typed === undefined ? 0 : Date.now() - one.typed;
+  if (ms > OPENS_MS || !(await runtime.read()).panes.some(({ id }) => id === pane)) return null;
+  const front = ms < FRONT_MS ? undefined : (await runtime.running(pane)).processes[0]?.argv;
+  // a shell that runs a script, as many an agent is started by, has more words than its options
+  return front && shellOf(front) && front.slice(1).every((word) => word.startsWith("-")) ? null : pane;
+}
+
+/** Makes a change, and starts the agent it names in the new terminal. An earlier conversation goes on in one place: where it comes up already, whoever wants it once more is led there. */
+export async function change(runtime: Runtime, wanted: Change, ...how: [turns: Turns, access: AbortSignal, asks?: Asking, tells?: Tells, adds?: Adding]): Promise<string | null> {
+  const start = "start" in wanted ? wanted.start : undefined, talk = start?.resume === undefined ? undefined : talkOf(start.agent, start.resume);
+  if (talk === undefined) return await make(runtime, wanted, ...how);
+  for (let before; (before = again.get(talk)); ) {
+    const there = await comesUp(runtime, talk).catch(() => null);
+    if (there) return there;
+    if (again.get(talk) === before) again.delete(talk);
+  }
+  const { promise, resolve } = Promise.withResolvers<string | null>(), mine: Again = { pane: promise };
+  again.set(talk, mine);
+  try {
+    const pane = await make({ ...runtime, change: async (...asked) => { const pane = await runtime.change(...asked); resolve(pane); return pane; } }, wanted, ...how);
+    mine.typed = Date.now();
+    return pane;
+  } catch (error) {
+    // where nobody knows whether it was typed, it may come up all the same
+    if (error instanceof Refusal && error.kind === "unsure") mine.typed = Date.now(); else again.delete(talk);
+    throw error;
+  } finally { resolve(null); }
+}
+
+/** The agent is typed there as a person would, so that it has all their shell gives it. */
+async function make(runtime: Runtime, wanted: Change, turns: Turns, access: AbortSignal, asks: Asking = () => [], tells?: Tells, adds: Adding = () => []): Promise<string | null> {
   const start = "start" in wanted ? wanted.start : undefined;
   if (start && runtime.elsewhere) throw new Error(`Nobody here knows the agents of ${runtime.elsewhere}`);
   if (runtime.elsewhere && wanted.do.endsWith("_worktree")) throw new Error("Worktrees are made only on the PC that runs Ovis");
@@ -280,6 +320,11 @@ export async function conversations(runtime: Runtime, chats: Chats, folder: stri
     const words = await agentOf(agent.id)?.records?.first?.(record).catch(() => null), first = words && (besideFiles(words, home) || words);
     firsts.push(first && first !== title ? first : undefined);
   }
+  /** One that was begun again just now, and whose agent has nothing open yet. */
+  const comes = async (talk: string): Promise<string | null> => {
+    const pane = await comesUp(runtime, talk).catch(() => null);
+    return pane !== null && [...open.values()].includes(pane) ? null : pane;
+  };
   // two homes may share their conversations by a link
-  return { conversations: await Promise.all(found.map(async ({ record, home: _home, ...conversation }, at) => ({ ...conversation, first: firsts[at], pane: open.get(await real(record)) ?? null }))) };
+  return { conversations: await Promise.all(found.map(async ({ record, home: _home, ...conversation }, at) => ({ ...conversation, first: firsts[at], pane: open.get(await real(record)) ?? await comes(talkOf(conversation.agent.id, conversation.resume)) }))) };
 }

@@ -79,6 +79,15 @@ export async function keyAgain(store: AccountStore, service: AccountService, lab
   if (session && await service.forSignIn(session).ownSignIn()) await trySignInKey(store, service, session, label);
 }
 
+/** Whether a PC has read of this sign-in: it let it in, or was waited for as long as it may take. Where it turns that away all the same, it has removed it. */
+export async function isRead(store: Pick<AccountStore, "get">, signIn: string, serverId: string): Promise<boolean> {
+  const kept = await store.get("unseen_retry");
+  return kept?.signIn === signIn && kept.pcs.includes(serverId);
+}
+export async function setRead(store: Pick<AccountStore, "get" | "update">, signIn: string, serverId: string): Promise<void> {
+  if (!await isRead(store, signIn, serverId)) await store.update("unseen_retry", (kept) => ({ signIn, pcs: [...kept?.signIn === signIn ? kept.pcs : [], serverId] }));
+}
+
 /** The sign-ins whose key the service refused in this page: refused once, not asked on every read. */
 const refused = new Set<string>();
 

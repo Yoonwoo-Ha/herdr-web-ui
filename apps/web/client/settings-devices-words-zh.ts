@@ -12,6 +12,7 @@ export const zh: Words = {
   },
   devices: {
     connectWords: "连接手机，用配对码或二维码配对，按地址添加电脑", tabDevice: "连接设备", tabPc: "添加电脑", devicesTitle: "设备", othersTitle: "其他电脑", add: "添加", noOthers: "还没有其他电脑。",
+    setAside: (files) => `已保存的电脑数据已损坏，Ovis 启动时无法读取，已另存为 ${files}。请重新添加缺少的电脑。`,
     relay: "中继", on: "已开启", off: "已关闭", relayFailed: "错误", relayBlocked: "已阻止", address: "地址", notSetUp: "未设置",
     setUp: "设置", copyAddress: "复制地址", reconnect: "重新连接", sidebar: "侧边栏", showQr: "显示二维码", newQr: "新二维码", code: "配对码",
     copyCode: "复制配对码", route: "线路", foundPcs: "发现的电脑", codeOptional: "自己的 Tailscale 无需填写", directShort: "直连", auditShort: "操作记录", actionsFor: (name) => `${name} 的操作`,

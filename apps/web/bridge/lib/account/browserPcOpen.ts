@@ -12,6 +12,7 @@ import { accountKeyFailure, offerOf } from "../relay/shellState.ts";
 import type { openRelayTransport } from "../relay/transport.ts";
 import { accountDevice, withAccountDevice } from "./accountDevice.ts";
 import type { ListedAccountPc } from "./accountListing.ts";
+import { setRead } from "./signInKey.ts";
 
 const NO_SAVED: readonly RelayDevice[] = [];
 
@@ -47,13 +48,15 @@ export function browserPcOpen(store: AccountStore = indexedAccountStore, open?: 
     if (key?.account !== bound.account || key.sign_in_id !== bound.signInId || key.no === null) throw new SignedOutError();
     const offer = { v: 1 as const, server_id: serverId, relay: pc.relay, server_public_key: bound.serverPublicKey, ...(pc.name ? { name: pc.name } : {}) };
     try {
-      return await connect(offer, {
+      const transport = await connect(offer, {
         store: withAccountDevice(devices, accountDevice(offer, key.key)),
         accountOpensAll: true,
         label: thisDeviceLabel(),
         signal,
         onFatal: (error) => { fatal(accountKeyFailure(error, true)); },
       });
+      setRead(store, bound.signInId, serverId).catch((error: unknown) => { console.warn("Ovis: that a PC knows this sign-in was not written down", error instanceof Error ? error.name : ""); });
+      return transport;
     } catch (error) {
       if (!signal.aborted && pc.saved !== undefined && pairingTakesOver(error)) return openSaved();
       await askRefusingPcVersion(error, offer, connect, signal);

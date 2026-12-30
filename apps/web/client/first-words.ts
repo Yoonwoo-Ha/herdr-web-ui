@@ -10,6 +10,7 @@ const en = {
   link: "Link or address of a PC", where: "On the PC: Settings → PCs & devices → Connect",
   add: "Add PC", direct: "Connect directly", byAddress: "Address · Link", actions: (name: string) => `Actions for ${name}`,
   open: "Connect", on: "On", off: "Off", scan: "Scan QR", point: "Point at the QR code on the PC's screen", others: "Other PCs",
+  unread: "That PC cannot confirm your sign-in yet. This page tries again by itself.",
   pair: (name: string) => `Connect this device to “${name}”?`, pcId: (id: string) => `PC ID: ${id}`, only: "Go on only if you made this link or QR code yourself, or know who did. This device can then use the PC as you do there.",
   alone: "This device gets a key of its own for that PC.", needsAccount: "This PC joins an Ovis account with it. Sign in first.", toAccount: (by: string, id: string) => `The PC and this device join your account: ${by}, ${id}.`, yes: "Connect", pairing: "Connecting…",
   blocked: {
@@ -19,7 +20,7 @@ const en = {
   store: "Open the store",
   why: {
     off: "The PC does not answer. See that it is on and online, and that Ovis runs there.", relay: "The Ovis relay cannot be reached just now. Check your connection.", older: "Ovis on the PC and here do not fit together. Update both.", pc_older: "Ovis on that PC is too old for these screens. Update it there.", app_older: "This app is too old for that PC. Update the app.",
-    unknown: "This device does not know that PC. Sign in to its account, or connect it with a QR code.", removed: "That PC has removed this device. Connect it again with a new QR code.", not_in: "That PC does not let this device in. Sign in to its account, or connect it with a new QR code.",
+    unknown: "This device does not know that PC. Sign in to its account, or connect it with a QR code.", removed: "That PC has removed this device. Sign in to its account, or connect it again with a new QR code.", not_in: "That PC does not let this device in. Sign in to its account, or connect it with a new QR code.",
     code: "The code is used up or expired. Make a new one on the PC.", damaged: "This link cannot be read. Make a new one on the PC.", forged: "The key in this link is not that PC's. Do not use it, and make a new one on the PC itself.", foreign: "This pairing link is not on Ovis's own address, so it is not opened.",
     sign_in: "Sign in again to go on.", changed: "Somebody else is signed in now. Look again, then go on.", account: "The account did not take it just now. The code was not used: try again.", link: "The PC did not join the account. Make a new QR code there.", full: "The PC takes no more devices just now. Close Ovis on another one, or look at the account.",
     no_address: "That is no address or link of a PC.", sign_in_code: "That QR code signs a PC in to an account. Scan it with the phone's camera app instead.", plain: "That address is not encrypted, and leads across the internet. Use one with https.", no_pc: "No Ovis answered there. Check the address.", camera: "The camera cannot be used. Allow it in the phone's settings.", failed: "That did not work. Try again.",
@@ -34,6 +35,7 @@ const ko: typeof en = {
   link: "PC의 링크나 주소", where: "PC에서: 설정 → PC와 기기 → 연결",
   add: "PC 추가", direct: "직접 연결", byAddress: "주소 · 링크", actions: (name) => `${name} 작업`,
   open: "연결", on: "켜짐", off: "꺼짐", scan: "QR 스캔", point: "PC 화면의 QR 코드를 비추세요", others: "다른 PC",
+  unread: "그 PC가 아직 이 기기의 로그인을 확인하지 못했어요. 이 페이지에서 자동으로 다시 시도해요.",
   pair: (name) => `이 기기를 “${name}”에 연결할까요?`, pcId: (id) => `PC ID: ${id}`, only: "직접 만든 링크나 QR 코드이거나, 누가 만들었는지 알 때만 계속하세요. 연결하면 이 기기에서 그 PC를 똑같이 쓸 수 있어요.",
   alone: "이 기기에 그 PC용 키가 따로 만들어져요.", needsAccount: "이 PC는 연결하면서 Ovis 계정에 추가돼요. 먼저 로그인하세요.", toAccount: (by, id) => `PC와 이 기기가 내 계정에 추가돼요: ${by}, ${id}.`, yes: "연결", pairing: "연결하는 중…",
   blocked: {
@@ -43,7 +45,7 @@ const ko: typeof en = {
   store: "스토어 열기",
   why: {
     off: "PC가 응답하지 않아요. PC가 켜져 있고 인터넷에 연결됐는지, Ovis가 실행 중인지 확인하세요.", relay: "지금 Ovis 릴레이에 연결할 수 없어요. 인터넷 연결을 확인하세요.", older: "PC와 여기의 Ovis 버전이 서로 맞지 않아요. 둘 다 업데이트하세요.", pc_older: "그 PC의 Ovis가 오래돼서 이 화면을 쓸 수 없어요. PC에서 업데이트하세요.", app_older: "이 앱이 오래돼서 그 PC에 연결할 수 없어요. 앱을 업데이트하세요.",
-    unknown: "이 기기가 모르는 PC예요. 그 PC의 계정으로 로그인하거나 QR 코드로 연결하세요.", removed: "그 PC에서 이 기기를 제거했어요. 새 QR 코드로 다시 연결하세요.", not_in: "그 PC가 이 기기를 들여보내지 않아요. 그 PC의 계정으로 로그인하거나 새 QR 코드로 연결하세요.",
+    unknown: "이 기기가 모르는 PC예요. 그 PC의 계정으로 로그인하거나 QR 코드로 연결하세요.", removed: "그 PC에서 이 기기를 제거했어요. 그 PC의 계정으로 로그인하거나 새 QR 코드로 다시 연결하세요.", not_in: "그 PC가 이 기기를 들여보내지 않아요. 그 PC의 계정으로 로그인하거나 새 QR 코드로 연결하세요.",
     code: "이미 쓰였거나 만료된 코드예요. PC에서 새로 만드세요.", damaged: "링크를 읽을 수 없어요. PC에서 새로 만드세요.", forged: "이 링크의 키가 그 PC의 것이 아니에요. 쓰지 말고 PC에서 직접 새로 만드세요.", foreign: "Ovis 주소의 페어링 링크가 아니어서 열지 않았어요.",
     sign_in: "계속하려면 다시 로그인하세요.", changed: "로그인한 계정이 바뀌었어요. 다시 확인한 뒤 계속하세요.", account: "지금 계정에서 처리하지 못했어요. 코드는 아직 쓰이지 않았으니 다시 해 보세요.", link: "PC를 계정에 추가하지 못했어요. PC에서 새 QR 코드를 만드세요.", full: "그 PC가 지금은 기기를 더 받지 않아요. 다른 기기의 Ovis를 닫거나 계정을 확인하세요.",
     no_address: "PC의 주소나 링크가 아니에요.", sign_in_code: "PC를 계정에 로그인시키는 QR 코드예요. 휴대폰 카메라 앱으로 스캔하세요.", plain: "암호화되지 않은 인터넷 주소예요. https 주소를 쓰세요.", no_pc: "그 주소에서 Ovis가 응답하지 않아요. 주소를 확인하세요.", camera: "카메라를 쓸 수 없어요. 휴대폰 설정에서 허용하세요.", failed: "처리하지 못했어요. 다시 해 보세요.",
@@ -58,6 +60,7 @@ const ja: typeof en = {
   link: "PC のリンクまたはアドレス", where: "PC で: 設定 → PCとデバイス → 接続",
   add: "PC を追加", direct: "直接接続", byAddress: "アドレス · リンク", actions: (name) => `${name} の操作`,
   open: "接続", on: "オン", off: "オフ", scan: "QR を読み取る", point: "PC の画面の QR コードに向けてください", others: "ほかの PC",
+  unread: "その PC はまだこのデバイスのサインインを確認できていません。このページが自動でもう一度試します。",
   pair: (name) => `このデバイスを「${name}」に接続しますか?`, pcId: (id) => `PC の ID: ${id}`, only: "自分で作ったリンクや QR コード、または作った人がわかる場合だけ続けてください。接続すると、このデバイスからその PC を同じように使えます。",
   alone: "このデバイスに、その PC 専用の鍵が作られます。", needsAccount: "この PC は接続と同時に Ovis アカウントに追加されます。先にサインインしてください。", toAccount: (by, id) => `PC とこのデバイスがアカウントに追加されます: ${by}、${id}。`, yes: "接続", pairing: "接続しています…",
   blocked: {
@@ -67,7 +70,7 @@ const ja: typeof en = {
   store: "ストアを開く",
   why: {
     off: "PC が応答しません。PC の電源とネットワーク、Ovis が動いているかを確認してください。", relay: "現在、Ovis リレーに接続できません。ネットワークを確認してください。", older: "PC とこちらの Ovis のバージョンが合いません。両方を更新してください。", pc_older: "その PC の Ovis は古く、この画面を使えません。PC で更新してください。", app_older: "このアプリは古く、その PC に接続できません。アプリを更新してください。",
-    unknown: "このデバイスが知らない PC です。その PC のアカウントでサインインするか、QR コードで接続してください。", removed: "その PC でこのデバイスが削除されました。新しい QR コードで接続し直してください。", not_in: "その PC はこのデバイスを許可していません。その PC のアカウントでサインインするか、新しい QR コードで接続してください。",
+    unknown: "このデバイスが知らない PC です。その PC のアカウントでサインインするか、QR コードで接続してください。", removed: "その PC でこのデバイスが削除されました。その PC のアカウントでサインインするか、新しい QR コードで接続し直してください。", not_in: "その PC はこのデバイスを許可していません。その PC のアカウントでサインインするか、新しい QR コードで接続してください。",
     code: "コードは使用済みか期限切れです。PC で新しく作成してください。", damaged: "リンクを読み取れません。PC で新しく作成してください。", forged: "このリンクの鍵はその PC のものではありません。使わずに、PC 本体で新しく作成してください。", foreign: "Ovis のアドレスのペアリングリンクではないため、開きませんでした。",
     sign_in: "続けるには、もう一度サインインしてください。", changed: "サインイン中のアカウントが変わりました。確認してから続けてください。", account: "アカウントで処理できませんでした。コードはまだ使われていません。もう一度お試しください。", link: "PC をアカウントに追加できませんでした。PC で新しい QR コードを作成してください。", full: "その PC は今、これ以上デバイスを受け付けません。ほかのデバイスの Ovis を閉じるか、アカウントを確認してください。",
     no_address: "PC のアドレスまたはリンクではありません。", sign_in_code: "PC をアカウントにサインインさせる QR コードです。スマートフォンのカメラアプリで読み取ってください。", plain: "暗号化されていないインターネット上のアドレスです。https のアドレスを使ってください。", no_pc: "そのアドレスで Ovis が応答しません。アドレスを確認してください。", camera: "カメラを使えません。スマートフォンの設定で許可してください。", failed: "処理できませんでした。もう一度お試しください。",
@@ -82,6 +85,7 @@ const zh: typeof en = {
   link: "电脑的链接或地址", where: "在电脑上：设置 → 电脑和设备 → 连接",
   add: "添加电脑", direct: "直接连接", byAddress: "地址 · 链接", actions: (name) => `${name} 的操作`,
   open: "连接", on: "在线", off: "离线", scan: "扫描二维码", point: "对准电脑屏幕上的二维码", others: "其他电脑",
+  unread: "那台电脑还无法确认此设备的登录。此页面会自动重试。",
   pair: (name) => `将此设备连接到“${name}”？`, pcId: (id) => `电脑 ID：${id}`, only: "仅当链接或二维码是你自己创建的，或你知道是谁创建的，才继续。连接后，此设备可以像你在那里一样使用那台电脑。",
   alone: "此设备会获得一个专用于那台电脑的密钥。", needsAccount: "这台电脑会在连接时加入 Ovis 账号。请先登录。", toAccount: (by, id) => `这台电脑和此设备将加入你的账号：${by}，${id}。`, yes: "连接", pairing: "正在连接…",
   blocked: {
@@ -91,7 +95,7 @@ const zh: typeof en = {
   store: "打开应用商店",
   why: {
     off: "电脑没有响应。请确认它已开机并联网，且 Ovis 正在运行。", relay: "目前无法连接 Ovis 中继。请检查网络。", older: "电脑和这里的 Ovis 版本不匹配。请都更新。", pc_older: "那台电脑上的 Ovis 版本过旧，无法使用此界面。请在电脑上更新。", app_older: "此应用版本过旧，无法连接那台电脑。请更新应用。",
-    unknown: "此设备不认识那台电脑。请登录它的账号，或用二维码连接。", removed: "那台电脑已移除此设备。请用新的二维码重新连接。", not_in: "那台电脑不允许此设备进入。请登录它的账号，或用新的二维码连接。",
+    unknown: "此设备不认识那台电脑。请登录它的账号，或用二维码连接。", removed: "那台电脑已移除此设备。请登录它的账号，或用新的二维码重新连接。", not_in: "那台电脑不允许此设备进入。请登录它的账号，或用新的二维码连接。",
     code: "代码已使用或已过期。请在电脑上重新生成。", damaged: "无法读取此链接。请在电脑上重新生成。", forged: "此链接中的密钥不属于那台电脑。请勿使用，并在电脑本机上重新生成。", foreign: "这不是 Ovis 地址上的配对链接，因此没有打开。",
     sign_in: "请重新登录以继续。", changed: "当前登录的账号已改变。请确认后再继续。", account: "账号目前未能处理。代码尚未使用，请重试。", link: "电脑未能加入账号。请在电脑上生成新的二维码。", full: "那台电脑目前不再接受更多设备。请关闭其他设备上的 Ovis，或检查账号。",
     no_address: "这不是电脑的地址或链接。", sign_in_code: "这是让电脑登录账号的二维码。请改用手机的相机应用扫描。", plain: "这是未加密的互联网地址。请使用 https 地址。", no_pc: "该地址没有 Ovis 响应。请检查地址。", camera: "无法使用相机。请在手机设置中允许。", failed: "未能完成。请重试。",

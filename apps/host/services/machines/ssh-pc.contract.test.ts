@@ -123,6 +123,19 @@ describe.skipIf(!HAS_SSHD)("a PC over SSH", () => {
     expect(far.devices.list(null).length).toBe(1);
   }, 60_000);
 
+  it("comes back soon by itself once an Ovis that somebody started there by hand runs again", async () => {
+    const there = await box(), far = server(""), here = server(""), gone = runsIn(there, far);
+    await add(here, { destination: there.destination });
+    await until(here, isOn);
+    // it takes its registration along as it ends, and nothing else there tells of it
+    gone();
+    await far.app.stop();
+    const away = await until(here, ({ ssh }) => ssh?.trouble !== undefined);
+    expect([away.state, away.ssh!.trouble!.failure, away.retry_in_ms! < 60_000]).toEqual(["reconnecting", "not_running", true]);
+    runsIn(there, server("", far.dir));
+    await until(here, isOn);
+  }, 60_000);
+
   it("lets this one in where a shared token is set, by that PC's own ovis pair", async () => {
     const there = await box(), far = server("fictional-far-token"), here = server("");
     runsIn(there, far);

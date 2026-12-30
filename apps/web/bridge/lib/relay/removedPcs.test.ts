@@ -11,11 +11,11 @@ beforeEach(() => {
 afterEach(() => { if (before) Object.defineProperty(globalThis, "localStorage", before); else Reflect.deleteProperty(globalThis, "localStorage"); });
 const stored = (): unknown => JSON.parse(kept.get(REMOVED_PCS_KEY) ?? "null");
 
-it("keeps a PC that somebody took out for their account alone, and one that turned this device away for every account", () => {
+it("keeps a PC that somebody took out for their account alone, and one that ended a pairing for that alone", () => {
   markPcRemoved({ server_id: PC, account: "ana", why: "here", at: 1 });
   markPcRemoved({ server_id: OTHER, account: null, why: "revoked", at: 2, name: "Attic" });
   expect([pcRemoval(readRemovals(), PC, "ana")?.why, pcRemoval(readRemovals(), PC, "ben"), pcRemoval(readRemovals(), PC, null)]).toEqual(["here", undefined, undefined]);
-  expect([pcRemoval(readRemovals(), OTHER, "ben")?.why, pcRemoval(readRemovals(), OTHER, null)?.name]).toEqual(["revoked", "Attic"]);
+  expect([pcRemoval(readRemovals(), OTHER, "ben"), pcRemoval(readRemovals(), OTHER, null)]).toMatchObject([undefined, { why: "revoked", name: "Attic" }]);
   // once more for the same account takes the place of the first
   markPcRemoved({ server_id: PC, account: "ana", why: "here", at: 5 });
   expect(readRemovals().filter(({ server_id }) => server_id === PC).map(({ at }) => at)).toEqual([5]);

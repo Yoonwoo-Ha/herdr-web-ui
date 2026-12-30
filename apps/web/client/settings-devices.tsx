@@ -13,7 +13,7 @@ import { ProviderIcon } from "./provider-icon.tsx";
 import { LAST, recall, remember } from "./remember.ts";
 import { Rename } from "./rename.tsx";
 import { AccountCard } from "./settings-account.tsx";
-import { endAtPc, hostOf, isStep, MACHINE_HEADERS, MUTATE_HEADERS, type PairedDevice, type PairingCode, phoneAddress, type RelayStatus, relayText, UPDATE_HEADERS, useAccess, whyNot } from "./settings-connect.tsx";
+import { damagedText, type DamagedLists, endAtPc, hostOf, isStep, MACHINE_HEADERS, MUTATE_HEADERS, type PairedDevice, type PairingCode, phoneAddress, type RelayStatus, relayText, UPDATE_HEADERS, useAccess, whyNot } from "./settings-connect.tsx";
 import { ConnectDialog, type Opening } from "./settings-connect-dialog.tsx";
 import { dw } from "./settings-devices-words.ts";
 import { AlertBox, Badge, BTN, BTN_PRIMARY, Card, Fold, formatBytes, Found, INPUT, pcApi, readError, Row, says, Sought, Toggle, Unreached } from "./settings-parts.tsx";
@@ -241,6 +241,14 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
     return () => { live = false; };
   }, [ownLive, otherIds]);
 
+  const [damaged, setDamaged] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ownLive || watchOnly) return;
+    let live = true;
+    void fetch(`${own.address}/api/machines/settings`, { cache: "no-store" }).then(async (r) => { const told = r.ok ? await r.json() as DamagedLists : {}; if (live) setDamaged(damagedText(told)); }).catch(() => {});
+    return () => { live = false; };
+  }, [own.address, ownLive, watchOnly]);
+
   const saveDeviceName = async (): Promise<void> => {
     if (watchOnly || !renamingDev || renamingDev.busy || !renamingDev.label.trim()) return;
     setRenamingDev({ ...renamingDev, busy: true, error: null });
@@ -457,6 +465,7 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
 
     {(others.length > 0 || !watchOnly) && <Card title={dw.devices.othersTitle} count={others.length} tools={!watchOnly && <button type="button" className="inline-flex min-h-8.5 items-center gap-1 rounded-md px-2 text-sm font-medium text-accent hover:bg-hover disabled:opacity-50 touch:min-h-11" disabled={!ownLive} onClick={() => connect("pc")}><Plus size={15} aria-hidden="true" />{dw.devices.add}</button>}>
       {pcError && <AlertBox message={pcError.message} retryLabel={dw.github.retry} disabled={pcBusy !== null} onRetry={pcError.retry} />}
+      {damaged && !watchOnly && <p role="status" className="px-4 py-2.5 text-xs text-notice wrap-anywhere">{damaged}</p>}
       {others.length === 0 && <p className="px-4 py-3 text-xs text-dim">{dw.devices.noOthers}</p>}
       {others.map((pc) => {
         const live = isOn(pc) && !pc.cut, /* one that has a command waits for a person, and not for the next try */ tried = !live && !pc.cut && !pc.command && ["connecting", "lost", "off"].includes(pc.connection), away = isAway(pcs, pc), kept = !isReached(pc.address) && pc.way !== "hc" && !watchOnly && ownLive, way = wayOf(pc), busy = pcBusy === pc.id;

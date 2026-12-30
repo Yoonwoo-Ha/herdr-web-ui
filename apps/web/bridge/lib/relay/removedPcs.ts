@@ -1,17 +1,14 @@
 /**
- * PCs this device keeps out of its own list's opens: ones the person removed here ("Remove PC…" on a PC this
- * window opened by the account key: `here`) and ones that turned this device away as removed (a revoked pairing:
- * `revoked`). Neither is a cache of something a server holds: the first is the person's decision on this device, the
- * second a fact the PC told this device and only an open tells again. So they are kept across loads and updates, and
- * every row of such a PC says Removed (pcRow, through PagePcs.usePagePcRow). A revoked pairing's keys are forgotten (they
- * open nothing any more), so its removal keeps the PC's name: the PC's row on every list is built from it, and the PC
- * never vanishes from them (relayTabPcs, useShellPcs).
+ * What this device leaves out of its own list: PCs the person removed here (`here`, by "Remove PC…" in versions before
+ * 0.6, for the account it was opened by), and pairings that their PC has ended (`revoked`). Neither is a cache of
+ * something a server holds: the first is the person's decision on this device, the second a fact the PC told this device
+ * and only an open tells again. So they are kept across loads and updates. A revoked pairing's keys are forgotten (they
+ * open nothing any more), and its removal keeps the PC's name.
  *
- * A removal only words the row and keeps the page from opening the PC by itself. It grants and refuses nothing: the
- * PC's own admission rules and E2EE are untouched, and Check
- * again, a new pairing or Add still try the PC as before. An entry ends when this device opens the PC again, pairs
- * with it again or adds it, or when the account lists it as admitted after the removal (`supersededBy`): the newer
- * fact wins.
+ * A removal grants and refuses nothing: the PC's own admission rules and E2EE are untouched. One of a pairing is of that
+ * key alone. Where the account lists the PC it stays in the list, and the PC decides anew about the key of each sign-in
+ * (docs/account.md). An entry of a pairing ends when this device pairs with the PC again, one of the person's when the
+ * account lists the PC as admitted after the removal (`supersededBy`): the newer fact wins.
  *
  * Kept in a key of its own (docs/development.md, "Stored-format changes"). The front page's older record
  * (`ovis-removed-pcs`, shellState.removedPcs, which its page still writes) is read as revoked entries; only its
@@ -101,9 +98,12 @@ export function clearPcRemoved(serverId: string): void {
   write(own().filter((entry) => entry.server_id !== serverId));
 }
 
-/** The removal that stands for the PC as `account` sees it: a pairing's (account null) holds for any. */
-export function pcRemoval(list: readonly PcRemoval[], serverId: string, account: string | null | undefined): PcRemoval | undefined {
-  return list.find((entry) => entry.server_id === serverId && (entry.account === null || entry.account === account));
+/**
+ * The removal that stands for the PC: of a pairing with it (`account` null), or of what `account` opens. A PC that ended a
+ * pairing has said nothing of the key of a sign-in, which may be newer: it is asked, and says itself whom it lets in.
+ */
+export function pcRemoval(list: readonly PcRemoval[], serverId: string, account: string | null): PcRemoval | undefined {
+  return list.find((entry) => entry.server_id === serverId && entry.account === account);
 }
 
 /** Whether the account lists the PC as admitted (added, invited, or taken in again) after the removal: the newer fact wins. */

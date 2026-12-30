@@ -12,6 +12,7 @@ export const ja: Words = {
   },
   devices: {
     connectWords: "スマートフォンを接続、コードや QR でペアリング、アドレスで PC を追加", tabDevice: "デバイスを接続", tabPc: "PC を追加", devicesTitle: "デバイス", othersTitle: "ほかの PC", add: "追加", noOthers: "ほかの PC はまだありません。",
+    setAside: (files) => `保存された PC のデータが壊れていたため、Ovis の起動時に読み込めませんでした。${files} として退避したので、見つからない PC はもう一度追加してください。`,
     relay: "リレー", on: "オン", off: "オフ", relayFailed: "エラー", relayBlocked: "ブロック中", address: "アドレス", notSetUp: "未設定",
     setUp: "設定", copyAddress: "アドレスをコピー", reconnect: "再接続", sidebar: "サイドバー", showQr: "QR を表示", newQr: "新しい QR", code: "コード",
     copyCode: "コードをコピー", route: "経路", foundPcs: "見つかった PC", codeOptional: "自分の Tailscale なら不要", directShort: "直接接続", auditShort: "操作の記録", actionsFor: (name) => `${name} の操作`,

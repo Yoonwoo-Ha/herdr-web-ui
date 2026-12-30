@@ -71,11 +71,13 @@ export function foundThere(answer: string, slot?: string): Found {
 
 const FIND_MS = 30_000, START_MS = 60_000, INSTALL_MS = 10 * 60_000;
 
-/** The Ovis there. `tell` hears what the installer prints. */
+/** The Ovis there: with `slot` the one that this PC was reached at before. `tell` hears what the installer prints. */
 async function ovisThere(link: SshLink, ask: SshPcAsk, slot: string | undefined, tell: (text: string) => void): Promise<NonNullable<Found["own"]>> {
   const find = async (): Promise<Found> => foundThere(await link.run(FIND, FIND_MS), slot);
   let found = await find();
   if (!found.own && found.launcher === undefined) {
+    // nothing there tells of an Ovis that somebody starts by hand while it does not run. One that has let this PC in is away then, and not missing
+    if (slot !== undefined) throw new SshPcError("not_running");
     if (ask !== "install") throw new SshPcError("no_ovis", { command: INSTALL });
     const answer = await link.run(INSTALLS, INSTALL_MS, tell);
     if (!answer.includes(`${INSTALLED}0`)) throw new SshPcError("install", { said: lastSaid(answer.replace(/^ovis-install-exit=.*$/m, "")), command: INSTALL });

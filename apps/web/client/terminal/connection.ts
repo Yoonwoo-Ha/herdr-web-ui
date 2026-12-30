@@ -53,7 +53,8 @@ const SLEPT_MS = ASK_MS + SEE_MS + QUIET_MS;
 const TOLD_MS = 5_000;
 /** An agent that gets an Enter in one go with a text takes it for one more line of that: so far apart it knows it for one. */
 const APART_MS = 150;
-const RETRY_MS = [0, 500, 1_000, 2_000, 4_000];
+/** What is waited after each loss in a row. A line that had shown its screen for so long is lost by itself; one that drops sooner drops again. */
+const RETRY_MS = [0, 500, 1_000, 2_000, 4_000], STANDS_MS = 10_000;
 /** What is over sooner is said to nobody: a PC that is busy answers late for a moment, and what stands there stays as it is. */
 export const SAY_MS = 3_000;
 /** So long the line that somebody comes back to is asked before a new one is opened: one that is dead answers never. */
@@ -146,6 +147,8 @@ export class TerminalConnection {
   #wish = 0;
   #told: { wish: number; grid: Grid };
   #tries = 0;
+  /** Since when this connection shows what the terminal shows. */
+  #stands: number | undefined;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #returning: ReturnType<typeof setTimeout> | undefined;
   #take = false;
@@ -414,6 +417,7 @@ export class TerminalConnection {
     const socket = openSocket(`${this.url}?${new URLSearchParams(asked)}`), before = this.#socket;
     socket.binaryType = "arraybuffer";
     this.#socket = socket;
+    this.#stands = undefined;
     this.#greeted = false;
     this.#asked = undefined;
     this.#told = { wish: this.#wish, grid: this.grid };
@@ -442,6 +446,7 @@ export class TerminalConnection {
   }
   #lost(socket: WebSocket): void {
     if (this.#socket !== socket) return;
+    if (Date.now() - (this.#stands ?? Infinity) >= STANDS_MS) this.#tries = 0;
     this.#socket = null;
     this.#greeted = false;
     socket.close();
@@ -537,7 +542,7 @@ export class TerminalConnection {
     const socket = this.#socket;
     void this.#drawn.then(() => {
       if (this.#socket !== socket || this.#line.state !== "live") return;
-      this.#tries = 0;
+      this.#stands ??= Date.now();
       // whoever pressed Enter meanwhile has not seen yet where it would go
       this.#seen = Date.now();
       this.#show({ caught: true });

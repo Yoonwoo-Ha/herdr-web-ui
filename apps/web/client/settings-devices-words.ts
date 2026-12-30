@@ -14,6 +14,7 @@ const EN = {
   },
   devices: {
     connectWords: "Connect your phone, pair with a code or QR, add PC by address", tabDevice: "Connect device", tabPc: "Add PC", devicesTitle: "Devices", othersTitle: "Other PCs", add: "Add", noOthers: "No other PCs yet.",
+    setAside: (files: string) => `Saved PC data was damaged and could not be read when Ovis started. It was set aside as ${files}; add any missing PC again.`,
     relay: "Relay", on: "On", off: "Off", relayFailed: "Error", relayBlocked: "Blocked", address: "Address", notSetUp: "Not set up",
     setUp: "Set up", copyAddress: "Copy address", reconnect: "Reconnect", sidebar: "Sidebar", showQr: "Show QR", newQr: "New QR", code: "Code",
     copyCode: "Copy code", route: "Route", foundPcs: "Found PCs", codeOptional: "Not needed on your Tailscale", directShort: "Direct", auditShort: "Action log", actionsFor: (name: string) => `Actions for ${name}`,
@@ -113,6 +114,7 @@ const KO: Words = {
   },
   devices: {
     connectWords: "폰 연결, 코드나 QR로 페어링, 주소로 PC 추가", tabDevice: "기기 연결", tabPc: "PC 추가", devicesTitle: "기기", othersTitle: "다른 PC", add: "추가", noOthers: "다른 PC가 아직 없습니다.",
+    setAside: (files) => `저장된 PC 데이터가 손상되어 Ovis를 시작할 때 읽을 수 없었습니다. ${files}(으)로 옮겨 두었으니, 빠진 PC는 다시 추가하세요.`,
     relay: "릴레이", on: "켜짐", off: "꺼짐", relayFailed: "오류", relayBlocked: "차단됨", address: "주소", notSetUp: "설정 안 됨",
     setUp: "설정", copyAddress: "주소 복사", reconnect: "재연결", sidebar: "사이드바", showQr: "QR 보기", newQr: "새 QR", code: "코드",
     copyCode: "코드 복사", route: "경로", foundPcs: "발견된 PC", codeOptional: "내 Tailscale이면 필요 없음", directShort: "직접 연결", auditShort: "작업 기록", actionsFor: (name) => `${name} 작업`,

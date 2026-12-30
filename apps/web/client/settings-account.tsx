@@ -8,6 +8,7 @@ import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Found, Row } from 
 import { Sure } from "./sure.tsx";
 import { type Account, type AccountDevice, accountPage, type AccountPc, type AccountRefusal, type SignedIn, type SignInWaysNow } from "./way.ts";
 import { since } from "./times.ts";
+import { whileSeen } from "./while-seen.ts";
 import { language, t } from "./words.ts";
 
 /** How a provider's account is taken off another Ovis account first. */
@@ -90,6 +91,11 @@ export function AccountCard({ inAccount, changed: onChange, load = accountPage, 
   }, [load]);
   useEffect(() => { void look(); const stop = looks; return () => { stop.current += 1; }; }, [look]);
   useEffect(() => of?.follow(() => void look()), [of, look]);
+  // a device or a PC may come to the account, or be removed from it, elsewhere. Where that cannot be read just now nothing is said: what stands here is none the worse
+  useEffect(() => who ? whileSeen(() => {
+    const mine = looks.current;
+    Promise.all([who.devices(), who.pcs()]).then(([devices, pcs]) => { if (mine === looks.current) { setLists({ devices, pcs }); setOlder(false); } }, () => {});
+  }) : undefined, [who]);
   // what may not be changed yet can be from then on
   useEffect(() => {
     if (ways?.settles == null) return;

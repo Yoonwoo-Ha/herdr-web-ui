@@ -2,6 +2,7 @@ import { asksToAllow } from "../../../packages/wire/plain.ts";
 import type { Ended, Pane, Question } from "../../../packages/wire/v1.ts";
 import { alertsNow } from "./alerts.ts";
 import { isShown } from "./go.ts";
+import { tellLost } from "./lost-line.ts";
 import { answerTo, type Outbox } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, type Pcs, paneOf, pcOf, questionIn, workspacesOf } from "./pcs.ts";
@@ -74,6 +75,8 @@ export class News {
     // turned on later, also in another window: the next press on this page lets it sound, which has to find it here
     subscribeSettings(() => { void this.#sound(); });
     pcs.each(this.#follow);
+    // it hears of the same, and is too small for a part of its own
+    tellLost(pcs);
     outbox.subscribe(this.#follow);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
