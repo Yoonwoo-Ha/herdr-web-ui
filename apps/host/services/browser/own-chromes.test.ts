@@ -13,7 +13,7 @@ import { sshCandidates } from "../machines/ssh-candidates.ts";
 import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
 import type { WAITS } from "./own-chrome.ts";
-import { OWN_CHROMES_FILE, OwnChromes } from "./own-chromes.ts";
+import { OWN_CHROMES_FILE, OwnChromes, PAUSED_FILE } from "./own-chromes.ts";
 import { extension, hello, stranger, wayTo } from "./own-bridge.test-helpers.ts";
 import { Computer, until, WARNED } from "./own-computer.test-helpers.ts";
 import { door } from "./own-extension.ts";
@@ -36,6 +36,7 @@ async function ovis(dir: string, { there = new Computer(), waits = {}, looks = c
     stateDir: dir, machines: () => machines, computers: async () => { await computers?.(); return [{ at: AT, name: "MacBook", detail: null }]; }, far: there.far, door, sites, waits: { ...SOON, ...waits },
     ...isOpen && { bridge: { identity: () => loadRelayIdentity(dir), name: () => "home-pc" } },
     over: (...ends) => { controls.endsOwn(...ends); },
+    halts: (chrome) => { controls.haltsOwn(chrome); },
   });
   controls = new BrowserControls({ panels, own: chromes, machines: () => machines, openPage: async () => { throw new Error("nothing opens in Ovis's own browser"); }, localSnapshot: async () => now[0]!.snapshot!, conversation: looks, cdp: true });
   /** a panel for that agent, and its page in the person's own Chrome */
@@ -839,6 +840,62 @@ describe("before each thing that an agent does there it is looked at who is in i
   }, { answer: 5_000 }));
 });
 
+describe("they pause it for agents", () => {
+  test("an agent does and hears nothing there, and goes on in its page as it was once they turn it on, with no other yes", run(async ({ id, there, chromes, controls, starts, told, is, let: lets }) => {
+    const { panel, key } = await lets(ONE), act = (action: Parameters<typeof controls.act>[2]) => refusal(controls.act(panel, key, action));
+    expect([chromes.pauses(id, true), is()]).toMatchObject([true, { is: "ready", panes: [ONE], paused: true }]);
+    expect([await act({ kind: "read" }), await act({ kind: "navigate", url: OTHER }), await refusal(controls.handOver(panel, key, "Look")), await refusal(starts(ONE, OTHER)), await refusal(controls.start(panel, ONE, { own: true }))]).toEqual(Array.from({ length: 5 }, () => "browser_own_paused"));
+    expect([(await told(panel, key))?.url, there.ours()]).toEqual(["", ["about:blank", SHOP]]);
+    // nor is anybody asked for one that has no yes
+    expect([await refusal(starts(TWO)), chromes.asked(TWO)]).toEqual(["browser_own_paused", undefined]);
+    expect([chromes.pauses(id, false), is()!.paused, is()!.panes]).toEqual([true, false, [ONE]]);
+    expect((await told(panel, key))?.url).toBe(SHOP);
+    expect([await controls.act(panel, key, { kind: "navigate", url: OTHER }), there.ours(), chromes.asked(ONE)]).toMatchObject([{ kind: "done", url: OTHER }, ["about:blank", OTHER], undefined]);
+    expect(chromes.pauses("another", true)).toBe(false);
+  }));
+
+  test("what an agent waits for there is over at once: a page that loads, and the question to them", run(async ({ id, chromes, controls, starts, is, let: lets }) => {
+    const { panel, key } = await lets(ONE), asks = refusal(starts(TWO));
+    await until(() => chromes.asked(TWO));
+    const goes = refusal(controls.act(panel, key, { kind: "navigate", url: OTHER }));
+    chromes.pauses(id, true);
+    expect([await asks, await goes, chromes.asked(TWO), is()!.panes]).toEqual(["browser_own_paused", "browser_own_paused", undefined, [ONE]]);
+  }, { answer: 5_000 }));
+
+  test("they use it themselves as before, also the page that an agent had", run(async ({ id, chromes, controls, let: lets }) => {
+    const { panel, key } = await lets(ONE);
+    chromes.pauses(id, true);
+    expect(controls.take(panel).holder).toBe("person");
+    await controls.openBeside(TWO, OTHER, id);
+    expect(controls.beside(TWO)).toMatchObject({ own: { name: "MacBook" } });
+    controls.handBack(panel);
+    expect(await refusal(controls.act(panel, key, { kind: "read" }))).toBe("browser_own_paused");
+  }));
+
+  test("it is so still after a restart, and where nobody can tell which were paused all are. One that they disconnect leaves nothing", () => withTempDir("ovis-own-", async (dir) => {
+    const there = new Computer(), before = await ovis(dir, { there }), id = await before.connects(), path = join(dir, PAUSED_FILE);
+    expect(existsSync(path)).toBe(false);
+    before.chromes.pauses(id, true);
+    await before.stops();
+    const after = await ovis(dir, { there });
+    expect([after.is()!.paused, await refusal(after.starts(ONE))]).toEqual([true, "browser_own_paused"]);
+    after.chromes.pauses(id, false);
+    await after.stops();
+    const on = await ovis(dir, { there });
+    expect(on.is()!.paused).toBe(false);
+    await on.stops();
+    writeFileSync(path, "{ \"paused\": ", { mode: 0o600 });
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const last = await ovis(dir, { there });
+      expect([last.is()!.paused, warn.mock.calls.length]).toEqual([true, 1]);
+      last.chromes.leaves(id);
+      await last.stops();
+    } finally { warn.mockRestore(); }
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ paused: [] });
+  }));
+});
+
 describe("the way to that Chrome is cut, or its computer falls asleep", () => {
   for (const [what, goes, back] of [
     ["cut", (there: Computer) => { there.loses(); }, (there: Computer) => { there.is.reached = true; }],
@@ -917,7 +974,7 @@ describe("what is kept of it", () => {
     expect([statSync(path).mode & 0o777, readFileSync(path, "utf8").includes(key), readFileSync(path, "utf8").includes(PANES[0]!.terminal_id!)]).toEqual([0o600, true, false]);
     const after = await ovis(dir, { there });
     after.chromes.observe();
-    expect(after.chromes.shown()).toEqual([{ id, name: "MacBook", is: "ready", panes: [] }]);
+    expect(after.chromes.shown()).toEqual([{ id, name: "MacBook", is: "ready", panes: [], paused: false }]);
     expect(await refusal(after.starts(ONE))).toBe("browser_own_asked");
     await after.answers(ONE, true);
     expect(await refusal(after.starts(ONE))).toBe("it did");
@@ -980,7 +1037,7 @@ describe("what is kept of it", () => {
     rmSync(path);
     mkdirSync(path);
     expect(() => chromes.leaves(id)).toThrow();
-    expect([chromes.shown(), await refusal(controls.act(panel, key, { kind: "read" })), await refusal(starts(ONE))]).toEqual([[{ id, name: "MacBook", is: "ready", panes: [] }], "browser_control_ended", "browser_own_asked"]);
+    expect([chromes.shown(), await refusal(controls.act(panel, key, { kind: "read" })), await refusal(starts(ONE))]).toEqual([[{ id, name: "MacBook", is: "ready", panes: [], paused: false }], "browser_control_ended", "browser_own_asked"]);
     rmdirSync(path);
     expect([chromes.leaves(id), chromes.shown(), await refusal(starts(ONE))]).toEqual([true, [], "browser_own_none"]);
     await stops();
@@ -1062,7 +1119,7 @@ test("a computer that this PC does not know is none to connect", () => withTempD
 }));
 
 test("each refusal says to the agent what it can do", () => {
-  for (const code of ["browser_own_unsupported", "browser_own_none", "browser_own_asked", "browser_own_refused", "browser_own_away", "browser_own_address"] as const) expect(BROWSER_REFUSALS[code].message.length).toBeGreaterThan(80);
+  for (const code of ["browser_own_unsupported", "browser_own_none", "browser_own_asked", "browser_own_refused", "browser_own_away", "browser_own_paused", "browser_own_address"] as const) expect(BROWSER_REFUSALS[code].message.length).toBeGreaterThan(80);
 });
 
 describe("a Chrome that has come by itself, and is disconnected here", () => {

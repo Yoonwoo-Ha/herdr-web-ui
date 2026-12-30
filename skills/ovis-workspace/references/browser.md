@@ -96,6 +96,7 @@ ovis sdk call browser.state --input '{"panelId":"PANEL_ID","controlKey":"KEY"}'
 ```
 
 For `browser_own_asked`, wait for the person and repeat the same request.
+For `browser_own_paused`, tell the person and stop until they say that it is on again.
 Respect a refusal. Never silently switch browsers or inspect other tabs,
 cookies, that computer's files or the profile. `browser.give_files` works here too,
 with files of this PC, up to 32 MB together. This mode has no CDP connection.

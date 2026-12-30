@@ -710,7 +710,7 @@ export function createServer(
   // an agent's control of a panel's page goes with its pane and the panel (BrowserControls.observe); its page is a tab
   // of the agent's browser, on the agent profile kept in this server's state folder, which the agent may also reach by
   // the DevTools Protocol on a loopback port of its own (agent-cdp-server.ts)
-  const chromes = browserPanels && machines ? ownChromes(stateDir, machines, (...ends) => { browserControls?.endsOwn(...ends); }, process.env, process.platform, () => { const { phase, relay } = ovisRelay.status(); return phase === "online" ? relay : undefined; }) : undefined;
+  const chromes = browserPanels && machines ? ownChromes(stateDir, machines, (...ends) => { browserControls?.endsOwn(...ends); }, process.env, process.platform, () => { const { phase, relay } = ovisRelay.status(); return phase === "online" ? relay : undefined; }, (chrome) => { browserControls?.haltsOwn(chrome); }) : undefined;
   browserControls = browserPanels && machines
     ? new BrowserControls({ own: chromes, panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
       conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null),

@@ -1,4 +1,4 @@
-import { AlertCircle, AppWindow, Ban, Check, ChevronDown, ChevronRight, Globe, LoaderCircle, LockKeyhole, MessageSquare, Monitor, Plus, Search, ShieldCheck } from "lucide-react";
+import { AlertCircle, AppWindow, Ban, Check, ChevronDown, ChevronRight, Globe, LoaderCircle, LockKeyhole, MessageSquare, Monitor, Plus, Search, ShieldCheck, Unplug } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ChromeBegun, type ChromeChange, ChromeComputers, ChromeOffer, chromesIn, type OwnChrome } from "../../../packages/wire/v1.ts";
 import { Mark } from "./parts.tsx";
@@ -205,12 +205,13 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
 export function WhichBrowser({ pc }: { pc: PcView }) {
   const its = pcOf(pc), all = chromesIn(its), words = useContext(Sought);
   if (!its?.browses || !all) return null;
-  const ready = all.filter((one) => one.is === "ready").length;
+  const ready = all.filter((one) => one.is === "ready" && !one.paused).length, paused = all.filter((one) => isConnected(one) && one.paused).length;
   const pending = all.filter((one) => !isConnected(one) && one.is !== "stopped").length;
-  const away = all.filter((one) => one.is === "away").length;
+  const away = all.filter((one) => one.is === "away" && !one.paused).length;
   const found = words.length > 0 && says(words, t.guide);
   const mineStatus = ready > 0 ? { dot: "bg-done", text: "text-done", label: t.mineReady(ready, away) }
     : pending > 0 ? { dot: "bg-accent", text: "text-accent", label: t.pending }
+    : paused > 0 && away === 0 ? { dot: "bg-line-strong", text: "text-dim", label: t.paused }
     : away > 0 ? { dot: "bg-notice", text: "text-notice", label: t.off }
     : { dot: "bg-line-strong", text: "text-dim", label: t.notConnected };
   const mineIcons = [Check, ShieldCheck, Ban] as const, mineIconTones = ["text-done", "text-accent", "text-dim"] as const;
@@ -288,9 +289,10 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
         label={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{named(one.browser, (keep) => t.on(keep(one.name)))}</span>
           {one.profile && <Badge>{t.profile(one.profile)}</Badge>}
-          {one.is !== "stopped" && <Badge tone={one.is === "ready" ? "done" : one.is === "away" ? "warn" : "accent"}>{one.is === "ready" ? t.ready : one.is === "away" ? t.off : t.pending}</Badge>}
+          {isConnected(one) && one.paused && <Badge>{t.paused}</Badge>}
+          {one.is !== "stopped" && !(one.is === "ready" && one.paused) && <Badge tone={one.is === "ready" ? "done" : one.is === "away" ? "warn" : "accent"}>{one.is === "ready" ? t.ready : one.is === "away" ? t.off : t.pending}</Badge>}
         </span>}
-        note={one.is === "ready" ? one.panes.length === 0 && <span className="inline-flex items-center gap-1.5"><MessageSquare size={12} className="flex-none text-dim" aria-hidden="true" /><span>{named(one.browser, () => t.use)}</span></span>
+        note={one.is === "ready" ? one.paused ? t.pausedHow : one.panes.length === 0 && <span className="inline-flex items-center gap-1.5"><MessageSquare size={12} className="flex-none text-dim" aria-hidden="true" /><span>{named(one.browser, () => t.use)}</span></span>
           : pendingStep ? <StepPills is={one.is} browser={one.browser} />
           : named(one.browser, (keep) => one.is !== "away" ? t.waits[one.is as keyof typeof t.waits] : one.comes ? t.awayOwn : one.why ? t.whys(keep(hostOf(pc)))[one.why] : t.away)}
         state={isConnected(one) && one.panes.length > 0 && <div className="flex flex-col gap-1.5 rounded-md bg-well px-3 py-2 shadow-sunk">
@@ -298,9 +300,11 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
           {one.panes.map((id) => { const pane = paneOf(pc, id); return pane && <span key={id} className="flex items-center gap-2 text-sm text-strong"><Mark agent={pane.agent} size={16} /><span className="min-w-0 flex-1 truncate">{pane.title}</span>{!watchOnly && <button type="button" className={`${BTN_GHOST} -my-1 px-2 text-xs text-dim hover:text-strong`} disabled={busy} aria-label={t.forbidOf(pane.title)} onClick={() => void act({ do: "forbid", chrome: one.id, pane: id })}>{t.forbid}</button>}</span>; })}
         </div>}>
         {!watchOnly && one.is === "away" && !one.comes && <button type="button" className={BTN} disabled={busy} onClick={() => void act({ do: "again", chrome: one.id })}>{t.again}</button>}
-        {!watchOnly && (isConnected(one)
-          ? <Toggle label={named(one.browser, (keep) => t.connection(keep(one.name)))} checked disabled={busy} onChange={(on) => { if (!on) asksEnd(one); }} />
-          : <button type="button" className={BTN_PRIMARY} onClick={() => setConnects({ begun: one })}>{t.goOn}</button>)}
+        {!watchOnly && (isConnected(one) ? <>
+          <button type="button" className={`${BTN_GHOST} text-dim hover:text-strong`} disabled={busy} onClick={() => asksEnd(one)}><Unplug size={14} aria-hidden="true" />{t.end}</button>
+          {/* an older PC cannot pause one */}
+          {one.paused !== undefined && <Toggle label={named(one.browser, (keep) => t.agents(keep(one.name)))} checked={!one.paused} disabled={busy} onChange={(on) => void act({ do: on ? "resume" : "pause", chrome: one.id })} />}
+        </> : <button type="button" className={BTN_PRIMARY} onClick={() => setConnects({ begun: one })}>{t.goOn}</button>)}
       </Row>;
     })}
     {/* a card shows no tools while something is looked for */}

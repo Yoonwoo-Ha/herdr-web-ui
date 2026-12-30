@@ -32,6 +32,8 @@ import { Bridge, BridgedChrome, type BridgeOptions, type Comer, KeptBridged, OFF
 import { type ChromeOptions, KeptChrome, NoChrome, PersonsChrome, WAITS } from "./own-chrome.ts";
 
 export const OWN_CHROMES_FILE = "own-chromes.json";
+/** Those that are paused, by their ids. In a file of its own: an Ovis of before writes the other one anew without what it does not know, and one that they have paused would be open to agents after the next update. */
+export const PAUSED_FILE = "own-chromes-paused.json";
 
 /**
  * An agent that asks, by its terminal, as it was seen there `at` last, with its conversation by both names (in-pane.ts). `run`: of the
@@ -59,6 +61,7 @@ const isOther = ({ kind, conversation, named, run }: Who, now: Omit<Who, "at">, 
 const nameOf = ({ browser }: { readonly browser: OwnBrowserId }): { browser?: string } => browser === "chrome" ? {} : { browser: OWN_BROWSERS[browser] };
 const idOf = (): string => `${OWN_CHROME} ${crypto.randomUUID()}`;
 const Kept = z.object({ chromes: z.array(KeptChrome), bridged: z._default(z.array(KeptBridged), []), left: z._default(z.array(z.string()), []) });
+const Paused = z.object({ paused: z.array(z.string()) });
 /** So many of these are kept: one of them may never come again. */
 const MOST_LEFT = 10;
 
@@ -85,6 +88,8 @@ export interface OwnChromesOptions extends Omit<ChromeOptions, "changed" | "ende
   readonly bridge?: Pick<BridgeOptions, "identity" | "name" | "relay">;
   /** The pages there are over, of the agent in that terminal or of anybody. */
   readonly over: (chrome: string, why: EndReason, terminal?: string) => void;
+  /** What agents have under way there stops, and their pages stay. */
+  readonly halts?: ((chrome: string) => void) | undefined;
 }
 
 export class OwnChromes {
@@ -95,6 +100,8 @@ export class OwnChromes {
   private readonly path: string | undefined;
   /** the keys of those that were disconnected here and have not heard of it yet, each with that one time */
   private left = new Map<string, object>();
+  /** no agent may use these for now */
+  private readonly paused = new Set<string>();
   private readonly bridge: Bridge | undefined;
   private saved = "";
   private saving = false;
@@ -134,6 +141,16 @@ export class OwnChromes {
       for (const kept of bridged) this.bridges(kept);
       this.left = new Map(left.map((key) => [key, {}]));
     } catch (error) { console.warn(`${OWN_CHROMES_FILE} is left out, and a Chrome that was connected has to be so anew: ${error instanceof Error ? error.message : String(error)}`); }
+    try {
+      const refusal = privateStateRefusal(join(options.stateDir, PAUSED_FILE));
+      if (refusal !== null) throw new Error(refusal);
+      const read = readStateDocument(join(options.stateDir, PAUSED_FILE));
+      if (read.kind !== "missing") for (const id of Paused.parse(read.kind === "json" ? read.value : null).paused) if (this.all.has(id)) this.paused.add(id);
+    } catch (error) {
+      // which they were nobody can tell any more
+      for (const id of this.all.keys()) this.paused.add(id);
+      console.warn(`${PAUSED_FILE} cannot be read, and each Chrome that is connected is paused: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /** What one of them tells of itself, whichever way there is to it. */
@@ -192,12 +209,12 @@ export class OwnChromes {
   /** Those that can be reached at all. One that comes by itself is kept, and is nothing here, while none may come. */
   private *usable(): Generator<One> { for (const one of this.all.values()) if (one.chrome instanceof BridgedChrome ? this.bridge : !this.options.extensionOnly) yield one; }
   shown(): OwnChrome[] {
-    return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, ...nameOf(chrome), is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []) }));
+    return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, ...nameOf(chrome), is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []), paused: this.paused.has(id) }));
   }
   /** What whoever shows or drives a page of it is to know. */
-  of(id: string): { readonly name: string; readonly browser?: string; readonly mac: boolean; readonly away: boolean } | undefined {
+  of(id: string): { readonly name: string; readonly browser?: string; readonly mac: boolean; readonly away: boolean; readonly paused?: true } | undefined {
     const chrome = this.all.get(id)?.chrome;
-    return chrome && { name: chrome.name, ...nameOf(chrome), mac: chrome.onMac, away: chrome.is !== "ready" };
+    return chrome && { name: chrome.name, ...nameOf(chrome), mac: chrome.onMac, away: chrome.is !== "ready", ...this.paused.has(id) && { paused: true } };
   }
 
   /** Why a page there has ended by itself: as its agent hears it, and as whoever looks is told. */
@@ -262,6 +279,7 @@ export class OwnChromes {
       }
       this.saved = "";
     }
+    if (this.paused.delete(id)) this.writesPaused();
     const hasHeard = chrome instanceof BridgedChrome ? this.tells(chrome.key) : undefined, going = Promise.resolve(chrome.forgets()).then((heard) => { if (heard === true) hasHeard?.(); }).catch(() => undefined).finally(() => { this.going.delete(going); });
     this.going.add(going);
     return true;
@@ -275,6 +293,27 @@ export class OwnChromes {
       this.saves();
     };
   }
+  /**
+   * No agent does or hears anything there from now on, until they turn it on again. It stays connected, with its pages and each yes, and
+   * its person uses it as before. Nobody is asked for an agent meanwhile.
+   */
+  pauses(id: string, on: boolean): boolean {
+    if (!this.all.has(id)) return false;
+    if (this.paused.has(id) === on) return true;
+    if (on) {
+      this.paused.add(id);
+      for (const asking of [...this.asking.values()]) if (asking.chrome === id) this.drops(asking);
+      this.options.halts?.(id);
+    } else this.paused.delete(id);
+    this.writesPaused();
+    return true;
+  }
+  /** Where that cannot be written it holds until this server ends: each yes ends with that, too, and they are asked before any agent comes there again. */
+  private writesPaused(): void {
+    if (this.path === undefined) return;
+    try { writePrivateState(join(this.options.stateDir, PAUSED_FILE), { paused: [...this.paused] } satisfies z.infer<typeof Paused>); } catch (error) { console.warn(`${PAUSED_FILE} could not be written: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+
   /** Takes back that the agent in that pane may work there. */
   forbids(id: string, pane: string): boolean {
     const one = this.all.get(id), terminals = one?.yes.filter(({ terminal }) => this.paneOf(terminal) === pane).map(({ terminal }) => terminal) ?? [];
@@ -290,10 +329,11 @@ export class OwnChromes {
     one.chrome.rests();
   }
 
-  /** The browser that an agent may work in, once its person has said so. It fails with what the agent is to know. `gone`: that one waits no longer. `browser`: the one that it is to be; without it the one that it goes on in (`before`), or the first. */
+  /** The browser that an agent may work in, once its person has said so. It fails with what the agent is to know. `gone`: that one waits no longer. `browser`: the one that it is to be; without it the one that it goes on in (`before`), or the first that is not paused. */
   async lets(pane: InPane, url: string, gone?: AbortSignal, browser?: OwnBrowserId, before?: string): Promise<string> {
-    const all = [...this.usable()].filter(({ chrome }) => chrome.connected && (browser === undefined || chrome.browser === browser)), one = all.find(({ chrome }) => chrome.id === before) ?? all[0];
+    const all = [...this.usable()].filter(({ chrome }) => chrome.connected && (browser === undefined || chrome.browser === browser)), one = all.find(({ chrome }) => chrome.id === before) ?? all.find(({ chrome }) => !this.paused.has(chrome.id)) ?? all[0];
     if (!one) throw new BrowserPanelRefused("browser_own_none");
+    if (this.paused.has(one.chrome.id)) throw new BrowserPanelRefused("browser_own_paused");
     const who = this.who(pane), asking = this.asking.get(who.terminal), yes = one.yes.find((its) => isAgent(its, who));
     if (!this.options.sites({ resolve: async () => [], networks: () => [] }).named(url)) throw new BrowserPanelRefused("browser_own_address");
     // one that nobody can tell opens another page by the yes to its turn
@@ -341,6 +381,7 @@ export class OwnChromes {
   /** Asks them whether that one may work there, and goes on with their yes alone. */
   private async asks(one: One, who: Who, url: string, gone?: AbortSignal): Promise<void> {
     const { terminal, conversation, named } = who, { id, name } = one.chrome;
+    if (this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
     let asking = this.asking.get(terminal);
     if (asking && asking.chrome === id && isStill(asking, who)) {
       // a yes is for all of a conversation once that is known: one to what they were asked before, which is on its way still, is none
@@ -357,6 +398,7 @@ export class OwnChromes {
     const said = await inTime(asking.answer.promise, this.waits.answer).catch(() => undefined);
     if (said === "no") throw new BrowserPanelRefused("browser_own_refused");
     if (said === "gone" && !this.all.has(id)) throw new BrowserPanelRefused("browser_own_none");
+    if (this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
     // what they have said may be for another one than the one that asks here, and is for its next call where it has given this one up
     if (said !== "yes" || !isSame(asking, who) || gone?.aborted) throw new BrowserPanelRefused("browser_own_asked");
   }
@@ -440,6 +482,7 @@ export class OwnChromes {
     return async (events, options) => {
       const one = this.all.get(id);
       if (!one?.chrome.connected) throw new BrowserPanelRefused("browser_own_none");
+      if (terminal !== undefined && this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
       const { chrome } = one, opens = (tries: number): ReturnType<OpenPage> => chrome.openPage(events, options).catch((error: unknown) => {
         // its window was closed there while nobody could hear of it, and each yes of before is over with that
         const wasClosed = chrome.is === "ready" && error instanceof NoChrome && error.why === "closed";

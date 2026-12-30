@@ -44,7 +44,7 @@ const oneEach = (all: readonly SshCandidate[]): Computers => named(all)
   .map(([{ destination, name, detail, tailnet }, ...others]) => ({ at: destination, name, detail: [...others.map((other) => other.name), ...detail ? [detail] : []].join(", ") || null, ...tailnet !== undefined && { on: true } }))
   .sort((a, b) => Number(b.on ?? false) - Number(a.on ?? false));
 
-export function ownChromes(stateDir: string, machines: Pick<MachineManager, "list" | "listSshCandidates">, over: OwnChromesOptions["over"], env: Record<string, string | undefined> = process.env, platform = process.platform, relay: () => string | undefined = () => undefined): OwnChromes | undefined {
+export function ownChromes(stateDir: string, machines: Pick<MachineManager, "list" | "listSshCandidates">, over: OwnChromesOptions["over"], env: Record<string, string | undefined> = process.env, platform = process.platform, relay: () => string | undefined = () => undefined, halts?: OwnChromesOptions["halts"]): OwnChromes | undefined {
   const extensionOnly = platform === "win32";
   if (extensionOnly && env["OVIS_OWN_CHROME_EXTENSION"] === "0") return undefined;
   const { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: data, OVIS_OWN_CHROME_SSH: config, OVIS_OWN_CHROME_ALLOWS: allows, OVIS_OWN_CHROME_EXTENSION: extension } = env;
@@ -60,7 +60,7 @@ export function ownChromes(stateDir: string, machines: Pick<MachineManager, "lis
     return (await Promise.all((Object.keys(OWN_BROWSERS) as OwnBrowserId[]).map(has))).includes(true) ? [{ at: THIS_PC, name: hostname(), detail: null, here: true, on: true }] : [];
   };
   return new OwnChromes({
-    stateDir, over, door, extensionOnly, machines: () => machines.list(),
+    stateDir, over, halts, door, extensionOnly, machines: () => machines.list(),
     ...extension !== "0" && { bridge: { identity: () => loadRelayIdentity(stateDir), name: () => machines.list().find(({ id }) => id === LOCAL_MACHINE)?.name || hostname(), relay: () => { const at = relay(); return at === undefined ? undefined : { at, id: loadRelayIdentity(stateDir).server_id }; } } },
     far: async (options) => {
       if (extensionOnly) throw new NotReached("system", "Only the Ovis extension connects a browser on Windows");

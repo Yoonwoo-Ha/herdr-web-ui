@@ -342,7 +342,8 @@ The agent gets only the tabs that Ovis opened for it, in a window of their own: 
 files, and nothing but sites of the internet. What it does there is done as you: what a site lets you do without
 asking again, it lets the agent do. **Take over** gives you the page, and the agent sees nothing of it until you
 press **Give back**. In the settings, **Take back** ends it for one conversation, and the switch beside that
-browser disconnects it for all of them.
+browser keeps all agents out of it for as long as it is off: the browser stays connected, their pages stay open, and
+you can still use it. **Disconnect** ends it for good.
 
 An agent runs as you on its PC, so all this is a rule that Ovis keeps, not a lock: a program that runs there as you
 could get at that Chrome without Ovis, on the same PC or over the same SSH.

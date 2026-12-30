@@ -18,6 +18,8 @@ export interface Chromes {
   again(id: string): boolean;
   leaves(id: string): boolean;
   forbids(id: string, pane: string): boolean;
+  /** No agent may use it for now, or they may again. */
+  pauses(id: string, on: boolean): boolean;
   /** What the agent of a pane waits for: whether it may work there. */
   asked(pane: string): Question | undefined;
   /** False where that is not asked any more. */
@@ -47,7 +49,7 @@ export async function chromesOf(chromes: Chromes, request: Request, types: boole
     return access.aborted ? null : Response.json(offer satisfies ChromeOffer, { headers: { "cache-control": "no-store" } });
   }
   try {
-    const done = wanted.do === "forbid" ? chromes.forbids(wanted.chrome, wanted.pane) : wanted.do === "again" ? chromes.again(wanted.chrome) : wanted.do === "withdraw" ? chromes.withdraws(wanted.chrome) : chromes.leaves(wanted.chrome);
+    const done = wanted.do === "forbid" ? chromes.forbids(wanted.chrome, wanted.pane) : wanted.do === "again" ? chromes.again(wanted.chrome) : wanted.do === "pause" || wanted.do === "resume" ? chromes.pauses(wanted.chrome, wanted.do === "pause") : wanted.do === "withdraw" ? chromes.withdraws(wanted.chrome) : chromes.leaves(wanted.chrome);
     return done ? new Response(null, { status: 204 }) : refused(404, "not_found", "There is no such Chrome");
   } catch (error) { return refused(500, "failed", error instanceof Error ? error.message : String(error)); }
 }

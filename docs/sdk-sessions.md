@@ -284,7 +284,7 @@ another one that it reaches over SSH. Chrome may be there on macOS or Linux, Asi
 with Microsoft's Playwright Extension from Chrome's store. Ovis then asks them whether that agent may work there, once for each
 conversation and once more after Ovis was started again; no agent can connect a Chrome. The call waits for their answer for
 about 25 seconds and then fails with `browser_own_asked`: the same call waits on. Their no is `browser_own_refused`, no Chrome
-connected `browser_own_none`, one that does not answer, as its computer sleeps, `browser_own_away`, and an Ovis on Windows,
+connected `browser_own_none`, one that does not answer, as its computer sleeps, `browser_own_away`, one that they have paused for agents `browser_own_paused`, and an Ovis on Windows,
 which cannot do this, `browser_own_unsupported`. The agent gets the tabs that Ovis opened for it in a window of its own, and
 none of theirs, no cookies, no files of that computer and no `cdp`. Only sites of the internet open there (`browser_own_address`). Of a page of
 plain `http` Chrome says where it has really come from: one from a PC or a network of theirs, through a proxy, or of which that
