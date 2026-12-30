@@ -9,7 +9,7 @@ import { Beside } from "./beside.tsx";
 import { BTN_PRIMARY } from "./buttons.ts";
 import { askAhead } from "./chat/ahead.ts";
 import { Drafts } from "./drafts.ts";
-import { cameAlone, drawn, go, isLeaving, isShown, lead, led, onNavigate, placeNow, removed } from "./go.ts";
+import { cameAlone, drawn, go, isLeaving, isShown, lead, led, meant, onNavigate, placeNow, removed } from "./go.ts";
 import "./app-offer.ts";
 import { ON_HOME } from "./home.ts";
 import { Broke, Held, useBroken } from "./held.tsx";
@@ -425,6 +425,7 @@ async function start(): Promise<void> {
     go(pathname);
     lead(pathname, ws);
   } };
+  meant.now = (path, ws) => { lead(path, ws); };
   navigator.serviceWorker?.addEventListener("message", ({ data }: MessageEvent<{ open?: string }>) => { if (data.open) void tapped(); toAlert(data.open); });
   // and a phone app that shows this page says it so, as it does to today's. Whoever hands in the way hears it themselves
   const select = (event: Event): void => {

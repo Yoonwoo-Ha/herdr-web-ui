@@ -8,6 +8,7 @@ import { Chat, entriesIn } from "../../../../packages/wire/v1.ts";
 import { Helps, troubleAt } from "../away.tsx";
 import { addressOf } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
+import { sessionAt } from "../box/session.ts";
 import { draftBehind, isCommand, MOST } from "../chat/comments.ts";
 import { GONE_MS } from "../chat/rows.ts";
 import { useShown } from "../chat/task.tsx";
@@ -118,13 +119,13 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
           return entriesIn(Chat.parse(await answer.json()).entries).flatMap((one) => one.type === "text" ? [one.text] : []);
         },
         link: (target) => {
-          const named = "url" in target ? addressIn(target.url) : target.file;
-          if ("url" in target && !isLocalPage(named)) return void window.open(named, "_blank", "noopener");
+          const named = "url" in target ? addressIn(target.url) : target.file, session = "url" in target && !isLocalPage(named) ? sessionAt(named) : null;
+          if ("url" in target && !isLocalPage(named) && !session) return void window.open(named, "_blank", "noopener");
           // a device that may only watch is given no files
-          if (watch.current && !isLocalPage(named)) return;
+          if (watch.current && !isLocalPage(named) && !session) return;
           // as a click on a link that stands in it: on a PC the box opens beside
           const link = document.createElement("a");
-          link.href = addressOf(pc, id, named);
+          link.href = session ?? addressOf(pc, id, named);
           host.current!.append(link);
           link.click();
           link.remove();

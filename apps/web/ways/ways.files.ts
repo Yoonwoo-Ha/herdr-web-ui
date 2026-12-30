@@ -800,4 +800,40 @@ export const FILE_WAYS: Ways = {
     await see(page.getByRole("button", { name: "Edit", exact: true }));
     equal(await page.getByRole("button", { name: "Copy image" }).count(), 0);
   } },
+  "a link to a session leads there in the same window, on the PC where it was written, and a dev server's page stays a page": { ...PC, async walk({ page, pc, pcs, open }) {
+    using dev = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<h1>Dev server</h1>", { headers: { "content-type": "text/html" } }) });
+    const mini = pcs.get("mini")!, chat = page.getByRole("log"), at = (): string => { const { pathname, search } = new URL(page.url()); return pathname + search; }, windows: string[] = [];
+    page.context().on("page", (other) => windows.push(other.url()));
+    const link = (words: string): ReturnType<typeof chat.getByRole> => chat.getByRole("link", { name: words, exact: true });
+    pc.another("count", talk({ type: "user", text: "Who needs me?" }, { type: "text", text: `[pay](http://127.0.0.1:7317/?machine=local&pane=pay), [flag](http://127.0.0.1:7317/?machine=mini&pane=flag), [gone](http://127.0.0.1:7317/?pane=w9%3Ap9), [moved](http://127.0.0.1:7317/?ws=refund&pane=log&view=chat), [dev](http://localhost:${dev.port}/?pane=left)\n\n\`\`\`\nhttp://127.0.0.1:7317/?pane=pay\n\`\`\`` }));
+    mini.another("flag", talk({ type: "user", text: "And here?" }, { type: "text", text: "[here](http://127.0.0.1:7317/?machine=local&pane=flag&view=terminal)" }));
+    await open("/pane/count");
+    await page.evaluate("window.stays = true");
+    for (const [words, to] of [["pay", "/pane/pay"], ["http://127.0.0.1:7317/?pane=pay", "/pane/pay"], ["moved", "/pane/refund/terminal"]] as const) {
+      await link(words).click();
+      await until(() => at() === to);
+      await page.goBack();
+      await see(link("pay"));
+    }
+    // one that is closed is told of, and opens no page of Ovis in a box
+    await link("gone").click();
+    await until(() => at().startsWith("/pane/w9%3Ap9"));
+    equal(await page.locator("iframe").count(), 0);
+    await page.goBack();
+    // on another PC, whose own words say `local` for it
+    await link("flag").click();
+    await until(() => at() === "/pc/mini/pane/flag");
+    await link("here").click();
+    await until(() => at() === "/pc/mini/pane/flag/terminal");
+    await open("/pane/count");
+    await link("dev").click();
+    await see(page.frameLocator("iframe").getByRole("heading", { name: "Dev server" }));
+    deepEqual(windows, []);
+    // with Ctrl it is the browser's
+    await open("/pane/count");
+    const [other] = await Promise.all([page.context().waitForEvent("page"), link("pay").click({ modifiers: ["ControlOrMeta"] })]);
+    await until(() => new URL(other.url()).pathname === "/pane/pay");
+    equal(at(), "/pane/count");
+    await other.close();
+  } },
 };

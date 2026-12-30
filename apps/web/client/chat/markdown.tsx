@@ -5,6 +5,7 @@ import { addressIn } from "../address.ts";
 import { later } from "../later.ts";
 import { placed, withoutPart } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
+import { sessionAt } from "../box/session.ts";
 import { type Site, siteOf } from "../site-hosts.ts";
 import { Code } from "./code.tsx";
 import { isDrawing } from "./drawing.tsx";
@@ -283,7 +284,7 @@ function Link({ href: named, written, code = false, children }: { href: string; 
   const address = useContext(BoxAddress), href = PAGE.test(named) ? `http://${named}` : named;
   if (useContext(Within)) return children;
   if (!isFar(href)) { const path = pathIn(href), name = nameIn(written, path); return path === null ? <span title={href} data-to={href}>{children}</span> : <OfThePc path={name ?? path}>{name === null && children}</OfThePc>; }
-  const box = isLocalPage(href) ? address(href) : null;
+  const box = isLocalPage(href) ? address(href) : sessionAt(href);
   const [sign, name] = signOf(href), bare = !code && name && href === written;
   return <a className={sign ? `web ${bare ? "chip" : ""}` : undefined} data-to={href === written ? undefined : href} aria-label={bare ? name : undefined} href={box ?? href} {...box ? {} : { target: "_blank", rel: "noreferrer" }}>{sign}{bare ? <><span data-name={name} /><span className="whole">{href}</span></> : children}</a>;
 }

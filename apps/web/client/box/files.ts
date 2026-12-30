@@ -5,6 +5,7 @@ import { PICTURE } from "../image-name.ts";
 import { fetch } from "../way.ts";
 import { bare, nameOf, part, placed, refusedBy, WHOLE, wholePath, whyOf } from "./first.ts";
 import { isLocalPage } from "./pages.ts";
+import { sessionAt } from "./session.ts";
 export * from "./first.ts";
 
 /** Git's letter for what happened to a file, where it is more than a change, and its colour. */
@@ -14,10 +15,10 @@ export const SIGNS: Partial<Record<Changes["files"][number]["what"], [letter: st
 
 /** `named` from this folder on, unless it begins somewhere itself. */
 export const inFolder = (folder: string, named: string): string => folder && !WHOLE.test(named) ? `${folder.replace(/[\\/]$/, "")}/${named}` : named;
-/** The address of the box for what a text of the pane names: a page the PC serves, or a file from `folder`. An agent leaves out folders, so behind a `;` stands how it wrote a name that begins nowhere. */
+/** The address of the box for what a text of the pane names: a session of Ovis, a page the PC serves, or a file from `folder`. An agent leaves out folders, so behind a `;` stands how it wrote a name that begins nowhere. */
 export function addressOf(pc: PcView, pane: string, named: string, folder = "", linkFor = (at: string): string => linkTo(pc, pane, at)): string {
   const path = inFolder(folder, named);
-  return isLocalPage(named) ? linkTo(pc, pane, `web/${encodeURIComponent(named)}`) : linkFor(`file/${part(/^\.{1,2}$/.test(path) ? `./${path}` : path)}${WHOLE.test(named) ? "" : `;${part(placed(named).path)}`}`);
+  return isLocalPage(named) ? sessionAt(named, pc.address) ?? linkTo(pc, pane, `web/${encodeURIComponent(named)}`) : linkFor(`file/${part(/^\.{1,2}$/.test(path) ? `./${path}` : path)}${WHOLE.test(named) ? "" : `;${part(placed(named).path)}`}`);
 }
 
 /** Where the picture is that a text of the pane shows, from `folder`, or below the pane's as with a file; null where its name is none of a picture. */

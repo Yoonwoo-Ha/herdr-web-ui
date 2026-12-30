@@ -203,12 +203,19 @@ export function go(href: string, replace = false, byItself = false, still = (): 
 /** The addresses of the PCs that somebody removes here, until the list is told that they are gone: whoever looks at one leaves it then. */
 export const removed = new Set<string>();
 
+/** Is told of a link that somebody followed to a pane and that names its workspace, which may not have that pane any more (linked.ts). */
+export const meant: { now?: ((screen: string, ws: string) => void) | undefined } = {};
 /** A link to a screen is a plain `<a href={`${HOME}/…`}>`: it changes the address and not the page. `data-replace` replaces it. Whoever is quick presses one before the screens listen (`onNavigate`). */
 addEventListener("click", (event: MouseEvent) => {
   const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href]"), leadsOut = !leadsIn(link?.getAttribute("href") ?? "");
   if (!link || (leadsOut && (!overlays() || !link.matches("[href^='/']:not([target], [download])"))) || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  if (leadsOut) exit(link.href); else if (!leads.now?.(link.href, link)) go(link.href, link.dataset["replace"] !== undefined, false, undefined, true);
+  if (leadsOut) return exit(link.href);
+  if (leads.now?.(link.href, link)) return;
+  go(link.href, link.dataset["replace"] !== undefined, false, undefined, true);
+  const ws = /\?ws=([^&#]*)/.exec(link.href)?.[1];
+  // before the pane is drawn, which may lead on to its terminal
+  if (ws !== undefined) meant.now?.(screenAt(link.href), decodeURIComponent(ws));
 });
 /** Tells of each new address, for whoever draws the screens. */
 export function onNavigate(tell: () => void): () => void {
