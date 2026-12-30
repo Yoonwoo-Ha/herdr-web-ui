@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
 import { capabilities, HERDR, HERDR_CORE } from "../runtime/capabilities.ts";
-import { coreIdentity, CoreStartFailed, NoHerdrCoreError, runtime, type RuntimeAgents, setRuntime, startRuntime } from "./runtime.ts";
+import { coreComesUp, coreIdentity, CoreStartFailed, NoHerdrCoreError, runtime, type RuntimeAgents, setRuntime, startRuntime } from "./runtime.ts";
 import { StateFolderRefusal } from "../platform/state-folder.ts";
 import type { RuntimeChoice } from "./runtime-choice.ts";
-import { startChosenRuntime } from "./runtime-start.ts";
+import { retryCore, startChosenRuntime } from "./runtime-start.ts";
 
 const SAVED_ENV = ["HERDR_SOCKET", "HC_SOCKET", "OVIS_HC_ENV"] as const;
 const savedEnv = Object.fromEntries(SAVED_ENV.map((name) => [name, process.env[name]]));
@@ -325,4 +325,42 @@ it.skipIf(process.platform === "win32")("fails as CoreStartFailed when hc connec
   const error = await rejection(startChosenRuntime(core("env"), hanging));
   expect(error).toBeInstanceOf(CoreStartFailed);
   expect((error as Error).message).toContain("timed out");
+});
+
+/** a whole retry begun now, with a longer wait than the one under test: a wrong further ask of that one comes before it ends */
+const laterRetry = () => new Promise<void>((done) => { retryCore(async () => true, done, [5]); });
+
+it("asks a herdr-core that failed to start again until it answers, then restarts once", async () => {
+  const answers = [false, false, true];
+  let asked = 0, restarts = 0;
+  const up = Promise.withResolvers<void>();
+  retryCore(async () => { const now = answers[asked++]; if (now === undefined) throw new Error("asked after it answered"); return now; }, () => { restarts += 1; up.resolve(); }, [1]);
+  await up.promise;
+  await laterRetry();
+  expect([asked, restarts]).toEqual([3, 1]);
+});
+
+it("restarts nothing once stopped, an ask still out included", async () => {
+  const answer = Promise.withResolvers<boolean>(), asked = Promise.withResolvers<void>();
+  let restarts = 0;
+  const stop = retryCore(() => { asked.resolve(); return answer.promise; }, () => { restarts += 1; }, [1]);
+  await asked.promise;
+  stop();
+  answer.resolve(true);
+  await laterRetry();
+  expect(restarts).toBe(0);
+});
+
+it.skipIf(process.platform === "win32")("coreComesUp tells a silent core from one that answers", async () => {
+  const dir = scratch("/tmp");
+  process.env["HC_SOCKET"] = join(dir, "hc.sock");
+  delete process.env["OVIS_HC_ENV"];
+  const silent = () => {
+    const done = Promise.withResolvers<void>();
+    return { readable: new ReadableStream<Uint8Array>(), write() {}, exited: done.promise, kill: () => done.resolve() };
+  };
+  expect(await coreComesUp(standIn, noLogin, { connect: silent, reachedTimeoutMs: 50 })).toBe(false);
+  const fake = new FakeHcCore();
+  expect(await coreComesUp(standIn, noLogin, { connect: () => fake.transport() })).toBe(true);
+  expect(await coreComesUp(async () => null, noLogin)).toBe(false);
 });

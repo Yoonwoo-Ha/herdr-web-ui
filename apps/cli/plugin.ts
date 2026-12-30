@@ -731,10 +731,14 @@ async function statusJson(): Promise<number> {
     account_known: account !== null,
     waiting_for_add: account?.waiting ?? null,
     // the PC cannot read its own account state, and lets only itself in: what it cannot read
-    problem: noNetwork() ? `Not asked: ${NO_NETWORK}. ${NO_NETWORK_HINT}` : told !== null && "problem" in told ? told.problem : null,
+    problem: noNetwork() ? `Not asked: ${NO_NETWORK}. ${NO_NETWORK_HINT}` : told !== null && "problem" in told ? told.problem : answer === null && await withoutRuntime() ? NO_RUNTIME : null,
   })}\n`);
   return 0;
 }
+
+/** Said where Ovis itself answers but its health does not: the program its terminals run in is away. */
+const NO_RUNTIME = `Ovis answers, but the program its terminals run in (herdr-core or herdr) does not. Its log: ${LOG_FILE}`;
+const withoutRuntime = async (): Promise<boolean> => !machineProfile && !noNetwork() && await bridgeHealth() !== null;
 
 /** Reporting "down" is not an action failure: herdr logs a nonzero exit as failed. */
 async function status(args: readonly string[] = []): Promise<number> {
@@ -745,7 +749,7 @@ async function status(args: readonly string[] = []): Promise<number> {
   process.stdout.write(`${answer !== null ? "running" : unasked ? "unknown" : "down"} ${origin}${pid === null ? "" : ` (pid ${pid})`}${unasked ? `: ${NO_NETWORK}` : ""}\n`);
   if (unasked) process.stderr.write(`${NO_NETWORK_HINT}\n`);
   // on stderr: install.sh reads status's stdout lines, and a folder's name could begin with "running"
-  if (answer === null) process.stderr.write(stateDirWayOut());
+  if (answer === null) process.stderr.write(await withoutRuntime() ? `${NO_RUNTIME}\n` : stateDirWayOut());
   if (typeof answer?.engineDown === "string") process.stdout.write(`engine: down${answer.engineDown === "" ? "" : ` (${answer.engineDown})`}\n`);
   // only to the app's owner, whose answer lists the device groups below: nobody else is told the account
   const account = answer?.devices == null ? null : await accountOf();

@@ -1821,6 +1821,17 @@ describe("the devices status lists apart", () => {
     expect<Record<string, unknown>>({ ...said, version: typeof said["version"] }).toEqual({ version: "string", running: false, server_id: null, relay: null, account: null, account_known: false, waiting_for_add: null, problem: null });
   });
 
+  it("--json says that Ovis answers without the program its terminals run in", async () => {
+    const server = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: (request) => new URL(request.url).searchParams.get("scope") === "bridge" ? Response.json({ ...APP_HEALTH, bridge_protocol: 1 }) : new Response(null, { status: 502 }) });
+    writeFileSync(join(configDir, ".env"), `PORT=${server.port}\n`);
+    const env = { HOST: "127.0.0.1", HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_STATE_DIR: join(scratch, "app-state"), OVIS_TOKEN: "" };
+    try {
+      expect(JSON.parse((await run("status", env, { args: ["--json"] })).out)).toMatchObject({ running: false, problem: expect.stringContaining("herdr-core or herdr") });
+      const shown = await run("status", env);
+      expect([shown.out.split(" ")[0], shown.err]).toEqual(["down", expect.stringContaining("Ovis answers, but")]);
+    } finally { await server.stop(true); }
+  });
+
   it("--json says of a PC that cannot read its account state what it cannot read, and nothing else of its account", async () => {
     const WHY = "This PC cannot read /home/me/.herdr/account-pc.json (EACCES)";
     const server = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch(request) {
@@ -2162,7 +2173,7 @@ describe.skipIf(platform() === "win32")("a machine profile, under the fleet prev
         expect([label, status.out.split("\n")[0]]).toEqual([label, `${door === "socket" ? "running" : "down"} http://127.0.0.1:${pc.port}`]);
         printed(pc, status);
       } finally { await pc.stop(); }
-      expect([label, pc.calls.map((call) => call.door)]).toEqual([label, [door]]);
+      expect([label, pc.calls.map((call) => call.door)]).toEqual([label, door === "tcp" ? ["tcp", "tcp"] : [door]]);
     }
   }, 60_000);
 
@@ -2197,7 +2208,9 @@ describe.skipIf(platform() === "win32")("a machine profile, under the fleet prev
       } finally { await pc.stop(); }
       // with both switches the health check goes to the owner socket only: none here, so nothing is asked
       const both = !("OVIS_PREVIEW" in change) && !("OVIS_PROFILE" in change);
+      // status that finds no app asks once more, whether Ovis itself is there
       expect([label, pc.calls]).toEqual([label, !both ? [
+        { door: "tcp", call: "GET /api/health", host: `127.0.0.1:${pc.port}`, origin: null },
         { door: "tcp", call: "GET /api/health", host: `127.0.0.1:${pc.port}`, origin: null },
         { door: "tcp", call: "GET /api/health", host: `127.0.0.1:${pc.port}`, origin: null },
       ] : []]);
@@ -2367,7 +2380,7 @@ describe.skipIf(platform() === "win32")("a machine profile, under the fleet prev
       const add = await run("add", env);
       expect([status.out.split("\n")[0], status.out.includes("engine:"), add.err, add.exitCode]).toEqual([`down http://127.0.0.1:${pc.port}`, false, `Ovis is not running at http://127.0.0.1:${pc.port}; start it first\n`, 1]);
     } finally { await pc.stop(); }
-    expect(pc.calls.map((call) => `${call.door} ${call.call}`)).toEqual(["tcp GET /api/health", "tcp GET /api/health"]);
+    expect(pc.calls.map((call) => `${call.door} ${call.call}`)).toEqual(["tcp GET /api/health", "tcp GET /api/health", "tcp GET /api/health"]);
   }, 30_000);
 
   it("finds its record and socket where the profile takes a state folder named through a link and `..`", async () => {

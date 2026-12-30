@@ -218,6 +218,19 @@ function connectionTo(endpoint: string | null, revoked: () => boolean, connect: 
   return machine === null ? new HcConnection(spawn) : new MachineScopedConnection(spawn, machine.name, machine.id, { timeoutMs: REMOTE_HC_TIMEOUT_MS });
 }
 
+/**
+ * Whether this PC's herdr-core answers now, asked as startRuntime asks it: with the hc it would find, in the login
+ * shell's environment, as this may start the core. For a server whose own start of it failed (runtime-start.ts).
+ */
+export async function coreComesUp(find: () => Promise<FoundHc | null> = () => findHc({}), terminalEnv: () => Promise<Record<string, string>> = () => userTerminalEnv(hcEnv() ?? process.env),
+  options: StartRuntimeOptions = {}): Promise<boolean> {
+  const core = await find();
+  if (core === null || !supportedHcVersion(core.version)) return false;
+  const env = coreStartEnv({ ...(hcEnv() ?? process.env), ...herdrSocketBefore }, await terminalEnv().catch(() => ({})));
+  const hc = new HcConnection(() => (options.connect ?? spawnHcConnect)(core.bin, env));
+  try { await reachedCore(hc, options.reachedTimeoutMs); return true; } catch { return false; } finally { hc.close(); }
+}
+
 /** The line of the runtime this process serves, or one to the core hc's settings name where none runs. */
 export function coreConnection(): HcConnection {
   connection ??= connectionTo(null, () => false);

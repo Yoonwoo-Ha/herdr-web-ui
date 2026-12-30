@@ -51,13 +51,13 @@ import { agentCatalogFor } from "./routes/agent-catalog-routes.ts";
 import { AGENT_CATALOG, catalogPlatform } from "../../packages/protocol/agent-catalog.ts";
 import { AgentInstaller } from "./panes/agent-catalog-install.ts";
 import { herdrSocketPath, ping } from "./herdr/client.ts";
-import { coreConnection, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, runtime, type RuntimeAgents, setRuntime, startCoreConfig, startRuntime, stopServedRuntime } from "./herdr-core/runtime.ts";
+import { coreComesUp, coreConnection, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, runtime, type RuntimeAgents, setRuntime, startCoreConfig, startRuntime, stopServedRuntime } from "./herdr-core/runtime.ts";
 import { platformProcesses, ResumeReports } from "./agents/resume-report.ts";
 import { opencodeDatabasePath, opencodeRootSessions, opencodeSessionsTitled, opencodeTabsOn } from "./agents/opencode/opencode.ts";
 import { processEnvironment } from "./agents/letta/letta-store.ts";
 import { capabilities } from "./runtime/capabilities.ts";
-import { chooseRuntime, runtimeService, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
-import { startChosenRuntime } from "./herdr-core/runtime-start.ts";
+import { chooseRuntime, runtimeService, runtimeTraces, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
+import { retryCore, startChosenRuntime } from "./herdr-core/runtime-start.ts";
 import { answeredTerminalEnv } from "./herdr-core/terminal-env.ts";
 import { moveService, type HcInstaller } from "./services/machines/runtime-move-service.ts";
 import { moveLockPath } from "./services/machines/runtime-move-lock.ts";
@@ -998,10 +998,12 @@ async function startServing(): Promise<void> {
   }
   let launchAccepted = process.env["OVIS_MANAGED"] !== "1";
   let serverRuntime: RuntimeService | undefined;
+  let waitForCore: (() => void) | undefined;
   process.on("message", (message: unknown) => {
     if (message !== null && typeof message === "object" && (message as { type?: unknown }).type === "bridge-accepted") {
       launchAccepted = true;
       serverRuntime?.up?.();
+      waitForCore?.();
     }
   });
   const startEnv = { ...process.env };
@@ -1111,9 +1113,26 @@ async function startServing(): Promise<void> {
   }
   telemetry.start();
   let stopping = false;
+  let stopWaiting: (() => void) | undefined;
+  // herdr-core failed to start and no herdr is here to serve instead: a PC still busy after its boot has it later
+  const traces = fallback === "herdr_core_failed" ? runtimeTraces({ env: startEnv }) : null;
+  if (traces !== null && !traces.tuiInstalled && !traces.tuiRunning) {
+    waitForCore = () => {
+      if (stopping || stopWaiting !== undefined) return;
+      console.log("No herdr is on this PC either, so no terminal works yet: herdr-core is asked again until it answers.");
+      stopWaiting = retryCore(() => coreComesUp(), () => {
+        // only a launcher that restarts the server on a switch can start it again
+        if (startEnv["OVIS_RUNTIME_SWITCH"] !== "1" || typeof process.send !== "function") { console.error("herdr-core answers now: restart Ovis to use it."); return; }
+        console.log("herdr-core answers now: starting again on it.");
+        process.send({ type: "runtime-restart", id: randomUUID() });
+      });
+    };
+    if (launchAccepted) waitForCore();
+  }
   const shutdown = () => {
     if (stopping) return;
     stopping = true;
+    stopWaiting?.();
     telemetry.stop();
     // the supervisor kills a server 6 s after SIGTERM (apps/host/supervisor.ts): what the drain has not saved by
     // SHUTDOWN_DRAIN_MS the browser sends again, as its request then fails

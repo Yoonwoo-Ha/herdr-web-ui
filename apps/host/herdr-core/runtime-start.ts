@@ -26,3 +26,27 @@ export async function startChosenRuntime(choice: RuntimeChoice, start: () => Pro
     return { choice: { ...choice, runtime: "herdr" }, served: null, fallback: saved && err instanceof NoHerdrCoreError ? "no_herdr_core" : "herdr_core_failed" };
   }
 }
+
+/** how long after a failed start herdr-core is asked again, and after each time it still does not answer; the last goes on */
+const RETRY_MS = [10_000, 20_000, 40_000, 60_000] as const;
+
+/**
+ * On a PC with no herdr, a server that fell back to it has no runtime at all: herdr-core is asked again until it answers
+ * (a PC still busy starting up answers late), and `restart` then starts the server on the same choice. Returns its stop.
+ */
+export function retryCore(comesUp: () => Promise<boolean>, restart: () => void, delays: readonly number[] = RETRY_MS): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const next = (turn: number) => {
+    timer = setTimeout(() => {
+      void comesUp().catch(() => false).then((up) => {
+        if (stopped) return;
+        if (up) restart();
+        else next(turn + 1);
+      });
+    }, delays[Math.min(turn, delays.length - 1)]);
+    timer.unref?.();
+  };
+  next(0);
+  return () => { stopped = true; clearTimeout(timer); };
+}
