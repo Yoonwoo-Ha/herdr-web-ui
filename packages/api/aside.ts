@@ -49,7 +49,7 @@ export class Asides {
   }
 
   async #answer(pane: string, { conversation, question, before }: AsideQuestion, signal: AbortSignal, say: (answer: AsideAnswer) => void): Promise<void> {
-    const began = Date.now(), { agent, folder, processes, chat } = await this.chats.find(pane), aside = agent?.aside;
+    const began = Date.now(), { agent, folder, processes, chat } = await this.chats.find(pane, "", true), aside = agent?.aside;
     if (!aside) return say({ failed: "unsupported" });
     if (!chat) return say({ failed: "no_conversation" });
     if (chat.conversation !== conversation) return say({ failed: "conversation" });

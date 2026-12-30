@@ -88,11 +88,21 @@ function hasKnownTurn(candidate: Candidate): boolean {
  * but can never break a tie between loaded conversations or grant an action. */
 export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint | null, configuredHome?: string): Promise<DisplayRollout | null> {
   const launch = await displayLaunch(pane, configuredHome);
-  return launch && displayRollout(pane, hint, launch);
+  return launch && (await displayRollout(pane, hint, launch) ?? null);
 }
 
-async function displayRollout(pane: HerdrPane, hint: CodexResumeHint | null, launch: DisplayLaunch): Promise<DisplayRollout | null> {
-  if (!isAgentAtRest(pane.agent_status) && pane.agent_status !== "working") return null;
+/** Only the configured thread identity. Undefined means this launch has no
+ * identity provider, null means it cannot safely identify the current view. */
+export async function codexThreadView(pane: HerdrPane, hint: CodexResumeHint | null) {
+  const launch = await displayLaunch(pane);
+  return launch && displayRollout(pane, hint, launch, true);
+}
+
+async function displayRollout(pane: HerdrPane, hint: CodexResumeHint | null, launch: DisplayLaunch, identityOnly = false): Promise<DisplayRollout | null | undefined> {
+  // A dialog can hide the status line, so nothing shown then names the thread. Whether
+  // this launch has an identity at all can still be told, once no line is on screen.
+  const readable = isAgentAtRest(pane.agent_status) || pane.agent_status === "working";
+  if (!readable && !identityOnly) return null;
   const { owner, args, writers } = launch;
   const { pid, birth, home } = owner;
   try {
@@ -117,7 +127,7 @@ async function displayRollout(pane: HerdrPane, hint: CodexResumeHint | null, lau
     const columns = codexColumns(live);
     const status = codexDisplayStatus(live, columns, pane.grid?.cols);
     if (status !== undefined) {
-      if (!status || !statusConfigured(home, args, status)) return null;
+      if (!readable || !status || !statusConfigured(home, args, status)) return null;
       const view = await loadedCodexView(home, { status, pane, hint: hint?.threadId, writers }, pid);
       if (!view || processStartIdentity(pid) !== birth) return null;
       if (writers) {
@@ -127,6 +137,7 @@ async function displayRollout(pane: HerdrPane, hint: CodexResumeHint | null, lau
       }
       return { ...owner, path: view.path, view, editor: columns ? columns.focus === "side" ? columns.side : columns.main : live };
     }
+    if (identityOnly) return statusConfigured(home, args) ? null : undefined;
     if (writers) return null;
     if (!columns && /│|Side from main thread|Ask a follow-up question/.test(live)) return null;
     const loaded = await loadedRollouts(home, "display");

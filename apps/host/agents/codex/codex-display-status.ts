@@ -77,7 +77,9 @@ function statusItem(screen: string, shortcuts: boolean, split: boolean, cols?: n
     if (split || !/^[›»] +\S/.test(editor) || rows[composer - 1] !== separator || !draftWraps(tail, cols)) return null;
   } else if (shortcuts) {
     const hint = tail.pop();
-    if (!SHORTCUTS.test(hint?.trim() ?? "") && (split || hint !== "  ? / esc close")) return null;
+    // When scrolled back, Codex replaces the shortcuts below the same live status line.
+    const history = hint === "  New activity · Earlier messages available.  enter/esc latest · ? shortcuts";
+    if (!SHORTCUTS.test(hint?.trim() ?? "") && (split || (!history && hint !== "  ? / esc close"))) return null;
   }
   if (!tail.length || tail.length > 4 || tail.some(row => !/^  \S/.test(row))) return null;
   const items = tail.map(row => row.trim()).join("").split("·").map(item => item.trim());
@@ -120,7 +122,7 @@ function statusSettings(home: string) {
 }
 
 /** The same text could be a thread name or project. Require the user to have chosen an ID. */
-export function statusConfigured(home: string, args: readonly string[], status: CodexStatus): boolean {
+export function statusConfigured(home: string, args: readonly string[], status?: CodexStatus): boolean {
   let override: unknown;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -136,7 +138,8 @@ export function statusConfigured(home: string, args: readonly string[], status: 
   if (!file) return false;
   // Codex merges its overrides key by key: the file's provider still writes the line
   const tui = override === undefined ? file : { ...file, status_line: override };
-  if (TOKEN.test(status.main === null ? status.side : status.main)) return record(tui.status_line_provider).tool === "ovis_statusline";
+  const marker = record(tui.status_line_provider).tool === "ovis_statusline";
+  if (status ? TOKEN.test(status.main === null ? status.side : status.main) : marker) return marker;
   // Codex 0.171 added the setting; /statusline saves its own line as "default" and an MCP server's as a table.
   const builtin = tui.status_line_provider === undefined || tui.status_line_provider === "default";
   return builtin && Array.isArray(tui.status_line) && tui.status_line.includes("thread-id");

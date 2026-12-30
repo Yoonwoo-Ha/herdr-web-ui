@@ -10,7 +10,7 @@ import * as herdr from "../herdr/client.ts";
 import { handleSessionHistoryRequest } from "../routes/session-history-routes.ts";
 import { AgentController } from "../core/agent-controller.ts";
 import { type ConversationPage, ConversationReadPending, HistoryChanged } from "../agents/common/conversation-shared.ts";
-import { codexDisplayPage, loadedCodexView, readCodexHistoryView } from "./codex-history-view.ts";
+import { codexDisplayedThread, codexDisplayPage, loadedCodexView, readCodexHistoryView } from "./codex-history-view.ts";
 import { codexSidebarVisible } from "../dialogs/codex-side-chat.ts";
 import { codexChatOn, codexChatShown } from "./codex-chat-shown.ts";
 import { codexDisplayProcess, codexDisplayRollout } from "../agents/codex/codex-display.ts";
@@ -1076,6 +1076,36 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     expect(await display()).toBeNull();
     shown = main;
     expect(await display()).toBeNull();
+  });
+
+  it("resolves the active main thread directly and rejects a switch during a read", async () => {
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    using _pane = spyOn(herdr, "paneGet").mockResolvedValue(pane);
+    let screen = footer(main);
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen, truncated: false }) as never);
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+    expect(await codexDisplayedThread("t1", foreground + 1)).toBeNull();
+    const view = await codexDisplayedThread("t1", foreground);
+    expect(view?.record).toBe(file(main));
+    expect(await view?.check()).toBe(true);
+    screen = footer(main).replace("← for agents · ? for shortcuts", "New activity · Earlier messages available.  enter/esc latest · ? shortcuts");
+    expect(await view?.check()).toBe(true);
+    screen = footer(side);
+    expect(await view?.check()).toBe(false);
+    screen = "› Ask Codex to do anything";
+    expect(await codexDisplayedThread("t1", foreground)).toBeNull();
+    for (const agent_status of ["blocked", "unknown"] as const) {
+      _pane.mockResolvedValue({ ...pane, agent_status });
+      expect(await codexDisplayedThread("t1", foreground), agent_status).toBeNull();
+    }
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["model"]');
+    for (const agent_status of ["idle", "blocked", "unknown"] as const) {
+      _pane.mockResolvedValue({ ...pane, agent_status });
+      screen = "› Ask Codex to do anything";
+      expect(await codexDisplayedThread("t1", foreground), agent_status).toBeUndefined();
+      screen = footer(main);
+      expect(await codexDisplayedThread("t1", foreground), `${agent_status}, with an ID nobody configured`).toBeNull();
+    }
   });
 
   it("refuses ambiguous, stale or unconfigured status rows", async () => {

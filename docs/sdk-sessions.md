@@ -145,8 +145,10 @@ On Linux and macOS the code is `codex_target_off` on herdr-core without
 a target from its first prompt on when Herdr's Codex integration is installed, but a message bound to it is
 refused with `session_target_unsupported`: use Terminal.
 Run `/statusline` in local Codex and enable `thread-id` to show the ID.
-When two panes show the same answer, Chat can use the visible ID to find the matching
-conversation. With `/side` open, Chat checks which editor has focus. A new thread
+For a shared local Codex server, Chat resolves the configured ID against the loaded
+thread before looking at message text. It checks the terminal, process and thread
+again after reading a page. If the identity changes, Chat discards the page.
+With `/side` open, Chat checks which editor has focus. A new thread
 may have no saved history until the first message.
 
 If the full ID takes up too much space, Codex 0.178.0 supports a custom MCP status line.

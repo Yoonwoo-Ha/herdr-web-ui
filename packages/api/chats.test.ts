@@ -106,6 +106,152 @@ it("lets go of the conversation before as soon as the screen says that a new one
   }
 });
 
+/** Codex at rest on a server that other panes share, where the display names the record that `selected` gives. */
+const sharing = (terminal: string, selected: () => string | null | undefined): Chats => new Chats({
+  kind: "herdr-core", state: async () => ({ agent: "codex", status: "idle", mark: "1", since: 1 }), history: async () => terminal,
+  running: async () => ({ folder: "/shop", processes: [{ pid: 42, argv: ["codex"] }], session: null }),
+  displayed: async (_pane: string, _agent: string, pid: number) => {
+    const record = selected();
+    return pid !== 42 ? null : record == null ? record : { record, check: async () => selected() === record };
+  },
+} as unknown as Runtime);
+
+it("follows the live thread across identical screens without scanning or authorizing a send", async () => {
+  const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", b = "/tmp/two.jsonl";
+  const notice = "You received this notice because you subscribed to build results.";
+  let scans = 0, selected: string | null | undefined = a, switchDuringRead = false;
+  const reads: string[] = [];
+  Object.assign(agent, { records: {
+    of: async () => { scans++; return [b]; }, mark: async () => "1",
+    read: async (path: string) => {
+      reads.push(path);
+      if (switchDuringRead) selected = b;
+      return { entries: [{ type: "text", id: "1", at: null, text: path }], shown: [notice], before: null, after: "2" };
+    },
+    detail: async (path: string) => ({ given: {}, answer: path }),
+  } });
+  try {
+    const chats = sharing(notice + "\n› Ask Codex to do anything", () => selected);
+    const first = await chats.read("p"), marks = await chats.marks(["p"]);
+    expect(first).toMatchObject({ from: "record", entries: [{ text: a }] });
+    expect(await chats.detail("p", first.conversation!, "1")).toEqual({ given: {}, answer: a });
+    selected = b;
+    expect((await chats.marks(["p"])).get("p")).not.toBe(marks.get("p"));
+    expect(await chats.detail("p", first.conversation!, "1")).toBeNull();
+    const next = await chats.read("p", { conversation: first.conversation!, after: "2" });
+    expect(next).toMatchObject({ from: "record", fresh: true, entries: [{ text: b }] });
+    expect(next.conversation).not.toBe(first.conversation);
+    selected = null;
+    expect((await chats.read("p")).from).toBe("screen");
+    selected = a;
+    switchDuringRead = true;
+    expect((await chats.read("p")).from).toBe("screen");
+    expect(reads).toEqual([a, b, a]);
+    expect(scans).toBe(0);
+    // the list tells the one from the other, or it would keep the title of the one before
+    expect(chats.selection("p")).toBe(first.conversation!);
+    switchDuringRead = false;
+    await chats.read("p");
+    expect(chats.selection("p")).toBe(next.conversation!);
+    selected = a;
+    expect(await chats.hasLeft("p", first.conversation)).toBe(true);
+    // The text would authorize b, but the live thread has switched back to a.
+    expect(await chats.hasLeft("p", next.conversation)).toBe(true);
+    // Only a launch without an identity provider uses the ordinary text fallback.
+    selected = undefined;
+    expect(await chats.read("p")).toMatchObject({ from: "record", entries: [{ text: b }] });
+    expect(chats.selection("p")).toBe(next.conversation!);
+    selected = a;
+    expect((await chats.read("p")).conversation).toBe(first.conversation);
+    expect(chats.selection("p")).toBe(first.conversation!);
+  } finally { Object.assign(agent, { records: original }); }
+});
+
+it("sends only where Chat shows it while the live thread cannot be told", async () => {
+  const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", words = "Look at the login page";
+  let selected: string | null = a;
+  Object.assign(agent, { records: { of: async () => [a], mark: async () => "1", read: async () => ({ entries: [{ type: "text", id: "1", at: null, text: words }], shown: [words], before: null, after: "2" }) } });
+  try {
+    const chats = sharing(words + "\n› Ask Codex to do anything", () => selected), { conversation } = await chats.read("p"), { program } = await chats.find("p");
+    expect(await chats.hasLeft("p", conversation)).toBe(false);
+    selected = null;
+    // the draft that was just typed hides the ID: the check before it had seen it
+    expect(await chats.hasLeft("p", conversation, "Fix it")).toBe(false);
+    // before that, words alone do not say that this conversation is open
+    expect(await chats.hasLeft("p", conversation)).toBe(true);
+    // Chat shows the terminal, and what is sent from there names no conversation
+    expect((await chats.read("p")).from).toBe("screen");
+    for (const said of ["", "Fix it"]) expect(await chats.hasLeft("p", null, said, { program })).toBe(false);
+  } finally { Object.assign(agent, { records: original }); }
+});
+
+it("drops what a record says of its work, end and title when the live thread switches during the read", async () => {
+  const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", b = "/tmp/two.jsonl";
+  let selected = a, switches = false;
+  const then = <T>(value: T): T => { if (switches) selected = b; return value; };
+  Object.assign(agent, { records: {
+    of: async () => [a, b], mark: async () => "1", about: async () => then({ title: "The login" }),
+    read: async () => then({ entries: [{ type: "text", id: "1", at: null, text: "Done" }], shown: ["Done"], before: null, after: "2" }),
+    work: async () => then({ calls: new Map([["1", "Bash"]]), queue: () => [], tasks: () => [], plan: [{ text: "Fix it", state: "runs" }], worked: 0, whole: true, goesOn: () => ({ background: false }) }),
+  } });
+  try {
+    const chats = sharing("Done", () => selected);
+    const asks = [() => chats.work("p"), () => chats.calls("p"), () => chats.called("p"), () => chats.last("p", true)];
+    const told: unknown[] = [];
+    for (switches of [false, true]) for (const ask of asks) { selected = a; told.push(await ask()); }
+    expect(told).toMatchObject([
+      { plan: [{ text: "Fix it" }] }, { calls: ["Bash"] }, { record: a, title: "The login" }, { entries: [{ text: "Done" }] },
+      { plan: [], tasks: [] }, null, null, { entries: [], background: "unknown" },
+    ]);
+  } finally { Object.assign(agent, { records: original }); }
+});
+
+it("does not bring back the conversation before when a slow look ends after a later one saw another", async () => {
+  const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", b = "/tmp/two.jsonl", words = "Look at the login page";
+  let selected: string | null = a, scan = Promise.withResolvers<void>(), waits: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+  Object.assign(agent, { records: {
+    of: async () => { scan.resolve(); await waits?.promise; return [a]; }, mark: async () => "1",
+    read: async (path: string) => ({ entries: [{ type: "text", id: "1", at: null, text: path }], shown: [words], before: null, after: "2" }),
+  } });
+  try {
+    const chats = sharing(words + "\n› Ask Codex to do anything", () => selected), { conversation } = await chats.read("p");
+    for (const later of [b, null]) {
+      selected = a;
+      waits = null;
+      expect(await chats.hasLeft("p", conversation)).toBe(false);
+      [scan, waits] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const slow = chats.hasLeft("p", conversation);
+      await scan.promise;
+      selected = later;
+      const { conversation: now } = await chats.read("p"), listed = chats.selection("p");
+      waits.resolve();
+      expect([later, await slow, chats.selection("p")]).toEqual([later, true, listed]);
+      expect(now).not.toBe(conversation);
+    }
+  } finally { Object.assign(agent, { records: original }); }
+});
+
+it("shows neither the queue nor the limit of a conversation that the pane left during the read", async () => {
+  const agent = agentOf("codex")!, original = { ...agent }, a = "/tmp/one.jsonl", b = "/tmp/two.jsonl", at = Date.now() + 60_000;
+  let selected = a, switches = false;
+  Object.assign(agent, { readsNow: () => false, records: {
+    of: async () => [a], mark: async () => "1", work: async () => ({ calls: new Map(), queue: () => ["Go on"], tasks: () => [] }),
+    read: async (_: string, from?: object) => { if (from && switches) selected = b; return { entries: [{ type: "note", id: "1", at: null, text: "Limit", limit: { opens: at - 1_000 } }], shown: ["Limit"], before: null, after: "2" }; },
+  } });
+  try {
+    const chats = sharing("Limit", () => selected), { conversation } = await chats.read("p");
+    chats.later = new Map([["p", { conversation: conversation!, entry: "1", at }]]);
+    expect(await chats.read("p")).toMatchObject({ from: "record", later: at, queue: ["Go on"] });
+    switches = true;
+    const left = await chats.read("p");
+    expect([left.from, left.later, left.queue]).toEqual(["screen", undefined, undefined]);
+  } finally {
+    // Codex has none of its own, and the agent is shared with the tests after this one
+    delete (agent as { readsNow?: unknown }).readsNow;
+    Object.assign(agent, original);
+  }
+});
+
 it("uses the lowest interactive Codex rollout when an older one remains open", async () => {
   const codex = agentOf("codex")!, original = codex.records!, a = "/tmp/codex-old.jsonl", b = "/tmp/codex-new.jsonl";
   const records = {

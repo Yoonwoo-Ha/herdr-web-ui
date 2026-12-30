@@ -5,12 +5,12 @@ import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import { servesCommands } from "../approvals/codex.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import { codexResumeObservation } from "../agents/codex/codex-resume-hint.ts";
-import { codexDisplayProcess, codexDisplayRollout } from "../agents/codex/codex-display.ts";
+import { codexDisplayProcess, codexDisplayRollout, codexThreadView } from "../agents/codex/codex-display.ts";
 import { statusContradicts } from "../agents/codex/codex-display-status.ts";
 import { loadedCodexView, type LoadedView } from "../agents/codex/codex-display-store.ts";
 import { UUID } from "../agents/codex/codex-transcript-parser.ts";
 import { answerVersion, type ConversationPage, ConversationReadPending, HistoryChanged, type RecognizedConversation } from "../agents/common/conversation-shared.ts";
-import { herdrSocketPath, sessionSnapshot } from "../herdr/client.ts";
+import { herdrSocketPath, paneGet, sessionSnapshot } from "../herdr/client.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
 import { processStartedAt } from "../platform/process-start.ts";
 import { transcriptPage } from "./transcript-pages.ts";
@@ -140,6 +140,30 @@ function displayGuard(paneId: string, terminalId: string, socket: string) {
     && observed() === hint && !servesCommands(paneId) && hcMachine() === null;
   const accepts = (pid: number) => !(hint?.threadId === null && hint.pid === pid && (processStartedAt(pid) ?? 0) < (hint.time + 1) * 1000);
   return { live, accepts, hint: hint?.threadId ? hint : null };
+}
+
+/** Resolve the main thread independently of message text. Keep this binding
+ * local to one read, so a reused pane or a switch invalidates the result. */
+export async function codexDisplayedThread(paneId: string, pid: number) {
+  const socket = herdrSocketPath(), pane = await paneGet(paneId, socket), terminal = pane.terminal_id;
+  const guard = displayGuard(paneId, terminal, socket);
+  const inspect = async (current: HerdrPane): Promise<DisplayFile | null | undefined> => {
+    if (terminal.includes("/") || current.terminal_id !== terminal || current.agent_session?.source === OVIS_CODEX_SOURCE || !guard.live()) return null;
+    const match = await codexThreadView(current, guard.hint);
+    if (!guard.accepts(pid) || !guard.live()) return null;
+    if (!match) return match;
+    if (!match.view || match.view.parent || match.pid !== pid) return null;
+    return { ...match, ...match.view, terminal };
+  };
+  const first = await inspect(pane);
+  if (!first) return first;
+  return {
+    record: first.path,
+    async check() {
+      const now = await inspect(await paneGet(paneId, socket));
+      return !!now && sameDisplay(now, first);
+    },
+  };
 }
 
 /** Keep this fallback out of paneTranscript, which selects files for prompts and command outcomes. */
