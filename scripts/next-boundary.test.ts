@@ -10,7 +10,7 @@ import { fail, files, isTestCode, read, stripComments } from "./source-scan.ts";
  * here. What the first page and the screens both load stands in apps/web/bridge/lib/: packages and itself. Its
  * tests hold it against the PC and the relay it talks to.
  */
-const TERMINAL = "packages/terminal/index.ts", BRIDGE = "apps/web/bridge/", BRIDGE_PACKAGES = ["account", "protocol"], LIB = `${BRIDGE}lib/`, LIB_PACKAGES = [...BRIDGE_PACKAGES, "crypto", "mux", "sdk"];
+const TERMINAL = "packages/terminal/index.ts", PROPERTIES = "packages/protocol/property.test-helpers.ts", BRIDGE = "apps/web/bridge/", BRIDGE_PACKAGES = ["account", "protocol"], LIB = `${BRIDGE}lib/`, LIB_PACKAGES = [...BRIDGE_PACKAGES, "crypto", "mux", "sdk"];
 const FOLDERS: Record<string, string> = { wire: "packages/wire", agents: "packages/agents", api: "packages/api", client: "apps/web/client", ways: "apps/web/ways", demo: "apps/web/demo", bridge: "apps/web/bridge" };
 const MAY_IMPORT: Record<string, readonly string[]> = { wire: [], agents: ["wire"], api: ["wire", "agents"], client: ["wire"], ways: ["wire"], demo: ["client", "wire", "ways"], bridge: ["client", "wire"] };
 /** Which of them holds a path. */
@@ -26,6 +26,8 @@ function allowed(file: string, specifier: string): boolean {
   const own = folderOf(file)!;
   const path = posix.normalize(posix.join(posix.dirname(file), specifier)), [root, folder] = path.split("/");
   if (own === "client" && path === TERMINAL) return true;
+  // one seed and one number of runs for every property of a fixed bug
+  if (isTestCode(file) && path === PROPERTIES) return true;
   if (file.startsWith(LIB)) {
     if (path.startsWith(LIB) || (root === "packages" && LIB_PACKAGES.includes(folder!))) return true;
     return isTestCode(file) && /^(?:apps\/(?:host|relay)|scripts)\//.test(path);
@@ -75,6 +77,7 @@ it("tells an import that stays from one that reaches over", () => {
   expect(["../protocol/protocol.ts", "../../apps/host/index.ts", "../../apps/web/client/main.tsx", "@ovis/protocol", "zodiac"].map(from)).toEqual([false, false, false, false, false]);
   expect(allowed("packages/wire/v1.ts", "../api/list.ts")).toBe(false);
   expect(["apps/web/client/terminal/box.tsx", "packages/api/list.ts"].map((file) => allowed(file, posix.relative(posix.dirname(file), TERMINAL)))).toEqual([true, false]);
+  expect(["apps/web/client/chat/lexer.property.test.ts", "packages/agents/omp/screen.property.test.ts", "packages/api/list.ts"].map((file) => allowed(file, posix.relative(posix.dirname(file), PROPERTIES)))).toEqual([true, true, false]);
   expect(allowed("apps/web/client/terminal/box.tsx", "../../../../packages/terminal/touchFling.ts")).toBe(false);
   // The demo hands the client the ways' scripted PCs. Neither the server nor the real bridge belongs there.
   const demo = (specifier: string) => allowed("apps/web/demo/visit.ts", specifier);

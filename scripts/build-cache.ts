@@ -269,7 +269,7 @@ export function mayWrite(env: Record<string, string | undefined>, writer: string
   }
 }
 
-const BUILD = ["vite", "build", "apps/web/client", "--config", "apps/web/bridge/vite.config.ts"] as const;
+export const BUILD = ["vite", "build", "apps/web/client", "--config", "apps/web/bridge/vite.config.ts"] as const;
 
 function viteBuild(args: readonly string[]): number {
   const result = spawnSync(process.execPath, ["--bun", ...BUILD, ...args], { stdio: "inherit" });

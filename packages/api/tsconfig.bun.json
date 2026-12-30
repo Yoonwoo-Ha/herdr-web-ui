@@ -27,5 +27,8 @@
   ],
   "include": [
     "**/*.ts"
+  ],
+  "exclude": [
+    "**/*.property.test.ts"
   ]
 }

@@ -92,6 +92,11 @@ the top of [scripts/send-conformance.ts](scripts/send-conformance.ts). Native Wi
 
 ## What a change needs
 
+- Give each bug you fix a property: a `*.property.test.ts` beside the code that the screens use, written with
+  [fast-check](packages/protocol/property.test-helpers.ts). It states the rule that the bug broke, for every input of its
+  kind, holds the bug itself as an example, and names the pull request: `(#4533)`. It stays for good. When you write code
+  anew, write its properties for the new code too: [this check](scripts/ratchets/properties.ts) refuses a change that
+  drops one, or leaves it on code that no screen loads.
 - Cover HTTP and WebSocket changes on both sides of the [protocol](packages/protocol/protocol.ts).
   Use [contract tests](apps/host/api.contract.test.ts) for live endpoints.
 - Plan [stored-format changes](docs/development.md#stored-format-changes) so a rollback works.

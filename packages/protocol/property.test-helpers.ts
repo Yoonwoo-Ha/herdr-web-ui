@@ -4,6 +4,7 @@
  * shrunk counterexample. FC_SEED replays a reported seed or tries another: `FC_SEED=7 bun test <file>`.
  * Each property names the pull requests whose bug it would have caught, as `(#N)` in its test name, or
  * `(commit <sha>)` for a fix that landed without a pull request.
+ * scripts/ratchets/properties.ts holds every one of those names for good, on code that the screens load.
  */
 import fc from "fast-check";
 
