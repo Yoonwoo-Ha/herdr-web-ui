@@ -1,5 +1,5 @@
-import { PanelLeftOpen, Plus, Search, Terminal } from "lucide-react";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { GitBranch, Monitor, PanelLeftOpen, Plus, Search, Terminal } from "lucide-react";
+import { Fragment, type ReactNode, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { Edge, useSize } from "./edge.tsx";
 import { Held } from "./held.tsx";
@@ -9,12 +9,15 @@ import { later } from "./later.ts";
 import { stands } from "./moves.ts";
 import { Mark, SettingsLink, StatusSign, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
-import { canBegin, isAway, isOn, linkTo, ownOf, panesOf, pcAt, shownOf, workspacesOf } from "./pcs.ts";
+import { canBegin, isAway, isOn, linkTo, ownOf, pcAt } from "./pcs.ts";
+import { placings } from "./placing.ts";
 import { standOf, type ReadMarks } from "./read.ts";
 import { all, subscribeSettings } from "./settings.ts";
+import { stripPcs } from "./strip-groups.ts";
 import { use } from "./used.ts";
 import { HOME } from "./way.ts";
 import { t } from "./words.ts";
+import { nameOf, tagOf } from "./workspaces.ts";
 import type { NewSpace } from "./screens/plus.tsx";
 
 /** Only who chose that the list comes to the mouse has it. */
@@ -53,27 +56,59 @@ export function Beside({ list, toList, folded, fold, under, newSpace, children, 
   );
 }
 
-/** Every pane as its mark, one press away. */
+/** Every pane as its mark, grouped by project, one press away. */
 function Strip({ pcs, read, chosen, open, plus, unfold, peeks }: StripProps & { open: ReactNode; plus: ReactNode; unfold: () => void; /** The list is there too, and has a field to look in. */ peeks: boolean }) {
   const seen = useSyncExternalStore(read.subscribe, read.panes);
+  useSyncExternalStore(placings.subscribe, placings.now);
   // the list knows how to look for something, once it is there
   const find = (): void => { flushSync(unfold); press("search"); };
   useKey("search", peeks ? undefined : find);
   const line = <hr className="my-1 h-px w-5 flex-none border-0 bg-hair" />;
+  const groups = stripPcs(pcs), many = groups.length > 1 || (groups[0] !== undefined && groups[0].pc.id !== null);
   return (
-    <nav className="box-content flex w-11 flex-none flex-col items-center gap-1 border-r border-hair bg-chrome pt-[calc(.5rem+var(--top))] pb-2 pl-safe touch:w-13" aria-label={t.workspaces}>
+    <nav className="box-content flex w-13 flex-none flex-col items-center gap-1 border-r border-hair bg-chrome pt-[calc(.5rem+var(--top))] pb-2 pl-safe touch:w-15" aria-label={t.workspaces}>
       {open}
       {plus}
       {line}
-      <ul className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none]">
-        {shownOf(pcs).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace).map((pane) => {
-          const key = `${pc.address}|${pane.id}`, name = [...new Set([pane.title, pane.topic, workspace.name, pc.name])].filter(Boolean).join(" · ");
-          return <li key={key}><a href={linkTo(pc, pane.id)} title={name} aria-current={chosen === key ? "page" : undefined} className={`${TOOL} text-dim aria-[current]:bg-row ${isOn(pc) ? "" : "opacity-60"}`}>
-            {pane.agent ? <Mark agent={pane.agent} size={16} /> : <Terminal size={16} />}<span className="sr-only">{name}</span>
-            {pane.agent && !isAway(pcs, pc) && <span className="absolute right-0.5 bottom-0.5 grid h-3 min-w-3 place-items-center rounded-full bg-chrome empty:hidden"><StatusSign status={standOf(seen, key, pane)} failed={pane.failed} background={pane.background} /></span>}
-          </a></li>;
-        })))}
-      </ul>
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-1.25 py-0.5 [scrollbar-width:none] touch:px-1">
+        {groups.map(({ pc, projects }, index) => (
+          <Fragment key={pc.address}>
+            {many && <div title={pc.name} className={`flex w-full items-center justify-center gap-0.5 text-faint ${index > 0 ? "mt-0.5 border-t border-hair pt-2" : ""} ${isOn(pc) ? "" : "opacity-60"}`}>
+              <Monitor size={10} className="flex-none" aria-hidden />
+              <span className="min-w-0 truncate text-[calc(.5625rem*var(--ui))] leading-tight font-medium">{pc.name}</span>
+            </div>}
+            {projects.map(({ workspace, items }) => {
+              const title = nameOf(workspace), label = [title, many && pc.name].filter(Boolean).join(" · ");
+              const hint = [title, many && pc.name, workspace.folder].filter(Boolean).join(" · ");
+              const active = items.some(({ key }) => chosen === key);
+              return (
+                <section key={`${pc.address}|${workspace.id}`} aria-label={label || t.workspaces} className={`flex w-full flex-col items-center gap-0.5 rounded-lg bg-row-hover p-1 ${isOn(pc) ? "" : "opacity-60"}`}>
+                  <div title={hint || undefined} className="-mx-0.5 flex w-[calc(100%+0.25rem)] flex-col items-center gap-1 pt-0.5 pb-1">
+                    {workspace.repo?.linked
+                      ? <GitBranch size={11} className="flex-none text-dim" aria-hidden />
+                      : <i aria-hidden className="block h-0.75 w-4 flex-none rounded-full" style={{ background: tagOf(workspace.id) }} />}
+                    {title && <span aria-hidden className={`w-full truncate text-center text-[calc(.625rem*var(--ui))] leading-tight tracking-tight ${active ? "font-semibold text-strong" : "font-medium text-dim"}`}>{title}</span>}
+                  </div>
+                  <ul className="flex w-full flex-col items-center gap-0.5">
+                    {items.map(({ workspace: own, pane, key }) => {
+                      const name = [...new Set([pane.title, pane.topic, nameOf(own), title, pc.name])].filter(Boolean).join(" · ");
+                      return (
+                        <li key={key}>
+                          <a href={linkTo(pc, pane.id)} title={name} aria-current={chosen === key ? "page" : undefined} className="group/pane relative grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-strong aria-[current]:bg-row aria-[current]:text-strong aria-[current]:shadow-control aria-[current]:hover:bg-row touch:size-11">
+                            {pane.agent ? <Mark agent={pane.agent} size={16} tint="text-text" /> : <Terminal size={16} />}
+                            <span className="sr-only">{name}</span>
+                            {pane.agent && !isAway(pcs, pc) && <span className="absolute right-0.5 bottom-0.5 grid h-3 min-w-3 place-items-center rounded-full bg-chrome bg-[linear-gradient(var(--row-hover),var(--row-hover))] group-hover/pane:bg-hover group-hover/pane:bg-none group-aria-[current]/pane:bg-row group-aria-[current]/pane:bg-none group-aria-[current]/pane:group-hover/pane:bg-row empty:hidden"><StatusSign status={standOf(seen, key, pane)} failed={pane.failed} background={pane.background} /></span>}
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })}
+          </Fragment>
+        ))}
+      </div>
       {line}
       <button type="button" className={`${TOOL} text-dim`} aria-label={t.search} title={written("search", t.search)} onClick={find}><Search size={16} /></button>
       <SettingsLink size={16} on={pcs.some(({ connection }) => connection === "live")} />

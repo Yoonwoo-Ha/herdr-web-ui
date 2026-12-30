@@ -22,7 +22,7 @@ import { use, used } from "../used.ts";
 import { choosePc, devicesAt, DOOR, HOME, isOwn, PAGE, whyAt } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
-import { type Branch, branchNote, nameOf, onOf, pinnedFirst, treeOf, viewed } from "../workspaces.ts";
+import { type Branch, branchNote, nameOf, onOf, pinnedFirst, tagOf, treeOf, viewed } from "../workspaces.ts";
 import { type Given, groupIn } from "./agent-row.tsx";
 import { Agents, Arrange, useOrder } from "./agents.tsx";
 import { useEarlyMenu } from "../early.ts";
@@ -285,10 +285,6 @@ function PcButton({ all, pcs, on, own, backAt }: { all: readonly PcView[]; pcs: 
     ]} />;
 }
 
-/** The colours a workspace can have: four the theme has for code, and four more. */
-const TAGS = ["s-type", "s-meta", "s-string", "s-number", "tag-0", "tag-1", "tag-2", "tag-3"];
-/** The colour of a workspace, always the same for one id: the PC gives that, and every device hears the same. */
-const tagOf = (id: string): string => `var(--${TAGS[Array.from(id).reduce((sum, char) => (sum * 31 + char.codePointAt(0)!) % 8191, 7) % 8]!})`;
 const Tag = ({ id }: { id: string }) => <i aria-hidden className="block size-2.5 flex-none rounded-[3px]" style={{ background: tagOf(id) }} />;
 
 const FOLDS = "ovis:next-folds";

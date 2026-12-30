@@ -45,6 +45,11 @@ export function branchNote(workspace: Workspace): string | null {
   return !branch || !short || branch === "main" || branch === "master" || dashed(branch) === dashed(name) || dashed(short) === dashed(nameOf(workspace)) ? null : short;
 }
 
+/** The colours a workspace can have: four the theme has for code, and four more. */
+const TAGS = ["s-type", "s-meta", "s-string", "s-number", "tag-0", "tag-1", "tag-2", "tag-3"];
+/** The colour of a workspace, always the same for one id: the PC gives that, and every device hears the same. */
+export const tagOf = (id: string): string => `var(--${TAGS[Array.from(id).reduce((sum, char) => (sum * 31 + char.codePointAt(0)!) % 8191, 7) % 8]!})`;
+
 /** The panes that were open on this device, as `address|pane`, the last one first: a workspace opens where one was. */
 const VIEWED = "ovis:next-viewed";
 export const viewed = (): string[] => { const kept = saved(VIEWED); return Array.isArray(kept) ? kept.filter((key) => typeof key === "string") : []; };

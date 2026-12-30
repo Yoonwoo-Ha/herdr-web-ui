@@ -16415,6 +16415,32 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await width(), 256);
   } },
 
+  "the folded strip groups panes by project with their worktrees and puts pinned ones first": { size: { width: 1280, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const desk = pc.entities.get("pc") as Pc;
+    pc.put(
+      { ...desk, workspaces: [...desk.workspaces, "notes"], pins: [{ kind: "workspace", id: "notes" }] },
+      { kind: "workspace", id: "notes", name: "notes", panes: ["note-p"], tabs: ["note-t"], folder: "/home/me/notes" },
+      { kind: "tab", id: "note-t", name: null, shape: { pane: "note-p" }, alone: null },
+      { kind: "pane", id: "note-p", agent: null, status: "unknown", title: "shell", folder: "/home/me/notes" },
+    );
+    await page.addInitScript(() => { localStorage.setItem("ovis:next-list-folded", "1"); });
+    await open("/pane/pay/terminal");
+    const nav = page.getByRole("navigation", { name: "Workspaces" }), groups = nav.locator("section");
+    await until(async () => await groups.count() === 4);
+    deepEqual(await groups.evaluateAll((all) => all.map((section) => [
+      section.getAttribute("aria-label"),
+      [...section.querySelectorAll("a[href]")].map((link) => link.getAttribute("href")),
+    ])), [
+      ["notes · 쓰래드리퍼", ["/pane/note-p/terminal"]],
+      ["checkout-api · 쓰래드리퍼", ["/pane/pay/terminal", "/pane/export/terminal", "/pane/retry/terminal", "/pane/count/terminal", "/pane/log/terminal", "/pane/refund/terminal"]],
+      ["cli-tools · 맥미니", ["/pc/mini/pane/flag/terminal"]],
+      ["landing · 호스트해치", ["/pc/hatch/pane/copy/terminal"]],
+    ]);
+    await groups.nth(1).getByRole("link", { name: /^환불 단추 만들기/ }).click();
+    await see(page.getByRole("heading", { name: "환불 단추 만들기" }));
+    equal(await groups.nth(1).locator('a[aria-current="page"]').getAttribute("href"), "/pane/refund/terminal");
+  } },
+
   "a question of another pane is answered on top while somebody writes here": { async walk({ page, pc, open }) {
     await elsewhere(page, open);
     await box(page).click();

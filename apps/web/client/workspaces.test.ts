@@ -4,7 +4,7 @@ import type { Workspace } from "../../../packages/wire/v1.ts";
 // it belongs to a browser: what it reads of one while it loads
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-const { branchNote, nameOf, pinnedFirst, treeOf } = await import("./workspaces.ts"), { closesAlone } = await import("./screens/closes-alone.ts");
+const { branchNote, nameOf, pinnedFirst, tagOf, treeOf } = await import("./workspaces.ts"), { closesAlone } = await import("./screens/closes-alone.ts");
 
 const on = (name: string, repo?: string, linked = false, branch?: string): Workspace => ({ kind: "workspace", id: name, name, panes: [], tabs: [], branch, ...repo ? { repo: { id: repo, linked } } : {} });
 
@@ -40,4 +40,9 @@ it("names a worktree without what was added to its name, and its branch only whe
   expect(said("worktree-brave-valley-7fc6", "a", false, "main")).toEqual(["worktree-brave-valley-7fc6", null]);
   expect(said("Applications", "a", true, "feat/company-applications")).toEqual(["Applications", "company-applications"]);
   expect(said("retry", "a", true, "fix/retry")).toEqual(["retry", null]);
+});
+
+it("gives each workspace id a stable theme tag colour", () => {
+  expect(tagOf("ovis")).toBe(tagOf("ovis"));
+  expect(tagOf("ovis")).toMatch(/^var\(--(?:s-(?:type|meta|string|number)|tag-[0-3])\)$/);
 });
