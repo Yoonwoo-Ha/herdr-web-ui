@@ -74,7 +74,7 @@ it("lets in the Chrome that takes the offer, which has nothing else of this PC, 
       }
     } finally { await reader.cancel(); }
   };
-  expect(await shown()).toEqual([{ id: chrome, name: "Mina's MacBook", is: "ready", panes: [], comes: true, paused: false }]);
+  expect(await shown()).toEqual([{ id: chrome, name: "Mina's MacBook", is: "ready", panes: [], comes: true, paused: false, always: false }]);
   // what it has shown there is no sign-in: nothing else of this PC answers to that origin
   expect((await fetch(`${base}/v1/chromes`, { headers: { origin: ITS } })).status).toBe(401);
   const log = readFileSync(join(stateDir, "http-requests.jsonl"), "utf8");

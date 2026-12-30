@@ -2,7 +2,8 @@
  * The Chromes of the person's own that are connected (own-chrome.ts), and whom they let into one.
  *
  * Only a person connects one, ends that, and says who may work there. An agent asks by trying to (browser.control with `own`): the
- * question stands beside its pane in the list (packages/api/list.ts) until they have answered it. Their yes is for that agent in that
+ * question stands beside its pane in the list (packages/api/list.ts) until they have answered it. Once they have said "always" of one,
+ * nobody asks them for that any more (`always`): each agent that comes has a yes at once. Any other yes is for that agent in that
  * pane, for as long as it is in that conversation: before each thing that it does or hears there it is looked at whether it still is
  * (`stays`). Where nobody can tell its conversation, it is for one turn. They take it back whenever they like, and whatever that agent
  * has open there closes with it, but for a page that they have themselves just then. It is written down nowhere, and ends with this
@@ -15,7 +16,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as z from "zod/mini";
-import { type ChromeComputers, type ChromeOffer, OWN_CHROME, type OwnChrome, type PageEnded, type Question } from "../../../../packages/wire/v1.ts";
+import { type ChromeComputers, type ChromeOffer, OWN_ANSWERS, OWN_CHROME, type OwnAnswer, type OwnChrome, type PageEnded, type Question } from "../../../../packages/wire/v1.ts";
 import type { Barred } from "../../../../packages/browser/gate.ts";
 import { hasOngoingWork, isAgentBusy, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";
@@ -34,6 +35,8 @@ import { type ChromeOptions, KeptChrome, NoChrome, PersonsChrome, WAITS } from "
 export const OWN_CHROMES_FILE = "own-chromes.json";
 /** Those that are paused, by their ids. In a file of its own: an Ovis of before writes the other one anew without what it does not know, and one that they have paused would be open to agents after the next update. */
 export const PAUSED_FILE = "own-chromes-paused.json";
+/** Those for which no agent has to ask, likewise. */
+export const ALWAYS_FILE = "own-chromes-always.json";
 
 /**
  * An agent that asks, by its terminal, as it was seen there `at` last, with its conversation by both names (in-pane.ts). `run`: of the
@@ -61,7 +64,7 @@ const isOther = ({ kind, conversation, named, run }: Who, now: Omit<Who, "at">, 
 const nameOf = ({ browser }: { readonly browser: OwnBrowserId }): { browser?: string } => browser === "chrome" ? {} : { browser: OWN_BROWSERS[browser] };
 const idOf = (): string => `${OWN_CHROME} ${crypto.randomUUID()}`;
 const Kept = z.object({ chromes: z.array(KeptChrome), bridged: z._default(z.array(KeptBridged), []), left: z._default(z.array(z.string()), []) });
-const Paused = z.object({ paused: z.array(z.string()) });
+const Paused = z.object({ paused: z.array(z.string()) }), Always = z.object({ always: z.array(z.string()) });
 /** So many of these are kept: one of them may never come again. */
 const MOST_LEFT = 10;
 
@@ -104,6 +107,9 @@ export class OwnChromes {
   private readonly paused = new Set<string>();
   /** the file has them as they are now */
   private pausedSaved = true;
+  /** any agent may use these, and nobody is asked */
+  private readonly always = new Set<string>();
+  private alwaysSaved = true;
   private readonly bridge: Bridge | undefined;
   private saved = "";
   private saving = false;
@@ -152,6 +158,16 @@ export class OwnChromes {
       // which they were nobody can tell any more
       for (const id of this.all.keys()) this.paused.add(id);
       console.warn(`${PAUSED_FILE} cannot be read, and each Chrome that is connected is paused: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    try {
+      const refusal = privateStateRefusal(join(options.stateDir, ALWAYS_FILE));
+      if (refusal !== null) throw new Error(refusal);
+      const read = readStateDocument(join(options.stateDir, ALWAYS_FILE));
+      if (read.kind !== "missing") for (const id of Always.parse(read.kind === "json" ? read.value : null).always) if (this.all.has(id)) this.always.add(id);
+    } catch (error) {
+      // what it says holds again once it can be read, until it is written anew
+      this.alwaysSaved = false;
+      console.warn(`${ALWAYS_FILE} is left out, and agents have to ask for each Chrome: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -211,7 +227,7 @@ export class OwnChromes {
   /** Those that can be reached at all. One that comes by itself is kept, and is nothing here, while none may come. */
   private *usable(): Generator<One> { for (const one of this.all.values()) if (one.chrome instanceof BridgedChrome ? this.bridge : !this.options.extensionOnly) yield one; }
   shown(): OwnChrome[] {
-    return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, ...nameOf(chrome), is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []), paused: this.paused.has(id) }));
+    return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, ...nameOf(chrome), is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []), paused: this.paused.has(id), always: this.always.has(id) }));
   }
   /** What whoever shows or drives a page of it is to know. */
   of(id: string): { readonly name: string; readonly browser?: string; readonly mac: boolean; readonly away: boolean; readonly paused?: true } | undefined {
@@ -272,6 +288,7 @@ export class OwnChromes {
     if (chrome instanceof BridgedChrome) this.left = new Map([...left, [chrome.key, {}] as const].slice(-MOST_LEFT));
     for (const asking of [...this.asking.values()]) if (asking.chrome === id) this.drops(asking);
     this.options.over(id, BROWSER_CONTROL_END_REASONS.ownDisconnected);
+    if (this.always.has(id)) try { this.asksAgain(id); } catch (error) { console.warn(`${ALWAYS_FILE} could not be written: ${error instanceof Error ? error.message : String(error)}`); }
     try { this.writes(); } catch (error) {
       // a disk that is full takes nothing new, but a file goes
       try { rmSync(this.path!, { force: true }); } catch {
@@ -317,6 +334,33 @@ export class OwnChromes {
     this.pausedSaved = false;
     writePrivateState(join(this.options.stateDir, PAUSED_FILE), { paused: [...this.paused] } satisfies z.infer<typeof Paused>);
     this.pausedSaved = true;
+  }
+
+  /**
+   * Any agent may use that one from now on, and nobody is asked. Or they are asked again: whoever has a yes by then keeps it. It throws
+   * where that cannot be written, as `pauses` does.
+   */
+  opens(id: string, on: boolean): boolean {
+    const one = this.all.get(id);
+    if (!one) return false;
+    if (this.always.has(id) === on && this.alwaysSaved) return true;
+    if (on) {
+      this.always.add(id);
+      for (const asking of [...this.asking.values()]) if (asking.chrome === id && asking.said === undefined) this.says(one, asking, "yes");
+      this.writesAlways();
+    } else this.asksAgain(id);
+    return true;
+  }
+  /** What is taken back does not hold again as Ovis starts anew: where it cannot be written they are asked for each of their browsers then. */
+  private asksAgain(id: string): void {
+    this.always.delete(id);
+    try { this.writesAlways(); } catch { rmSync(join(this.options.stateDir, ALWAYS_FILE), { force: true }); }
+  }
+  private writesAlways(): void {
+    if (this.path === undefined) return;
+    this.alwaysSaved = false;
+    writePrivateState(join(this.options.stateDir, ALWAYS_FILE), { always: [...this.always] } satisfies z.infer<typeof Always>);
+    this.alwaysSaved = true;
   }
 
   /** Takes back that the agent in that pane may work there. */
@@ -383,19 +427,23 @@ export class OwnChromes {
     return is === undefined || is === "unknown" ? undefined : hasOngoingWork(is);
   }
 
-  /** Asks them whether that one may work there, and goes on with their yes alone. */
+  /** Asks them whether that one may work there, and goes on with their yes alone. Where they have said always it has that at once. */
   private async asks(one: One, who: Who, url: string, gone?: AbortSignal): Promise<void> {
     const { terminal, conversation, named } = who, { id, name } = one.chrome;
     if (this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
     let asking = this.asking.get(terminal);
+    if (this.always.has(id)) {
+      if (asking) this.drops(asking);
+      return this.admits(one, who, url);
+    }
     if (asking && asking.chrome === id && isStill(asking, who)) {
       // a yes is for all of a conversation once that is known: one to what they were asked before, which is on its way still, is none
       const question = asking.conversation === null && conversation !== null ? { ...asking.question, id: idOf() } : asking.question;
       Object.assign(asking, { at: who.at, conversation: conversation ?? asking.conversation, named: named ?? asking.named, question });
     } else {
       if (asking) this.drops(asking);
-      const yes = { id: "yes", label: "Yes", detail: null }, no = { id: "no", label: "No", detail: null };
-      const question: Asking["question"] = { kind: "question", id: idOf(), asked: Date.now(), text: "", about: url, topic: name, ...nameOf(one.chrome), tool: OWN_CHROME, options: [yes, no], many: false, write: false };
+      const words: Record<OwnAnswer, string> = { yes: "Yes", always: "Yes, always", no: "No" }, options = OWN_ANSWERS.map((id) => ({ id, label: words[id], detail: null }));
+      const question: Asking["question"] = { kind: "question", id: idOf(), asked: Date.now(), text: "", about: url, topic: name, ...nameOf(one.chrome), tool: OWN_CHROME, options, many: false, write: false };
       asking = { ...who, chrome: id, question, answer: Promise.withResolvers() };
       this.asking.set(terminal, asking);
     }
@@ -431,24 +479,34 @@ export class OwnChromes {
     const asking = [...this.asking.values()].find(({ terminal, said }) => said === undefined && this.paneOf(terminal) === pane);
     return asking && { ...asking.question, pane, ...asking.conversation === null && { anew: true } };
   }
-  /** A person has answered that, and it was asked still. */
-  answers(question: string, yes: boolean): boolean {
+  /** A person has answered that, and it was asked still. `always`: no agent asks for this one any more. */
+  answers(question: string, said: OwnAnswer): boolean {
     const asking = [...this.asking.values()].find((one) => one.question.id === question && one.said === undefined), one = asking && this.all.get(asking.chrome);
     if (!asking || !one) return false;
-    const { terminal, kind, conversation, named, run, at, question: { about } } = asking, had = one.yes.find((other) => other.terminal === terminal);
-    // one that nobody can tell just now may be the one that has a yes already, and is once it is known again
-    const still = yes && had && (conversation === null ? isStill : isSame)(had, asking) ? had : undefined;
-    const works = this.works(terminal), turn = conversation !== null ? undefined : works ? "on" : works === false ? "rest" : "unheard";
-    one.yes = [...one.yes.filter((other) => other !== had), ...yes ? [{ terminal, conversation, named, kind, run, ...still, at, since: Date.now(), about, turn } satisfies Yes] : []];
-    // what any other had there by an earlier yes ends with this, whatever they say
-    if (had && !still) this.closes(one, terminal, BROWSER_CONTROL_END_REASONS[yes && isUnknown(had) ? "ownClosed" : "ownTaken"]);
-    asking.answer.resolve(yes ? "yes" : "no");
-    if (yes) this.drops(asking);
-    else {
-      asking.said = "no";
-      this.stands(asking, this.waits.no);
-    }
+    this.says(one, asking, said === "no" ? "no" : "yes");
+    // where that cannot be written it holds until this server ends, and they are asked once more after that
+    if (said === "always") try { this.opens(one.chrome.id, true); } catch (error) { console.warn(`${ALWAYS_FILE} could not be written: ${error instanceof Error ? error.message : String(error)}`); }
     return true;
+  }
+  /** That is their answer to the one that asks. */
+  private says(one: One, asking: Asking, said: "yes" | "no"): void {
+    const { terminal, question: { about } } = asking;
+    if (said === "yes") this.admits(one, asking, about);
+    // what any other had there by an earlier yes ends with this, whatever they say
+    else if (one.yes.some((yes) => yes.terminal === terminal)) this.takes(one, terminal, BROWSER_CONTROL_END_REASONS.ownTaken);
+    asking.answer.resolve(said);
+    if (said === "yes") return this.drops(asking);
+    asking.said = "no";
+    this.stands(asking, this.waits.no);
+  }
+  /** That one may work there from now on, as it was asked about that page. What any other had there by an earlier yes ends with this. */
+  private admits(one: One, who: Who, about: string | null): void {
+    const { terminal, kind, conversation, named, run, at } = who, had = one.yes.find((other) => other.terminal === terminal);
+    // one that nobody can tell just now may be the one that has a yes already, and is once it is known again
+    const still = had && (conversation === null ? isStill : isSame)(had, who) ? had : undefined;
+    const works = this.works(terminal), turn = conversation !== null ? undefined : works ? "on" : works === false ? "rest" : "unheard";
+    one.yes = [...one.yes.filter((other) => other !== had), { terminal, conversation, named, kind, run, ...still, at, since: Date.now(), about, turn } satisfies Yes];
+    if (had && !still) this.closes(one, terminal, BROWSER_CONTROL_END_REASONS[isUnknown(had) ? "ownClosed" : "ownTaken"]);
   }
 
   /** The roster is another one, or an agent's status in it: a yes ends with its pane, and as another agent, or another conversation, is in that. Who is not known for the moment ends nothing. */

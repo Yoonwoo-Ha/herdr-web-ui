@@ -45,6 +45,9 @@ export type Ended = z.infer<typeof Ended>;
 
 /** A `Question.tool`: whether the agent may work in that Chrome. `topic` is the name of its computer, `about` the page that it is to open there. */
 export const OWN_CHROME = "my Chrome";
+/** Its options. `always`: every agent may from then on, and nobody is asked any more. An older Ovis has no such one. */
+export const OWN_ANSWERS = ["yes", "always", "no"] as const;
+export type OwnAnswer = typeof OWN_ANSWERS[number];
 
 export const Pc = z.object({
   kind: z.literal("pc"),

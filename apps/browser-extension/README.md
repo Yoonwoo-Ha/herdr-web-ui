@@ -3,10 +3,10 @@
 It connects a person's own Chrome to their own Ovis. Agents that run on the PC with that Ovis can then open web pages in a
 window of their own in that Chrome, signed in as the person is there, once the person has said yes to it in Ovis.
 
-You can connect desktop Chrome 145 or later on Windows, macOS and Linux. This works only after
-you pair the extension. Each agent conversation still needs your approval. Set
-`OVIS_OWN_CHROME_EXTENSION=0` on the host to disable this connection method.
-The separate connection over SSH remains available on macOS and Linux.
+You can connect desktop Chrome 145 or later on Windows, macOS and Linux. This works only after you pair the
+extension. Each agent conversation still needs your approval, until you answer **Yes, always**. Set
+`OVIS_OWN_CHROME_EXTENSION=0` on the host to disable this connection method. The separate connection over SSH
+remains available on macOS and Linux.
 
 ## Try it
 

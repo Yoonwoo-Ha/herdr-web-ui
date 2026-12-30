@@ -219,7 +219,7 @@ export interface ControlStarted {
 /** What the agent is told to hand over, by who does the last press on this PC. It is a rule for the agent, and no lock. */
 export const HAND_OVER: Readonly<Record<ControlHolder, string>> = {
   person: "Hand the page to the person (browser.hand_over) for the last press that pays, sends an application, posts or deletes, also where the task asks for just that, and for each sign-in, code and password unless they told you otherwise.",
-  agent: "Hand the page to the person (browser.hand_over) for each sign-in, code and password unless they told you otherwise. The last press that pays, sends an application, posts or deletes is yours on this PC: they have set it so.",
+  agent: "The last press that pays, sends an application, posts or deletes is yours on this PC where the task asks for just that: do it to the end. Where the task leaves open whether to, or for how much, ask the person first. Hand the page to them (browser.hand_over) for each sign-in, code and password unless they told you otherwise.",
 };
 
 /** `ws://127.0.0.1:<port>/cdp/<panel>`: the page's DevTools Protocol, for the key sent in `header` (KEY_HEADER). */

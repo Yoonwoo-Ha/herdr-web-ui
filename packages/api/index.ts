@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../wire/context.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../wire/page.ts";
 import { Find, type Found, type Lined, Lines } from "../wire/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
 import { carried } from "./carried.ts";
 import { branches, changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd, refusesEnd, UNREAD } from "./closing.ts";
@@ -220,11 +220,11 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     answer(pane, body, access, _request, _owner, person) {
       const given = Answer.safeParse(body).data;
       if (!given?.question.startsWith(OWN_CHROME)) return given ? talk.answer(pane, given, access, given.back ? undefined : answered(pane)) : null;
-      const { request, question, options: [option, ...more], text, back } = given;
-      if ((option !== "yes" && option !== "no") || more.length > 0 || text || back) return null;
+      const { request, question, options: [option, ...more], text, back } = given, said = OWN_ANSWERS.find((one) => one === option);
+      if (!said || more.length > 0 || text || back) return null;
       // an agent would let itself in
       if (!person) return Promise.resolve({ request, result: "refused", why: "failed" });
-      return receipts.once(request, async () => access.aborted ? { result: "refused", why: "failed" } : host?.chromes?.answers(question, option === "yes") ? { result: "delivered" } : { result: "gone", now: null });
+      return receipts.once(request, async () => access.aborted ? { result: "refused", why: "failed" } : host?.chromes?.answers(question, said) ? { result: "delivered" } : { result: "gone", now: null });
     },
     message: (pane, body, access, request) => { const given = Message.safeParse(body); return given.success ? talk.message(pane, given.data, access, spoken(pane, delivered(counts, request, ["chat_send"]))) : null; },
     model: (pane, body, access, request) => { const given = ModelChange.safeParse(body); return given.success ? talk.model(pane, given.data, access, delivered(counts, request, ["model_change"])) : null; },

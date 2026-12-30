@@ -61,7 +61,7 @@ export const chromesAs = (chromes: NonNullable<Host["chromes"]>, runtime: Pick<R
     browsers: chromes.browsers,
     shown: () => chromes.shown().map((one) => ({ ...one, panes: one.panes.map(told) })), forbids: (id, pane) => chromes.forbids(id, own(pane)),
     asked(pane) { const asked = chromes.asked(own(pane)); return asked && { ...asked, pane }; },
-    answers: (question, yes) => chromes.answers(question, yes), computers: () => chromes.computers(), begins: (...what) => chromes.begins(...what), extension: chromes.extension, offers: () => chromes.offers(), withdraws: (id) => chromes.withdraws(id), again: (id) => chromes.again(id), pauses: (id, on) => chromes.pauses(id, on), leaves: (id) => chromes.leaves(id),
+    answers: (question, said) => chromes.answers(question, said), computers: () => chromes.computers(), begins: (...what) => chromes.begins(...what), extension: chromes.extension, offers: () => chromes.offers(), withdraws: (id) => chromes.withdraws(id), again: (id) => chromes.again(id), pauses: (id, on) => chromes.pauses(id, on), opens: (id, on) => chromes.opens(id, on), leaves: (id) => chromes.leaves(id),
   };
 };
 

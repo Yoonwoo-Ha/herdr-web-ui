@@ -282,7 +282,8 @@ profile. A sign-in that its site keeps only until the browser closes lasts until
 With `own` (`true`, or the one they named: `"chrome"`, `"aside"`), `browser.control` drives the page in the person's own Chrome or Aside instead, where they are signed in: on this PC, or on
 another one that it reaches over SSH. Chrome may be there on macOS or Linux, Aside on macOS alone. They connect it once in the Browser settings of the new Ovis,
 with Microsoft's Playwright Extension from Chrome's store. Ovis then asks them whether that agent may work there, once for each
-conversation and once more after Ovis was started again; no agent can connect a Chrome. The call waits for their answer for
+conversation and once more after Ovis was started again. After their **Yes, always** no agent asks for that browser any more. No agent
+can connect a Chrome. The call waits for their answer for
 about 25 seconds and then fails with `browser_own_asked`: the same call waits on. Their no is `browser_own_refused`, no Chrome
 connected `browser_own_none`, one that does not answer, as its computer sleeps, `browser_own_away`, one that they have paused for agents `browser_own_paused`, and an Ovis on Windows,
 which cannot do this, `browser_own_unsupported`. The agent gets the tabs that Ovis opened for it in a window of its own, and
@@ -390,10 +391,11 @@ pane itself shows it. `ovis sdk follow PANEL_ID` waits for the page without a li
 `after`, the `seq` of the last answer, for up to 25 seconds: while the person has the page nothing is told of what they do
 there, not even that something changed.
 
-An agent is told to hand over each sign-in, code and password, and the last press that pays, sends an application, posts or
-deletes. Whoever would rather leave that last press to the agents turns off **I press the last button myself** in the
-Browser settings of the new Ovis, for this PC: `browser.control` then answers in its `handOver` that it is the agent's.
-That is a rule the agents are told, not a lock: Ovis does not know which press pays, and stops none.
+An agent is told to hand over each sign-in, code and password. The last press that pays, sends an application, posts or
+deletes is its own where the task asks for just that, and where the task leaves that open it asks first. Whoever would rather
+do that press turns on **I press the last button myself** in the Browser settings of the new Ovis, for this PC:
+`browser.control` then answers in its `handOver` that it is the person's. That is a rule the agents are told, not a lock: Ovis
+does not know which press pays, and stops none.
 
 ```sh
 ovis sdk call browser.open --input '{"paneId":"w1:p1","url":"https://example.com/","place":"split"}'

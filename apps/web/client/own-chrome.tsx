@@ -292,12 +292,14 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
           {isConnected(one) && one.paused && <Badge>{t.paused}</Badge>}
           {one.is !== "stopped" && !(one.is === "ready" && one.paused) && <Badge tone={one.is === "ready" ? "done" : one.is === "away" ? "warn" : "accent"}>{one.is === "ready" ? t.ready : one.is === "away" ? t.off : t.pending}</Badge>}
         </span>}
-        note={one.is === "ready" ? one.paused ? t.pausedHow : one.panes.length === 0 && <span className="inline-flex items-center gap-1.5"><MessageSquare size={12} className="flex-none text-dim" aria-hidden="true" /><span>{named(one.browser, () => t.use)}</span></span>
+        note={one.is === "ready" ? one.paused ? t.pausedHow : one.panes.length === 0 && <span className="inline-flex items-center gap-1.5"><MessageSquare size={12} className="flex-none text-dim" aria-hidden="true" /><span>{named(one.browser, () => one.always ? t.asksNobody : t.use)}</span></span>
           : pendingStep ? <StepPills is={one.is} browser={one.browser} />
           : named(one.browser, (keep) => one.is !== "away" ? t.waits[one.is as keyof typeof t.waits] : one.comes ? t.awayOwn : one.why ? t.whys(keep(hostOf(pc)))[one.why] : t.away)}
-        state={isConnected(one) && one.panes.length > 0 && <div className="flex flex-col gap-1.5 rounded-md bg-well px-3 py-2 shadow-sunk">
-          <span className="text-2xs font-semibold tracking-[.05em] text-dim">{t.may}</span>
-          {one.panes.map((id) => { const pane = paneOf(pc, id); return pane && <span key={id} className="flex items-center gap-2 text-sm text-strong"><Mark agent={pane.agent} size={16} /><span className="min-w-0 flex-1 truncate">{pane.title}</span>{!watchOnly && <button type="button" className={`${BTN_GHOST} -my-1 px-2 text-xs text-dim hover:text-strong`} disabled={busy} aria-label={t.forbidOf(pane.title)} onClick={() => void act({ do: "forbid", chrome: one.id, pane: id })}>{t.forbid}</button>}</span>; })}
+        state={isConnected(one) && (one.panes.length > 0 || one.always !== undefined) && <div className="flex flex-col gap-1.5 rounded-md bg-well px-3 py-2 shadow-sunk">
+          {/* an older PC asks each time */}
+          {one.always !== undefined && <span className="flex items-center gap-2 text-sm text-strong"><span className="min-w-0 flex-1">{t.asksFirst}</span><Toggle label={named(one.browser, (keep) => `${t.asksFirst}: ${t.on(keep(one.name))}`)} checked={!one.always} disabled={busy || watchOnly} onChange={(on) => void act({ do: on ? "asks" : "always", chrome: one.id })} /></span>}
+          {one.panes.length > 0 && <span className="text-2xs font-semibold tracking-[.05em] text-dim">{t.may}</span>}
+          {one.panes.map((id) => { const pane = paneOf(pc, id); return pane && <span key={id} className="flex items-center gap-2 text-sm text-strong"><Mark agent={pane.agent} size={16} /><span className="min-w-0 flex-1 truncate">{pane.title}</span>{/* it would come in again at once */ !one.always && !watchOnly && <button type="button" className={`${BTN_GHOST} -my-1 px-2 text-xs text-dim hover:text-strong`} disabled={busy} aria-label={t.forbidOf(pane.title)} onClick={() => void act({ do: "forbid", chrome: one.id, pane: id })}>{t.forbid}</button>}</span>; })}
         </div>}>
         {!watchOnly && one.is === "away" && !one.comes && <button type="button" className={BTN} disabled={busy} onClick={() => void act({ do: "again", chrome: one.id })}>{t.again}</button>}
         {!watchOnly && (isConnected(one) ? <>

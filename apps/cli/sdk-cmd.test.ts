@@ -225,10 +225,11 @@ describe("ovis sdk CLI", () => {
     const alone = await guide();
     expect(alone).toContain("browser.hand_over");
     settings = {};
-    const theirs = await guide();
-    expect([theirs.startsWith(alone), theirs.slice(alone.length)]).toEqual([true, `\n### On this PC\n\n${HAND_OVER.person}\n`]);
-    settings = { pressLastMyself: false };
-    expect((await guide()).slice(alone.length)).toContain("The last press that pays, sends an application, posts or deletes is yours on this PC");
+    const said = await guide();
+    expect([said.startsWith(alone), said.slice(alone.length)]).toEqual([true, `\n### On this PC\n\n${HAND_OVER.agent}\n`]);
+    expect(said.slice(alone.length)).toContain("The last press that pays, sends an application, posts or deletes is yours on this PC");
+    settings = { pressLastMyself: true };
+    expect((await guide()).slice(alone.length)).toBe(`\n### On this PC\n\n${HAND_OVER.person}\n`);
   });
 
   it("serves the seven bundled workspace guides without a connection, and reads no caller's path", async () => {

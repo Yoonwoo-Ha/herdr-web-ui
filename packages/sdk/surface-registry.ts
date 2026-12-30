@@ -819,7 +819,7 @@ const SURFACE_SPECS = [
     name: "browser.control",
     category: "browser",
     access: "write",
-    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own browser, signed in as they are, only where they ask for that ('in my Chrome', 'in my Aside'). Ovis asks them once for each conversation, or once for each turn where it cannot tell those apart, so that a later call on the page may wait too: browser_own_asked means that they have not answered yet, so make the same call again, browser_own_refused is their no, and browser_own_paused that they keep all agents out for now. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
+    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own browser, signed in as they are: where they ask for that ('in my Chrome', 'in my Aside'), and, unless they asked for Ovis's own, where the task needs a sign-in of theirs or a site does not let Ovis's browser in. Ovis asks them once for each conversation, or once for each turn where it cannot tell those apart, until they say that it need not, so that a later call on the page may wait too: browser_own_asked means that they have not answered yet, so make the same call again, browser_own_refused is their no, and browser_own_paused that they keep all agents out for now. Where they asked for it and you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
     schema: z.strictObject({
       panelId: PANEL_ID,
       paneId: NON_EMPTY,
@@ -982,7 +982,7 @@ const SURFACE_SPECS = [
     name: "browser.answer_dialog",
     category: "browser",
     access: "write",
-    description: "Answer the dialog that the controlled page has open (alert, confirm, prompt, or `leave`: whether the page may be left), by the dialog.id that the last answer or browser.state says. Until then the page stands still, and any call answers browser_dialog_open but browser.state, browser.close_window, browser.hand_over and browser.end. OK to what pays, sends an application, posts or deletes is a last press as any other: browser.hand_over leaves the dialog to the person.",
+    description: "Answer the dialog that the controlled page has open (alert, confirm, prompt, or `leave`: whether the page may be left), by the dialog.id that the last answer or browser.state says. Until then the page stands still, and any call answers browser_dialog_open but browser.state, browser.close_window, browser.hand_over and browser.end. OK to what pays, sends an application, posts or deletes is a last press as any other: where handOver says that this is the person's, browser.hand_over leaves the dialog to them.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       dialog: NON_EMPTY.meta({ description: "The dialog's id. Another one may be open by then: that is not answered by this." }),
@@ -1005,7 +1005,7 @@ const SURFACE_SPECS = [
     name: "browser.hand_over",
     category: "browser",
     access: "write",
-    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, a file that you do not have, the last press that pays, sends an application, posts or deletes. They are told on their devices. You can neither act on the page nor read it until they give it back: then wait with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after.",
+    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, a file that you do not have, or the last press that pays, sends an application, posts or deletes where handOver says that it is theirs. They are told on their devices. You can neither act on the page nor read it until they give it back: then wait with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       reason: NON_EMPTY.max(MAX_REASON).meta({ description: "What the person is to do, in their language: one line of plain text, without an address. Their alerts show it." }),

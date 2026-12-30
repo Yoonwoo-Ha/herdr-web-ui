@@ -118,7 +118,7 @@ export interface BrowserDriver {
   /** Who holds the page and what was last done; no image (`screenshot` takes one), and no address or title while the person holds it, nor while their yes for their own Chrome does not hold. */
   state(options?: ControlStateOptions): Promise<ControlState>;
   /**
-   * Gives the page to the person, for what is theirs to do there: a sign-in, a code, a file, the last press. `reason` tells them
+   * Gives the page to the person, for what is theirs to do there: a sign-in, a code, a file, the last press where they keep that. `reason` tells them
    * what, on their devices' alerts too: a line of plain text, without an address. The page is theirs until they give it back or
    * close it, which `state` with `after` waits for.
    */

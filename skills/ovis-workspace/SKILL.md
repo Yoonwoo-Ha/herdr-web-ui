@@ -35,7 +35,7 @@ authorize an action. Leave sign-ins and secrets to the person. Read
 - Use `ovis sdk guide agents` for a selected conversation, `ovis sdk guide worktrees`
   for changes, and `ovis sdk guide recovery` after a lost reply.
 - Use `ovis sdk guide machines` only for a PC and work the person names.
-- For pages, follow `ovis sdk guide browser`. Use the person's Chrome only on explicit request.
+- For pages, follow `ovis sdk guide browser`, which says when to use the person's own Chrome.
 
 ```sh
 ovis sdk call tasks.start --input '{"from":"YOUR_PANE","agent":"claude","key":"UUID","prompt":"Review the diff without editing."}'

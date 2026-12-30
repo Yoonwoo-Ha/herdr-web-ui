@@ -99,7 +99,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
   const head = folded || tool === OWN_CHROME ? undefined : plan ? t.planReady : topic, dot = <i className="size-1.75 flex-none rounded-full bg-accent" />, count = nth && <small className="flex-none text-xs text-dim tabular-nums">{nth}</small>;
   const said = turned ? { sending: t.sending, lost: t.connection.lost, unclear: t.notBack }[turned] : sent && saidOf(sent);
 
-  const ticked = out?.options ?? (many ? chosen : before?.options ?? []), kinds = grants(options.map(({ label }) => label));
+  const ticked = out?.options ?? (many ? chosen : before?.options ?? []), /** there a yes is for more than this once */ kinds = tool === OWN_CHROME ? [] : grants(options.map(({ label }) => label));
   const [told, warned] = about && command ? besides(about, command) : [];
   const panel = "rounded-xl border border-hair bg-frame shadow-edge", aside = "px-2 text-xs break-words whitespace-pre-line text-dim", /** A file's name such as __init__.py stays as it is. */ inWords = (text: string): ReactNode => isMarked(question, text) ? <Words text={text} /> : text;
   return (

@@ -334,14 +334,16 @@ be a Mac or run Linux.
 1. Open **Settings → Browser → My browsers**, press **Connect**, and choose the browser and the computer. Ovis puts nothing on it.
 2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. Choose no tab in the window
    that opens next, and press **Allow** in it.
-3. Tell an agent to do something "in my Chrome" or "in my Aside", and answer **Yes**. Ovis asks once for each conversation, or
+3. Tell an agent to do something "in my Chrome" or "in my Aside", and answer **Yes**. An agent may also ask for it by
+   itself, where a task needs your sign-ins. Ovis asks once for each conversation, or
    once for each turn where it cannot tell the agent's conversations apart. After a restart of Ovis it asks
-   once more.
+   once more. Answer **Yes, always** and no agent asks for that browser again, also after a restart: turn on
+   **Ask me before a chat uses it** under **My browsers** to be asked again.
 
 The agent gets only the tabs that Ovis opened for it, in a window of their own: no other tab, no cookies, no
 files, and nothing but sites of the internet. What it does there is done as you: what a site lets you do without
 asking again, it lets the agent do. **Take over** gives you the page, and the agent sees nothing of it until you
-press **Give back**. In the settings, **Take back** ends it for one conversation, and the switch beside that
+press **Give back**. In the settings, **Take back** ends it for one conversation while you are asked for each, and the switch beside that
 browser keeps all agents out of it for as long as it is off: the browser stays connected, their pages stay open, and
 you can still use it. **Disconnect** ends it for good.
 

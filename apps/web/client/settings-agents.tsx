@@ -247,7 +247,7 @@ function BrowserPage({ own, watchOnly, said, w }: { own: PcView; watchOnly: bool
     <WhichBrowser pc={own} />
     <OwnChromes pc={own} watchOnly={watchOnly} />
     <Card group="web-pages" title={p.pages}>
-      {pcOf(own)?.browses && <SwitchRow icon={Hand} label={p.pressLast} note={p.pressLastNote} help={p.pressLastDesc} usual checked={sharedValue("pressLastMyself") !== false} disabled={watchOnly || own.connection !== "live"} onChange={(v) => set("pressLastMyself", v, own)} />}
+      {pcOf(own)?.browses && <SwitchRow icon={Hand} label={p.pressLast} note={p.pressLastNote} help={p.pressLastDesc} usual={false} checked={sharedValue("pressLastMyself") === true} disabled={watchOnly || own.connection !== "live"} onChange={(v) => set("pressLastMyself", v, own)} />}
       <Row icon={MousePointer2} label={agentMoves.label} help={agentMoves.help} wide undo={settings.agentMoves !== "full" && (() => set("agentMoves", "full", own))}><Segmented label={agentMoves.label} value={settings.agentMoves} onChange={(v) => set("agentMoves", v, own)} options={(["full", "quiet", "off"] as const).map((value) => ({ value, label: agentMoves.options[value] }))} /></Row>
     </Card>
   </>;

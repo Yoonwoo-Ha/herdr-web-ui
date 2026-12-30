@@ -483,7 +483,7 @@ export class BrowserControls implements PanelPages {
     if (!isKeyOf(control, key)) throw this.ended(control.panelId);
     if (this.ownOf(control)?.paused) throw new BrowserPanelRefused("browser_own_paused");
     const cdp = control.own === undefined && this.cdp?.url(control.panelId) || null;
-    return { control: this.shown(control, true, !lets), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }), last_press: this.options.lastPress?.() ?? "person" };
+    return { control: this.shown(control, true, !lets), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }), last_press: this.options.lastPress?.() ?? "agent" };
   }
 
   /**

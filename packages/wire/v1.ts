@@ -10,7 +10,7 @@
  */
 import * as z from "zod/mini";
 import { Allows, id, known, MOST_LOOKS, type Pc, pc, Pin, Question, request, time, word } from "./v1-first.ts";
-export { Allows, Changed, COLLIE, Ended, Entity, entitiesIn, Event, Failure, isCollie, keyOf, known, Limit, MOST_LOOKS, OtherPc, OWN_CHROME, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
+export { Allows, Changed, COLLIE, Ended, Entity, entitiesIn, Event, Failure, isCollie, keyOf, known, Limit, MOST_LOOKS, OtherPc, OWN_ANSWERS, OWN_CHROME, type OwnAnswer, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
 
 /** Columns or rows of a terminal, also as an address says them. */
 const cells = z.coerce.number().check(z.int(), z.gte(1), z.lte(1_000));
@@ -726,9 +726,10 @@ export const CHROME_WHYS = ["key", "unknown", "silent", "login", "port", "system
  * Microsoft's extension (`extension`) or for the press that lets it in (`allow`), or has given up (`stopped`). Once it is connected: `ready`, or
  * `away` where it was not reached the last time. `profile`: which of its profiles it is, as it is called there, where it has more
  * than one. `panes`: those whose agents the person has let into it. `comes`: it comes here by itself, wherever it is, by Ovis's own extension.
- * `paused`: no agent may use it for now, though it is connected and each of those stays let in. An older PC cannot do that, and does not say it.
+ * `paused`: no agent may use it for now, though it is connected and each of those stays let in. `always`: any agent may, and nobody is asked. An
+ * older PC cannot do these, and does not say them.
  */
-export const OwnChrome = z.object({ id, name: z.string(), browser: z.optional(z.string()), is: word(["reaching", "extension", "allow", "stopped", "ready", "away"], "away"), why: z.optional(word(CHROME_WHYS, "other")), profile: z.optional(z.string()), panes: z.array(id), comes: z.optional(z.literal(true)), paused: z.optional(z.boolean()) });
+export const OwnChrome = z.object({ id, name: z.string(), browser: z.optional(z.string()), is: word(["reaching", "extension", "allow", "stopped", "ready", "away"], "away"), why: z.optional(word(CHROME_WHYS, "other")), profile: z.optional(z.string()), panes: z.array(id), comes: z.optional(z.literal(true)), paused: z.optional(z.boolean()), always: z.optional(z.boolean()) });
 export type OwnChrome = z.infer<typeof OwnChrome>;
 /** Those of a PC, undefined where it knows of none. */
 export const chromesIn = (of: Pc | undefined): OwnChrome[] | undefined => of?.chromes && known(OwnChrome, of.chromes);
@@ -744,10 +745,11 @@ export type ChromeComputers = z.infer<typeof ChromeComputers>;
 /**
  * POST /v1/chromes, of whoever may use this PC: `begin` connects the Chrome of the computer `at`, or that `browser` of it, and answers with its `ChromeBegun`; what is
  * waited for there `Pc.chromes` tells. `again` goes on with one that was given up. `leave` ends one, and closes every tab that Ovis opened
- * there; `forbid` takes from the agent of a pane that it may use it. `pause` keeps all agents out until `resume`, and closes nothing. `offer` answers with a `ChromeOffer`: for a while the Chrome in which a
+ * there; `forbid` takes from the agent of a pane that it may use it. `pause` keeps all agents out until `resume`, and closes nothing. `always` lets
+ * any agent in from then on, and `asks` has the next ones ask again. `offer` answers with a `ChromeOffer`: for a while the Chrome in which a
  * person has this PC's own page open may connect itself. `withdraw` of it ends that before it is used, and ends no Chrome that has come by it.
  */
-export const ChromeChange = z.discriminatedUnion("do", [z.object({ do: z.literal("begin"), at: z.string().check(z.minLength(1), z.maxLength(300)), browser: z.optional(z.string().check(z.maxLength(32))) }), z.object({ do: z.enum(["again", "leave", "withdraw", "pause", "resume"]), chrome: id }), z.object({ do: z.literal("forbid"), chrome: id, pane: id }), z.object({ do: z.literal("offer") })]);
+export const ChromeChange = z.discriminatedUnion("do", [z.object({ do: z.literal("begin"), at: z.string().check(z.minLength(1), z.maxLength(300)), browser: z.optional(z.string().check(z.maxLength(32))) }), z.object({ do: z.enum(["again", "leave", "withdraw", "pause", "resume", "always", "asks"]), chrome: id }), z.object({ do: z.literal("forbid"), chrome: id, pane: id }), z.object({ do: z.literal("offer") })]);
 export type ChromeChange = z.infer<typeof ChromeChange>;
 export const ChromeBegun = z.object({ chrome: id });
 export type ChromeBegun = z.infer<typeof ChromeBegun>;

@@ -39,7 +39,7 @@ export const agentsWords = {
   },
   browser: {
     pages: "Web pages", pressLast: "I press the last button myself", pressLastNote: "This is a rule the agents are told, not a lock.",
-    pressLastDesc: "For the last press that pays, sends an application, posts or deletes, an agent hands the page to you. Off: it may press that itself, from the next page it opens. Sign-ins and codes stay yours unless you tell it otherwise.",
+    pressLastDesc: "On: for the last press that pays, sends an application, posts or deletes, an agent hands the page to you. Off: it presses that itself where you asked for just that. A change holds from the next time an agent takes on a page. Sign-ins and codes stay yours unless you tell it otherwise.",
   },
   models: {
     agent: "Agent", model: "Model", effort: "Effort", unavailable: "Unavailable",

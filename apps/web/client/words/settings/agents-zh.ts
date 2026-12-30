@@ -40,7 +40,7 @@ export const agentsWords: AgentsSettingsWords = {
   },
   browser: {
     pages: "网页", pressLast: "最后一个按钮由我来按", pressLastNote: "这是告诉 Agent 的规则，并不会强制阻止。",
-    pressLastDesc: "在付款、提交申请、发布或删除的最后一步之前，Agent 会把页面交给你。关闭后，从它打开的下一个页面起，它可以自己按。登录和验证码仍由你来完成，除非你另有指示。",
+    pressLastDesc: "开启后，在付款、提交申请、发布或删除的最后一步之前，Agent 会把页面交给你。关闭时，如果你交代的正是这件事，它会自己按下最后一个按钮。更改从 Agent 下次接手页面时起生效。登录和验证码仍由你来完成，除非你另有指示。",
   },
   models: {
     agent: "Agent", model: "模型", effort: "推理强度", unavailable: "不可用",

@@ -17,8 +17,8 @@ export const SHARED_SETTING_KEYS = [
 ] as const;
 export type SharedSettingKey = (typeof SHARED_SETTING_KEYS)[number];
 
-/** Who does the last press on a web page (browser-control.ts HAND_OVER): the person, until they leave it to the agents. */
-export const lastPressOf = ({ pressLastMyself }: SharedPreferences["settings"]): "person" | "agent" => pressLastMyself === false ? "agent" : "person";
+/** Who does the last press on a web page (browser-control.ts HAND_OVER): the agent that was given the task, until the person keeps it for themselves. */
+export const lastPressOf = ({ pressLastMyself }: SharedPreferences["settings"]): "person" | "agent" => pressLastMyself === true ? "person" : "agent";
 
 export interface SharedPreferences {
   /** 0 until a browser first writes; each write adds one */
