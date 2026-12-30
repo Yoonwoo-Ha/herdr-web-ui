@@ -41,6 +41,34 @@ it("leaves a single step, thoughts and an answer alone, and what an agent still 
   expect(folded([user("go", 1), text("I look.", 2), tool("t1", 3), tool("t2", 4), note("stop", 5, { of: "stop" })])).toEqual(["go", "I look.", "t1", "stop", "= I look."]);
 });
 
+it("keeps an answer in sight that a last step and a few words on that follow", () => {
+  const long = "The page is slow because it reads the whole table each time. ".repeat(8).trim(), list = `Three reasons:\n\n1. ${"It asks the same thing again. ".repeat(3)}\n2. ${"There is no index. ".repeat(5)}`, korean = "결제 화면을 열 때마다 같은 내역을 세 번 불러와서 느립니다. ".repeat(7).trim();
+  const turn = (answer: Entry, ...after: Entry[]): Entry[] => [user("go", 1), text("I look.", 2), tool("t1", 3), tool("t2", 4), answer, ...after], plan = tool("p", 6, { name: "TodoWrite" });
+  for (const words of [long, list, korean]) expect(folded(turn(text(words, 5), tool("t3", 6), text("Noted.", 7)))).toEqual(["go", "(I look. t1 t2 t3)", words, "Noted.", `= ${words}\n\nNoted.`]);
+  // a list of what is to be done is no step, and a few words between are passed over
+  expect(folded(turn(text(long, 5), plan, text("I note it.", 7), tool("t3", 8), text("Noted.", 9)))).toEqual(["go", "(I look. t1 t2 p I note it. t3)", long, "Noted.", `= ${long}\n\nNoted.`]);
+  // opened, all of it is in its order
+  expect(folded(turn(text(long, 5), tool("t3", 6), text("Noted.", 7)), {}, (one) => one === "t3").map((one) => one.replace(long, "long"))).toEqual(["go", "(I look. t1 t2 t3)", "> I look.", "> t1", "> long", "> t3", "Noted.", "= I look.\n\nlong\n\nNoted."]);
+  const hidden = (all: Entry[]): boolean => folded(all).some((one) => one.startsWith("(") && one.includes(long));
+  // said on the way, followed by more work or a question, or by an answer of its own, it is folded as before
+  expect([
+    turn(text(long, 5, { update: true }), tool("t3", 6), text("Noted.", 7)), turn(text(long, 5), tool("t3", 6), tool("t4", 7), text("Noted.", 8)),
+    turn(text(long, 5), tool("q", 6, { name: "AskUserQuestion" }), tool("t3", 7), text("Noted.", 8)), turn(text(long, 5), tool("t3", 6), text(`${long} And more.`, 7)), turn(text(long, 5), tool("t3", 6), text(list, 7)),
+  ].map(hidden)).toEqual([true, true, true, true, true]);
+  expect(folded(turn(text("I found it.", 5), tool("t3", 6), text("Noted.", 7)))).toEqual(["go", "(I look. t1 t2 I found it. t3)", "Noted.", "= Noted."]);
+  // asked in words it is a question too, and what is in order is no mere end, however it is written
+  for (const end of ["~~~\nx\n~~~", "Result\n======", "a | b\n--- | ---\n1 | 2"]) expect(hidden(turn(text(long, 5), tool("t3", 6), text(end, 7)))).toBe(true);
+  expect(hidden(turn(text(long, 5), text("Which one?", 6, { asks: true }), tool("t3", 7), text("Noted.", 8)))).toBe(true);
+  // only letters that say more count twice, and what is not in sight does not count
+  const signs = (n: number, last: string): string => `${"a".repeat(n - 1)}${last}`;
+  expect(hidden(turn(text(long, 5), tool("t3", 6), text(signs(260, "—"), 7)))).toBe(false);
+  expect([signs(259, "𠀀"), signs(260, "𠀀")].map((end) => hidden(turn(text(long, 5), tool("t3", 6), text(end, 7))))).toEqual([false, true]);
+  expect(folded(turn(text(signs(399, "—"), 5), tool("t3", 6), text("Noted.", 7)))).toHaveLength(4);
+  expect(hidden(turn(text(long, 5), tool("t3", 6), text("Noted.", 7), text("b".repeat(400), 8, { update: true }), text("Done.", 9)))).toBe(false);
+  // where nothing else led to it a single step stands there itself
+  expect(folded([user("go", 1), text(long, 2), tool("t1", 3), text("Noted.", 4)])).toEqual(["go", long, "t1", "Noted.", `= ${long}\n\nNoted.`]);
+});
+
 it("keeps all of an answer that is several texts, and copies that", () => {
   const steps = [user("go", 1), text("I look.", 2), tool("t1", 3), tool("t2", 4)];
   expect(folded([...steps, text("Two things.", 5), text("Both are done.", 6)])).toEqual(["go", "(I look. t1 t2)", "Two things.", "Both are done.", "= Two things.\n\nBoth are done."]);

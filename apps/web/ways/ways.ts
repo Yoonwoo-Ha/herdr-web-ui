@@ -6665,6 +6665,21 @@ export const WAYS: Ways = {
     deepEqual([await line.count(), await log.locator(".work li").count()], [1, 2]);
   } },
 
+  "an answer that a last step and a few words follow stays in sight as its turn ends": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working", since: Date.now() - 600_000 });
+    const step = (summary: string) => ({ type: "tool" as const, name: "Bash", summary, ok: true });
+    pc.another("pay", talk({ type: "user", text: "Why is it slow?" }, { type: "text", text: "I look at the log." }, step("cat server.log"), step("bun run profile"), { type: "text", text: `**There are two reasons.**\n\n1. It asks for the same payments three times. ${"That takes a second. ".repeat(3)}\n2. The table has no index. ${"All of it is read. ".repeat(4)}` }, step("echo >> notes.md")));
+    await open();
+    const log = page.getByRole("log"), answer = log.getByText("There are two reasons.");
+    await see(answer);
+    pc.say("pay", { type: "text", id: "done", at: Date.now(), text: "I noted that too.", ends: true });
+    pc.change("pay", { status: "idle" });
+    await see(log.getByRole("button", { name: /^Worked.* · 3 commands$/ }));
+    await until(async () => !await log.getByText("I look at the log.").isVisible());
+    ok(await inView(answer) && await inView(log.getByText("I noted that too.")));
+  } },
+
   "a turn that ends while somebody reads further up in it stays as it is, and so it does when they are back at the end": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working", since: Date.now() - 600_000 });
