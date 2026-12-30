@@ -5,7 +5,7 @@
  * scripts/browser-control-live.ts and scripts/browser-page-live.ts run them in a real Chrome.
  */
 import * as z from "zod/mini";
-import { MAX_OPTION, MAX_READ_LABEL, MAX_READ_OPTIONS, MAX_SELECTOR } from "../protocol/browser-control.ts";
+import { MAX_OPTION, MAX_SELECTOR } from "../protocol/browser-control.ts";
 
 /** Those that keep something there, or are asked in a frame, have a world of their own beside the page's, which sees nothing of it. They keep it under the same name. */
 export const WORLD = "ovis";
@@ -31,7 +31,7 @@ export function script<Given extends readonly unknown[]>(name: string, takes: z.
   });
   return writes;
 }
-const same = (name: string, text: string): Script => script(name, z.tuple([]), () => text)();
+export const same = (name: string, text: string): Script => script(name, z.tuple([]), () => text)();
 /** What stands in a text as it is may be nothing but a number. */
 /** So long a part of a file may be, as base64. */
 const MOST_PART = 400_000;
@@ -41,8 +41,29 @@ export const words = z.string().check(z.maxLength(MAX_SELECTOR)), refWords = z.s
 export const whereScript = same("where", "[location.href, document.title]");
 /** Answered once the page runs what it is given again. */
 export const nothingScript = same("nothing", "0");
+/** And that once it is through with all that it has to do before, as with sending a form that was pressed. */
+export const turnScript = same("turn", "new Promise((goes) => { setTimeout(goes); })");
 
 export const HELPERS = String.raw`
+  // what a page draws in an open shadow root is as much a part of it as all else: what it stands in, what is under it, and what a click meets there
+  const up = (element) => element.parentElement ?? element.getRootNode?.().host ?? null;
+  const all = (root, selector) => {
+    const into = (root) => {
+      const every = [...root.querySelectorAll("*")];
+      return every.some((one) => one.shadowRoot) ? every.flatMap((one) => [...one.matches(selector) ? [one] : [], ...one.shadowRoot ? into(one.shadowRoot) : []]) : [...root.querySelectorAll(selector)];
+    };
+    return [...root.shadowRoot ? into(root.shadowRoot) : [], ...into(root)];
+  };
+  const over = (x, y) => {
+    let top = document.elementFromPoint(x, y);
+    for (let inner = top?.shadowRoot?.elementFromPoint(x, y); inner && inner !== top; inner = top.shadowRoot?.elementFromPoint(x, y)) top = inner;
+    return top;
+  };
+  // of several that a selector names the first that can be seen is meant: a page may have another one for a smaller screen
+  const named = (selector) => {
+    const those = [...document.querySelectorAll(selector)], some = those.length > 0 ? those : all(document, selector);
+    return some.find((one) => { const { width, height } = one.getBoundingClientRect(); return width > 0 && height > 0; }) ?? some[0] ?? null;
+  };
   // an ID that would make a selector longer than an action takes is passed over for the element's place
   const unique = (id) => ("#" + CSS.escape(id)).length <= 200 && document.querySelectorAll("#" + CSS.escape(id)).length === 1;
   const selectorOf = (element) => {
@@ -56,10 +77,12 @@ export const HELPERS = String.raw`
     }
     return parts.join(" > ");
   };
+  // one that a picture is drawn of has it in another form
+  const addressOf = ({ href }) => typeof href === "string" ? href : URL.parse?.(href?.baseVal ?? "", document.baseURI)?.href ?? "";
   const nameOf = (element) => {
     const button = element.type === "submit" || element.type === "button";
     const said = element.getAttribute("aria-label") ?? (element.labels && element.labels[0] ? element.labels[0].innerText : null)
-      ?? (element.innerText || element.placeholder || (button ? element.value : "") || (element.localName === "svg" && element.querySelector("title")?.textContent) || element.getAttribute("title") || element.getAttribute("alt")
+      ?? ((element.innerText ?? (element.localName === "a" ? element.textContent : "")) || element.placeholder || (button ? element.value : "") || (element.localName === "svg" && element.querySelector("title")?.textContent) || element.getAttribute("title") || element.getAttribute("alt")
         || (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || "").join(" "));
     return said.replace(/\s+/g, " ").trim().slice(0, 80);
   };
@@ -92,13 +115,13 @@ export const FACTS = String.raw`
 `;
 
 /** So many boxes of what is in view are told of a whole page, looked for among so many elements. */
-const MOST_SEEN = 8, MOST_WALKED = 3_000;
+export const MOST_SEEN = 8, MOST_WALKED = 3_000;
 
 /**
  * What is a control by what it is, or by the role that the page gives it, in the order in which they are told of where there are too
  * many: a long list that is open takes the place of no button. One that only holds others, as a listbox does, is none.
  */
-const CONTROLS = [
+export const CONTROLS = [
   "a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=''], [contenteditable=true]",
   "[role=radio], [role=switch], [role=combobox], [role=menuitemcheckbox], [role=menuitemradio], [role=searchbox], [role=textbox], [role=spinbutton], [role=slider]",
   "[role=option]",
@@ -107,7 +130,7 @@ const CONTROLS = [
 /** What says itself that it does something as it is pressed. */
 const ACTS = "[onclick], [onmousedown], [onmouseup], [onpointerdown], [onpointerup]";
 /** What lies over a field that a press is all it takes may be a label of its own, which hands the click on to it: but for what does something else there. And a field may lie over its label. */
-const HANDS_ON = String.raw`
+export const HANDS_ON = String.raw`
   const isPressed = (element) => element?.localName === "input" && /^(?:file|checkbox|radio)$/.test(element.type) && !element.matches(":disabled");
   const handsOn = (element, top) => {
     if (element.localName === "label") return top === element.control && isPressed(top) && !element.matches(${JSON.stringify(ACTS)});
@@ -128,17 +151,17 @@ const MOST_MEETING_MS = 500;
  * handed down to all that stands in such an element, so only the outermost has it of its own. What holds another control is left
  * out, as a card around its link: a click on its middle may press that one.
  */
-const HINTS = String.raw`
+export const HINTS = String.raw`
   const LIST = "ul, ol, menu, table, thead, tbody", hand = (style) => /pointer$/.test(style.cursor), scrolls = (style) => /auto|scroll/.test(style.overflowX + style.overflowY);
   const signed = (element, style) => element.matches("a:not([href]), [onclick], [role=treeitem]")
     || (element.matches("[tabindex]:not([tabindex^='-']):is(:not([role]), [role=gridcell], [role=listbox])") && !scrolls(style));
   const hintsBeside = (controls) => {
     // a label that is told of for its field stands for that, and for any other label of it
     const known = new Set(controls.flatMap((element) => element.localName === "label" && element.control ? [element, element.control] : [element])), around = new Set(), hints = [];
-    const surround = (element) => { for (let at = element.parentElement; at !== null && !around.has(at); at = at.parentElement) around.add(at); };
+    const surround = (element) => { for (let at = up(element); at !== null && !around.has(at); at = up(at)) around.add(at); };
     controls.forEach(surround);
     // each with whether the hand that it has is that of what it stands in; the next one is the last
-    const next = [], into = (element, handed) => { for (let at = element.children.length - 1; at >= 0; at -= 1) next.push([element.children[at], handed]); };
+    const next = [], into = (element, handed) => { for (const { children = [] } of [element, element.shadowRoot ?? {}]) for (let at = children.length - 1; at >= 0; at -= 1) next.push([children[at], handed]); };
     into(root, hand(getComputedStyle(root)) && !root.matches(LIST));
     for (let left = ${MOST_ASKED}; next.length > 0 && left > 0; left -= 1) {
       const [element, handed] = next.pop();
@@ -162,14 +185,14 @@ const HINTS = String.raw`
  * that label: a click there does what one on the field would. `dead` is what no click works on. It needs `shown`, `drawn`, `handsOn`
  * and the signs of a hint.
  */
-const FOUND = (maxElements: number, itself = "[]"): string => String.raw`
+export const FOUND = (maxElements: number, itself = "[]"): string => String.raw`
   // whether a click on its middle can come to it once it is scrolled there, as far as that can be told without doing so
   const reaches = (element) => {
     if (!shown(element) || (element.localName !== "label" && getComputedStyle(element).pointerEvents === "none")) return false;
     const box = element.getBoundingClientRect();
     let x = box.left + box.width / 2, y = box.top + box.height / 2, place = box;
     if (box.width < 2 || box.height < 2) return false;
-    for (let at = element; at !== null; at = at.parentElement) {
+    for (let at = element; at !== null; at = up(at)) {
       const style = getComputedStyle(at), [top, right, bottom, left] = (/^rect\((.*)\)$/.exec(style.clip)?.[1] ?? "").split(/[\s,]+/).map(parseFloat);
       if (/absolute|fixed/.test(style.position) && (right - left < 2 || bottom - top < 2)) return false;
       if (/^(?:inset\((?:[5-9]\d|\d{3,})(?:\.\d+)?%|circle\(0(?:px|%)?[\s)])/.test(style.clipPath)) return false;
@@ -187,7 +210,7 @@ const FOUND = (maxElements: number, itself = "[]"): string => String.raw`
     // what stands before the beginning of the page is scrolled to by nobody; of what begins there, a part is in view
     return x + box.width / 2 > 0 && y + box.height / 2 > 0;
   };
-  const FIRST = ${JSON.stringify(CONTROLS[0])}, ANY = ${JSON.stringify(CONTROLS.join(", "))}, every = [...${itself}, ...root.querySelectorAll(ANY)];
+  const FIRST = ${JSON.stringify(CONTROLS[0])}, ANY = ${JSON.stringify(CONTROLS.join(", "))}, every = [...${itself}, ...all(root, ANY)];
   const listed = new Set(every.filter((element) => element.matches(FIRST) ? shown(element) : drawn(element)));
   const until = Date.now() + ${MOST_MEETING_MS};
   /**
@@ -198,7 +221,7 @@ const FOUND = (maxElements: number, itself = "[]"): string => String.raw`
     if (Date.now() > until) return null;
     const box = element.getBoundingClientRect(), from = [box.left + box.width / 2, box.top + box.height / 2], movers = [];
     let [x, y] = from, isFixed = false, position = "static", isCut = false, pageMoves = false;
-    const hit = (x, y) => x < 0 || y < 0 || x >= innerWidth || y >= innerHeight ? null : document.elementFromPoint(x, y), own = (top) => group.some((one) => one.contains(top));
+    const hit = (x, y) => x < 0 || y < 0 || x >= innerWidth || y >= innerHeight ? null : over(x, y), own = (top) => group.some((one) => one.contains(top));
     const within = (value, least, most) => Math.min(Math.max(value, least), most);
     const scrolls = (at, style, left, top, width, height) => {
       const across = Math.max(0, at.scrollWidth - width), down = Math.max(0, at.scrollHeight - height), least = style.direction === "rtl" ? -across : 0;
@@ -209,7 +232,7 @@ const FOUND = (maxElements: number, itself = "[]"): string => String.raw`
     };
     const stays = (top) => { for (let at = top; at !== null; at = at.parentElement) if (/fixed|sticky/.test(getComputedStyle(at).position)) return true; return false; };
     const page = document.scrollingElement ?? document.documentElement, cuts = /auto|scroll|hidden|clip/, whole = getComputedStyle(document.documentElement);
-    for (let at = element; at !== null && at !== document.documentElement; at = at.parentElement) {
+    for (let at = element; at !== null && at !== document.documentElement; at = up(at)) {
       const style = getComputedStyle(at), holds = style.position !== "static" || (style.transform ?? "none") !== "none";
       if (at !== element) {
         // one that is placed by something further out is not cut off by this
@@ -251,10 +274,10 @@ const FOUND = (maxElements: number, itself = "[]"): string => String.raw`
     return most <= ${MAX_SELECTOR} || selectorOf(element).length <= ${MAX_SELECTOR};
   };
   // a label under the root may be of a field elsewhere, which is not told of itself
-  const fields = new Set([...every, ...[root, ...root.querySelectorAll("label")].map((element) => element.localName === "label" ? element.control : null)]), dead = new Set();
+  const fields = new Set([...every, ...[root, ...all(root, "label")].map((element) => element.localName === "label" ? element.control : null)]), dead = new Set();
   // looked up once: each field would look through the whole page for its own
   const labelsOf = new Map();
-  if ([...fields].some(isPressed)) for (const label of document.querySelectorAll("label")) if (label.control) labelsOf.set(label.control, [...labelsOf.get(label.control) ?? [], label]);
+  if ([...fields].some(isPressed)) for (const label of all(document, "label")) if (label.control) labelsOf.set(label.control, [...labelsOf.get(label.control) ?? [], label]);
   const found = new Set();
   let asked = 0;
   const standsFor = (field) => {
@@ -310,7 +333,7 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
   ${HELPERS}
   ${FACTS}
   let root;
-  try { root = ${JSON.stringify(selector)} === null ? document.body : document.querySelector(${JSON.stringify(selector)}); } catch { root = null; }
+  try { root = ${JSON.stringify(selector)} === null ? document.body : named(${JSON.stringify(selector)}); } catch { root = null; }
   if (root === null) return { error: "not_found" };
   const text = root.innerText ?? "";
   const shown = (element) => {
@@ -342,7 +365,7 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
     const role = element.getAttribute("role"), type = element.getAttribute("type");
     if (role !== null) found.role = role;
     if (type !== null) found.type = type;
-    if (element.getAttribute("href") !== null) found.href = element.href;
+    if (element.getAttribute("href") !== null) found.href = addressOf(element);
     return found;
   });
   const seen = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
@@ -356,7 +379,7 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
 })()`);
 
 /** What stands in a list as the page shows it: an option that it hides nobody can choose. */
-const OPTIONS = String.raw`
+export const OPTIONS = String.raw`
   const isShown = (option) => ![option, option.parentElement].some((one) => getComputedStyle(one).display === "none");
   const wordsOf = (text) => text.replace(/\s+/g, " ").trim();
   // all by which one is told from another
@@ -373,131 +396,51 @@ const OPTIONS = String.raw`
     return one + ":" + other;
   };
 `;
-/** So many options are told of each list in a read of more than that list, and what each takes of MAX_READ_OPTIONS beside its words. */
-const MOST_LISTED = 50, EACH_OPTION = 40;
-/** For each list so much of that is kept for the one that is chosen there, of which so many letters are told where there is no more. */
-const FOR_CHOSEN = 80, SHORT_LABEL = 39;
-
+/** So many times is looked whether what moves has come to rest, each time once it was drawn anew. */
+const MOST_MOVES = 40;
 /**
- * The page read used by the ref-based browser driver. It keeps the same selector
- * data as `readPageScript`, while also storing the current element map in Ovis's
- * isolated world. Refs are deliberately short so an agent can use them without
- * repeating a long CSS path.
+ * Where an element can be pressed, once it is brought into view, or why it cannot. All targets go by this, a node of the accessibility tree
+ * too. What stands around it has REACHES, and is to `await` it.
  */
-export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words), count, count, refWords, refWords]), (selector, maxText, maxElements, snapshotId, documentId) => `(() => {
-  ${HELPERS}
-  ${FACTS}
-  let root;
-  try { root = ${JSON.stringify(selector)} === null ? document.body : document.querySelector(${JSON.stringify(selector)}); } catch { root = null; }
-  if (root === null) return { error: "not_found" };
-  const text = root.innerText ?? "";
-  const shown = (element) => {
-    const box = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
-    return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
-  };
-  const drawn = (element) => shown(element) && element.checkVisibility({ opacityProperty: true });
-  ${HANDS_ON}
-  ${HINTS}
-  ${OPTIONS}
-  let room = 0;
-  const told = new Map(), cut = (text, most = ${MAX_READ_LABEL}) => text.length > most ? text.slice(0, most) + "…" : text;
-  const optionsOf = (list) => {
-    const most = list === root ? Infinity : ${MOST_LISTED}, options = [];
-    let more = 0, chosen = false, full = false;
-    // of those too that are only counted: one that comes in the place of such a one later is another one
-    told.set(list, new Map([...list.options].map((one, index) => [index, saysOf(one)])));
-    for (const [index, option] of [...list.options].entries()) {
-      if (!isShown(option)) continue;
-      // the one that is chosen is told wherever it stands and whatever room is left, and of several the first
-      const first = option.selected && !chosen;
-      if (!first && (full || (options.length >= most && !option.selected))) { more += 1; continue; }
-      const { value, parentElement: group } = option, one = { index, label: cut(wordsOf(option.label)) };
-      if (value.length <= ${MAX_OPTION}) one.value = value;
-      if (group.localName === "optgroup") one.group = cut(wordsOf(group.label));
-      if (option.selected) one.selected = true;
-      if (option.matches(":disabled")) one.disabled = true;
-      const takes = ${EACH_OPTION} + one.label.length + (one.value ?? "").length + (one.group ?? "").length;
-      if (!full && takes <= room) room -= takes;
-      else {
-        full = true;
-        if (!first) { more += 1; continue; }
-        if (takes > ${FOR_CHOSEN}) {
-          one.label = cut(one.label, ${SHORT_LABEL});
-          delete one.value;
-          delete one.group;
-        }
-      }
-      chosen ||= first;
-      options.push(one);
-    }
-    return { options, ...more > 0 && { more_options: more }, ...list.multiple && { multiple: true } };
-  };
-  // a list that is read alone is told of itself
-  ${FOUND(maxElements, `root.localName === "select" ? [root] : []`)}
-  const candidates = [];
-  const tell = (some) => {
-    for (const element of some) {
-      if (candidates.length >= ${maxElements}) return;
-      if (candidates.some(([one]) => one === element)) continue;
-      candidates.push([element, selectorOf(element)]);
-    }
-  };
-  // a label that stands for its field has the rank of that
-  const ranks = ${JSON.stringify(CONTROLS)}, ranked = ranks.map(() => []);
-  for (const element of controls) ranked[Math.max(0, ranks.findIndex((rank) => element.matches(rank)))].push(element);
-  ranked.forEach(tell);
-  if (candidates.length < ${maxElements}) tell(hintsBeside(controls));
-  candidates.sort(([one], [other]) => one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
-  room = ${MAX_READ_OPTIONS} - candidates.filter(([element]) => element.localName === "select").length * ${FOR_CHOSEN};
-  const refs = new Map(), elements = candidates.map(([element, selector], index) => {
-    const ref = "@e" + (index + 1);
-    refs.set(ref, element);
-    const found = { selector, ref, tag: element.tagName.toLowerCase(), name: nameOf(element) };
-    const role = element.getAttribute("role"), type = element.getAttribute("type");
-    if (role !== null) found.role = role;
-    if (type !== null) found.type = type;
-    if (element.getAttribute("href") !== null) found.href = element.href;
-    if (element.localName === "select") Object.assign(found, optionsOf(element));
-    return found;
-  });
-  const clean = (value) => value.replace(/\\s+/g, " ").trim().slice(0, 120).replace(/["\\\\]/g, "\\\\$&");
-  const quote = String.fromCharCode(34);
-  const snapshot = elements.map(({ ref, tag, role, name }) => ref + " " + (role || tag) + (name ? " " + quote + clean(name) + quote : "")).join("\\n");
-  globalThis.__ovisBrowserRefs = { snapshot: ${JSON.stringify(snapshotId)}, document: ${JSON.stringify(documentId)}, elements: refs, told };
-  const seen = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  if (root === document.body) for (let at = walk.nextNode(), left = ${MOST_WALKED}; at && seen.length < ${MOST_SEEN} && left > 0; at = walk.nextNode(), left -= 1) {
-    if (!at.matches("h1, h2, h3, h4, p, li, td, label, a, button, input, textarea, select") || seen.some(([one]) => one.contains(at)) || !shown(at)) continue;
-    const box = placeOf(at);
-    if (box) seen.push([at, box]);
-  }
-  const facts = root === document.body ? { seen: seen.map(([, box]) => box) } : { box: placeOf(root), name: root.matches("input, textarea, select, button, a") ? labelOf(root) || undefined : undefined, secret: isSecret(root) || undefined };
-  return { url: location.href, title: document.title, text: text.slice(0, ${maxText}), cut: text.length > ${maxText}, elements, snapshot, snapshot_id: ${JSON.stringify(snapshotId)}, document_id: ${JSON.stringify(documentId)}, facts };
-})()`);
-
-/** All targets use the same visibility and hit test, including AX nodes in a shadow root. */
+const REACHES = `${HELPERS} ${FACTS} ${HANDS_ON}`;
 const POINTS = `
-  ${HELPERS}
-  ${FACTS}
-  ${HANDS_ON}
   if (!element || !element.isConnected || element.nodeType !== 1) return { error: "not_found" };
   const before = element.getBoundingClientRect();
   element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-  const box = element.getBoundingClientRect();
-  if (!box.width || !box.height) return { error: "hidden", facts: factsOf(element) };
-  const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
-  const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
-  const facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
-  for (let at = element; at; ) {
-    const root = at.getRootNode(), top = root.elementFromPoint(x, y);
-    if (!top || (top !== at && !at.contains(top) && !handsOn(at, top))) return { error: "covered", facts };
-    at = root.host;
+  let box = element.getBoundingClientRect();
+  if (!box.width || !box.height || getComputedStyle(element).visibility === "hidden") return { error: "hidden", facts: factsOf(element) };
+  // what is on its way still is pressed where it comes to rest, as a drawer that slides in. What never does is pressed where it is
+  const within = new Set();
+  for (let at = element; at; at = up(at)) within.add(at);
+  const moves = () => [document, element.getRootNode()].some((root) => root.getAnimations?.().some((one) => one.playState === "running" && within.has(one.effect?.target)));
+  for (let left = ${MOST_MOVES}; left > 0 && moves(); left -= 1) {
+    await new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 100); });
+    const was = box;
+    box = element.getBoundingClientRect();
+    if (["left", "top", "width", "height"].every((side) => was[side] === box[side])) break;
   }
-`, POINT = `return { x, y, name: facts.name ?? "", facts };`, AT_ELEMENT = `${POINTS} ${POINT}`;
-export { AT_ELEMENT };
+  const facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
+  const meets = ([x, y]) => {
+    for (let at = element; at; ) {
+      const root = at.getRootNode(), top = root.elementFromPoint(x, y);
+      // a click on what lets them through is for what it stands in
+      if (!top || (top !== at && !at.contains(top) && !handsOn(at, top) && !(top.contains(at) && getComputedStyle(at).pointerEvents === "none"))) return false;
+      at = root.host;
+    }
+    return true;
+  };
+  // the middle of a link that goes on in the next line may be none of it, and something may lie over a part of it alone
+  const parts = [box, ...element.getClientRects?.() ?? []].slice(0, 4).filter(({ width, height }) => width > 0 && height > 0);
+  const spots = [[2, 2], [4, 2], [4 / 3, 2], [2, 4], [2, 4 / 3]].flatMap(([across, down]) => parts.map(({ left, top, width, height }) => [Math.min(Math.max(left + width / across, 0), innerWidth - 1), Math.min(Math.max(top + height / down, 0), innerHeight - 1)]));
+  // no click does anything on one that is disabled, whatever lies over it. The mouse may stand there, which often says why
+  const isOff = element.matches(":disabled") || element.getAttribute("aria-disabled") === "true", spot = spots.find(meets) ?? (isOff ? spots[0] : undefined);
+  if (!spot) return { error: "covered", facts };
+  const [x, y] = spot;
+`, POINT = `return { x, y, name: facts.name ?? "", facts, ...isOff && { disabled: true } };`, AT_ELEMENT = `${POINTS} ${POINT}`;
+export { AT_ELEMENT, REACHES };
 const bySelector = (selector: string) => `
   let element;
-  try { element = document.querySelector(${JSON.stringify(selector)}); } catch { return { error: "not_found" }; }
+  try { element = named(${JSON.stringify(selector)}); } catch { return { error: "not_found" }; }
 `;
 const byRef = (ref: string, snapshotId: string, documentId: string) => `
   const state = globalThis.__ovisBrowserRefs;
@@ -506,9 +449,9 @@ const byRef = (ref: string, snapshotId: string, documentId: string) => `
 `;
 
 export const findElementScript = script("find", z.tuple([words]), (selector) =>
-  `(() => { ${bySelector(selector)} ${AT_ELEMENT} })()`);
+  `(async () => { ${REACHES} ${bySelector(selector)} ${AT_ELEMENT} })()`);
 export const findRefElementScript = script("find-ref", z.tuple([refWords, refWords, refWords]), (ref, snapshotId, documentId) =>
-  `(() => { ${byRef(ref, snapshotId, documentId)} ${AT_ELEMENT} })()`);
+  `(async () => { ${REACHES} ${byRef(ref, snapshotId, documentId)} ${AT_ELEMENT} })()`);
 /**
  * What an Ovis before this one asks for a choice, which an extension may be newer than: it goes on as it did there. This one chooses by
  * `findListScript` and `selectScript`.
@@ -524,9 +467,9 @@ const chosenAsBefore = (value: string) => `
 `;
 const atElement = (value: string | null): string => value === null ? AT_ELEMENT : `${POINTS} ${chosenAsBefore(value)} ${POINT}`;
 /** The same for a node of the accessibility tree. `value`: of the option that an Ovis before chooses there. */
-export const axElementScript = script("ax-element", z.tuple([z.nullable(words)]), (value) => `function () { const element = this; ${atElement(value)} }`);
+export const axElementScript = script("ax-element", z.tuple([z.nullable(words)]), (value) => `async function () { ${REACHES} const element = this; ${atElement(value)} }`);
 script("select-option", z.tuple([z.nullable(words), refWords, refWords, refWords, words]), (selector, ref, snapshotId, documentId, value) =>
-  `(() => { ${selector === null ? byRef(ref, snapshotId, documentId) : bySelector(selector)} ${atElement(value)} })()`);
+  `(async () => { ${REACHES} ${selector === null ? byRef(ref, snapshotId, documentId) : bySelector(selector)} ${atElement(value)} })()`);
 
 /** Why nobody could choose from a list just now, once it is brought into view: nothing where somebody could. */
 const USABLE = String.raw`
@@ -552,7 +495,8 @@ const FOUND_LIST = `
   if (error) return { error, facts };
   globalThis.__ovisList = { list, root: list.getRootNode(), told, path: selectorOf(list), label: labelOf(list) };
   list.focus({ preventScroll: true });
-  return { name: labelOf(list), facts };
+  // where it is, in what it stands in
+  return { name: labelOf(list), facts, x: Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1), y: Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1) };
 `;
 /**
  * Gives the keyboard to the `<select>` that a selector names, or a ref of the latest read with its snapshot and document, for `selectScript`.
@@ -567,7 +511,7 @@ export const findListScript = script("find-list", z.tuple([z.union([z.tuple([wor
   globalThis.__ovisList = undefined;
   let list, told;
   if (its === undefined) {
-    try { list = document.querySelector(name); } catch { list = null; }
+    try { list = named(name); } catch { list = null; }
     // its index is of the latest read too, where that had this list
     told = globalThis.__ovisBrowserRefs?.told.get(list);
   } else {

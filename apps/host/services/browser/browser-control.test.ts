@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { agentAction, KEY_HEADER, PERSON_HOLD_MS, type AgentAction, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
-import { BROWSER_CONTROL_END_REASONS, BROWSER_REFUSALS, browserNotStarted } from "../../../../packages/protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, BROWSER_REFUSALS, browserNotStarted, PAGE_REFUSALS } from "../../../../packages/protocol/browser-panel.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../../packages/protocol/opencode-session.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
@@ -122,7 +122,7 @@ async function setup(dir: string, open: OpenPage, localSnapshot?: () => Promise<
   let keys = 0;
   const asks: [string, boolean, string | undefined][] = [];
   const panels = new BrowserPanels({ stateDir: dir, machines: () => machines, now: () => clock, localSnapshot });
-  const controls: BrowserControls = new BrowserControls({ panels, machines: () => machines, openPage: open, now: () => clock, newKey: () => `key-${++keys}-secret`, localSnapshot: localSnapshot ?? (async () => machines[0]!.snapshot ?? roster([])), conversation, cdp, hands, asks: (paneId, waiting) => { asks.push([paneId, waiting, controls.askedBy(paneId)?.reason]); } });
+  const controls: BrowserControls = new BrowserControls({ panels, machines: () => machines, openPage: open, comesMs: 0, now: () => clock, newKey: () => `key-${++keys}-secret`, localSnapshot: localSnapshot ?? (async () => machines[0]!.snapshot ?? roster([])), conversation, cdp, hands, asks: (paneId, waiting) => { asks.push([paneId, waiting, controls.askedBy(paneId)?.reason]); } });
   const page = await panels.open({ machineId: "local", paneId: "w1:p1", url: "http://localhost:5173/" });
   await panels.open({ machineId: "local", paneId: "w1:p2", url: "http://localhost:5173/" });
   return {
@@ -1233,9 +1233,9 @@ describe("the page's size", () => {
     const { controls, panelId } = await setup(dir, fake.open);
     const { key } = await controls.start(panelId, "w1:p1");
     const click = (x: number, y: number) => controls.act(panelId, key, { kind: "click", x, y }).then(() => "done", (error: Error) => error.message);
-    expect([await click(1279, 799), await click(1280, 10)]).toEqual(["done", "The page is 1280x800 now. Take a screenshot, and click by that one."]);
+    expect([await click(1279, 799), await click(1280, 10)]).toEqual(["done", PAGE_REFUSALS.resized]);
     await controls.resize(panelId, { width: 1500, height: 900, sharpness: 1 });
-    expect(await click(10, 10)).toBe("The page is 1500x900 now. Take a screenshot, and click by that one.");
+    expect(await click(10, 10)).toBe(PAGE_REFUSALS.resized);
     await controls.act(panelId, key, { kind: "screenshot" });
     expect(await click(1400, 850)).toBe("done");
     // one that failed showed it nothing
@@ -1244,7 +1244,7 @@ describe("the page's size", () => {
     await failing.began;
     failing.fail();
     expect(await none).toBe("The page did not do it.");
-    expect(await click(10, 10)).toBe("The page is 1200x700 now. Take a screenshot, and click by that one.");
+    expect(await click(10, 10)).toBe(PAGE_REFUSALS.resized);
     // and one it waited for shows the size the page had by then
     const taking = fake.hold("screenshot"), picture = controls.act(panelId, key, { kind: "screenshot" });
     await taking.began;
@@ -1792,7 +1792,7 @@ async function soon(done: () => boolean): Promise<void> {
 }
 
 describe("a window that the page opens", () => {
-  const SIGN_IN = "https://accounts.example/login", OLD_SHOT = "A window has opened or closed since. Take a screenshot, and click by that one.";
+  const SIGN_IN = "https://accounts.example/login", OLD_SHOT = PAGE_REFUSALS.windows;
   const failed = (run: Promise<unknown>): Promise<string> => run.then(() => "done", (error: unknown) => error instanceof ActionFailed ? error.message : String(error));
 
   it("is what the agent reads and uses while it is open, which every answer says, and then the page again", () => withTempDir("ovis-control-", async (dir) => {
@@ -1814,7 +1814,9 @@ describe("a window that the page opens", () => {
     await controls.act(panelId, key, { kind: "press", key: "a" });
     expect(await controls.act(panelId, key, { kind: "close-window" })).toEqual({ kind: "done", url: "http://localhost:5173/", title: "Test page" });
     await controls.act(panelId, key, { kind: "press", key: "b" });
-    expect(await controls.act(panelId, key, { kind: "read" })).toEqual({ kind: "read", page: { url: "http://localhost:5173/", title: "Test page", text: "hello", cut: false, elements: [] } });
+    const read = await controls.act(panelId, key, { kind: "read" });
+    expect(read).toMatchObject({ kind: "read", page: { url: "http://localhost:5173/", title: "Test page", text: "hello" } });
+    expect(read).not.toHaveProperty("page.window");
     expect(fake.sent).toEqual(["1.2 click 40,60", "1.2 type Kim", "1.2 press Enter", "1.1 press a", "1 press b"]);
     expect(page.closed).toBe(false);
   }));
@@ -2296,7 +2298,7 @@ describe("whoever is shown the page", () => {
   it("hears why it failed, of an element that is covered with its place", () => withTempDir("ovis-control-", async (dir) => {
     const { controls, panelId } = await setup(dir, finds(pages(), { error: "covered", facts: FACTS }));
     const { key } = await controls.start(panelId, "w1:p1");
-    await expect(controls.act(panelId, key, { kind: "click", selector: "#go" })).rejects.toThrow("Another element covers #go.");
+    await expect(controls.act(panelId, key, { kind: "click", selector: "#go" })).rejects.toThrow("Something else lies over that element");
     expect(controls.beside("w1:p1")!.acts.at(-1)).toMatchObject({ kind: "click", ...FACTS, ends: "failed", why: "covered" });
   }));
 

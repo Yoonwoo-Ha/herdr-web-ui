@@ -5,31 +5,16 @@
 //
 // Exits 1 when a check fails.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { does, type Doing } from "../apps/host/services/browser/agent-does.ts";
 import type { ControlledPage } from "../apps/host/services/browser/controlled-page.ts";
 import { DialogOpen } from "../apps/host/services/browser/page-dialogs.ts";
-import { AgentBrowser } from "../apps/host/services/browser/headless-page.ts";
-import { ownBrowser } from "../apps/host/services/browser/own-browser.ts";
-import { Cdp } from "../packages/browser/cdp.ts";
-import { Gate } from "../packages/browser/gate.ts";
-import type { AgentAction, OptionChoice, PageRead } from "../packages/protocol/browser-control.ts";
+import type { OptionChoice, PageRead } from "../packages/protocol/browser-control.ts";
 import { ELEMENT_REFUSALS } from "../packages/protocol/browser-panel.ts";
-import { chromePath } from "./chrome-path.ts";
+import { agentOf, inBrowsers, until } from "./live-browsers.ts";
 
-async function until<T>(what: string, is: () => T | undefined | false): Promise<T> {
-  for (const end = Date.now() + 15_000; ;) {
-    const value = is();
-    if (value !== undefined && value !== false) return value;
-    if (Date.now() > end) throw new Error(`it never was so: ${what}`);
-    await Bun.sleep(20);
-  }
-}
-
-const dir = mkdtempSync(join(tmpdir(), "select-live-")), port = join(dir, "own", "DevToolsActivePort");
+const dir = mkdtempSync(join(tmpdir(), "select-live-"));
 await Bun.write(join(dir, "form.ts"), `
 import { createElement as h, useState } from ${JSON.stringify(Bun.resolveSync("react", import.meta.dir))};
 import { createRoot } from ${JSON.stringify(Bun.resolveSync("react-dom/client", import.meta.dir))};
@@ -96,11 +81,7 @@ async function goes(browser: string, page: ControlledPage, own: boolean): Promis
   const check = async (name: string, run: () => Promise<string | void>): Promise<void> => {
     try { console.log(`ok: ${browser}: ${name} ${await run() ?? ""}`); } catch (error) { failed += 1; console.log(`FAIL: ${browser}: ${name}: ${error instanceof Error ? error.stack : String(error)}`); }
   };
-  const its: Doing = {
-    turn: () => page, isIts: () => true, signal: new AbortController().signal, own, act: { secret: false, at: 0, knows: () => undefined, ends: () => undefined },
-    hands: async () => "", saw: () => ({ width: 0, height: 0 }), seen: () => undefined, sends: () => undefined, did: () => undefined,
-  };
-  const act = (action: AgentAction) => does(action, its), read = async (selector?: string): Promise<PageRead> => {
+  const act = agentOf(page, own), read = async (selector?: string): Promise<PageRead> => {
     const result = await act({ kind: "read", ...selector !== undefined && { selector } });
     assert.equal(result.kind, "read");
     return (result as { page: PageRead }).page;
@@ -122,6 +103,8 @@ async function goes(browser: string, page: ControlledPage, own: boolean): Promis
     heard = [];
   };
   await page.navigate(`http://127.0.0.1:${site.port}/`);
+  // the page of the browser before this one may have told of its last list only as it went
+  heard = [];
 
   await check("a read tells the options of a list", async () => {
     const { options, name, more_options } = await list("country");
@@ -212,8 +195,8 @@ async function goes(browser: string, page: ControlledPage, own: boolean): Promis
     // it is asked as the action begins, and twice for each script: as that goes on its way, and right before it is there
     for (const nth of [3, 5]) {
       let asked = 0;
-      const taken: Doing = { ...its, turn: () => { if (++asked === nth) throw new Error("taken"); return page; } };
-      await assert.rejects(does({ kind: "select", selector: "#country", index: 0 }, taken), { message: "taken" });
+      const taken = agentOf(page, own, { turn: () => { if (++asked === nth) throw new Error("taken"); return page; } });
+      await assert.rejects(taken({ kind: "select", selector: "#country", index: 0 }), { message: "taken" });
       assert.deepEqual(await chosen("country"), ["fr"]);
       await hears();
     }
@@ -265,38 +248,8 @@ async function goes(browser: string, page: ControlledPage, own: boolean): Promis
   });
 }
 
-process.env["OVIS_CHROME_PATH"] ||= chromePath();
-process.env["OVIS_BROWSER_NO_SANDBOX"] ||= "1";
-/** in both, or in the one that is named */
-const only = process.argv[2];
-const chrome = only === "ovis" ? undefined : spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${join(dir, "own")}`, "--no-first-run", "--no-sandbox", "about:blank"], { stdio: "ignore" });
-try {
-  if (chrome) {
-    await until("Chrome is there", () => existsSync(port) && readFileSync(port, "utf8").includes("/devtools/"));
-    const [number, path] = readFileSync(port, "utf8").trim().split("\n"), socket = new WebSocket(`ws://127.0.0.1:${number}${path}`);
-    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-    const there = new Cdp((message) => { socket.send(JSON.stringify(message)); });
-    socket.onmessage = ({ data }) => { there.hears(String(data)); };
-    const { gate, openPage } = ownBrowser({ mac: false, gate: (says) => new Gate(there, { named: () => true, leads: async () => true, came: () => true }, says, () => undefined, { made: new Map(), changed: () => undefined }) });
-    assert.equal(await gate.begins(), true);
-    const page = await openPage({ onFrame: () => undefined, onExit: () => undefined });
-    page.looked(true);
-    try { await goes("their own", page, true); } finally { page.close(); }
-    await gate.closes();
-    socket.close();
-  }
-  if (only !== "own") {
-    const page = await new AgentBrowser(join(dir, "agent")).openPage({ onFrame: () => undefined, onExit: () => undefined });
-    try { await goes("Ovis's", page, false); } finally { page.close(); }
-  }
-} finally {
-  if (chrome) {
-    chrome.kill();
-    await new Promise((resolve) => { if (chrome.exitCode !== null || chrome.signalCode !== null) resolve(null); else chrome.once("exit", resolve); });
-  }
+try { await inBrowsers(goes); } finally {
   await site.stop(true);
-  // it writes its profile as it closes
-  await until("the browser of Ovis is closed", () => !lstatSync(join(dir, "agent", "SingletonLock"), { throwIfNoEntry: false }));
   rmSync(dir, { recursive: true, force: true });
 }
 if (failed > 0) process.exit(1);

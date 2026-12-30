@@ -104,6 +104,8 @@ export interface BrowserControlsOptions {
   lastPress?: (() => ControlHolder) | undefined;
   /** where the file at a path of this PC stands that an agent gives a page. It fails, in words for that agent, where no page may have it; without it none is given */
   hands?: ((path: string) => Promise<string>) | undefined;
+  /** What an agent is to press has so long to be there and of use, where that is not as long as by itself (agent-does.ts). */
+  comesMs?: number | undefined;
   /** told as an agent in the pane begins to wait for its person in a page that it handed over, and as such a wait ends (`askedBy`) */
   asks?: ((paneId: string, waiting: boolean) => void) | undefined;
 }
@@ -784,7 +786,7 @@ export class BrowserControls implements PanelPages {
     const { turn, keyHash } = control, admitted = { turn, keyHash };
     const result = await this.turn(control, async () => {
       await this.stays(control, admitted, gone);
-      const stop = new AbortController(), over = gone ? AbortSignal.any([gone, stop.signal]) : stop.signal, letter = action.kind === "press" && !isNamed(action.key), act = control.going = control.acts.begins(letter ? "type" : action.kind, letter);
+      const stop = new AbortController(), over = gone ? AbortSignal.any([gone, stop.signal]) : stop.signal, letter = action.kind === "press" && !isNamed(action.key), act = control.going = control.acts.begins(letter ? "type" : action.kind === "wait" || action.kind === "collect" ? "read" : action.kind, letter);
       control.inflight = stop;
       try {
         const does = agentDoes(action, {
@@ -793,7 +795,7 @@ export class BrowserControls implements PanelPages {
             if (!this.options.hands) throw new ActionFailed(FILE_NOT_GIVEN.never);
             return this.options.hands(path);
           },
-          saw: () => control.seen, seen: (saw) => { control.seen = saw; }, sends: (sent) => { control.sent = sent; }, did: (...what) => { this.did(control, act, ...what); },
+          comesMs: this.options.comesMs, saw: () => control.seen, seen: (saw) => { control.seen = saw; }, sends: (sent) => { control.sent = sent; }, did: (...what) => { this.did(control, act, ...what); },
         });
         await does.catch(() => undefined);
         // done or failed, what came of it would tell what is on a page the person took meanwhile, or whose agent is another one by now

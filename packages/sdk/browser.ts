@@ -1,6 +1,6 @@
 import { BROWSER_REFUSALS, browserPanelUrl, isLocalhostPage, type BrowserPanel, type BrowserPanelDisplay, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { machinePath } from "../protocol/machines.ts";
-import { KEY_HEADER, NO_REASON, handOverReason, isOwnBrowser, optionChoice, type OptionChoice, type OwnBrowserId, type ActionResult, type AgentAction, type BrowserControl, type ControlHolder, type ControlState, type PageRead } from "../protocol/browser-control.ts";
+import { agentAction, KEY_HEADER, keysOf, NO_REASON, handOverReason, isOwnBrowser, optionChoice, type OptionChoice, type OwnBrowserId, type ActionResult, type AgentAction, type Awaited, type BrowserControl, type Collected, type ControlHolder, type ControlState, type PageRead } from "../protocol/browser-control.ts";
 import { browserRequests } from "./browser-requests.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
 import { type OvisTransport, assertValidMachineId, readSnapshot, requestJson, sendJson } from "./transport.ts";
@@ -84,11 +84,18 @@ export interface BrowserDriver {
   readonly cdp: BrowserCdp | null;
   /** Opens another web page, any http(s) address; any other scheme is `browser_not_web`. */
   navigate(url: string, options?: BrowserPanelOptions): Promise<ActionResult>;
-  /** The page's text and its clickable or typable elements, with a selector and a short ref for `click`, `type` and `select`, and the options of each `<select>`. */
-  read(options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly accessibility?: boolean | undefined }): Promise<PageRead>;
+  /**
+   * The page's text and its clickable or typable elements, those in its frames and shadow roots too, each with a short ref for `click`, `type`
+   * and `select`, what it has by now, and the options of a `<select>`. `visible`: only what is in view.
+   */
+  read(options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly accessibility?: boolean | undefined; readonly visible?: boolean | undefined }): Promise<PageRead>;
+  /** Waits until that is there and can be seen, or with `gone` until it is not, for `ms` at most: 10 seconds, or up to 25. It fails after that. */
+  wait(sought: Awaited, options?: BrowserPanelOptions & { readonly gone?: boolean | undefined; readonly ms?: number | undefined }): Promise<ActionResult>;
+  /** Gathers what a list of the page repeats, each item once, and scrolls on for more: 50 of them, or up to `limit`. */
+  collect(what: Collected, options?: BrowserPanelOptions): Promise<Extract<ActionResult, { kind: "collected" }>>;
   /** Move the pointer over a control without pressing it. */
   hover(target: ElementTarget, options?: BrowserPanelOptions): Promise<ActionResult>;
-  /** Clicks the element a selector or ref names, or the point `{ x, y }` of the page as the latest `screenshot` shows it. */
+  /** Clicks the element a selector or ref names, once it is there, can be seen and is free, for which it has some seconds, or the point `{ x, y }` of the page as the latest `screenshot` shows it. */
   click(target: string | { readonly x: number; readonly y: number } | { readonly ref: string; readonly snapshotId?: string | undefined }, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Types into the focused element, or into the one a selector or ref names after clicking it; `clear` has the text replace all that the field has, `submit` presses Enter after. */
   type(text: string, options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly ref?: string | undefined; readonly snapshotId?: string | undefined; readonly clear?: boolean | undefined; readonly submit?: boolean | undefined }): Promise<ActionResult>;
@@ -164,7 +171,8 @@ const OPEN_KEYS = ["profile", "place", "signal"] as const;
 const CONTROL_KEYS = ["fresh", "own", "signal"] as const;
 const STATE_KEYS = ["after", "signal"] as const;
 const CLOSE_KEYS = ["tabId", "signal"] as const;
-const READ_KEYS = ["selector", "accessibility", "signal"] as const;
+const READ_KEYS = ["selector", "accessibility", "visible", "signal"] as const;
+const WAIT_KEYS = ["gone", "ms", "signal"] as const;
 const TYPE_KEYS = ["selector", "ref", "snapshotId", "clear", "submit", "signal"] as const;
 const SCROLL_KEYS = ["dx", "signal"] as const;
 const ANSWER_KEYS = ["text", "signal"] as const;
@@ -238,12 +246,24 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
       panelId, key, cdp: cdpUrl === null ? null : { url: cdpUrl, headers: { [KEY_HEADER]: key } },
       navigate: (url, options) => act({ kind: "navigate", url: requireText(url, "url", "browser.navigate") }, checked(options, SIGNAL_KEYS, "browser.navigate")?.signal),
       async read(options) {
-        const { selector, accessibility, signal } = checked(options, READ_KEYS, "browser.read") ?? {};
-        if (accessibility && selector !== undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "An accessibility tree covers the whole page. Omit selector." });
-        const result = await act({ kind: "read", ...selector !== undefined && { selector }, ...accessibility && { accessibility } }, signal);
+        const { selector, accessibility, visible, signal } = checked(options, READ_KEYS, "browser.read") ?? {};
+        if (accessibility && (selector !== undefined || visible)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "An accessibility tree covers the whole page. Omit selector and visible." });
+        const result = await act({ kind: "read", ...selector !== undefined && { selector }, ...accessibility && { accessibility }, ...visible && { visible } }, signal);
         if (result.kind !== "read") throw new OvisError({ kind: "protocol", code: "unexpected_response", message: "browser.read got no page back." });
         latestSnapshotId = result.page.snapshot_id;
         return result.page;
+      },
+      async wait(sought, options) {
+        const { gone, ms, signal } = checked(options, WAIT_KEYS, "browser.wait") ?? {}, action = agentAction({ kind: "wait", for: sought, ...gone !== undefined && { gone }, ...ms !== undefined && { ms } });
+        if (action === null) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.wait takes exactly one of text, selector or url, and up to 25000 ms." });
+        return act(action, signal);
+      },
+      async collect(what, options) {
+        const { signal } = checked(options, SIGNAL_KEYS, "browser.collect") ?? {}, action = agentAction({ kind: "collect", ...what });
+        if (action === null) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.collect takes items as a selector, fields as names with a selector, selector@attribute or @attribute each, a limit from 1 to 1000 and scrolls from 0 to 100." });
+        const result = await act(action, signal);
+        if (result.kind !== "collected") throw new OvisError({ kind: "protocol", code: "unexpected_response", message: "browser.collect got no items back." });
+        return result;
       },
       hover: (target, options) => act({ kind: "hover", ...element(target) }, checked(options, SIGNAL_KEYS, "browser.hover")?.signal),
       click: (target, options) => {
@@ -275,7 +295,11 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
         if (option === null) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.select takes exactly one of value, label or index, from 0 on." });
         return act({ kind: "select", ...element(target), ...option }, signal);
       },
-      press: (pressed, options) => act({ kind: "press", key: pressed }, checked(options, SIGNAL_KEYS, "browser.press")?.signal),
+      async press(pressed, options) {
+        const { signal } = checked(options, SIGNAL_KEYS, "browser.press") ?? {};
+        if (!keysOf(pressed)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.press takes a key such as Enter or a, or one with others held, such as Shift+Tab or ControlOrMeta+a." });
+        return act({ kind: "press", key: pressed }, signal);
+      },
       scroll(dy, options) {
         const { dx, signal } = checked(options, SCROLL_KEYS, "browser.scroll") ?? {};
         return act({ kind: "scroll", dy, ...(dx === undefined ? {} : { dx }) }, signal);

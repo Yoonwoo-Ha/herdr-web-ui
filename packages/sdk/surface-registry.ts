@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_GIVEN, MAX_OPTION, MAX_PATH, MAX_REASON } from "../protocol/browser-control.ts";
+import { MAX_GIVEN, MAX_OPTION, MAX_PATH, MAX_REASON, MAX_SELECTOR, MOST_COLLECTED, MOST_SCROLLS, MOST_WAIT_MS } from "../protocol/browser-control.ts";
 import { JOB_WAIT_MS } from "../protocol/machine-jobs.ts";
 import { EXEC_MAX_SECONDS } from "../protocol/machine-exec.ts";
 import { TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
@@ -853,18 +853,47 @@ const SURFACE_SPECS = [
     name: "browser.read",
     category: "browser",
     access: "write",
-    description: "Read the controlled page: its text, compact interactive snapshot and elements with selector and @eN refs, a <select> with its options.",
+    description: "Read the controlled page and the frames in it: its text, and in snapshot one line for each control with its @eN ref, name, value, state, options and address. captcha says who asks there whether somebody is a person.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional().meta({ description: "Read only this part of the page." }),
-      accessibility: z.boolean().optional().meta({ description: "Return the page accessibility tree with inline refs in snapshot. Omit selector." }),
+      visible: z.boolean().optional().meta({ description: "Read only what is in view now: enough after most actions, and much shorter." }),
+      elements: z.boolean().optional().meta({ description: "Add each control as an object too, with its CSS selector, whole address and every option." }),
+      accessibility: z.boolean().optional().meta({ description: "Return the page accessibility tree with inline refs in snapshot. Omit selector and visible." }),
+    }),
+  },
+  {
+    name: "browser.wait",
+    category: "browser",
+    access: "write",
+    description: "Wait until words, an element or an address is there in the controlled page, or with gone until it is not. Every action already waits for its element and for the page that it leads to: this is for what comes later by itself.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      text: NON_EMPTY.max(MAX_SELECTOR).optional().meta({ description: "Words that the page shows, however large they are written." }),
+      selector: NON_EMPTY.max(MAX_SELECTOR).optional().meta({ description: "An element that can be seen." }),
+      url: NON_EMPTY.max(MAX_SELECTOR).optional().meta({ description: "A part of the page's address." }),
+      gone: z.boolean().optional(),
+      ms: z.int().min(0).max(MOST_WAIT_MS).optional().meta({ description: "How long at most, 10000 by itself." }),
+    }),
+  },
+  {
+    name: "browser.collect",
+    category: "browser",
+    access: "write",
+    description: "Gather what a list of the controlled page repeats, as posts, search results or rows, scrolling on for more. One call takes the place of many reads and scrolls. Items whose fields are all the same count as one: name one that tells them apart, as a link.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      items: NON_EMPTY.max(MAX_SELECTOR).meta({ description: "CSS selector of an item, such as article." }),
+      fields: z.record(z.string(), z.string().max(MAX_SELECTOR)).optional().meta({ description: "Name to part of the item: a CSS selector in it, selector@attribute, or @attribute of the item itself. Without it: its text and first link." }),
+      limit: z.int().min(1).max(MOST_COLLECTED).optional().meta({ description: "How many items at most, 50 by itself." }),
+      scrolls: z.int().min(0).max(MOST_SCROLLS).optional().meta({ description: "How often to scroll at most, 10 by itself. 0 takes what is there." }),
     }),
   },
   {
     name: "browser.click",
     category: "browser",
     access: "write",
-    description: "Click an element by selector or @eN ref from the latest browser.read, or a point { x, y } from browser.screenshot. Where the answer has file, browser.give_files gives it.",
+    description: "Click an element by @eN ref from the latest browser.read or by selector, or a point { x, y } from browser.screenshot. It waits some seconds for the element to be there, seen and free, and then for the page that this leads to. loading: that is not there in whole yet. Where the answer has file, browser.give_files gives it.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional(),
@@ -888,7 +917,7 @@ const SURFACE_SPECS = [
     name: "browser.type",
     category: "browser",
     access: "write",
-    description: "Type text into the focused element, or into the element a selector or @eN ref from browser.read names after clicking it. It goes in at the caret; clear replaces what the field has.",
+    description: "Type text into the focused element, or into the element a selector or @eN ref from browser.read names after clicking it. In a field that is named it goes after what that has already; clear replaces that. Without one it goes in at the caret, or in place of what is marked.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       text: NON_EMPTY,
@@ -918,7 +947,7 @@ const SURFACE_SPECS = [
     name: "browser.press",
     category: "browser",
     access: "write",
-    description: "Press a key in the controlled page: Enter, Tab, Escape, an arrow key, ... or one character.",
+    description: "Press a key in the controlled page: Enter, Tab, Escape, an arrow key, ... or one character, also with Shift, Control, Alt, Meta or ControlOrMeta held, as Shift+Tab or ControlOrMeta+a.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       key: NON_EMPTY,

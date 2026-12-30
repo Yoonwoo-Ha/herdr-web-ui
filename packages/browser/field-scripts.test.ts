@@ -200,13 +200,19 @@ describe("a field whose text is to be replaced", () => {
   });
 
   it("has not taken a text that stands beside the old one", async () => {
-    const took = async (html: string, has: string) => (await replaces(html, { text: (window) => {
+    // happy-dom leaves a break out of what it calls innerText
+    const clicks = ({ document }: Window): void => { const it = document.querySelector("#it")!; if (it.localName !== "input") Object.defineProperty(it, "innerText", { get: () => it.textContent }); };
+    const took = async (html: string, has: string) => (await replaces(html, { clicks, text: (window) => {
       const it = window.document.querySelector("#it") as unknown as HTMLInputElement;
       it.dispatchEvent(Object.assign(new window.Event("beforeinput", { bubbles: true }), { data: "new" }) as never);
       if (it.localName === "input") it.value = has; else it.textContent = has;
     } })).said;
     for (const html of [`<input id="it" value="old">`, `<div id="it" contenteditable="">old</div>`]) expect(await Promise.all([took(html, "oldnew"), took(html, "newold"), took(html, "new")])).toEqual([{ error: "untaken" }, { error: "untaken" }, null]);
     expect(await took(`<input id="it" value="">`, "new")).toBeNull();
+    // an editor may put it anywhere into that, while a field draws something of its own around a text
+    const editor = (had: string): string => `<pre id="it" contenteditable="">${had}</pre>`;
+    expect(await Promise.all(([["old", "old\nnew"], ["old", "new\n\nold"], ["old", "onewld"], ["one\ntwo", "one\nnew\ntwo"]] as const).map(async ([had, has]) => [has, (await took(editor(had), has))?.error]))).toEqual(["old\nnew", "new\n\nold", "onewld", "one\nnew\ntwo"].map((has) => [has, "untaken"]));
+    expect(await Promise.all([took(editor("old"), "new!"), took(`<input id="it" value="+82">`, "+82 new")])).toEqual([null, null]);
   });
 
   it("has not taken a text of which it keeps the beginning alone, but one that it writes in its own way", async () => {

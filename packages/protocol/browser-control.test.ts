@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { agentAction } from "./browser-control.ts";
+import { agentAction, keysOf, personInput } from "./browser-control.ts";
 
 describe("browser ref actions", () => {
   it("accepts click and type refs with an optional snapshot id", () => {
@@ -51,4 +51,24 @@ it("requires one target, a select value and whole-document AX reads", () => {
   for (const action of [{ kind: "select", ref: "@e1" }, { kind: "select", selector: "#a", ref: "@e1", value: "one" }, { kind: "hover", snapshot_id: "x", selector: "#menu" }, { kind: "read", selector: "#a", accessibility: true }]) {
     expect(agentAction(action)).toBeNull();
   }
+});
+
+it("takes one thing to wait for, for as long as a call may last, and what a list repeats by the parts of it", () => {
+  for (const action of [{ kind: "wait", for: { text: "Paid" } }, { kind: "wait", for: { selector: "#done" }, gone: true, ms: 0 }, { kind: "wait", for: { url: "/done" }, ms: 25_000 }, { kind: "collect", items: "article" }, { kind: "collect", items: "li", fields: { title: "h2", url: "a@href", id: "@id", all: "" }, limit: 1_000, scrolls: 0 }, { kind: "read", visible: true, selector: "main" }]) {
+    expect(agentAction(action)).toEqual(action as never);
+  }
+  for (const action of [
+    { kind: "wait" }, { kind: "wait", for: {} }, { kind: "wait", for: { text: "a", url: "b" } }, { kind: "wait", for: { text: "" } }, { kind: "wait", for: { js: "alert(1)" } }, { kind: "wait", for: "a" }, { kind: "wait", for: { text: "a" }, ms: 25_001 }, { kind: "wait", for: { text: "a" }, ms: 0.5 }, { kind: "wait", for: { text: "a" }, gone: 1 },
+    { kind: "collect" }, { kind: "collect", items: "" }, { kind: "collect", items: "li", fields: ["h2"] }, { kind: "collect", items: "li", fields: { title: 1 } }, { kind: "collect", items: "li", fields: { "": "h2" } }, { kind: "collect", items: "li", limit: 0 }, { kind: "collect", items: "li", limit: 1_001 }, { kind: "collect", items: "li", scrolls: 101 }, { kind: "collect", items: "li", more: 1 },
+    { kind: "read", visible: "yes" }, { kind: "read", accessibility: true, visible: true },
+  ]) expect([action, agentAction(action)]).toEqual([action, null]);
+});
+
+it("takes a key with others held, by the names that people have for them, and a person's window sends one alone", () => {
+  for (const [given, key, ...held] of [["Enter", "Enter"], ["Shift+Tab", "Tab", "Shift"], ["Ctrl+Shift+z", "z", "Control", "Shift"], ["ControlOrMeta+a", "a", "ControlOrMeta"], ["Cmd+Enter", "Enter", "Meta"], ["+", "+"], ["Control++", "+", "Control"]] as const) {
+    expect([given, keysOf(given)]).toEqual([given, { key, held } as never]);
+    expect(agentAction({ kind: "press", key: given })).toEqual({ kind: "press", key: given });
+  }
+  for (const given of ["", "ab", "Foo+a", "Shift+", "Shift+Shift+a", "Control+Enter+a", 1]) expect([given, keysOf(given), agentAction({ kind: "press", key: given })]).toEqual([given, null, null]);
+  expect([personInput({ kind: "press", key: "Enter" }), personInput({ kind: "press", key: "Control+a" })]).toEqual([{ kind: "press", key: "Enter" }, null]);
 });

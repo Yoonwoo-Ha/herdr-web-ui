@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { HAND_OVER, KEY_HEADER, type OptionChoice } from "../protocol/browser-control.ts";
+import { type Awaited, HAND_OVER, KEY_HEADER, type OptionChoice } from "../protocol/browser-control.ts";
 import type { PromptAnswer } from "../protocol/pane-prompt.ts";
 import type { UsageProviderId } from "../protocol/usage.ts";
 import { OvisError } from "./errors.ts";
@@ -600,6 +600,8 @@ export async function invokeSurface(
       return args.controlKey === undefined ? target.browser.controlState(args.panelId, { after: args.after, signal }) : target.browser.driver(args.panelId, args.controlKey).state({ after: args.after, signal });
     case "browser.navigate":
     case "browser.read":
+    case "browser.wait":
+    case "browser.collect":
     case "browser.hover":
     case "browser.select":
     case "browser.click":
@@ -615,7 +617,19 @@ export async function invokeSurface(
       const driver = target.browser.driver(args.panelId, args.controlKey);
       switch (toolName) {
         case "browser.navigate": return driver.navigate(args.url, { signal });
-        case "browser.read": return driver.read({ selector: args.selector, accessibility: args.accessibility, signal });
+        case "browser.read": {
+          // one line says all that is needed of each: told twice it is most of what an agent reads
+          const { elements, ...page } = await driver.read({ selector: args.selector, accessibility: args.accessibility, visible: args.visible, signal });
+          return args.elements === true ? { ...page, elements } : page;
+        }
+        case "browser.wait": {
+          const { text, selector, url, gone, ms } = args;
+          return driver.wait({ ...text !== undefined && { text }, ...selector !== undefined && { selector }, ...url !== undefined && { url } } as Awaited, { gone, ms, signal });
+        }
+        case "browser.collect": {
+          const { items, fields, limit, scrolls } = args;
+          return driver.collect({ items, ...fields !== undefined && { fields }, ...limit !== undefined && { limit }, ...scrolls !== undefined && { scrolls } }, { signal });
+        }
         case "browser.hover":
         case "browser.select": {
           const { selector, ref, snapshotId } = args;

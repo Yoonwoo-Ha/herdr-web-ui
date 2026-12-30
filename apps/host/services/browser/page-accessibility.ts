@@ -19,7 +19,7 @@ export async function onAccessibleNode(call: Call, frameId: string, node: number
   if (!objectId) return { error: "stale" };
   try {
     check();
-    const answer = await call("Runtime.callFunctionOn", { objectId, functionDeclaration: script, returnByValue: true });
+    const answer = await call("Runtime.callFunctionOn", { objectId, functionDeclaration: script, returnByValue: true, awaitPromise: true });
     if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
     return (answer["result"] as { value?: unknown }).value;
   } finally {

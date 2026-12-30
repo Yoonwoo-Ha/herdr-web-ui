@@ -77,7 +77,7 @@ const PAGE = new Map(Object.entries({
   "Page.setLifecycleEventsEnabled": z.strictObject({ enabled: yes }),
   "Page.startScreencast": z.strictObject({ format: z.literal("jpeg"), quality: whole }),
   "Page.stopLoading": nothing,
-  "Runtime.callFunctionOn": z.strictObject({ objectId: short, functionDeclaration: script, returnByValue: z.optional(flag) }),
+  "Runtime.callFunctionOn": z.strictObject({ objectId: short, functionDeclaration: script, returnByValue: z.optional(flag), awaitPromise: z.optional(flag) }),
   "Runtime.evaluate": z.strictObject({ expression: script, contextId: z.optional(whole), returnByValue: z.optional(flag), awaitPromise: z.optional(flag), userGesture: z.optional(flag) }),
   "Runtime.releaseObject": z.strictObject({ objectId: short }),
   "Runtime.runIfWaitingForDebugger": nothing,
@@ -92,7 +92,7 @@ const BROWSER = new Map(Object.entries({
   "Target.getTargetInfo": z.strictObject({ targetId: short }),
 }));
 /** What is told of a page, beside the windows and the frames of it. */
-const TOLD = /^Page\.(?:download(?:WillBegin|Progress)|fileChooserOpened|frame(?:Detached|Navigated|RequestedNavigation|StartedLoading|StoppedLoading)|javascriptDialog(?:Closed|Opening)|lifecycleEvent|loadEventFired|navigatedWithinDocument|screencastFrame)$/;
+const TOLD = /^Page\.(?:download(?:WillBegin|Progress)|fileChooserOpened|frame(?:Detached|Navigated|RequestedNavigation|StartedLoading|StoppedLoading)|javascriptDialog(?:Closed|Opening)|lifecycleEvent|loadEventFired|navigatedWithinDocument|screencastFrame|windowOpen)$/;
 /** What is done to the page that stands there, beside what begins something in it (cdp.ts): a dialog of it is answered, or a form that it has come by is sent once more. */
 const DOES = /^Page\.(?:handleJavaScriptDialog|reload)$/;
 /** What a tab has to be asked anew once Chrome has let go of it for a moment. */

@@ -3,7 +3,11 @@ import { createContext, runInContext, runInNewContext } from "node:vm";
 import { Window } from "happy-dom";
 import { keepFieldScript, replaceFieldScript } from "./field-scripts.ts";
 import * as all from "./page-scripts.ts";
-import { chooseScript, closeFieldScript, filePartScript, findElementScript, findListScript, findRefElementScript, giveFilesScript, isScript, keptScript, markedScript, noteListsScript, openFieldScript, readPageScript, readRefsPageScript, type Script, scriptOf, selectScript, shapeScript, toldFieldScript } from "./page-scripts.ts";
+import { chooseScript, closeFieldScript, filePartScript, findElementScript, findListScript, findRefElementScript, giveFilesScript, isScript, keptScript, markedScript, noteListsScript, openFieldScript, readPageScript, type Script, scriptOf, selectScript, shapeScript, toldFieldScript } from "./page-scripts.ts";
+import { readRefsPageScript } from "./read-scripts.ts";
+
+/** The read of a page by refs, as an agent's. */
+const byRefs = (selector: string | null = null, maxElements = 200): Script => readRefsPageScript({ selector, visible: false, first: 0, maxText: 1_000, maxElements, snapshotId: "snap-1", documentId: "doc-1" });
 
 /** A page with that list, which its window hears of. scripts/browser-panel-live.ts has a real Chrome open them. */
 const pageOf = (multiple = false, appearance = "none") => {
@@ -70,15 +74,15 @@ it("tells of a list that was open as a press or a key was done with and is close
 it("tells of a field that is read by itself that it is a secret one, and of any other its name", () => {
   const read = (attributes: Record<string, string>): unknown => {
     const field = { id: "field", localName: "input", type: "text", innerText: "", labels: [], isContentEditable: false, matches: (which: string) => which.includes("input"), getAttribute: (name: string) => attributes[name] ?? null, querySelectorAll: () => [], children: [], getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10 }) };
-    return runInNewContext(String(readPageScript("#field", 100, 10)), { document: { body: {}, title: "", querySelector: () => field, createTreeWalker: () => ({}) }, NodeFilter: {}, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100, location: { href: "" } });
+    return runInNewContext(String(readPageScript("#field", 100, 10)), { document: { body: {}, title: "", querySelectorAll: () => [field], createTreeWalker: () => ({}) }, NodeFilter: {}, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100, location: { href: "" } });
   };
   expect(read({ "aria-label": "Verification", autocomplete: "one-time-code" })).toMatchObject({ facts: { secret: true } });
   expect(read({ "aria-label": "City" })).toMatchObject({ facts: { name: "City", secret: undefined } });
 });
 
-it("names a place where somebody writes by what the page calls it, and never by what is written there", () => {
+it("names a place where somebody writes by what the page calls it, and never by what is written there", async () => {
   const place = { nodeType: 1, isConnected: true, getRootNode: () => ({ elementFromPoint: () => place }), id: "note", localName: "div", innerText: "Dear Kim", labels: [], isContentEditable: true, matches: () => false, getAttribute: (name: string) => name === "aria-label" ? null : name === "title" ? "Letter" : null, contains: () => true, scrollIntoView: () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }) };
-  const found: unknown = runInNewContext(String(findElementScript("#note")), { document: { querySelector: () => place, elementFromPoint: () => place }, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100 });
+  const found: unknown = await runInNewContext(String(findElementScript("#note")), { document: { querySelectorAll: () => [place], elementFromPoint: () => place }, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100 });
   expect(found).toMatchObject({ name: "Letter", facts: { name: "Letter" } });
 });
 
@@ -114,8 +118,8 @@ function reads(html: string, { selector = null, most = 200 }: { selector?: strin
     // the page can be scrolled to what is below
     Object.defineProperty(document.documentElement, "scrollHeight", { value: 2e6 });
     window.Element.prototype.checkVisibility = function (this: One, { opacityProperty = false } = {}) { return !opacityProperty || this.closest("[data-clear]") === null; } as never;
-    const [page, byRefs] = [readPageScript(selector, 1_000, most), readRefsPageScript(selector, 1_000, most, "snap-1", "doc-1")].map((script) => runInNewContext(String(script), { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: styleOf, innerWidth: 100, innerHeight: 100_000, location: { href: "" } }) as { elements: { selector: string; name: string }[] }) as [{ elements: { selector: string; name: string }[] }, { elements: { selector: string; name: string }[] }];
-    expect(byRefs.elements.map((one) => one.selector)).toEqual(page.elements.map((one) => one.selector));
+    const [page, refs] = [readPageScript(selector, 1_000, most), byRefs(selector, most)].map((script) => runInNewContext(String(script), { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: styleOf, innerWidth: 100, innerHeight: 100_000, location: { href: "" } }) as { elements: { selector: string; name: string }[] }) as [{ elements: { selector: string; name: string }[] }, { elements: { selector: string; name: string }[] }];
+    expect(refs.elements.map((one) => one.selector)).toEqual(page.elements.map((one) => one.selector));
     // each is found again by its selector, and once
     expect(new Set(page.elements.map((one) => document.querySelector(one.selector))).size).toBe(page.elements.length);
     return page.elements.map((one) => one.name);
@@ -133,7 +137,7 @@ it("finds each control that a page has made itself, by its role", () => {
   expect(reads(`<div role="treeitem">src<div role="group"><div role="treeitem">a.ts</div><div role="treeitem">b.ts</div></div></div>`)).toEqual(["a.ts", "b.ts"]);
 });
 
-it("gives interactive elements short refs and keeps the ref map in the isolated world", () => {
+it("gives interactive elements short refs and keeps the ref map in the isolated world", async () => {
   const window = new Window();
   try {
     const { document } = window;
@@ -143,13 +147,12 @@ it("gives interactive elements short refs and keeps the ref map in the isolated 
     window.Element.prototype.checkVisibility = function () { return true; } as never;
     document.elementFromPoint = () => document.querySelector("#go") as never;
     const context = { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: () => ({ display: "block", visibility: "visible", cursor: "auto", overflowX: "visible", overflowY: "visible", webkitTextSecurity: "none" }), innerWidth: 100, innerHeight: 100, location: { href: "https://example.test/" } } as Record<string, unknown>;
-    const read = runInNewContext(String(readRefsPageScript(null, 1_000, 10, "snap-1", "doc-1")), context) as { elements: { ref: string; name: string }[]; snapshot: string; snapshot_id: string; document_id: string };
+    const read = runInNewContext(String(byRefs()), context) as { elements: { ref: string; name: string }[]; snapshot: string };
     expect(read.elements).toEqual(expect.arrayContaining([expect.objectContaining({ ref: "@e1", name: "Go" }), expect.objectContaining({ ref: "@e2", name: "Name" })]));
     expect(read.snapshot).toContain("@e1 button \"Go\"");
-    expect(read).toMatchObject({ snapshot_id: "snap-1", document_id: "doc-1" });
-    expect(runInNewContext(String(findRefElementScript("@e1", "snap-1", "doc-1")), context)).toMatchObject({ x: 10, y: 10, name: "Go" });
-    expect(runInNewContext(String(findRefElementScript("@e1", "old", "doc-1")), context)).toEqual({ error: "stale" });
-    expect(runInNewContext(String(findRefElementScript("@e1", "snap-1", "other-doc")), context)).toEqual({ error: "stale" });
+    expect(await runInNewContext(String(findRefElementScript("@e1", "snap-1", "doc-1")), context)).toMatchObject({ x: 10, y: 10, name: "Go" });
+    expect(await runInNewContext(String(findRefElementScript("@e1", "old", "doc-1")), context)).toEqual({ error: "stale" });
+    expect(await runInNewContext(String(findRefElementScript("@e1", "snap-1", "other-doc")), context)).toEqual({ error: "stale" });
   } finally { window.close(); }
 });
 
@@ -364,37 +367,38 @@ describe("a field that no click reaches", () => {
     expect(reads(`<span style="cursor: pointer">Maybe</span><input id="cv" type="file" hidden><label for="cv">Choose</label>`, { most: 1 })).toEqual(["Choose"]);
   });
 
-  it("is clicked through a label of its own that lies over it, but not through what does something else there", () => {
+  it("is clicked through a label of its own that lies over it, but not through what does something else there", async () => {
     const window = new Window();
     try {
       const { document } = window;
-      const finds = (html: string): unknown[] => {
+      const finds = async (html: string): Promise<unknown[]> => {
         document.body.innerHTML = html;
         window.Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 20, bottom: 20, width: 20, height: 20 }) as never;
         window.Element.prototype.checkVisibility = () => true;
         document.elementFromPoint = () => document.querySelector("#top") as never;
         const context = { document, CSS: { escape: (id: string) => id }, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100, __ovisBrowserRefs: { snapshot: "snap-1", document: "doc-1", elements: new Map([["@e1", document.querySelector("#cv")]]) } };
-        const said = [findElementScript("#cv"), findRefElementScript("@e1", "snap-1", "doc-1")].map((script) => runInNewContext(String(script), context) as { error?: string; x?: number });
+        const said = await Promise.all([findElementScript("#cv"), findRefElementScript("@e1", "snap-1", "doc-1")].map((script) => runInNewContext(String(script), context) as Promise<{ error?: string; x?: number; disabled?: true }>));
         // an element that is found by what it is for a screen reader is asked the same
-        const byRole = (runInNewContext(`(${String(all.axElementScript(null))})`, context) as (this: unknown) => { error?: string; x?: number }).call(document.querySelector("#cv"));
+        const byRole = await (runInNewContext(`(${String(all.axElementScript(null))})`, context) as (this: unknown) => Promise<{ error?: string; x?: number; disabled?: true }>).call(document.querySelector("#cv"));
         expect(byRole).toEqual(said[0]!);
-        return said.map(({ error, x }) => error ?? x);
+        return said.map(({ error, x, disabled }) => error ?? (disabled ? "disabled" : x));
       };
       for (const type of ["file", "checkbox", "radio"]) {
         for (const html of [`<label><input id="cv" type="${type}"><span><b id="top">Choose</b></span></label>`, `<input id="cv" type="${type}"><label id="top" for="cv" tabindex="0">Choose</label>`,
           // and a label through its field
-          `<label id="cv" for="top">Choose</label><input id="top" type="${type}">`]) expect([html, ...finds(html)]).toEqual([html, 10, 10]);
+          `<label id="cv" for="top">Choose</label><input id="top" type="${type}">`]) expect([html, ...await finds(html)]).toEqual([html, 10, 10]);
         for (const html of [
           `<label><input id="cv" type="${type}"><span onclick="showTerms()"><b id="top">terms</b></span></label>`, `<label><input id="cv" type="${type}"><a id="top" href="/terms">terms</a></label>`, `<label><input id="cv" type="${type}"><span id="top" role="treeitem">Open</span></label>`,
-          `<label><input id="cv" type="${type}" disabled><span id="top">Choose</span></label>`, `<input id="cv" type="${type}"><label for="other" id="top">Other</label>`, `<input id="cv" type="${type}"><div id="top"></div>`, `<label id="cv" for="top" onclick="goes()">Choose</label><input id="top" type="${type}">`, `<input id="cv" type="${type}"><label for="cv" id="top" onclick="goes()">Choose</label>`, `<input id="cv" type="${type}"><label for="cv" id="top" onmousedown="goes()">Choose</label>`,
-        ]) expect([html, ...finds(html)]).toEqual([html, "covered", "covered"]);
+          `<input id="cv" type="${type}"><label for="other" id="top">Other</label>`, `<input id="cv" type="${type}"><div id="top"></div>`, `<label id="cv" for="top" onclick="goes()">Choose</label><input id="top" type="${type}">`, `<input id="cv" type="${type}"><label for="cv" id="top" onclick="goes()">Choose</label>`, `<input id="cv" type="${type}"><label for="cv" id="top" onmousedown="goes()">Choose</label>`,
+        ]) expect([html, ...await finds(html)]).toEqual([html, "covered", "covered"]);
+        expect(await finds(`<label><input id="cv" type="${type}" disabled><span id="top">Choose</span></label>`)).toEqual(["disabled", "disabled"]);
       }
       // a click on the label of a field for text may lead elsewhere, and what is typed with it
-      expect(finds(`<input id="cv"><label for="cv" id="top">City</label>`)).toEqual(["covered", "covered"]);
+      expect(await finds(`<input id="cv"><label for="cv" id="top">City</label>`)).toEqual(["covered", "covered"]);
     } finally { window.close(); }
   });
 
-  it("is clicked by the ref and by the selector of its label", () => {
+  it("is clicked by the ref and by the selector of its label", async () => {
     const window = new Window();
     try {
       const { document } = window, clicked: string[] = [];
@@ -405,9 +409,9 @@ describe("a field that no click reaches", () => {
       document.elementFromPoint = () => label as never;
       field.addEventListener("click", () => clicked.push("field"));
       const context = { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: (element: unknown) => ({ display: element === field ? "none" : "block", visibility: "visible", cursor: "auto" }), innerWidth: 100, innerHeight: 100, location: { href: "" } };
-      const { elements } = runInNewContext(String(readRefsPageScript(null, 1_000, 10, "snap-1", "doc-1")), context) as { elements: { ref: string; selector: string; tag: string; name: string }[] };
+      const { elements } = runInNewContext(String(byRefs()), context) as { elements: { ref: string; selector: string; tag: string; name: string }[] };
       expect(elements).toMatchObject([{ ref: "@e1", tag: "label", name: "Choose" }]);
-      for (const script of [findRefElementScript("@e1", "snap-1", "doc-1"), findElementScript(elements[0]!.selector)]) expect(runInNewContext(String(script), context)).toMatchObject({ x: 10, y: 10, name: "Choose" });
+      for (const script of [findRefElementScript("@e1", "snap-1", "doc-1"), findElementScript(elements[0]!.selector)]) expect(await runInNewContext(String(script), context)).toMatchObject({ x: 10, y: 10, name: "Choose" });
       (document.querySelector(elements[0]!.selector) as unknown as { click: () => void }).click();
       expect(clicked).toEqual(["field"]);
     } finally { window.close(); }
@@ -538,8 +542,8 @@ describe("the options of a list", () => {
     const context = createContext({ document, Event: window.Event, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: styleOf, innerWidth: 100, innerHeight: 100, setTimeout, location: { href: "https://page.test/" } });
     const runs = (script: Script): unknown => JSON.parse(JSON.stringify(runInContext(String(script), context)));
     return {
-      document, told, runs, list: document.querySelector("#list") as unknown as { value: string; options: ArrayLike<{ value: string; selected: boolean }>; addEventListener: (type: string, listener: () => void) => void },
-      reads: (selector: string | null = null) => (runs(readRefsPageScript(selector, 1_000, 200, "snap-1", "doc-1")) as { elements: { ref: string; tag: string; options?: unknown[]; more_options?: number; multiple?: true }[] }).elements,
+      document, told, runs, says: (text: string): unknown => runInContext(text, context), list: document.querySelector("#list") as unknown as { value: string; options: ArrayLike<{ value: string; selected: boolean }>; addEventListener: (type: string, listener: () => void) => void },
+      reads: (selector: string | null = null) => (runs(byRefs(selector)) as { elements: { ref: string; tag: string; options?: unknown[]; more_options?: number; multiple?: true }[] }).elements,
       /** whether the page has kept it, a moment later */
       kept: (): unknown => runInContext(String(keptScript), context),
       /** `between`: what the page does as the list gets the keyboard */
@@ -643,14 +647,14 @@ describe("the options of a list", () => {
     expect(page.told).toHaveLength(4);
   });
 
-  it("are chosen for an Ovis before this one as it did that, where the extension is newer", () => {
+  it("are chosen for an Ovis before this one as it did that, where the extension is newer", async () => {
     for (const [name, given, asNode] of [["select-option", ["#list", "", "", "", "kr"], false], ["select-option", [null, "@e1", "snap-1", "doc-1", "kr"], false], ["ax-element", ["kr"], true]] as const) {
       const page = pageOf(COUNTRIES);
       page.reads();
-      const script = scriptOf(name, given)!, says = asNode ? (page.runs as (text: unknown) => unknown)(`(${String(script)}).call(document.querySelector("#list"))`) : page.runs(script);
+      const script = String(scriptOf(name, given)!), says = await page.says(asNode ? `(${script}).call(document.querySelector("#list"))` : script);
       expect([name, says, page.list.value, page.told]).toMatchObject([name, { x: 10, y: 10, name: "Country" }, "kr", ["input kr", "change kr"]]);
     }
-    expect(pageOf(COUNTRIES).runs(scriptOf("select-option", ["#list", "", "", "", "jp"])!)).toMatchObject({ error: "no_option" });
+    expect(await pageOf(COUNTRIES).says(String(scriptOf("select-option", ["#list", "", "", "", "jp"])!))).toMatchObject({ error: "no_option" });
   });
 
   it("are said not to be kept where the page puts another one back, at once or as it draws itself anew, in that list or in one in its place", async () => {

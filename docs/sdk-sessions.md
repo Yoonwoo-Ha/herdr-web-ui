@@ -326,6 +326,20 @@ A PC keeps eight panels. One more takes the place of the one that nobody has use
 panel with no page open, or a page that its agent has given up with `browser.end`. Where there is none, `browser.open` fails with
 `browser_panels_full`.
 
+`browser.read` tells the page's text and, in `snapshot`, one line for each control with its `@eN` ref, name, value, state and
+address: those of the page, of its open shadow roots and of the frames that it shows, each under its site. What stands in a field
+for a password, a code or a card is never told, only that there is something (`filled`). `visible` leaves out what is not in
+view, and `elements` adds each control as an object with its CSS selector. `captcha` names who asks there whether somebody is
+a person, which Ovis neither answers nor avoids.
+
+`browser.click`, `browser.type`, `browser.hover` and `browser.select` wait up to five seconds for their element to be there,
+seen, free and of use, and fail with a sentence that says which it was not. What moves is pressed where it comes to rest. An
+action then waits for the page that it leads to, up to 15 seconds for it to come and 5 more for what belongs to it: `loading`
+says that this is not there in whole yet. `browser.wait` waits for `text`, a `selector` or a part of the `url`, or with `gone`
+until that has gone, for up to 25 seconds. `browser.collect` gathers what a list repeats by the `fields` that
+are named, and scrolls on for more until it has its `limit`, was scrolled as often as `scrolls` says, or gets no more (`end`). Two items whose
+fields are all the same are one: name a field that tells them apart, as their link, where each of them counts.
+
 `browser.select` chooses one option of a native `<select>`, named by `selector` or by `ref` with its `snapshotId`, and by
 exactly one of the option's `value`, its whole visible `label` or its `index`. No menu opens for it, so it works alike in
 the agent browser and with `own`, and the page hears `input` and `change`. `browser.read` tells the `options` of each list,

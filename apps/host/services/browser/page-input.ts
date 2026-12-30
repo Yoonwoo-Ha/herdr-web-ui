@@ -1,3 +1,5 @@
+import { type HELD_KEYS, keysOf } from "../../../../packages/protocol/browser-control.ts";
+
 /** Input as the DevTools Protocol takes it, its points in the page's CSS pixels. */
 export type InputCall = readonly [method: `Input.${string}`, params: Record<string, unknown>];
 
@@ -20,13 +22,23 @@ export const scrolled = (page: { size(): { width: number; height: number } }, dx
 /** In so many steps it goes that far, 120 pixels at once: the person's input is honoured between two of them. */
 export const stepsOf = (dx: number, dy: number): number => Math.min(100, Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 120)));
 export const typed = (text: string): InputCall => ["Input.insertText", { text }];
-/** Whether a key has a name there, and is no character. */
-export const isNamed = (key: string): boolean => Object.hasOwn(KEYS, key);
-/** A key by its name in KEYS, or one character, pressed and let go. */
-export function pressed(name: string): InputCall[] {
-  const { text, keyCode, ...named } = KEYS[name] ?? { text: name, keyCode: undefined };
-  const key = { key: name === "Space" ? " " : name, ...named, ...(keyCode === undefined ? {} : { windowsVirtualKeyCode: keyCode }) };
-  return [["Input.dispatchKeyEvent", { type: text === undefined ? "rawKeyDown" : "keyDown", ...key, ...(text === undefined ? {} : { text, unmodifiedText: text }) }], ["Input.dispatchKeyEvent", { type: "keyUp", ...key }]];
+const SHIFT = 8, META = 4, HOLDS: Record<(typeof HELD_KEYS)[number], number> = { Alt: 1, Control: 2, Meta: META, Shift: SHIFT, ControlOrMeta: 2 };
+/** What these do where somebody writes on a Mac, whose system says that to the windows of its own screen alone: a page that has none is told it with the key. */
+const ON_A_MAC: Record<string, string> = { a: "selectAll", z: "undo" };
+/** Whether what is pressed has a name, or is a shortcut, and is no character that is written. */
+export const isNamed = (given: string): boolean => {
+  const { key, held } = keysOf(given) ?? { key: given, held: [] };
+  return Object.hasOwn(KEYS, key) || held.some((one) => one !== "Shift");
+};
+/** A key by its name in KEYS, or one character, pressed and let go, while what stands before it with a `+` is held. `mac`: the page is on one. */
+export function pressed(given: string, mac = false): InputCall[] {
+  const { key: name, held } = keysOf(given) ?? { key: given, held: [] }, modifiers = held.reduce((all, one) => all | (one === "ControlOrMeta" && mac ? META : HOLDS[one]), 0), shift = (modifiers & SHIFT) !== 0;
+  const letter = shift ? name.toUpperCase() : name, of = /^[A-Z]$/.test(name.toUpperCase()) ? { code: `Key${name.toUpperCase()}`, keyCode: name.toUpperCase().charCodeAt(0) } : /^\d$/.test(name) ? { code: `Digit${name}`, keyCode: name.charCodeAt(0) } : {};
+  const { text: its, keyCode, ...named } = KEYS[name] ?? { text: letter, keyCode: undefined, ...held.length > 0 && of };
+  // a key with one of the others is a shortcut, and writes nothing
+  const text = modifiers & ~SHIFT ? undefined : its, command = mac && modifiers === META ? ON_A_MAC[name.toLowerCase()] : undefined;
+  const key = { key: name === "Space" ? " " : KEYS[name] ? name : letter, ...named, ...(keyCode === undefined ? {} : { windowsVirtualKeyCode: keyCode }), ...modifiers !== 0 && { modifiers } };
+  return [["Input.dispatchKeyEvent", { type: text === undefined ? "rawKeyDown" : "keyDown", ...key, ...(text === undefined ? {} : { text, unmodifiedText: text }), ...command !== undefined && { commands: [command] } }], ["Input.dispatchKeyEvent", { type: "keyUp", ...key }]];
 }
 /** A call's points where Chrome shows a page `dots` times its size, and takes them so; those of a drag alone it takes in the page's own. */
 export function inDots(method: string, params: Record<string, unknown>, dots: number): Record<string, unknown> {

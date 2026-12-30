@@ -17,6 +17,7 @@ import { SERVER_ID_PATTERN } from "../protocol/relay-id.ts";
 import type { Message } from "./cdp.ts";
 import "./field-scripts.ts";
 import { isScript, scriptOf } from "./page-scripts.ts";
+import "./read-scripts.ts";
 
 /** The versions that are known here, the newest one first. */
 export const SPEAKS: readonly number[] = [1];

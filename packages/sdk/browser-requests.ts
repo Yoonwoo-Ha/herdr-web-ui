@@ -12,7 +12,7 @@ import type { SdkCallName } from "./calls.ts";
 type Ask = <T>(url: string, init: RequestInit, name?: SdkCallName) => Promise<T>;
 
 const NAMES: Readonly<Record<AgentAction["kind"], SdkCallName>> = {
-  navigate: "browser.navigate", read: "browser.read", click: "browser.click", hover: "browser.hover", select: "browser.select", type: "browser.type", press: "browser.press", scroll: "browser.scroll", screenshot: "browser.screenshot",
+  navigate: "browser.navigate", read: "browser.read", wait: "browser.wait", collect: "browser.collect", click: "browser.click", hover: "browser.hover", select: "browser.select", type: "browser.type", press: "browser.press", scroll: "browser.scroll", screenshot: "browser.screenshot",
   "close-window": "browser.close_window", "give-files": "browser.give_files", "answer-dialog": "browser.answer_dialog",
 };
 const FROM_APP = { "x-herdr-machine": "1" };

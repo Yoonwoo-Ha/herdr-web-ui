@@ -163,8 +163,31 @@ export const ELEMENT_REFUSALS = {
   ambiguous: "Several options of the list are called that. Name the one by its index.",
   option_disabled: "That option is disabled.",
   kept: "The page did not keep that choice, though it may have acted on it. Read the page before you try again.",
-  extension: "The Ovis extension in that browser is too old to choose an option. The person has to update it there.",
+  extension: "The Ovis extension in that browser is too old for this. The person has to update it there.",
 } as const;
+
+/** Why nothing was pressed, waited for or gathered (`browser_action_failed`), once that was waited for. The SDK allowlists these sentences too; none names what the page has. */
+export const PAGE_REFUSALS = {
+  hidden: "That element is not shown. Open what it stands in first, or read the page again.",
+  covered: "Something else lies over that element, as a dialog or a banner. Read the page, and close that first.",
+  disabled: "That element is disabled. The page wants something else first: read the page.",
+  resized: "The page has another size than your last screenshot has. Take a new one, and click by that.",
+  windows: "A window has opened or closed since your last screenshot. Take a new one, and click by that.",
+  no_window: "No window stands in front of the page.",
+  answered: "That dialog is not open any more. browser.state says what is.",
+  no_tree: "This page has no accessibility tree. Read it without accessibility.",
+  not_there: "That did not come in this time. Read the page to see what is there, or make the same call again to go on waiting.",
+  not_gone: "That is still there after this time. Read the page, or make the same call again to go on waiting.",
+  selector: "The page cannot read that selector. Write it as in CSS.",
+  field: "The page cannot read one of these fields. Write each as selector, selector@attribute or @attribute.",
+} as const;
+const UNLOADED = /^The page did not load(?: \(net::ERR_[A-Z_]{1,60}\))?\.$/;
+/** Why another page is not there. Chrome's own name for that is told, which says whether it is worth another try. */
+export const unloaded = (error: unknown): string => {
+  const [name] = error instanceof Error ? /\bnet::ERR_[A-Z_]{1,60}\b/.exec(error.message) ?? [] : [];
+  return `The page did not load${name === undefined ? "" : ` (${name})`}.`;
+};
+export const isUnloaded = (message: unknown): boolean => typeof message === "string" && UNLOADED.test(message);
 
 /** Why a page got no file from its agent (`browser_action_failed`). The SDK allowlists these sentences too; none says what a file or a page is called. */
 export const FILE_NOT_GIVEN = {
