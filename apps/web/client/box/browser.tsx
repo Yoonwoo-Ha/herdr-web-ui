@@ -3,6 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, use
 import { chromesIn } from "../../../../packages/wire/v1.ts";
 import type { tell } from "../copied.ts";
 import { copy } from "../copy.ts";
+import { stands } from "../handed.ts";
 import { MAC } from "../keys.ts";
 import { More } from "../more.tsx";
 import { SMALL, StatusSign } from "../parts.tsx";
@@ -20,7 +21,6 @@ import { AgentHand, useManner } from "./browser-shows.tsx";
 import { t } from "./browser-words.ts";
 import { type BoxProps, Frame, Note, TOOL } from "./frame.tsx";
 import { wanted } from "./open.ts";
-import { stands } from "./page-beside.ts";
 import { reached, siteTyped } from "./pages.ts";
 
 /** A page has so many pixels across at least, in which a usual site can stand: a narrower box shows it smaller. */

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Open } from "./open.ts";
 
 // what the settings read of a browser while they load
-Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
+Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })), window: globalThis.window ?? globalThis });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
 const { meet, metOf } = await import("./arrives.ts"), { withPage } = await import("./with-open.ts"), { change } = await import("./change.ts"), { boxesOf, KEPT, written } = await import("./open.ts");
 

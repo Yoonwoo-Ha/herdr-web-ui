@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Open } from "./open.ts";
 
 // what the settings read of a browser while they load
-Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
+Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })), window: globalThis.window ?? globalThis });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
 const { withBack, withNext } = await import("./back.ts");
 const { placeOf } = await import("./open.ts"), { change } = await import("./change.ts"), { frontOf, tabsIn, visibleFolder, withOpen } = await import("./with-open.ts"), { canReopen, close, reopen } = await import("./closed.ts");

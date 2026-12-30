@@ -3,9 +3,9 @@ import { type ComponentType, type MouseEvent, type ReactNode, useCallback, useEf
 import { panesIn } from "../../../../packages/wire/shape.ts";
 import { isCollie, type Pane } from "../../../../packages/wire/v1-first.ts";
 import { AlertButton, useAlerts } from "../alert-switch.tsx";
-import { fixed, linkToFile, nameOf } from "../box/first.ts";
+import { linkToFile, nameOf } from "../box/first.ts";
 import type { Beside } from "../box/agent.tsx";
-import { usePageArrives } from "../box/arrives.ts";
+import type { Came } from "../box/arrives.ts";
 import { agentAt, BROWSER, type Open, placeOf, SHOWN, useOpen } from "../box/open.ts";
 import { useChanges } from "../box/use-changes.ts";
 import { Awaited } from "../awaited.tsx";
@@ -159,19 +159,16 @@ export function PaneScreen(props: ScreenProps) {
     const link = (event.target as Element).closest<HTMLAnchorElement>(`a[href^='${HOME}/']`), place = link && placeOf(screenAt(link.href)), large = settings.opensLarge && place?.at.startsWith("file/") === true;
     if (narrow || !place || place.pc !== pc?.address || !workspace?.panes.includes(place.pane) || (large && !loaded) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (loaded && !large && pane && link.hasAttribute("data-toggle-folder")) {
-      const folder = loaded.visibleFolder(open, { pane: pane.id, at: fixed(pane, place.at) });
-      if (folder && !busy.current.has(folder.id)) return loaded.close(home, folder.id);
-    }
     // what opens it comes with what draws it: its room is there at once. Where that does not come, the address of what was pressed last says so to whoever has not gone elsewhere
     const { href } = location;
     latest.current = link;
     if (!loaded) ask(place.pane);
-    void useBoxes.get().then(({ openBy }) => openBy(link, pc, home, place, busy.current, large), () => { if (latest.current === link && location.href === href) go(link.href); }).finally(() => ask(undefined));
+    void useBoxes.get().then(({ openBy }) => openBy(link, pc, home, place, busy.current, large, loaded !== null), () => { if (latest.current === link && location.href === href) go(link.href); }).finally(() => ask(undefined));
   }
 
-  // a phone on its side is wide, and has no room for it all the same
-  usePageArrives(itsPc, its, !narrow && !PHONE && !there && home !== "", loaded && !covered && !isOver() ? () => loaded.bringPage(pc!.address, home, pane!.id) : null);
+  /** As it was when they came to it, or last out of sight: its agent may do something there before what tells that is here. */
+  const met = useRef<Came>(undefined), key = `${narrow || itsPlace}|${pc && countOf(pc)}`;
+  if (document.hidden || !met.current?.pane || met.current.key !== key) met.current = { key, pane: pc?.connection === "live" && pane };
 
   const menu = usePaneMenu(false);
   useEarlyMenu(menu !== null, usePaneMenu.get, () => `${address}|${pc && countOf(pc)}`, "tab", "pane");
@@ -185,7 +182,6 @@ export function PaneScreen(props: ScreenProps) {
   const steps = useSteps(), strip = pc && pane && workspace && <Strip pcs={pcs} pc={pc} away={away} workspace={workspace} pane={pane} read={read} layout={layout} asks={menu !== null} />;
   const toOther = pc && pane && !collie && !isShell(address, pane) && linkTo(pc, pane.id, other.face), kind = (face: string) => face === "terminal" ? "terminal" as const : "chat" as const;
   useKey("face", toOther && !covered && !there ? () => { go(toOther, true); if (isOwn(address)) used(...viewed(kind(other.face), "shortcut", pane.agent)); } : undefined);
-  useKey("reopen", !narrow && !covered && pc && loaded?.canReopen(home) ? () => loaded.reopen(home, (id) => paneOf(pc, id) !== undefined, [...busy.current]) : undefined);
   /** For what opens another face: which one, and whose. */
   const views = (face: string, of = pane) => of && use(...viewed(kind(face), "header", of.agent));
   const faceShown = (one: Pane): string => one === pane ? shown : faceIn(pc!, one);
@@ -271,7 +267,7 @@ export function PaneScreen(props: ScreenProps) {
       {collie && does && does.of === `${address}|${pane.id}` && talks && pc && <talks.Doing key={does.of} does={does.what} pc={pc} pane={pane} onClose={() => setDoes(null)} />}
       {menu && pc && pane && workspace && <menu.PaneMenu key={`menu ${home} ${countOf(pc)}`} {...{ pc, workspace, layout, offered }} shown={pane} />}
       {steps && !covered && pc && pane && workspace && <steps.Steps {...{ pcs, pc, workspace, pane, layout, place }} />}
-      {loaded && hasBoxes && pane && <loaded.Leads front={`${address}|${pane.id}`} own={own.map((id) => `${address}|${id}`)} all={out} seen={[...beside.keys()]} {...{ pcs, place }} />}
+      {loaded && hasBoxes && pane && <loaded.Leads front={`${address}|${pane.id}`} own={own.map((id) => `${address}|${id}`)} all={out} seen={[...beside.keys()]} {...{ pcs, place, home, covered, met, busy }} />}
       <Restarted pcs={pcs} />
       {unsent && unsentOf?.startsWith(`${address}|`) && <unsent.Unsent key={unsentOf} {...{ pcs, drafts }} here={pc && unsentPane && { pc, pane: unsentPane }} onClose={() => askFor(null)} />}
       {narrow && strip}

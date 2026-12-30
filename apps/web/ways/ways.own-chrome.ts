@@ -1,8 +1,9 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
-import type { OwnChrome, Pc } from "../../../packages/wire/v1.ts";
+import type { OwnChrome, Pane, Pc } from "../../../packages/wire/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { push } from "./shop.ts";
+import { held } from "./ways.menus.ts";
 import { box, gone, see, until, type Ways } from "./ways.ts";
 
 const PC = { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
@@ -456,6 +457,41 @@ export const OWN_CHROME_WAYS: Ways = {
     pc.change("pay", { page: { url: MAIL, at: Date.now(), driven: "pay", chrome: "macbook" } });
     await see(browser);
   } },
+
+  "a page that an agent begins to use before what draws it is here comes beside its pane once that is": { ...PC, async walk({ page, pc, open }) {
+    const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/);
+    pc.gone("question:q1");
+    chrome(pc, "ready");
+    await open("/pane/pay");
+    await see(box(page));
+    works(pc);
+    await see(page.locator(".opened"));
+    equal(await page.locator("[data-box]").count(), 0);
+    await comes();
+    await see(page.getByText("Claude Code is using it"));
+  } },
+
+  ...Object.fromEntries((["out of sight", "with another run of the PC"] as const).map((how) => [`a page that came ${how} before what draws it is here opens nothing once that is`, { ...PC, async walk({ page, pc, open }) {
+    const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/), sight = (out: boolean): Promise<unknown> => page.evaluate(`globalThis.outOfSight = ${out}; document.dispatchEvent(new Event("visibilitychange"))`);
+    pc.gone("question:q1");
+    chrome(pc, "ready");
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "one" });
+    await page.addInitScript(`Object.defineProperty(document, "hidden", { get: () => globalThis.outOfSight === true })`);
+    await open("/pane/pay");
+    await see(box(page));
+    if (how === "out of sight") {
+      await sight(true);
+      works(pc);
+    } else pc.put({ ...pc.entities.get("pc") as Pc, run: "two" }, { ...pc.entities.get("pane:pay") as Pane, page: { url: MAIL, at: Date.now(), driven: "pay" } });
+    await see(page.locator(".opened"));
+    await sight(false);
+    await comes();
+    await Bun.sleep(400);
+    equal(await page.locator("[data-box]").count(), 0);
+    // the next one does
+    pc.change("pay", { page: { url: MAIL, at: Date.now(), driven: "pay" } });
+    await see(page.locator("[data-box]"));
+  } } satisfies Ways[string]])),
 
   "a page that an agent begins to use comes beside its pane in one window, and what another one in sight has open is there still as that is loaded anew": { ...PC, async walk({ page, pc, open }) {
     const browser = (of: Page): Locator => of.getByText("Claude Code is using it"), boxes = (of: Page): Locator => of.locator("[data-box]");

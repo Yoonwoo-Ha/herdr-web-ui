@@ -1,11 +1,11 @@
 import { go } from "../go.ts";
+import { pageAt } from "../handed.ts";
 import type { PcView } from "../pc.ts";
 import { linkTo, paneOf } from "../pcs.ts";
 import { HOME } from "../way.ts";
 import { change } from "./change.ts";
 import { bare, fixed, placed } from "./first.ts";
 import { BROWSER, type Open, type Place, thingAt } from "./open.ts";
-import { pageAt } from "./page-beside.ts";
 
 /*
  * How the boxes beside a pane stand once something is opened there. It comes with what draws them (boxes.tsx): the first

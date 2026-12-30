@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef } from "react";
+import { type RefObject, useLayoutEffect } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
+import { isOver } from "../go.ts";
 import type { PcView } from "../pc.ts";
 import { showsPages } from "../pcs.ts";
 import { countOf } from "../run.ts";
+import { bringPage } from "./with-open.ts";
 
 /** Of the pane at `place`: when its agent began to use the last page that is known of, and when it handed one over last. 0 for none. */
 export interface Met { place: string; page: number; handed: number }
@@ -13,19 +15,23 @@ export function meet(before: Met | undefined, now: Met): { met: Met; isNews: boo
   return { met: { place: now.place, page: Math.max(before.page, now.page), handed: Math.max(before.handed, now.handed) }, isNews: now.page > before.page || now.handed > before.handed };
 }
 
+/** The pane that somebody came to, as it was then or as its PC first told of it; and what is known of it since. */
+export interface Came { key: string; pane: Pane | false | undefined; met?: Met }
+
 /**
- * `brings` the page in the browser of the PC beside the pane that somebody is at, as its agent begins to use one there or hands one over:
- * once for each, so that it stays away where they close it. `room`: this device has room for it beside that pane; without it the chat tells
- * of the page, as it does where this tab is out of sight: what somebody has opened in another one since would be written over. `brings` is null while something lies over the pane, as the settings do, or what draws the box is not here yet: then it waits.
+ * Brings the page in the browser of the PC beside the pane that somebody is at, in the workspace `home`, as its agent begins to use one there or
+ * hands one over: once for each, so that it stays away where they close it. It stands only where there is room for that; elsewhere the chat tells
+ * of the page, as it does where this tab is out of sight. While something lies over the pane, as the settings do, it waits.
  */
-export function usePageArrives(pc: PcView | undefined, pane: Pane | undefined, room: boolean, brings: (() => void) | null): void {
-  const met = useRef<Met>(undefined);
+export function Arrives({ pc, pane, home, covered, met }: { pc: PcView; pane: Pane; home: string; covered: boolean; met: RefObject<Came | undefined> }): null {
   useLayoutEffect(() => {
     // what is kept of a PC from the last visit says nothing of what is there now
-    if (!pc || !pane || pc.connection !== "live") return;
-    const next = meet(met.current, metOf(`${pc.address}|${pane.id}|${countOf(pc) ?? ""}`, pane)), comes = next.isNews && room && !document.hidden && showsPages(pc);
-    if (comes && !brings) return;
-    met.current = next.met;
-    if (comes) brings!();
+    const { current: came } = met, place = `${pc.address}|${pane.id}|${countOf(pc) ?? ""}`;
+    if (pc.connection !== "live" || !came) return;
+    const next = meet(came.met ?? metOf(place, came.pane || pane), metOf(place, pane)), comes = next.isNews && showsPages(pc);
+    if (comes && (covered || isOver())) return;
+    came.met = next.met;
+    if (comes) bringPage(pc.address, home, pane.id);
   });
+  return null;
 }
