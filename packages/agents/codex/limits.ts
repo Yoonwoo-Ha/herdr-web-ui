@@ -68,6 +68,8 @@ const Usage = z.object({
   credits: z.nullish(z.object({ has_credits: z.nullish(z.boolean()), unlimited: z.nullish(z.boolean()), balance: Num })),
   rate_limit_reset_credits: z.nullish(z.object({ available_count: Num })),
 });
+/** So long Codex itself waits to be told when its resets end. */
+const RESETS_MS = 5_000;
 const Resets = z.object({ credits: z.array(z.object({ status: z.nullish(z.string()), expires_at: Num })) });
 
 /** Whom the keychain had last: one that is locked for a while has not lost them. */
@@ -123,8 +125,10 @@ export const limits: Limits = {
       return used === null || (secs !== null && secs <= 0) ? [] : [{ span: spanOf(secs ?? 0), of, used: shareOf(used), resets: momentOf(part?.reset_at) }];
     }));
     const { credits } = usage, count = numberOf(usage.rate_limit_reset_credits?.available_count), left = numberOf(credits?.balance) ?? 0;
-    // when they end is told elsewhere: without that their number is worth telling
-    const ends = count ? await ask("https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", as).then((told) => Resets.parse(told).credits.flatMap(({ status, expires_at }) => status === "available" ? momentOf(expires_at) ?? [] : [])).catch(() => []) : [];
+    // when they end is told elsewhere: without that their number is worth telling, and all else is not to wait for it
+    const ends = count ? await Promise.race([
+      ask("https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", as).then((told) => Resets.parse(told).credits.flatMap(({ status, expires_at }) => status === "available" ? momentOf(expires_at) ?? [] : [])).catch(() => []), Bun.sleep(RESETS_MS).then(() => []),
+    ]) : [];
     return {
       plan: usage.plan_type ?? null, windows, ...count !== null ? { spare: { count, ends: ends.sort((a, b) => a - b)[0] ?? null } } : {},
       extra: credits?.unlimited ? { currency: null, used: null, most: null, left: null, unlimited: true } : credits?.has_credits ? { currency: null, used: null, most: null, left: left > 0 ? left : null } : null,

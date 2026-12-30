@@ -12,9 +12,15 @@ const LEVELS: Readonly<Record<string, string>> = { minimal: "Minimal", low: "Low
 export const modelOf = (id: string): NonNullable<Runs["model"]> =>
   ({ id, name: /^gpt-[\w.-]+$/.test(id) ? id.replace(/^gpt/, "GPT").replace(/-([a-z])/g, (_, letter: string) => `-${letter.toUpperCase()}`) : id });
 
-/** The line under its box says it at once, its record only with the next turn. */
+/** What it runs, at the beginning of that line. A menu says there what its keys do: `enter default · esc back`. */
+const RUNS = /^ {2}(?!enter )([^\s·][^·]*?) (default|none|minimal|low|medium|high|xhigh|max|ultra|persistent)(?: [Ff]ast)? ·/;
+/** The line under its box says it at once, its record only with the next turn. It begins with the first of the lowest rows, and goes on in the next ones where it has no room: what looks alike there is another item of it. */
 export function runs(screen: Screen, recorded: Runs | null): Runs {
-  const [, name, effort] = [...Bun.stripANSI(screen).matchAll(/^ {2}(\S[^·\n]*?) (default|none|minimal|low|medium|high|xhigh|max|ultra|persistent)(?: Fast)? · /gm)].at(-1) ?? [];
+  // behind a `│` stands a side chat, which has a line of its own
+  const lines = linesOf(screen).map((line) => line.replace(/│.*/, "").trimEnd()), end = lines.findLastIndex(Boolean);
+  // above these stands an empty row, a rule, the `↓` of a list or a box with nothing in it; right under a draft, as in a low pane, they are more of that
+  const [first = "", ...rest] = lines.slice(lines.slice(0, end).findLastIndex((line) => /^(?:\s*(?:─*|↓)|[›»] Ask Codex to do anything)$/.test(line)) + 1, end + 1);
+  const [, name, effort] = RUNS.exec(`${first} ${joined(rest)}`) ?? [];
   if (!name) return recorded ?? {};
   const id = name.toLowerCase().replaceAll(" ", "-");
   return { ...recorded, model: { id, name: modelOf(id).name === id ? name : name.replace(/^gpt/, "GPT") }, effort: effort === "default" ? null : effort! };

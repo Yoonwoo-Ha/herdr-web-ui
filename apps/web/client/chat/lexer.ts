@@ -1,5 +1,6 @@
 import { Marked, type Token, Tokenizer, type Tokens, type TokensList } from "marked";
 import cjkFriendly from "marked-cjk-friendly";
+import { cited } from "./cited.ts";
 import { ADDRESS_WITH, beforeNote, footnotes, mayBeNote } from "./footnotes.ts";
 import { formulas } from "./formula.ts";
 import { isLined } from "./paths.ts";
@@ -49,7 +50,7 @@ function within<T extends Tokens.Blockquote | Tokens.List>(begins: RegExp, src: 
   return token && deep === 0 && isDeeper ? { type: "unread", raw: token.raw } as unknown as T : token;
 }
 /** Reads the text only; what is shown is made here from what it read, so nothing an agent writes becomes HTML. */
-export const reader = new Marked(cjkFriendly(), { breaks: true, extensions: [...footnotes, ...formulas], tokenizer: {
+export const reader = new Marked(cjkFriendly(), { breaks: true, extensions: [...footnotes, ...formulas, cited], tokenizer: {
   // `src/__tests__/a.ts` keeps its lines: `all` has what stood before the rest of it too
   emStrong: (rest, all) => rest.startsWith("_") && isLined(all.slice(0, all.length - rest.length), rest) ? undefined : false,
   // and with Windows the sign before them, `src\__tests__\a.ts`

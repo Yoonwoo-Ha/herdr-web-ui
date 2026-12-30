@@ -250,6 +250,7 @@ function words(token: Token, before?: Token): ReactNode {
     case "noteRef": return <NoteRef id={token["id"]} raw={token.raw} />;
     case "maths": return <Formula tex={token["text"]} block={false} written={token.raw} />;
     case "escape": return token["text"];
+    case "cited": return <Cited path={token["path"]}>{inline(token.tokens)}</Cited>;
     case "strong": return <strong>{inline(token.tokens)}</strong>;
     case "em": return <em>{inline(token.tokens)}</em>;
     case "del": return <del>{inline(token.tokens)}</del>;
@@ -340,6 +341,11 @@ function OfThePc({ path, within = path, children }: { path: string; within?: Rea
 /** The file that `@a.ts` means, which only a person says so: elsewhere `@mock.patch` is a word of a program, for which this is null, and `@types/` a folder of that name. */
 const askedOf = (path: string, own: boolean): string | null => own ? path.replace(/^@/, "") : /^@[^\\/]*$/.test(path) ? null : path;
 const isNamed = (code: string): boolean => isPath(code) || isFolder(code), isFar = (href: string): boolean => /^(?:https?:|mailto:)/i.test(href);
+/** A file that is told by the whole of its path, in which nothing is a line. `children`: its name, as it stands in the words of a link. */
+function Cited({ path, children }: { path: string; children: ReactNode }) {
+  const file = useContext(BoxAddress)(path, true), shared = useContext(Shared), said = <FileName path={path} shared={shared} sure />;
+  return useContext(Within) ? children : file === null ? <span className="file" title={path}>{said}</span> : <a className="file" href={file} title={path} aria-label={path}>{said}</a>;
+}
 /** The path that the words of a link are the name of, `[a.ts:3](/shop/src/a.ts)`; null where they say something of their own. */
 function nameIn(written: string | undefined, path: string | null): string | null {
   if (written === undefined || path === null) return null;
@@ -354,6 +360,7 @@ function filesIn(tokens: Token[], own: boolean): string[] {
     const named = token.type === "text" && !token.tokens ? pathsIn(token["text"]) : token.type === "codespan" && isNamed(token["text"]) ? [{ path: String(token["text"]) }] : [];
     for (const part of named) { const path = typeof part === "string" ? null : askedOf(part.path, own); if (path) files.push(path); }
     if (token.type === "link" && !isFar(token["href"])) { const name = nameIn(token["text"], pathIn(token["href"])); if (name) files.push(name); }
+    if (token.type === "cited") files.push(token["path"]);
   });
   return files;
 }

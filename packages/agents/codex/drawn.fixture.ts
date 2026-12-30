@@ -10,6 +10,10 @@ export interface Drawn {
   /** Its line stands between two rules, or on a ground of its own that is no sign. */
   ruled: boolean;
   status: readonly string[];
+  /** So many rows that has at most. A high pane has room for more, and a low one for none, nor for what stands under it. */
+  most?: number;
+  /** No empty row stands under its line, as earlier tests have it. */
+  tight?: boolean;
   works?: boolean;
   /** What somebody has typed and not sent. */
   draft?: string | undefined;
@@ -27,15 +31,12 @@ function wrapped(text: string, cols: number, first: string, rest = " ".repeat(fi
   return [...rows, row].map((part, at) => `${at ? rest : first}${part}`.trimEnd());
 }
 
-/** Two rows at most, parted at a blank or behind a hyphen. What has no room is cut, in the midst of an ID as well. */
-function statusOf(items: readonly string[], cols: number): string[] {
+/** Parted at a blank or behind a hyphen. What has no room is cut, in the midst of an ID as well. */
+function statusOf(items: readonly string[], cols: number, most: number): string[] {
   const rows = [""], width = cols - 3;
   for (const part of items.join(" · ").split(/(?<=[ -])/)) {
     if ((rows.at(-1)! + part).trimEnd().length > width) {
-      if (rows.length === 2) {
-        const [first, cut] = rows as [string, string];
-        return [`  ${first.trimEnd()}`, `  ${cut.trimEnd().slice(0, width - 1)}…`];
-      }
+      if (rows.length === most) return rows.map((row, at) => `  ${at === most - 1 ? `${row.trimEnd().slice(0, width - 1)}…` : row.trimEnd()}`);
       rows.push("");
     }
     rows[rows.length - 1] += part;
@@ -62,7 +63,7 @@ export const talk = (said: readonly Said[], cols: number): string[] => said.flat
             : ["  Worked for 3s • 10:05 AM", ""]);
 
 /** The lowest rows: its line for messages, or what stands there in its place. */
-export function lowest({ cols, ruled, status, works, draft, asks, lists }: Drawn): string[] {
+export function lowest({ cols, ruled, status, most = 2, tight, works, draft, asks, lists }: Drawn): string[] {
   if (asks !== undefined) {
     return [
       "  Would you like to run the following command?", "", "  Reason: May I run it outside the sandbox?", "", ...wrapped(`$ ${asks}`, cols, "  "), "", "",
@@ -74,7 +75,7 @@ export function lowest({ cols, ruled, status, works, draft, asks, lists }: Drawn
   const line = draft === undefined ? ["› Ask Codex to do anything"] : draft.split("\n").flatMap((row, at) => wrapped(row, cols, at ? "  " : "› ", "  "));
   const hint = draft === undefined ? [`  ← for agents · ${works ? "esc to interrupt" : "? for shortcuts"}`] : works ? ["  tab to queue message"] : [];
   const rule = ruled ? "─".repeat(cols) : "";
-  return [...works ? ["• Working (3s • esc to interrupt)", ""] : [], rule, ...line, rule, ...statusOf(status, cols), ...hint];
+  return [...works ? ["• Working (3s • esc to interrupt)", ""] : [], rule, ...line, ...tight && !ruled ? [] : [rule], ...most > 0 ? [...statusOf(status, cols, most), ...hint] : []];
 }
 
 const AT = "2026-12-30T10:00:00.000Z";

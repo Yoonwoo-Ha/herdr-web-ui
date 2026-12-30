@@ -2,48 +2,15 @@ import { afterAll, expect, it, setSystemTime } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Entry } from "../../wire/v1.ts";
 import { records } from "./records.ts";
+import { BACK, homeIn, type Place, THREAD, whole, words } from "./segments.fixture.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "codex-segments-"));
 afterAll(() => rmSync(folder, { recursive: true }));
 
-const BACK = "Conversation reverted to this point", THREAD = "01a2bafa-662b-77b2-8bff-916be58afbb1", OTHER = "01a2bafa-662b-77b2-8bff-000000000001";
-let homes = 0, clock = Date.parse("2026-12-29T03:00:00Z");
-/** A home of Codex, in which each rollout begins at the ordinal where it goes on. */
-function home() {
-  const root = join(folder, `home-${homes++}`), day = join(root, "sessions/2026/12/29"), files = new Map<string, { path: string; id: string; first: number; lines: string[] }>();
-  mkdirSync(day, { recursive: true });
-  const line = (type: string, payload: object): string => `${JSON.stringify({ timestamp: new Date(clock += 1_000).toISOString(), type, payload })}\n`;
-  const write = (name: string): void => { const { path, lines } = files.get(name)!; writeFileSync(path, lines.join("")); };
-  const it = {
-    root, path: (name: string) => files.get(name)!.path,
-    /** Where a rollout ends just now, as `history_base` says it: of one that itself goes on from another by its own id. */
-    place: (name: string) => { const file = files.get(name)!, lines = file.lines.length; return { thread_id: file.id, end_ordinal_exclusive: file.first + lines, end_byte_offset: Buffer.byteLength(file.lines.slice(0, lines).join("")) }; },
-    begin(name: string, base?: object, meta: object = {}, thread = THREAD): string {
-      const piece = `01a2bfd6-4a2b-7fd0-a521-${String(files.size).padStart(12, "0")}`, path = join(day, `rollout-2026-12-29T12-00-${String(files.size).padStart(2, "0")}-${thread}${base ? `_${piece}` : ""}.jsonl`);
-      files.set(name, { path, id: base ? piece : thread, first: Number((base as { end_ordinal_exclusive?: number })?.end_ordinal_exclusive) || 0, lines: [line("session_meta", { id: thread, ...base && { history_base: base }, ...meta })] });
-      write(name);
-      return path;
-    },
-    add(name: string, ...told: [type: string, payload: object][]) { files.get(name)!.lines.push(...told.map(([type, payload]) => line(type, payload))); write(name); return files.get(name)!.lines.length; },
-    /** A question and its answer. */
-    turn: (name: string, asked: string, answer = `${asked}!`) => it.add(name, ["event_msg", { type: "task_started" }], ["response_item", { type: "message", role: "user", content: [{ type: "input_text", text: asked }] }],
-      ["response_item", { type: "message", role: "assistant", content: [{ type: "output_text", text: answer }] }], ["event_msg", { type: "task_complete" }]),
-    /** One that somebody stopped on its way. */
-    stopped: (name: string, asked: string) => it.add(name, ["event_msg", { type: "task_started" }], ["response_item", { type: "message", role: "user", content: [{ type: "input_text", text: asked }] }], ["event_msg", { type: "turn_aborted", reason: "interrupted" }]),
-  };
-  return it;
-}
-const words = (entries: readonly Entry[]): string[] => entries.map((entry) => "text" in entry ? entry.text ?? "" : entry.type);
-/** All of a conversation, page by page, as somebody reads who scrolls to its beginning. */
-async function whole(record: string): Promise<{ entries: Entry[]; pages: number }> {
-  let page = (await records.read(record, { files: true }))!, pages = 1;
-  const entries = [...page.entries];
-  for (; page.before !== null; pages++) { page = (await records.read(record, { before: page.before, files: true }))!; entries.unshift(...page.entries); }
-  expect(new Set(entries.map(({ id }) => id)).size).toBe(entries.length);
-  return { entries, pages };
-}
+const OTHER = "01a2bafa-662b-77b2-8bff-000000000001";
+let homes = 0;
+const home = () => homeIn(join(folder, `home-${homes++}`));
 
 it("tells what was said before somebody went back, up to there, and writes into no rollout", async () => {
   const codex = home(), root = codex.begin("root");
@@ -140,7 +107,6 @@ it("tells what is in the newest rollout alone where the one before is not there,
   };
   const alone = [BACK, "two", "two!"], all = ["one", "one!", ...alone];
   expect(await says((place: object) => place)).toEqual(all);
-  type Place = ReturnType<ReturnType<typeof home>["place"]>;
   for (const wrong of [
     (place: Place) => ({ ...place, end_byte_offset: place.end_byte_offset - 1 }), (place: Place) => ({ ...place, end_byte_offset: place.end_byte_offset + 9_999 }), (place: Place) => ({ ...place, end_ordinal_exclusive: place.end_ordinal_exclusive - 1 }),
     (place: Place) => ({ ...place, end_ordinal_exclusive: -1 }), (place: Place) => ({ ...place, end_byte_offset: "12" }), (place: Place) => ({ ...place, end_byte_offset: 1e300 }), (place: Place) => ({ ...place, thread_id: "../../etc" }), (place: Place) => ({ ...place, thread_id: OTHER }),

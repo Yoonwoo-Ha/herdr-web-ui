@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Records, Running } from "../agent.ts";
 import { type Home, homesFor } from "../homes.ts";
+import { withoutMemories } from "./memories.ts";
 import { modelOf } from "./models.ts";
 import { goalIn, type Json, jsonlRecords, newestOf, patched, pictureOf, picturesOf, planOf, titled, type Told, unescaped } from "../jsonl.ts";
 import { readStore } from "../stores.ts";
@@ -146,10 +147,6 @@ function helpingBy(at: number | null, { tool, prompt, receiver_agents: agents, a
 
 const planning = (mode: unknown): Told[] => typeof mode === "string" ? [{ type: "runs", runs: { plans: mode === "plan" } }] : [];
 const turnIs = (over: boolean): Told => ({ type: "runs", runs: { over } });
-
-/** Which of its memories an answer used is for itself, and its own screen leaves that out; in code it is somebody's word. */
-const MEMORIES = /(`+)[^]*?\1(?!`)|<oai-mem-citation>[^]*?(?:<\/oai-mem-citation>|$)/g;
-const withoutMemories = (text: string): string => text.includes("<oai-mem-citation>") ? text.replace(MEMORIES, (part) => part.startsWith("`") ? part : "") : text;
 
 /** "try again at 10:58 PM.", or "at Dec 29th, 2026 1:54 PM." where that is on another day, as the clock of this PC has it. */
 function opensAt(words: string, at: number | null): number | null {

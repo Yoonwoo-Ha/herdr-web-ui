@@ -318,6 +318,14 @@ export class Limits {
     await this.whole();
   }
 
+  /** Leaves the maker of this account alone from now on for so long, as it wants. */
+  #rest(id: string, ms: number): void {
+    const known = this.#known.get(id), until = Date.now() + ms;
+    if (!known || ms === 0) return;
+    Object.assign(known, { next: Math.max(known.next, until), soonest: Math.max(known.soonest, until), backoff: Math.max(known.backoff ?? 0, until) });
+    this.#save();
+  }
+
   /** Tells the log how it stands, once until it stands otherwise. Never a name, an address or a key: only how many. */
   #say(text: string): void {
     if (text !== this.#said) console.warn(`limits: ${text}`);
@@ -435,6 +443,7 @@ export class Limits {
       let problem: Limit["problem"] = null, wait = 0, quiet = 0, backoff = 0, hasNone = false, isRefused = true, renew: string | undefined;
       for (const source of sources) {
         try {
+          let isRead = false;
           const left = await agentOf(agent)!.limits!.read(async (url, headers = {}, body) => {
             check();
             const answer = await source.get(check, url, { accept: "application/json", "user-agent": "ovis", ...headers }, body).catch((error: Error) => {
@@ -448,9 +457,12 @@ export class Limits {
             // also where the reader can do without this answer
             quiet = Math.max(quiet, said);
             backoff = Math.max(backoff, said);
+            // it did not wait for this one, and what it told is known by now
+            if (isRead) this.#rest(id, said);
             const { revoked } = agentOf(agent)!.limits!, kind = problemOf(answer.status, !revoked || (answer.status === 403 && revoked.test(await answer.text().catch(() => ""))));
             throw new Fault(source.hub && kind === "signed_out" ? "hub_signed_out" : kind, Math.max(FRESH_MS, said), said, answer.status);
           }, { ...source.account, ids: source.names }, check);
+          isRead = true;
           // this key has none of it, and another one of the same account may
           if (!left) { hasNone = true; if (quiet > SOON_MS) break; continue; }
           const { name, ids, ...numbers } = left;
