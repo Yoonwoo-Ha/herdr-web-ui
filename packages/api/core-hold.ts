@@ -101,8 +101,10 @@ export class Holds {
       const now = await this.#look(terminal);
       if (!now.lives || now.made !== (this.#wide.get(terminal)?.made ?? now.made)) this.#forget(terminal);
       else if (had && had.columns >= WIDE && !same(this.#wide.get(terminal) ?? null, had)) this.#note(terminal, { ...had, made: now.made });
-      const wide = this.#wide.get(terminal);
-      if (wide) await this.#hold(terminal, wide);
+      const wide = this.#wide.get(terminal), held = this.#held.get(terminal)?.grid ?? null;
+      // who only looked leaves the order of the holds as it is: a new one would come before what another Ovis left since
+      if (!had && wide && same(held, wide)) return;
+      if (wide && (had || same(held, now))) await this.#hold(terminal, wide);
       else this.#drop(terminal);
     });
   }

@@ -748,6 +748,24 @@ it.skipIf(!core.here)("herdr-core: keeps the width of what nobody looks at for t
   viewer.leave();
 }, 30_000);
 
+it.skipIf(!core.here)("herdr-core: leaves the width that another Ovis left last as one who only looked here goes", async () => {
+  await using live = await core.start();
+  const pane = await live.open(live.root, ["sh"]), size = async (): Promise<string> => { const { cols, rows } = await ask(live.socket, "terminal.get", { terminal: pane }) as { cols: number; rows: number }; return `${cols}x${rows}`; };
+  const here = new Terminals(live.runtimeOfAnother!(), new Turns()), there = new Terminals(live.runtimeOfAnother!(), new Turns());
+  for (const [terminals, columns, rows] of [[here, "159", "50"], [there, "130", "40"]] as const) {
+    const one = look(terminals, pane, { fit: "always", columns, rows });
+    expect(await one.size()).toBe(`${columns}x${rows}`);
+    one.leave();
+    await Bun.sleep(300);
+    expect(await size()).toBe(`${columns}x${rows}`);
+  }
+  const guest = look(here, pane);
+  expect(await guest.size()).toBe("130x40");
+  guest.leave();
+  await Bun.sleep(500);
+  expect(await size()).toBe("130x40");
+}, 30_000);
+
 it.skipIf(!core.here)("herdr-core: leaves the size to whoever has it on the PC, where a phone wants it only as long as nobody does", async () => {
   await using live = await core.start();
   const pane = await live.open(live.root, ["sh"]), terminals = new Terminals(live.runtime, new Turns()), phone = look(terminals, pane, { columns: "50", rows: "20", fit: "alone" });

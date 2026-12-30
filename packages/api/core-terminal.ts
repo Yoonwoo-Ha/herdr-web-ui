@@ -67,8 +67,7 @@ export function coreTerminal(socket: string, terminal: string, now: Grid, wanted
     });
   /** The one that types and has the size that is wanted. */
   const sized = async (size: Grid): Promise<Channel> => {
-    given = left = size;
-    holds.had(terminal, size);
+    given = size;
     if (!hand) {
       const lost = (): void => { if (hand === mine) hand = undefined; };
       const mine = hand = attachment(size, false, lost);
@@ -76,6 +75,9 @@ export function coreTerminal(socket: string, terminal: string, now: Grid, wanted
     }
     const channel = await hand;
     channel.send(RESIZE, sizeOf(size));
+    // not before: where nobody may attach the terminal never has it
+    left = size;
+    holds.had(terminal, size);
     return channel;
   };
   const type = async (bytes: Uint8Array): Promise<void> => {
