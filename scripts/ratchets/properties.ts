@@ -2,7 +2,8 @@
  * A property (fast-check, `*.property.test.ts`) states the rule that a fixed bug broke, for every input of its kind, and
  * names the pull requests of the fix. When the screens were written anew for 0.6.0 more than a hundred fixed bugs came
  * back, and every test of theirs stayed green: it tested code that the new screens never load. So a change may neither
- * drop a property nor leave it behind: each tests something that the screens load, or that answers them.
+ * drop a property nor leave it behind: each tests something that the screens load, or that answers them. What is drawn, or
+ * who has the keyboard, a walk through the built screens says instead (apps/web/ways), with the fix in its name too.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -23,7 +24,9 @@ export type PropertyRecord = {
   over: Readonly<Record<string, string>>;
 };
 
-const PROPERTY_TEST = /\.property\.test\.tsx?$/;
+export const PROPERTY_TEST = /\.property\.test\.tsx?$/;
+/** The files of walks, as apps/web/ways/all.ts gathers them. */
+export const WALKS = /^apps\/web\/ways\/ways[^/]*(?<!\.test)\.ts$/;
 /** What only tests load: a property may come to its subject by way of it. */
 const TEST_SIDE = /(?:[.-](?:test|fixture|fake|test-support|test-helpers)|^test-[\w-]+)\.tsx?$/;
 const FIX = /#\d+|commit [\da-f]{7,40}/g;
@@ -59,31 +62,53 @@ export function testNames(file: string, text: string): string[] {
   return names;
 }
 
+/** The names of the walks that a file gives out, as they are written: each stands before an object with its `walk`. */
+export function walkNames(file: string, text: string): string[] {
+  const source = parseSourceFile(file, text), names: string[] = [];
+  const isWalk = (node: ts.Node | undefined): boolean => node !== undefined && ts.isObjectLiteralExpression(node) && node.properties.some((one) => "name" in one && one.name?.getText(source) === "walk");
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && isWalk(node.initializer)) names.push(node.name.getText(source));
+    if (ts.isArrayLiteralExpression(node) && isWalk(node.elements[1])) names.push(node.elements[0]!.getText(source));
+    node.forEachChild(visit);
+  };
+  for (const one of source.statements) if (ts.isVariableStatement(one) && one.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword)) {
+    for (const given of one.declarationList.declarations) if (/(?:^|_)WAYS$/.test(given.name.getText(source))) visit(given);
+  }
+  return names;
+}
+
 /** The fixes that these names hold, as `#4533` or `commit 8d5c8e0cb0`: only what stands in parentheses by itself says so. */
 export const fixesIn = (names: readonly string[]): Set<string> => new Set(names.flatMap((name) => name.match(FIXES) ?? []).flatMap((group) => group.match(FIX)!));
 
 export type Held = ReadonlyMap<string, readonly string[]>;
-/** Each fix with the files whose properties hold it. */
-export function heldBy(texts: Iterable<readonly [file: string, text: string]>): Held {
+/** Each fix with the files whose properties hold it, or whose walks do. */
+export function heldBy(texts: Iterable<readonly [file: string, text: string]>, names = testNames): Held {
   const held = new Map<string, string[]>();
-  for (const [file, text] of texts) for (const fix of fixesIn(testNames(file, text))) held.set(fix, [...held.get(fix) ?? [], file]);
+  for (const [file, text] of texts) for (const fix of fixesIn(names(file, text))) held.set(fix, [...held.get(fix) ?? [], file]);
   return held;
 }
 
-/** The fixes that had a property and have none now, but for those that are over. */
-export const gone = (now: Held, before: Held, over: PropertyRecord["over"]): string[] =>
-  [...before].flatMap(([fix, files]) => now.has(fix) || Object.hasOwn(over, fix) ? [] : [`${fix}: its property stood in ${files.join(", ")}`]);
+/** The fixes that had a property, or a walk, and have none now, but for those that are over. */
+export const gone = (now: Held, before: Held, over: PropertyRecord["over"], what = "property"): string[] =>
+  [...before].flatMap(([fix, files]) => now.has(fix) || Object.hasOwn(over, fix) ? [] : [`${fix}: its ${what} stood in ${files.join(", ")}`]);
 
-export const propertyTests = (root: string = repo): string[] =>
-  [...new Bun.Glob("{apps,packages}/**/*.property.test.{ts,tsx}").scanSync({ cwd: root })].map((file) => file.replaceAll("\\", "/")).filter((file) => !file.includes("node_modules/")).sort();
+const listed = (glob: string, root: string): string[] =>
+  [...new Bun.Glob(glob).scanSync({ cwd: root })].map((file) => file.replaceAll("\\", "/")).filter((file) => !file.includes("node_modules/")).sort();
+export const propertyTests = (root: string = repo): string[] => listed("{apps,packages}/**/*.property.test.{ts,tsx}", root);
+export const walks = (root: string = repo): string[] => listed("apps/web/ways/ways*.ts", root).filter((file) => WALKS.test(file));
 const textOf = (file: string, root: string): string => readFileSync(join(root, file), "utf8");
 
-/** The property tests of a commit with their text. One that did not change is not asked of git again. */
-export function propertiesAt(base: string, root: string = repo): [string, string][] {
-  const listed = gitIn(root, "ls-tree", "-r", "-z", "--name-only", base), same = gitIn(root, "diff", "--name-only", "-z", "--no-renames", base);
-  if (listed.status !== 0 || same.status !== 0) throw new Error(`git could not list the properties of ${base}: ${listed.stderr || same.stderr}`);
+/** The property tests of a commit with their text, or its walks. One that did not change is not asked of git again. */
+export function textsAt(base: string, which: RegExp = PROPERTY_TEST, root: string = repo): [string, string][] {
+  const all = gitIn(root, "ls-tree", "-r", "-z", "--name-only", base), same = gitIn(root, "diff", "--name-only", "-z", "--no-renames", base);
+  if (all.status !== 0 || same.status !== 0) throw new Error(`git could not list the properties of ${base}: ${all.stderr || same.stderr}`);
   const changed = new Set(same.stdout.split("\0"));
-  return listed.stdout.split("\0").filter((file) => PROPERTY_TEST.test(file)).map((file) => [file, changed.has(file) ? atBase(base, file, root) ?? "" : textOf(file, root)]);
+  return all.stdout.split("\0").filter((file) => which.test(file)).map((file) => {
+    const text = changed.has(file) ? atBase(base, file, root) : textOf(file, root);
+    // what it held would else be lost without a word
+    if (text === null) throw new Error(`git could not show ${file} at ${base}`);
+    return [file, text];
+  });
 }
 
 /** The files of the repository that `file` loads by its own words. */

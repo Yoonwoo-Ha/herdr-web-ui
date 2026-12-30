@@ -96,7 +96,8 @@ the top of [scripts/send-conformance.ts](scripts/send-conformance.ts). Native Wi
   [fast-check](packages/protocol/property.test-helpers.ts). It states the rule that the bug broke, for every input of its
   kind, holds the bug itself as an example, and names the pull request: `(#4533)`. It stays for good. When you write code
   anew, write its properties for the new code too: [this check](scripts/ratchets/properties.ts) refuses a change that
-  drops one, or leaves it on code that no screen loads.
+  drops one, or leaves it on code that no screen loads. Where a bug is only in what is drawn, or in who has the keyboard,
+  a walk through the built screens ([apps/web/ways](apps/web/ways/ways.ts)) holds it in the same way, with the number in its name.
 - Cover HTTP and WebSocket changes on both sides of the [protocol](packages/protocol/protocol.ts).
   Use [contract tests](apps/host/api.contract.test.ts) for live endpoints.
 - Plan [stored-format changes](docs/development.md#stored-format-changes) so a rollback works.

@@ -8,7 +8,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { repo, resolveSource } from "../source-scan.ts";
 
-export const gitIn = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8" });
+/** All that git says, however much: without a word of it Node ends whatever says more than 1 MB, and some files here are longer. */
+export const gitIn = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: Infinity });
 
 /** A git listing a move is told from that git could not give: what moved cannot be known, so nothing is judged from it. */
 export class GitError extends Error {}
