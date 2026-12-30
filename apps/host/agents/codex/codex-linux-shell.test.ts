@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { tempFolders } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { firstLine } from "../../platform/process.test-helpers.ts";
 import { paneCodexHomePlaced } from "./codex.ts";
 import { linuxShellCodex, type LinuxProcReader } from "../../herdr-core/codex-startup.ts";
 import { codexProcessesOf } from "./codex-processes.ts";
@@ -327,20 +328,6 @@ afterEach(async () => {
   newDir.removeAll();
 });
 
-async function firstLine(stdout: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stdout.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    while (!text.includes("\n")) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally { reader.releaseLock(); }
-  return text.trim();
-}
-
 describe.skipIf(process.platform !== "linux")("Linux shell_pid fallback on real PTY processes", () => {
   it("resolves a directly launched hidden Codex when foreground_processes is empty (Case A)", async () => {
     const root = newDir("ovis-codex-linux-direct-");
@@ -437,7 +424,7 @@ describe.skipIf(process.platform !== "linux")("Linux shell_pid fallback on real 
     ].join("\n"), codexArgv0], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     spawned.push(harness);
 
-    const [shellPid, codexPid] = (await firstLine(harness.stdout)).split(" ").map(Number);
+    const [shellPid, codexPid] = (await firstLine(harness.stdout)).trim().split(" ").map(Number);
     expect(Number.isSafeInteger(shellPid) && shellPid! > 1).toBe(true);
     expect(Number.isSafeInteger(codexPid) && codexPid! > 1).toBe(true);
 

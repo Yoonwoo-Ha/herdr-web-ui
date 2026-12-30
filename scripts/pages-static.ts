@@ -15,7 +15,6 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
-import type { Route } from "playwright-core";
 
 export interface RedirectRule { from: RegExp; to: string; status: number }
 export interface HeaderRule { path: RegExp; set: [string, string][]; unset: string[] }
@@ -179,33 +178,6 @@ export async function pagesResponse(site: PagesSite, request: Request): Promise<
   applyHeaders(site.headers, requested, response.headers);
   if (response.status === 404) response.headers.set("cache-control", "no-store");
   return response;
-}
-
-/** As many redirects as route.fetch follows before it gives up. */
-const REDIRECT_LIMIT = 20;
-
-/**
- * Answers a browser route for the hosted shell from `site` in this process. A `route.fetch` to a local server of the site
- * instead rides Playwright's pooled keep-alive sockets: one the server closes as idle just as a request goes out on it
- * hangs up, the route is never answered, and the page waits on that asset for good. Redirects within the shell
- * (`/s/<id>` to `/s/<id>/`) are followed here as route.fetch followed them: fulfilled as a 3xx, the browser would follow
- * one past the route to the real host. Each Location is read against the address before it; the request fails
- * (`failed`) past REDIRECT_LIMIT, and (`blockedbyclient`) for a Location that does not parse or is on another origin, `//host/path` included.
- * Every request is answered as a GET: a HEAD gets the body, and no other method gets the 405 servePagesSite gives.
- */
-export async function fulfillFromPages(route: Route, site: PagesSite): Promise<void> {
-  let url = new URL(route.request().url());
-  let answer = await pagesResponse(site, new Request(url));
-  for (let hops = 0; ; hops++) {
-    const location = answer.status >= 300 && answer.status < 400 ? answer.headers.get("location") : null;
-    if (location === null) break;
-    const next = URL.parse(location, url);
-    if (next === null || next.origin !== url.origin) return route.abort("blockedbyclient");
-    if (hops === REDIRECT_LIMIT) return route.abort("failed");
-    url = next;
-    answer = await pagesResponse(site, new Request(url));
-  }
-  await route.fulfill({ status: answer.status, headers: Object.fromEntries(answer.headers), body: Buffer.from(await answer.arrayBuffer()) });
 }
 
 export function servePagesSite(dir: string, port = 0, hostname = "127.0.0.1", seen?: (request: Request) => void): ReturnType<typeof Bun.serve> {

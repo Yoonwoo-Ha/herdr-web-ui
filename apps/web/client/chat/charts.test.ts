@@ -7,6 +7,8 @@ it("reads the page that Codex names, with its title and the name of its file", (
   expect(chartOf(`${line({ path: "/shop/out/sales.html", title: " Sales\n of  May " })}\n`)).toEqual({ path: "/shop/out/sales.html", title: "Sales of May", name: "sales.html" });
   expect(chartOf(line({ path: "C:\\shop\\sales.htm", mode: "wide" }))).toEqual({ path: "C:\\shop\\sales.htm", title: null, name: "sales.htm" });
   expect(chartOf(line({ path: "/shop/sales.html", title: "sales.html" }))?.title).toBeNull();
+  expect(chartOf(line({ path: "/shop/sales.html", title: "\u200B\u202E" }))?.title).toBeNull();
+  expect(chartOf(line({ path: "/shop/sales.html", title: "t".repeat(200) }))?.title).toHaveLength(120);
 });
 
 it("shows no sign that turns a name round, and the end of a long one", () => {

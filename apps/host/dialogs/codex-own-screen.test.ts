@@ -17,12 +17,12 @@ describe("codexOwnScreenOpen", () => {
   it("reads every recorded screen of Codex 0.163: a list, a field, the status line's editor and the pager are open, the composer is not", () => {
     const read = Object.fromEntries(readdirSync(RECORDED).filter((file) => file.endsWith(".ansi")).sort()
       .map((file) => [file.replace(/\.ansi$/, ""), codexOwnScreenOpen(stripVTControlCharacters(readFileSync(join(RECORDED, file), "utf8")))]));
-    // open, at 120 and at 40 columns; Escape leaves the /diff pager up (`diff-closed`), q closes it (`diff-closed-q`)
+    // open, at 120 and at 40 columns; Escape leaves the /diff pager unchanged, q closes it (`diff-closed-q`)
     const open = ["cd-untrusted-repo-open", "diff-open", "permissions-open", "rename-open", "statusline-open", "theme-open"].flatMap((name) => [`${name}-120`, `${name}-40`]);
-    expect(Object.keys(read).filter((name) => read[name]).sort()).toEqual([...open, "diff-closed-120"].sort());
+    expect(Object.keys(read).filter((name) => read[name]).sort()).toEqual(open.sort());
     // the composer at rest, after each screen closed, and with a draft in it (/mention leaves `@`)
     expect(Object.keys(read).filter((name) => !read[name]).sort()).toEqual(["cd-untrusted-repo-closed-120", "diff-closed-q-120", "diff-closed-q-40", "mention-closed-120",
-      "permissions-closed-120", "permissions-closed-40", "permissions-idle-120", "permissions-idle-40", "rename-closed-40"]);
+      "permissions-closed-40", "permissions-idle-120", "permissions-idle-40", "rename-closed-40"]);
   });
 
   it("reads every recorded screen of Codex 0.167, at 100 and at 40 columns", () => {

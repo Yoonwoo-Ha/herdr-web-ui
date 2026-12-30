@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { evaluateKeyboardEvent } from "./terminalInput/keyboard.ts";
-import { altOtherKeySequence, clipboardKey, physicalKey, controlCode, ctrlEnterSequence, mirroredCtrlEnterKey, keySequence, modifyOtherKeysLevel, sanitizeKeyBarExtras, navigationSequence, terminalChord, twoSetKey, twoSetChord, keyFromData, NO_MODIFIER_LATCH, NO_STICKY_MODIFIERS, releaseLatched, stepModifier } from "./keys.ts";
+import { altOtherKeySequence, clipboardKey, controlCode, ctrlEnterSequence, keySequence, modifyOtherKeysLevel, sanitizeKeyBarExtras, navigationSequence, twoSetKey, keyFromData, NO_MODIFIER_LATCH, releaseLatched, stepModifier } from "./keys.ts";
 
 describe("clipboardKey", () => {
   it("recognizes native Ctrl+C/V on Korean and Russian layouts without replacing Latin layout letters", () => {
@@ -15,59 +15,15 @@ describe("clipboardKey", () => {
   });
 });
 
-describe("physicalKey", () => {
-  it("names a non-Latin layout's letter by its position and keeps a Latin layout's own", () => {
-    expect(physicalKey("ㅊ", "KeyC")).toBe("c");
-    expect(physicalKey("с", "KeyC")).toBe("c");
-    expect(physicalKey("ㅉ", "KeyC")).toBe("c");
-    expect(physicalKey("j", "KeyC")).toBe("j");
-    expect(physicalKey("C", "KeyC")).toBe("C");
-    expect(physicalKey("!", "Digit1")).toBe("!");
-    expect(physicalKey("ArrowLeft", "ArrowLeft")).toBe("ArrowLeft");
-    expect(physicalKey("한", "KeyG")).toBe("g");
-  });
-});
-
-describe("terminalChord", () => {
-  it("combines held modifiers with optional navigation and symbol keys", () => {
+describe("navigationSequence", () => {
+  it("encodes navigation keys with the held modifiers", () => {
     const held = { ctrl: true, alt: true, shift: true };
-    for (const [key, name] of [["pipe", "|"], ["tilde", "~"], ["slash", "/"], ["BackTab", "tab"]]) {
-      expect(terminalChord(key!, held)).toBe(`ctrl+alt+shift+${name}`);
+    for (const [key, sequence] of [["Home", "\x1b[1;8H"], ["End", "\x1b[1;8F"], ["PageUp", "\x1b[5;8~"], ["PageDown", "\x1b[6;8~"], ["Delete", "\x1b[3;8~"]] as const) {
+      expect(navigationSequence(key, held)).toBe(sequence);
     }
-    for (const [key, sequence] of [["Home", "\x1b[1;8H"], ["End", "\x1b[1;8F"], ["PageUp", "\x1b[5;8~"], ["PageDown", "\x1b[6;8~"]]) {
-      expect(terminalChord(key!, held)).toBeNull();
-      expect(navigationSequence(key!, held)).toBe(sequence!);
-    }
-    expect(terminalChord("BackTab", { ctrl: true, alt: false, shift: false })).toBe("ctrl+shift+tab");
-  });
-  it("preserves every combination for cursor keys, letters and symbols", () => {
-    for (let mask = 0; mask < 8; mask++) {
-      const modifiers = { ctrl: !!(mask & 4), alt: !!(mask & 2), shift: !!(mask & 1) };
-      const prefix = [modifiers.ctrl && "ctrl", modifiers.alt && "alt", modifiers.shift && "shift"].filter(Boolean).join("+");
-      for (const [key, name] of [["ArrowLeft", "left"], ["a", "a"], ["я", "я"], ["!", "!"], ["+", "plus"], [" ", "space"], ["Enter", "enter"], ["Tab", "tab"]]) {
-        expect(terminalChord(key!, modifiers)).toBe((prefix ? prefix + "+" : "") + name);
-      }
-    }
-  });
-  it("rejects text blocks and unidentified hardware keys", () => {
-    for (const key of ["Dead", "Unidentified", "paste me", "constructor", "toString", "__proto__", "\x03", ""]) {
-      expect(terminalChord(key, { ctrl: true, alt: true, shift: true })).toBeNull();
-    }
-  });
-  it("combines intrinsic control buttons with held Alt and Shift", () => {
     const alt = { ctrl: false, alt: true, shift: false };
-    expect(terminalChord("ctrl-d", alt)).toBe("ctrl+alt+d");
-    expect(terminalChord("ctrl-z", { ...alt, shift: true })).toBe("ctrl+alt+shift+z");
-    expect(terminalChord("ctrl-c", { ctrl: false, alt: false, shift: false })).toBe("ctrl+c");
-  });
-  it("keeps the existing Alt editing sequences and supports combined attach navigation", () => {
-    const alt = { ctrl: false, alt: true, shift: false };
-    for (const key of ["Delete", "Insert"] as const) {
-      expect(terminalChord(key, alt)).toBeNull();
-    }
     expect(navigationSequence("Delete", alt)).toBe("\x1b[3;3~");
     expect(navigationSequence("Insert", alt)).toBe("\x1b[2;3~");
-    expect(navigationSequence("Delete", { ctrl: true, alt: true, shift: true })).toBe("\x1b[3;8~");
     expect(navigationSequence("Insert", { ctrl: true, alt: false, shift: false })).toBe("\x1b[2;5~");
   });
 });
@@ -212,22 +168,6 @@ describe("altOtherKeySequence", () => {
   });
 });
 
-describe("mirroredCtrlEnterKey", () => {
-  it("sends a mirrored pane's Ctrl+Enter as herdr's key, which herdr encodes in the program's own mode (#924)", () => {
-    expect(mirroredCtrlEnterKey(true, 0)).toBe("ctrl+enter");
-  });
-
-  it("leaves an attached pane's Ctrl+Enter to xterm and to what its stream asked for", () => {
-    expect(mirroredCtrlEnterKey(false, 0)).toBeNull();
-    expect(mirroredCtrlEnterKey(false, 2)).toBeNull();
-  });
-
-  it("does not name a Windows control session's Ctrl+Enter: herdr types the name there as a plain CR", () => {
-    expect(mirroredCtrlEnterKey(true, 0, true)).toBeNull();
-    expect(mirroredCtrlEnterKey(true, 0, false)).toBe("ctrl+enter");
-  });
-});
-
 describe("key bar modifier latch", () => {
   it("steps one modifier off, once, locked and off again, leaving the others", () => {
     const once = stepModifier(NO_MODIFIER_LATCH, "ctrl");
@@ -248,19 +188,12 @@ describe("key bar modifier latch", () => {
   });
 });
 
-describe("twoSetKey and twoSetChord", () => {
-  it("maps standard Korean 2-set jamo to QWERTY chords and rejects syllables or non-2-set letters", () => {
-    const ctrl = { ...NO_STICKY_MODIFIERS, ctrl: true };
-    const alt = { ...NO_STICKY_MODIFIERS, alt: true };
+describe("twoSetKey", () => {
+  it("maps standard Korean 2-set jamo to QWERTY keys and rejects syllables or non-2-set letters", () => {
     expect(twoSetKey("ㅊ")).toBe("c");
     expect(twoSetKey("ㅍ")).toBe("v");
     expect(twoSetKey("ㅃ")).toBe("Q");
     expect(twoSetKey("한")).toBeUndefined();
     expect(twoSetKey("ㆍ")).toBeUndefined();
-    expect(twoSetChord("ㅊ", ctrl)).toBe("ctrl+c");
-    expect(twoSetChord("ㅍ", ctrl)).toBe("ctrl+v");
-    expect(twoSetChord("ㅠ", alt)).toBe("alt+b");
-    expect(twoSetChord("ㅃ", ctrl)).toBe("ctrl+shift+q");
-    expect(twoSetChord("한", ctrl)).toBeNull();
   });
 });

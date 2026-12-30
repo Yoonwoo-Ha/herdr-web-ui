@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { finalStep, HERDR_MOUSE_SCROLL_LINES, mirrorWheelReports, wheelSteps } from "./wheelSteps.ts";
+import { finalStep, HERDR_MOUSE_SCROLL_LINES, wheelSteps } from "./wheelSteps.ts";
 
 function reports(moves: number[], cellHeight: number): number {
   let pixels = 0;
@@ -13,16 +13,8 @@ function reports(moves: number[], cellHeight: number): number {
 }
 
 describe("wheelSteps", () => {
-  test("a fast swipe sends as many reports as a slow drag over the same distance", () => {
-    const fast = reports(Array(5).fill(60), 20);
-    const slow = reports(Array(30).fill(10), 20);
-    expect(fast).toBe(slow);
-    expect(fast).toBe(5);
-  });
-
-  test("the report count follows finger travel, not the number of moves", () => {
-    expect(reports([300], 20)).toBe(5);
-    expect(reports(Array(300).fill(1), 20)).toBe(5);
+  test("the same travel sends the same number of reports at any finger speed", () => {
+    for (const moves of [1, 5, 30, 300]) expect(reports(Array(moves).fill(300 / moves), 20)).toBe(5);
   });
 
   test("steps keep the direction and the rest carries to the next move", () => {
@@ -58,31 +50,5 @@ describe("finalStep", () => {
   test("an unlaid-out terminal makes no step", () => {
     expect(finalStep(36, 0)).toBe(0);
     expect(finalStep(Number.NaN, 60)).toBe(0);
-  });
-});
-
-describe("mirrorWheelReports", () => {
-  test("sends a shell, any other agent and an attached pane nothing", () => {
-    for (const agent of [null, undefined, "", "claude", "codex", "omo"]) expect(mirrorWheelReports(true, agent, 3, 80, 24)).toBeNull();
-    expect(mirrorWheelReports(false, "pi", 3, 80, 24)).toBeNull();
-    expect(mirrorWheelReports(true, "pi", 0, 80, 24)).toBeNull();
-  });
-
-  test("sends pi on a mirror one SGR wheel report per herdr scroll step, at the grid's centre", () => {
-    expect(mirrorWheelReports(true, "pi", 3, 80, 24)).toBe("\x1b[<64;40;12M");
-    expect(mirrorWheelReports(true, "pi", -6, 81, 25)).toBe("\x1b[<65;41;13M".repeat(2));
-    expect(mirrorWheelReports(true, "pi", 1, 0, 0)).toBe("\x1b[<64;1;1M");
-  });
-
-  test("sends pi run by a launcher the same reports", () => {
-    expect(mirrorWheelReports(true, "gentle-shell", 3, 80, 24)).toBe("\x1b[<64;40;12M");
-  });
-
-  test("sends Claude Code on herdr's Windows control session one report per herdr scroll step, and no one else there", () => {
-    expect(mirrorWheelReports(true, "claude", 3, 80, 24, true)).toBe("\x1b[<64;40;12M");
-    expect(mirrorWheelReports(true, "claude", -6, 81, 25, true)).toBe("\x1b[<65;41;13M".repeat(2));
-    for (const agent of [null, undefined, "", "codex", "omo"]) expect(mirrorWheelReports(true, agent, 3, 80, 24, true)).toBeNull();
-    expect(mirrorWheelReports(true, "claude", 0, 80, 24, true)).toBeNull();
-    expect(mirrorWheelReports(false, "claude", 3, 80, 24, true)).toBeNull();
   });
 });

@@ -153,6 +153,8 @@ describe("omp Ask cards in the agent's own Markdown (#1644)", () => {
       expect(cardDrawn(`Which one?\n\n\`\`\`${info}\ngraph TD; A-->B\n\`\`\``, true), info).toBeNull();
     }
     expect(cardDrawn('Which one?\n\n```sh title="run"\nls\n```', true)).toBe("Which one?\nls");
+    const reference = '\uE200visualize\uE202{"path":"/repo/chart.html"}\uE201';
+    expect(cardDrawn(reference, true)).toBe(reference);
 
     const version = "18.12.6";
     const drawnScreen = screen(version, "single", 120);

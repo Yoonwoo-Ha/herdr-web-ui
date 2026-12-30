@@ -2,19 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page, type PageScreenshotOptions } from "playwright-core";
-import { appContext, FIRST_LOAD_TIMEOUT_MS, isBeforeFirstLoad, markFirstLoad } from "./app-context.ts";
+import { appContext } from "./app-context.ts";
 import { chromePath } from "./chrome-path.ts";
-
-export { FIRST_LOAD_TIMEOUT_MS };
-
-export type LocatorWaitState = "attached" | "detached" | "visible" | "hidden";
-
-export interface FirstLoadWaitOptions {
-  readonly waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit" | undefined;
-  readonly waitFor?: string | Locator | undefined;
-  readonly state?: LocatorWaitState | undefined;
-  readonly timeoutMs?: number | undefined;
-}
 
 export interface BrowserPageOptions {
   readonly viewport?: { width: number; height: number } | undefined;
@@ -35,9 +24,6 @@ export interface BrowserPageOptions {
   readonly consoleErrors?: boolean | undefined;
   readonly url?: string | undefined;
   readonly waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit" | undefined;
-  readonly waitForLive?: boolean | string | undefined;
-  readonly waitForLiveState?: LocatorWaitState | undefined;
-  readonly firstLoadTimeoutMs?: number | undefined;
   readonly checkErrors?: boolean | string | undefined;
   readonly beforeGoto?: ((page: Page, context: BrowserContext) => Promise<void>) | undefined;
 }
@@ -62,50 +48,6 @@ export async function saveEvidence(
 ): Promise<void> {
   if (!evidence) return;
   await target.screenshot({ ...options, path: join(evidence, filename) });
-}
-
-export async function waitForAnimations(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.all(
-      document.getAnimations()
-        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-        .map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
-}
-
-export async function waitForFirstLoad(
-  target: Page | Locator,
-  options: {
-    readonly selector?: string | undefined;
-    readonly state?: LocatorWaitState | undefined;
-    readonly timeoutMs?: number | undefined;
-  } = {},
-): Promise<void> {
-  const timeout = options.timeoutMs ?? FIRST_LOAD_TIMEOUT_MS;
-  const locator = "goto" in target ? target.locator(options.selector ?? ".conn-live") : target;
-  await locator.waitFor(options.state ? { state: options.state, timeout } : { timeout });
-}
-
-export async function gotoFirstLoad(
-  page: Page,
-  url: string,
-  options: FirstLoadWaitOptions = {},
-): Promise<void> {
-  const first = isBeforeFirstLoad(page);
-  markFirstLoad(page);
-  const timeout = options.timeoutMs ?? (first ? FIRST_LOAD_TIMEOUT_MS : undefined);
-  const gotoOptions = options.waitUntil !== undefined || timeout !== undefined
-    ? { ...(options.waitUntil ? { waitUntil: options.waitUntil } : {}), ...(timeout !== undefined ? { timeout } : {}) }
-    : undefined;
-  await page.goto(url, gotoOptions);
-  if (options.waitFor !== undefined) {
-    const locator = typeof options.waitFor === "string" ? page.locator(options.waitFor) : options.waitFor;
-    const waitOptions = options.state !== undefined || timeout !== undefined
-      ? { ...(options.state ? { state: options.state } : {}), ...(timeout !== undefined ? { timeout } : {}) }
-      : undefined;
-    await locator.waitFor(waitOptions);
-  }
 }
 
 export async function waitUntil(check: () => boolean | Promise<boolean>, label: string, timeoutMs = 15_000): Promise<void> {
@@ -185,22 +127,7 @@ export async function withBrowserPage<T>(
       });
     }
     if (options.beforeGoto) await options.beforeGoto(page, context);
-    const liveSelector = options.waitForLive
-      ? (typeof options.waitForLive === "string" ? options.waitForLive : ".conn-live")
-      : undefined;
-    if (options.url !== undefined) {
-      await gotoFirstLoad(page, options.url, {
-        waitUntil: options.waitUntil,
-        waitFor: liveSelector,
-        state: options.waitForLiveState,
-        timeoutMs: options.firstLoadTimeoutMs,
-      });
-    } else if (liveSelector !== undefined) {
-      await waitForFirstLoad(page.locator(liveSelector), {
-        state: options.waitForLiveState,
-        timeoutMs: options.firstLoadTimeoutMs,
-      });
-    }
+    if (options.url !== undefined) await page.goto(options.url, options.waitUntil ? { waitUntil: options.waitUntil } : undefined);
     const result = await run({ context, page, errors });
     if (options.checkErrors) {
       const label = typeof options.checkErrors === "string" ? `${options.checkErrors}: no page errors` : "no page errors";

@@ -87,6 +87,30 @@ const secondLook: [string, () => void][] = [
   }],
 ];
 
+function threadLockTests() {
+  it("finds the thread its home's server holds, by a cut ID as by a whole one", async () => {
+    expect(await shown(thread)).toBe(file(thread));
+    expect(await shown(cut)).toBe(file(thread));
+    expect(looks, "the locks are looked at again after the store").toBe(2);
+    expect(await shown(thread.slice(0, 17) + "…")).toBeNull();
+  });
+
+  it.each(lockCases)("%s", async (_name, arrange, whole, start) => {
+    arrange();
+    expect(await shown(thread) !== null).toBe(whole);
+    expect(await shown(cut) !== null).toBe(start);
+  });
+
+  it.each(secondLook)("looks again after the store was read: %s", async (_name, change) => {
+    for (const item of [thread, cut]) {
+      births.set(DAEMON, 2000);
+      locks = [{ id: thread, pid: DAEMON }];
+      meanwhile = change;
+      expect(await shown(item), item).toBeNull();
+    }
+  });
+}
+
 describe.skipIf(platform === "win32")("on macOS", () => {
   let listening: { stop: (close: boolean) => void };
   /** every unix socket: `bound` ones have a vnode, and an accepted one carries its listener's path */
@@ -132,18 +156,7 @@ describe.skipIf(platform === "win32")("on macOS", () => {
     pretend("darwin");
   });
 
-  it("finds the thread its home's server holds, by a cut ID as by a whole one", async () => {
-    expect(await shown(thread)).toBe(file(thread));
-    expect(await shown(cut)).toBe(file(thread));
-    expect(looks, "the locks are looked at again after the store").toBe(2);
-    expect(await shown(thread.slice(0, 17) + "…")).toBeNull();
-  });
-
-  it.each(lockCases)("%s", async (_name, arrange, whole, start) => {
-    arrange();
-    expect(await shown(thread) !== null).toBe(whole);
-    expect(await shown(cut) !== null).toBe(start);
-  });
+  threadLockTests();
 
   it("does not take a process that only opened the lock file for its holder", async () => {
     locks = [{ id: thread, pid: DAEMON }, { id: thread, pid: OTHER, locked: false }];
@@ -165,15 +178,6 @@ describe.skipIf(platform === "win32")("on macOS", () => {
     arrange();
     expect(await shown(cut)).toBeNull();
     expect(await shown(thread)).toBe(file(thread));
-  });
-
-  it.each(secondLook)("looks again after the store was read: %s", async (_name, change) => {
-    for (const item of [thread, cut]) {
-      births.set(DAEMON, 2000);
-      locks = [{ id: thread, pid: DAEMON }];
-      meanwhile = change;
-      expect(await shown(item), item).toBeNull();
-    }
   });
 
   it("refuses a cut ID when its server listens on another socket by the second look", async () => {
@@ -201,18 +205,7 @@ describe("on Windows", () => {
     pretend("win32");
   });
 
-  it("finds the thread its home's server has, by a cut ID as by a whole one", async () => {
-    expect(await shown(thread)).toBe(file(thread));
-    expect(await shown(cut)).toBe(file(thread));
-    expect(looks, "the locks are looked at again after the store").toBe(2);
-    expect(await shown(thread.slice(0, 17) + "…")).toBeNull();
-  });
-
-  it.each(lockCases)("%s", async (_name, arrange, whole, start) => {
-    arrange();
-    expect(await shown(thread) !== null).toBe(whole);
-    expect(await shown(cut) !== null).toBe(start);
-  });
+  threadLockTests();
 
   it.each([
     ["a server for another program's pipes", () => { commandLines.set(DAEMON, "codex.exe app-server"); }],
@@ -225,14 +218,5 @@ describe("on Windows", () => {
     arrange();
     expect(await shown(cut)).toBeNull();
     expect(await shown(thread)).toBe(file(thread));
-  });
-
-  it.each(secondLook)("looks again after the store was read: %s", async (_name, change) => {
-    for (const item of [thread, cut]) {
-      births.set(DAEMON, 2000);
-      locks = [{ id: thread, pid: DAEMON }];
-      meanwhile = change;
-      expect(await shown(item), item).toBeNull();
-    }
   });
 });

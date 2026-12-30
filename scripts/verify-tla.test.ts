@@ -61,35 +61,35 @@ describe("verify-tla helpers", () => {
   });
 
   it("classifies passing, broken, and finding configs and rejects malformed ones", () => {
-    expect(classifyConfig("ComposerLease.cfg", "ComposerLease.cfg", ["A", "B"])).toEqual({
+    expect(classifyConfig("Example.cfg", "Example.cfg", ["A", "B"])).toEqual({
       kind: "pass",
-      cfg: "ComposerLease.cfg",
+      cfg: "Example.cfg",
     });
-    expect(classifyConfig("passing-marked.cfg", "ComposerLease.cfg", ["A"])).toEqual({
+    expect(classifyConfig("passing-marked.cfg", "Example.cfg", ["A"])).toEqual({
       kind: "pass",
       cfg: "passing-marked.cfg",
     });
-    expect(classifyConfig("broken-lease.cfg", "ComposerLease.cfg", ["SentAtMostOnce"])).toEqual({
+    expect(classifyConfig("broken-lease.cfg", "Example.cfg", ["SentAtMostOnce"])).toEqual({
       kind: "violate",
       cfg: "broken-lease.cfg",
       invariant: "SentAtMostOnce",
     });
-    expect(classifyConfig("finding-expired.cfg", "ComposerLease.cfg", ["SentAtMostOnce"])).toEqual({
+    expect(classifyConfig("finding-expired.cfg", "Example.cfg", ["SentAtMostOnce"])).toEqual({
       kind: "violate",
       cfg: "finding-expired.cfg",
       invariant: "SentAtMostOnce",
     });
-    expect(() => classifyConfig("broken-two.cfg", "ComposerLease.cfg", ["A", "B"])).toThrow(
+    expect(() => classifyConfig("broken-two.cfg", "Example.cfg", ["A", "B"])).toThrow(
       /must name exactly one invariant/,
     );
-    expect(() => classifyConfig("other.cfg", "ComposerLease.cfg", ["A"])).toThrow(
+    expect(() => classifyConfig("other.cfg", "Example.cfg", ["A"])).toThrow(
       /Unrecognized TLA\+ config name/,
     );
   });
 
   it("evaluates CLI pass and violation outputs accurately", () => {
     const passOk = evaluateRunOutput(
-      { kind: "pass", cfg: "ComposerLease.cfg" },
+      { kind: "pass", cfg: "Example.cfg" },
       0,
       "Model checking completed. No error has been found.\n2456 states generated, 1030 distinct states found, 0 states left on queue.",
     );
@@ -98,7 +98,7 @@ describe("verify-tla helpers", () => {
     expect(passOk.distinctStates).toBe(1030);
 
     const passFail = evaluateRunOutput(
-      { kind: "pass", cfg: "ComposerLease.cfg" },
+      { kind: "pass", cfg: "Example.cfg" },
       12,
       "Error: Invariant SentAtMostOnce is violated.",
     );
@@ -136,14 +136,14 @@ describe("verify-tla helpers", () => {
 
   it("evaluates structured in-process API results accurately", () => {
     const passOk = evaluateApiRunResult(
-      { kind: "pass", cfg: "ComposerLease.cfg" },
+      { kind: "pass", cfg: "Example.cfg" },
       { status: "success", generatedStates: 2456, distinctStates: 1030 },
     );
     expect(passOk.ok).toBe(true);
     expect(passOk.distinctStates).toBe(1030);
 
     const passFail = evaluateApiRunResult(
-      { kind: "pass", cfg: "ComposerLease.cfg" },
+      { kind: "pass", cfg: "Example.cfg" },
       { status: "invariant-violation", violation: { name: "SentAtMostOnce" } },
     );
     expect(passFail.ok).toBe(false);
@@ -222,72 +222,23 @@ describe("verify-tla helpers", () => {
   });
 
   it("parses CLI arguments across --fast, --full, ts, model names, and --engine tlc", () => {
-    expect(parseCliArgs([], 4)).toEqual({
-      suites: ["composer", "pending"],
-      tsModels: MODELS,
-      full: true,
-      engine: "tla-ts",
-      workers: 4,
-      configFilter: null,
-      help: false,
-    });
-    expect(parseCliArgs(["--fast"], 4)).toEqual({
-      suites: ["composer"],
-      tsModels: MODELS.filter(({ slow }) => !slow),
-      full: false,
-      engine: "tla-ts",
-      workers: 4,
-      configFilter: null,
-      help: false,
-    });
-    expect(parseCliArgs(["--full"], 4)).toEqual({
-      suites: ["composer", "pending"],
-      tsModels: MODELS,
-      full: true,
-      engine: "tla-ts",
-      workers: 4,
-      configFilter: null,
-      help: false,
-    });
-    expect(parseCliArgs(["ts"], 4)).toEqual({
-      suites: [],
-      tsModels: MODELS,
-      full: false,
-      engine: "tla-ts",
-      workers: 4,
-      configFilter: null,
-      help: false,
-    });
+    const defaults = { suites: ["pending"], tsModels: MODELS, full: true, engine: "tla-ts", workers: 4, configFilter: null, help: false } as const;
+    for (const args of [[], ["--full"], ["all"]]) expect(parseCliArgs(args, 4)).toEqual(defaults);
+    const ts = { ...defaults, suites: [], full: false };
+    expect(parseCliArgs(["ts"], 4)).toEqual(ts);
+    expect(parseCliArgs(["--fast"], 4)).toEqual({ ...ts, tsModels: MODELS.filter(({ slow }) => !slow) });
     expect(parseCliArgs(["typing-lease", "relay-resume-policy", "typing-lease"], 4)).toEqual({
-      suites: [],
-      tsModels: ["typing-lease", "relay-resume-policy"].map((name) => MODELS.find((model) => model.name === name)!),
-      full: false,
-      engine: "tla-ts",
-      workers: 4,
-      configFilter: null,
-      help: false,
+      ...ts, tsModels: ["typing-lease", "relay-resume-policy"].map((name) => MODELS.find((model) => model.name === name)!),
     });
-    expect(parseCliArgs(["composer", "--workers", "2", "--engine", "tlc", "--config", "broken-lease.cfg"], 4)).toEqual({
-      suites: ["composer"],
-      tsModels: [],
-      full: false,
-      engine: "tlc",
-      workers: 2,
-      configFilter: "broken-lease.cfg",
-      help: false,
+    const tlc = { ...defaults, engine: "tlc", tsModels: [] } as const;
+    expect(parseCliArgs(["--engine", "tlc"], 4)).toEqual(tlc);
+    expect(parseCliArgs(["pending", "--workers", "2", "--engine", "tlc", "--config", "broken-keep-authority.cfg"], 4)).toEqual({
+      ...tlc, full: false, workers: 2, configFilter: "broken-keep-authority.cfg",
     });
-    expect(parseCliArgs(["--engine", "tlc"], 4)).toEqual({
-      suites: ["composer", "pending"],
-      tsModels: [],
-      full: true,
-      engine: "tlc",
-      workers: 4,
-      configFilter: null,
-      help: false,
-    });
+    expect(() => parseCliArgs(["--fast", "--config", "missing.cfg"])).toThrow(/--config requires the pending suite/);
     expect(parseCliArgs(["card-waits", "--full"], 4)).toMatchObject({ suites: [], tsModels: [{ name: "card-waits" }], full: true });
     expect(parseCliArgs(["--fast", "--since", "abc123"], 4)).toMatchObject({ tsModels: MODELS, full: false, since: "abc123" });
-    expect(parseCliArgs(["--fast", "--part", "2/3"], 4)).toMatchObject({ suites: ["composer"], part: { index: 2, total: 3 } });
+    expect(parseCliArgs(["--fast", "--part", "2/3"], 4)).toMatchObject({ suites: [], part: { index: 2, total: 3 } });
     for (const part of ["", "2", "0/3", "4/3", "1/0", "1/3x", "9007199254740993/9007199254740992"]) expect(() => parseCliArgs(["--fast", "--part", part], 4)).toThrow(/--part must be "k\/n"/);
     expect(() => parseCliArgs(["--fast", "--since"], 4)).toThrow(/--since requires a commit/);
     expect(() => parseCliArgs(["--engine", "tlc", "ts"], 4)).toThrow(/checks \.tla specs only/);
@@ -310,16 +261,18 @@ describe("verify-tla helpers", () => {
     }
   });
 
-  it("checks each spec config, model and mutant in one of the parts it is run in", async () => {
+  it("checks a selected config, model and its mutants exactly once across parts", async () => {
     const model = MODELS.find(({ name }) => name === "output-deadlines")!;
+    // Exercise the real runner with a small counterexample. Full verification explores the entire state space.
+    const config = "broken-keep-authority.cfg";
     const outputs = await Promise.all([1, 2, 3].map(async (at) => {
-      const child = Bun.spawn([process.execPath, "scripts/verify-tla.ts", "composer", model.name, "--part", `${at}/3`], { cwd: repo, stdout: "pipe", stderr: "inherit" });
+      const child = Bun.spawn([process.execPath, "scripts/verify-tla.ts", "pending", "--config", config, model.name, "--part", `${at}/3`], { cwd: repo, stdout: "pipe", stderr: "inherit" });
       const output = await new Response(child.stdout).text();
       expect(await child.exited, output).toBe(0);
       return output;
     }));
     const checked = outputs.flatMap((output) => [...output.matchAll(/^ {2}(\S+) +PASS /gm)].map((match) => match[1]!));
-    expect(checked.sort()).toEqual([...loadSuiteExpectations(TLA_SUITES.composer).map(({ cfg }) => cfg), ...tsRuns([model]).map(({ name }) => name)].sort());
+    expect(checked.sort()).toEqual([config, ...tsRuns([model]).map(({ name }) => name)].sort());
   }, 120_000);
 
   it("fails before any model runs where it cannot tell what a pull request changed", () => {
@@ -330,14 +283,11 @@ describe("verify-tla helpers", () => {
   });
 
   it("loads and classifies every checked-in TLA+ config cleanly", () => {
-    const composer = loadSuiteExpectations(TLA_SUITES.composer);
-    expect(composer[0]).toEqual({ kind: "pass", cfg: "ComposerLease.cfg" });
-    expect(composer.some((e) => e.kind === "violate" && e.cfg.startsWith("broken-"))).toBe(true);
-    expect(composer.some((e) => e.kind === "violate" && e.cfg.startsWith("finding-"))).toBe(true);
-
     const pending = loadSuiteExpectations(TLA_SUITES.pending);
     expect(pending[0]).toEqual({ kind: "pass", cfg: "PendingLease.cfg" });
     expect(pending.filter((e) => e.kind === "violate").length).toBeGreaterThanOrEqual(10);
+    const parts = [1, 2, 3].map((index) => partOf(pending, { index, total: 3 }));
+    expect(parts.flat().map(({ cfg }) => cfg).sort()).toEqual(pending.map(({ cfg }) => cfg).sort());
   });
 
   it("finds each model by its two files, and refuses one without its data or a mutant, and data without a model", () => withTempDir("ovis-tla-models-", (root) => {

@@ -16,35 +16,28 @@ export async function relayServerTree(dir = process.env["RELAY_E2E_SERVER_DIR"] 
   return { dir: tree, createServer, RelayService };
 }
 
-/** `frame` sees the upstream message without changing it; `sent` sees the browser's message size, `ended` either side closing. */
-export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, frame: (bytes: number, data: string | ArrayBuffer) => void = () => {}, release?: Promise<void>, sent: (bytes: number) => void = () => {}, ended: () => void = () => {}): void {
+/** Forward a browser connection to the local relay. Report a close from either side once. */
+export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, ended: () => void = () => {}): void {
   const queue: (string | Uint8Array<ArrayBuffer>)[] = [];
-  let upstream: WebSocket | null = null;
+  const socket = new WebSocket(address());
   let closed = false;
   ws.onMessage((received) => {
     const message = typeof received === "string" ? received : new Uint8Array(received);
-    sent(typeof message === "string" ? Buffer.byteLength(message) : message.byteLength);
-    if (upstream?.readyState === WebSocket.OPEN) upstream.send(message); else queue.push(message);
+    if (socket.readyState === WebSocket.OPEN) socket.send(message); else queue.push(message);
   });
-  ws.onClose(() => { closed = true; ended(); upstream?.close(); });
-  const start = (): void => {
-    if (closed) return;
-    const socket = new WebSocket(address());
-    socket.binaryType = "arraybuffer";
-    upstream = socket;
-    socket.onopen = () => { for (const message of queue.splice(0)) socket.send(message); };
-    socket.onmessage = (event) => {
-      frame(typeof event.data === "string" ? Buffer.byteLength(event.data) : (event.data as ArrayBuffer).byteLength, event.data);
-      ws.send(typeof event.data === "string" ? event.data : Buffer.from(event.data as ArrayBuffer));
-    };
-    socket.onerror = () => { /* The close event carries the browser's network failure. */ };
-    socket.onclose = (event) => {
-      if (closed) return;
-      ended();
-      const code = [1005, 1006, 1015].includes(event.code) ? 1011 : event.code;
-      // Playwright's WebSocketRoute.close catches its own failure, and an event handler has nobody to wait for it
-      void ws.close({ code, reason: event.reason || "relay connection lost" });
-    };
+  ws.onClose(() => { if (!closed) { closed = true; ended(); socket.close(); } });
+  socket.binaryType = "arraybuffer";
+  socket.onopen = () => { for (const message of queue.splice(0)) socket.send(message); };
+  socket.onmessage = (event) => {
+    ws.send(typeof event.data === "string" ? event.data : Buffer.from(event.data as ArrayBuffer));
   };
-  if (release) void release.then(start); else start();
+  socket.onerror = () => { /* The close event carries the browser's network failure. */ };
+  socket.onclose = (event) => {
+    if (closed) return;
+    closed = true;
+    ended();
+    const code = [1005, 1006, 1015].includes(event.code) ? 1011 : event.code;
+    // Playwright's WebSocketRoute.close catches its own failure, and an event handler has nobody to wait for it
+    void ws.close({ code, reason: event.reason || "relay connection lost" });
+  };
 }

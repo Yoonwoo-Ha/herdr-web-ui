@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createServer, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS } from "./index.ts";
 import { herdrRpc } from "./herdr/client.ts";
+import { TestSocket } from "./platform/websocket.test-helpers.ts";
 import * as herdr from "./herdr/client.ts";
 import { shellRecorder } from "./herdr/pending-input.test-helpers.ts";
 import * as pi from "./agents/pi/pi.ts";
@@ -150,49 +151,12 @@ async function recorder(label: string, program: string, screen = "", env = ""): 
   return { pane: created.root_pane.pane_id, log };
 }
 
-class Socket {
-  readonly seen: any[] = [];
-  private readonly ws: WebSocket;
-  private readonly subscribers = new Set<(message: Record<string, unknown>) => void>();
-  private constructor(url: string) {
-    this.ws = new WebSocket(url);
-    this.ws.addEventListener("message", (event) => {
-      const message: Record<string, unknown> = JSON.parse(String((event as MessageEvent).data));
-      this.seen.push(message);
-      for (const subscriber of this.subscribers) subscriber(message);
-    });
-  }
-  static async connect(port = server.port): Promise<Socket> {
-    const socket = new Socket(`ws://localhost:${port}/ws`);
-    await new Promise<void>((resolve) => socket.ws.addEventListener("open", () => resolve()));
-    await socket.waitFor((message) => message.type === "snapshot");
-    return socket;
-  }
-  async waitFor(predicate: (message: any) => boolean, ms = 15_000): Promise<any> {
-    const found = this.seen.find(predicate);
-    if (found) return found;
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.subscribers.delete(subscriber);
-        reject(new Error(`frame not received within ${ms}ms`));
-      }, ms);
-      const subscriber = (message: Record<string, unknown>) => {
-        if (!predicate(message)) return;
-        clearTimeout(timeout);
-        this.subscribers.delete(subscriber);
-        resolve(message);
-      };
-      this.subscribers.add(subscriber);
-    });
-  }
-  send(message: unknown): void {
-    this.ws.send(JSON.stringify(message));
+class Socket extends TestSocket {
+  static connect(port = server.port): Promise<Socket> {
+    return new Socket(port).ready();
   }
   result(id: number): Promise<any> {
     return this.waitFor((message) => message.type === "submit-result" && message.id === id);
-  }
-  close(): void {
-    this.ws.close();
   }
   /** closes, and resolves once the server has answered the close */
   closed(): Promise<void> {
@@ -224,6 +188,14 @@ async function nameDraft(socket: Socket, draft: string): Promise<void> {
   const id = draftRequestId--;
   socket.send({ type: "submit", id, pane_id: agent.pane, text: "chat message", payload: "chat message" });
   expect(await socket.result(id)).toMatchObject({ ok: false, code: "input_draft", draft });
+}
+
+function mockWrites() {
+  const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
+  const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
+  const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+  const restore = () => { sendKeys.mockRestore(); sendText.mockRestore(); prompt.mockRestore(); };
+  return { prompt, sendText, sendKeys, restore };
 }
 
 function mockClaudeInput(paneId: string, screen: string | (() => string)) {
@@ -840,51 +812,27 @@ describe("WebSocket submit", () => {
     }
   }
 
-  it("refuses an immediate Claude chat send over a live draft without calling agent.prompt or typing", async () => {
+  it.each([
+    ["over a live draft", "❯ still typing", "still typing"],
+    ["in bash mode", "! echo unfinished", undefined],
+  ] as const)("refuses an immediate Claude chat send %s without typing", async (_case, input, draft) => {
     const socket = await Socket.connect();
-    const screen = mockClaudeInput(agent.pane, claudeInputScreen("❯ still typing"));
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const screen = mockClaudeInput(agent.pane, claudeInputScreen(input));
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       socket.send({ type: "submit", id: 27, pane_id: agent.pane, text: "chat message", payload: "chat message" });
-      expect(await socket.result(27)).toMatchObject({
+      const refused = await socket.result(27);
+      expect(refused).toMatchObject({
         ok: false,
         code: "input_draft",
         message: "Claude Code's input box is not empty (a draft, bash mode, or a box that could not be read); send or clear it in the terminal, then send this message",
-        draft: "still typing",
       });
+      expect(refused.draft).toBe(draft);
       expect(prompt).not.toHaveBeenCalled();
       expect(sendText).not.toHaveBeenCalled();
       expect(sendKeys).not.toHaveBeenCalled();
     } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
-      screen.scroll.mockRestore();
-      screen.read.mockRestore();
-      socket.close();
-    }
-  }, 30_000);
-
-  it("refuses an immediate Claude chat send in bash mode", async () => {
-    const socket = await Socket.connect();
-    const screen = mockClaudeInput(agent.pane, claudeInputScreen("! echo unfinished"));
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
-    try {
-      socket.send({ type: "submit", id: 28, pane_id: agent.pane, text: "chat message", payload: "chat message" });
-      const refused = await socket.result(28);
-      expect(refused).toMatchObject({ ok: false, code: "input_draft" });
-      expect(refused.draft).toBeUndefined();
-      expect(prompt).not.toHaveBeenCalled();
-      expect(sendText).not.toHaveBeenCalled();
-      expect(sendKeys).not.toHaveBeenCalled();
-    } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       screen.scroll.mockRestore();
       screen.read.mockRestore();
       socket.close();
@@ -894,9 +842,7 @@ describe("WebSocket submit", () => {
   it("allows an immediate Claude chat send when its input box is empty", async () => {
     const socket = await Socket.connect();
     const screen = mockClaudeInput(agent.pane, claudeInputScreen("❯\u00a0"));
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       socket.send({ type: "submit", id: 29, pane_id: agent.pane, text: "chat message", payload: "chat message" });
       expect(await socket.result(29)).toMatchObject({ ok: true, pane_id: agent.pane });
@@ -904,9 +850,7 @@ describe("WebSocket submit", () => {
       expect(sendText).toHaveBeenCalledWith(...guarded(agent.pane, paste("chat message")));
       expect(sendKeys).toHaveBeenCalledWith(...guarded(agent.pane, ["Enter"]));
     } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       screen.scroll.mockRestore();
       screen.read.mockRestore();
       socket.close();
@@ -924,9 +868,7 @@ describe("WebSocket submit", () => {
   it("refuses an immediate Hermes chat send over text typed into its input, typing nothing", async () => {
     const socket = await Socket.connect();
     const screen = mockClaudeInput(hermes.pane, hermesScreen(HERMES_TYPED));
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       socket.send({ type: "submit", id: 31, pane_id: hermes.pane, text: "PINEAPPLE", payload: "PINEAPPLE" });
       const refused = await socket.result(31);
@@ -937,9 +879,7 @@ describe("WebSocket submit", () => {
       expect(sendText).not.toHaveBeenCalled();
       expect(sendKeys).not.toHaveBeenCalled();
     } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       screen.scroll.mockRestore();
       screen.read.mockRestore();
       socket.close();
@@ -1415,9 +1355,7 @@ describe("WebSocket submit", () => {
     const socket = await Socket.connect();
     let shown = claudeInputScreen("❯ ㅔ");
     const screen = mockClaudeInput(agent.pane, () => shown);
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       await nameDraft(socket, "ㅔ");
       shown = claudeInputScreen("❯ typed since");
@@ -1427,9 +1365,7 @@ describe("WebSocket submit", () => {
       expect(prompt).not.toHaveBeenCalled();
       expect(sendText).not.toHaveBeenCalled();
     } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       screen.scroll.mockRestore();
       screen.read.mockRestore();
       socket.close();
@@ -1439,9 +1375,7 @@ describe("WebSocket submit", () => {
   it("types nothing when the cleared box does not read empty", async () => {
     const socket = await Socket.connect();
     const screen = mockClaudeInput(agent.pane, claudeInputScreen("❯ ㅔ"));
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       await nameDraft(socket, "ㅔ");
       socket.send({ type: "submit", id: 69, pane_id: agent.pane, text: "chat message", payload: "chat message", clear_draft: "ㅔ" });
@@ -1450,9 +1384,7 @@ describe("WebSocket submit", () => {
       expect(prompt).not.toHaveBeenCalled();
       expect(sendText).not.toHaveBeenCalled();
     } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       screen.scroll.mockRestore();
       screen.read.mockRestore();
       socket.close();
@@ -1479,12 +1411,7 @@ describe("WebSocket submit", () => {
   it("clears the chat's own last message Claude put back in its box after a cancel, then sends", async () => {
     const socket = await Socket.connect();
     let shown = claudeInputScreen("❯\u00a0");
-    const originalRead = herdr.paneRead;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
-      const result = await originalRead(options, socketPath);
-      return options.paneId === agent.pane ? { ...result, text: shown } : result;
-    });
-    const scroll = spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
+    const { read, scroll } = mockClaudeInput(agent.pane, () => shown);
     const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
     const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
     const sendKeys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, keys) => {
@@ -1536,12 +1463,7 @@ describe("WebSocket submit", () => {
     };
     const human = { type: "user", origin: { kind: "human" }, message: { role: "user", content: message }, sessionId: session };
     let shown = claudeInputScreen("❯\u00a0");
-    const originalRead = herdr.paneRead;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
-      const result = await originalRead(options, socketPath);
-      return options.paneId === claude.pane ? { ...result, text: shown } : result;
-    });
-    const scroll = spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
+    const { read, scroll } = mockClaudeInput(claude.pane, () => shown);
     const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
     const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
     const sendKeys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, keys) => {
@@ -1597,12 +1519,7 @@ describe("WebSocket submit", () => {
   it("answers a sender that switched to observe while an Esc for Claude's restored copy was on its way with its own refusal", async () => {
     const socket = await Socket.connect();
     let shown = claudeInputScreen("\u276f\u00a0");
-    const originalRead = herdr.paneRead;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
-      const result = await originalRead(options, socketPath);
-      return options.paneId === agent.pane ? { ...result, text: shown } : result;
-    });
-    const scroll = spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
+    const { read, scroll } = mockClaudeInput(agent.pane, () => shown);
     const text = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
     const written: string[][] = [];
     // herdr is reached for the first Esc after the sender switched to watching; herdrRpc asks the guard then
@@ -1636,15 +1553,8 @@ describe("WebSocket submit", () => {
     const hurried = createServer({ port: 0, stateDir: join(root, "push-restored-hurried"), submitDeadlineMs: 1_000 });
     const socket = await Socket.connect(hurried.port);
     let shown = claudeInputScreen("\u276f\u00a0");
-    const originalRead = herdr.paneRead;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
-      const result = await originalRead(options, socketPath);
-      return options.paneId === agent.pane ? { ...result, text: shown } : result;
-    });
-    const scroll = spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const { read, scroll } = mockClaudeInput(agent.pane, () => shown);
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       socket.send({ type: "submit", id: 44, pane_id: agent.pane, text: "chat message", payload: "chat message" });
       expect(await socket.result(44)).toMatchObject({ ok: true });
@@ -1655,9 +1565,7 @@ describe("WebSocket submit", () => {
       expect(prompt).not.toHaveBeenCalled();
       expect(sendText.mock.calls).toEqual([guarded(agent.pane, paste("chat message"))]);
     } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       scroll.mockRestore();
       read.mockRestore();
       socket.close();
@@ -1668,15 +1576,8 @@ describe("WebSocket submit", () => {
   it("still refuses an immediate Claude chat send over a draft that is not the chat's own message", async () => {
     const socket = await Socket.connect();
     let shown = claudeInputScreen("❯\u00a0");
-    const originalRead = herdr.paneRead;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
-      const result = await originalRead(options, socketPath);
-      return options.paneId === agent.pane ? { ...result, text: shown } : result;
-    });
-    const scroll = spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const { read, scroll } = mockClaudeInput(agent.pane, () => shown);
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       socket.send({ type: "submit", id: 42, pane_id: agent.pane, text: "chat message", payload: "chat message" });
       expect(await socket.result(42)).toMatchObject({ ok: true });
@@ -1688,9 +1589,7 @@ describe("WebSocket submit", () => {
       expect(prompt).not.toHaveBeenCalled();
       expect(sendText.mock.calls).toEqual([guarded(agent.pane, paste("chat message"))]);
     } finally {
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       scroll.mockRestore();
       read.mockRestore();
       socket.close();
@@ -1707,9 +1606,7 @@ describe("WebSocket submit", () => {
       if (options.source === "detection") { entered.resolve(); await gate.promise; }
       return { ...result, text: claudeInputScreen("❯\u00a0") };
     });
-    const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
-    const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
-    const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
+    const { prompt, sendText, sendKeys, restore } = mockWrites();
     try {
       socket.send({ type: "submit", id: 31, pane_id: agent.pane, text: "chat message", payload: "chat message" });
       await entered.promise;
@@ -1722,9 +1619,7 @@ describe("WebSocket submit", () => {
       expect(sendKeys).not.toHaveBeenCalled();
     } finally {
       gate.resolve();
-      sendKeys.mockRestore();
-      sendText.mockRestore();
-      prompt.mockRestore();
+      restore();
       read.mockRestore();
       socket.close();
     }
@@ -2294,8 +2189,11 @@ describe("typing without terminal attach, at the edges", () => {
     }
   }, 30_000);
 
-  it("enters no secret for a sender that left and rejoined a mirrored pane another client kept open, while the screen was read", async () => {
-    const bare = createServer({ port: 0, stateDir: join(root, "push-rejoin-secret"), terminalAttach: false });
+  it.each([
+    ["leaves and rejoins the pane", "push-rejoin-secret", "not_attached"],
+    ["switches to observe and back (#589)", "push-role-secret", "read_only"],
+  ] as const)("enters no secret if the sender %s while the screen is read", async (_case, dir, code) => {
+    const bare = createServer({ port: 0, stateDir: join(root, dir), terminalAttach: false });
     const sender = await Socket.connect(bare.port);
     const keeper = await Socket.connect(bare.port);
     const gate = deferred();
@@ -2315,10 +2213,17 @@ describe("typing without terminal attach, at the edges", () => {
       const from = chunks(wrapped).length;
       sender.send({ type: "secret", id: 61, pane_id: wrapped.pane, prompt: "Password:", secret: "sensitive" });
       await entered.promise;
-      sender.send({ type: "detach", pane_id: wrapped.pane });
-      await attached(sender, wrapped.pane);
+      if (code === "not_attached") {
+        sender.send({ type: "detach", pane_id: wrapped.pane });
+        await attached(sender, wrapped.pane);
+      } else {
+        for (const mode of ["observe", "interact"]) {
+          sender.send({ type: "role", mode });
+          await sender.waitFor((message) => message.type === "role-ack" && message.mode === mode);
+        }
+      }
       gate.resolve();
-      expect(await sender.waitFor((message) => message.type === "secret-result" && message.id === 61)).toMatchObject({ ok: false, code: "not_attached" });
+      expect(await sender.waitFor((message) => message.type === "secret-result" && message.id === 61)).toMatchObject({ ok: false, code });
       keeper.send({ type: "submit", id: 62, pane_id: wrapped.pane, text: "two", payload: "two" });
       await keeper.result(62);
       await received(wrapped, from, 1);
@@ -2586,46 +2491,6 @@ describe("typing without terminal attach, at the edges", () => {
     } finally {
       gate.resolve();
       send.mockRestore();
-      sender.close();
-      keeper.close();
-      await bare.stop();
-    }
-  }, 30_000);
-
-  it("enters no secret for a sender that switched to observe and back while the screen was read (#589)", async () => {
-    const bare = createServer({ port: 0, stateDir: join(root, "push-role-secret"), terminalAttach: false });
-    const sender = await Socket.connect(bare.port);
-    const keeper = await Socket.connect(bare.port);
-    const gate = deferred();
-    const entered = deferred();
-    const originalRead = herdr.paneRead;
-    let held = false;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
-      const screen = await originalRead(options, socketPath);
-      if (held || options.paneId !== wrapped.pane || options.source !== "detection" || options.format !== "text") return screen;
-      held = true;
-      entered.resolve();
-      await gate.promise;
-      return { ...screen, text: "Password:" };
-    });
-    try {
-      for (const socket of [keeper, sender]) await attached(socket, wrapped.pane);
-      const from = chunks(wrapped).length;
-      sender.send({ type: "secret", id: 63, pane_id: wrapped.pane, prompt: "Password:", secret: "sensitive" });
-      await entered.promise;
-      sender.send({ type: "role", mode: "observe" });
-      await sender.waitFor((message) => message.type === "role-ack" && message.mode === "observe");
-      sender.send({ type: "role", mode: "interact" });
-      await sender.waitFor((message) => message.type === "role-ack" && message.mode === "interact");
-      gate.resolve();
-      expect(await sender.waitFor((message) => message.type === "secret-result" && message.id === 63)).toMatchObject({ ok: false, code: "read_only" });
-      keeper.send({ type: "submit", id: 64, pane_id: wrapped.pane, text: "two", payload: "two" });
-      await keeper.result(64);
-      await received(wrapped, from, 1);
-      expect(typed(wrapped, from)).toBe("two\r");
-    } finally {
-      gate.resolve();
-      read.mockRestore();
       sender.close();
       keeper.close();
       await bare.stop();

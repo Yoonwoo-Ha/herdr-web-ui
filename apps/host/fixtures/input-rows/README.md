@@ -6,9 +6,6 @@ checks off and no account where it could run without one.
 - `<agent>/<command>-<state>-<cols>.ansi`: one screen as `herdr pane read --format ansi` gave it
   (SGR only, one line per row). States: `idle` before the send, `open` with the command's screen
   up, `closed` after Escape (`closed-q` after `q`), and `typed-autocomplete`.
-- `<agent>/<name>.frames.jsonl`: herdr observe frames (`terminal.frame`) decoded to text, one per
-  line as `{cols, rows, data}`. Each frame is one synchronized-update block, as the attach stream
-  draws it.
 - `<agent>/draft-*`: an agent's own input box for the chat send's draft check (`packages/protocol/input-row.ts`
   `typedDraft`): `draft-empty` at rest, `draft-typed` with `leftover draft` typed, `draft-slash` with
   `/mo` typed and the command list open, and for some agents `draft-lines` or `draft-multiline`.
@@ -19,12 +16,14 @@ checks off and no account where it could run without one.
 
 Redaction keeps every value at its original width so the layout is unchanged: account emails read
 `user@example.test`, account plans `(plan 00)` / `(Demo plan    )`, user and host names `tester0` and
-`host000`, and session, request and agent ids are zeroed. In observe frames an email or id drawn in
-pieces is mapped piece by piece and each frame replayed to check that none is left. Screens that list
+`host000`, and session, request and agent ids are zeroed. Screens that list
 the account's own sessions, usage, MCP servers or status are not recorded.
 
+Identical captures for one agent share a single file. For example, Codex 0.163 at 120 columns
+still shows the same diff after Escape. The screen after `q` has its own recording.
+
 Readers:
-- The command screens and frames: `packages/protocol/input-row.test.ts`.
+- The command screens: `packages/protocol/input-row.test.ts`.
 - The `draft-*` screens: `packages/protocol/input-row.test.ts` and `apps/host/core/agent-input-send.test.ts`.
   omp 18.14 draws its status line without the frame omp 18.8.7 drew, so the peek's omp recognizer
   reads `omp/draft-*` as `gone`; only the draft check reads them.

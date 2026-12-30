@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { firstLine } from "../../platform/process.test-helpers.ts";
 import { codexOpenRollout, codexTranscriptPath } from "./codex.ts";
 import { codexDisplayProcess, codexDisplayRollout } from "./codex-display.ts";
 import { watchCodexResume } from "./codex-resume-hint.ts";
@@ -556,21 +557,6 @@ it("chooses no native chat when the final Kiro process probe cannot prove Codex"
   const snapshot = unlabelledSnapshot();
   await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
 });
-
-/** A fixture's first line, whole: a busy pipe can hand "READY" and its newline over in two reads. */
-async function firstLine(stdout: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stdout.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    while (!text.includes("\n")) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally { reader.releaseLock(); }
-  return text;
-}
 
 /**
  * READY comes from the process after its exec: while an exec runs, /proc/<pid>/environ reads empty, and a

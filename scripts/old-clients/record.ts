@@ -160,7 +160,7 @@ async function visit(page: Page): Promise<void> {
     await box.press("Enter");
   });
 }
-await withBrowserPage(browser, { width: 1280, height: 800, waitForLive: false, checkErrors: false, preserveSettings: true }, async ({ page }) => {
+await withBrowserPage(browser, { width: 1280, height: 800, checkErrors: false, preserveSettings: true }, async ({ page }) => {
   page.on("pageerror", (error) => errors.push(String(error)));
   page.on("websocket", (socket) => {
     lines.push({ opened: hide(new URL(socket.url()).pathname + new URL(socket.url()).search, pc.names()) });

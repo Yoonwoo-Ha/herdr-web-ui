@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { firstLine } from "../platform/process.test-helpers.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { omoSessionFolder } from "../agents/omo/omo.ts";
 import { processStartedAt } from "../platform/process-start.ts";
@@ -68,20 +69,6 @@ afterEach(async () => {
   else process.env["HERDR_SOCKET"] = socketBefore;
   rmSync(root, { recursive: true, force: true });
 });
-
-async function firstLine(stdout: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stdout.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    while (!text.includes("\n")) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`the fixture's stdout ended before a full line: ${JSON.stringify(text)}`);
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally { reader.releaseLock(); }
-  return text;
-}
 
 async function heldOmo(): Promise<{ pid: number; argv: string[]; cwd: string }> {
   const agentDir = join(root, "agent");

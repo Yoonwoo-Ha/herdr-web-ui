@@ -815,133 +815,81 @@ describe("a create request's first message", () => {
     expect(readFileSync(replacementLog, "utf8")).toBe("");
   }, 30_000);
 
-  it("queued for a launched agent that came up and then quit before it went, is held for Send now or Discard, never left waiting and never typed", async () => {
-    const created = await herdrRpc<{ workspace: { workspace_id: string } }>("workspace.create", { label: `${RUN}first-launch-quit`, cwd: root, focus: false });
+  /** Let the server see the launch and its exit before any request to send or discard. */
+  async function endedLaunch(label: string, initial: "queued" | "held") {
+    const created = await herdrRpc<{ workspace: { workspace_id: string } }>("workspace.create", { label: `${RUN}${label}`, cwd: root, focus: false });
     const entry: (typeof active)[number] = { stop: () => {}, sockets: [], workspace: created.workspace.workspace_id }; active.push(entry);
-    const server = createServer({ port: 0, stateDir: join(root, "state-first-launch-quit") });
+    const server = createServer({ port: 0, stateDir: join(root, `state-${label}`) });
     entry.stop = server.stop;
-    const page = new Socket(server.port); entry.sockets.push(page);
+    const page = initial === "queued" ? new Socket(server.port) : undefined;
+    if (page) entry.sockets.push(page);
     standInLaunch = true;
     const res = await fetch(`http://localhost:${server.port}/api/tab/create`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ workspace_id: created.workspace.workspace_id, cwd: root, agent: { kind: "claude" }, first_message: "FIRST-FOR-QUIT", first_message_connection: await page.connection() }),
+      body: JSON.stringify({ workspace_id: created.workspace.workspace_id, cwd: root, agent: { kind: "claude" }, first_message: label, first_message_connection: await page?.connection() }),
     }).finally(() => { standInLaunch = false; });
     const tab = await res.json() as { pane_id: string; first_message: { id: string } };
     const pane = tab.pane_id;
     const device = new Socket(server.port); entry.sockets.push(device);
     await device.attach(pane);
+    if (!page) expect((await listed(device, pane, tab.first_message.id, "held")).messages[0].error.code).toBe("first_message_unattended");
     await drained(server, pane);
-    const log = join(root, "first-launch-quit.jsonl");
-    const screenFile = join(root, "first-launch-quit.screen");
+    const log = join(root, `${label}.jsonl`);
+    const screenFile = join(root, `${label}.screen`);
     writeFileSync(screenFile, "");
-    const ended = join(root, "first-launch-quit.ended");
+    const ended = join(root, `${label}.ended`);
     const up = written(() => existsSync(log), "the launched agent did not start", 10_000);
     const before = device.seen.length;
     await herdrRpc("pane.send_text", { pane_id: pane, text: `'${join(root, "claude")}' '${join(root, "record.cjs")}' '${log}' '\u203a Message' '${screenFile}'; : > '${ended}'\n` });
     await up;
     await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "working" });
     await learned(server, device, pane, "claude", before, entry.sockets);
-    const launched = (await herdrClient.paneProcessInfo(pane))?.foreground_processes?.find((process) => process.name === "claude");
+    const info = await herdrClient.paneProcessInfo(pane);
+    const launched = info?.foreground_processes?.find((process) => process.name === "claude");
     if (!launched) throw new Error("the launched agent has no foreground process");
-    const shell = (await herdrClient.paneProcessInfo(pane))?.shell_pid;
+    expect(info?.shell_pid).not.toBe(launched.pid);
     const quit = written(() => existsSync(ended), "the launched agent did not end", 10_000);
     globalThis.process.kill(launched.pid, "SIGKILL");
     await quit;
     await herdrRpc("pane.release_agent", { pane_id: pane, source: "manual", agent: "claude" });
-    expect(shell).not.toBe(launched.pid);
-    const held = listed(page, pane, tab.first_message.id, "held");
+    return { server, entry, reader: page ?? device, pane, pending: tab.first_message.id, log };
+  }
+
+  it("queued for a launched agent that came up and then quit before it went, is held for Send now or Discard, never left waiting and never typed", async () => {
+    const { reader: page, pane, pending, log } = await endedLaunch("first-launch-quit", "queued");
+    const held = listed(page, pane, pending, "held");
     await page.attach(pane);
-    const message = (await held).messages.find((item: PendingMessage) => item.id === tab.first_message.id);
+    const message = (await held).messages.find((item: PendingMessage) => item.id === pending);
     expect(message.error.code).toBe("first_message_launch_ended");
-    page.send({ type: "pending-action", id: 21, pane_id: pane, pending_id: tab.first_message.id, action: "steer", launch_ended: true });
+    page.send({ type: "pending-action", id: 21, pane_id: pane, pending_id: pending, action: "steer", launch_ended: true });
     expect(await page.action(21)).toMatchObject({ ok: false, code: "first_message_launch_ended" });
-    page.send({ type: "pending-action", id: 22, pane_id: pane, pending_id: tab.first_message.id, action: "discard" });
+    page.send({ type: "pending-action", id: 22, pane_id: pane, pending_id: pending, action: "discard" });
     expect(await page.action(22)).toMatchObject({ ok: true });
     expect(readFileSync(log, "utf8")).toBe("");
   }, 30_000);
 
   it("held from the start, still learns its launched agent: once that agent came up and quit, Send now answers first_message_launch_ended, not that it is not up yet", async () => {
-    const created = await herdrRpc<{ workspace: { workspace_id: string } }>("workspace.create", { label: `${RUN}first-held-quit`, cwd: root, focus: false });
-    const entry: (typeof active)[number] = { stop: () => {}, sockets: [], workspace: created.workspace.workspace_id }; active.push(entry);
-    const server = createServer({ port: 0, stateDir: join(root, "state-first-held-quit") });
-    entry.stop = server.stop;
-    standInLaunch = true;
-    const res = await fetch(`http://localhost:${server.port}/api/tab/create`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ workspace_id: created.workspace.workspace_id, cwd: root, agent: { kind: "claude" }, first_message: "FIRST-HELD-QUIT" }),
-    }).finally(() => { standInLaunch = false; });
-    const tab = await res.json() as { pane_id: string; first_message: { id: string } };
-    const pane = tab.pane_id;
-    const device = new Socket(server.port); entry.sockets.push(device);
-    await device.attach(pane);
-    expect((await listed(device, pane, tab.first_message.id, "held")).messages[0].error.code).toBe("first_message_unattended");
-    await drained(server, pane);
-    const log = join(root, "first-held-quit.jsonl");
-    const screenFile = join(root, "first-held-quit.screen");
-    writeFileSync(screenFile, "");
-    const ended = join(root, "first-held-quit.ended");
-    const up = written(() => existsSync(log), "the launched agent did not start", 10_000);
-    const before = device.seen.length;
-    await herdrRpc("pane.send_text", { pane_id: pane, text: `'${join(root, "claude")}' '${join(root, "record.cjs")}' '${log}' '\u203a Message' '${screenFile}'; : > '${ended}'\n` });
-    await up;
-    await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "working" });
-    await learned(server, device, pane, "claude", before, entry.sockets);
-    const launched = (await herdrClient.paneProcessInfo(pane))?.foreground_processes?.find((process) => process.name === "claude");
-    if (!launched) throw new Error("the launched agent has no foreground process");
-    const quit = written(() => existsSync(ended), "the launched agent did not end", 10_000);
-    globalThis.process.kill(launched.pid, "SIGKILL");
-    await quit;
-    await herdrRpc("pane.release_agent", { pane_id: pane, source: "manual", agent: "claude" });
-    device.send({ type: "pending-action", id: 31, pane_id: pane, pending_id: tab.first_message.id, action: "steer", launch_ended: true });
+    const { reader: device, pane, pending, log } = await endedLaunch("first-held-quit", "held");
+    device.send({ type: "pending-action", id: 31, pane_id: pane, pending_id: pending, action: "steer", launch_ended: true });
     expect(await device.action(31)).toMatchObject({ ok: false, code: "first_message_launch_ended" });
-    device.send({ type: "pending-action", id: 32, pane_id: pane, pending_id: tab.first_message.id, action: "discard" });
+    device.send({ type: "pending-action", id: 32, pane_id: pane, pending_id: pending, action: "discard" });
     expect(await device.action(32)).toMatchObject({ ok: true });
     expect(readFileSync(log, "utf8")).toBe("");
   }, 30_000);
 
   it("held from the start, says first_message_launch_ended instead of the page being gone once its launched agent quit, and Send now answers the same and keeps that reason", async () => {
-    const created = await herdrRpc<{ workspace: { workspace_id: string } }>("workspace.create", { label: `${RUN}first-held-reason`, cwd: root, focus: false });
-    const entry: (typeof active)[number] = { stop: () => {}, sockets: [], workspace: created.workspace.workspace_id }; active.push(entry);
-    const server = createServer({ port: 0, stateDir: join(root, "state-first-held-reason") });
-    entry.stop = server.stop;
-    standInLaunch = true;
-    const res = await fetch(`http://localhost:${server.port}/api/tab/create`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ workspace_id: created.workspace.workspace_id, cwd: root, agent: { kind: "claude" }, first_message: "FIRST-HELD-REASON" }),
-    }).finally(() => { standInLaunch = false; });
-    const tab = await res.json() as { pane_id: string; first_message: { id: string } };
-    const pane = tab.pane_id;
-    const device = new Socket(server.port); entry.sockets.push(device);
-    await device.attach(pane);
-    expect((await listed(device, pane, tab.first_message.id, "held")).messages[0].error.code).toBe("first_message_unattended");
-    await drained(server, pane);
-    const log = join(root, "first-held-reason.jsonl");
-    const screenFile = join(root, "first-held-reason.screen");
-    writeFileSync(screenFile, "");
-    const ended = join(root, "first-held-reason.ended");
-    const up = written(() => existsSync(log), "the launched agent did not start", 10_000);
-    const before = device.seen.length;
-    await herdrRpc("pane.send_text", { pane_id: pane, text: `'${join(root, "claude")}' '${join(root, "record.cjs")}' '${log}' '\u203a Message' '${screenFile}'; : > '${ended}'\n` });
-    await up;
-    await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "working" });
-    await learned(server, device, pane, "claude", before, entry.sockets);
-    const launched = (await herdrClient.paneProcessInfo(pane))?.foreground_processes?.find((process) => process.name === "claude");
-    if (!launched) throw new Error("the launched agent has no foreground process");
-    const quit = written(() => existsSync(ended), "the launched agent did not end", 10_000);
-    globalThis.process.kill(launched.pid, "SIGKILL");
-    await quit;
-    await herdrRpc("pane.release_agent", { pane_id: pane, source: "manual", agent: "claude" });
+    const { server, entry, reader: device, pane, pending, log } = await endedLaunch("first-held-reason", "held");
     const reason = device.wait((frame) => frame.type === "pending-messages" && frame.pane_id === pane
-      && frame.messages.some((item: PendingMessage) => item.id === tab.first_message.id && item.state === "held" && item.error?.code === "first_message_launch_ended"));
+      && frame.messages.some((item: PendingMessage) => item.id === pending && item.state === "held" && item.error?.code === "first_message_launch_ended"));
     const probe = new Socket(server.port); entry.sockets.push(probe);
     await probe.attach(pane);
     await reason;
-    device.send({ type: "pending-action", id: 41, pane_id: pane, pending_id: tab.first_message.id, action: "steer", launch_ended: true });
+    device.send({ type: "pending-action", id: 41, pane_id: pane, pending_id: pending, action: "steer", launch_ended: true });
     expect(await device.action(41)).toMatchObject({ ok: false, code: "first_message_launch_ended" });
-    device.send({ type: "pending-action", id: 42, pane_id: pane, pending_id: tab.first_message.id, action: "steer" });
+    device.send({ type: "pending-action", id: 42, pane_id: pane, pending_id: pending, action: "steer" });
     expect(await device.action(42)).toMatchObject({ ok: false, code: "pending_target_changed" });
     const latest = device.seen.filter((frame) => frame.type === "pending-messages" && frame.pane_id === pane).at(-1);
-    expect(latest.messages.find((item: PendingMessage) => item.id === tab.first_message.id).error.code).toBe("first_message_launch_ended");
+    expect(latest.messages.find((item: PendingMessage) => item.id === pending).error.code).toBe("first_message_launch_ended");
     expect(readFileSync(log, "utf8")).toBe("");
   }, 30_000);
 

@@ -70,7 +70,7 @@ await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (
         await context.routeWebSocket((url) => relays.has(url.origin) || url.origin === SEOUL_RELAY, (ws) => {
           const { origin } = new URL(ws.url());
           lines.push(origin);
-          relayBrowserSocket(ws, () => origin === SEOUL_RELAY || isMoved ? local(ws.url()) : "ws://127.0.0.1:1/", undefined, undefined, undefined, () => { const at = lines.indexOf(origin); if (at >= 0) lines.splice(at, 1); });
+          relayBrowserSocket(ws, () => origin === SEOUL_RELAY || isMoved ? local(ws.url()) : "ws://127.0.0.1:1/", () => { const at = lines.indexOf(origin); if (at >= 0) lines.splice(at, 1); });
         });
         await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
         page.on("pageerror", (error) => console.error("page error", error.stack));

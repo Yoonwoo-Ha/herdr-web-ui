@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "./index.ts";
 import { herdrRpc } from "./herdr/client.ts";
+import { TestSocket } from "./platform/websocket.test-helpers.ts";
 import * as herdr from "./herdr/client.ts";
 import { ConnectionDiagnostics } from "./platform/connection-diagnostics.ts";
 import { INSERT_MAX_UNITS } from "../../packages/protocol/terminal-insert.ts";
@@ -72,43 +73,9 @@ async function recorder(label: string, paste: "on" | "off" = "on"): Promise<Reco
   return { pane: created.root_pane.pane_id, log };
 }
 
-class Socket {
-  readonly seen: any[] = [];
-  private readonly ws: WebSocket;
-  private readonly subscribers = new Set<(message: Record<string, unknown>) => void>();
-  private constructor(url: string) {
-    this.ws = new WebSocket(url);
-    this.ws.addEventListener("message", (event) => {
-      const message: Record<string, unknown> = JSON.parse(String((event as MessageEvent).data));
-      this.seen.push(message);
-      for (const subscriber of this.subscribers) subscriber(message);
-    });
-  }
-  static async connect(port = server.port): Promise<Socket> {
-    const socket = new Socket(`ws://localhost:${port}/ws`);
-    await new Promise<void>((resolve) => socket.ws.addEventListener("open", () => resolve()));
-    await socket.waitFor((message) => message.type === "snapshot");
-    return socket;
-  }
-  async waitFor(predicate: (message: any) => boolean, ms = 15_000): Promise<any> {
-    const found = this.seen.find(predicate);
-    if (found) return found;
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.subscribers.delete(subscriber);
-        reject(new Error(`frame not received within ${ms}ms`));
-      }, ms);
-      const subscriber = (message: Record<string, unknown>) => {
-        if (!predicate(message)) return;
-        clearTimeout(timeout);
-        this.subscribers.delete(subscriber);
-        resolve(message);
-      };
-      this.subscribers.add(subscriber);
-    });
-  }
-  send(message: unknown): void {
-    this.ws.send(JSON.stringify(message));
+class Socket extends TestSocket {
+  static connect(port = server.port): Promise<Socket> {
+    return new Socket(port).ready();
   }
   result(id: number): Promise<any> {
     return this.waitFor((message) => message.type === "insert-result" && message.id === id);
@@ -121,9 +88,6 @@ class Socket {
     this.send({ type: "attach", pane_id: pane, cols: 80, rows: 24 });
     await this.waitFor((message) => this.seen.indexOf(message) >= mark && message.type === "input-ready" && message.pane_id === pane && message.ready !== false);
     return mark;
-  }
-  close(code?: number): void {
-    this.ws.close(code);
   }
   async flushed(): Promise<void> {
     const ping = id();

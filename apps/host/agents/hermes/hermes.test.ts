@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { createHermesStore, reuseToolCall } from "./hermes.fixture.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -427,32 +428,7 @@ describe("hermesConversationPage SQLite integration", () => {
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), "hermes-sqlite-test-"));
     dbPath = join(tempDir, "state.db");
-    const db = new Database(dbPath);
-    db.exec(`
-      CREATE TABLE sessions (
-        id TEXT PRIMARY KEY,
-        model TEXT,
-        model_config TEXT,
-        started_at REAL NOT NULL,
-        input_tokens INTEGER DEFAULT 0,
-        output_tokens INTEGER DEFAULT 0,
-        reasoning_tokens INTEGER DEFAULT 0
-      );
-      CREATE TABLE messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        session_id TEXT NOT NULL,
-        role TEXT NOT NULL,
-        content TEXT,
-        tool_call_id TEXT,
-        tool_calls TEXT,
-        tool_name TEXT,
-        reasoning TEXT,
-        timestamp REAL NOT NULL,
-        active INTEGER NOT NULL DEFAULT 1,
-        compacted INTEGER NOT NULL DEFAULT 0
-      );
-    `);
-    db.close();
+    createHermesStore(dbPath);
     forgetHermesTranscriptState();
   });
 
@@ -1006,19 +982,9 @@ describe("hermesConversationPage SQLite integration", () => {
   });
 
   it("scopes full tool output references to transcript generation and rejects cross-session reused IDs", () => {
-    const db = new Database(dbPath);
     const outputA = "output-a-".repeat(500);
     const outputB = "output-b-".repeat(500);
-    try {
-      db.query("INSERT INTO sessions (id, model, started_at) VALUES ('s-a', 'm', 1700000100)").run();
-      db.query("INSERT INTO sessions (id, model, started_at) VALUES ('s-b', 'm', 1700000200)").run();
-      db.query("INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES ('s-a', 'assistant', ?, 1700000101)")
-        .run(JSON.stringify([{ id: "reused-call", function: { name: "bash", arguments: "{}" } }]));
-      db.query("INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp) VALUES ('s-a', 'tool', ?, 'reused-call', 'bash', 1700000102)").run(outputA);
-      db.query("INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES ('s-b', 'assistant', ?, 1700000201)")
-        .run(JSON.stringify([{ id: "reused-call", function: { name: "bash", arguments: "{}" } }]));
-      db.query("INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp) VALUES ('s-b', 'tool', ?, 'reused-call', 'bash', 1700000202)").run(outputB);
-    } finally { db.close(); }
+    reuseToolCall(dbPath, "reused-call", ["s-a", outputA], ["s-b", outputB]);
 
     const pageA = hermesConversationPage("s-a", dbPath);
     const pageB = hermesConversationPage("s-b", dbPath);

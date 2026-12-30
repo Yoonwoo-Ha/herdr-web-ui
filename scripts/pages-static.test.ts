@@ -149,15 +149,7 @@ describe("the loopback Pages server", () => {
   });
 
   it("answers a hashed file the shell's deployment lacks with a 404 no browser keeps, never the page under the assets' caching", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "pages-static-"));
-    dirs.push(dir);
-    const manifest = readFileSync(join(import.meta.dir, "../apps/web/public/manifest.webmanifest"), "utf8");
-    for (const [name, content] of Object.entries({ ...shellFiles(manifest), "index.html": "<!doctype html><title>shell</title>", "assets/shell-a.css": ".a{}" })) {
-      mkdirSync(join(dir, name, ".."), { recursive: true });
-      writeFileSync(join(dir, name), content);
-    }
-    const site = loadPagesSite(dir);
-    const get = (path: string) => pagesResponse(site, new Request(`https://app.ovis.sh${path}`));
+    const get = shellSite({ "assets/shell-a.css": ".a{}" });
     for (const path of ["/assets/shell-gone.css", "/assets/index-gone.js"]) {
       const missing = await get(path);
       expect([missing.status, missing.headers.get("cache-control")]).toEqual([404, "no-store"]);

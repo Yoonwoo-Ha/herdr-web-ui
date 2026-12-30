@@ -161,36 +161,7 @@ it("M2 service stop: stopping the relay service ends a held session at once, zer
   expect((refused as RelayResumeRefusedError).refusal).toBe(RESUME_UNKNOWN_SESSION);
 });
 
-it("Real WebSockets: an error on a resumed carrier's data socket retires it through the resume table: inside the socket's first close the session is held and the carrier's cipher states read zero", async () => {
-  const f = await realRelay();
-  const channel = await f.signIn();
-  const ws = await pinger(channel);
-  await ws.ping(1);
-  const first = f.sockets.at(-1)!;
-  first.socket.close();
-  await bounded(first.closed, WAIT, "the old socket's close");
-  const attempt = channel.resume!.attempt(performance.now())!;
-  await bounded(openRelayChannel(f.offer, { store: f.store, socket: f.socket, resume: attempt }), WAIT, "the resume through the relay");
-  await ws.ping(2);
-  const entries = (f.table as unknown as { entries: Map<string, { carrier?: { channel: unknown }; deadline?: number }> }).entries;
-  const entry = [...entries.values()][0]!;
-  const keyed = entry.carrier!.channel as { sender: { k: Uint8Array | null }; receiver: { k: Uint8Array | null } };
-  const ciphers = [keyed.sender.k!, keyed.receiver.k!];
-  // the PC's data socket of the resumed carrier: the newest of its link's connections
-  const link = (f.service as unknown as { link: { data: Map<string, { socket: WebSocket }> } }).link;
-  const socket = [...link.data.values()].at(-1)!.socket;
-  let seen: { ciphers: boolean; held: boolean } | undefined;
-  const close = socket.close.bind(socket);
-  socket.close = (...args) => {
-    seen ??= { ciphers: ciphers.every((key) => key.every((byte) => byte === 0)), held: entry.carrier === undefined && entry.deadline !== undefined };
-    close(...args);
-  };
-  socket.onerror?.(new Event("error"));
-  expect(seen).toEqual({ ciphers: true, held: true });
-  expect(f.table.size).toBe(1);
-});
-
-it("C, the relay's disconnected notice for a resumed carrier retires it through the resume table: inside its data socket's first close the session is held and the carrier's cipher states read zero", async () => {
+it.each(["socket error", "relay disconnect"])("Real WebSockets: %s holds the resumed session and clears its keys before the first close", async (cause) => {
   const f = await realRelay();
   const channel = await f.signIn();
   const ws = await pinger(channel);
@@ -213,8 +184,12 @@ it("C, the relay's disconnected notice for a resumed carrier retires it through 
     seen ??= { ciphers: ciphers.every((key) => key.every((byte) => byte === 0)), held: entry.carrier === undefined && entry.deadline !== undefined };
     close(...args);
   };
-  // the relay names the client gone on its control socket, which may arrive before the data socket's own close
-  link.control!.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "disconnected", connection_id: id }) }));
+  if (cause === "socket error") {
+    data.socket.onerror?.(new Event("error"));
+  } else {
+    // A relay notice can arrive before the data socket closes.
+    link.control!.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "disconnected", connection_id: id }) }));
+  }
   expect(seen).toEqual({ ciphers: true, held: true });
   expect(f.table.size).toBe(1);
 });

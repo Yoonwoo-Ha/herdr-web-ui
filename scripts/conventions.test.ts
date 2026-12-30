@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, posix, relative } from "node:path";
 import * as ts from "typescript/ast";
 import { flattenDiagnosticMessage } from "typescript/sync";
-import { demoLaunchCounts, demoLaunches, directContextKeys, directContexts, directContextScopeOf } from "./direct-contexts.ts";
+import { directContextKeys, directContexts, directContextScopeOf } from "./direct-contexts.ts";
 import { fixedSleeps, isTurnWaitFile, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
 import { INSTEAD, pendingTable, say, scanImports, serverCode, unplaced, wrongWay } from "./layer-scan.ts";
 import { pcRowOffenders, pcSurfaces } from "./pc-row-convention.ts";
@@ -600,7 +600,7 @@ describe("turn waits", () => {
 describe("browser contexts", () => {
   countRatchet({
     ...DIRECT_CONTEXTS, what: "direct context", list: directContexts,
-    instead: `Open a context through the shared factory, not with Playwright's own call: \`newContext(overrides)\` of withDemoBrowser's session (${scripts}/demo-browser.ts), taken from the session by name, or \`appContext(browser, overrides)\` from ${scripts}/app-context.ts, and a page with that context's newPage(), not the browser's. Both start from the same context (no service worker, English); what a script needs different goes in \`overrides\`. A context that moves byte for byte, with its whole call, from a file that drops it in the same change moves its entry along: ${WRITE_MOVES}`,
+    instead: `Open a context with \`appContext(browser, overrides)\` from ${scripts}/app-context.ts and use context.newPage(). The defaults are English and no service worker. A context that moves byte for byte, with its whole call, from a file that drops it in the same change moves its entry along: ${WRITE_MOVES}`,
   });
   const found = (text: string) => directContexts(`${scripts}/x-regression.ts`, text).length;
 
@@ -631,22 +631,6 @@ describe("browser contexts", () => {
     expect(reads(`${scripts}/app-context.ts`)).toBe(false);
     expect(reads(`${scripts}/node_modules/x/a.ts`)).toBe(false);
     expect(directContextScopeOf(() => null)).toBeNull();
-  });
-});
-
-describe("demo launches", () => {
-  countRatchet({
-    json: `${scripts}/demo-launches.json`, what: "demo launch", counts: demoLaunchCounts, list: demoLaunches,
-    instead: `Run a script that checks the demo inside withDemoBrowser (${scripts}/demo-browser.ts), which builds the demo app, serves it and launches Chromium the same way for every script, in place of buildDemoApp and chromium.launch of its own. A snippet for the page goes in \`beforeTransport\` or \`afterTransport\`.`,
-  });
-  const found = (text: string) => demoLaunches(`${scripts}/x-demo-regression.ts`, text).length;
-
-  it("counts a direct launch when a script builds the demo", () => {
-    expect(found("import { buildDemoApp } from \"./demo-build.ts\";\nawait buildDemoApp(app);\nconst browser = await chromium.launch({ headless: true });")).toBe(1);
-  });
-
-  it("does not count a launch left to the demo harness", () => {
-    expect(found("import { withDemoBrowser } from \"./demo-browser.ts\";\nawait withDemoBrowser({ tempPrefix: \"x-\" }, async ({ newContext }) => { await newContext(); });")).toBe(0);
   });
 });
 

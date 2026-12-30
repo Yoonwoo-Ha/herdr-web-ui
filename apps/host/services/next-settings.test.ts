@@ -3,15 +3,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NEXT_SHARED_KEYS, pickSharedSettings, preferencesConflict as nextConflict, projectNextSettings, SHARED_PREFERENCE_KEYS, UPDATE_HEADER } from "../../../packages/wire/preferences.ts";
-import { AGENT_DISPLAY_NAMES as NEXT_NAMES, AGENT_PERMISSIONS as NEXT_PERMISSIONS, ALL_USAGE_MACHINES as NEXT_ALL_USAGE, CLAUDE_EFFORTS as NEXT_CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES as NEXT_CLAUDE_MODES, CODEX_EFFORTS as NEXT_CODEX_EFFORTS, CODEX_LAUNCH_MODES as NEXT_CODEX_MODES, MIN_HC_VERSION as NEXT_MIN_HC, MODEL_NAME as NEXT_MODEL_NAME, PERMISSION_ON as NEXT_PERMISSION_ON, SUPPORTED_AGENT_KINDS as NEXT_SUPPORTED } from "../../../packages/wire/settings-agents.ts";
-import { AGENT_DISPLAY_NAMES } from "../../../packages/protocol/agent-names.ts";
+import {
+  agentDisplayName, statuslineRefusal, AGENT_DISPLAY_NAMES as NEXT_NAMES, AGENT_PERMISSIONS as NEXT_PERMISSIONS, ALL_USAGE_MACHINES as NEXT_ALL_USAGE,
+  CLAUDE_EFFORTS as NEXT_CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES as NEXT_CLAUDE_MODES, CODEX_EFFORTS as NEXT_CODEX_EFFORTS, CODEX_LAUNCH_MODES as NEXT_CODEX_MODES,
+  MIN_HC_VERSION as NEXT_MIN_HC, MODEL_NAME as NEXT_MODEL_NAME, PERMISSION_ON as NEXT_PERMISSION_ON, SUPPORTED_AGENT_KINDS as NEXT_SUPPORTED,
+} from "../../../packages/wire/settings-agents.ts";
+import { AGENT_CATALOG } from "../../../packages/protocol/agent-catalog.ts";
 import { MIN_HC_VERSION } from "../../../packages/protocol/hc-version.ts";
 import { AGENT_PERMISSIONS, CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, MODEL_NAME, PERMISSION_ON } from "../../../packages/protocol/launch-rules.ts";
 import { parsePreferencesConflict, preferencesConflict as hostConflict, SHARED_SETTING_KEYS, sharedPreferencesBody } from "../../../packages/protocol/preferences.ts";
 import { SUPPORTED_AGENT_KINDS } from "../../../packages/protocol/supported-agents.ts";
 import { createAgentModelsHandler } from "../panes/agent-models.ts";
 import { handleAgentSkillsRequest } from "../routes/agent-skills-routes.ts";
-import { statuslineRefusal } from "../../../packages/wire/settings-agents.ts";
 import { nextSettings } from "./next-settings.ts";
 import { handlePreferencesRequest, PreferenceStore } from "./preferences.ts";
 import { updateRequestAllowed } from "./updates/update-api.ts";
@@ -86,7 +89,8 @@ describe("packages/wire/preferences matches the real host contract", () => {
     expect(NEXT_PERMISSIONS).toEqual(AGENT_PERMISSIONS);
     expect(NEXT_PERMISSION_ON).toBe(PERMISSION_ON);
     expect([...NEXT_SUPPORTED]).toEqual([...SUPPORTED_AGENT_KINDS]);
-    expect(NEXT_NAMES).toEqual(AGENT_DISPLAY_NAMES);
+    expect(NEXT_NAMES).toEqual(Object.fromEntries(AGENT_CATALOG.map(({ id, name }) => [id, name])));
+    for (const kind of ["constructor", "toString", "__proto__"]) expect(agentDisplayName(kind)).toBe(kind);
     expect(NEXT_MODEL_NAME.source).toBe(MODEL_NAME.source);
     expect(NEXT_MIN_HC).toBe(MIN_HC_VERSION);
     // as 0.5.19 keeps it (packages/protocol/usage-merge.ts there)

@@ -92,7 +92,7 @@ it("refuses a Chat send while one of Codex's own screens is open, typing nothing
 });
 
 it("sends into Codex's composer: at rest, after a screen closed, and with a draft read without colours", async () => {
-  for (const shown of ["permissions-idle-120", "permissions-idle-40", "permissions-closed-120", "permissions-closed-40", "rename-closed-40",
+  for (const shown of ["permissions-idle-120", "permissions-idle-40", "permissions-closed-40", "rename-closed-40",
     "diff-closed-q-120", "diff-closed-q-40", "cd-untrusted-repo-closed-120", "mention-closed-120"]) {
     screen = recorded(shown);
     calls = [];

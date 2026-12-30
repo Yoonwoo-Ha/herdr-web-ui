@@ -9,6 +9,7 @@ import type { Machine, MachineEvent, PcUpdateOffer } from "../../../../packages/
 import type { CompletionTracker } from "../../panes/completion.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import { MachineManager } from "./machines.ts";
+import { within } from "./machines.test-helpers.ts";
 import { PcUpdateRefused, type Runtime } from "./machines-parts.ts";
 import { cancelledWords } from "./pc-update.ts";
 
@@ -31,12 +32,6 @@ afterEach(async () => {
   if (failures.length > 0) throw new AggregateError(failures, "a fixture's cleanup failed");
 });
 function restored<T extends { mockRestore(): void }>(spy: T): T { cleanups.push(() => spy.mockRestore()); return spy; }
-
-async function within<T>(event: Promise<T>, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try { return await Promise.race([event, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(what)), 5000); })]); }
-  finally { clearTimeout(timer); }
-}
 
 const offered = (over: Partial<PcUpdateOffer> = {}): PcUpdateOffer => ({ how: "own", current_version: "0.5.8", latest_version: "0.5.9", updatable: true, reason: null, ...over });
 

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ConversationTurn } from "./protocol.ts";
-import { parseHermesRows, type HermesMessageRow } from "../../apps/host/agents/hermes/hermes.ts";
-import { conversationTurnAnchor, matchSnippet, pickAhead, pickedTurn, pickSettled, searchableText, searchedTurnChanged, searchPattern, searchTurns } from "./conversation-search.ts";
-import { createCodexTranscriptParser } from "../../apps/host/agents/codex/codex-transcript-parser.ts";
+import { conversationTurnAnchor, matchSnippet, searchableText, searchPattern, searchTurns } from "./conversation-search.ts";
 
 const user = (text: string, ts: string | null = "2026-10-01T00:00:00Z"): ConversationTurn => ({ role: "user", ts, parts: [{ kind: "text", text }] });
 
@@ -46,7 +44,6 @@ describe("searchableText", () => {
       const matches = searchTurns([turn], searchPattern(query)!);
       expect(matches).toHaveLength(1);
       expect(matches[0]!.match).toBe(query);
-      expect(pickedTurn([turn], matches[0]!)).toBe(0);
     }
     expect(searchableText(turn)).toBe(["Before", "", ...code, "```", "", "After"].join("\n"));
     expect(searchableText(user("~~~sh\n**2**\n```\n~~~\n**done**"))).toBe("\n**2**\n```\n\ndone");
@@ -119,293 +116,31 @@ describe("searchTurns", () => {
   it("lists each matching turn once, newest first, named as the chat names its rows", () => {
     const turns = [user("fix the build"), { role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [{ kind: "text", text: "The build is fixed. The build passes." }] } satisfies ConversationTurn, user("thanks")];
     expect(searchTurns(turns, searchPattern("build")!)).toEqual([
-      { turn: conversationTurnAnchor(turns[1]!), role: "assistant", ts: "2026-10-01T00:00:01Z", text_digest: expect.any(String), before: "The ", match: "build", after: " is fixed. The build passes." },
+      { turn: "assistant|2026-10-01T00:00:01Z|text|The build is fixed. The build passes.", role: "assistant", ts: "2026-10-01T00:00:01Z", text_digest: expect.any(String), before: "The ", match: "build", after: " is fixed. The build passes." },
       { turn: "user|2026-10-01T00:00:00Z|text|fix the build", role: "user", ts: "2026-10-01T00:00:00Z", text_digest: expect.any(String), before: "fix the ", match: "build", after: "" },
     ]);
   });
-});
 
-describe("searchedTurnChanged", () => {
-  const line = (timestamp: string, type: string, payload: Record<string, unknown>): string => `${JSON.stringify({ timestamp, type, payload })}\n`;
-  const started = line("2026-10-01T00:00:00Z", "event_msg", { type: "task_started", turn_id: "t1" });
-  const asked = line("2026-10-01T00:00:00Z", "event_msg", { type: "user_message", message: "check the deploy" });
-  const found = (turns: readonly ConversationTurn[], query: string) => searchTurns(turns, searchPattern(query)!).find((match) => match.role === "assistant")!;
-
-  it("finds a tool-first answer whose output arrived after it was searched, which no longer has its name", () => {
-    const parser = createCodexTranscriptParser();
-    parser.write(started + asked
-      + line("2026-10-01T00:00:01Z", "response_item", { type: "function_call", name: "exec", arguments: "", call_id: "c1" })
-      + line("2026-10-01T00:00:02Z", "event_msg", { type: "agent_message", message: "The deploy script is ready." }));
-    const match = found(parser.snapshot(), "deploy script");
-    parser.write(line("2026-10-01T00:00:03Z", "response_item", { type: "function_call_output", call_id: "c1", output: "deploy.sh" }));
-    const turns = parser.snapshot();
-    expect(turns.some((turn) => conversationTurnAnchor(turn) === match.turn)).toBe(false);
-    expect(turns.filter((turn) => searchedTurnChanged(turn, match))).toEqual([turns[1]!]);
+  it("keeps the Codex prompt's anchor when an inline picture is paired with its file", () => {
+    const pictured = (ref: string): ConversationTurn => ({ ...user("deploy", null), parts: [
+      { kind: "image", media_type: "image/png", ref }, { kind: "text", text: "deploy" },
+    ] });
+    for (const ref of ["codex-inline", "codex-file"]) expect(conversationTurnAnchor(pictured(ref))).toBe("user||text|deploy");
+    expect(conversationTurnAnchor(pictured("claude:u1:0"))).not.toBe(conversationTurnAnchor(pictured("claude:u2:0")));
   });
 
-  it("finds an answer that went on after it was searched, its first words grown", () => {
-    const answer = (text: string): ConversationTurn => ({ role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [{ kind: "text", text }] });
-    const match = found([user("go"), answer("The deploy script")], "deploy script");
-    const grown = answer("The deploy script is ready, and it ran on both hosts without a single error.");
-    expect(conversationTurnAnchor(grown)).not.toBe(match.turn);
-    expect(searchedTurnChanged(grown, match)).toBe(true);
-    const linked = found([user("go"), answer("Result: [deploy")], "deploy");
-    expect(linked.before).toBe("Result: [");
-    expect(searchedTurnChanged(answer("Result: [deploy](https://example.com) is up."), linked)).toBe(true);
-    const linkAfter = found([user("go"), answer("deploy [docs")], "deploy");
-    expect(searchedTurnChanged(answer("deploy [docs](https://example.com) are ready"), linkAfter)).toBe(true);
+  it("distinguishes turns with the same opening and snippet by the full text", () => {
+    const shared = `${"x".repeat(90)} needle ${"y".repeat(170)}`;
+    const [later, earlier] = searchTurns([user(shared + "a", null), user(shared + "b", null)], /needle/);
+    expect(later!.turn).toBe(earlier!.turn);
+    expect(later!.text_digest).not.toBe(earlier!.text_digest);
   });
 
-  it("tells apart two answers of one time that the user steered between, and takes none whose words before the match changed", () => {
-    const parser = createCodexTranscriptParser();
-    parser.write(started + asked
-      + line("2026-10-01T00:00:01Z", "event_msg", { type: "agent_message", message: "First: the deploy script fails." })
-      + line("2026-10-01T00:00:02Z", "event_msg", { type: "user_message", message: "try again" })
-      + line("2026-10-01T00:00:03Z", "event_msg", { type: "agent_message", message: "Second: the deploy script passes." }));
-    const turns = parser.snapshot();
-    // Codex dates both answers by the task's start
-    expect(turns[1]!.ts).toBe(turns[3]!.ts);
-    const [second, first] = searchTurns(turns, searchPattern("deploy script")!).filter((match) => match.role === "assistant");
-    expect(turns.filter((turn) => searchedTurnChanged(turn, first!))).toEqual([turns[1]!]);
-    expect(turns.filter((turn) => searchedTurnChanged(turn, second!))).toEqual([turns[3]!]);
-    const rewritten: ConversationTurn = { ...turns[1]!, parts: [{ kind: "text", text: "Now: the deploy script fails." }] };
-    expect(searchedTurnChanged(rewritten, first!)).toBe(false);
-    expect(searchedTurnChanged({ ...turns[1]!, ts: "2026-10-01T00:00:09Z" }, first!)).toBe(false);
-    expect(searchedTurnChanged({ ...turns[1]!, role: "user" }, first!)).toBe(false);
-  });
-});
-
-describe("pickedTurn", () => {
-  const answer = (text: string): ConversationTurn => ({ role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [{ kind: "text", text }] });
-  const match = searchTurns([answer("The deploy script")], searchPattern("deploy script")!)[0]!;
-
-  it("opens the one turn that is the match, by its name or changed since, past rows that are no turn", () => {
-    expect(pickedTurn([user("go"), null, answer("The deploy script")], match)).toBe(2);
-    expect(pickedTurn([user("go"), answer("The deploy script is ready."), user("thanks")], match)).toBe(1);
-    expect(pickedTurn([user("go"), answer("Another deploy script")], match)).toBe("none");
-    const opening = searchTurns([answer("deploy script")], searchPattern("deploy script")!)[0]!;
-    expect(pickedTurn([answer("deploy script"), user("again"), answer("Meanwhile deploy script fails")], opening)).toBe(0);
-    const long = `${"word ".repeat(20)}see [deploy`;
-    const cut = searchTurns([answer(long)], searchPattern("deploy")!)[0]!;
-    expect(cut.before.startsWith("…")).toBe(true);
-    expect(pickedTurn([answer(`${long}](https://example.com) now`)], cut)).toBe(0);
-  });
-
-  it("opens each of two answers of one time that begin with the match, by its name", () => {
-    const turns = [answer("Deploy script fails."), user("again"), answer("Deploy script passes.")];
-    const [passes, fails] = searchTurns(turns, searchPattern("deploy script")!);
-    expect(pickedTurn(turns, fails!)).toBe(0);
-    expect(pickedTurn(turns, passes!)).toBe(2);
-    expect(pickedTurn([answer("Deploy script fails. Rerunning it."), user("again"), answer("Deploy script passes.")], fails!)).toBe(0);
-  });
-
-  it("opens an answer by its name when a later answer of its time begins with it", () => {
-    const parser = createCodexTranscriptParser();
-    const line = (timestamp: string, payload: Record<string, unknown>): string => `${JSON.stringify({ timestamp, type: "event_msg", payload })}\n`;
-    parser.write(line("2026-10-01T00:00:00Z", { type: "task_started", turn_id: "t1" }) + line("2026-10-01T00:00:00Z", { type: "user_message", message: "fix the build" })
-      + line("2026-10-01T00:00:01Z", { type: "agent_message", message: "Done." }) + line("2026-10-01T00:00:02Z", { type: "user_message", message: "also the lint" })
-      + line("2026-10-01T00:00:03Z", { type: "agent_message", message: "Done. The lint passes too." }));
-    const turns = parser.snapshot();
-    const [later, first] = searchTurns(turns, searchPattern("done")!);
-    expect(pickedTurn(turns, first!)).toBe(1);
-    expect(pickedTurn(turns, later!)).toBe(3);
-    const thrice = [answer("Done."), user("lint"), answer("Done. Lint passes."), user("tests"), answer("Done. Tests pass.")];
-    expect(pickedTurn(thrice, searchTurns([answer("Done.")], searchPattern("done")!)[0]!)).toBe(0);
-    const untimed = [user("fix it now", null), answer("ok"), user("fix it", null)];
-    expect(pickedTurn(untimed, searchTurns(untimed, searchPattern("fix it")!)[0]!)).toBe(2);
-    const prompts = [user("run tests", null), answer("ok"), user("run tests now", null)];
-    expect(pickedTurn(prompts, searchTurns(prompts, searchPattern("run tests")!)[1]!)).toBe(0);
-  });
-
-  it("tells apart prompts without a time that begin alike by their whole words", () => {
-    const lead = "y".repeat(90);
-    const older = user(`${lead} the first way`, null), later = user(`${lead} the second way`, null);
-    expect(conversationTurnAnchor(older)).toBe(conversationTurnAnchor(later));
-    const turns = [older, answer("ok"), later, answer("ok")];
-    const [laterMatch, olderMatch] = searchTurns(turns, searchPattern("way")!);
-    expect(pickedTurn(turns, olderMatch!)).toBe(0);
-    expect(pickedTurn(turns, laterMatch!)).toBe(2);
-    expect(pickSettled(turns.slice(2), olderMatch!)).toBe(false);
-    expect(pickedTurn(turns.slice(2), olderMatch!)).toBe("none");
-    expect(pickSettled(turns, olderMatch!)).toBe(true);
-    const marked = [user(`${lead} **deploy**`, null), answer("ok"), user(`${lead} deploy`, null)];
-    expect(pickedTurn(marked, searchTurns(marked, searchPattern("deploy")!)[0]!)).toBe(2);
-    const { text_digest: _, ...old } = laterMatch!;
-    expect(pickedTurn(turns, old)).toBe(0);
-  });
-
-  it("opens the first of turns that share the match's name, as without a changed one", () => {
-    const turns = [user("continue", null), answer("ok one"), user("continue", null), answer("ok two")];
-    for (const match of searchTurns(turns, searchPattern("continue")!)) expect(pickedTurn(turns, match)).toBe(0);
-  });
-
-  it("tells apart prompts of the same words by their pictures, but for Codex's, whose ref changes when paired", () => {
-    const pictured = (ref: string): ConversationTurn => ({ role: "user", ts: null, parts: [{ kind: "image", media_type: "image/png", ref }, { kind: "text", text: "what color is this" }] });
-    const turns = [pictured("claude:u1:0"), answer("red"), pictured("claude:u2:0"), answer("blue")];
-    expect(searchTurns(turns, searchPattern("color")!).map((match) => pickedTurn(turns, match))).toEqual([2, 0]);
-    expect(conversationTurnAnchor(pictured("codex-inline"))).toBe(conversationTurnAnchor(pictured("codex-file")));
-  });
-
-  it("takes no answer of the same opening whose words after the match went another way", () => {
-    const tooled = (output: string, text: string): ConversationTurn => ({ role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [
-      { kind: "tool", name: "exec", summary: "exec", input: "", output }, { kind: "text", text }] });
-    const searched = searchTurns([tooled("ok", "deploy succeeded")], searchPattern("deploy")!)[0]!;
-    expect(pickedTurn([tooled("fail", "deploy failed")], searched)).toBe("none");
-    expect(pickedTurn([tooled("ok, all of it", "deploy succeeded on both hosts")], searched)).toBe(0);
-  });
-
-  it("opens none when the answer grew and a later answer of its time took its old name", () => {
-    expect(pickedTurn([answer("The deploy script is ready."), user("again"), answer("The deploy script")], match)).toBe("several");
-    expect(pickedTurn([answer("The deploy script is ready."), user("again"), answer("The deploy script passes.")], match)).toBe("several");
-  });
-
-  it("opens the one of answers of its time sharing their first words whose text still holds the match, or none", () => {
-    const lead = "x".repeat(90);
-    const apples = answer(`${lead} APPLES`), bananas = answer(`${lead} BANANAS`);
-    expect(conversationTurnAnchor(apples)).toBe(conversationTurnAnchor(bananas));
-    const picked = searchTurns([bananas], searchPattern("bananas")!)[0]!;
-    expect(pickedTurn([apples, user("again"), bananas], picked)).toBe(2);
-    expect(pickedTurn([bananas], picked)).toBe(0);
-    const tooled = (text: string): ConversationTurn => ({ role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [
-      { kind: "tool", name: "exec_command", summary: "git status", input: '{"cmd":"git status"}', output: "clean" }, { kind: "text", text }] });
-    const apple = searchTurns([tooled("APPLE result")], searchPattern("apple")!)[0]!;
-    expect(pickedTurn([tooled("APPLE result"), user("again"), tooled("BANANA result")], apple)).toBe(0);
-    // the searched answer's words became a progress note (Codex pairs its event later): it still holds
-    // them, so neither opens
-    const noted: ConversationTurn = { ...bananas, parts: [{ kind: "text", text: `${lead} BANANAS`, phase: "commentary" }] };
-    expect(pickedTurn([noted, user("again"), bananas], picked)).toBe("several");
-    const link = searchTurns([answer(`${lead} deploy [docs`)], searchPattern("deploy")!)[0]!;
-    expect(pickedTurn([answer(`${lead} deploy [docs](https://example.com) are up.`), user("again"), answer(`${lead} deploy [docs`)], link)).toBe("several");
-    const both = searchTurns([answer(`${lead} fruit`)], searchPattern("fruit")!)[0]!;
-    expect(pickedTurn([answer(`${lead} fruit`), user("again"), answer(`${lead} fruit`)], both)).toBe("several");
-  });
-
-  it("opens the one of answers of its time sharing their name and the matched words that says what was searched", () => {
-    // Codex dates both answers by the task's start: one name, and both hold the matched words
-    const lead = "x".repeat(90);
-    const turns = [answer(`${lead} first way`), user("again"), answer(`${lead} second way`)];
-    const [second, first] = searchTurns(turns, searchPattern("way")!);
-    expect(pickedTurn(turns, first!)).toBe(0);
-    expect(pickedTurn(turns, second!)).toBe(2);
-    expect(pickedTurn([answer(`${lead} second way and more`), user("again"), answer(`${lead} second way`)], second!)).toBe("several");
-    const noted = (last: "commentary" | undefined): ConversationTurn => ({ role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [
-      { kind: "text", text: lead }, { kind: "text", text: "needle progress", phase: "commentary" }, { kind: "text", text: "needle target", ...(last === undefined ? {} : { phase: last }) }] });
-    const target = searchTurns([noted(undefined)], searchPattern("needle")!)[0]!;
-    expect(pickedTurn([noted("commentary"), user("again"), noted(undefined)], target)).toBe("several");
-    const tooled = (text: string, output: string): ConversationTurn => ({ role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [
-      { kind: "tool", name: "exec", summary: "exec", input: "", output }, { kind: "text", text }] });
-    const pending = searchTurns([tooled("needle target", "")], searchPattern("needle")!)[0]!;
-    expect(pickedTurn([tooled("needle target", ""), user("a"), tooled("needle other", ""), user("b"), tooled("needle target", "ok")], pending)).toBe("several");
-    const paired: ConversationTurn = { ...tooled("needle target", "ok"), parts: [tooled("", "ok").parts[0]!, { kind: "text", text: "needle target", phase: "commentary" }] };
-    expect(pickedTurn([paired, user("a"), tooled("needle other", ""), user("b"), tooled("needle target", "")], pending)).toBe("several");
-    const spans = (note: boolean): ConversationTurn => ({ role: "assistant", ts: "2026-10-01T00:00:01Z", parts: [
-      { kind: "text", text: lead }, { kind: "text", text: "needle", ...(note ? { phase: "commentary" as const } : {}) }, { kind: "text", text: "target" }] });
-    const spanned = searchTurns([spans(false)], searchPattern("needle target")!)[0]!;
-    expect(pickedTurn([spans(true), user("again"), spans(false)], spanned)).toBe("several");
-    const { text_digest: _, ...old } = second!;
-    expect(pickedTurn(turns, old)).toBe("several");
-  });
-
-  it("opens a Hermes answer by the store row its words are in, wherever a page split it", () => {
-    const row = (id: number, role: "user" | "assistant", content: string): HermesMessageRow =>
-      ({ id, role, content, tool_call_id: null, tool_calls: null, tool_name: null, reasoning: null, timestamp: 1_700_000_000 + id });
-    const rows = [row(100, "user", "deploy it"), row(101, "assistant", "Checking the deploy."), row(102, "assistant", "The deploy script is ready."), row(103, "user", "thanks")];
-    const shown = parseHermesRows(rows.slice(1));
-    const match = searchTurns(parseHermesRows(rows.slice(2)), searchPattern("deploy script")!)[0]!;
-    expect(pickSettled(shown, match)).toBe(true);
-    expect(pickedTurn(shown, match)).toBe(0);
-    expect(pickedTurn(parseHermesRows(rows), match)).toBe(1);
-    const growing = [row(100, "user", "deploy it"), row(101, "assistant", "The deploy script is ready."), row(102, "assistant", "Running the deploy script now.")];
-    const ahead = searchTurns(parseHermesRows(growing.slice(2)), searchPattern("deploy script")!)[0]!;
-    const behind = parseHermesRows([growing[0]!, { ...growing[2]!, id: 101 }]);
-    expect(pickAhead(behind, ahead)).toBe(true);
-    expect(pickSettled(behind, ahead)).toBe(true);
-    expect(pickedTurn(behind, ahead)).toBe("none");
-    expect(pickAhead(parseHermesRows(growing), ahead)).toBe(false);
-    expect(pickedTurn(parseHermesRows(growing), ahead)).toBe(1);
-    const again = (id: number, role: "user" | "assistant", content: string): HermesMessageRow => ({ ...row(id, role, content), timestamp: 1_700_000_003 });
-    const retried = [row(1, "user", "earlier"), row(2, "assistant", "ok"), again(3, "user", "retry"), again(4, "assistant", "ok"), again(5, "user", "retry")];
-    const unread = searchTurns(parseHermesRows(retried), searchPattern("retry")!)[0]!;
-    expect(unread.row).toBe(5);
-    expect(pickAhead(parseHermesRows(retried.slice(0, 4)), unread)).toBe(true);
-    expect(pickSettled(parseHermesRows(retried.slice(0, 4)), unread)).toBe(true);
-    expect(pickedTurn(parseHermesRows(retried.slice(0, 4)), unread)).toBe("none");
-    expect(pickedTurn(parseHermesRows(retried), unread)).toBe(4);
-    const run = parseHermesRows([{ ...row(6, "assistant", ""), content: null, tool_calls: JSON.stringify([{ id: "c0", function: { name: "bash", arguments: "{}" } }]) }]);
-    expect(pickAhead(run, { ...unread, row: 7 })).toBe(false);
-    expect(pickSettled(run, { ...unread, row: 7 })).toBe(false);
-    expect(pickAhead([...parseHermesRows(retried), ...run], { ...unread, row: 7 })).toBe(true);
-    expect(pickSettled(shown.slice(1), match)).toBe(false);
-    expect(pickedTurn(shown.slice(1), match)).toBe("none");
-    const whole = searchTurns(parseHermesRows(rows), searchPattern("deploy script")!)[0]!;
-    const split = [...parseHermesRows(rows.slice(0, 2)), ...parseHermesRows(rows.slice(2))];
-    expect(pickSettled(split.slice(2), whole)).toBe(true);
-    expect(pickedTurn(split, whole)).toBe(2);
-    const said = [row(100, "assistant", "needle earlier"), row(101, "assistant", "filler"), row(102, "assistant", "more filler"), row(103, "assistant", "needle target")];
-    const target = searchTurns(parseHermesRows(said.slice(2)), searchPattern("needle")!)[0]!;
-    expect(pickedTurn([...parseHermesRows(said.slice(0, 3)), ...parseHermesRows(said.slice(3))], target)).toBe(1);
-    const across = [row(101, "assistant", "deploy"), row(102, "assistant", "script")];
-    const spanned = searchTurns(parseHermesRows(across), searchPattern("deploy script")!)[0]!;
-    expect(pickedTurn([...parseHermesRows(across.slice(0, 1)), ...parseHermesRows(across.slice(1))], spanned)).toBe(0);
-    const prompt = searchTurns(parseHermesRows(rows), searchPattern("deploy it")!)[0]!;
-    const joined = parseHermesRows([row(99, "assistant", "deploy it, you said"), row(101, "assistant", "Checking.")]);
-    expect(pickSettled(joined, prompt)).toBe(true);
-    expect(pickedTurn(joined, prompt)).toBe("none");
-    const call = JSON.stringify([{ id: "c1", function: { name: "bash", arguments: "{}" } }]);
-    const called = searchTurns(parseHermesRows([row(9, "user", "go"), { ...row(10, "assistant", "needle"), tool_calls: call }]), searchPattern("needle")!)[0]!;
-    const recalled = parseHermesRows([row(9, "user", "go"), { ...row(11, "assistant", ""), content: null, tool_calls: call, timestamp: 1_700_000_010 }, row(12, "user", "next")]);
-    expect(pickSettled(recalled, called)).toBe(true);
-    expect(pickedTurn(recalled, called)).toBe("none");
-    const older = parseHermesRows(rows).map(({ text_rows: _, ...turn }) => turn);
-    expect(pickSettled(older, whole)).toBe(true);
-    expect(pickedTurn(older, whole)).toBe(1);
-  });
-
-  it("opens the Hermes answer searched though an earlier answer's tool result came after it", () => {
-    const at = (id: number, fields: Partial<HermesMessageRow>): HermesMessageRow =>
-      ({ id, role: "assistant", content: null, tool_call_id: null, tool_calls: null, tool_name: null, reasoning: null, timestamp: 1_700_000_000 + id, ...fields });
-    const rows = [at(51, { content: "needle old", tool_calls: JSON.stringify([{ id: "c1", function: { name: "bash", arguments: "{}" } }]) }),
-      at(52, { role: "user", content: "again" }), at(53, { content: "needle target" }), at(54, { role: "tool", content: "done", tool_call_id: "c1", tool_name: "bash" })];
-    const match = searchTurns(parseHermesRows(rows.slice(2)), searchPattern("needle")!)[0]!;
-    expect(pickedTurn(parseHermesRows(rows), match)).toBe(2);
-  });
-});
-
-describe("pickSettled", () => {
-  const said = (text: string, ts: string): ConversationTurn => ({ role: "assistant", ts, parts: [{ kind: "text", text }] });
-
-  it("reads on past a later answer that took a grown answer's name until the grown one is read", () => {
-    // the answer was searched while it said only its first words, then went on; the user steered and
-    // the next answer, dated by the task's start (Codex) as well, began with those words
-    const task = "2026-10-01T00:01:00Z";
-    const match = searchTurns([user("check the deploy", task), said("The deploy script", task)], searchPattern("deploy script")!)[0]!;
-    const turns = [user("list the files", "2026-10-01T00:00:00Z"), said("Done.", "2026-10-01T00:00:00Z"),
-      user("check the deploy", task), said("The deploy script is ready.", task), user("run it again", "2026-10-01T00:01:03Z"), said("The deploy script", task)];
-    expect(pickSettled(turns.slice(4), match)).toBe(false);
-    expect(pickSettled(turns.slice(2), match)).toBe(false);
-    expect(pickSettled(turns, match)).toBe(true);
-    expect(pickedTurn(turns, match)).toBe("several");
-  });
-
-  it("reads on when the named answer no longer says what was searched, as after a clock went back (Hermes)", () => {
-    const lead = "x".repeat(90);
-    const match = searchTurns([said(`${lead} deploy script`, "2026-10-01T10:00:10Z")], searchPattern("deploy script")!)[0]!;
-    const turns = [said(`${lead} deploy script is ready.`, "2026-10-01T10:00:10Z"), user("again", "2026-10-01T10:00:09Z"), said(`${lead} deploy script passes.`, "2026-10-01T10:00:10Z")];
-    expect(conversationTurnAnchor(turns[2]!)).toBe(match.turn);
-    expect(pickSettled(turns.slice(1), match)).toBe(false);
-    expect(pickedTurn(turns, match)).toBe("several");
-    const bold = searchTurns([said(`${lead} **deploy**`, "2026-10-01T10:00:10Z")], searchPattern("deploy")!)[0]!;
-    expect(pickSettled([user("again", "2026-10-01T10:00:09Z"), said(`${lead} deploy`, "2026-10-01T10:00:10Z")], bold)).toBe(false);
-  });
-
-  it("settles on the named turn once a turn before it is of an earlier time, or the match has no time", () => {
-    const at = (text: string, ts: string | null): ConversationTurn => ({ role: "assistant", ts, parts: [{ kind: "text", text }] });
-    const match = searchTurns([at("The deploy script", "2026-10-01T00:00:01Z")], searchPattern("deploy script")!)[0]!;
-    expect(pickSettled([user("go"), at("The deploy script", "2026-10-01T00:00:01Z")], match)).toBe(true);
-    expect(pickSettled([at("The deploy script", "2026-10-01T00:00:01Z")], match)).toBe(false);
-    expect(pickSettled([user("go"), at("Another answer", "2026-10-01T00:00:01Z")], match)).toBe(false);
-    expect(pickSettled([user("go", "yesterday"), at("The deploy script", "2026-10-01T00:00:01Z")], match)).toBe(false);
-    const untimed = searchTurns([at("The deploy script", null)], searchPattern("deploy script")!)[0]!;
-    expect(pickSettled([at("The deploy script", null)], untimed)).toBe(true);
+  it("reports the Hermes row where the match starts, including across two parts", () => {
+    const turn: ConversationTurn = { role: "assistant", ts: null, text_rows: [101, 102], parts: [
+      { kind: "text", text: "deploy" }, { kind: "text", text: "script" },
+    ] };
+    expect(searchTurns([turn], /script/)[0]?.row).toBe(102);
+    expect(searchTurns([turn], searchPattern("deploy script")!)[0]?.row).toBe(101);
   });
 });

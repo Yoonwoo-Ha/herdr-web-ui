@@ -1,38 +1,23 @@
 import { afterAll, beforeEach, expect, it, spyOn } from "bun:test";
-import { preferencesConflict } from "../../../packages/wire/preferences.ts";
 import type { Entity, Pane, Shape, Tab, Workspace } from "../../../packages/wire/v1.ts";
 import type { PcView } from "./pc.ts";
+import { settingsPage, settingsPc } from "./settings.fixture.ts";
 
-const store = new Map<string, string>(), before = { ...globalThis } as Record<string, unknown>, events = new EventTarget();
-const given = {
-  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-  localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value), removeItem: (key: string) => void store.delete(key) },
-  CSS: { supports: () => true }, navigator: { language: "en-US", userAgent: "Bun", platform: "Linux x86_64", maxTouchPoints: 0 }, location: { href: "http://127.0.0.1/next/", pathname: "/next/", hash: "", search: "", origin: "http://127.0.0.1", protocol: "http:" },
-  document: { documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } }, body: {}, querySelector: () => null, addEventListener() {} }, getComputedStyle: () => ({ fontFamily: "", getPropertyValue: () => "" }), window: globalThis,
-  addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
-};
-Object.assign(globalThis, given);
+const { store, restore } = settingsPage();
+afterAll(restore);
 const { isPinned, keysIn, mayPin, met, pinsOf, rowOf } = await import("./tab-pins.ts"), { forget, MOST_PINS, pinsWith, pinTab } = await import("./tab-pins-edit.ts"), { all } = await import("./settings.ts");
 await (await import("./words.ts")).learn();
-afterAll(() => { for (const key of Object.keys(given)) if (key in before) Object.assign(globalThis, { [key]: before[key] }); else Reflect.deleteProperty(globalThis, key); });
 
-/** What the PC keeps, and what others do between a reading here and the change made from it. */
-const pc = { revision: 1, settings: {} as Record<string, unknown>, puts: 0, meanwhile: [] as (() => void)[] };
+let pc: ReturnType<typeof settingsPc>["pc"];
 const fetched = spyOn(globalThis, "fetch");
 beforeEach(() => {
   store.clear();
-  met.clear();
+  fetched.mockClear();
   for (const key of Object.keys(all)) delete all[key];
-  Object.assign(pc, { revision: 1, settings: {}, puts: 0, meanwhile: [] });
-  fetched.mockImplementation((async (_url: string, init?: RequestInit) => {
-    if (init?.method !== "PUT") return Response.json({ revision: pc.revision, settings: pc.settings });
-    pc.meanwhile.shift()?.();
-    const { settings, expected_revision } = JSON.parse(init.body as string) as { settings: Record<string, unknown>; expected_revision: number };
-    if (expected_revision !== pc.revision) return Response.json(preferencesConflict({ revision: pc.revision, settings: pc.settings }), { status: 409 });
-    pc.puts++; pc.revision++;
-    Object.assign(pc.settings, settings);
-    return Response.json({ revision: pc.revision, settings: pc.settings });
-  }) as unknown as typeof fetch);
+  met.clear();
+  const fixture = settingsPc();
+  pc = fixture.pc;
+  fetched.mockImplementation(fixture.answer as unknown as typeof fetch);
 });
 afterAll(() => fetched.mockRestore());
 

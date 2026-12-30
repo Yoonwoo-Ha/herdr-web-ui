@@ -52,7 +52,6 @@ const CHUNK_BYTES = 16 * 1024;
 // Keep the default hello in step with the bundled core. Exercise a missing capability explicitly.
 export const TEST_HC_VERSION = "0.1.23";
 const FEATURES = ["framed", "attach", "events", "status", "shell", "resize_notifications", AUTOMATIC_INPUT_FEATURE, "restart_environment", "put_chunks"];
-export const NO_AUTOMATIC_INPUT = { features: FEATURES.filter((feature) => feature !== AUTOMATIC_INPUT_FEATURE) } as const;
 /** the frames a viewer sends as its user's (or its terminal's) input: what "nothing was sent" counts */
 export const INPUT_KINDS: readonly number[] = [FRAME_DATA, FRAME_RESIZE, FRAME_FOCUS, FRAME_FACTS, FRAME_AUTOMATIC_INPUT];
 
@@ -64,7 +63,7 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 export interface FakeCoreOptions {
   /** Override the bundled version for a version-specific test. */
   version?: string;
-  /** Override hello's advertised features, e.g. NO_AUTOMATIC_INPUT. */
+  /** Override hello's advertised features. */
   features?: readonly string[];
   /** hello's `methods`; a method the fake answers but this list leaves out is an unknown method */
   methods?: readonly string[];

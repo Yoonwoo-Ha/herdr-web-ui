@@ -9,6 +9,7 @@ import { canSendSecret, sameOrigin, shellQuote } from "../access/machine-securit
 import { handleMachineRequest } from "../../routes/machine-api.ts";
 import { MACHINE_PROXY_PATH } from "./machine-routing.ts";
 import { MachineManager } from "./machines.ts";
+import { padded, within } from "./machines.test-helpers.ts";
 import { saveAddressPc } from "./address-pc.test-helpers.ts";
 import { psQuote } from "../../platform/powershell.ts";
 import { terminalAttachSupported } from "../../herdr/client.ts";
@@ -17,28 +18,6 @@ import { CompletionTracker } from "../../panes/completion.ts";
 import type { PushService } from "../notify/push-payload.ts";
 
 const MiB = 1024 * 1024;
-function padded(value: unknown, total: number): { stream: ReadableStream<Uint8Array>; cancelled: Promise<void> } {
-  const json = JSON.stringify(value);
-  const space = new Uint8Array(64 * 1024).fill(0x20);
-  const cancelled = Promise.withResolvers<void>();
-  let left = total - json.length;
-  let opened = false;
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (!opened) { opened = true; controller.enqueue(new TextEncoder().encode(json.slice(0, 1))); return; }
-      if (left > 0) { const size = Math.min(left, space.length); left -= size; controller.enqueue(space.slice(0, size)); return; }
-      controller.enqueue(new TextEncoder().encode(json.slice(1)));
-      controller.close();
-    },
-    cancel() { cancelled.resolve(); },
-  });
-  return { stream, cancelled: cancelled.promise };
-}
-async function within(event: Promise<void>, what = "the remote answer was not cancelled"): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try { await Promise.race([event, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(what)), 5000); })]); }
-  finally { clearTimeout(timer); }
-}
 
 describe("machine boundaries", () => {
   it("forwards terminal prompts for a driver and reserves unknown card types for the owner", async () => {
@@ -117,7 +96,7 @@ describe("machine boundaries", () => {
       expect(refused.status).toBe(502);
       const tooLarge = await refused.text();
       expect(JSON.parse(tooLarge).error.code).toBe("remote_response_too_large");
-      await within(over.cancelled);
+      await within(over.cancelled, "the remote answer was not cancelled");
       // an answer that is not JSON cannot be redacted, so none of it is passed on
       serve = () => new Response(`{"prompt":{"plan_file":"fixture-plan-secret","body":"fixture-plan-text"`);
       const malformed = await watch();
@@ -149,7 +128,7 @@ describe("machine boundaries", () => {
       const text = await refused.text();
       expect(JSON.parse(text).error.code).toBe("remote_response_too_large");
       expect(text).not.toContain("fixture-session-secret");
-      await within(over.cancelled);
+      await within(over.cancelled, "the remote answer was not cancelled");
       serve = () => Response.json({ ok: true });
       const next = await ask();
       expect(next.status).toBe(200);

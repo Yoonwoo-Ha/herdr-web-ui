@@ -1,19 +1,12 @@
 import { afterAll, beforeEach, expect, it, spyOn } from "bun:test";
 import type { Entity, Pane, Pc } from "../../../packages/wire/v1.ts";
 import type { PcView } from "./pc.ts";
+import { settingsPage } from "./settings.fixture.ts";
 
-const store = new Map<string, string>(), before = { ...globalThis } as Record<string, unknown>, events = new EventTarget();
-const given = {
-  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-  localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value), removeItem: (key: string) => void store.delete(key) },
-  CSS: { supports: () => true }, navigator: { language: "en-US", userAgent: "Bun", platform: "Linux x86_64", maxTouchPoints: 0 }, location: { href: "http://127.0.0.1/next/", pathname: "/next/", hash: "", search: "", origin: "http://127.0.0.1", protocol: "http:" },
-  document: { documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } }, body: {}, querySelector: () => null, addEventListener() {} }, getComputedStyle: () => ({ fontFamily: "", getPropertyValue: () => "" }), window: globalThis,
-  addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
-};
-Object.assign(globalThis, given);
+const { restore } = settingsPage();
+afterAll(restore);
 const { followLocks, isLocked, lock } = await import("./locks.ts");
 await (await import("./words.ts")).learn();
-afterAll(() => { for (const key of Object.keys(given)) if (key in before) Object.assign(globalThis, { [key]: before[key] }); else Reflect.deleteProperty(globalThis, key); });
 
 /** What went to the PC: its settings, or the lock that it keeps itself. */
 const asked: string[] = [], fetched = spyOn(globalThis, "fetch");

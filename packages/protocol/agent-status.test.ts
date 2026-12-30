@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { continuedStatusSession, differentStatusOwner, hasOngoingWork, hasStatusMark, isAgentAtRest, isAgentBusy, knownStatus, paneStatus, reportedStatus, rollupStatus, statusTime } from "./agent-status.ts";
+import { continuedStatusSession, differentStatusOwner, hasOngoingWork, isAgentAtRest, isAgentBusy, knownStatus, paneStatus, reportedStatus, rollupStatus, statusTime } from "./agent-status.ts";
 import { alertStatus, statusNotificationBody } from "./notify-policy.ts";
 
 describe("agent status evidence", () => {
@@ -27,7 +27,6 @@ describe("agent status evidence", () => {
       expect(isAgentAtRest(status)).toBe(ready);
       expect(isAgentBusy(status)).toBe(busy);
       expect(hasOngoingWork(status)).toBe(busy || status === "waiting");
-      expect(hasStatusMark(status)).toBe(busy || status === "waiting" || status === "done" || status === "failed");
       expect(reportedStatus(status)).toBe(ready || busy ? status : "unknown");
       for (const background_wait of [true, undefined] as const) for (const turn_failed of [true, undefined] as const) {
         const shown = paneStatus({ agent_status: status, background_wait, turn_failed });

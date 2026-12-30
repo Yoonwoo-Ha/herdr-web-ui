@@ -2,7 +2,7 @@
  * Runs Ovis's formal verification suites using `tla-ts` (installed in isolation under
  * `.claude/tla-tools` so `@typescript/typescript6` never shadows root `typescript` 7's `tsc`):
  *
- * 1. TLA+ specifications (`ComposerLease.tla` and `PendingLease.tla`):
+ * 1. TLA+ specification (`PendingLease.tla`):
  *    - Executed in-process under Bun 1.5 via `tla`'s programmatic `parseModule` + `check` API
  *      (zero temp-directory copies, zero `TTrace` disk writes, structured `CheckResult`).
  *    - Every `*.cfg` is validated against its expected outcome:
@@ -30,7 +30,7 @@ import { repo } from "./source-scan.ts";
 import { loadTsModels, type TsModel, type TsMutant } from "./verify-tla-models.ts";
 import { changedSince, touchedModels } from "./verify-tla-touched.ts";
 
-export type TlaSuiteName = "composer" | "pending";
+export type TlaSuiteName = "pending";
 export type TlaEngine = "tla-ts" | "tlc";
 
 export interface TlaSuite {
@@ -41,12 +41,6 @@ export interface TlaSuite {
 }
 
 export const TLA_SUITES: Readonly<Record<TlaSuiteName, TlaSuite>> = {
-  composer: {
-    name: "composer",
-    dir: ".claude/skills/verify-composer-lease",
-    model: "ComposerLease.tla",
-    mainConfig: "ComposerLease.cfg",
-  },
   pending: {
     name: "pending",
     dir: ".claude/skills/verify-pending-lease",
@@ -352,7 +346,6 @@ export function parseCliArgs(
     if (arg === "--fast") {
       explicitSelection = true;
       explicitTs = true;
-      suites.push("composer");
       fast = true;
       continue;
     }
@@ -364,11 +357,11 @@ export function parseCliArgs(
       full = true;
       explicitSelection = true;
       explicitTs = true;
-      suites.push("composer", "pending");
+      suites.push("pending");
       tsModels.push(...models);
       continue;
     }
-    if (arg === "composer" || arg === "pending") {
+    if (arg === "pending") {
       explicitSelection = true;
       suites.push(arg);
       continue;
@@ -428,13 +421,16 @@ export function parseCliArgs(
 
   const finalSuites = explicitSelection
     ? ([...new Set(suites)] as TlaSuiteName[])
-    : (["composer", "pending"] as const);
+    : (["pending"] as const);
   const finalTsModels = explicitSelection
     ? [...new Set(tsModels)]
     : engine === "tlc"
       ? []
       : models;
 
+  if (configFilter && finalSuites.length === 0) {
+    throw new Error("--config requires the pending suite.");
+  }
   if (engine === "tlc" && explicitTs && finalTsModels.length > 0) {
     throw new Error(`--engine tlc (Java TLC) checks .tla specs only, not TypeScript formal/*.tla.ts models.`);
   }
@@ -443,13 +439,13 @@ export function parseCliArgs(
 }
 
 const usage = (): string => [
-  "Usage: bun run verify:tla [--fast | --full | all | composer | pending | ts | <model>...] [--since <commit>] [--part <k/n>] [--workers <n>] [--engine tla-ts|tlc] [--config <file.cfg>]",
+  "Usage: bun run verify:tla [--fast | --full | all | pending | ts | <model>...] [--since <commit>] [--part <k/n>] [--workers <n>] [--engine tla-ts|tlc] [--config <file.cfg>]",
   "",
   "Runs Ovis's TLA+ specifications and TypeScript-native formal/*.tla.ts models.",
-  "  --fast    ComposerLease.tla (13 configs) + the formal/*.tla.ts models under about 15 s, at their smaller bounds, and",
-  "            their mutants",
-  "  --full    ComposerLease.tla + PendingLease.tla (8.9M states) + all formal/*.tla.ts models at their larger bounds and",
+  "  --fast    The fast formal/*.tla.ts models at their smaller bounds and their mutants",
+  "  --full    PendingLease.tla (8.9M states) and all formal/*.tla.ts models at their larger bounds and",
   "            their mutants (default). With `ts` or a model named, the larger bounds of just those",
+  "  pending   PendingLease.tla and its broken configurations",
   "  ts        All formal/*.tla.ts models and their mutants across persistent Node workers",
   `  <model>   One or more of: ${loadTsModels().map(({ name }) => name).join(", ")}`,
   "  --since   Of those models, with --fast the slow ones too, only the ones that read a file changed since the commit; all",

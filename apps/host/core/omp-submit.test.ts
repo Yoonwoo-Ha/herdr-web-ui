@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { firstLine } from "../platform/process.test-helpers.ts";
 import { createSubmitText } from "./composer.ts";
 
 let root: string;
@@ -98,19 +99,6 @@ const startedNow = async (environment: Record<string, string> = {}): Promise<num
   expect(await firstLine(child.stdout)).toBe("READY\n");
   return child.pid;
 };
-async function firstLine(stdout: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stdout.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    while (!text.includes("\n")) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`the fixture's stdout ended before a full line: ${JSON.stringify(text)}`);
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally { reader.releaseLock(); }
-  return text;
-}
 async function until(what: string, done: () => boolean): Promise<void> {
   const deadline = Date.now() + 5_000;
   while (!done()) {

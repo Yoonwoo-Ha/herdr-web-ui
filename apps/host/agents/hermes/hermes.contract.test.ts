@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { createHermesStore, reuseToolCall } from "./hermes.fixture.ts";
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,32 +29,7 @@ let seq = Date.now() * 1000;
 const sessionId = "hermes-contract-session-1";
 
 beforeAll(async () => {
-  const db = new Database(dbPath);
-  db.exec(`
-    CREATE TABLE sessions (
-      id TEXT PRIMARY KEY,
-      model TEXT,
-      model_config TEXT,
-      started_at REAL NOT NULL,
-      input_tokens INTEGER DEFAULT 0,
-      output_tokens INTEGER DEFAULT 0,
-      reasoning_tokens INTEGER DEFAULT 0
-    );
-    CREATE TABLE messages (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      session_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      content TEXT,
-      tool_call_id TEXT,
-      tool_calls TEXT,
-      tool_name TEXT,
-      reasoning TEXT,
-      timestamp REAL NOT NULL,
-      active INTEGER NOT NULL DEFAULT 1,
-      compacted INTEGER NOT NULL DEFAULT 0
-    );
-  `);
-  db.close();
+  createHermesStore(dbPath);
 
   process.env["HERMES_HOME"] = join(root, "bridge-default-without-the-session");
 
@@ -281,19 +257,7 @@ it("scopes full tool output references to transcript generation and rejects cros
   const output2 = "Session 2 output.\n".repeat(300);
   const s1 = "session-1";
   const s2 = "session-2";
-  const db = new Database(dbPath);
-  try {
-    db.query("INSERT INTO sessions (id, model, started_at) VALUES (?, 'm', 1700000100)").run(s1);
-    db.query("INSERT INTO sessions (id, model, started_at) VALUES (?, 'm', 1700000200)").run(s2);
-    db.query("INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES (?, 'assistant', ?, 1700000101)")
-      .run(s1, JSON.stringify([{ id: "reused-tool", function: { name: "bash", arguments: "{}" } }]));
-    db.query("INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp) VALUES (?, 'tool', ?, 'reused-tool', 'bash', 1700000102)")
-      .run(s1, output1);
-    db.query("INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES (?, 'assistant', ?, 1700000201)")
-      .run(s2, JSON.stringify([{ id: "reused-tool", function: { name: "bash", arguments: "{}" } }]));
-    db.query("INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp) VALUES (?, 'tool', ?, 'reused-tool', 'bash', 1700000202)")
-      .run(s2, output2);
-  } finally { db.close(); }
+  reuseToolCall(dbPath, "reused-tool", [s1, output1], [s2, output2]);
 
   const ws1 = await workspaceCreate({ cwd: root, label: "herdr-test-cross-1" });
   const p1 = ws1.root_pane.pane_id;
