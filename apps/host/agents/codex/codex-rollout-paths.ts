@@ -146,3 +146,36 @@ export function codexRolloutPath(path: string, codexHome: string): string | null
     return null;
   }
 }
+
+/** A Windows Codex may hold its own rollout and its workers' rollouts together.
+ * Every additional record must lead back to the one interactive thread by ID. */
+export function primaryCodexRollout(paths: readonly string[], home: string): string | null {
+  const parents = new Map<string, string>();
+  let root: { id: string; path: string } | undefined;
+  for (const path of paths) {
+    const file = storeRolloutPath(path, home);
+    if (!file) return null;
+    const header = rolloutHeader(file), name = nodePath.basename(file);
+    const id = ROLLOUT_NAME.exec(name)?.[1]?.toLowerCase();
+    if (!id || typeof header?.id !== "string" || header.id.toLowerCase() !== id || root?.id === id || parents.has(id)) return null;
+    if (interactiveCodexRollout(header, name)) {
+      if (root) return null;
+      root = { id, path };
+    } else {
+      const parent = header.parent_thread_id;
+      if (header.thread_source !== "subagent" || typeof parent !== "string" || !UUID.test(parent)) return null;
+      parents.set(id, parent.toLowerCase());
+    }
+  }
+  if (!root) return null;
+  for (const child of parents.keys()) {
+    let id = child;
+    for (let depth = 0; depth < parents.size && id !== root.id; depth++) {
+      const parent = parents.get(id);
+      if (!parent) return null;
+      id = parent;
+    }
+    if (id !== root.id) return null;
+  }
+  return root.path;
+}

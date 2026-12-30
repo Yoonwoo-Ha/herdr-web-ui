@@ -18,7 +18,7 @@ import { orWithoutTip, retriedWithoutTip, tipStripped, tipStrippedFor, tipView, 
 export { renderedCodexAnswer };
 import { type CodexFirstExchangeCandidate, normalizePrompt, codexExchanges, displayedFirstExchange, matchingCodexExchanges } from "./codex-first-exchange.ts";
 import { HELD_THREAD_LIMIT, heldThreadIds, tailSaid, scanSaid, HISTORY_BYTES, shownAnswers } from "./codex-held-threads.ts";
-import { rolloutHeader, ROLLOUT_NAME, codexPeersIn, storedCwdCondition, storeRolloutPath, compressedRollout, codexRolloutPath } from "./codex-rollout-paths.ts";
+import { primaryCodexRollout, rolloutHeader, ROLLOUT_NAME, codexPeersIn, storedCwdCondition, storeRolloutPath, compressedRollout, codexRolloutPath } from "./codex-rollout-paths.ts";
 import { CodexStoreChanged, defaultCodexHome, openCodexStore, storeUnchanged, paneProcessStore, certainProcessCodexHome, interactive } from "./codex-home.ts";
 import { remoteServer } from "./codex-remote-server.ts";
 import { codexProcessesOf, codexAgentInfo, openRollouts, ownServerRollout, servedRollouts, tmuxRollout } from "./codex-processes.ts";
@@ -1133,7 +1133,7 @@ async function transcriptPathAs(tipless: boolean, read: { tipped: boolean }, pan
   if (process.platform === "win32" && !attached) {
     const starts = new Map<number, number>();
     for (const { pid, started } of codexProcesses) if (started !== undefined) starts.set(pid, started);
-    const held = await windowsHeldFile({ sessions: join(home, "sessions"), depth: 4 }, codexProcesses.map(({ pid }) => pid), askedAt, paneId, undefined, starts);
+    const held = await windowsHeldFile({ sessions: join(home, "sessions"), depth: 4 }, codexProcesses.map(({ pid }) => pid), askedAt, paneId, undefined, starts, paths => primaryCodexRollout(paths, home));
     const path = held === null ? null : codexRolloutPath(held.name, home);
     // and the pane still runs the Codex that holds it: another may have come to the front while the first held on
     if (held !== null && path !== null && (await codexProcessesOf(paneId)).key === processes) {

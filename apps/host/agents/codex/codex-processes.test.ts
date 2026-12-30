@@ -5630,3 +5630,44 @@ describe.skipIf(process.platform !== "linux")("a live command line herdr or the 
     for (const words of ["codex\0resume", "", "\0", "\0codex\0", ...unread]) expect(argv(words), JSON.stringify(words)).toBeNull();
   });
 });
+
+it.each([
+  ["the screen shows another thread", "OpenAI Codex (v0.179.0)\n\n› hi\n\n• Something a spawned thread said, which this thread never did.\n\n› ", null, null],
+  ["its helper threads are all it holds besides, whatever the screen shows", "OpenAI Codex (v0.179.0)\n\n• a long table\n\n› ok so where", thread, "held"],
+  ["an unproved helper supplies no parent", "• a long table\n\n› a draft", null, null],
+  ["a spawned thread of another conversation is held too", "OpenAI Codex (v0.179.0)\n\n• a long table\n\n› ok so where", "01a0c7a1-56d9-7e20-9f08-aaaaaaaaaaaa", null],
+] as const)("binds the thread a Windows Codex holds beside its spawned threads only when %s", async (_name, shown, parentThread, how) => {
+  const dated = join(home, "sessions", "2026", "12", "02");
+  mkdirSync(dated, { recursive: true });
+  const mine = join(dated, `rollout-2026-12-02T22-32-49-${thread}.jsonl`);
+  writeFileSync(mine, fs.readFileSync(path));
+  const child = "01a0c7a1-56d9-7e20-9f08-f7a2d973bc03";
+  const spawned = join(dated, `rollout-2026-12-02T22-40-00-${child}.jsonl`);
+  writeFileSync(spawned, [{ type: "session_meta", payload: { id: child, cwd: root, thread_source: "subagent", ...(parentThread === null ? {} : { parent_thread_id: parentThread }) } },
+    { type: "event_msg", payload: { type: "agent_message", message: "Something a spawned thread said, which this thread never did." } }].map((entry) => JSON.stringify(entry)).join("\n"));
+  const launcher = { pid: 1003, name: "node.exe", argv: ["node.exe", "codex.js"] };
+  const rows = [
+    { pid: 1003, parent: 1001, path: "node.exe", commandLine: "node.exe codex.js", started: 120 },
+    { pid: 1004, parent: 1003, path: "codex.exe", commandLine: "codex.exe", started: 130 },
+  ];
+  const born = BigInt(130 + 11_644_473_600_000) * 10_000n;
+  const pane = labelledSnapshot().panes[0]!;
+  using _agent = spyOn(herdr, "agentGet").mockResolvedValue(pane);
+  using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: root, shell_pid: 1001, foreground_processes: [launcher] });
+  using _read = spyOn(herdr, "paneRead").mockResolvedValue({ ...pane, text: shown, format: "text", source: "recent", truncated: false });
+  using _table = spyOn(windows, "tryWindowsProcessTable").mockResolvedValue(rows);
+  using _birth = spyOn(windows, "windowsProcessStarted").mockImplementation(pid => rows.find(row => row.pid === pid)?.started);
+  using _users = spyOn(restartManager, "windowsFileUsersAsync").mockImplementation(async (files) => files.some((file) => file === mine || file === spawned) ? [{ pid: 1004, started: born }] : []);
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  windows.forgetWindowsProcessTable();
+  try {
+    expect((await resolveHow())?.how ?? null).toBe(how);
+    // the same again, from what was kept
+    expect((await resolveHow())?.how ?? null).toBe(how);
+    if (how !== null) expect((await resolveHow())?.path).toBe(mine);
+  } finally {
+    windows.forgetWindowsProcessTable();
+    Object.defineProperty(process, "platform", { value: platform });
+  }
+});

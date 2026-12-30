@@ -57,6 +57,8 @@ const proofHints = new Map<string, { proof?: Proof }>();
 const MAX_PROOF_HINTS = 128;
 /** A query takes up to 1.5 s on a busy PC, and one waits for the two that other panes may have under way. */
 const HELD_FILE_MS = 12_000;
+/** Each file needs a second Restart Manager probe within the same 64-query budget. */
+const MAX_RELATED_FILES = 9;
 
 export function forgetWindowsHeldFile(key?: string): void {
   if (key === undefined) proofHints.clear();
@@ -70,7 +72,8 @@ export function forgetWindowsHeldFile(key?: string): void {
  * PID, not the pane's process. Only an exclusive, unambiguous session can be returned.
  */
 export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[], askedAt: number | undefined, key: string | undefined,
-  holders: HolderQuery = windowsFileUsersAsync, expectedStarts?: ReadonlyMap<number, number>): Promise<HeldFile | null> {
+  holders: HolderQuery = windowsFileUsersAsync, expectedStarts?: ReadonlyMap<number, number>,
+  primary?: (paths: readonly string[]) => string | null): Promise<HeldFile | null> {
   const hint = key === undefined ? undefined : proofHints.get(key)?.proof;
   const slot: { proof?: Proof } = {};
   if (key !== undefined) {
@@ -117,7 +120,8 @@ export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[
     if (one !== undefined) {
       if (id === null || fileId(one) !== id) return false;
       found.set(one, { id, pids: held.map(user => user.pid) });
-      return found.size === 1;
+      // The caller may recognize one conversation and a bounded set of its own workers.
+      return found.size <= (primary ? MAX_RELATED_FILES : 1);
     }
     const half = Math.ceil(paths.length / 2);
     return await scan(paths.slice(0, half)) && await scan(paths.slice(half));
@@ -135,9 +139,36 @@ export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[
       if (confirmed !== null && fileId(hint.name) !== hint.id) return null;
       if (sameHolders(hint.users, confirmed)) proof = hint;
     }
+    let recentChecked = false;
+    if (proof && primary) {
+      // A new helper can appear between two reads. A hint never settles a group.
+      const others = paths.filter(path => path !== proof!.name);
+      const more = others.length ? await owners(others) : [];
+      if (!more) return null;
+      if (more.length) proof = undefined;
+      else recentChecked = true;
+    }
     if (!proof) {
       if (!await scan(paths.slice(0, 32))) return null;
-      if (!found.size && !await scan(paths.slice(32))) return null;
+      if ((!found.size || primary) && !await scan(paths.slice(32))) return null;
+      if (found.size > 1 && primary) {
+        // All files must belong exclusively to the same process. Repeat the probes after
+        // excluding every other file, sharing the original time and query limits.
+        const files = [...found.keys()], root = primary(files);
+        if (!root || !found.has(root)) return null;
+        const others = [...paths.filter(path => !found.has(path)), ...store.rest];
+        for (let at = 0; at < others.length; at += 1024) {
+          if ((await owners(others.slice(at, at + 1024)))?.length !== 0) return null;
+        }
+        const { id, pids: heldBy } = found.get(root)!;
+        if (heldBy.length !== 1) return null;
+        for (const name of [...files.filter(file => file !== root), root]) {
+          const prior = found.get(name)!, users = await owners([name], true);
+          if (prior.pids.length !== 1 || prior.pids[0] !== heldBy[0] || users?.length !== 1 || users[0]!.pid !== heldBy[0]) return null;
+        }
+        if (files.some(file => fileId(file) !== found.get(file)!.id) || primary(files) !== root) return null;
+        return { name: root, id, pids: heldBy };
+      }
       const match = found.entries().next().value;
       if (!match) return null;
       const [name, { id, pids: heldBy }] = match;
@@ -148,7 +179,7 @@ export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[
     const { name, id, users } = proof;
     // Even a single remaining file is a union query here: any pane holder, shared or not, is ambiguous,
     // also of a file older than the newest 1024 (asked in batches of that size).
-    const others = [...paths.filter(path => path !== name), ...store.rest];
+    const others = recentChecked ? store.rest : [...paths.filter(path => path !== name), ...store.rest];
     for (let at = 0; at < others.length; at += 1024) {
       if ((await owners(others.slice(at, at + 1024)))?.length !== 0) return null;
     }
