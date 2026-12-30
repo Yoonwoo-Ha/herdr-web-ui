@@ -34,7 +34,7 @@ export function Tabs({ workspace, tabs, box, shown }: { workspace: string; tabs:
   // one that was out of sight had no width
   useLayoutEffect(measure);
   // a pinned one has a row of its own
-  useLayoutEffect(() => { if (width > 0 && !box.pinned) begins.set(workspace, from); });
+  useLayoutEffect(() => { if (width > 0 && !box.pinned && /* one behind it, or on its way into sight, is not there */ !row.current!.closest("[data-way], [hidden]")) begins.set(workspace, from); });
   useEffect(() => { const sizes = new ResizeObserver(measure); sizes.observe(row.current!); return () => sizes.disconnect(); }, []);
   return <div ref={row} role="navigation" aria-label={t.openFiles} className="flex min-w-0 flex-1 items-center gap-1">
     {tabs.slice(from, to).map((one) => {

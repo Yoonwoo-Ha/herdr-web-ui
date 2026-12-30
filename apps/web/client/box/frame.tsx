@@ -60,7 +60,7 @@ export const Rail = ({ before, tabs, tools, after }: Pick<Ends, "before" | "afte
 export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, before, after, rail, onPointerDown, children }: Pick<Ends, "before" | "after" | "rail"> & { icon: LucideIcon; name: string; /** Whether somebody is in it: one of which nobody asks that is lit as it is. */ on?: boolean; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; /** They stand where its name and its sign would, which one of them says already. */ tabs?: ReactNode; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => rail ? (
   <section className="box flex h-full min-h-0 min-w-0 flex-1 flex-col" aria-label={name} onPointerDown={onPointerDown}>
     <Rail before={before} tabs={rail({ name, icon: Icon, title: whole, count: whole === undefined && place })} tools={tools} after={after} />
-    <div className={CARD}>
+    <div data-card className={CARD}>
       <p role="status" className="flex-none border-b border-hair px-safe-3 py-2 text-xs text-dim empty:hidden">{said}</p>
       {children}
     </div>

@@ -1,5 +1,5 @@
 import { Bot, ChevronLeft, CopyX, PanelRight, Pin, SquareSplitVertical, X } from "lucide-react";
-import { type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
+import { type MouseEvent, type RefObject, type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
 import { Broken } from "../broken.tsx";
 import { Edge } from "../edge.tsx";
@@ -8,7 +8,7 @@ import { Held } from "../held.tsx";
 import { useKey } from "../keys.ts";
 import { later } from "../later.ts";
 import { stands } from "../moves.ts";
-import { swiped } from "../across.ts";
+import { slides } from "../slides.ts";
 import { CARD } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { goneOf, isHeld, linkTo, paneOf, pcAt, placeAt } from "../pcs.ts";
@@ -103,17 +103,27 @@ export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }
   }, [boxes]);
   const column = useRef<HTMLDivElement>(null), now = useRef({ tabs, front });
   now.current = { tabs, front };
-  useEffect(() => swiped(column.current!, (by) => {
-    const { tabs, front } = now.current, next = tabs[tabs.indexOf(front!) + by];
-    if (next) change(workspace, (all) => withFront(all, next.id));
-  }, (at) => { const { front } = now.current; return /* also for one alone: a browser would go back a page */ at.closest<HTMLElement>("[data-box]")?.dataset["box"] === String(front?.id); }), [workspace]);
+  /** The tabs are on their way to the side, over the place of the one in sight. */
+  const [way, setWay] = useState<Pick<CSSProperties, "top" | "height"> | null>(null), row = useRef<ReturnType<typeof slides>>(null);
+  useEffect(() => {
+    const on = column.current!, boxOf = (box: Open | undefined): HTMLElement | null => box ? on.querySelector(`[data-box="${box.id}"]`) : null;
+    row.current = slides(on, {
+      all: () => now.current.tabs.length, at: () => now.current.tabs.indexOf(now.current.front!),
+      go: (at) => { const next = now.current.tabs[at]; if (next) change(workspace, (all) => withFront(all, next.id)); },
+      may: (at) => at.closest<HTMLElement>("[data-box]")?.dataset["box"] === String(now.current.front?.id),
+      part: (at) => boxOf(now.current.tabs[at])?.querySelector("[data-card]") ?? null,
+      moves: (are) => { const front = boxOf(now.current.front); setWay(are && front ? { top: front.offsetTop, height: front.offsetHeight } : null); },
+    });
+    return () => { row.current!.stop(); row.current = null; };
+  }, [workspace]);
+  useLayoutEffect(() => row.current?.follow(), [tabs.map(({ id }) => id).join(), front?.id, way]);
   return <OpenFiles.Provider value={open}>
     <Edge way="across" label={t.widthOfBoxes} size={size} least={(room) => room / 4} most={(room) => room * 3 / 4} resize={resize}
       className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
     {/* a page in a box would take the pointer from the edge */}
-    <div ref={column} style={{ width: boxWidth(size) }} className="pointer-events-auto flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
+    <div ref={column} style={{ width: boxWidth(size) }} className="pointer-events-auto relative flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
       {boxes.map((box, at) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} busy={busy}
-        tabs={tabs.includes(box) ? tabs : null} on={box === front || !tabs.includes(box)} order={tabs.includes(box) ? boxes.indexOf(tabs[0]!) : /* one that stands on its own is below them */ isFile(box) ? boxes.length + at : at} />)}
+        tabs={tabs.includes(box) ? tabs : null} on={box === front || !tabs.includes(box)} way={box !== front && Math.abs(tabs.indexOf(box) - tabs.indexOf(front!)) === 1 && tabs.includes(box) ? way : null} order={tabs.includes(box) ? boxes.indexOf(tabs[0]!) : /* one that stands on its own is below them */ isFile(box) ? boxes.length + at : at} />)}
     </div>
   </OpenFiles.Provider>;
 }
@@ -121,11 +131,11 @@ export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }
 /** What a browser draws as a picture, by its ending: a tab that nobody has looked at yet was not read. */
 const PICTURE = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 
-/** `tabs`: those it shares its place with, null where it has one alone; `on`: it is in sight. */
-function OneBox({ pc, pane, workspace, box, busy, tabs, on, order }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; order: number }) {
+/** `tabs`: those it shares its place with, null where it has one alone; `on`: it is in sight; `way`: where it comes into sight from the side, beside the one that is. */
+function OneBox({ pc, pane, workspace, box, busy, tabs, on, way, order }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; way: CSSProperties | null; order: number }) {
   // what nobody has looked at since the page came is not read
   const met = useRef(false);
-  if (on) met.current = true;
+  if (on || way) met.current = true;
   const { id, at, pinned, was } = box;
   const editing = useCallback((on: boolean): void => { if (on) busy.current.add(id); else busy.current.delete(id); }, [id]);
   const pin = pinned ? t.unpin : t.pin, leaves = useRef<(() => void) | null>(null);
@@ -147,7 +157,7 @@ function OneBox({ pc, pane, workspace, box, busy, tabs, on, order }: { pc: PcVie
     }) } : undefined,
     after, rail, more, large: at.startsWith("file/") ? () => go(`${HOME}${pc.address}/${fixed(pane, at)}`) : undefined, reopen: canReopen(workspace) ? () => reopen(workspace, (id) => paneOf(pc, id) !== undefined, [...busy.current]) : undefined,
   };
-  return <div ref={stands} data-box={id} hidden={!on} style={{ order }} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75 [&[hidden]]:hidden">
-    <Held of={nameOf({ at, pc, pane })} instead={(again, error) => rail ? <section className="box flex h-full min-h-0 flex-1 flex-col"><Rail tabs={rail()} after={after} /><div className={CARD}><Broken again={again} error={error} /></div></section> : <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={ends} /></Held>
+  return <div ref={stands} data-box={id} hidden={!on && !way} inert={way !== null} data-way={way ? "" : undefined} style={{ order, ...way && { ...way, position: "absolute", left: 0, right: 0 } }} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75 [&[hidden]]:hidden data-way:[&>section>header]:invisible">
+    <Held of={nameOf({ at, pc, pane })} instead={(again, error) => rail ? <section className="box flex h-full min-h-0 flex-1 flex-col"><Rail tabs={rail()} after={after} /><div data-card className={CARD}><Broken again={again} error={error} /></div></section> : <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={ends} /></Held>
   </div>;
 }

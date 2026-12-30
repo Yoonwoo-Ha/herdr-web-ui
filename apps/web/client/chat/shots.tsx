@@ -5,7 +5,7 @@ import { address, download } from "../way.ts";
 import { BoxAddress } from "./linked.tsx";
 import { Live } from "./markdown.tsx";
 import { more } from "./more-words.ts";
-import { Viewer } from "./picture.tsx";
+import { type Nearby, Viewer } from "./picture.tsx";
 import { t } from "./words.ts";
 
 const isHere = (url: string): boolean => /^(?:data|blob):/.test(url);
@@ -44,8 +44,8 @@ interface Shown { src: string; url: string; label: string }
 /** The pictures that stand together, of which one is seen large and leads to the next. */
 interface Together { isOpen: boolean; open: () => void; /** What is drawn of it by now, or null. */ tell: (shown: Shown | null) => void }
 
-const Large = ({ of: { src, url, label }, nearby, lost, close }: { of: Shown; nearby?: { n: number; all: number; go: (by: number) => void }; lost?: () => void; close: () => void }) =>
-  <Viewer src={src} name={label || more.picture} {...!(download ? isHere(url) : url.startsWith("blob:")) && { file: url }} {...nearby && { nearby }} {...lost && { lost }} close={close} />;
+const Large = ({ id = 0, of: { src, url, label }, nearby, lost, close }: { id?: number; of: Shown; nearby?: Nearby; lost?: (by: number) => void; close: () => void }) =>
+  <Viewer id={id} src={src} name={label || more.picture} {...!(download ? isHere(url) : url.startsWith("blob:")) && { file: url }} {...nearby && { nearby }} {...lost && { lost }} close={close} />;
 
 type Size = readonly [width: number, height: number];
 /** How large the pictures in answers were that have been here, by their addresses. One that stands in its own address is here at once, and too long to be kept. */
@@ -104,14 +104,14 @@ export function Shots({ urls, names, paths, numbers = [], opens }: { urls: reado
     return next;
   });
   /** The browser cannot draw the one that is seen large: the next one that it can takes its place. */
-  const lost = (): void => { setBad((all) => [...all, shown!.src]); setOpen(there.find((i) => i > open!) ?? there.findLast((i) => i < open!) ?? null); };
+  const lost = (by: number): void => { const one = by === 0 ? shown : drawn.get(there[at + by]!); if (one) setBad((all) => [...all, one.src]); if (by === 0) setOpen(there.find((i) => i > open!) ?? there.findLast((i) => i < open!) ?? null); };
   return <>{urls.map((url, i) => {
     const n = numbers[i], label = !names ? more.pictureOf(i + 1, urls.length) : n !== undefined ? `${t.image(n)}: ${names[i]!}` : names[i]!, file = paths && address(paths[i]!, true);
     return <Shot key={i} url={url} label={label} room={room} among={{ isOpen: open === i, open: () => setOpen(i), tell: (now) => tell(i, now) }} early={paths && [...lately].findLast(([, { path }]) => path === paths[i])?.[0]} look={several ? `size-full object-cover ${names ? "" : "object-top"}` : "h-35.5 w-auto min-w-11 max-w-full object-cover object-top"}
       sign={n !== undefined && <b className="absolute bottom-1 left-1 rounded-sm bg-raised px-1.5 text-xs font-medium text-strong">{t.image(n)}</b>}>
       <span className={`flex max-w-full items-end self-end ${room}`}>{file ? <a className={`${NAME} hover:text-strong hover:underline touch:py-3`} href={file} title={paths![i]}>{label}</a> : <span className={NAME}>{label}</span>}</span>
     </Shot>;
-  })}{shown && <Large of={shown} lost={lost} {...there.length > 1 && { nearby: { n: at + 1, all: there.length, go: (by: number) => setOpen(there[(at + by + there.length) % there.length]!) } }} close={() => setOpen(null)} />}</>;
+  })}{shown && <Large id={open!} of={shown} lost={lost} {...there.length > 1 && { nearby: { n: at + 1, all: there.length, go: (by: number) => setOpen(there[(at + by + there.length) % there.length]!), beside: (by: number) => { const i = there[at + by], one = i === undefined ? undefined : drawn.get(i); return one && { key: i!, src: one.src, name: one.label }; } } }} close={() => setOpen(null)} />}</>;
 }
 
 /** The pictures that went from here a moment ago, by their addresses on this device, and which of those a row of the record draws. */

@@ -722,17 +722,33 @@ export const FILE_WAYS: Ways = {
     const other = page.getByRole("dialog", { name: "b.svg" });
     await see(other.getByText("2 / 2"));
     // two fingers to the side on a trackpad
-    const swipe = async (by: number): Promise<void> => { for (const part of [.1, .5, 1, .6, .3, .1]) await page.mouse.wheel(by * part, 0); await Bun.sleep(250); };
+    const swipe = async (by: number): Promise<void> => { for (const part of [.1, .5, 1, .6, .3, .1]) await page.mouse.wheel(by * part, 0); };
+    const rests = (): Promise<void> => until(async () => await page.locator("[data-way], [data-moves]").count() === 0);
     await page.mouse.move(640, 400);
     await swipe(-60);
     await see(large.getByText("1 / 2"));
+    await rests();
     await swipe(60);
     await see(other);
+    await rests();
     await page.keyboard.press("Escape");
     await see(box.getByRole("img", { name: "b.svg" }));
     const at = (await box.boundingBox())!;
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-    await swipe(60);
+    // both are seen on the way, side by side, and go with the fingers
+    await page.mouse.wheel(30, 0);
+    const lies = async (of: string): Promise<number> => (await page.locator(of).boundingBox())!.x, here = "[data-box]:not([hidden]):not([data-way]) [data-card]", next = "[data-way] [data-card]", stood = await lies(here);
+    await page.mouse.wheel(30, 0);
+    await until(async () => await page.locator(next).count() === 2 && await lies(here) < stood);
+    const [one, behind] = await page.evaluate(([here, next]) => [document.querySelector(here!)!, [...document.querySelectorAll(next!)].at(-1)!].map((card) => card.getBoundingClientRect().x), [here, next]) as [number, number];
+    ok(Math.abs(behind - one - at.width) < 2, JSON.stringify([one, behind, at.width]));
+    await page.mouse.wheel(60, 0);
+    await see(box.getByRole("heading", { name: "Words" }));
+    await rests();
+    // a short one goes back to where it was
+    await page.mouse.wheel(-20, 0);
+    await until(async () => await page.locator("[data-way]").count() > 0);
+    await rests();
     await see(box.getByRole("heading", { name: "Words" }));
     // the browser is left no turn of it, and goes back to no page over the box
     const keeps = (): Promise<unknown> => page.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorX");
@@ -741,9 +757,11 @@ export const FILE_WAYS: Ways = {
     // there is none behind the last one, and nobody leaves the page by that
     const url = page.url();
     await swipe(60);
+    await rests();
     await see(box.getByRole("heading", { name: "Words" }));
     await swipe(-60);
     await see(box.getByRole("img", { name: "b.svg" }));
+    await rests();
     equal(page.url(), url);
     equal(await page.evaluate("left"), 0);
     await page.mouse.move(200, 400);

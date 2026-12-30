@@ -2,11 +2,13 @@
 
 Ovis includes material from the projects below, under their own licenses.
 
-## Runtime parsing dependencies
+## Runtime dependencies under the MIT license
 
 Ovis uses the following MIT-licensed packages. The MIT license text below applies.
 
 - `eventsource-parser` 3.1.1 — Copyright (c) 2026 Espen Hovlandsdal <espen@hovlandsdal.com>
+- `embla-carousel` 8.6.0 — Copyright (c) David Jerleke
+- `embla-carousel-wheel-gestures` 8.1.0 and `wheel-gestures` 2.3.0 — Copyright (c) Felix Leupold (xiel)
 - `ignore` 7.0.18 — Copyright (c) 2013 Kael Zhang <i@kael.me>, contributors, <http://kael.me/>
 
 `@bufbuild/protobuf` 2.17.0 includes code under Apache-2.0 (Copyright 2021-2026 Buf Technologies, Inc.,

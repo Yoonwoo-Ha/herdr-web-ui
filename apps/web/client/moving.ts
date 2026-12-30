@@ -23,7 +23,7 @@ const shared = (a: Place, b: Place): number => Math.max(0, Math.min(a.x + a.widt
 /** A new card comes from the edge where the one that stood there gives it room; where none stood that is left, or that one went behind it as a tab, it is there at once. */
 function comesFrom(to: Place, others: readonly { from: Place; to: Place }[]): Place | undefined {
   const other = others.filter(({ from }) => shared(from, to) > 1).sort((a, b) => shared(b.from, to) - shared(a.from, to))[0];
-  if (!other || isAway(other.to)) return undefined;
+  if (!other || isAway(other.to) || /* it lies over that one, which gave it no room */ same(other.from, other.to)) return undefined;
   const { from: was, to: is } = other;
   if (is.x + is.width <= to.x) return { ...to, x: was.x + was.width, width: 0 };
   if (to.x + to.width <= is.x) return { ...to, width: 0 };

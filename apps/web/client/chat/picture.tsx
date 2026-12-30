@@ -1,17 +1,17 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, Maximize2, X } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBack } from "../back.ts";
 import type { Point } from "../fingers.ts";
 import { TOOL } from "../parts.tsx";
-import { swiped } from "../across.ts";
+import { slides } from "../slides.ts";
 import { downloadTold } from "../box/downloads.ts";
 import { t as files } from "../box/words.ts";
 import { download } from "../way.ts";
 import { t } from "../words.ts";
 import { COPIES, copyPictureTold } from "./copy-picture.ts";
 import { more } from "./more-words.ts";
-import { Stage, StageTools, useStage } from "./stage.tsx";
+import { Stage, type Staged, StageTools, useStage } from "./stage.tsx";
 
 export const root = document.documentElement;
 export const colour = (name: string): string => getComputedStyle(root).getPropertyValue(`--${name}`).trim();
@@ -65,20 +65,42 @@ export function Picture({ src, label, children }: { src: string; label: string |
 
 const PAN = 80;
 
+/** One of several pictures: `key` tells it from the others. */
+export interface Beside { key: string | number; src: string; name: string }
+/** Those that stand beside a picture, of which it is the `n`th; `beside` is the one so many places on, once it is known. */
+export interface Nearby { n: number; all: number; go: (by: number) => void; beside: (by: number) => Beside | undefined }
+
+/** One of them on its stage. `tell` hears how that stands while it is the one in sight. */
+function Slide({ src, name, at, by, tell, lost, beside }: Omit<Beside, "key"> & { at: Point | undefined; by: number; tell: (staged: Staged) => void; lost: (() => void) | undefined; beside: () => void }) {
+  const staged = useStage({ at });
+  useLayoutEffect(() => { if (by === 0) tell(staged); }, [by, staged.view, src]);
+  return <div data-slide={by} inert={by !== 0} className={`absolute inset-0 ${by === 0 ? "" : "not-in-data-moves:invisible"}`}><Stage of={staged} src={src} name={name} look="absolute inset-0" lost={lost} beside={beside} /></div>;
+}
+
 /**
  * Moved and made larger with two fingers or one, the mouse and its wheel, or the keys. It opens as a whole; with `at`, the
  * part of a drawing that was pressed, its words can be read there. `file`: where the PC has it, for whoever wants to keep it.
  */
-export function Viewer({ src, name, at, file, nearby, lost, close }: { src: string; name: string; at?: Point; file?: string; /** Those that stand beside it, of which this is the `n`th. */ nearby?: { n: number; all: number; go: (by: number) => void }; /** The browser cannot draw it. */ lost?: () => void; close: (at: null) => void }) {
-  const staged = useStage({ at }), { larger, smaller, fit, move, isWhole } = staged;
+export function Viewer({ id = "", src, name, at, file, nearby, lost, close }: { /** Tells it from those beside it, also once none is left of them. */ id?: string | number; src: string; name: string; at?: Point; file?: string; /** Those that stand beside it, of which this is the `n`th. */ nearby?: Nearby; /** The browser cannot draw it, or the one so many places on. */ lost?: (by: number) => void; close: (at: null) => void }) {
+  const [staged, setStaged] = useState<Staged | null>(null);
   const [popup, setPopup] = useState<HTMLDivElement | null>(null), turn = useRef(nearby);
   turn.current = nearby;
+  const row = useRef<ReturnType<typeof slides>>(null), [moves, setMoves] = useState(false);
   // two fingers to the side lead to the next one, as long as this one is not to be moved by them
-  useEffect(() => popup ? swiped(popup, (by) => turn.current?.go(by), () => turn.current !== undefined) : undefined, [popup]);
+  useEffect(() => {
+    if (!popup) return;
+    const at = (): number => (turn.current?.n ?? 1) - 1;
+    row.current = slides(popup, { all: () => turn.current?.all ?? 1, at, go: (to) => turn.current?.go(to - at()), may: () => true, part: (to) => popup.querySelector(`[data-slide="${to - at()}"]`), moves: setMoves });
+    return () => { row.current!.stop(); row.current = null; };
+  }, [popup]);
+  useLayoutEffect(() => row.current?.follow(), [nearby?.n, nearby?.all, moves]);
+  // the first one has nothing before it on the way, though its button leads to the last one
+  const own = { key: id, src, name }, shown = [-1, 0, 1].flatMap((by): (Beside & { by: number })[] => { const one = by === 0 ? own : nearby && nearby.n + by >= 1 && nearby.n + by <= nearby.all ? nearby.beside(by) : undefined; return one ? [{ ...one, by }] : []; });
   // a phone's own back closes it, as if it were a screen
   useBack(() => close(null));
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || !staged) return;
+    const { larger, smaller, fit, move, isWhole } = staged;
     // where all of it is seen there is nowhere to move it
     const turns = nearby && isWhole();
     switch (event.key) {
@@ -96,14 +118,14 @@ export function Viewer({ src, name, at, file, nearby, lost, close }: { src: stri
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) close(null); }}>
       <Dialog.Portal>
-        <Dialog.Popup ref={setPopup} className="still fixed inset-0 z-30 bg-bg text-text outline-none" onKeyDown={onKeyDown}>
+        <Dialog.Popup ref={setPopup} data-moves={moves ? "" : undefined} className="still fixed inset-0 z-30 overflow-hidden bg-bg text-text outline-none" onKeyDown={onKeyDown}>
           <Dialog.Title className="sr-only">{name}</Dialog.Title>
-          <Stage of={staged} src={src} name={name} look="absolute inset-0" lost={lost} beside={() => close(null)} />
-          <StageTools of={staged} look="absolute top-[calc(.75rem+var(--top))] right-[calc(.75rem+env(safe-area-inset-right,0px))]">
+          {shown.map(({ key, by, ...one }) => <Slide key={key} {...one} by={by} at={at} tell={setStaged} lost={lost && (() => lost(by))} beside={() => close(null)} />)}
+          {staged && <StageTools of={staged} look="absolute top-[calc(.75rem+var(--top))] right-[calc(.75rem+env(safe-area-inset-right,0px))]">
             {COPIES && <button type="button" className={TOOL} aria-label={more.copyPicture} title={more.copyPicture} onClick={() => void copyPictureTold(staged.image.current!)}><Copy size={16} /></button>}
             {file && (download ? <button type="button" className={TOOL} aria-label={files.download} title={files.download} onClick={() => void downloadTold(file)}><Download size={16} /></button> : <a className={TOOL} aria-label={files.download} title={files.download} href={file} download={/\.\w+$/.test(name) ? name.replace(/^.*?: /, "") : ""}><Download size={16} /></a>)}
             <Dialog.Close className={TOOL} aria-label={t.close}><X size={16} /></Dialog.Close>
-          </StageTools>
+          </StageTools>}
           {nearby && <div className="pointer-events-none absolute inset-x-0 bottom-[calc(.75rem+env(safe-area-inset-bottom,0px))] flex justify-center">
             <div className="pointer-events-auto flex items-center rounded-lg border border-hair-strong bg-pop p-1 shadow-menu">
               <button type="button" className={TOOL} aria-label={more.previousPicture} title={more.previousPicture} onClick={() => nearby.go(-1)}><ChevronLeft size={16} /></button>
