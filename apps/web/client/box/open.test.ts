@@ -5,10 +5,18 @@ import type { Open } from "./open.ts";
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
 const { withBack, withNext } = await import("./back.ts");
-const { placeOf } = await import("./open.ts"), { change } = await import("./change.ts"), { frontOf, tabsIn, withOpen } = await import("./with-open.ts"), { canReopen, close, reopen } = await import("./closed.ts");
+const { placeOf } = await import("./open.ts"), { change } = await import("./change.ts"), { frontOf, tabsIn, visibleFolder, withOpen } = await import("./with-open.ts"), { canReopen, close, reopen } = await import("./closed.ts");
 
 const at = (name: string) => ({ pane: "p", at: `file/${name}` });
 const shown = (all: readonly Open[]) => all.map((box) => box.at);
+
+test("the folder toggle finds the visible copy even after going up a folder", () => {
+  const folder = at("%2Fshop"), tabs = withOpen(withOpen([], folder), at("a.md"));
+  const pinned = { ...at("%2Fshop%2F"), id: 3, was: [], pinned: true };
+  expect(visibleFolder(tabs, folder)).toBeUndefined();
+  expect(visibleFolder([...tabs, pinned], folder)).toBe(pinned);
+  expect(visibleFolder([pinned], { ...folder, pane: "other" })).toBeUndefined();
+});
 
 test("each file has a tab of its own, and the one looked at last is in sight", () => {
   const front = (all: readonly Open[]) => frontOf(all)?.at;

@@ -194,6 +194,24 @@ export const FILE_WAYS: Ways = {
     await page.getByRole("link", { name: "the next one" }).click();
     await until(() => path().startsWith(`/file/${SHOP}/docs/b.md`));
   } },
+  "the header folder link toggles the visible folder and brings it back from behind a file": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.files.set(`${SHOP}/guide.md`, "# Guide");
+    await open("/pane/pay/chat");
+    const files = page.getByRole("link", { name: "Files", exact: true }), box = page.locator("[data-box]:not([hidden])");
+    const guide = box.getByRole("link", { name: "guide.md" }), heading = box.getByRole("heading", { name: "Guide", exact: true });
+    await files.click();
+    await see(guide);
+    await files.click();
+    await gone(box);
+    await files.click();
+    await guide.click();
+    await see(heading);
+    await files.click();
+    await see(guide);
+    await files.click();
+    await see(heading);
+  } },
   "a folder that is asked for before what draws it is here has its room at once, and on the whole page nobody waits for that": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/), files = page.getByRole("link", { name: "Files", exact: true }), path = (): string => decodeURIComponent(new URL(page.url()).pathname);

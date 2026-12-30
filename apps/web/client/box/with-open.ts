@@ -3,7 +3,7 @@ import type { PcView } from "../pc.ts";
 import { linkTo, paneOf } from "../pcs.ts";
 import { HOME } from "../way.ts";
 import { change } from "./change.ts";
-import { fixed, placed } from "./first.ts";
+import { bare, fixed, placed } from "./first.ts";
 import { type Open, type Place, thingAt } from "./open.ts";
 
 /*
@@ -19,6 +19,12 @@ const MOST_TABS = 8;
 export const tabsIn = (all: readonly Open[]): readonly Open[] => all.filter((box) => isFile(box) && !box.pinned);
 /** The tab that is in sight. */
 export const frontOf = (all: readonly Open[]): Open | undefined => tabsIn(all).reduce<Open | undefined>((front, box) => front && (front.seen ?? 0) > (box.seen ?? 0) ? front : box, undefined);
+/** Folder above keeps the last slash. A hidden tab may also name the folder that is pinned beside it. */
+export function visibleFolder(all: readonly Open[], target: Place): Open | undefined {
+  const front = frontOf(all), path = (at: string): string => bare(decodeURIComponent(thingAt(at).slice("file/".length)));
+  const folder = path(target.at);
+  return all.find((box) => (box === front || box.pinned) && box.pane === target.pane && box.at.startsWith("file/") && path(box.at) === folder);
+}
 /** The boxes with `id` in sight. */
 export function withFront(all: readonly Open[], id: number): readonly Open[] {
   const box = all.find((box) => box.id === id);
