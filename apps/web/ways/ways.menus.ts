@@ -672,7 +672,7 @@ export const MENU_WAYS: Ways = {
     equal(await branch.inputValue(), `worktree/fix-login-error-${end}`);
     equal(await name.inputValue(), "Please fix the login error");
     await first.fill("로그인 오류 고쳐줘");
-    deepEqual([await branch.inputValue(), await name.inputValue()], [proposed, "로그인 오류 고쳐줘"]);
+    deepEqual([await branch.inputValue(), await name.inputValue()], [`worktree/로그인-오류-고쳐줘-${end}`, "로그인 오류 고쳐줘"]);
     await first.fill("");
     deepEqual([await branch.inputValue(), await name.inputValue()], [proposed, proposed.replace("/", "-")]);
     // a name of one's own stays, and the branch still follows; both wait for whoever looks something up

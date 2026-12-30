@@ -380,6 +380,12 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: makes a wor
     expect(others.slice(1).map((one) => basename(one!.folder!))).toEqual(["결제", "fix-pay-2", "주문-2"].slice(0, names.length - 1));
     for (const one of others) await act({ do: "delete_worktree", workspace: one!.id, folder: one!.folder! });
     git("worktree", "prune");
+    // as the form proposes them, in the language of the first message
+    for (const branch of ["worktree/로그인-오류-41ab", "worktree/ログインを直して-52cd", "worktree/修复登录-63ef"]) {
+      const one = (await of((await act({ do: "new_worktree", workspace, branch }))!))!;
+      expect(one.branch).toBe(branch);
+      await act({ do: "delete_worktree", workspace: one.id, folder: one.folder! });
+    }
 
     expect(await act({ do: "open_worktree", workspace, path: folder })).toBe(pane);
     await act({ do: "close_workspace", workspace: ids[0]! });
