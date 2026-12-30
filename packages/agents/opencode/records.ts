@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import type { Claim, Records, Running, Stretch } from "../agent.ts";
+import type { Claim, Picture, Records, Running, Stretch } from "../agent.ts";
 import { homedir, settingsOf } from "../homes.ts";
 import { endedOf, type Json, type Line, type NoteKind, PAGE, patched, rowsBefore, stretch, titled, type Told } from "../jsonl.ts";
 import { readStore } from "../stores.ts";
@@ -75,14 +75,37 @@ const of: Records["of"] = async (running) => {
   return [...new Set(found)];
 };
 
+/** A skill stands in the place of its name, all of it, with what was typed behind that. */
+const SKILL = /\n\nBase directory for this skill: ([^\r\n]+)\r?\nRelative paths in this skill \(e\.g\., scripts\/, references\/\) are relative to this base directory\.(?:\r?\n\r?\n([^]*)|\s*)$/;
+function typed(text: string): string {
+  const [, folder = "", words = ""] = SKILL.exec(text) ?? [], name = folder.split(/[\\/]/).at(-1)!;
+  return /^[a-z\d]+(?:-[a-z\d]+)*$/.test(name) ? `/${name} ${words}` : text;
+}
+
+/** A picture that is kept apart from its message, by what its bytes add up to. */
+const APART = /^media:([\da-f]{64})$/i;
+/** The picture that this file is, null where a chat cannot draw it: with its bytes, or with where they are kept, if that is among those that the message has (`held`). */
+function drawn({ uri, url = uri, mime, data, source }: Json, held: readonly string[]): Picture | null {
+  const [head, inside] = /^data:([\w.+/-]+);base64,/.exec(String(url).slice(0, 100)) ?? [], type = String(inside ?? mime), apart = APART.exec(url)?.[1]?.toLowerCase();
+  const bytes: unknown = head ? url.slice(head.length) : source?.type === "inline" ? data : apart && held.includes(apart) ? url : null;
+  return /^image\/(?:png|jpeg|gif|webp)$/.test(type) && typeof bytes === "string" && bytes ? { type, data: bytes } : null;
+}
+const drawnIn = (files: readonly Json[], held: readonly string[]): { pictures?: Picture[] } => { const pictures = files.flatMap((file) => drawn(file, held) ?? []); return pictures.length > 0 ? { pictures } : {}; };
+
+/** What it runs. Its first version says so in other words, and "default" is no level that anybody chose. */
+function ran({ model, modelID, providerID }: Json): Told[] {
+  const { id = modelID, providerID: provider = providerID, variant }: Json = Object(model);
+  return typeof id === "string" && id ? [{ type: "runs", runs: { model: { id: provider ? `${provider}/${id}` : id, name: id }, effort: typeof variant === "string" && variant !== "default" ? variant : null } }] : [];
+}
+
 /** What a row says to a person. A call is told where it stands, its answer after all else, so that each keeps its place. */
 function tell(line: Json): Told[] {
-  const at: number | null = line["time"]?.created ?? null;
+  const at: number | null = line["time"]?.created ?? null, held: string[] = line["held"] ?? [];
   const note = (text: unknown, kind: NoteKind = {}): Told[] => typeof text === "string" && text.trim() ? [{ type: "note", at, text: text.trim(), ...kind }] : [];
   switch (line["type"]) {
     case "user": {
-      const text: string = line["metadata"]?.displayText ?? line["text"] ?? "", files = ((line["files"] ?? []) as Json[]).map((file) => String(file["name"] ?? file["mime"] ?? "file"));
-      return text.trim() || files.length > 0 ? [{ type: "user", at, text: text.trim(), files }] : [];
+      const text: string = line["metadata"]?.displayText ?? typed(line["text"] ?? ""), all = (line["files"] ?? []) as Json[], files = all.filter((file) => !drawn(file, held)).map((file) => String(file["name"] ?? file["mime"] ?? "file"));
+      return text.trim() || all.length > 0 ? [{ type: "user", at, text: text.trim(), files, ...drawnIn(all, held) }] : [];
     }
     case "assistant": {
       const content = (line["content"] ?? []) as Json[];
@@ -90,12 +113,14 @@ function tell(line: Json): Told[] {
         ...content.map((block): Told => block["type"] === "tool"
           ? { type: "call", at: block["time"]?.created ?? at, call: block["id"], name: block["name"], input: block["state"]?.input ?? {}, edits: editedBy(block, line["folder"]) }
           : { type: block["type"] === "reasoning" ? "thinking" : "text", at, text: block["text"] ?? "" }),
-        ...content.flatMap(({ id, name, state }): Told[] => state?.status === "completed" ? [{ type: "answer", call: id, ok: !state.metadata?.exit, text: outputOf(state), background: startedBy(state), ...name === "write" && outputOf(state).startsWith("Created file ") && { edits: "added" as const } }]
+        ...content.flatMap(({ id, name, state }): Told[] => state?.status === "completed" ? [{ type: "answer", call: id, ok: !state.metadata?.exit, text: outputOf(state), ...drawnIn(state.content ?? [], held), background: startedBy(state), ...name === "write" && outputOf(state).startsWith("Created file ") && { edits: "added" as const } }]
           : state?.status === "error" ? [{ type: "answer", call: id, ok: false, text: state.error?.message ?? "" }] : []),
         ...line["error"]?.type === "aborted" ? note("Interrupted", { of: "stop" }) : note(line["error"]?.message).map((told) => ({ ...told, failed: true as const })),
         ...line["time"]?.completed && line["finish"] !== "tool-calls" ? [{ type: "over" as const, at: line["time"].completed }] : [],
+        ...ran(line),
       ];
     }
+    case "model-switched": return ran(line);
     // a command of the person's own, behind `!`
     case "shell": return [{ type: "user", at, text: `! ${line["command"]}`, files: [], during: true }, ...note(line["output"]?.output, { of: "output" })];
     // what woke the model: work in the background that ended. The person's own command comes this way too, and was told
@@ -127,16 +152,18 @@ const ROWS = 500;
 
 interface Row { id: string; seq: number; type: string; data: string }
 type Rows = (from: number, to: number, most: number) => Line[];
+/** The bytes of a picture that is kept apart from its message. */
+type Apart = (hash: string) => Picture | null;
 
 /** A message of OpenCode 1 as 2 writes it down. */
 function asSecond({ role, summary, error, ...data }: Json, parts: readonly Json[]): Json {
   const text = parts.filter((part) => part["type"] === "text" && !part["synthetic"]).map((part) => part["text"]).join("\n");
-  if (role === "user") return { ...data, type: "user", text, files: parts.filter((part) => part["type"] === "file").map(({ filename: name, mime }) => ({ name, mime })) };
+  if (role === "user") return { ...data, type: "user", text, files: parts.filter((part) => part["type"] === "file").map(({ filename: name, mime, url }) => ({ name, mime, url })) };
   if (summary) return { ...data, type: "compaction", summary: text, status: error ? "failed" : data["time"]?.completed ? "completed" : "running" };
   return {
     ...data, type: "assistant", ...error && { error: { type: /abort/i.test(error.name) ? "aborted" : "error", message: error.data?.message ?? error.name } },
     content: parts.flatMap(({ type, text, callID: id, tool: name, state, time }): Json[] => type === "text" || type === "reasoning" ? [{ type, text }]
-      : type === "tool" ? [{ type, id, name, time: { created: state?.time?.start ?? time?.created }, state: { ...state, content: [{ type: "text", text: state?.output ?? "" }], ...state?.error && { error: { message: state.error } } } }] : []),
+      : type === "tool" ? [{ type, id, name, time: { created: state?.time?.start ?? time?.created }, state: { ...state, content: [{ type: "text", text: state?.output ?? "" }, ...state?.attachments ?? []], ...state?.error && { error: { message: state.error } } } }] : []),
   };
 }
 function firstRows(store: Database, id: string, undone: string | undefined, folder: string): Rows {
@@ -150,28 +177,29 @@ function firstRows(store: Database, id: string, undone: string | undefined, fold
     });
 }
 
-function conversation<Result>(record: string, read: (rows: Rows, undone: string | undefined) => Result): Result {
+type Read<Result> = (rows: Rows, undone: string | undefined, kept: Apart) => Result;
+function conversation<Result>(record: string, read: Read<Result>): Result {
   const cut = record.lastIndexOf("#");
   return readStore(record.slice(0, cut), (store) => saidIn(store, record.slice(cut + 1), read));
 }
-function saidIn<Result>(store: Database, id: string, read: (rows: Rows, undone: string | undefined) => Result): Result {
+function saidIn<Result>(store: Database, id: string, read: Read<Result>): Result {
   const session = store.query<{ revert: string | null; directory: string }, [string]>(`SELECT revert, directory FROM ${sessionsIn(store)} WHERE id = ?`).get(id);
   const undone = JSON.parse(session?.revert ?? "null")?.messageID as string | undefined;
-  if (isFirst(store)) return read(firstRows(store, id, undone, session?.directory ?? "/"), undone);
+  if (isFirst(store)) return read(firstRows(store, id, undone, session?.directory ?? "/"), undone, () => null);
   const end = undone && store.query<{ seq: number }, [string]>("SELECT seq FROM session_message WHERE id = ?").get(undone)?.seq || Infinity;
-  const apart = store.query("SELECT 1 FROM sqlite_master WHERE name = 'session_part'").get() !== null;
+  const has = (table: string): boolean => store.query("SELECT 1 FROM sqlite_master WHERE name = ?").get(table) !== null, apart = has("session_part");
+  const kept = has("blob_ref") ? store.query<{ hash: string; type: string; data: Uint8Array }, [string, string]>("SELECT r.hash, mime AS type, data FROM blob_ref AS r JOIN blob AS b ON b.hash = r.hash WHERE session_id = ? AND r.hash = ?") : null;
   const line = ({ id: message, seq, type, data }: Row): Line => {
     const value = JSON.parse(data) as Json;
-    // since 2.4 what the model said may stand in rows of its own
-    if (apart && type === "assistant") {
-      const parts = store.query<{ data: string }, [string]>("SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal").all(message);
-      value["content"] = [...parts.map((part) => JSON.parse(part.data) as Json), ...value["content"] ?? []];
-    }
-    return { at: seq, end: seq + 1, value: { ...value, type, folder: session?.directory ?? "/" } };
+    // since 2.4 what the model said may stand in rows of its own, and so may pictures
+    const parts = apart && type === "assistant" ? store.query<{ data: string }, [string]>("SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal").all(message) : [];
+    if (parts.length > 0) value["content"] = [...parts.map((part) => JSON.parse(part.data) as Json), ...value["content"] ?? []];
+    const held = kept && [data, ...parts.map((part) => part.data)].some((text) => text.includes('"media:')) ? store.query<{ hash: string }, [string, string]>("SELECT hash FROM blob_ref WHERE session_id = ? AND message_id = ?").all(id, message).map(({ hash }) => hash) : [];
+    return { at: seq, end: seq + 1, value: { ...value, type, folder: session?.directory ?? "/", ...held.length > 0 && { held } } };
   };
   return read((from, to, most) => store.query<Row, [string, number, number, number]>(
     "SELECT id, seq, type, data FROM session_message WHERE session_id = ? AND seq >= ? AND seq < ? ORDER BY seq DESC LIMIT ?",
-  ).all(id, from, Math.min(to, end, Number.MAX_SAFE_INTEGER), most).reverse().map(line), undone);
+  ).all(id, from, Math.min(to, end, Number.MAX_SAFE_INTEGER), most).reverse().map(line), undone, (hash) => { const { type, data } = kept?.get(id, hash) ?? {}; return type && data ? { type, data: Buffer.from(data).toString("base64") } : null; });
 }
 
 /** The answer being written, which is read again, as is a message of OpenCode 1 until an answer to it is there: its parts come one after the other. A summary has its text once it is done, and nothing is answered before that. */
@@ -246,6 +274,12 @@ export const records: Records = {
     if (call?.type !== "call") return null;
     const answer = told.find((item) => item.type === "answer" && item.call === call.call);
     return { given: call.input, answer: answer?.type === "answer" ? answer.text : null };
+  })),
+  picture: (record, entry, n) => Promise.resolve(conversation(record, (rows, _undone, kept) => {
+    const [at, index] = entry.split(".").map(Number) as [number, number], told = rows(at, at + 1, 1).flatMap(({ value }) => tell(value)), item = told[index];
+    const holds = item?.type === "call" ? told.find((one) => one.type === "answer" && one.call === item.call) : item, picture = holds && "pictures" in holds ? holds.pictures?.[n] : undefined;
+    const apart = picture && APART.exec(picture.data)?.[1];
+    return apart ? kept(apart.toLowerCase()) : picture ?? null;
   })),
   mark: async (record) => conversation(record, markOf),
   first(record) {

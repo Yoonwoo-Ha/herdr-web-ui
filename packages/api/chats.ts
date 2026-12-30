@@ -562,8 +562,10 @@ export class Chats {
   /** One picture of an entry; null where there is none, or the pane is in another conversation by now. */
   async picture(pane: string, conversation: string, entry: string, n: number, helper?: string): Promise<Picture | null> {
     const shown = await this.#shown(pane, conversation, helper);
-    const picture = await shown?.records.picture?.(shown.record, entry, n);
-    return picture && shown && await current(shown) ? picture : null;
+    if (!shown) return helper === undefined ? this.#agyDisplay(pane, async (records, record, name) =>
+      conversation === name ? await records.picture!(record, entry, n) : null) : null;
+    const picture = await shown.records.picture?.(shown.record, entry, n);
+    return picture && await current(shown) ? picture : null;
   }
 
   /** What of its conversation holds these words; null where the pane is in another one by now, or in none that is written down. */

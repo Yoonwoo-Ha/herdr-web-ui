@@ -10,6 +10,7 @@ import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import capture from "../../fixtures/grok/unified-2.0.13.json";
 import * as herdr from "../../herdr/client.ts";
 import { ConversationUnavailable, HistoryChanged, paneConversation } from "../../panes/conversation.ts";
+import { heldBy } from "../../panes/next-held.ts";
 import { forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { resolveGrokStore } from "./grok-store.ts";
 import { grokUnifiedPage } from "./grok-unified.ts";
@@ -63,7 +64,10 @@ test.skipIf(process.platform !== "linux")("Chat follows only the foreground Grok
     const report = (session_id: string, pid_start = start) => writeFileSync(join(home, "active_sessions.json"), JSON.stringify([
       { session_id, pid: child.pid, pid_start, cwd: pane.cwd, opened_at: "2026-12-06T11:20:17.123Z" },
     ]));
+    const held = () => heldBy("grok", pane.pane_id, { folder: "/tmp/sample", processes: [], session: null }, "herdr-core", true);
+    expect(await held()).toBeUndefined();
     report(session);
+    expect(await held()).toBe(path);
     const latest = await paneConversation(pane.pane_id, undefined, { prompts: 1 });
     expect(latest.source).toBe("grok-transcript");
     expect(latest.metadata.model).toBe("local");
@@ -92,6 +96,8 @@ test.skipIf(process.platform !== "linux")("Chat follows only the foreground Grok
     expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toBeInstanceOf(ConversationUnavailable);
     manifest("a".repeat(64));
     expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toBeInstanceOf(ConversationUnavailable);
+    // it is this conversation, and cannot be read: no other one may stand in its place
+    expect(await held()).toBeNull();
     report(session, start + 1);
     expect(await resolveGrokStore(pane)).toBeNull();
     report("another-session");

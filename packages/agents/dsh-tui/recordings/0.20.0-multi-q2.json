@@ -1,0 +1,25 @@
+{
+ "question": {
+  "text": "Which runner?",
+  "about": null,
+  "topic": "Runner",
+  "place": "2/2",
+  "many": false,
+  "write": false,
+  "back": "left",
+  "options": [
+   {
+    "id": "1",
+    "label": "Bun test",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Vitest",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

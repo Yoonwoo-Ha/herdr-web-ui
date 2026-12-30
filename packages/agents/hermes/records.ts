@@ -1,4 +1,5 @@
 import { basename, join } from "node:path";
+import type { Runs } from "../../wire/v1.ts";
 import type { Records } from "../agent.ts";
 import { seen } from "../pi/records.ts";
 import { closed, type Json, type Line, PAGE, patched, rowsBefore, stretch, titled, type Told } from "../jsonl.ts";
@@ -112,6 +113,16 @@ function severalIn(row: Json): [call: string, uses: number][] {
 
 const END = Number.MAX_SAFE_INTEGER;
 
+/** What it runs stands with the conversation, and not with what was said in it. */
+function runsIn(record: string): Runs | undefined {
+  const cut = record.lastIndexOf("#");
+  try {
+    const row = readStore(record.slice(0, cut), (store) => store.query<Json, [string]>("SELECT model, model_config AS config FROM sessions WHERE id = ?").get(record.slice(cut + 1))), id: unknown = row?.["model"];
+    const { reasoning_config: how, reasoning_effort: level }: Json = parsed(row?.["config"] || "null") ?? {}, effort: unknown = how?.enabled === false ? "none" : typeof how === "string" ? how : how?.effort ?? level;
+    return typeof id === "string" && id ? { model: { id, name: id.slice(id.lastIndexOf("/") + 1) }, effort: typeof effort === "string" ? effort : null } : undefined;
+  } catch { return undefined; /* an older one keeps no word of that */ }
+}
+
 export const records: Records = {
   async reported(running, { kind, value }) {
     if (kind !== "id") return;
@@ -120,20 +131,23 @@ export const records: Records = {
     return store ? `${store}#${value}` : { begun: `${all[0]!}#${value}` };
   },
   of,
-  read: (record, from = {}) => Promise.resolve(conversation(record, (rows) => {
-    if ("after" in from) {
-      // where to go on, and the last row that was seen: one that is gone was taken back
-      const [next, seen] = from.after.split(".").map(Number) as [number, number];
-      if (seen > 0 && rows(seen, seen + 1, 1).length === 0) return null;
-      const lines = rows(next, END, -1), told = stretch(lines, tell, null, lines.at(-1)?.end ?? next, rowsBefore(lines, tell, rows, from));
-      return { ...told, after: `${told.after}.${lines.at(-1)?.at ?? seen}` };
-    }
-    for (let most = PAGE; ; most *= 2) {
-      const lines = rows(0, from.before === undefined ? END : Number(from.before), most), whole = lines.length < most;
-      const page = lines.slice(whole ? 0 : closed(lines, tell)), told = stretch(page, tell, whole ? null : String(page[0]?.at), page.at(-1)?.end ?? 0, rowsBefore(page, tell, rows, from));
-      if (whole || told.entries.length >= PAGE) return { ...told, after: `${told.after}.${lines.at(-1)?.at ?? 0}` };
-    }
-  })),
+  async read(record, from = {}) {
+    const page = conversation(record, (rows) => {
+      if ("after" in from) {
+        // where to go on, and the last row that was seen: one that is gone was taken back
+        const [next, seen] = from.after.split(".").map(Number) as [number, number];
+        if (seen > 0 && rows(seen, seen + 1, 1).length === 0) return null;
+        const lines = rows(next, END, -1), told = stretch(lines, tell, null, lines.at(-1)?.end ?? next, rowsBefore(lines, tell, rows, from));
+        return { ...told, after: `${told.after}.${lines.at(-1)?.at ?? seen}` };
+      }
+      for (let most = PAGE; ; most *= 2) {
+        const lines = rows(0, from.before === undefined ? END : Number(from.before), most), whole = lines.length < most;
+        const page = lines.slice(whole ? 0 : closed(lines, tell)), told = stretch(page, tell, whole ? null : String(page[0]?.at), page.at(-1)?.end ?? 0, rowsBefore(page, tell, rows, from));
+        if (whole || told.entries.length >= PAGE) return { ...told, after: `${told.after}.${lines.at(-1)?.at ?? 0}` };
+      }
+    }), runs = page && runsIn(record);
+    return page && { ...page, ...runs && { runs } };
+  },
   detail: (record, entry) => Promise.resolve(conversation(record, (rows) => {
     const [at, index] = entry.split(".").map(Number) as [number, number], call = rows(at, at + 1, 1).flatMap(({ value }) => tell(value))[index];
     if (call?.type !== "call") return null;

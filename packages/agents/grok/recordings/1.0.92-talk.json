@@ -80,5 +80,11 @@
  ],
  "before": null,
  "after": "10086",
+ "runs": {
+  "model": {
+   "id": "stub-small",
+   "name": "stub-small"
+  }
+ },
  "over": true
 }

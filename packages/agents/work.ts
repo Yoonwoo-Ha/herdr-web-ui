@@ -1,4 +1,4 @@
-import type { Goal, Step, Task } from "../wire/v1.ts";
+import type { Goal, Runs, Step, Task } from "../wire/v1.ts";
 import type { Told } from "./jsonl.ts";
 import { summaryOf } from "./summary.ts";
 import type { Worker } from "./worker.ts";
@@ -25,7 +25,7 @@ const COMMAND = /^(?:\/|! )/;
 const ASKS = /^(?:ask(?:_?user)?(?:_?question)?|question(?:naire)?|clarify|request_(?:user_input|permissions)|exit_?plan_?mode)$/i;
 /** What a tool starts, by the names the agents give theirs. */
 const KINDS = [["helper", /^(?:agent|task|subagent|spawn_agent|invoke_subagent)$/i], ["monitor", /^monitor$/i], ["workflow", /^workflow$/i], ["command", /bash|shell|exec|command|terminal/i]] as const;
-const kindOf = (tool: string): Pick<Task, "kind"> => { const kind = KINDS.find(([, names]) => names.test(tool))?.[0]; return kind ? { kind } : {}; };
+export const kindOf = (tool: string): Pick<Task, "kind"> => { const kind = KINDS.find(([, names]) => names.test(tool))?.[0]; return kind ? { kind } : {}; };
 
 /** Follows what a record tells, one after the other, for what an agent has started, and for the plan it keeps. */
 export class Work {
@@ -39,6 +39,10 @@ export class Work {
   #waiting = 0;
   /** The helpers it made, also those that ended long ago. */
   readonly made = new Set<string>();
+  /** By its name, what each task is about, also of those that ended long ago. */
+  readonly titles = new Map<string, string>();
+  /** What it runs, as each kind of that was told last. */
+  runs: Runs | undefined;
   /** Who else works for it, as they stood when it was last asked for. Each says itself when it goes on, so none stands in what this record tells. */
   workers: readonly Worker[] = [];
   /** Not all that they wrote could be read just now, so that nobody can say that none is at work. */
@@ -108,8 +112,10 @@ export class Work {
     } else if (item.type === "over") this.#over = true;
     else if (item.type === "answer") this.#answered(item);
     else if (item.type === "began") { if (!item.by || this.#calls.get(item.by.call)?.name === item.by.name) for (const { id, title, ...kind } of item.tasks) this.#began(id, title, item.at, kind); }
+    else if (item.type === "tasks") this.#stand(item.tasks);
     else if (item.type === "ended") for (const id of item.background === null ? [...this.#tasks.keys()] : [item.background]) this.#ended(id, item);
     else if (item.type === "goal") this.goal = typeof item.goal !== "string" ? item.goal ?? undefined : this.goal && { ...this.goal, state: item.goal };
+    else if (item.type === "runs") this.runs = { ...this.runs, ...item.runs };
     else if (item.type === "wakes") { this.#wakes = item.at; this.#rings = item.at ?? 0; }
     else if (item.type === "schedule") { if (item.off) this.#schedules.delete(item.id); else this.#schedules.set(item.id, item.at); }
     else if (item.type === "queued") {
@@ -168,10 +174,22 @@ export class Work {
 
   /** One that goes on by a message is not called by that, and has run since it began, or anew where it had ended. */
   #began(id: string, title: string, at: number | null, kind: Kind = {}): void {
-    const known = this.#tasks.get(id);
+    const known = this.#tasks.get(id), about = this.titles.get(id) ?? title.slice(0, 300);
+    this.titles.set(id, about);
     // the one that began last stands last
     if (known?.state !== "runs") this.#tasks.delete(id);
-    this.#tasks.set(id, { ...known?.kind && { kind: known.kind }, ...known?.model && { model: known.model }, id, title: known?.title ?? title.slice(0, 300), state: "runs", began: known?.state === "runs" ? known.began : at, ended: null, turn: this.#turn, ...kind });
+    this.#tasks.set(id, { ...known?.kind && { kind: known.kind }, ...known?.model && { model: known.model }, id, title: about, state: "runs", began: known?.state === "runs" ? known.began : at, ended: null, turn: this.#turn, ...kind });
+  }
+
+  /** By a list of all of them. One that began before the person's last word is of an earlier turn, also where that turn was not read. */
+  #stand(tasks: Extract<Told, { type: "tasks" }>["tasks"]): void {
+    for (const [id, { state }] of this.#tasks) if (state === "runs" && !tasks.some((task) => task.id === id)) this.#tasks.delete(id);
+    for (const { id, title, state, began, ended, ...kind } of tasks) {
+      const known = this.#tasks.get(id)?.state;
+      if (!known || (known !== "runs" && state === "runs")) this.#began(id, title, began, kind);
+      if (!known && began !== null && began < (this.#prompt ?? 0)) this.#tasks.get(id)!.turn = this.#turn - 1;
+      if (state !== "runs") this.#ended(id, { type: "ended", background: id, at: ended, how: state });
+    }
   }
 
   #ended(id: string, { how = "done", at = null, rang }: Extract<Told, { type: "ended" }>): void {

@@ -68,7 +68,7 @@ const lately = new Map<string, Lately>(), LATELY_ENTRIES = 5_000;
 /** How many answers this page saw being written. */
 let parts = 0;
 /** What entries tell since: those kept before are read anew. */
-const FORM = 8;
+const FORM = 9;
 /** One question to the PC may hold up the next so long. */
 const PATIENCE_MS = 20_000;
 /** And so long what was asked for ahead of all of them (ahead.ts). */

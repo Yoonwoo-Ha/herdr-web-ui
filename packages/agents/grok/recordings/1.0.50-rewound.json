@@ -31,5 +31,11 @@
  ],
  "before": null,
  "after": "49834",
+ "runs": {
+  "model": {
+   "id": "fixture",
+   "name": "fixture"
+  }
+ },
  "over": true
 }

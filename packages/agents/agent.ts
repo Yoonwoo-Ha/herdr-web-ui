@@ -276,7 +276,7 @@ export type Claim = string | { path: string; as: string } | { begun: string } | 
 export interface Records {
   /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare, or ask what it is `known` by. */
   of(running: Running): Promise<string[]>;
-  /** The last lines of a record that its agent's screen shows too, as many as a record is known by: the end of what `read` tells as `shown`, where that can be told without reading a page. */
+  /** The last lines of a record that its agent's screen shows too, as many as a record is known by: the end of what `read` tells as `shown`, where that takes less than `read` does. */
   known?(record: string): Promise<string[]>;
   /**
    * Which record the pane's program itself says it is in. A live selection is asked for

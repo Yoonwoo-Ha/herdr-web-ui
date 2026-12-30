@@ -225,6 +225,14 @@
    "ends": true
   },
   {
+   "id": "17842.0",
+   "type": "note",
+   "at": 1798064010000,
+   "text": "Duration: 12s\nCommand exited with code 0.\n\nNo output from the command.\nLog: file:///home/user/.gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000001/.system_generated/tasks/task-34.log",
+   "of": "task",
+   "title": "Sleep 12 seconds"
+  },
+  {
    "id": "18561.0",
    "type": "text",
    "at": 1798064010000,
@@ -279,5 +287,12 @@
  ],
  "before": null,
  "after": "19317",
+ "runs": {
+  "model": {
+   "id": "Claude Sonnet 5.5",
+   "name": "Claude Sonnet 5.5"
+  },
+  "effort": "low"
+ },
  "over": true
 }

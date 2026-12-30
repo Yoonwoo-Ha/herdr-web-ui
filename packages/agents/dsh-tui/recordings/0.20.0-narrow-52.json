@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Which headless approach should I build?",
+  "about": null,
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Device + WebDriverAgent (Recommended)",
+    "detail": "Uses iphone172 and the MacBook; no App Attest workaround, no ToS risk, durable."
+   },
+   {
+    "id": "2",
+    "label": "Dev API + Firebase token",
+    "detail": "No hardware, but depends on an unprotected staging API."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

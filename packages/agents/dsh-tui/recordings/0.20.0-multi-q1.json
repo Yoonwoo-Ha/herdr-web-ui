@@ -1,0 +1,29 @@
+{
+ "question": {
+  "text": "Which platforms should we test?",
+  "about": null,
+  "topic": "Platforms",
+  "place": "1/2",
+  "many": true,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "iOS",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Android",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Web",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

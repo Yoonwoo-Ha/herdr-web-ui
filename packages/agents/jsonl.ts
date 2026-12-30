@@ -46,6 +46,8 @@ export type Told =
   | { type: "activity"; working: boolean; at: number | null; count?: number; failed?: boolean; wake?: boolean; /** A lifecycle snapshot, or a reply that can end a turn only without such snapshots. */ source?: "lifecycle" | "waiting" | "reply" | "checkpoint" }
   /** That, or all of it, and how, where not well. */
   | { type: "ended"; background: string | null; at?: number | null; how?: Exclude<Task["state"], "runs"> | undefined; /** Only a timer that rang: one that comes back goes on. */ rang?: true }
+  /** All that goes on behind it, and what of it is over, as that stands then. What it does not name goes on no more, and nobody says how it ended. */
+  | { type: "tasks"; at: number | null; tasks: Pick<Task, "id" | "title" | "state" | "began" | "ended" | "kind">[] }
   /** All of its plan. */
   | { type: "plan"; at: number | null; steps: Pick<Step, "title" | "state">[] }
   /** What it goes on for by itself, or only how it stands with that; null where that was taken back. */
@@ -147,7 +149,9 @@ async function partOf(file: FileHandle, from: number, to: number): Promise<{ byt
 }
 const linesIn = async (file: FileHandle, from: number, to: number): Promise<Line[]> => (await partOf(file, from, to)).lines;
 
-type Take = (line: Line) => Line;
+/** So much before a stretch of a record is looked at for what its first line goes on with. */
+const BEFORE = WINDOW / 4;
+type Take = (file: FileHandle, lines: readonly Line[]) => Promise<Line[]>;
 /** The lines at the end of a record that begin at the byte `from` or later, each as it was `taken`, and by what all bytes from there to their `end` are known again. `wide`: as far back as somebody asked for since older ones were let go, and `was`: before that. */
 interface Near { taken: Take; from: number; end: number; lines: Line[]; print: bigint; was: number; wide: number }
 /** By record, what was read of its end: whoever asks meanwhile waits. `bytes`: how much of the record that is, once it is read. */
@@ -164,7 +168,7 @@ async function further(known: Near, file: FileHandle, from: number, size: number
   if (known.lines.length === 0 || known.end > size || known.from > from || size - known.from >= KEPT) return null;
   const bytes = await bytesIn(file, known.from, size), old = known.end - known.from;
   if (printOf(bytes.subarray(0, old)) !== known.print) return null;
-  const more = (await linesAmong(bytes, known.from, old)).map(known.taken), lines = more.length > 0 ? [...known.lines, ...more] : known.lines, end = lines.at(-1)!.end;
+  const more = await known.taken(file, await linesAmong(bytes, known.from, old)), lines = more.length > 0 ? [...known.lines, ...more] : known.lines, end = lines.at(-1)!.end;
   const wide = Math.max(known.wide, size - from), most = Math.max(known.was, wide), isLong = size - known.from > 2 * most, begin = isLong ? size - most : known.from;
   const print = isLong || more.length > 0 ? printOf(bytes.subarray(begin - known.from, end - known.from)) : known.print;
   return { ...known, from: begin, end, print, ...isLong ? { lines: lines.filter(({ at }) => at >= begin), was: wide, wide: 0 } : { lines, wide } };
@@ -175,12 +179,12 @@ async function further(known: Near, file: FileHandle, from: number, size: number
  * as is kept of all, or more, stands by itself: nobody who wants the last lines is to wait for it, nor to look at all of it again.
  */
 async function newest(record: string, file: FileHandle, from: number, size: number, taken: Take): Promise<Pick<Near, "from" | "lines" | "wide">> {
-  if (size - from >= KEPT) return { from, lines: (await linesIn(file, from, size)).map(taken), wide: 0 };
+  if (size - from >= KEPT) return { from, lines: await taken(file, await linesIn(file, from, size)), wide: 0 };
   const before = nears.get(record)?.near, own = { bytes: LEAST, near: (async (): Promise<Near> => {
     const known = await before?.catch(() => undefined), now = known?.taken === taken ? await further(known, file, from, size) : null;
     if (now) return now;
     const { bytes, lines } = await partOf(file, from, size), end = lines.at(-1)?.end ?? from;
-    return { taken, from, end, lines: lines.map(taken), print: printOf(bytes.subarray(0, end - from)), was: 0, wide: size - from };
+    return { taken, from, end, lines: await taken(file, lines), print: printOf(bytes.subarray(0, end - from)), was: 0, wide: size - from };
   })() };
   // the one asked for last stands last
   nears.delete(record);
@@ -349,7 +353,7 @@ export function stretch(lines: readonly Line[], tell: (line: Json) => Told[], be
       if (item.type === "over" && words) words.ends = true;
       if (item.type === "queued" && item.text) if (item.out) leaves(item.text); else waits.push(item.text);
       if (item.type === "failed") { const asked = open.get(item.what) ?? [...open.values()].at(-1); if (asked) asked.failed = true; continue; }
-      if (item.type === "activity" || item.type === "over" || item.type === "asked" || item.type === "edited" || item.type === "ended" || item.type === "wakes" || item.type === "schedule" || item.type === "queued" || item.type === "began" || item.type === "plan" || item.type === "step" || item.type === "goal") continue;
+      if (item.type === "activity" || item.type === "over" || item.type === "asked" || item.type === "edited" || item.type === "ended" || item.type === "wakes" || item.type === "schedule" || item.type === "queued" || item.type === "began" || item.type === "tasks" || item.type === "plan" || item.type === "step" || item.type === "goal") continue;
       // its place is there before its words are
       if (item.type === "text" && !item.text.trim() && !item.pictures) continue;
       if (item.type === "answer") {
@@ -388,17 +392,28 @@ export function stretch(lines: readonly Line[], tell: (line: Json) => Told[], be
   return { entries, shown: [...shown, ...waits.slice(-3).map((text) => text.split("\n")[0]!)].filter(Boolean), before, after: String(waiting), ...runs && { runs }, ...opened.length > 0 && { opened } };
 }
 
-/** How far a record was followed, how large it was then, and what it told: `far` where all of it was read, or as much of its end as somebody looks through. */
-interface Followed { work: Work; end: number; size: number; far: boolean }
+/** How far a record was followed, how large it was then, and what it told: `far` where all of it was read, or as much of its end as somebody looks through. `ran`: by its messages, what it ran before each. */
+interface Followed { work: Work; end: number; size: number; far: boolean; ran: Map<string, Runs | undefined> }
+/** Where somebody goes back to before a message, nothing that was said from there on tells what it runs. */
+function goesBack({ work, ran }: Followed, here: Place | null): void {
+  if (!here) return;
+  const isOut = "without" in here, id = isOut ? here.without : here.id;
+  if (isOut || (here.prompt && ran.has(id))) {
+    const ids = [...ran.keys()];
+    work.runs = ran.get(id);
+    for (const one of ids.slice(Math.max(0, ids.indexOf(id)))) ran.delete(one);
+  }
+  if (!isOut && (here.prompt || here.parent === null) && !ran.has(id)) ran.set(id, work.runs);
+}
 /** So many are followed at most: one that is dropped is read anew from where its last turn began. */
 const FOLLOWED = 200;
 /** What a record tells from where its last turn began, if that is not too far back. `far`: whoever follows it reads all of it, a piece at a time. */
-async function started(file: FileHandle, size: number, tell: (line: Json) => Told[], steers: boolean, far: boolean): Promise<Followed> {
-  if (far) { const end = Math.max(0, size - LONG); return { work: new Work(end === 0, steers), end, size, far }; }
+async function started(linesIn: (from: number, to: number) => Promise<readonly Line[]>, size: number, tell: (line: Json) => Told[], steers: boolean, far: boolean): Promise<Followed> {
+  if (far) { const end = Math.max(0, size - LONG); return { work: new Work(end === 0, steers), end, size, far, ran: new Map() }; }
   let told: Told[] = [], end: number | undefined, start = size;
   for (let window = WINDOW, to = size; start > Math.max(0, size - LONG) && !begunIn(told, steers); window = Math.min(window * 4, WIDE)) {
     start = Math.max(0, start - window);
-    const lines = await linesIn(file, start, to);
+    const lines = await linesIn(start, to);
     end ??= lines.at(-1)?.end;
     told = [...lines.flatMap(({ value }) => tell(value)), ...told];
     // the line in whose midst this began comes whole with the next ones
@@ -406,7 +421,7 @@ async function started(file: FileHandle, size: number, tell: (line: Json) => Tol
   }
   const work = new Work(start === 0, steers);
   for (const item of told) work.take(item);
-  return { work, end: end ?? start, size, far };
+  return { work, end: end ?? start, size, far, ran: new Map() };
 }
 
 export async function reading<Result>(record: string, read: (file: FileHandle, size: number) => Promise<Result>): Promise<Result> {
@@ -428,13 +443,15 @@ export const newestOf = (record: string, end: number | undefined, wanted: (line:
 export const beside = (path: string): Promise<string> => reading(path, async (file, size) => { if (size > 1_000_000) throw new Error("This is too large"); return await file.readFile("utf8"); });
 
 /** `about`: what the first and the last lines of a file say of it. Without a title it is called by the first words of the person's. */
-export function jsonlRecords({ of, tell: told, place: placed = () => null, about = () => null, steers = false, copied, leans, choices = false, heads = false, namedInLines = false }: {
+export function jsonlRecords({ of, tell: told, place: placed = () => null, about = () => null, steers = false, copied, leans, joins: joined, choices = false, heads = false, namedInLines = false }: {
   of: Records["of"]; /** Its lines do not say of a message that it got in on the way of a turn. */ steers?: boolean; tell: (line: Json) => Told[]; place?: (line: Json) => Place | null;
   about?: (record: string, lines: readonly Json[]) => Promise<Named | null> | Named | null;
   /** By the first line of a record, whether another one is of a conversation that it was given a copy of, before its own lines. */
   copied?: (first: Json, line: Json) => boolean;
   /** Whether other lines have a say in what this one tells, so that it is asked for that each time. */
   leans?: (told: readonly Told[]) => boolean;
+  /** For a program that writes one message in several lines: a line with what it has to know of the one before it, which has been told of its own. */
+  joins?: (line: Json, last: Json | undefined) => Json;
   /** The program can change its model or effort while a reply is in flight. */
   choices?: boolean;
   /**
@@ -450,8 +467,17 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
   /** A line of a shape that is not known tells nothing, and keeps nobody from reading the others. */
   const tell = (line: Json): Told[] => { try { return told(line); } catch { return []; } };
   const place = (line: Json): Place | null => { try { return placed(line); } catch { return null; } };
-  /** A line as it is kept: what it tells, as an agent writes much more in it. */
-  const taken: Take = ({ at, end, value }) => { const told = tell(value); return { at, end, value: { place: place(value), ...leans?.(told) ? { line: value } : { told } } }; };
+  const joins = (line: Json, last: Json | undefined): Json => { try { return joined!(line, last); } catch { return line; } };
+  /** These lines, each behind those before it. Whoever reads begins somewhere else, so that is looked for in the file, and kept by nobody from one read to the next. */
+  const behind = async (file: FileHandle, lines: readonly Line[]): Promise<readonly Line[]> => {
+    if (!joined || lines.length === 0) return lines;
+    const { at } = lines[0]!;
+    let last: Json | undefined;
+    for (const { value } of at > 0 ? await linesIn(file, Math.max(0, at - BEFORE), at) : []) last = joins(value, last);
+    return lines.map((line) => ({ ...line, value: last = joins(line.value, last) }));
+  };
+  /** Lines as they are kept: what each tells, as an agent writes much more in it. */
+  const taken: Take = async (file, lines) => (await behind(file, lines)).map(({ at, end, value }) => { const told = tell(value); return { at, end, value: { place: place(value), ...leans?.(told) ? { line: value } : { told } } }; });
   const toldBy = ({ line, told }: Json): Told[] => line ? tell(line) : told, placeBy = (value: Json): Place | null => value["place"];
   /** A selection wins over the level used by a reply. On a delta, look also in the lines already
    * read before its cursor. A footer that caught up with a model switch may be the only change. */
@@ -498,7 +524,7 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
     let told: Told[] = [], start = at;
     for (let window = WINDOW / 4, to = at; start > Math.max(begin, at - LONG) && !told.some(isEnd); window *= 4) {
       start = Math.max(begin, to - window);
-      const more = await linesIn(file, start, to);
+      const more = await behind(file, await linesIn(file, start, to));
       told = [...more.flatMap(({ value }) => tell(value)), ...told];
       // the line in whose midst this began comes whole with the next ones
       to = more[0]?.at ?? to;
@@ -546,7 +572,7 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
       // each piece is read once, so only the last one is more than was asked for: they grow slowly
       for (let start = to, window = SAMPLE; to > low && !enough(said); window = Math.min(window * 2, WIDE)) {
         start = Math.max(low, start - window);
-        const lines = (await linesIn(file, start, to)).map(taken);
+        const lines = await taken(file, await linesIn(file, start, to));
         // a line that is longer than this piece comes whole with the next ones; at the lowest there is nothing but that
         if (lines.length === 0) { if (start > low) continue; to = low; break; }
         till ??= lines.at(-1)!.end;
@@ -583,7 +609,7 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
     if (!Number.isSafeInteger(at) || at < 0 || at >= size) return { item: undefined };
     let item: Told | undefined;
     for (let from = at, window = WINDOW; from < size;) {
-      const lines = await linesIn(file, from, Math.min(size, from + window));
+      const lines = await behind(file, await linesIn(file, from, Math.min(size, from + window)));
       for (const { value } of lines) {
         const told = tell(value);
         item ??= told[index];
@@ -613,11 +639,11 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
   const follow = async (file: FileHandle, size: number, last: Followed | undefined, far: boolean): Promise<Followed> => {
     // nothing new, though its end may be no whole line yet
     if (last?.size === size && (last.far || !far)) return last;
-    const now = last && (last.far || !far) && last.end <= size && size - last.end <= LONG ? last : await started(file, size, tell, steers, far || last?.far === true);
+    const now = last && (last.far || !far) && last.end <= size && size - last.end <= LONG ? last : await started(async (from, to) => await behind(file, await linesIn(file, from, to)), size, tell, steers, far || last?.far === true);
     now.size = size;
     for (let window = WINDOW; now.end < size;) {
-      const lines = await linesIn(file, now.end, Math.min(size, now.end + window));
-      for (const { value } of lines) for (const item of tell(value)) now.work.take(item);
+      const lines = await behind(file, await linesIn(file, now.end, Math.min(size, now.end + window)));
+      for (const { value } of lines) { goesBack(now, place(value)); for (const item of tell(value)) now.work.take(item); }
       // a line that is longer than this, or is still being written
       if (lines.length > 0) now.end = lines.at(-1)!.end; else if (now.end + window >= size) break; else window *= 4;
     }
@@ -645,7 +671,7 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
     const end = from.before === undefined ? size : Number(from.before);
     for (let window = WINDOW; ; window *= 4) {
       const start = Math.max(begin, end - window), whole = start === begin;
-      const all = from.before === undefined ? await near(start) : (await linesIn(file, start, end)).map(taken), lines = standing(all, placeBy, whole ? Infinity : 0);
+      const all = from.before === undefined ? await near(start) : await taken(file, await linesIn(file, start, end)), lines = standing(all, placeBy, whole ? Infinity : 0);
       // somebody went back to a line before these
       if (!lines) continue;
       const first = whole ? 0 : closed(lines, toldBy);
@@ -709,7 +735,7 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
       if (size > WIDE) return null;
       const known = firsts.get(record);
       if (known?.size === size) return known.first;
-      const lines = standing(await linesIn(file, await beginOf(record, file, size), size), place, Infinity)!;
+      const lines = standing(await behind(file, await linesIn(file, await beginOf(record, file, size), size)), place, Infinity)!;
       // a command that somebody began with says nothing of what it is about
       const said = stretch(lines, tell, null, size, null).entries.find((entry) => entry.type === "user" && /^\s*[^\s/!]/.test(entry.text)), first = said && "text" in said ? titled(said.text) : null;
       if (firsts.size > FOLLOWED) firsts.clear();

@@ -193,12 +193,18 @@ export function input(screen: Screen): "empty" | "draft" | null {
   return typed === null ? null : typed === "" ? "empty" : "draft";
 }
 
+/** What it says once somebody has stopped it, in several rows where a pane is narrow. */
+const STOPPED = "⎿Interrupted·WhatshouldAntigravityCLIdoinstead?";
 /** Only the hints under the current prompt count. A command may print the very same words. */
-export function activity(screen: Screen): { working: boolean; count: number } | null {
-  const lines = linesOf(screen);
-  if (!place(lines)) return null;
+export function activity(screen: Screen): { working: boolean; count?: number } | null {
+  const lines = linesOf(screen), at = place(lines);
+  if (!at) return null;
   const hint = lines.slice(lines.findLastIndex((line) => RULE.test(line)) + 1).find(Boolean)?.trim() ?? "";
-  if (!/^(?:\? for shortcuts|esc to cancel|Press up to edit queued messages)\b/.test(hint)) return null;
+  if (!/^(?:\? for shortcuts|esc to cancel|Press up to edit queued messages)\b/.test(hint)) {
+    // behind a draft, or a line of the person's own, there is none. What came after the stop would stand under it
+    const over = lines.slice(0, at.from - 1).join("");
+    return over.slice(over.lastIndexOf("⎿")).replace(/\s+/g, "") === STOPPED ? { working: false } : null;
+  }
   return { working: !hint.startsWith("?"), count: Number(/ · (\d+) task\(s\) · \/tasks\b/.exec(hint)?.[1] ?? 0) };
 }
 

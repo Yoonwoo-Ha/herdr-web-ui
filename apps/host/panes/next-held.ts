@@ -1,7 +1,10 @@
+import { readdir, readlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Claim } from "../../../packages/agents/agent.ts";
 import { agentOf } from "../../../packages/agents/index.ts";
 import { codex } from "../../../packages/agents/codex/agent.ts";
+import { isReadable as isDshReadable } from "../../../packages/agents/dsh-tui/records.ts";
+import { isReadable } from "../../../packages/agents/grok/store.ts";
 import { selected as opencodeRecord } from "../../../packages/agents/opencode/records.ts";
 import type { Running, Runtime } from "../../../packages/api/runtime.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
@@ -15,6 +18,9 @@ import { reportedRollout } from "../agents/codex/codex-thread-owners.ts";
 import { authorizedTranscript, unwrittenSession } from "../agents/common/transcript-store.ts";
 import { agyStoreFromLocks, isAgyProcessName } from "../agents/agy/agy-store.ts";
 import { heldPaths } from "../agents/agy/agy-presence.ts";
+import { ConversationNotStarted } from "../agents/common/conversation-shared.ts";
+import { processStartTicks } from "../agents/common/process-memory.ts";
+import { isDshProcess, jobDsh, resolveDshTranscript } from "../agents/dsh/dsh.ts";
 import { resolveGrokSession } from "../agents/grok/grok-store.ts";
 import { verifiedAgyResume } from "../agents/agy/agy-resume-stream.ts";
 import { defaultHermesHome, hermesBreadcrumbSession, hermesDbPath, hermesTerminal, isHermesProcess, processHermesHome } from "../agents/hermes/hermes.ts";
@@ -89,6 +95,27 @@ function foreground(pane: string, { folder, processes }: Running): ProcessInfo {
   return { pane_id: pane, foreground_processes: processes.map(({ pid, argv }) => ({ pid, argv, name: basename(argv[0] ?? ""), cwd: folder })) };
 }
 
+/** By its process, the conversation that a DeepSeek Harness had open last. */
+const dshHad = new Map<string, string>();
+/** It holds the lock of a conversation while something happens in it, and lets go after a while without: then the screen tells whether it is still in that one. */
+async function dshLog(processes: Running["processes"]): Promise<Claim> {
+  const front = processes.filter(({ argv }) => isDshProcess(argv)), all = front.length > 0 ? front : (await Promise.all(processes.map(({ pid }) => jobDsh(pid)))).flat();
+  if (process.platform !== "linux" || all.length === 0) return;
+  const key = all.map(({ pid }) => `${pid}:${processStartTicks(pid)}`).join();
+  try {
+    const { path } = await resolveDshTranscript({ foreground_processes: [...all] });
+    if (dshHad.size > 200) dshHad.clear();
+    dshHad.set(key, path);
+    return await isDshReadable(path) ? path : null;
+  } catch (error) {
+    if (error instanceof ConversationNotStarted) return;
+    const open = (await Promise.all(all.map(async ({ pid }) => Promise.all((await readdir(`/proc/${pid}/fd`)).map((fd) => readlink(`/proc/${pid}/fd/${fd}`).catch(() => "")))))).flat();
+    if (open.some((path) => basename(path) === "session.lock")) return null;
+    const had = dshHad.get(key);
+    return had && await isDshReadable(had) ? { among: [had] } : undefined;
+  }
+}
+
 type Reader = (pane: string, running: Running, kind: Runtime["kind"], fresh: boolean) => Claim | Promise<Claim>;
 
 const readers: Readonly<Record<string, Reader>> = {
@@ -159,9 +186,11 @@ const readers: Readonly<Record<string, Reader>> = {
   },
   async grok(pane, running) {
     const found = await resolveGrokSession({ pane_id: pane, agent: "grok", agent_session: running.report ?? null });
-    if (found) return found.grokDatabase ? null : found.path;
+    // the store of a version that writes it in another way leaves the terminal's text
+    if (found) return found.grokDatabase && !isReadable(found.path) ? null : found.path;
     return;
   },
+  "dsh-tui": (_, { processes }) => dshLog(processes),
   async opencode(pane, running) {
     // The core exposes the TUI's plugin report through the host. Its
     // "last seen" session, or just a title shared by several tabs, is a hint.

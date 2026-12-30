@@ -1,14 +1,36 @@
 import type { Models, Runs } from "../../wire/v1.ts";
 import type { Screen } from "../agent.ts";
+import type { Told } from "../jsonl.ts";
 import { askProgram, keptList, literal, type ModelChoice } from "../models.ts";
 import { status } from "./screen.ts";
 
 const LEVELS = ["none", "minimal", "extra-low", "low", "medium", "high", "xhigh", "max"];
 
-/** Its status row at the right: `Gemini 4 Carbon · medium`, a mode in front of it, and behind it what else it tells. It writes the name alone, by which the list knows it. */
+/** Its status row at the right: `Gemini 4 Carbon · medium`, a mode in front of it, and behind it what else it tells. It writes the name alone, by which the list knows it. Where a line of the person's own stands in its place, its record does. */
 export function runs(screen: Screen, recorded: Runs | null): Runs {
   const [, name, level] = /^(?:[a-z][a-z-]* · )?([^·]*[^· ]) · ([a-z-]+)(?: |$)/.exec(status(screen) ?? "") ?? [];
   return name && LEVELS.includes(level!) ? { model: { id: name, name }, effort: level! } : recorded ?? {};
+}
+
+/** How a person reads the model that the records call so, as far as one of them told that. */
+const names = new Map<string, string>();
+const ran = (name: string, level: string | undefined): Told[] => [{ type: "runs", runs: { model: { id: name, name }, effort: level?.toLowerCase() ?? null } }];
+const LEVEL = LEVELS.toSorted((a, b) => b.length - a.length).join("|");
+
+/** What an answer ran at: `claude-sonnet-5-5-low`. */
+export function modelOf(slug: unknown): Told[] {
+  const [, id = "", level] = new RegExp(`^(.+?)(?:-(${LEVEL}))?$`).exec(typeof slug === "string" ? slug : "") ?? [];
+  return id ? ran(names.get(id) ?? id, level) : [];
+}
+
+const OPEN = "<USER_SETTINGS_CHANGE>", CLOSE = "</USER_SETTINGS_CHANGE>";
+/** What somebody chose before a message. Antigravity says so behind that, after all else: the text of a skill stands there too, and may say the same. */
+export function chosenIn(more: string): Told[] {
+  const all = more.trimEnd(), told = all.endsWith(CLOSE) ? all.slice(all.lastIndexOf(OPEN) + OPEN.length, -CLOSE.length) : "";
+  const [, chosen = "None"] = /^The user changed setting `Model Selection` from .+? to (.+?)\.(?: |$)/m.exec(told) ?? [], [, name = chosen, level] = new RegExp(`^(.*\\S)\\s+\\((${LEVEL})\\)$`, "i").exec(chosen) ?? [];
+  if (chosen === "None") return [];
+  names.set(name.toLowerCase().replace(/[^a-z\d]+/g, "-").replace(/^-|-$/g, ""), name);
+  return ran(name, level);
 }
 
 /** `gemini-4-carbon-high<TAB>Gemini 4 Carbon (High)`: a row for each effort of a model. Two models that nothing tells apart are left out. */

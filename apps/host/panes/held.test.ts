@@ -105,3 +105,33 @@ linux("an open rollout belongs to the foreground Codex, never to another viewer 
   }
   rmSync(dir, { recursive: true, force: true });
 });
+
+linux("the foreground DeepSeek Harness is in the session whose lock it holds, and once it has let go of that the screen tells whether it still is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dsh-foreground-")), shim = ["node", "/usr/lib/node_modules/@deepseek-harness-tui/dsh-tui/lib/host-entry.js"];
+  const make = (version: number): { lock: string; log: string } => {
+    const id = crypto.randomUUID(), folder = join(dir, "sessions", "shop", id), log = join(folder, "session.v4.jsonl.zstd"), lock = join(folder, "session.lock");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(log, Bun.zstdCompressSync(JSON.stringify({ type: "session", version, id, cwd: "/shop", delegationDepth: 0 }) + "\n"));
+    writeFileSync(lock, "");
+    return { lock, log };
+  };
+  const own = make(4), next = make(5);
+  // it takes the lock that it is told of in place of the one before, or none
+  const child = Bun.spawn([process.execPath, "-e", `
+    const { openSync, closeSync } = require("node:fs"); let held;
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (lock) => { if (held !== undefined) closeSync(held); held = lock ? openSync(lock, "r") : undefined; console.log("done"); });
+  `], { env: { HOME: dir, DSH_HOME: dir }, stdin: "pipe", stdout: "pipe" }), said = child.stdout.getReader();
+  const takes = async (lock: string): Promise<void> => { void child.stdin.write(`${lock}\n`); await child.stdin.flush(); await said.read(); };
+  try {
+    const read = (argv = shim) => heldBy("dsh-tui", "p", { folder: "/shop", processes: [{ pid: child.pid, argv }], session: null }, "herdr", true);
+    await takes("");
+    expect(await read()).toBeUndefined();
+    await takes(own.lock);
+    expect([await read(), await read(["node", "server.js"])]).toEqual([own.log, undefined]);
+    await takes("");
+    expect(await read()).toEqual({ among: [own.log] });
+    // that one is written in another way: none before it may stand in its place
+    await takes(next.lock);
+    expect(await read()).toBeNull();
+  } finally { child.kill(); await child.exited; rmSync(dir, { recursive: true, force: true }); }
+});
