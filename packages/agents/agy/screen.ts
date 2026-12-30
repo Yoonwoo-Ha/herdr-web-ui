@@ -123,6 +123,7 @@ export function press(screen: Screen, { options: ids, text }: Choice): Press | n
 /** What its empty line says of the mode it is in, in the colour of the status line under it. */
 const MODE = /^(?:Auto|Accept-edits|Plan|Best-of-N) mode: /;
 
+const RULE = /^─{8,}$/;
 const SIGN = /^[>!](?: |$)/;
 /**
  * Where the line stands, between two rules as wide as the pane: its first row, and the one behind its last. What goes on besides,
@@ -130,7 +131,7 @@ const SIGN = /^[>!](?: |$)/;
  * whatever they say. `away`: the pointer is at one of those, which then has the sign and the keys. Anything else down there lies over the line.
  */
 function place(lines: readonly string[]): { from: number; end: number; more: boolean; away: boolean } | null {
-  const last = lines.findLastIndex((line) => /^─{8,}$/.test(line)), under = lines.slice(last + 1).filter(Boolean);
+  const last = lines.findLastIndex((line) => RULE.test(line)), under = lines.slice(last + 1).filter(Boolean);
   if (last < 0 || under.length === 0 || under.length > 3 || areKeys(under[0]!, Bun.stringWidth(lines[last]!))) return null;
   // the rule over what somebody said is a little shorter
   const rules = lines.flatMap((line, at) => line === lines[last] ? [at] : []), parts = rules.slice(1).map((end, at) => lines.slice(rules[at]! + 1, end));
@@ -161,6 +162,32 @@ export function status(screen: Screen): string | null {
   return (rows.findLast((parts) => isHint(parts.find(Boolean))) ?? rows.slice(0, 1).find(([left]) => left === ""))?.at(-1) ?? null;
 }
 
+/**
+ * A stopped job can leave its rule and prompt above the live one. Once the live
+ * line has words, it looks just like a pointer in a task tray. Only during a
+ * paste do we know where the empty prompt stood. Require its entire surroundings
+ * to stay put, apart from the shortcuts hint that disappears while typing.
+ */
+export function pasted(before: Screen, screen: Screen, words: string): boolean | undefined {
+  const now = linesOf(screen);
+  // A paste can fill the pane. With a rule still visible, a matching suffix
+  // could just be the model or effort in the footer.
+  if (!now.some(line => RULE.test(line))) return undefined;
+  const prior = linesOf(before), at = place(prior);
+  if (!at || at.away || at.end !== at.from + 1 || prior[at.from] !== ">") return false;
+  if (!prior.slice(0, at.from).every((line, i) => line === now[i])) return false;
+  const frame = now.slice(at.from - 1), prompt = place(frame);
+  if (!prompt || prompt.away || prompt.from !== 1 || prompt.more !== at.more) return false;
+  const footer = (lines: string[]) => lines.join("\n").trimEnd();
+  const under = footer(prior.slice(at.end)).replace(/\n\? for shortcuts(?= )/, hint => "\n" + " ".repeat(hint.length - 1));
+  if (footer(frame.slice(prompt.end)) !== under) return false;
+  // AGY aligns continuation rows under the text after "> ". A separator
+  // in the message is still a continuation row, not an editor boundary.
+  const rows = words.trimEnd().split(/\r?\n/);
+  return words.trim() !== "" && prompt.end === rows.length + 1 &&
+    rows.every((row, i) => frame[i + 1] === ((i ? "  " : "> ") + row).trimEnd());
+}
+
 export function input(screen: Screen): "empty" | "draft" | null {
   const typed = written(screen);
   return typed === null ? null : typed === "" ? "empty" : "draft";
@@ -170,7 +197,7 @@ export function input(screen: Screen): "empty" | "draft" | null {
 export function activity(screen: Screen): { working: boolean; count: number } | null {
   const lines = linesOf(screen);
   if (!place(lines)) return null;
-  const hint = lines.slice(lines.findLastIndex((line) => /^─{8,}$/.test(line)) + 1).find(Boolean)?.trim() ?? "";
+  const hint = lines.slice(lines.findLastIndex((line) => RULE.test(line)) + 1).find(Boolean)?.trim() ?? "";
   if (!/^(?:\? for shortcuts|esc to cancel|Press up to edit queued messages)\b/.test(hint)) return null;
   return { working: !hint.startsWith("?"), count: Number(/ · (\d+) task\(s\) · \/tasks\b/.exec(hint)?.[1] ?? 0) };
 }

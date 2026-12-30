@@ -1,12 +1,15 @@
-import { readFile, stat } from "node:fs/promises";
+import { agy } from "../agents/agy/agent.ts";
+import { constants } from "node:fs";
+import { open, readFile, stat } from "node:fs/promises";
 import type { Agent, Claim, Picture, Records } from "../agents/agent.ts";
+import { displayRecords, mainAgyRecord } from "../agents/agy/records.ts";
 import { agentOf } from "../agents/index.ts";
 import { KNOWN, typedByCore } from "../agents/jsonl.ts";
 import type { GoesOn } from "../agents/work.ts";
 import { type Chat, type Detail, type Entry, type Finds, isWord, limitIn, type Runs, type Task, type Work } from "../wire/v1.ts";
 import { belongs, holds, without } from "./belongs.ts";
 import { besideFiles } from "./names.ts";
-import type { Running, Runtime } from "./runtime.ts";
+import type { AgyDisplay, Running, Runtime } from "./runtime.ts";
 import { search } from "./search.ts";
 
 /**
@@ -47,6 +50,7 @@ export class Chats {
   #pages = new Map<string, Chat>();
   /** By pane, the conversation that its display named last. It tells the list apart from the one before, and never authorizes anything. */
   #views = new Map<string, { conversation: string; /** What the newest look at it told: null where that was not certain, undefined where nothing displays one. */ now: string | null | undefined; order: number }>();
+  #agyPages = new Map<string, { evidence: AgyDisplay; page: Chat }>();
   /** What agreed with a pane's terminal last and the runtime's mark at that time, and how the pane was at the last look. */
   #known = new Map<string, { record: string | undefined; sure: boolean; begun?: string; as?: string; order: number; agent: string; pid: number | undefined; mark: string; busy: boolean; at: number; /** When its program itself proved it last. */ proven?: number }>();
   /** By pane, how all that tells its record stood at the last look, since when, and what was found: only where that was certain. `shows`: what may change within a turn. */
@@ -207,6 +211,47 @@ export class Chats {
   async read(pane: string, { conversation, before, after, once }: From = {}): Promise<Chat> {
     if (!once) this.#watch(pane);
     const { terminal, agent, unsaid, begun, held, chat: selected, ...found } = await this.find(pane), chat = found.disputed ? null : selected, end = endOf(terminal), later = this.later.get(pane);
+    if (!chat?.sure && !unsaid && agent === agy && !agent.isBeside?.(terminal)) {
+      const evidence = await this.#agyEvidence(pane);
+      const prior = this.#agyPages.get(pane);
+      if (prior && !sameAgyDisplay(prior.evidence, evidence)) this.#agyPages.delete(pane);
+      const previous = this.#agyPages.get(pane);
+      const retained = (proof: AgyDisplay | null): Chat | undefined => {
+        if (!proof?.closed || !prior || !sameAgyDisplay(prior.evidence, proof)) return;
+        // Only an up-to-date reader may receive an empty continuation. Returning
+        // an unchanged "before" cursor would send a reader back to the same page.
+        if (conversation === prior.page.conversation && before === undefined && after !== undefined && after === prior.page.after) {
+          return { ...prior.page, entries: [], before: null, after, fresh: false };
+        }
+        return prior.page;
+      };
+      const idle = retained(evidence);
+      if (idle) return idle;
+      if (evidence && !evidence.closed) {
+        const display = await this.#agyDisplay(pane, async (records, record, name) => {
+          const current = await page(records, record, name, { conversation, before, after });
+          // Keep a bounded full page, including edits to the last turn. A delta
+          // alone cannot reconstruct it. Both reads share the pinned descriptor.
+          const latest = current.fresh ? current : after !== undefined && (current.entries.length || current.after !== previous?.page.after)
+            ? await page(records, record, name, {}) : undefined;
+          return { current, latest };
+        }, evidence);
+        if (display) {
+          const render = ({ runs, ...told }: typeof display.current): Chat => ({
+            ...told, ...before === undefined || told.fresh ? ran(agent, terminal, runs, told.fresh) : {},
+            ...agent.models && found.program && { program: found.program },
+          });
+          const result = render(display.current);
+          if (display.latest && this.#agyPages.get(pane) === previous) {
+            if (this.#agyPages.size >= WATCHED && !this.#agyPages.has(pane)) this.#agyPages.delete(this.#agyPages.keys().next().value!);
+            this.#agyPages.set(pane, { evidence, page: display.latest === display.current ? result : render(display.latest) });
+          }
+          return result;
+        }
+        const fallback = retained(await this.#agyEvidence(pane));
+        if (fallback) return fallback;
+      }
+    } else this.#agyPages.delete(pane);
     if (held) {
       const prior = this.#pages.get(pane);
       if (prior?.conversation === held) {
@@ -233,6 +278,26 @@ export class Chats {
       this.#pages.set(pane, result);
     }
     return result;
+  }
+
+  async #agyEvidence(pane: string): Promise<AgyDisplay | null> {
+    if (process.platform !== "linux" || this.runtime.elsewhere) return null;
+    const proof = await this.runtime.agyDisplay?.(pane).catch(() => null);
+    return proof && await mainAgyRecord(proof.path).catch(() => false) ? proof : null;
+  }
+
+  /** Only display reads may use this route. The descriptor stays pinned past the final process and lock check. */
+  async #agyDisplay<T>(pane: string, read: (records: Records, record: string, name: string) => Promise<T>, evidence?: AgyDisplay): Promise<T | null> {
+    try {
+      const first = evidence ?? await this.#agyEvidence(pane);
+      if (!first || first.closed) return null;
+      await using file = await open(first.path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+      const own = await file.stat({ bigint: true });
+      if (!own.isFile() || own.nlink !== 1n || `${own.dev}:${own.ino}` !== first.identity) return null;
+      const result = await read(displayRecords(), `/proc/self/fd/${file.fd}`, nameOf(JSON.stringify(["agy-display", first.path, first.identity, first.owner])));
+      const after = await this.#agyEvidence(pane);
+      return after && !after.closed && sameAgyDisplay(first, after) ? result : null;
+    } catch { return null; }
   }
 
   #watch(pane: string): void { this.#watched = [pane, ...this.#watched.filter((other) => other !== pane)].slice(0, WATCHED); }
@@ -449,7 +514,8 @@ export class Chats {
   /** All of one entry; null where the pane is in another conversation by now. */
   async detail(pane: string, conversation: string, entry: string, helper?: string): Promise<Detail | null> {
     const shown = await this.#shown(pane, conversation, helper);
-    if (!shown) return null;
+    if (!shown) return helper === undefined ? this.#agyDisplay(pane, (records, record, name) =>
+      conversation === name ? records.detail(record, entry) : Promise.resolve(null)) : null;
     const detail = await shown.records.detail(shown.record, entry);
     return await current(shown) ? detail : null;
   }
@@ -483,12 +549,19 @@ export class Chats {
 
   /** By pane, what changes with its chat, for those of `panes` whose chat was read last; what is known of others is dropped. */
   async marks(panes: readonly string[]): Promise<Map<string, string>> {
-    for (const known of [this.#known, this.#still, this.#ends, this.#starts, this.#pages]) for (const pane of known.keys()) if (!panes.includes(pane)) known.delete(pane);
+    for (const known of [this.#known, this.#still, this.#ends, this.#starts, this.#pages, this.#agyPages]) for (const pane of known.keys()) if (!panes.includes(pane)) known.delete(pane);
     const marks = await Promise.all(this.#watched.filter((pane) => panes.includes(pane)).map(async (pane) => {
       // a pane that ends just now has none
-      const mark = await this.find(pane).then(async ({ terminal, agent, program, begun, chat, disputed, held }) => {
+      const mark = await this.find(pane).then(async ({ terminal, agent, program, begun, unsaid, chat, disputed, held }) => {
         // Even a motionless terminal needs an update when the grace period ends.
         if (held && this.#pages.get(pane)?.conversation === held) return `held.${held}`;
+        if (!chat?.sure && !unsaid && agent === agy && !agent.isBeside?.(terminal)) {
+          const evidence = await this.#agyEvidence(pane), prior = this.#agyPages.get(pane);
+          if (prior && !sameAgyDisplay(prior.evidence, evidence)) this.#agyPages.delete(pane);
+          if (evidence?.closed && prior && sameAgyDisplay(prior.evidence, evidence)) return `held.${prior.page.conversation}`;
+          const display = evidence && await this.#agyDisplay(pane, async (records, record, name) => `${name}.${await records.mark(record)}`, evidence);
+          if (display) return display;
+        } else this.#agyPages.delete(pane);
         return chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), clearing(agent, endOf(terminal)), ...agent?.models ? [program, JSON.stringify(ran(agent, terminal))] : []].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".");
       }).catch(() => null);
       return mark === null ? [] : [[pane, mark] as const];
@@ -538,6 +611,9 @@ const endOf = (terminal: string): string => terminal.trimEnd().replace(/\n\s*\n/
  * the rollout are only known after the first write, and can change again. */
 const ROLLOUT = /[/\\]sessions[/\\]\d{4}[/\\]\d\d[/\\]\d\d[/\\]rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})(?:_[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})?\.jsonl$/i;
 /** What a conversation is called, by its record. Pi, and what is made from it, put the time of the first message before the id in its name, which nobody knows before that. */
+const sameAgyDisplay = (one: AgyDisplay, two: AgyDisplay | null): boolean =>
+  two !== null && one.path === two.path && one.identity === two.identity && one.owner === two.owner;
+
 export const nameOf = (record: string): string => Bun.hash(record.replace(ROLLOUT, "#$1").replace(/(?<=[/\\])\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_(?=[^/\\]+\.jsonl$)/, "\0")).toString(36);
 
 /** A host check and the program's own live selection are both stronger than

@@ -57,6 +57,13 @@ export interface Running {
 }
 
 /** The program that owns the terminals: herdr 1 (herdr.ts) or herdr-core (core.ts). Nothing else in next/ knows which. */
+export interface AgyDisplay {
+  path: string;
+  identity: string;
+  owner: string;
+  closed: boolean;
+}
+
 export interface Runtime {
   readonly kind: Pc["runtime"];
   /** It hands on what a program says of its work in the background. For one that says nothing its record tells that, and where this does not its screen too. */
@@ -81,6 +88,8 @@ export interface Runtime {
    * except once our own words are typed: a draft can hide the ID.
    * Undefined means this program has no display identity provider. */
   displayed?(pane: string, agent: string, pid: number): Promise<{ record: string; check(): Promise<boolean> } | null | undefined>;
+  /** A display-only AGY record whose old job is suspended. Never a target for input or an approval. */
+  agyDisplay?(pane: string): Promise<AgyDisplay | null>;
   /** Opens its terminal, in the size wanted or the one it has. `take`: from whoever has it open, where the runtime gives it to one only. */
   open(pane: string, wanted: Grid | null, take: boolean): Promise<Terminal>;
   /** Changes the tabs, and answers the pane it made. When it fails, the error says why, for a person. `access` ends when whoever wants it may not any more. */

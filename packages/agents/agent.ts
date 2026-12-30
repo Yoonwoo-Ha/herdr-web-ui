@@ -78,6 +78,9 @@ export interface Agent {
    * Ctrl+U takes out what stands before its cursor and Ctrl+K what stands behind it, a row for one or two of either.
    */
   written?(screen: Screen): string | null;
+  /** When the new screen alone cannot identify the input, does the change from the empty line prove this exact paste?
+   * Return false to withhold Enter, undefined to use the ordinary check for a paste that filled the terminal. */
+  pasted?(before: Screen, screen: Screen, words: string): boolean | undefined;
   /**
    * What its terminal shows, by the last lines of that without colours, since it has started or begun a new conversation,
    * where nobody seems to have said anything there yet; null where somebody has, or that is not certain.

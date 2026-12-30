@@ -1,8 +1,9 @@
+import { agy } from "../agents/agy/agent.ts";
 import type { Press } from "../agents/agent.ts";
 import { effortsNow } from "../wire/models.ts";
 import { asWords, mayRun, whoRuns } from "../agents/index.ts";
 import { type AllowsChange, type Answer, type ConversationChange, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../wire/v1.ts";
-import { type Chats, clearing } from "./chats.ts";
+import { type Chats, clearing, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
 import { alike, type Look, type Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
@@ -452,6 +453,17 @@ export class Talk {
       if (typeof past === "object" && "result" in past) return past;
       const anew = past === "goes" ? undefined : past.into;
       if (anew !== undefined) { conversation = null; before = await this.#look(pane); }
+      // A terminal-only request must not sidestep an unresolved explicit
+      // resume. Keep ordinary terminal sends and lock-owned sessions working.
+      if (conversation == null && before?.agent === agy && process.platform === "linux" && !this.runtime.elsewhere) {
+        const running = await this.runtime.running(pane);
+        if (running.processes.some(({ argv }) => argv.slice(1).some(arg => /^(?:--conversation|--resume|-r)(?:=|$)/.test(arg)))) {
+          const own = await before.agent.records?.own?.(running, [], true);
+          if (typeof own === "string") conversation = nameOf(own);
+          else if (own && "begun" in own) conversation = nameOf(own.begun);
+          else return { result: "refused", why: "conversation" };
+        }
+      }
       // each file on a line of its own: its path, which every agent reads, as this one takes it in by itself
       const said = (own = text.trimEnd()): string => [own, ...files.map((line) => line.replace(/^(Image \d+: )?(.*)$/s, (_, number = "", path) => number + (before?.agent?.names?.(path) ?? path)))].filter(Boolean).join("\n");
       // an agent that draws itself anew has no line for a moment
@@ -508,7 +520,7 @@ export class Talk {
         return { result: "refused", why: this.#isAnother(given.run) ? "conversation" : "failed" };
       }
       // Enter only where these words stand in the line: in a dialog that came up meanwhile it would be an answer
-      const old = shown(before.screen, words, true), [held0, began0] = rows(before.screen, words);
+      const original = before.screen, old = shown(original, words, true), [held0, began0] = rows(original, words);
       const stands = (now: Look): boolean => {
         const holds = line(now);
         // many lines may fill the terminal, and leave nothing by which the line is known: then the screen ends with them
@@ -519,7 +531,9 @@ export class Talk {
           const [hold, begin] = rows(now.screen, words);
           return !tail(words) || (more(shown(now.screen, words), old) && (hold <= held0 || begin > began0));
         }
-        return holds === null ? tail(words) !== "" && squeezed(now.screen).endsWith(tail(words)) : held === undefined;
+        if (holds !== null) return held === undefined;
+        const pasted = held === "empty" ? agent?.pasted?.(original, now.screen, words) : undefined;
+        return pasted ?? (tail(words) !== "" && squeezed(now.screen).endsWith(tail(words)));
       };
       const wait = held === undefined ? PASTE_MS : agent?.entersAfter;
       if (wait) await Bun.sleep(wait);

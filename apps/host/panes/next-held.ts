@@ -7,11 +7,15 @@ import type { Running, Runtime } from "../../../packages/api/runtime.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { claudeForegroundSession, defaultClaudeConfigDir, isClaudeProcess, ownedClaudeFile, processClaudeConfigDir, SESSION_ID } from "../agents/claude/claude-sessions.ts";
 import { claudeProjectDir, claudeTranscriptFile, processClaudeProjectName } from "../agents/claude/claude-store.ts";
+import { resumedAgyRecord } from "../agents/agy/agy-resume-evidence.ts";
 import { defaultCodexHome, paneProcessStore } from "../agents/codex/codex-home.ts";
 import { codexProcessesOf, ownServerRollout, readHeldRollouts } from "../agents/codex/codex-processes.ts";
 import { reportedRollout } from "../agents/codex/codex-thread-owners.ts";
 import { authorizedTranscript, unwrittenSession } from "../agents/common/transcript-store.ts";
+import { agyStoreFromLocks, isAgyProcessName } from "../agents/agy/agy-store.ts";
+import { heldPaths } from "../agents/agy/agy-presence.ts";
 import { resolveGrokSession } from "../agents/grok/grok-store.ts";
+import { verifiedAgyResume } from "../agents/agy/agy-resume-stream.ts";
 import { defaultHermesHome, hermesBreadcrumbSession, hermesDbPath, hermesTerminal, isHermesProcess, processHermesHome } from "../agents/hermes/hermes.ts";
 import { omoCrowded, omoHeldRecord } from "../agents/omo/omo.ts";
 import { ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscript } from "../agents/omp/omp.ts";
@@ -68,6 +72,17 @@ function foreground(pane: string, { folder, processes }: Running): ProcessInfo {
 type Reader = (pane: string, running: Running, kind: Runtime["kind"], fresh: boolean) => Claim | Promise<Claim>;
 
 const readers: Readonly<Record<string, Reader>> = {
+  async agy(_, { processes }) {
+    if (process.platform !== "linux") return;
+    const jobs = processes.filter(({ argv }) => isAgyProcessName(basename(argv[0] ?? "")));
+    const job = jobs[0];
+    if (!job || !job.argv.slice(1).some(arg => /^(?:--conversation|--resume|-r)(?:=|$)/.test(arg))) return;
+    if (jobs.length !== 1) return null;
+    const verified = await verifiedAgyResume(job.pid, async old => agyStoreFromLocks(await heldPaths(old) ?? []));
+    // Do not let terminal text override a failed resume check. Pin each
+    // message to this visit even if the process is restarted on the same ID.
+    return verified ? { path: verified.path, as: JSON.stringify([verified.path, verified.resume]) } : null;
+  },
   omo: (_, { folder, processes }, _kind, fresh) => omoHeldRecord(folder, processes, undefined, !fresh),
   codex: (pane, running) => rollout(foreground(pane, running)),
   async claude(_, { folder, processes }) {
@@ -144,12 +159,31 @@ export async function heldBy(agent: string, pane: string, running: Running, kind
   return readers[agent]!(pane, report?.agent === agent ? running : rest, kind, fresh);
 }
 
+/** A resumed AGY may read the same database while its former job is stopped with the presence lock. */
+async function agyDisplay(own: Runtime, pane: string) {
+  if (process.platform !== "linux" || own.elsewhere) return null;
+  const owner = async () => (await own.running(pane)).processes.filter(({ argv }) => isAgyProcessName(basename(argv[0] ?? "")));
+  const first = await owner();
+  if (first.length !== 1 || !Number.isSafeInteger(first[0]!.pid) || first[0]!.pid <= 1) return null;
+  const pid = first[0]!.pid;
+  const read = () => resumedAgyRecord(pid, async (old) => agyStoreFromLocks(await heldPaths(old) ?? []), true);
+  const before = await read();
+  if (!before) return null;
+  const current = await owner();
+  if (current.length !== 1 || current[0]!.pid !== pid) return null;
+  const after = await read();
+  return after && after.started === before.started && after.prior === before.prior && after.path === before.path
+    && after.ledgerIdentity && after.ledgerIdentity === before.ledgerIdentity
+    ? { path: after.path, identity: after.ledgerIdentity, owner: `${pid}:${after.started}:${after.prior}`, closed: before.closed || after.closed } : null;
+}
+
 /** Make the host's process and store checks available to the reader of this pane only. */
 export const proving = (own: Runtime): Runtime => ({
   ...own,
   async displayed(pane, agent, pid) {
     return agentOf(agent) === codex ? codexDisplayedThread(own.own?.(pane) ?? pane, pid) : undefined;
   },
+  agyDisplay: (pane) => agyDisplay(own, pane),
   async running(pane) {
     const running = await own.running(pane);
     return {
