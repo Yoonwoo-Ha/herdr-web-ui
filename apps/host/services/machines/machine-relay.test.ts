@@ -303,6 +303,29 @@ describe("MachineRelay snapshot frames", () => {
       await upstream.stop(true);
     }
   });
+  test("redacts tokens when a snapshot escapes the tokens key (#6413)", async () => {
+    const snapshot = { workspaces: [], tabs: [], panes: [{ pane_id: "w1:p1", workspace_id: "w1", tab_id: "t1", agent: "claude", tokens: { quota: "off · private", eta: "soon" } }], agents: [] };
+    const raw = JSON.stringify({ type: "snapshot", snapshot }).replace('"tokens"', '"\\u0074okens"');
+    const upstream = Bun.serve({
+      port: 0, hostname: "127.0.0.1",
+      fetch(request, server) { return server.upgrade(request) ? undefined : new Response("no", { status: 400 }); },
+      websocket: { open(socket) { socket.send(raw); }, message() {} },
+    });
+    const manager = { endpoint: () => ({ url: `http://127.0.0.1:${upstream.port}`, token: "test" }), trackTerminal: () => () => {} } as unknown as MachineManager;
+    const rows = agentRowTokens(Bun.TOML.parse(`[ui.sidebar.agents]\nrows = [[{ token = "$quota", rules = [{ starts_with = "off", hide = true }] }, "$eta"]]`));
+    const relay = new MachineRelay(manager, "pc", true, (read: SessionSnapshot) => snapshotWithoutHiddenTokens(rows, read));
+    const told = Promise.withResolvers<string>();
+    const deadline = setTimeout(() => told.reject(new Error("timed out waiting for the relayed snapshot")), 5_000);
+    try {
+      await relay.ready;
+      relay.bind({ getBufferedAmount: () => 0, send: (sent: string) => { told.resolve(sent); return sent.length; }, close: () => {} } as unknown as ServerWebSocket<unknown>);
+      expect(JSON.parse(await told.promise).snapshot.panes[0]!.tokens).toEqual({ eta: "soon" });
+    } finally {
+      clearTimeout(deadline);
+      relay.close();
+      await upstream.stop(true);
+    }
+  });
   test("keeps every connection from a PC's agent tabs from before the browser's removal: not told of them, nor let take one", async () => {
     const features = JSON.stringify({ type: "features", features: ["submit", "server-browser", "browser-control"], connection: "c1" });
     const held = JSON.stringify({ type: "browser-control", tab: "T1", holder: "other" });

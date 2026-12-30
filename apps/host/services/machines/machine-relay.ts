@@ -156,9 +156,16 @@ export class MachineRelay {
     // a key is unescaped only outside a JSON string: this finds the frame's own `writes`, never one in its data
     const writesAt = raw.indexOf('"writes":');
     const oddStamp = writesAt >= 0 && !STAMP_AS_SENT.test(raw.slice(writesAt));
-    if (!raw.includes('"tokens"') && !pasteDir && !tabs && vouched.length === 0 && !oddStamp) return raw;
+    const tokenKey = raw.includes('"tokens"');
+    let decoded: unknown;
+    // Snapshot keys may be JSON-escaped (for example, `"\\u0074okens"`). Decode those frames before the
+    // fast path so an escaped `tokens` key cannot bypass the browser's redaction transform.
+    if (!tokenKey && !pasteDir && !tabs && vouched.length === 0 && !oddStamp) {
+      try { decoded = JSON.parse(raw); } catch { return raw; }
+      if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded) || (decoded as { type?: unknown }).type !== "snapshot") return raw;
+    }
     let message: ServerMessage;
-    try { message = JSON.parse(raw) as ServerMessage; } catch { return raw; }
+    try { message = (decoded === undefined ? JSON.parse(raw) : decoded) as ServerMessage; } catch { return raw; }
     if (typeof message !== "object" || message === null || Array.isArray(message)) return raw;
     if (message.type === "pty-data" && message.writes !== undefined && parseWriteStamp(message.writes) === null) {
       const { writes: _notStamp, ...bytes } = message;
