@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
-import { appendFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { AgentTaskStatus, agyTasks, readTaskLine, taskCount, type SessionTasks, type TaskCount } from "./agent-tasks.ts";
@@ -161,6 +161,27 @@ describe("AgentTaskStatus", () => {
     expect(await status.verifiedAgyCount(pane("agy"), store)).toBeNull();
     appendFileSync(path, "\n");
     expect(await status.verifiedAgyCount(pane("agy"), store)).toBe(1);
+  });
+
+  it("lists a swarm's workers, holds the turn for one at work and lets no move pass one that is not read to its end", async () => {
+    const root = realpathSync(newDir()), worker = "22222222-2222-4222-8222-222222222222", part = (id: string, name: string) => join(root, id, ".system_generated", name);
+    for (const at of [part(SID, "logs"), part(SID, "swarm"), part(worker, "logs")]) mkdirSync(at, { recursive: true });
+    const path = join(part(SID, "logs"), "transcript_full.jsonl"), own = join(part(worker, "logs"), "transcript_full.jsonl"), store = { root, path, session: SID, pid: 42, started: "birth" };
+    const says = (minute: number, tool_calls: unknown[]) => JSON.stringify({ step_index: minute, type: "PLANNER_RESPONSE", status: "DONE", created_at: new Date(T0 + minute * 60_000).toISOString(), tool_calls });
+    writeFileSync(path, `${JSON.stringify(agy.prompt(5))}\n`);
+    writeFileSync(join(part(SID, "swarm"), "members.json"), JSON.stringify({ members: { reader: { conversation_id: worker, role: "worker", model: "gemini" } } }));
+    // it was added before the person's last message
+    writeFileSync(own, `${says(1, [{ name: "read_file" }])}\n`);
+    const counts: TaskCount[] = [];
+    const status = new AgentTaskStatus({ resolve: async () => ({ path, started: T0, owner: "42:birth" }), onChange: (_id, count) => { counts.push(count); }, onReset() {}, now: () => T0 + 10 * 60_000 });
+    await status.track(pane("agy"));
+    expect(counts).toMatchObject([{ running: 1, turnRunning: 1 }]);
+    expect(status.tasksOf("p1")).toMatchObject([{ id: worker, title: "reader", category: "worker", model: "gemini", status: "running" }]);
+    appendFileSync(own, `${says(6, [])}\n`);
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBe(0);
+    expect(status.tasksOf("p1")).toMatchObject([{ id: worker, status: "completed" }]);
+    appendFileSync(own, says(7, [{ name: "read_file" }]).slice(0, 30));
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBeNull();
   });
 
   it("cannot verify an idle Agy without a readable transcript for the same lock and process", async () => {

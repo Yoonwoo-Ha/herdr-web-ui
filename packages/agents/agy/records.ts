@@ -6,6 +6,7 @@ import type { Records, Running } from "../agent.ts";
 import { homedir } from "../homes.ts";
 import { type Json, jsonlRecords, type Named, planOf, type Told } from "../jsonl.ts";
 import { ownedLock } from "./presence.ts";
+import { isWorker, swarmOf } from "./swarm.ts";
 
 const homeDir = (): string => process.env["ANTIGRAVITY_APP_DATA_DIR"] || join(homedir(), ".gemini", "antigravity-cli");
 export const brain = (): string => join(homeDir(), "brain");
@@ -144,8 +145,8 @@ const startsBy = (name: string, { IsDaemon, CronExpression, DurationSeconds }: J
 const CREATED = /^Created the following subagent:/;
 /** A command or a timer, or a helper, also one that goes on by a message: only its first words say so, a file it read may hold the same. */
 const startedBy = (status: string, words: string): string | undefined => (status === "RUNNING" ? /^Tool is running as a background task with task id: (\S+\/task-\d+)/ : /^(?:Created the following subagent:\s*\{[^]*?"conversationId"\s*:\s*|Message sent to )"([\da-f-]{36})"/).exec(timeless(words))?.[1];
-/** It has stopped for the word of the others in its swarm. */
-const WAITS = /^Waiting for a message that calls on you\b/;
+/** It has stopped for the word of the others in its swarm: for one that names it, or for any. */
+const WAITS = /^Waiting for (?:a message that calls on you\b|any message posted after #\d)/;
 /** What it stopped itself, or asked after and found ended. */
 function stoppedBy(words: string, at: number | null): End | undefined {
   const [, stopped, asked, status = ""] = /^(?:Task "(\S+\/task-\d+)" cancell?ed|Task: (\S+\/task-\d+)\s+Status: (?!RUNNING)(\w+))/.exec(timeless(words)) ?? [], background = stopped ?? asked;
@@ -197,9 +198,14 @@ const kept = jsonlRecords({
 });
 export const records: Records = {
   ...kept, anywhere: true, holds: true, own: ownRecord,
+  async work(record, far) {
+    const work = await kept.work(record, far), { workers, complete } = swarmOf(record);
+    Object.assign(work, { workers, unread: !complete });
+    return work;
+  },
   async helper(record, task) {
     // the conversations of everybody lie side by side, and a helper writes to who made it, as that one writes to the helper
-    const isIts = (await kept.work!(record, true)).made.has(task), path = join(record, "../../../..", task, LOG);
+    const isIts = isWorker(record, task) || (await kept.work(record, true)).made.has(task), path = join(record, "../../../..", task, LOG);
     return isIts && await stat(path).then(() => true, () => false) ? path : null;
   },
 };

@@ -1,5 +1,6 @@
 import type { OmoTask } from "../../../packages/protocol/protocol.ts";
 import { readAgyTask, type AgyTaskState } from "../agents/agy/agy-task-ledger.ts";
+import type { Swarm } from "../../../packages/agents/agy/swarm.ts";
 import type { TaskAgent } from "../../../packages/protocol/task-agents.ts";
 import { grokSnapshot, type RecordedTaskState } from "../agents/common/recorded-task-ledger.ts";
 
@@ -91,6 +92,12 @@ export function readTaskLine(agent: Exclude<TaskAgent, "pi">, state: SessionTask
   }
 }
 
+/** A swarm's worker at work wakes the coordinator with a post, whichever turn it was added in: the turn holds for each. */
+const workerRuns = (state: SessionTasks, { state: stands, at }: Swarm["workers"][number], started: number | null, slack: number): boolean =>
+  stands === "runs" && (started === null || at >= started - slack) && at > (state.agyStopped ?? 0);
+const WORKER_STATUS = { runs: "lost", done: "completed", failed: "failed", cancelled: "cancelled" } as const;
+const isoOf = (at: number | null): string | null => at === null ? null : new Date(at).toISOString();
+
 export function agyTasks(state: SessionTasks, started: number | null, now: number, slack = START_SLACK_MS): OmoTask[] {
   const running: OmoTask[] = [];
   const ended: Array<{ at: number; task: OmoTask }> = [];
@@ -120,6 +127,12 @@ export function agyTasks(state: SessionTasks, started: number | null, now: numbe
       if (now - at <= RECENT_MS) ended.push({ at, task });
     }
   }
+  for (const worker of state.agySwarm?.workers ?? []) {
+    const { id, title, began, at } = worker, runs = workerRuns(state, worker, started, slack);
+    const task: OmoTask = { id, title, category: "worker", model: worker.model ?? null, status: runs ? "running" : WORKER_STATUS[worker.state], started_at: isoOf(began),
+      ended_at: isoOf(worker.ended), turns: null, tool_calls: null, tokens: null, detail_kind: null };
+    if (runs) running.push(task); else if (now - at <= RECENT_MS) ended.push({ at, task });
+  }
   running.sort((a, b) => Date.parse(b.started_at ?? "") - Date.parse(a.started_at ?? ""));
   ended.sort((a, b) => b.at - a.at);
   return [...running, ...ended.slice(0, RECENT_LIMIT).map((entry) => entry.task)];
@@ -128,6 +141,7 @@ export function agyTasks(state: SessionTasks, started: number | null, now: numbe
 export function taskCount(state: SessionTasks, started: number | null, now: number, slack = START_SLACK_MS): TaskCount {
   const live = [...state.tasks.values()].filter((task) => (started === null || task.at >= started - slack) && (task.due === null || now < task.due + DUE_GRACE_MS));
   const turn = live.filter((task) => state.promptAt === null || task.at >= state.promptAt);
+  const workers = state.agySwarm?.workers.filter((worker) => workerRuns(state, worker, started, slack)).length ?? 0;
   // a timer surely resumes the turn when it is due, whatever runs beside it; commands alone are held to the limit
-  return { running: live.length, turnRunning: turn.length, promptAt: state.promptAt, capped: !turn.some((task) => task.due !== null) };
+  return { running: live.length + workers, turnRunning: turn.length + workers, promptAt: state.promptAt, capped: !turn.some((task) => task.due !== null) };
 }

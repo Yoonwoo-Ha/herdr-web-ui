@@ -1,6 +1,7 @@
 import type { Goal, Step, Task } from "../wire/v1.ts";
 import type { Told } from "./jsonl.ts";
 import { summaryOf } from "./summary.ts";
+import type { Worker } from "./worker.ts";
 
 /** What goes on after a turn, as the record of an agent tells it. */
 export interface GoesOn {
@@ -38,6 +39,12 @@ export class Work {
   #waiting = 0;
   /** The helpers it made, also those that ended long ago. */
   readonly made = new Set<string>();
+  /** Who else works for it, as they stood when it was last asked for. Each says itself when it goes on, so none stands in what this record tells. */
+  workers: readonly Worker[] = [];
+  /** Not all that they wrote could be read just now, so that nobody can say that none is at work. */
+  unread = false;
+  /** When all that it had started was stopped last. */
+  #stopped = 0;
   /** Latest foreground report, and the person's last message even if it has scrolled out of the chat page. */
   activity?: Extract<Told, { type: "activity" }> & { prompt: number | null };
   #prompt: number | null = null;
@@ -94,6 +101,7 @@ export class Work {
     }
     if (item.type === "over") this.#rests = true; else if (item.type === "asked" || item.type === "call" || item.type === "text" || item.type === "thinking" || beginsTurn(item)) this.#rests = false;
     if (item.type === "call" || item.type === "over" || item.type === "user" || (item.type === "ended" && item.background === null)) this.#waits = null;
+    if (item.type === "ended" && item.background === null) this.#stopped = item.at ?? 0;
     if (item.type === "call") {
       this.#over = false;
       this.#calls.set(item.call, { title: summaryOf(item), at: item.at, name: item.name, apart: item.apart, until: item.until });
@@ -191,18 +199,22 @@ export class Work {
     if (known || this.#plan.size < STEPS) this.#plan.set(id, stepped(known ?? NEW, { title: title ?? known!.title, state: state ?? known?.state ?? "open" }, at));
   }
 
+  /** Whether it is at work, and not one that ended with the program or was stopped with all others. */
+  #works({ state, at }: Worker, since: number): boolean { return state === "runs" && at >= since && at > this.#stopped; }
+
   /** `since`: when the program that runs now began. What the one before it had started ended with that, which no record tells. */
   goesOn(since = 0): GoesOn {
-    const background = (this.#waits !== null && !isLost(this.#waits, since)) || [...this.#tasks.values()].some((task) => task.turn === this.#turn && !task.apart && runs(task) && !isLost(task, since)) || (this.begins ? undefined : "unknown");
+    const background = (this.#waits !== null && !isLost(this.#waits, since)) || this.workers.some((worker) => this.#works(worker, since)) || [...this.#tasks.values()].some((task) => task.turn === this.#turn && !task.apart && runs(task) && !isLost(task, since)) || (this.begins && !this.unread ? undefined : "unknown");
     return { ...background && { background }, ...this.#rests && { over: true as const }, ...this.#wakes !== undefined && { wakes: this.#wakes } };
   }
 
   /** What runs, the newest first, and then what ended last. */
   tasks(since = 0): Task[] {
     const all = [...this.#tasks.values()].reverse();
+    const workers = this.workers.map(({ at, ...worker }): Task => ({ ...worker, kind: "helper", ...worker.state === "runs" && !this.#works({ at, ...worker }, since) && { state: "lost", ended: Math.max(at, since, this.#stopped) } }));
     const ended = all.flatMap((task) => task.state !== "runs" ? [task] : isLost(task, since) ? [{ ...task, state: "lost" as const, ended: since }] : []);
-    return [...all.filter((task) => runs(task) && !isLost(task, since)), ...ended.sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, ENDED)]
-      .map(({ turn: _turn, lives: _lives, apart: _apart, until: _until, ...task }) => task);
+    return [...workers.filter(({ state }) => state === "runs"), ...all.filter((task) => runs(task) && !isLost(task, since)), ...[...workers.filter(({ state }) => state !== "runs"), ...ended].sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, ENDED)]
+      .map(({ turn: _turn, lives: _lives, apart: _apart, until: _until, ...task }: Task & Kind & { turn?: number; lives?: number }) => task);
   }
   /** By its name in the record, each tool that was called and has not answered. */
   get calls(): ReadonlyMap<string, string> { return new Map([...this.#calls].map(([call, { name }]) => [call, name])); }

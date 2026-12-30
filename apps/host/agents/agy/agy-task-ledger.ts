@@ -1,4 +1,5 @@
 import type { OmoTask, OmoTaskResult } from "../../../../packages/protocol/protocol.ts";
+import type { Swarm } from "../../../../packages/agents/agy/swarm.ts";
 
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Row : null;
@@ -26,6 +27,10 @@ type Dispatch =
   | { kind: "invoke"; title: string; category: string; model: string | null }
   | { kind: "send"; id: string; at: number };
 export interface AgyTaskState {
+  /** The workers of its swarm, read from their own transcripts (packages/agents/agy/swarm.ts). */
+  agySwarm?: Swarm;
+  /** When a restart of Agy last stopped all it ran. */
+  agyStopped?: number;
   tasks: Map<string, { at: number; due: number | null }>;
   agyHistory?: Map<string, TaskRecord>;
   agyDispatch?: Map<number, Dispatch>;
@@ -96,6 +101,7 @@ function finish(state: AgyTaskState, id: string, status: OmoTaskResult["status"]
  * after it is the new server's, even read before a notice that comes late, so no task ends before it began.
  */
 function restarted(state: AgyTaskState, at: number): void {
+  state.agyStopped = at;
   for (const rec of state.agyHistory?.values() ?? []) {
     if (rec.status !== "running" || rec.startedAt > at) continue;
     state.tasks.delete(rec.id);

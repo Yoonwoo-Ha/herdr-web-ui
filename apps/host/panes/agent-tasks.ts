@@ -5,6 +5,7 @@ import { agyTasks, readTaskLine, START_SLACK_MS, taskCount, type SessionTasks, t
 export { agyTasks, readTaskLine, taskCount, type SessionTasks, type TaskCount } from "./agent-task-lines.ts";
 import { piRunLive, piSubagentTasks, readPiRuns, sessionRuns, type PiRun } from "../agents/pi/pi-subagents.ts";
 import { recordedRows } from "../agents/common/recorded-task-ledger.ts";
+import { swarmOf, type Swarm } from "../../../packages/agents/agy/swarm.ts";
 import type { AgyStore } from "../agents/agy/agy-store.ts";
 import { isTaskAgent, type TaskAgent } from "../../../packages/protocol/task-agents.ts";
 
@@ -23,7 +24,8 @@ import { isTaskAgent, type TaskAgent } from "../../../packages/protocol/task-age
  *   A `SYSTEM_MESSAGE` from `sender=<id>` or saying "Subagent <uuid> has gone idle" ends it, as
  *   does a status check answering "Task: <id>" with a `Status:` other than RUNNING or a
  *   confirmed kill notice. A successful `send_message` to `<uuid>` wakes that subagent again. A
- *   `USER_INPUT` step is the person's prompt.
+ *   `USER_INPUT` step is the person's prompt. A swarm's workers are read from its roster and
+ *   their own transcripts (packages/agents/agy/swarm.ts).
  * - grok (`updates.jsonl`): each `background_tasks` update lists every task with its status, so the
  *   newest one is the truth; a `user_message_chunk` that is no `<system-reminder>` notice is the
  *   person's prompt.
@@ -43,6 +45,8 @@ import { isTaskAgent, type TaskAgent } from "../../../packages/protocol/task-age
  * RETRY_MS later whatever the pane holds. Each file is read on from where the last read stopped.
  */
 const POLL_MS = 2000;
+/** The agents whose session may have workers with transcripts of their own. */
+const SWARMS: { readonly [Agent in TaskAgent]?: (path: string, now: number) => Swarm } = { agy: swarmOf };
 const RESOLVE_MS = 30_000;
 /** how long after a lookup that failed the pane is asked again: every snapshot would ask, and two failures in one moment say no more than one */
 const RETRY_MS = 10_000;
@@ -157,7 +161,7 @@ export class AgentTaskStatus {
     if (this.stopped || this.resolving.has(id) || this.failed.has(id) || tracked?.agent !== "agy"
       || tracked.path !== store.path || tracked.owner !== `${store.pid}:${store.started}`) return null;
     this.poll(id);
-    return tracked.readComplete ? tracked.running : null;
+    return tracked.readComplete && tracked.agySwarm?.complete !== false ? tracked.running : null;
   }
 
   /** Null means this tracker does not own the pane; an empty list means it owns an idle pane. */
@@ -260,6 +264,8 @@ export class AgentTaskStatus {
     for (const [paneId, tracked] of this.panes) {
       if (only !== undefined && paneId !== only) continue;
       readOn(tracked, this.now());
+      const swarm = SWARMS[tracked.agent]?.(tracked.path, this.now());
+      if (swarm) tracked.agySwarm = swarm;
       const count = taskCount(tracked, tracked.started, this.now(), tracked.agent === "agy" || tracked.agent === "pi" ? START_SLACK_MS : 0);
       // a timer is held past the hold's limit only while its process lasts: no event tells that of a pane at rest.
       // Nor does any bring the lookup after one that failed, which keeps what the pane holds or lets it go
