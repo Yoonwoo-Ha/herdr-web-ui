@@ -27,6 +27,11 @@ const SEPARATE: Readonly<Record<string, string>> = {
   terminalDoubleTapPaste: "ovis:terminal-double-tap-paste", keyBarHaptics: "ovis:key-bar-haptics", terminalAttachButton: "ovis:terminal-attach-button", keyBarCustomStyle: "ovis:key-bar-custom-style",
 };
 const SEND_AFTER_MS = 600, REQ_MS = 10_000, READ_EVERY_MS = 30_000, MAX_CONFLICTS = 3;
+/**
+ * A browser ends what is on its way as somebody leaves a page, and Safari before it tells the page: a save that ends without an answer
+ * waits so long for that before it counts as lost. On a slow line the next page begins after 1.5 s (sw.js, PATIENCE_MS).
+ */
+const LEAVES_MS = 3_000;
 const SIDES: Readonly<Record<string, "dark" | "light" | undefined>> = { darkTheme: "dark", lightTheme: "light" };
 
 export interface SaveState { failed: string | null; retrying: boolean; blocked: boolean; saving: boolean; loaded: boolean }
@@ -51,6 +56,8 @@ let keptThemes: Record<string, unknown> | undefined;
 let rollback = new Map<string, Undo>(), timer: ReturnType<typeof setTimeout> | undefined, alertsDirty = false, alertSeq = 0, loadSeq = 0, learned = 0, asks: ReturnType<typeof setTimeout> | undefined;
 /** The save under way, and whether the page was left since something was last changed here. */
 let saving: Promise<void> | undefined, left = false;
+/** What a save was to bring that ended without an answer (LEAVES_MS), but for what was chosen anew since. */
+let unanswered = new Set<string>();
 let lastPc: { address: string; watch: boolean } | undefined, wasWatch: boolean | undefined, wasConn: string | undefined, readNext = 0;
 const watchers = new Set<() => void>(), update = (patch: Partial<SaveState>): void => { state = { ...state, ...patch }; for (const fn of watchers) fn(); };
 export const useSaveState = (): SaveState => useSyncExternalStore((fn) => { watchers.add(fn); return () => { watchers.delete(fn); }; }, () => state);
@@ -333,7 +340,7 @@ export function write(name: string, value: unknown, pc?: { address: string; watc
   if (FONT_KEYS.has(name) && typeof value === "string" && value.trim()) void import("./pc-fonts.ts").then(({ fontsOfPc }) => fontsOfPc(value)).catch(() => {});
   if (name === "alertSound" && value === true) previewSound();
   if (SHARED.has(name)) {
-    unsent = { ...unsent, [name]: value }; pending.add(name);
+    unsent = { ...unsent, [name]: value }; pending.add(name); unanswered.delete(name);
     soon(target?.address ?? "");
   }
   notifySettings(); dispatchEvent(new Event(TOOK)); if (ALERT_KEYS.has(name)) { alertsDirty = true; void syncAlerts(); }
@@ -451,7 +458,13 @@ async function send(base: string): Promise<void> {
       const refusal = await put(url, batch, mine);
       if (refusal === "read_only") return;
       if (refusal !== null) failBatch(batch, mine, refusal);
-    } catch (error) { failBatch(batch, mine, error instanceof Error ? error.message : "network"); }
+    } catch (error) {
+      unanswered = new Set(Object.keys(batch));
+      await new Promise((done) => { setTimeout(done, LEAVES_MS); });
+      // `pagehide` has sent it again
+      if (left) return;
+      if (unanswered.size > 0) failBatch(Object.fromEntries(Object.entries(batch).filter(([key]) => unanswered.has(key))), mine, error instanceof Error ? error.message : "network");
+    }
   }
   if (!waits() && nothingFailed() && !state.blocked) update({ failed: null, retrying: false, saving: false });
   // it may have been saved all the same, and only the answer not have come

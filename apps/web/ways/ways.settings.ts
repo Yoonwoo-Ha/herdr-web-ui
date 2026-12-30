@@ -799,6 +799,19 @@ export const SETTINGS_WAYS: Ways = {
     await until(async () => await radio(page, "Theme", "Dark").getAttribute("aria-checked") === "true");
   } },
 
+  "a setting that is still on its way to the PC as the page is loaded anew comes there all the same": { ...DESKTOP, async walk({ page, pc, open }) {
+    tells(pc, { theme: "light", darkTheme: "codex", lightTheme: "codex" });
+    await open("/settings/appearance");
+    await until(async () => await radio(page, "Theme", "Light").getAttribute("aria-checked") === "true");
+    const asked = pc.parts.length, comes = pc.hold(/preferences/);
+    await radio(page, "Theme", "Dark").click();
+    await until(() => pc.parts.slice(asked).some((path) => path.includes("preferences")));
+    await page.reload();
+    comes();
+    await until(() => pc.preferences["theme"] === "dark");
+    await until(async () => await radio(page, "Theme", "Dark").getAttribute("aria-checked") === "true");
+  } },
+
   "a setting that is changed in one tab is so in all others that are open": { ...DESKTOP, async walk({ page, pc, open }) {
     tells(pc, { theme: "light", darkTheme: "codex", lightTheme: "codex" });
     // the PC tells them, and not the browser alone

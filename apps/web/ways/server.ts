@@ -860,6 +860,8 @@ export class ScriptedPc {
       if (request.method === "GET") return Response.json({ revision: target.preferencesRev, settings: target.preferences });
       if (request.method === "PUT") {
         await target.part(apiPath);
+        // what the browser ended while it was held never came
+        if (request.signal.aborted) return new Response(null, { status: 499 });
         if (target.watch || target.preferences403) return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 });
         if (target.preferencesFail) return Response.json({ error: { code: "preferences_unwritable", message: "save failed" } }, { status: 500 });
         const body = await request.json() as { settings?: Record<string, unknown>; expected_revision?: number };

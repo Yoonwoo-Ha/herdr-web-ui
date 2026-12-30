@@ -4,7 +4,6 @@ import { preferencesConflict } from "../../../packages/wire/preferences.ts";
 const store = new Map<string, string>();
 const styles = new Map<string, string>();
 const dataset: Record<string, string> = {};
-const listeners = new Map<string, Set<(ev?: unknown) => void>>();
 let pushRegistered = false;
 
 const subscription = {
@@ -58,9 +57,6 @@ Object.assign(globalThis, {
     removeEventListener() {},
   },
   window: globalThis,
-  addEventListener: (ev: string, fn: (e?: unknown) => void) => { (listeners.get(ev) ?? listeners.set(ev, new Set()).get(ev)!).add(fn); },
-  removeEventListener: (ev: string, fn: (e?: unknown) => void) => { listeners.get(ev)?.delete(fn); },
-  dispatchEvent: (ev: Event) => { for (const fn of listeners.get(ev.type) ?? []) fn(ev); return true; },
   performance: { getEntriesByType: () => [], now: () => 0 },
 });
 
@@ -876,6 +872,18 @@ it("sends what was chosen while another change was being refused", async () => {
   await advance(900);
   expect(pc.settings).toEqual({ codexLaunchMode: "readOnly" });
   expect(syncMod.saveStateNow()).toMatchObject({ failed: "down", saving: false });
+});
+
+it.each([["says that a change was not saved whose save the line lost", ["dark"], "light", "Load failed"], ["sends a change that was chosen again after the line lost its save", ["dark", "light", "dark"], "dark", null]] as const)("%s, once the page had its time to go", async (_, chosen, has, failed) => {
+  let puts = 0;
+  const pc = pcWith({ theme: "light" }, (method) => { if (method === "PUT" && puts++ === 0) throw new TypeError("Load failed"); return null; });
+  settingsMod.said.byPc = { theme: "light" };
+  settingsMod.set("theme", chosen[0], LIVE);
+  await advance(700);
+  for (const theme of chosen.slice(1)) settingsMod.set("theme", theme, LIVE);
+  expect([pc.puts.length, syncMod.sharedValue("theme"), syncMod.saveStateNow()]).toMatchObject([1, "dark", { failed: null, saving: true }]);
+  await advance(3_000);
+  expect([pc.settings["theme"], syncMod.sharedValue("theme"), syncMod.saveStateNow()]).toMatchObject([has, has, { failed, saving: false }]);
 });
 
 it("gives up a save of themes that somebody brought along once where the PC cannot be read", async () => {
