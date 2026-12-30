@@ -24,6 +24,14 @@ describe("terminal file links", () => {
     expect(terminalFileLinks(term.buffer.active, 1, () => {}).map((link) => link.text)).toEqual(["file:///tmp/Bob's-notes.md", "file:///tmp/a.md"]);
     term.dispose();
   });
+  it("links a sandbox:/ URI and none inside the address of a host", async () => {
+    const term = await testTerminal({ cols: 200 });
+    await written(term, "sandbox:/mnt/data/a.pdf (sandbox:/mnt/data/b.pdf) sandbox://far/sandbox:/mnt/data/c.pdf https://far/sandbox:/mnt/data/d.pdf sandbox://far?x=sandbox:/mnt/a.md (https://far)(sandbox:/mnt/data/e.pdf)");
+    const opened: string[] = [];
+    for (const link of terminalFileLinks(term.buffer.active, 1, (path) => opened.push(path)).filter((link) => link.text.startsWith("sandbox:/"))) link.activate(click);
+    expect(opened).toEqual(["/mnt/data/a.pdf", "/mnt/data/b.pdf", "/mnt/data/e.pdf"]);
+    term.dispose();
+  });
   it("does not append an unrelated hard row after a full-width URI", async () => {
     const uri = "file:///tmp/README.md";
     const term = await testTerminal({ cols: uri.length });
@@ -61,6 +69,10 @@ describe("terminal file links", () => {
     // a control character written encoded is refused too: the server trimmed `%0A` and opened /etc/hosts
     for (const uri of ["file:///etc/hosts%0A", "file:///tmp/a%1B.md", "file:///tmp/a%7F.md"]) expect(fileUriPath(uri)).toBeNull();
     expect(fileUriPath("file:///tmp/Bob's-notes.md")).toBe("/tmp/Bob's-notes.md");
+    // Codex sandbox:/mnt/data/... URIs resolve to local paths under the same guards
+    expect(fileUriPath("sandbox:/mnt/data/deck-elecrow-attachment.png")).toBe("/mnt/data/deck-elecrow-attachment.png");
+    expect(fileUriPath("sandbox://host/mnt/data/a.png")).toBeNull();
+    expect(fileUriPath("sandbox:/mnt/data/a%0A.png")).toBeNull();
     // a Windows drive path loses the slash a URI puts before it
     expect(fileUriPath("file:///C:/Users/Alice/readme.md")).toBe("C:/Users/Alice/readme.md");
   });

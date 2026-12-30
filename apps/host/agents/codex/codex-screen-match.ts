@@ -115,6 +115,7 @@ function codexShownText(nodes: InlineNode[], hiddenTargets?: ReadonlySet<string>
       if (label?.trim() && (hiddenTargets === "web"
         ? node.type === "link" && label !== target && /^https?:\/\//i.test(target)
         : node.type === "file" && hiddenTargets?.has(target))) return { type: "text", value: label };
+      if (label === target && node.type === "file" && /^sandbox:/i.test(target)) return node;
       if (label === target) return { type: "text", value: `${label} (${target})` };
     }
     if (node.type === "strong" || node.type === "em" || node.type === "del") return { ...node, children: node.children.map(rendered) };

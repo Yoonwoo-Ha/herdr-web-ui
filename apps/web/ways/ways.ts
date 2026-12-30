@@ -1001,6 +1001,35 @@ export const WAYS: Ways = {
     deepEqual(pc.typed, ["pay answers q1: 3 1", "pay answers q2: none of them"]);
   } },
 
+  "a question for own words alone has their line and its button from the start, and one that takes none has no line": { size: { width: 360, height: 660 }, async walk({ page, pc, open }) {
+    pc.put(inWords());
+    await open();
+    await see(option(page, 3));
+    equal(await card(page).getByRole("textbox").count(), 0);
+    pc.gone("question:q1");
+    pc.put(inWords({ id: "q2", write: true, options: [] }));
+    const own = card(page).getByRole("textbox"), send = card(page).getByRole("button", { name: "Send answer" });
+    await see(send);
+    equal(await send.getAttribute("aria-disabled"), "true");
+    // over the keyboard of a phone both are in sight
+    await own.focus();
+    await page.setViewportSize({ width: 360, height: 360 });
+    await until(async () => (await Promise.all([own, send].map((one) => one.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; })))).every(Boolean));
+    await page.keyboard.insertText("월간 보고서");
+    // a look elsewhere takes nothing of it, and it goes once
+    await page.setViewportSize({ width: 360, height: 660 });
+    await written(page);
+    await open("/pane/pay/terminal");
+    await open("/pane/pay");
+    await until(async () => await own.inputValue() === "월간 보고서");
+    await ready(send);
+    await send.tap();
+    await gone(card(page));
+    pc.put(inWords({ id: "q3", write: true, options: [] }));
+    await see(send);
+    deepEqual([await own.inputValue(), await box(page).inputValue(), pc.typed], ["", "", ["pay answers q2: 월간 보고서"]]);
+  } },
+
   "with a keyboard Enter sends one's own words from the card too, and Shift with it makes a line": { device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.put({ ...push(), write: true });
     await open();
@@ -8052,6 +8081,20 @@ export const WAYS: Ways = {
     };
     await copied("getSelection().selectAllChildren(document.querySelector('.says p'))", ["Look at src/pay/index.ts now.", "Look at src/pay/index.ts now.", "now"]);
     await copied("{ const words = document.querySelector('.says .file .name').firstChild; getSelection().setBaseAndExtent(words, 0, words, 5); }", ["index", "index"]);
+  } },
+
+  "a file that Codex made opens by the link it writes to it, which has a scheme of its own": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.another("pay", talk({ type: "text", text: "Here are [the plan](sandbox:/mnt/data/pay%20plan.md) and [notes.md](sandbox:/mnt/data/notes.md), also at sandbox:/mnt/data/more.md but not [there](sandbox://far/mnt/data/no.md)." }));
+    pc.files.set("/mnt/data/pay plan.md", "Pay by card first");
+    await open();
+    const files = page.locator(".says .file");
+    await until(async () => await files.count() === 3);
+    deepEqual(await Promise.all((await files.all()).map((one) => one.getAttribute("title"))), ["/mnt/data/pay plan.md", "/mnt/data/notes.md", "/mnt/data/more.md"]);
+    equal(await page.getByRole("link", { name: "there" }).count(), 0);
+    await page.getByRole("link", { name: "the plan" }).tap();
+    await until(() => page.url().includes("/file/%2Fmnt%2Fdata%2Fpay%20plan.md"));
+    await see(page.getByText("Pay by card first"));
   } },
 
   "a step, the changed files, a message and the list behind an @ name a file as an answer does": { async walk({ page, pc, open }) {

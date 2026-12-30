@@ -152,7 +152,7 @@ export class Questions {
       if (!read) return { state: blocked ? { ...state, status: state.otherwise ?? "working" } : state, agent, screen, early, question: null };
       // where the line for messages is there all the same, a key would go into that: no `screen`
       // nobody may answer the whole who saw only a part of it, or another whole. A plan is the same one as the terminal draws it, until somebody changes its file
-      const { cut, plan, left: _left, ...asked } = read, question = this.#question(pane, { ...first, ends }, whole && (cut || whole.changed) ? { ...asked, about: whole.text } : asked), shows = this.#last.get(pane);
+      const { cut, plan, left: _left, writing: _writing, ...asked } = read, question = this.#question(pane, { ...first, ends }, whole && (cut || whole.changed) ? { ...asked, about: whole.text } : asked), shows = this.#last.get(pane);
       if (told && shows) shows.id = question.id;
       return { state, agent, screen, question: isUnread(read) || (cut && !whole) ? { ...question, ...UNREADABLE, ...line ? {} : { screen: this.#screen(pane, question.id, screen) } } : plan && whole ? { ...question, about: whole.text, plan } : question };
     }
@@ -169,7 +169,7 @@ export class Questions {
       if (!look?.agent?.question || looks === 5) return look;
       const { question, state: { status } } = look;
       // no question is believed at the second look: a program that draws itself anew shows none for a moment
-      if (question ? (status === "blocked" || status === "unknown") && question.options.length > 0 : looks > 1 && (known || !look.early)) return look;
+      if (question ? (status === "blocked" || status === "unknown") && !isUnread(question) : looks > 1 && (known || !look.early)) return look;
       await Bun.sleep(100);
     }
   }

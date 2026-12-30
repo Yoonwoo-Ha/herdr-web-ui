@@ -1,3 +1,4 @@
+import { bareAddressAt, readBareAddress } from "./markdown.ts";
 import { expect, test } from "bun:test";
 import { markdownFileTarget } from "./markdownLinks.ts";
 import { fc } from "./property.test-helpers.ts";
@@ -11,4 +12,12 @@ test("a percent-encoded Markdown destination decodes once and keeps its line ref
     const href = `/docs/${encodeURIComponent(folder)}/${encodeURIComponent(file)}${suffix}`;
     expect(markdownFileTarget(href)).toBe(`/docs/${folder}/${file}${suffix}`);
   }));
+});
+
+test("an underscore can open emphasis on a sandbox address", () => {
+  const words = "_sandbox:/mnt/data/report.md_";
+  expect(bareAddressAt(words, 1)).toBeNull();
+  const match = bareAddressAt(words, 1, true);
+  expect(match).not.toBeNull();
+  expect(readBareAddress(match!, true).node).toMatchObject({ type: "file", path: "/mnt/data/report.md" });
 });

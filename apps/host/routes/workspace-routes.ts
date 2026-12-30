@@ -117,8 +117,8 @@ async function readOpenWorkspaces(readConversation?: SessionConversationReader):
 export async function handleWorkspaceRequest(request: Request, url: URL, pathname: string, bunServer: Pick<ServerContext, "timeout">,
   { sessions, agents, broadcastAll, queueFirstMessage, askFirstMessage }: Pick<ServerContext["services"]["core"], "sessions" | "agents" | "broadcastAll" | "queueFirstMessage" | "askFirstMessage">,
   workspaceMoved: () => MoveReceipt,
-  /** false: the folders are another machine's, which hc checks as it starts the shell there */
-  localFolders = true,
+  /** the folders are another machine's: the one a create request names, as hc is to be given it, or the refusal */
+  otherMachineFolder: ((path: string) => Promise<{ path: string } | Response>) | null = null,
   scope: FileSafetyScope = {}): Promise<Response | null> {
   const asAsked = (agent: AgentLaunch | undefined) => agent && fromSdkCaller(request.headers) ? agents.asSaved(agent) : agent;
   if (pathname === "/api/workspace/directories" && request.method === "POST") {
@@ -364,7 +364,8 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     if (envProblem !== null) return badRequest("invalid_env", envProblem);
     if (payload.cwd !== undefined && typeof payload.cwd !== "string") return badRequest("invalid_cwd", "cwd must be an existing directory");
     // the folder of a create request is one the user picked and sees: a share too
-    const folder = payload.cwd === undefined ? undefined : localFolders ? chosenDirectory(payload.cwd) : { path: payload.cwd };
+    const folder = payload.cwd === undefined ? undefined : otherMachineFolder ? await otherMachineFolder(payload.cwd) : chosenDirectory(payload.cwd);
+    if (folder instanceof Response) return folder;
     if (folder !== undefined && "error" in folder) {
       return folder.error === "invalid_cwd" ? badRequest("invalid_cwd", "cwd must be an existing directory")
         : badRequest("permission_denied", `cwd cannot be opened (${folder.reason})`);

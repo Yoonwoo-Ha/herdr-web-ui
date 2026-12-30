@@ -15,6 +15,18 @@ export function webLikeHref(target: string): string | null {
   return /^www\./i.test(host!) || path !== undefined ? `https://${value}` : null;
 }
 
+function sandboxPath(uri: string): string | null {
+  const raw = uri.slice("sandbox:".length);
+  if (!raw.startsWith("/mnt/data/") || /%2f/i.test(raw)) return null;
+  try {
+    const path = decodeURIComponent(raw);
+    if (/[\p{Cc}\\?#:]|%[\da-f]{2}|\s$/iu.test(path)) return null;
+    return path.slice(1).split("/").some((part) => part === "" || part === "." || part === "..") ? null : path;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A path that begins with two separators (`//nas/work/a.md`, a network share on a Windows PC) stays a
  * link: whether it opens is the server's to say, which knows its system and where its panes work
@@ -22,6 +34,7 @@ export function webLikeHref(target: string): string | null {
  */
 export function markdownFileTarget(href: string): string | null {
   const value = href.trim();
+  if (/^sandbox:/i.test(value)) return sandboxPath(value);
   if (/^file:\/\/\//i.test(value)) return fileUriPath(value);
   if (value === "" || value.startsWith("#")) return null;
   const target = value.replace(/#(?!L\d+(?:-L?\d+)?$).*$/, "");
@@ -40,6 +53,7 @@ export function markdownFileNode(href: string, children: InlineNode[]): InlineNo
   const path = markdownFileTarget(href);
   if (path === null) return null;
   const written = href.trim();
+  if (/^sandbox:/i.test(written)) return { type: "file", path, written, children };
   return /^file:/i.test(written) || !/%[0-9a-f]{2}/i.test(written) || path === written
     ? { type: "file", path, children } : { type: "file", path, written, children };
 }

@@ -16,6 +16,7 @@ let goesOn: ((socket: Socket) => void) | null;
 /** The connection of the browser, with the PC behind it. */
 class Socket {
   static readonly OPEN = 1;
+  static readonly CLOSING = 2;
   readyState = 1;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
@@ -666,6 +667,19 @@ const returns = (ms: number): void => {
   page.hidden = false;
   document.dispatchEvent(new Event("visibilitychange"));
 };
+
+it("reconnects on a quick return if the socket is already closing", async () => {
+  const first = sockets[0]!;
+  returns(500);
+  expect(sockets).toHaveLength(1);
+  first.readyState = Socket.CLOSING;
+  returns(500);
+  expect(sockets).toHaveLength(2);
+  first.cut();
+  await there();
+  press(["a"]);
+  await is("a");
+});
 
 it("asks the line first that somebody comes back to, and keeps one that answers", async () => {
   slow = [];

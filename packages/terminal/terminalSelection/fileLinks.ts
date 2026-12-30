@@ -3,7 +3,8 @@ import { isCodeName, terminalPathMatches } from "../../protocol/terminal-links.t
 import type { ScreenRows } from "../terminalScreen.ts";
 import type { ILink, ILinkDecorations, ILinkProvider } from "./types.ts";
 
-const FILE_URI = /file:\/\/\/[^\s<>"`]+/gi;
+// a `sandbox:/` inside an address of a host, as in `sandbox://host/sandbox:/a`, is a part of that
+const FILE_URI = /(?:file:\/\/\/|sandbox:\/(?!\/))[^\s<>"`]+/gi;
 const MAX_LINE_CHARS = 8192;
 
 /**
@@ -113,6 +114,7 @@ export function terminalFileLinks(buffer: ScreenRows, lineNumber: number, open: 
     links.push(found);
   };
   for (const match of text.matchAll(FILE_URI)) {
+    if (/^sandbox:/i.test(match[0]) && match.index > 0 && !/[\s(<[{"'`]/.test(text[match.index - 1]!)) continue;
     const uri = match[0].replace(/[),.;:!?']+$/, "");
     const path = fileUriPath(uri);
     if (path) link(match.index, uri, path);

@@ -8,6 +8,7 @@ import { handleAgentSkillsRequest } from "./agent-skills-routes.ts";
 import { appBuild } from "../services/updates/app-revision.ts";
 import { homedir } from "node:os";
 import { handleFileRequest } from "./file-routes.ts";
+import { machineFolder } from "../services/files/machine-files.ts";
 import { handleWorkspaceRequest } from "./workspace-routes.ts";
 import { serverFileScope } from "../services/files/file-view.ts";
 import { handlePluginRequest } from "./plugin-routes.ts";
@@ -72,7 +73,7 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
     const receipt = orderSequence.moved();
     void machines?.refreshLocal();
     return receipt;
-  }, options.localFiles !== false, fileScope);
+  }, options.localFiles === false ? async (path) => options.machineFiles ? machineFolder(options.machineFiles(), path) : { path } : null, fileScope);
   if (workspaceResponse) return workspaceResponse;
 
   const pluginResponse = await handlePluginRequest(request, url, pathname, options);

@@ -4,7 +4,7 @@
   "about": null,
   "place": "1/2",
   "many": true,
-  "write": false,
+  "write": true,
   "prose": true,
   "options": [
    {

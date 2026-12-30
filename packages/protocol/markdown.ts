@@ -1,4 +1,3 @@
-import { fileUriPath } from "./fileUri.ts";
 import { charBefore } from "./lookbehind.ts";
 import { visualizationReference, type VisualizationReference } from "./visualization.ts";
 import { parseHtmlBlock, startsHtml } from "./markdownHtml.ts";
@@ -98,22 +97,45 @@ export function trimUrl(url: string, trailing = ".,:;!?'\"*_~"): string {
   return url.slice(0, end);
 }
 
-const RE_BARE_ADDRESS = /(https?:\/\/|www\.|file:\/\/\/)/iy;
+const RE_BARE_ADDRESS = /(https?:\/\/|www\.|file:\/\/\/|sandbox:\/)/iy;
 // Leave adjacent addresses, links and emphasis to the next rule. A label stops at the
 // next bracket and emphasis at the next star, so unclosed marks take one scan.
-const RE_ADDRESS_END = /[\s<>"`\p{Cc}]|[，。](?=https?:\/\/|www\.|file:\/\/\/)|\[[^[\]\n]*\]\(|(\*{1,2})[^*\n]+\1(?=[.,:;!?…。，、！？：；]*(?:\s|$))/giu;
+const RE_ADDRESS_END = /[\s<>"`\p{Cc}]|[，。](?=https?:\/\/|www\.|file:\/\/\/|sandbox:\/)|\[[^[\]\n]*\]\(|(\*{1,2})[^*\n]+\1(?=[.,:;!?…。，、！？：；]*(?:\s|$))/giu;
+const RE_ADDRESS_TOKEN = /^(?:https?:|www\.|file:|sandbox:)/i;
 const RE_WWW_BEFORE = /[\w.@/-]/;
+
+const RE_SANDBOX_ADDRESS_END = new RegExp(String.raw`[()]|\]\(|${RE_ADDRESS_END.source}|,(?=${RE_BARE_ADDRESS.source})`, "giu");
+const RE_SANDBOX_TARGET_END = /[\s()]|\]\(/g;
+const RE_LINK_CLOSE = /(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)/y;
+
+function sandboxAt(source: string, start: number): boolean {
+  return source.slice(start, start + "sandbox:/".length).toLowerCase() === "sandbox:/";
+}
+
+function sandboxEnd(source: string, from: number, boundary: RegExp): number {
+  boundary.lastIndex = from;
+  let depth = 0;
+  for (;;) {
+    const match = boundary.exec(source);
+    if (match === null) return source.length;
+    if (match[0] === "(") depth += 1;
+    else if (match[0] === ")" && depth > 0) depth -= 1;
+    else return match.index;
+  }
+}
 
 /** Streaming needs the whole match, including any trailing Markdown punctuation. */
 export function bareAddressAt(source: string, start: number, underscored = false): RegExpExecArray | null {
   const before = source[start - 1] ?? "";
+  if (/[sS]/.test(source[start]!) && /[\w.+\-/:]/.test(before) && !(underscored && before === "_")) return null;
   if (/[wW]/.test(source[start]!) && RE_WWW_BEFORE.test(before) && !(underscored && before === "_")) return null;
   RE_BARE_ADDRESS.lastIndex = start;
   const match = RE_BARE_ADDRESS.exec(source);
   if (match === null) return null;
   const body = RE_BARE_ADDRESS.lastIndex;
   RE_ADDRESS_END.lastIndex = body;
-  const end = RE_ADDRESS_END.exec(source)?.index ?? source.length;
+  const end = /^[sS]/.test(match[1]!) ? sandboxEnd(source, body, RE_SANDBOX_ADDRESS_END)
+    : RE_ADDRESS_END.exec(source)?.index ?? source.length;
   if (end === body) return null;
   match[0] = source.slice(start, end);
   return match;
@@ -128,10 +150,7 @@ export function readBareAddress(match: RegExpExecArray, underscored = false): { 
   const text = ending === null ? url : trimUrl(url.slice(0, ending.index + 1), punctuation);
   const label: InlineNode = { type: "text", value: text };
   if (text.length <= match[1]!.length) return { text, node: label };
-  if (/^file:/i.test(text)) {
-    const path = fileUriPath(text);
-    return { text, node: path === null ? label : { type: "file", path, children: [label] } };
-  }
+  if (/^(?:file|sandbox):/i.test(text)) return { text, node: markdownFileNode(text, [label]) ?? label };
   const href = /^www\./i.test(text) ? `https://${text}` : text;
   return { text, node: { type: "link", href, children: [label] } };
 }
@@ -163,7 +182,7 @@ const RE_MARKER = /(`[^`\n]+`|:codex-file-citation\{(?:[ \t]*[a-z_]+="[^"\\\n]*(
 const RE_EMPHASIS = /_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_])/yu;
 const RE_STRONG = /\*\*[^*\n]+\*\*/y;
 const RE_WORD = /^[\p{L}\p{N}\p{M}_]$/u;
-const RE_OPENER = /[`[<*_~$]|:codex-file-citation\{|\\\(|file:\/\/\/|https?:\/\/|www\./gi;
+const RE_OPENER = /[`[<*_~$]|:codex-file-citation\{|\\\(|file:\/\/\/|sandbox:\/|https?:\/\/|www\./gi;
 const RE_NON_SPACE = /\S/;
 const RE_LINE_END = /\n/g;
 const RE_CITATION_END = /}/g;
@@ -255,6 +274,7 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
     const end = targetEnd(target);
     return end > target && closesTarget(end);
   };
+  let failedSandboxLabel = -1;
   let from = 0;
   for (;;) {
     let start: number | undefined;
@@ -268,6 +288,7 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
     if (start === undefined) return;
     from = start + 1;
     let pattern: RegExp | null = RE_MARKER;
+    let sandboxClose = 0;
     const char = source[start];
     if (char === ":") {
       if (!(citationEnd(start + 21) < lineEnd(start + 21))) pattern = null;
@@ -277,8 +298,14 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
       if (RE_DOLLAR_BEFORE.test(source[start - 1] ?? "") || !(dollarClose(start + 2) < mathBreak(start + 1))) pattern = null;
     } else if (char === "[") {
       const label = labelEnd(start + 1);
-      if (!(label > start + 1 && source[label] === "]" && source[label + 1] === "(" && closesLink(label + 2))) pattern = null;
-    } else if (/[hfw]/i.test(char!)) {
+      if (!(label > start + 1 && source[label] === "]" && source[label + 1] === "(" && closesLink(label + 2))) continue;
+      if (label === failedSandboxLabel) continue;
+      if (sandboxAt(source, label + 2)) {
+        RE_LINK_CLOSE.lastIndex = sandboxEnd(source, label + 2, RE_SANDBOX_TARGET_END);
+        if (!RE_LINK_CLOSE.test(source)) { failedSandboxLabel = label; continue; }
+        sandboxClose = RE_LINK_CLOSE.lastIndex;
+      }
+    } else if (/[hfws]/i.test(char!)) {
       const address = bareAddressAt(source, start);
       if (address !== null) {
         from = start + address[0].length;
@@ -296,6 +323,7 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
     pattern.lastIndex = start;
     const match = pattern.exec(source);
     if (match === null) continue;
+    if (sandboxClose) match[0] = source.slice(start, sandboxClose);
     if (char === "$" && RE_CURRENCY.test(match[0])) continue;
     from = start + match[0].length;
     yield match;
@@ -328,7 +356,7 @@ export function parseInline(source: string, links = true, depth = 0): InlineNode
     } else if (token.startsWith("<")) {
       const url = token.slice(1, -1);
       nodes.push(links ? { type: "link", href: url, children: [{ type: "text", value: url }] } : { type: "text", value: token });
-    } else if (/^(?:https?:|www\.|file:)/i.test(token)) {
+    } else if (RE_ADDRESS_TOKEN.test(token)) {
       const address = readBareAddress(match);
       token = address.text;
       nodes.push(links ? address.node : { type: "text", value: token });
@@ -447,7 +475,7 @@ function breakImageAlt(alt: string, depth = 0): string {
     const index = match.index ?? 0;
     if (index > offset) out += breakLines(alt.slice(offset, index));
     if (token.startsWith("`") || token.startsWith("$") || token.startsWith("\\(")
-      || token.startsWith(":codex-file-citation{") || token.startsWith("<") || /^(?:https?:|www\.|file:)/i.test(token)) {
+      || token.startsWith(":codex-file-citation{") || token.startsWith("<") || RE_ADDRESS_TOKEN.test(token)) {
       out += token;
     } else if (token.startsWith("[")) {
       const close = token.indexOf("]");
@@ -822,8 +850,11 @@ export function healStreamingMarkdown(source: string): string {
       const label = labels.at(-1);
       if (label === undefined) continue;
       // what opened inside the words closed with them
-      if (line[index + 1] === "(") { truncate(label + 1); stack[label]!.target = index + 1; index += 1; }
-      else truncate(label);
+      if (line[index + 1] === "(") {
+        truncate(label + 1);
+        stack[label]!.target = index + 1;
+        index = sandboxAt(line, index + 2) ? sandboxEnd(line, index + 2, RE_SANDBOX_TARGET_END) - 1 : index + 1;
+      } else truncate(label);
       continue;
     }
     if (char !== "*" && char !== "_" && char !== "~") continue;
@@ -857,7 +888,7 @@ export function healStreamingMarkdown(source: string): string {
       // its words, read as text, unless they would read as more than the link's words do: an address
       // of their own, or a heading or list at a paragraph's start. Those wait as a link to nowhere,
       // which parseInline draws as its words, unread
-      const plain = /<|:\/\/|www\./i.test(label) || (healed.slice(prefix.length, open.at).trim() === "" && /^\s*(?:#|>|[-*+]\s|\d+\.\s|```)/.test(label));
+      const plain = /<|:\/\/|sandbox:\/|www\./i.test(label) || (healed.slice(prefix.length, open.at).trim() === "" && /^\s*(?:#|>|[-*+]\s|\d+\.\s|```)/.test(label));
       healed = plain ? `${healed.slice(0, open.target + 1)}#)` : healed.slice(0, open.at) + label;
     } else if (healed.slice(open.at + open.mark.length).trim() === "") {
       healed = healed.slice(0, open.at);

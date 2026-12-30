@@ -463,6 +463,7 @@ export class TerminalConnection {
   };
   #look = (): void => {
     if (document.hidden) { this.#hidden = Date.now(); return; }
+    if (this.#socket && this.#socket.readyState >= WebSocket.CLOSING) return this.#back();
     if (Date.now() - this.#hidden <= AWAY_MS && this.#line.state === "live") return;
     if (!this.#isThere()) return this.#back();
     // it is mostly well, and is asked: only where it says nothing a new one is opened, and only where that says nothing either it is lost

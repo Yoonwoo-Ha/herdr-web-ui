@@ -359,8 +359,9 @@ function filesIn(tokens: Token[], own: boolean): string[] {
 /** The file that a link leads to; null where it leads elsewhere. */
 function pathIn(path: string): string | null {
   // what else has a scheme leads to another program or another PC, and `#part` to a place in the same text; `a.ts:12` is a file
-  if (/^(?:(?!file:\/\/(?:localhost)?\/|[^:]+\.[a-z\d]+:\d+(?:[:-]\d+)?$)[a-z][a-z\d+.-]+:|#|$)/i.test(path)) return null;
-  let plain = withoutPart(path).replace(/^file:\/\/(?:localhost)?/i, "");
+  if (/^(?:(?!file:\/\/(?:localhost)?\/|sandbox:\/(?!\/)|[^:]+\.[a-z\d]+:\d+(?:[:-]\d+)?$)[a-z][a-z\d+.-]+:|#|$)/i.test(path)) return null;
+  // Codex writes a file that it made as `sandbox:/mnt/data/a.pdf`
+  let plain = withoutPart(path).replace(/^(?:file:\/\/(?:localhost)?|sandbox:(?=\/))/i, "");
   try { plain = decodeURIComponent(plain); } catch { /* a percent sign of its own */ }
   // file:///C:/a.ts
   return plain.replace(/^\/(?=[a-z]:[\\/])/i, "");
