@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, test as once, expect } from "bun:test";
 import { stubGlobals } from "../../../apps/web/bridge/lib/test-helpers.ts";
 import { createNativeScroller } from "./nativeScroller.ts";
 import { LAYOUT_SCROLL_END, LAYOUT_SCROLL_START } from "../layoutScroll.ts";
@@ -27,6 +27,16 @@ interface FakeEl {
   scrollTo(opts: { top: number; behavior?: string }): void;
 }
 
+/** Whether the rows stand in the flow, as in WebKit, or each at a place of its own. All that is held here holds for both. */
+let flows = false;
+const test = (name: string, act: () => void | Promise<void>): void => {
+  for (const how of [false, true]) once(`${name}${how ? ", in the flow" : ""}`, () => { flows = how; return act(); });
+};
+/** How high all is that stands in the flow under each other: the spacers, and the rows that are not put away. */
+const heightOf = (els: FakeEl[]): number => els.reduce((sum, { style }) => sum + (style["display"] === "none" || style["top"] !== undefined ? 0 : Number.parseFloat(style["height"] ?? "0") || 0), 0);
+/** Where a row is in the history, from the top of its first line. */
+const topOf = (container: FakeEl, row: FakeEl): number => flows ? heightOf(container.children.slice(0, container.children.indexOf(row))) : Number.parseFloat(row.style["top"] ?? "");
+
 function makeFakeEl(tagName: string, clientHeight = 0): FakeEl {
   let text = "";
   const listeners = new Map<string, Set<(event?: unknown) => void>>();
@@ -40,9 +50,7 @@ function makeFakeEl(tagName: string, clientHeight = 0): FakeEl {
     scrollTop: 0,
     clientHeight,
     get scrollHeight() {
-      const spacer = el.children.find((child) => child.className === "ghostty-scroll-spacer");
-      const h = spacer ? Number.parseFloat(spacer.style["height"] ?? "0") : 0;
-      return Number.isFinite(h) ? h : 0;
+      return heightOf(el.children);
     },
     scrollToCalls: [],
     listeners,
@@ -118,6 +126,7 @@ function setup(options: { clientHeight?: number; totalLines?: number; withRaf?: 
   const userScrolls: Array<{ fromBottom: number; subRow: number }> = [];
   const scroller = createNativeScroller({
     container: container as unknown as HTMLElement,
+    flows,
     readRow(screenY: number): GhosttyRun[] | null {
       const text = lines[screenY];
       return text === undefined ? null : [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text, wide: false }] }];
@@ -145,8 +154,7 @@ test("mounts the overscan window in order and recycles its rows when scrolling t
   scroller.activate();
   scroller.sync(atBottom);
 
-  const spacer = container.children.find((c) => c.className === "ghostty-scroll-spacer");
-  expect(spacer?.style["height"]).toBe("3520px");
+  expect(container.scrollHeight).toBe(3520);
   expect(container.scrollTop).toBe(3200);
 
   const visible = container.children.filter((c) => c.className === "ghostty-row");
@@ -159,8 +167,8 @@ test("mounts the overscan window in order and recycles its rows when scrolling t
 
   const checkOrder = () => {
     const activeRows = container.children.filter((c) => c.className !== "ghostty-scroll-spacer" && c.style["display"] !== "none");
-    const tops = activeRows.map((c) => Number.parseFloat(c.style["top"] ?? "0"));
-    for (let i = 1; i < tops.length; i++) expect(tops[i]!).toBeGreaterThan(tops[i - 1]!);
+    expect(container.scrollHeight).toBe(3520);
+    for (const row of activeRows) expect(row.innerHTML).toBe(`LINE-${topOf(container, row) / 16}`);
   };
   checkOrder();
 
@@ -208,7 +216,27 @@ test("re-indexes surviving rows in place when a page leaves the top of a full hi
   const visible = container.children.filter((c) => c.className === "ghostty-row");
   // Line 145 now holds what line 150 held: the view shows the very line it showed before the page left.
   expect(visible[0]!.innerHTML).toBe("LINE-150");
-  expect(visible[0]!.style["top"]).toBe(`${145 * 16}px`);
+  expect(topOf(container, visible[0]!)).toBe(145 * 16);
+  scroller.dispose();
+});
+
+test("each row stands at its line to a 64th of a pixel, whatever a cell measures and wherever the mounted rows begin", () => {
+  const cellH = 43 / 3, { scroller, container } = setup({ clientHeight: 20 * cellH, totalLines: 2020 });
+  scroller.activate();
+  scroller.sync({ ...atBottom, baseY: 2000, cellH });
+  for (const topLine of [2000, 1977, 1400, 3, 0]) {
+    // a hair above it: thirds that are added up may be a hair short
+    container.scrollTop = topLine * cellH - 0.01;
+    container.dispatch("scroll");
+    const lineOf = (row: FakeEl): number => Number(row.innerHTML.slice("LINE-".length)), rows = container.children.filter((c) => c.className.startsWith("ghostty-row") && c.style["display"] !== "none");
+    expect(rows.filter((c) => c.className === "ghostty-row").map(lineOf)).toEqual(Array.from({ length: 20 }, (_, i) => topLine + i));
+    for (const row of rows) {
+      const off = topOf(container, row) - lineOf(row) * cellH;
+      expect(off).toBeGreaterThan(-1e-6);
+      expect(off).toBeLessThan(1 / 64 + 1e-6);
+    }
+    expect(container.scrollHeight).toBeCloseTo(2020 * cellH, 1);
+  }
   scroller.dispose();
 });
 
@@ -408,7 +436,7 @@ test("keeps mounted rows inside the visible scrollport when output arrives while
   const visible = container.children.filter((c) => c.className === "ghostty-row");
   expect(visible.length).toBe(5);
   expect(visible[0]!.innerHTML).toBe(lines[120]!);
-  const firstTop = Number.parseFloat(visible[0]!.style["top"] ?? "0");
+  const firstTop = topOf(container, visible[0]!);
   expect(firstTop).toBeGreaterThanOrEqual(container.scrollTop);
   expect(firstTop).toBeLessThan(container.scrollTop + container.clientHeight);
   scroller.dispose();
@@ -423,6 +451,7 @@ test("refreshes overscan history rows across real Ghostty page eviction at the h
     const container = makeFakeEl("div", 5 * 16);
     const scroller = createNativeScroller({
       container: container as unknown as HTMLElement,
+      flows,
       readRow: (screenY) => vt.rowRuns(screenY),
       buildRowHtml: (runs) => runs.flatMap((r) => r.cells.map((c) => c.text)).join("").trimEnd(),
       onUserScroll() {},
@@ -448,7 +477,7 @@ test("refreshes overscan history rows across real Ghostty page eviction at the h
     expect(after.history.scrollback).toBeLessThan(before.history.scrollback + 2266);
 
     const rowImmediatelyAbove = container.children.find(
-      (c) => c.className === "ghostty-row-buffer" && c.style["display"] !== "none" && c.style["top"] === `${(after.baseY - 1) * 16}px`,
+      (c) => c.className === "ghostty-row-buffer" && c.style["display"] !== "none" && topOf(container, c) === (after.baseY - 1) * 16,
     );
     const expectedText = vt.rowRuns(after.baseY - 1)?.flatMap((r) => r.cells.map((c) => c.text)).join("").trimEnd();
     expect(rowImmediatelyAbove?.innerHTML).toBe(expectedText!);
@@ -466,7 +495,7 @@ test("a window that moves down and back up keeps one row per line, in line order
   // The scroll event of that programmatic move is ignored.
   container.dispatch("scroll");
   const mounted = () => container.children.filter((c) => c.className !== "ghostty-scroll-spacer" && c.style["display"] !== "none");
-  const lineOf = (el: FakeEl) => Number.parseFloat(el.style["top"] ?? "0") / 16;
+  const lineOf = (el: FakeEl) => topOf(container, el) / 16;
   const scrollToLine = (topLine: number) => {
     container.scrollTop = topLine * 16;
     container.dispatch("scroll");

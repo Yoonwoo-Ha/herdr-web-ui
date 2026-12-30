@@ -14,6 +14,12 @@ export interface CellDimensions {
   readonly device: { readonly width: number; readonly height: number };
 }
 
+/**
+ * `px` in the steps of 1/64 px that browsers lay out in, and never short of it. The width of a part is taken between two such places:
+ * parts that stand behind each other then add up to the very place each other row has that column at, whatever a cell measures.
+ */
+export const laidOut = (px: number): number => Math.ceil(px * 64 - 1e-6) / 64;
+
 const MINIMUM_COLS = 2;
 const MINIMUM_ROWS = 1;
 

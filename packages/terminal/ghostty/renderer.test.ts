@@ -179,6 +179,19 @@ test("a narrow glyph wider than its cell takes one cell, so the rest of its run 
   expect(html[0]).toBe('<span style="left:calc(var(--ghostty-cw)*2)"><span class="ghostty-cell">\u23bf</span>  Wrote </span>');
 });
 
+test("a run stands at its column, and in WebKit behind the one before it, as far as empty columns are between them", () => {
+  const letters = (text: string, wide = false) => Array.from(text, (one) => ({ text: one, wide }));
+  const row = [
+    { x: 1, fg: "#000001", bg: null, flags: 0, cells: letters("한글", true) },
+    { x: 5, fg: "#000002", bg: null, flags: 0, cells: letters("ab") },
+    { x: 10, fg: "#000003", bg: null, flags: 0, cells: letters("c") },
+  ];
+  const places = (): string[] => [...renderRows([row]).html[0]!.matchAll(/<span style="((?:left|width):[^;"]*(?:;margin-left:[^;"]*)?)/g)].map(([, place]) => place!);
+  expect(places()).toEqual(["left:calc(var(--ghostty-cw)*1)", "left:calc(var(--ghostty-cw)*5)", "left:calc(var(--ghostty-cw)*10)"]);
+  const restore = stubGlobals({ navigator: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" } });
+  try { expect(places()).toEqual(["width:32px;margin-left:8px", "width:16px", "width:8px;margin-left:24px"]); } finally { restore(); }
+});
+
 test("a placeholder under reverse video paints the background its neighbour of the same style paints", () => {
   const { html } = renderRows([[{ x: 0, fg: "#aabbcc", bg: "#112233", flags: STYLE_INVERSE, cells: [{ text: placeholder, wide: false }, { text: "x", wide: false }] }]]);
   const backgrounds = spans(html[0]!).map((span) => /background:([^;]*)/.exec(span.style)?.[1]);

@@ -3,6 +3,7 @@
  * spans, its Kitty pictures above and below the text, the cursor, and the new lines told to a screen reader. The
  * styling follows the folded mirror's and xterm's own rows (contrast, faint, wide glyphs fitted to their cells).
  */
+import { isWebKit } from "../platform.ts";
 import { DEFAULT_DARK_ANSI } from "./ansiPalette.ts";
 import { createDomRows, isKittyPlaceholder, type DomRows } from "./domRows.ts";
 import { createNativeScroller, type NativeScrollSync } from "./nativeScroller.ts";
@@ -191,6 +192,8 @@ export type RendererFallback = "outside-pane-grid" | "context-lost" | "unsupport
 export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: () => RendererStyle, kind: RendererKind = "dom", onKind: (kind: RendererKind, fallback?: RendererFallback) => void = () => {}): RowsRenderer {
   const layer = document.createElement("div");
   layer.className = "ghostty-layer";
+  const flows = isWebKit();
+  if (flows) layer.setAttribute("data-flow", "");
   const below = document.createElement("div");
   below.className = "ghostty-images";
   const text = document.createElement("div");
@@ -304,7 +307,7 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     return page && grid instanceof HTMLElement && page.mount(grid) ? page : null;
   };
   const host = kind === "webgl2" ? backdropHost() : null;
-  const domRows = (): DomRows => createDomRows(text, edge, currentStyle, () => cachedPalette, () => nativeScroller.refit());
+  const domRows = (): DomRows => createDomRows(text, edge, currentStyle, () => cachedPalette, () => nativeScroller.refit(), flows);
   let dom: DomRows | null = host ? null : domRows();
   // the WebGL2 layer drops this pane to DOM itself when it meets what it cannot draw (a peek over the chat, glyphs
   // that overflow even an empty atlas), after the call that found it returns
@@ -447,6 +450,7 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   let userScrollHandler: ((fromBottom: number, subRow: number) => void) | null = null;
   const nativeScroller = createNativeScroller({
     container: textLayer.element,
+    flows,
     readRow: (screenY) => vt.rowRuns(screenY),
     buildRowHtml: (runs, selected) => domLayer("native-scroll").buildRowHtml(runs, selected),
     onUserScroll: (fromBottom, subRow) => userScrollHandler?.(fromBottom, subRow),

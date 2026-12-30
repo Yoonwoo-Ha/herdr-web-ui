@@ -1,3 +1,4 @@
+import { laidOut } from "./cellMetrics.ts";
 import { followLateFaces } from "../terminalGlyphs.ts";
 import { cellPaint, keepsGlyphColor } from "./cellPaint.ts";
 import { drawnGlyph, glyphBox, mayBePrivateUse, mayMisfit } from "./glyphBox.ts";
@@ -42,6 +43,8 @@ export interface DomRows extends TextLayer {
   buildRowHtml(runs: GhosttyRun[], selected: readonly [number, number] | null): string;
 }
 
+const columnsOf = ({ cells }: Pick<GhosttyRun, "cells">): number => cells.reduce((sum, { wide }) => sum + (wide ? 2 : 1), 0);
+
 export function createDomRows(
   text: HTMLElement,
   edge: HTMLElement,
@@ -49,6 +52,8 @@ export function createDomRows(
   palette: () => GhosttyColors,
   /** a font came after rows were drawn that it has letters of: those drawn with `buildRowHtml` do not fit any more */
   faceArrived: () => void,
+  /** its rows and their parts stand in the flow (terminal.css, data-flow) */
+  flows: boolean,
 ): DomRows {
   let rowCount = 0;
   let cellW = 0;
@@ -164,12 +169,19 @@ export function createDomRows(
     return `<span class="ghostty-wide${bold}"><span class="ghostty-fit${bold}" style="${inner}">${escaped}</span></span>`;
   };
 
-  const pieceHtml = (run: GhosttyRun, selected: boolean): string => {
+  /** Where a run stands: behind the one before it, `gap` empty columns between them and as wide as its cells (`flows`), or at its column. */
+  const placeOf = (run: GhosttyRun, gap: number): string => {
+    if (!flows) return `left:calc(var(--ghostty-cw)*${run.x})`;
+    const left = laidOut(run.x * cellW), width = `width:${laidOut((run.x + columnsOf(run)) * cellW) - left}px`;
+    return gap > 0 ? `${width};margin-left:${left - laidOut((run.x - gap) * cellW)}px` : width;
+  };
+
+  const pieceHtml = (run: GhosttyRun, selected: boolean, gap: number): string => {
     const style = currentStyle();
     const paint = cellPaint(run, selected, style, palette());
     const { flags } = run;
     const { background, fgAdjusted } = paint;
-    let boxStyle = `left:calc(var(--ghostty-cw)*${run.x})`;
+    let boxStyle = placeOf(run, gap);
     if (background) boxStyle += `;background:${background}`;
     if (flags & STYLE_BOLD) {
       const boldWeight = style.fontWeightBold;
@@ -251,16 +263,16 @@ export function createDomRows(
 
   // a placeholder cell is drawn as a blank cell of its style (inverse and selection included), undecorated: the image
   // layer paints the placement
-  const placeholderHtml = (run: GhosttyRun, selected: boolean): string =>
-    pieceHtml({ ...run, flags: run.flags & ~(STYLE_UNDERLINE_MASK | STYLE_STRIKE), cells: run.cells.map((cell) => ({ ...cell, text: " " })) }, selected);
+  const placeholderHtml = (run: GhosttyRun, selected: boolean, gap: number): string =>
+    pieceHtml({ ...run, flags: run.flags & ~(STYLE_UNDERLINE_MASK | STYLE_STRIKE), cells: run.cells.map((cell) => ({ ...cell, text: " " })) }, selected, gap);
 
-  const runHtml = (run: GhosttyRun, selected: readonly [number, number] | null): string => {
+  const runHtml = (run: GhosttyRun, selected: readonly [number, number] | null, gap: number): string => {
     const cells = run.cells;
     let hasPlaceholder = false;
     for (let i = 0; i < cells.length; i++) {
       if (isKittyPlaceholder(cells[i]!.text)) { hasPlaceholder = true; break; }
     }
-    if (!selected && !hasPlaceholder) return pieceHtml(run, false);
+    if (!selected && !hasPlaceholder) return pieceHtml(run, false, gap);
     const pieces: { run: Omit<GhosttyRun, "cells"> & { cells: GhosttyRun["cells"][number][] }; inside: boolean; placeholder: boolean }[] = [];
     let x = run.x;
     for (let i = 0; i < cells.length; i++) {
@@ -276,14 +288,19 @@ export function createDomRows(
     let out = "";
     for (let i = 0; i < pieces.length; i++) {
       const piece = pieces[i]!;
-      out += piece.placeholder ? placeholderHtml(piece.run, piece.inside) : pieceHtml(piece.run, piece.inside);
+      const before = i === 0 ? gap : 0;
+      out += piece.placeholder ? placeholderHtml(piece.run, piece.inside, before) : pieceHtml(piece.run, piece.inside, before);
     }
     return out;
   };
 
   const buildRowHtml = (runs: GhosttyRun[], selected: readonly [number, number] | null): string => {
-    let html = "";
-    for (let i = 0; i < runs.length; i++) html += runHtml(runs[i]!, selected);
+    let html = "", end = 0;
+    for (let i = 0; i < runs.length; i++) {
+      const run = runs[i]!;
+      html += runHtml(run, selected, flows ? run.x - end : 0);
+      if (flows) end = run.x + columnsOf(run);
+    }
     return html;
   };
 
@@ -353,7 +370,7 @@ export function createDomRows(
   };
   let lastSelection: RowSelection = () => null;
   const paintEdge = (): void => {
-    const html = edgeRuns ? edgeRuns.map((run) => runHtml(run, null)).join("") : "";
+    const html = edgeRuns ? buildRowHtml(edgeRuns, null) : "";
     if (html !== edgeHtml) { edge.innerHTML = html; edgeHtml = html; }
   };
   const redrawRows = (): void => {

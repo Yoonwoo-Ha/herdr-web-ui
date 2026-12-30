@@ -276,6 +276,13 @@
 }
 .pane-terminal[data-native-scroll] .ghostty-edge { display: none; }
 .pane-terminal .ghostty-scroll-spacer { position: relative; width: 100%; pointer-events: none; }
+/* WebKit makes a layer of everything that is positioned, and goes through all of them for each frame. There the rows stand in the flow,
+   and so do their parts, each as wide as its cells (domRows.ts, nativeScroller.ts). Chrome takes less with each at a place of its own. */
+.pane-terminal .ghostty-layer[data-flow] :is(.ghostty-row, .ghostty-row-buffer) { position: static; contain: style; }
+.pane-terminal[data-native-scroll] .ghostty-layer[data-flow] :is(.ghostty-row, .ghostty-row-buffer) { contain: size style; }
+.pane-terminal .ghostty-layer[data-flow] :is(.ghostty-row, .ghostty-row-buffer, .ghostty-edge) > span { display: inline-block; position: static; vertical-align: top; }
+.pane-terminal .ghostty-layer[data-flow] .ghostty-scroll-spacer { position: static; }
+.pane-terminal[data-native-scroll] .ghostty-layer[data-flow] .ghostty-text { overflow-anchor: none; }
 .pane-terminal .ghostty-images.is-above { z-index: 2; }
 .pane-terminal .ghostty-cell { display: inline-block; width: var(--ghostty-cw); letter-spacing: 0; text-decoration: inherit; }
 .pane-terminal .ghostty-wide { display: inline-block; width: calc(var(--ghostty-cw) * 2); text-align: center; letter-spacing: 0; text-decoration: inherit; }
