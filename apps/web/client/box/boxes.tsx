@@ -1,5 +1,5 @@
 import { Bot, ChevronLeft, CopyX, PanelRight, Pin, SquareSplitVertical, X } from "lucide-react";
-import { type MouseEvent, type RefObject, useCallback, useMemo, useRef } from "react";
+import { type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
 import { Broken } from "../broken.tsx";
 import { Edge } from "../edge.tsx";
@@ -8,6 +8,7 @@ import { Held } from "../held.tsx";
 import { useKey } from "../keys.ts";
 import { later } from "../later.ts";
 import { stands } from "../moves.ts";
+import { swiped } from "../across.ts";
 import { CARD } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { goneOf, isHeld, linkTo, paneOf, pcAt, placeAt } from "../pcs.ts";
@@ -19,13 +20,13 @@ import { oneWay } from "./first.ts";
 import { fixed, placed, wholePath } from "./files.ts";
 import { ChangesBox } from "./changes.tsx";
 import { Awaited } from "../awaited.tsx";
-import { type BoxProps, type Ends, Frame, Note, OpenFiles, Rail, TOOL } from "./frame.tsx";
+import { type BoxProps, type Ends, Frame, type Neighbour, Note, OpenFiles, Rail, TOOL } from "./frame.tsx";
 import { Arrives } from "./arrives.ts";
 import { withBack, withNext } from "./back.ts";
 import { change } from "./change.ts";
 import { boxesOf, boxWidth, BROWSER, type Open, type Place, SHOWN, thingAt } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
-import { frontOf, openBy as opens, isFile, tabsIn, toSide, visibleFolder } from "./with-open.ts";
+import { frontOf, openBy as opens, isFile, tabsIn, toSide, visibleFolder, withFront } from "./with-open.ts";
 import { Tabs } from "./rail.tsx";
 import { WebBox } from "./web.tsx";
 import { AgentBox, type Beside } from "./agent.tsx";
@@ -100,16 +101,25 @@ export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }
     }
     return all;
   }, [boxes]);
+  const column = useRef<HTMLDivElement>(null), now = useRef({ tabs, front });
+  now.current = { tabs, front };
+  useEffect(() => swiped(column.current!, (by) => {
+    const { tabs, front } = now.current, next = tabs[tabs.indexOf(front!) + by];
+    if (next) change(workspace, (all) => withFront(all, next.id));
+  }, (at) => { const { tabs, front } = now.current; return tabs.length > 1 && at.closest<HTMLElement>("[data-box]")?.dataset["box"] === String(front?.id); }), [workspace]);
   return <OpenFiles.Provider value={open}>
     <Edge way="across" label={t.widthOfBoxes} size={size} least={(room) => room / 4} most={(room) => room * 3 / 4} resize={resize}
       className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
     {/* a page in a box would take the pointer from the edge */}
-    <div style={{ width: boxWidth(size) }} className="pointer-events-auto flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
+    <div ref={column} style={{ width: boxWidth(size) }} className="pointer-events-auto flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
       {boxes.map((box, at) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} busy={busy}
         tabs={tabs.includes(box) ? tabs : null} on={box === front || !tabs.includes(box)} order={tabs.includes(box) ? boxes.indexOf(tabs[0]!) : /* one that stands on its own is below them */ isFile(box) ? boxes.length + at : at} />)}
     </div>
   </OpenFiles.Provider>;
 }
+
+/** What a browser draws as a picture, by its ending: a tab that nobody has looked at yet was not read. */
+const PICTURE = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 
 /** `tabs`: those it shares its place with, null where it has one alone; `on`: it is in sight. */
 function OneBox({ pc, pane, workspace, box, busy, tabs, on, order }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; order: number }) {
@@ -131,6 +141,10 @@ function OneBox({ pc, pane, workspace, box, busy, tabs, on, order }: { pc: PcVie
   const ends: Ends = {
     editing, leaves: (does) => { leaves.current = does; }, show: (to, meant) => change(workspace, (all) => withNext(all, box, to, meant)),
     before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => withBack(all, id))}><ChevronLeft size={18} /></button>,
+    pictures: tabs ? { id, bring: (id) => change(workspace, (all) => withFront(all, id)), all: tabs.flatMap((one): Neighbour[] => {
+      const thing = thingAt(one.at), path = thing.startsWith("file/") ? placed(decodeURIComponent(thing.slice("file/".length))).path : "", of = one === box ? pane : paneOf(pc, one.pane);
+      return of && (one === box || PICTURE.test(path)) ? [{ id: one.id, pane: of, path }] : [];
+    }) } : undefined,
     after, rail, more, large: at.startsWith("file/") ? () => go(`${HOME}${pc.address}/${fixed(pane, at)}`) : undefined, reopen: canReopen(workspace) ? () => reopen(workspace, (id) => paneOf(pc, id) !== undefined, [...busy.current]) : undefined,
   };
   return <div ref={stands} data-box={id} hidden={!on} style={{ order }} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75 [&[hidden]]:hidden">

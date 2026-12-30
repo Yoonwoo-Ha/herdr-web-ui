@@ -1,9 +1,10 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, Maximize2, X } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBack } from "../back.ts";
 import type { Point } from "../fingers.ts";
 import { TOOL } from "../parts.tsx";
+import { swiped } from "../across.ts";
 import { downloadTold } from "../box/downloads.ts";
 import { t as files } from "../box/words.ts";
 import { download } from "../way.ts";
@@ -70,6 +71,10 @@ const PAN = 80;
  */
 export function Viewer({ src, name, at, file, nearby, lost, close }: { src: string; name: string; at?: Point; file?: string; /** Those that stand beside it, of which this is the `n`th. */ nearby?: { n: number; all: number; go: (by: number) => void }; /** The browser cannot draw it. */ lost?: () => void; close: (at: null) => void }) {
   const staged = useStage({ at }), { larger, smaller, fit, move, isWhole } = staged;
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null), turn = useRef(nearby);
+  turn.current = nearby;
+  // two fingers to the side lead to the next one, as long as this one is not to be moved by them
+  useEffect(() => popup ? swiped(popup, (by) => turn.current?.go(by), () => turn.current !== undefined) : undefined, [popup]);
   // a phone's own back closes it, as if it were a screen
   useBack(() => close(null));
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -91,7 +96,7 @@ export function Viewer({ src, name, at, file, nearby, lost, close }: { src: stri
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) close(null); }}>
       <Dialog.Portal>
-        <Dialog.Popup className="still fixed inset-0 z-30 bg-bg text-text outline-none" onKeyDown={onKeyDown}>
+        <Dialog.Popup ref={setPopup} className="still fixed inset-0 z-30 bg-bg text-text outline-none" onKeyDown={onKeyDown}>
           <Dialog.Title className="sr-only">{name}</Dialog.Title>
           <Stage of={staged} src={src} name={name} look="absolute inset-0" lost={lost} beside={() => close(null)} />
           <StageTools of={staged} look="absolute top-[calc(.75rem+var(--top))] right-[calc(.75rem+env(safe-area-inset-right,0px))]">

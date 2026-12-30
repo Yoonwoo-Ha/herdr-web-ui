@@ -72,7 +72,7 @@ export function Stage({ of: { stage, image, view, begin, zoom, refit, fit, move,
   };
   const up = ({ pointerId }: PointerEvent): void => { fingers.current.delete(pointerId); };
   return (
-    <div ref={stage} className={`${look} overflow-hidden select-none ${stays ? "touch-pan-y" : "cursor-grab touch-none active:cursor-grabbing"}`} onPointerMove={onPointerMove} onPointerUp={up} onPointerCancel={up}
+    <div ref={stage} data-larger={view && !view.whole ? "" : undefined} className={`${look} overflow-hidden select-none ${stays ? "touch-pan-y" : "cursor-grab touch-none active:cursor-grabbing"}`} onPointerMove={onPointerMove} onPointerUp={up} onPointerCancel={up}
       onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); if (!fingers.current.size) moved.current = false; fingers.current.set(event.pointerId, at(event)); }}
       // the second press of two that opened it is not for what stands there now
       onClick={({ clientX: x, clientY: y }) => { if (!beside || Date.now() - opened < TWICE_MS) return; const { left, right, top, bottom } = image.current!.getBoundingClientRect(); if (view && !moved.current && (x < left || x > right || y < top || y > bottom)) beside(); }}

@@ -9,6 +9,9 @@ import { t } from "../words.ts";
 /** What the tab in sight says of its box: `title` is all of where it is, and `count` how much there is of it. */
 export interface InSight { name: string; icon: LucideIcon; title?: string | undefined; count?: ReactNode }
 
+/** A picture in a tab. */
+export interface Neighbour { id: number; pane: Pane; path: string }
+
 /** What stands at the two ends of a box's title, by where it is shown: the way back on a phone, the pin and the cross on a PC. */
 export interface Ends {
   before?: ReactNode; after?: ReactNode;
@@ -28,6 +31,8 @@ export interface Ends {
   rail?: ((shown?: InSight) => ReactNode) | undefined;
   /** What its menu does with the box itself. */
   more?: readonly Choice[];
+  /** The pictures that stand in the tabs beside it, of which it is the one with `id`; `bring` shows the tab of one. */
+  pictures?: { id: number; all: readonly Neighbour[]; bring: (id: number) => void } | undefined;
   /** The address at which a link in it shows another file, where that is not a box of the pane. */
   linkFor?: (at: string) => string;
 }
