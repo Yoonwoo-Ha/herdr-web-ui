@@ -1,0 +1,29 @@
+{
+ "question": {
+  "text": "Would you like to run the following command?",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow this stage once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Always allow in this workspace: touch ...",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Abort the entire command",
+    "detail": null
+   }
+  ],
+  "about": "touch one.flag && ls\n\nCurrent argv: [\"touch\",\"one.flag\"]",
+  "command": "touch one.flag && ls",
+  "place": "1/2"
+ },
+ "input": null,
+ "suggestion": null
+}

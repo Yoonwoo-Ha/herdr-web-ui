@@ -1,0 +1,40 @@
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mA file[0m
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mOn which days is it open? (unanswered)[0m
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mWhat is it called?[0m
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mNone of the above (note: The old mill)[0m
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152minterrupted with 1 unanswered[0m
+
+[0m[1m[38;2;138;144;152m◆ [0m[38;2;138;144;152mInterrupted[0m
+
+[0m[48;2;55;55;55m                                                                                                              [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m❯ [0m[38;2;204;211;219m[48;2;55;55;55mtool:request_user_input {"questions":[{"id":"store","header":"Store","question":"Where should the shop keep[0m[48;2;55;55;55m [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mwhat is sold?","options":[{"label":"A file","description":"One file beside the shop."},{"label":"A[0m[48;2;55;55;55m          [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mserver","description":"A database that the team has."}]},{"id":"days","header":"Days","question":"On which[0m[48;2;55;55;55m  [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mdays is it[0m[48;2;55;55;55m                                                                                                  [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mopen?","selection":{"mode":"multiple","min_selections":1,"max_selections":2},"options":[{"label":"Monday","[0m[48;2;55;55;55m [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mdescription":"The quiet one."},{"label":"Friday","description":"The market is[0m[48;2;55;55;55m                               [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mon."},{"label":"Sunday","description":"Everybody is out."}]},{"id":"name","header":"Name","question":"What[0m[48;2;55;55;55m  [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mis it called?","options":[{"label":"Shop","description":"As it is."},{"label":"Store","description":"As[0m[48;2;55;55;55m     [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mothers say."}]}]}[0m[48;2;55;55;55m                                                                                           [0m
+[0m[48;2;55;55;55m                                                                                                              [0m
+
+
+
+
+
+
+
+
+[0m[38;2;204;211;219m◆[0m[38;2;138;144;152m Request user input Store, Days, Name — running[0m[38;2;103;108;116m (15s)[0m
+
+[0m[38;2;103;108;116m  [0m[1m[38;2;204;211;219mReview answers before submit[0m[38;2;103;108;116m · Enter to edit or submit · ↑/↓ to move · Esc to go back[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  Store: A server[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  Days: Monday, Friday[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  Name: Store[0m
+[0m[38;2;103;108;116m  [0m[1m[38;2;90;160;255m⟩ Submit answers[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  Interrupt turn[0m
+
+[0m[38;2;103;108;116m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m❯ [0m
+[0m[38;2;103;108;116m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m  [0m[38;2;90;160;255mmuse-spark-1.3[0m[38;2;138;144;152m · [0m[38;2;90;160;255mhigh[0m[38;2;138;144;152m · ~/shop · [0m[38;2;90;160;255mLaunch overrides[0m[0m

@@ -1,0 +1,19 @@
+{
+ "question": {
+  "text": "Submit these answers?",
+  "sends": true,
+  "many": false,
+  "write": false,
+  "about": "Part → Scale, Door, a bell, a lamp and all that the shop needs when the parcels come out of the long tunnel, by sea and then on foot over the hill\nName → The Tunnel\nSunday → Only in the summer",
+  "back": "shift+tab",
+  "options": [
+   {
+    "id": "1",
+    "label": "Submit answers",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

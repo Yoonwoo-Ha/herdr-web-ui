@@ -8,20 +8,25 @@ export const AGENT_LABELS: Record<string, string> = {
   codex: "Codex",
   omp: "Oh My Pi",
   omo: "OmO",
+  gjc: "Gajae Code",
   pi: "pi",
+  gemini: "Gemini CLI",
   cursor: "Cursor",
   opencode: "OpenCode",
+  kimi: "Kimi Code",
+  muse: "Muse Code",
   qwen: "Qwen Code",
   "prime-agent": "Prime Agent",
   amp: "Amp",
   hermes: "Hermes",
   grok: "Grok",
   agy: "Antigravity",
+  devin: "Devin CLI",
   letta: "Letta Code",
   "dsh-tui": "DeepSeek Harness",
 };
 
-export const SHELL_AGENT_KINDS = ["omo", "dsh-tui"] as const;
+export const SHELL_AGENT_KINDS = ["omo", "gjc", "gemini", "dsh-tui"] as const;
 
 /**
  * Today herdr-core's snapshot names its panes here (herdr's TUI names its own); sessions and status
@@ -45,7 +50,7 @@ function candidatesOf(platform: ProgramPlatform): readonly CatalogPlatform[] {
   return platform === "posix" ? ["linux", "macos"] : [platform];
 }
 
-const REPORTED_NAMES: Readonly<Record<string, string>> = { "claude-code": "claude", antigravity: "agy", "qwen-code": "qwen", "grok-build": "grok" };
+const REPORTED_NAMES: Readonly<Record<string, string>> = { "claude-code": "claude", antigravity: "agy", "kimi-code": "kimi", "gajae-code": "gjc", "muse-code": "muse", "qwen-code": "qwen", "grok-build": "grok" };
 
 /** The interpreters, Python aside (pythonScript), an agent's script runs under when its install is a script (npm's node bin). */
 const INTERPRETERS = new Set(["node", "bun"]);

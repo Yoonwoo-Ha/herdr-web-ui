@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Which database shall the shop use?\n\nIt stores orders only.",
+  "about": null,
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "SQLite…",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Postgres, on a server of its own that someone has to look after and pay for every month, also when nobody buys",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "None…",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

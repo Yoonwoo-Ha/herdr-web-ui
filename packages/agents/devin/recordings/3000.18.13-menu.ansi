@@ -1,0 +1,24 @@
+
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  [0m[38;2;128;128;128mv3000.18.13[0m
+⠀⠻⢿⠿⠃⠀⠀⠀⠀
+
+ [0m[38;2;128;128;128mFree plan, use /upgrade to access better models · 100% remaining (resets in 4h 19m)[0m
+
+ [0m[38;2;128;128;128m●[0m [0m[38;2;128;128;128m~/shop[0m
+[0m[38;2;72;72;72m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+❭ /[0m[38;2;128;128;128mmodel[0m
+[0m[38;2;72;72;72m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;220;220;170mPress Ctrl+C again to exit.[0m                                   [0m[38;2;128;128;128mtab[0m [0m[38;2;128;128;128mnext[0m [0m[38;2;128;128;128m·[0m [0m[38;2;128;128;128mshift+tab[0m [0m[38;2;128;128;128mprev[0m [0m[38;2;128;128;128m·[0m [0m[38;2;128;128;128m→[0m [0m[38;2;128;128;128maccept[0m [0m[38;2;128;128;128m·[0m [0m[38;2;128;128;128mesc[0m [0m[38;2;128;128;128mclose[0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30m/model [adaptive|swe-2.1|swe-2|...] Interactively choose a model, or specify one directly[0m[48;2;30;30;30m                   [0m
+  [0m[38;2;128;128;128m/usage                              Show session usage of credits / ACUs[0m
+  [0m[38;2;128;128;128m/clear                              Clear conversation history[0m
+  [0m[38;2;128;128;128m/resume [session-id]                Resume a previous session (opens a picker when no id is given)[0m
+  [0m[38;2;128;128;128m/bypass                             Switch to bypass mode[0m
+  [0m[38;2;128;128;128m/mode [mode]                        Show or switch mode[0m
+  [0m[38;2;128;128;128m/accept-edits                       Switch to accept edits mode[0m
+  [0m[38;2;128;128;128m/add-dir [path]                     Add additional workspace directory[0m
+  [0m[38;2;128;128;128m/ask [question]                     Switch to Ask mode (read-only)[0m
+  [0m[38;2;128;128;128m/autonomous                         Switch to autonomous mode (sandbox-enforced)[0m
+  [0m[38;2;128;128;128m↓ more[0m[0m

@@ -558,7 +558,7 @@ export class Talk {
         if (!ready(now)) return await stopped(now);
       }
       if (agent?.clears?.(words)) this.#clears.set(pane, { from: into, at: Date.now(), run: this.run() });
-      await this.#press(pane, state.status === "working" && agent?.queueKey || "enter", access, given.run);
+      await this.#press(pane, state.status === "working" && !(command && agent?.queuesWords) && agent?.queueKey || "enter", access, given.run);
 
       let empty = 0;
       const { seen, look: after } = await this.#see(pane, (now) => {

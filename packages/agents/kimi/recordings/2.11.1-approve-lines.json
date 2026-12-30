@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Run this command?",
+  "about": "cwd: /home/sam/shop\nfor i in 1 2 3; do\n  weigh $i\ndone\nWeigh three of them",
+  "command": "for i in 1 2 3; do\n  weigh $i\ndone",
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Approve once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Approve for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Reject",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

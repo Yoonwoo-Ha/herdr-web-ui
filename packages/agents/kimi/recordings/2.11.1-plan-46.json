@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Ready to build with this plan?",
+  "about": "Parcels by boat\n\n1. Weigh every parcel and write it\n   down\n2. Load the boat before the tide\n\nCheck\n\n• the list has as many lines as the\n  boat has parcels\n• nothing is left in the shop\n\n```ts\n  const parcels = weigh();\n```",
+  "plan": true,
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "One big boat (Recommended)",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Two small boats",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Reject",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

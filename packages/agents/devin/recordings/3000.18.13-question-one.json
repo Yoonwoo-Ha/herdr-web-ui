@@ -1,0 +1,24 @@
+{
+ "question": {
+  "text": "Which size?",
+  "about": null,
+  "topic": "Size",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Small",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Large",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

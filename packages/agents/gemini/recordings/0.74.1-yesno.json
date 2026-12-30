@@ -1,0 +1,26 @@
+{
+ "question": {
+  "text": "Open on Sunday?",
+  "about": null,
+  "prose": true,
+  "topic": "Sunday",
+  "place": "3/3",
+  "back": "shift+tab",
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

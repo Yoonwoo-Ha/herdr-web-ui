@@ -1,0 +1,15 @@
+{
+ "question": {
+  "text": "What is the shop called?",
+  "about": null,
+  "prose": true,
+  "topic": "Name",
+  "place": "2/3",
+  "back": "shift+tab",
+  "many": false,
+  "write": true,
+  "options": []
+ },
+ "input": null,
+ "suggestion": null
+}

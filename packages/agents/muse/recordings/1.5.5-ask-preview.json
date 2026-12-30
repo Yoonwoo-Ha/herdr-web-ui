@@ -1,0 +1,24 @@
+{
+ "question": {
+  "text": "Which look?",
+  "about": null,
+  "topic": "Look",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Plain",
+    "detail": "No colours."
+   },
+   {
+    "id": "2",
+    "label": "Bright",
+    "detail": "Many colours."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

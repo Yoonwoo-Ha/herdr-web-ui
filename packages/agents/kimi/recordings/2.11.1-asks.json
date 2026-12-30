@@ -1,0 +1,118 @@
+{
+ "entries": [
+  {
+   "id": "721.0",
+   "type": "user",
+   "at": 1798605318519,
+   "text": "Which way do the parcels go?",
+   "files": []
+  },
+  {
+   "id": "1776.0",
+   "type": "thinking",
+   "at": 1798605318639,
+   "text": "The tide is low at noon.\nSo the boat waits."
+  },
+  {
+   "id": "2166.0",
+   "type": "text",
+   "at": 1798605318640,
+   "text": "By boat, once the tide is high."
+  },
+  {
+   "id": "2962.0",
+   "type": "user",
+   "at": 1798605320536,
+   "text": "! ls",
+   "files": []
+  },
+  {
+   "id": "3194.0",
+   "type": "note",
+   "at": 1798605320601,
+   "text": "AGENTS.md\nREADME.md\nprice.ts",
+   "of": "output"
+  },
+  {
+   "id": "3705.0",
+   "type": "user",
+   "at": 1798605322093,
+   "text": "The price is four now",
+   "files": []
+  },
+  {
+   "id": "4279.0",
+   "type": "text",
+   "at": 1798605322123,
+   "text": "I change it."
+  },
+  {
+   "type": "tool",
+   "id": "4600.0",
+   "at": 1798605322135,
+   "name": "TodoList",
+   "summary": "TodoList",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "5850.0",
+   "at": 1798605322150,
+   "name": "Edit",
+   "summary": "price.ts",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "7367.0",
+   "type": "text",
+   "at": 1798605322178,
+   "text": "It is four."
+  },
+  {
+   "type": "files",
+   "id": "7962.0f",
+   "at": 1798605322178,
+   "changed": [
+    "/home/sam/shop/price.ts"
+   ]
+  },
+  {
+   "id": "8352.0",
+   "type": "user",
+   "at": 1798605324350,
+   "text": "Clean up",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "8913.0",
+   "at": 1798605324379,
+   "name": "Bash",
+   "summary": "Test and clean up",
+   "says": true,
+   "ok": null,
+   "detail": true
+  }
+ ],
+ "shown": [
+  "Which way do the parcels go?",
+  "By boat, once the tide is high.",
+  "! ls",
+  "The price is four now",
+  "I change it.",
+  "price.ts",
+  "It is four.",
+  "Clean up"
+ ],
+ "before": null,
+ "after": "9465?8913",
+ "runs": {
+  "model": {
+   "id": "deep",
+   "name": "deep"
+  },
+  "effort": "medium"
+ }
+}

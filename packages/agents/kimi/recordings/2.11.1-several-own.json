@@ -1,0 +1,37 @@
+{
+ "question": {
+  "text": "What goes along? Choose all that fit.",
+  "about": null,
+  "topic": "Load",
+  "place": "2/2",
+  "many": true,
+  "write": true,
+  "optional": true,
+  "prose": true,
+  "given": {
+   "options": [
+    "1"
+   ],
+   "text": null
+  },
+  "options": [
+   {
+    "id": "1",
+    "label": "Letters",
+    "detail": "Every day"
+   },
+   {
+    "id": "2",
+    "label": "Parcels",
+    "detail": "Up to ten kilos each, and nothing that is alive or that can break on the way over the hill"
+   },
+   {
+    "id": "3",
+    "label": "Furniture",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

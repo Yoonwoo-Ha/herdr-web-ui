@@ -141,6 +141,7 @@ const Badge = ({ children }: { children: ReactNode }) => <span className="flex h
 
 function Extra({ extra: { currency, used, most, left, unlimited }, count, old }: { extra: NonNullable<Account["extra"]>; count: Choice["count"]; old: boolean }) {
   if (currency === null) return <Row label={t.credits} value={unlimited ? t.unlimited : left === null ? t.available : t.creditsLeft(amount(left, null))} tone="ok" old={old} />;
+  if (used === null && left !== null) return <Row label={t.credits} value={t.creditsLeft(amount(left, currency))} tone={left > 0 ? "ok" : "high"} old={old} />;
   const part = most && used !== null ? used / most : null, spent = used === null ? "—" : amount(used, currency);
   return <Row label={t.extraUse} value={most !== null ? `${spent} / ${amount(most, currency)}` : used === null ? t.unlimited : t.spent(spent)} tone={part === null ? "ok" : toneOf(part)} old={old} {...part === null ? {} : { part: percentOf(part, count) }} />;
 }

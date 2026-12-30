@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it, setSystemTime } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,4 +63,37 @@ it("types nothing into a herdr that was started anew, nor moves a pane there, wh
     await runtime.type("w1:p1", { key: "enter" }, undefined, stays("second"));
     expect(typed).toEqual(["pane.send_keys"]);
   } finally { server.stop(true); rmSync(folder, { recursive: true, force: true }); }
+});
+
+it("names an agent that herdr does not, by its title and what runs there, for as long as it runs", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "herdr-")), socket = process.platform === "win32" ? `\\\\.\\pipe\\ovis-test-${crypto.randomUUID()}` : join(folder, "herdr.sock");
+  const area = { x: 0, y: 0, width: 80, height: 24 }, titles: Record<string, string> = { "w1:p1": "◇  Ready (shop)", "w1:p2": "◇  Ready (shop)", "w1:p3": "notes" };
+  const runs: Record<string, string[]> = { "w1:p1": ["node", "/usr/bin/gemini"], "w1:p2": ["vim", "notes"] }, ids = Object.keys(titles), asked: string[] = [];
+  const paneOf = (id: string) => ({ pane_id: id, terminal_id: `${id}.t`, tab_id: `${id}.tab`, workspace_id: "w1", agent: null, agent_status: "unknown", cwd: "/shop", terminal_title: titles[id] });
+  const answers = (method: string, pane: string): object => method === "session.snapshot" ? { snapshot: { version: "0.9.5", focused_pane_id: "w1:p3", workspaces: [{ workspace_id: "w1", label: "shop", active_tab_id: "w1:p1.tab" }],
+    tabs: ids.map((id) => ({ tab_id: `${id}.tab`, workspace_id: "w1", label: id })), panes: ids.map(paneOf), layouts: ids.map((id) => ({ tab_id: `${id}.tab`, zoomed: false, area, focused_pane_id: id, panes: [{ pane_id: id, rect: area }], splits: [] })), agents: [] } }
+    : method === "pane.process_info" ? { process_info: { shell_pid: 1, foreground_process_group_id: 7, foreground_processes: [{ pid: 7, argv: runs[pane] }] } } : method === "pane.get" ? { pane: paneOf(pane) } : { agents: [] };
+  const server = Bun.listen({ unix: socket, socket: { data(connection, line) {
+    const { id, method, params } = JSON.parse(line.toString()) as { id: string; method: string; params?: { pane_id?: string } };
+    if (method === "pane.process_info") asked.push(params!.pane_id!);
+    connection.write(`${JSON.stringify(method === "agent.get" ? { id, error: { code: "agent_not_found", message: "none" } } : { id, result: answers(method, params?.pane_id ?? "") })}\n`);
+  } } });
+  try {
+    const runtime = herdr(socket), read = async () => (await runtime.read()).panes.map(({ agent, status }) => [agent?.id ?? null, status]);
+    expect(await read()).toEqual([["gemini", "idle"], [null, "unknown"], [null, "unknown"]]);
+    await read();
+    expect(asked).toEqual(["w1:p1", "w1:p2"]);
+    titles["w1:p1"] = "✦  Working… (shop)";
+    expect((await read())[0]).toEqual(["gemini", "working"]);
+    titles["w1:p1"] = "◇  Ready (shop)";
+    const { panes: [first], marks } = await runtime.read();
+    expect(first).toMatchObject({ status: "done", since: expect.any(Number) });
+    expect(await runtime.state("w1:p1")).toMatchObject({ agent: "gemini", status: "done", mark: marks.get("w1:p1")! });
+    // one that was killed leaves its title to the shell
+    runs["w1:p1"] = ["bash"];
+    setSystemTime(Date.now() + 3_000);
+    expect((await read())[0]).toEqual([null, "unknown"]);
+    expect(await runtime.state("w1:p1")).toBeNull();
+    expect(await runtime.state("w1:p3")).toBeNull();
+  } finally { setSystemTime(); server.stop(true); rmSync(folder, { recursive: true, force: true }); }
 });

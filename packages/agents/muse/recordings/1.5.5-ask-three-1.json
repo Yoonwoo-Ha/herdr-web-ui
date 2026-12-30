@@ -1,0 +1,25 @@
+{
+ "question": {
+  "text": "Where should the shop keep what is sold?",
+  "about": null,
+  "topic": "Store",
+  "place": "1/3",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "A file",
+    "detail": "One file beside the shop."
+   },
+   {
+    "id": "2",
+    "label": "A server",
+    "detail": "A database that the team has."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

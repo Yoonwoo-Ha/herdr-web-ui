@@ -1,0 +1,42 @@
+{
+ "question": {
+  "text": "Running command",
+  "about": "sleep 5; echo hi > a.txt",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow for this session",
+    "detail": "Exec(sleep)"
+   },
+   {
+    "id": "3",
+    "label": "Allow for this project",
+    "detail": "Exec(sleep)"
+   },
+   {
+    "id": "4",
+    "label": "Always allow",
+    "detail": "Exec(sleep)"
+   },
+   {
+    "id": "5",
+    "label": "Bypass mode",
+    "detail": null
+   },
+   {
+    "id": "6",
+    "label": "Deny",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

@@ -480,7 +480,7 @@ export class Limits {
         this.plan = key.plan ?? null;
         return await fetch(url, {
           ...body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }, redirect: "error", signal: AbortSignal.timeout(15_000),
-          headers: { ...body === undefined ? {} : { "content-type": "application/json" }, ...headers, authorization: `${key.as ?? "Bearer"} ${key.key}` },
+          headers: { ...body === undefined ? {} : { "content-type": "application/json" }, ...headers, ...key.as === null ? {} : { authorization: `${key.as ?? "Bearer"} ${key.key}` } },
         });
       },
     }))));

@@ -1,0 +1,19 @@
+{
+ "question": {
+  "text": "Submit these answers?",
+  "sends": true,
+  "many": false,
+  "write": false,
+  "about": "Store: A server\nDays: Monday, Friday\nName: Store",
+  "options": [
+   {
+    "id": "1",
+    "label": "Submit answers",
+    "detail": null
+   }
+  ],
+  "back": "esc"
+ },
+ "input": null,
+ "suggestion": null
+}

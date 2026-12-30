@@ -1,0 +1,54 @@
+{
+ "entries": [
+  {
+   "id": "8858.0",
+   "type": "user",
+   "at": 1798605606634,
+   "text": "What is in a shop? say:Parcels.",
+   "files": []
+  },
+  {
+   "id": "10244.0",
+   "type": "text",
+   "at": 1798605606634,
+   "text": "Parcels.",
+   "ends": true
+  },
+  {
+   "id": "10457.0",
+   "type": "user",
+   "at": 1798605606634,
+   "text": "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"price = 4\",\"new_string\":\"price = 5\",\"instruction\":\"Raise\"}",
+   "files": []
+  },
+  {
+   "id": "11670.0",
+   "type": "note",
+   "at": 1798605606832,
+   "text": "Restored project to the state before the tool call."
+  },
+  {
+   "type": "tool",
+   "id": "11885.0",
+   "at": 1798605606857,
+   "name": "replace",
+   "summary": "price.ts",
+   "ok": true,
+   "detail": true
+  }
+ ],
+ "shown": [
+  "What is in a shop? say:Parcels.",
+  "Parcels.",
+  "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"price = 4\",\"new_string\":\"price = 5\",\"instruction\":\"Raise\"}",
+  "price.ts"
+ ],
+ "before": null,
+ "after": "13350,13350,1-1798605566167",
+ "runs": {
+  "model": {
+   "id": "auto",
+   "name": "auto"
+  }
+ }
+}

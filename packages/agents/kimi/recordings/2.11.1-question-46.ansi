@@ -1,0 +1,40 @@
+ [0m[38;2;245;245;245mdone[0m                                        
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Look at the price outside[0m
+ 
+   [0m[38;2;136;136;136mRead /home/sam/outside.ts[0m
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Make it four[0m
+ 
+   [0m[38;2;136;136;136mEdit /home/sam/outside.ts[0m[2m · interrupted[0m
+ 
+   [0m[38;2;245;245;245mRejected: Editing /home/sam/outside.ts[0m    
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ How do we send them?[0m
+ 
+ [0m[38;2;224;224;224m● [0mOne thing to settle.
+ [0m[38;2;79;168;255m────────────────────────────────────────────[0m
+ [0m[1m[38;2;79;168;255m question[0m
+ 
+  [0m[1m[38;2;224;224;224m[48;2;79;168;255m Way [0m  [0m[38;2;136;136;136m Submit [0m
+ 
+ [0m[38;2;79;168;255m ? Which way should the parcels go to the[0m    
+ [0m[38;2;79;168;255m   island shop this winter?[0m                  
+                                              
+ [0m[38;2;79;168;255m  → [1] By boat (Recommended)[0m                
+ [0m[38;2;136;136;136m        Slow, cheap, and it carries[0m          
+ [0m[38;2;136;136;136m        everything at once, but the harbour[0m  
+ [0m[38;2;136;136;136m        closes when the wind is strong[0m       
+ [0m[38;2;136;136;136m    [2] By plane[0m                             
+ [0m[38;2;136;136;136m        Fast and dear[0m                        
+ [0m[38;2;136;136;136m    [3] Other[0m                                
+                                              
+ 
+ [0m[38;2;136;136;136m  ↑↓ select  1-3 / ↵ choose  ←/→/tab swit[0m...
+ [0m[38;2;79;168;255m────────────────────────────────────────────[0m[0m

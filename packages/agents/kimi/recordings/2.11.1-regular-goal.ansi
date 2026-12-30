@@ -1,0 +1,40 @@
+   [0m[2m   5  [0m                                                                                                    
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Show it to me[0m
+ 
+ [0m[1m[38;2;79;168;255mCurrent plan[0m
+   [0m[38;2;78;200;126m┌ plan: spectrum-jay-garrick-mister-miracle.md · [0m[38;2;232;84;84mRejected[0m[38;2;78;200;126m ───────────────────────────────────────────────┐[0m
+   [0m[38;2;78;200;126m│[0m [0m[1m[4m[38;2;224;224;224mCrossing[0m                                                                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m                                                                                                        [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m1. [0mWait for the tide                                                                                   [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m2. [0mGo                                                                                                  [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m└────────────────────────────────────────────────────────────────────────────────────────────────────────┘[0m
+ 
+  [0m[38;2;136;136;136mWorked for 2s · done 1:37 PM[0m                                                                               
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m[38;2;79;168;255m Start a goal with approvals on?[0m
+ [0m[38;2;107;107;107m ↑↓ navigate · Enter select · Esc cancel[0m
+ 
+  [0m[1m[38;2;245;245;245mAlways Ask[0m[38;2;107;107;107m mode asks you before Kimi Code runs commands, edits files, or takes other risky actions, and is[0m
+  [0m[38;2;107;107;107mnot suitable for unattended goal work.[0m
+ 
+  [0m[38;2;107;107;107mYou can go back without losing your command.[0m
+ 
+ [0m[38;2;79;168;255m  ❯ [0m[1m[38;2;79;168;255mSwitch to Never Ask and start[0m
+     [0m[38;2;107;107;107mBest if you want Kimi Code to keep working while you are away. Tools are approved automatically and[0m
+     [0m[38;2;107;107;107mquestions are skipped; only plans in Plan mode wait for your review.[0m
+ 
+ [0m[38;2;136;136;136m    [0m[38;2;224;224;224mSwitch to [0m[1m[38;2;245;245;245mAsk When Needed[0m[38;2;224;224;224m and start[0m
+     [0m[38;2;107;107;107mTools are approved automatically. Kimi Code may still ask you questions.[0m
+ 
+ [0m[38;2;136;136;136m    [0m[38;2;224;224;224mStart in [0m[1m[38;2;245;245;245mAlways Ask[0m
+     [0m[38;2;107;107;107mKeep approvals on. Kimi Code will ask before risky actions, so the goal may stop and wait for you.[0m
+ 
+ [0m[38;2;136;136;136m    [0m[38;2;224;224;224mDo not start[0m
+     [0m[38;2;107;107;107mReturn to the input box with your goal command.[0m
+ 
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m[38;2;79;168;255mplan[0m  [0m[38;2;224;224;224mDeep Sea thinking: high[0m  [0m[38;2;136;136;136m~/shop[0m  [0m[38;2;136;136;136mmain [±][0m
+                                                                                     [0m[38;2;224;224;224mcontext: 9% (10.2k/125k)[0m[0m

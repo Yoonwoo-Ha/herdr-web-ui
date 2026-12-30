@@ -1,0 +1,37 @@
+{
+ "question": {
+  "text": "On which days is it open?",
+  "about": null,
+  "topic": "Days",
+  "place": "2/3",
+  "many": true,
+  "write": true,
+  "prose": true,
+  "given": {
+   "options": [
+    "1",
+    "2"
+   ],
+   "text": null
+  },
+  "options": [
+   {
+    "id": "1",
+    "label": "Monday",
+    "detail": "The quiet one."
+   },
+   {
+    "id": "2",
+    "label": "Friday",
+    "detail": "The market is on."
+   },
+   {
+    "id": "3",
+    "label": "Sunday",
+    "detail": "Everybody is out."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

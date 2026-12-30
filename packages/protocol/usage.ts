@@ -1,7 +1,8 @@
-export const USAGE_PROVIDER_IDS = ["claude", "codex", "cursor", "copilot", "grok", "antigravity", "opencode"] as const;
+const PROVIDERS = { claude: true, codex: true, cursor: true, copilot: true, grok: true, antigravity: true, opencode: true, devin: true, kimi: true } as const;
 
 /** The subscriptions whose plan limits GET /api/usage can read from a CLI's own sign-in. */
-export type UsageProviderId = typeof USAGE_PROVIDER_IDS[number];
+export type UsageProviderId = keyof typeof PROVIDERS;
+export const USAGE_PROVIDER_IDS = Object.keys(PROVIDERS) as readonly UsageProviderId[];
 
 /**
  * Only an account named by its provider's unique person-scoped account ID can be matched across PCs:
@@ -67,7 +68,7 @@ export interface UsageResets {
  */
 export type UsageCredits =
   | { readonly kind: "spend"; readonly currency: string; readonly used: number | null; readonly limit: number | null; readonly used_percent: number | null }
-  | { readonly kind: "balance"; readonly balance: number | null; readonly unlimited: boolean };
+  | { readonly kind: "balance"; readonly balance: number | null; readonly unlimited: boolean; /** ISO 4217: the balance is money and no number of credits, as in Devin's wallet, which goes below zero where the account owes. */ readonly currency?: string };
 
 /**
  * Why a provider's numbers are missing or old: its sign-in expired or was refused; the provider

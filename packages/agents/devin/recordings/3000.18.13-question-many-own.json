@@ -1,0 +1,30 @@
+{
+ "question": {
+  "text": "Which toppings do we sell?",
+  "about": null,
+  "topic": "Toppings",
+  "place": "2/2",
+  "many": true,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Nuts",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Cream",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Fruit",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

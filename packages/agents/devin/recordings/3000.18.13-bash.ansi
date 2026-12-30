@@ -1,0 +1,40 @@
+ [0m[38;2;72;72;72m│[0m [0m[38;2;74;222;128m✓[0m 1. Fix the price
+ [0m[38;2;72;72;72m└[0m [0m[38;2;74;222;128m✓[0m 2. Add b.ts
+
+ Done
+
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mAsk me with your question tool, one call with two questions. First 'Which color should the shop door [0m[48;2;30;30;30m [0m[38;2;128;128;128m[48;2;30;30;30m12:46[0m[48;2;30;30;30m [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mhave?' with the options Red (warm and loud) and Blue (cool and calm). Second 'Which toppings do we [0m[48;2;30;30;30m         [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30msell?' where several may be chosen: Nuts, Cream, Fruit. Then repeat my answers in one line[0m[48;2;30;30;30m                  [0m
+
+ [0m[38;2;74;222;128m● [0mAsked user [0m[38;2;128;128;128m2[0m questions
+ [0m[38;2;72;72;72m│[0m [0m[38;2;128;128;128mDoor color: green, like the hills behind the shop and the old door of my grandmother, with a small white [0m
+ [0m[38;2;72;72;72m│[0m [0m[38;2;128;128;128mline around it, please[0m
+ [0m[38;2;72;72;72m└[0m [0m[38;2;128;128;128mToppings: Nuts, Cream, Syrup[0m
+
+ Green door with a small white line around it; toppings: Nuts, Cream, and Syrup.
+
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mAsk me one question with your question tool: Which size? with the options Small and Large. Then ls /[0m[48;2;30;30;30m  [0m[38;2;128;128;128m[48;2;30;30;30m12:47[0m[48;2;30;30;30m [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mnope-1784 with your shell tool. Then say done[0m[48;2;30;30;30m                                                               [0m
+
+ [0m[38;2;74;222;128m● [0mAsked user [0m[38;2;128;128;128mWhich size?[0m
+ [0m[38;2;72;72;72m└[0m [0m[38;2;128;128;128mLarge[0m
+
+ [0m[38;2;248;81;73m✗[0m ls /nope-1784[0m[38;2;128;128;128m · Exited with code 2[0m
+
+ Done
+
+ [0m[38;2;128;128;128m✱[0m [0m[38;2;128;128;128mDid you know[0m
+   [0m[38;2;128;128;128mPress Ctrl+L to clear the screen, Ctrl+Shift+L to redraw[0m
+
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30m!echo hey[0m[48;2;30;30;30m                                                                                             [0m[38;2;128;128;128m[48;2;30;30;30m12:47[0m[48;2;30;30;30m [0m
+
+ [0m[38;2;74;222;128m✓[0m echo hey
+
+ hey
+
+ [0m[38;2;128;128;128m●[0m [0m[38;2;128;128;128m~/shop[0m
+[0m[38;2;72;72;72m─[0m [0m[38;2;128;128;128m(bash mode)[0m [0m[38;2;72;72;72m───────────────────────────────────────────────────────────────────────────────[0m[48;2;30;30;30m [0m[38;2;168;168;168m[48;2;30;30;30mRun ls command[0m[48;2;30;30;30m [0m[38;2;72;72;72m─[0m
+! [0m[38;2;128;128;128mRun a shell command[0m
+[0m[38;2;72;72;72m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+SWE-2 Flash Medium                                                                      [0m[38;2;128;128;128mctrl+o[0m [0m[38;2;128;128;128mto expand edits[0m[0m

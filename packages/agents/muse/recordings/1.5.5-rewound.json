@@ -1,0 +1,87 @@
+{
+ "entries": [
+  {
+   "id": "1043.0",
+   "type": "user",
+   "at": 1798606827366,
+   "text": "Which flour for rye?",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "1043.1",
+   "at": 1798606827423,
+   "name": "bash",
+   "summary": "Look at the shelf",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "1043.3",
+   "type": "text",
+   "at": 1798606827515,
+   "text": "I look what there is.\nThe dark one, there are 2 bags.",
+   "ends": true
+  },
+  {
+   "id": "6200.1",
+   "type": "user",
+   "at": 1798606859570,
+   "text": "Back to the flour",
+   "files": []
+  },
+  {
+   "id": "6729.0",
+   "type": "text",
+   "at": 1798606859618,
+   "text": "It is still dark."
+  },
+  {
+   "id": "8654.0",
+   "type": "user",
+   "at": 1798606862368,
+   "text": "/goal Bake ten loaves",
+   "files": []
+  },
+  {
+   "id": "15779.0",
+   "type": "text",
+   "at": 1798606862415,
+   "text": "You said: </goal_control>"
+  },
+  {
+   "id": "17696.1",
+   "type": "note",
+   "at": 1798606862436,
+   "text": "Goal continues: Bake ten loaves"
+  },
+  {
+   "id": "24903.0",
+   "type": "text",
+   "at": 1798606862478,
+   "text": "You said: Do not call muse.update_goal unless the goal is complete, the immutable session-policy exception applies, or the strict blocked audit above is satisfied. Do not mark a goal complete merely because the"
+  }
+ ],
+ "shown": [
+  "Which flour for rye?",
+  "echo rye flour, 2 bags",
+  "I look what there is.",
+  "The dark one, there are 2 bags.",
+  "Back to the flour",
+  "It is still dark.",
+  "/goal Bake ten loaves",
+  "You said: </goal_control>",
+  "You said: Do not call muse.update_goal unless the goal is complete, the immutable session-policy exception applies, or the strict blocked audit above is satisfied. Do not mark a goal complete merely because the"
+ ],
+ "before": null,
+ "after": "27100",
+ "runs": {
+  "model": {
+   "id": "muse-spark-1.3",
+   "name": "Muse Spark 1.3"
+  },
+  "over": true
+ },
+ "over": true
+}

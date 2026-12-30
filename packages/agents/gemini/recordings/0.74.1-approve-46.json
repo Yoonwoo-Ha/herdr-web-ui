@@ -1,0 +1,27 @@
+{
+ "question": {
+  "text": "Allow execution of [Shell]?",
+  "about": "ls -la && echo done > made.txt",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "No, suggest changes (esc)",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

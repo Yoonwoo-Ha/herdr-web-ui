@@ -1,0 +1,40 @@
+ 
+ [0m[1m[38;2;255;203;107m❯ Make it four[0m
+ 
+   [0m[38;2;136;136;136mEdit /home/sam/outside.ts[0m[2m · interrupted[0m
+ 
+   [0m[38;2;245;245;245mRejected: Editing /home/sam/outside.ts[0m                                                                    
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ How do we send them?[0m
+ 
+ [0m[38;2;224;224;224m● [0mOne thing to settle.
+ 
+ [0m[38;2;78;200;126m● [0m[1m[38;2;79;168;255mCollected your answers[0m
+   [0m[2mQ[0m  Which way should the parcels go to the island shop this winter?                                        
+   [0m[38;2;79;168;255m→[0m  on foot, over the hill and through the long tunnel to the shop                                         
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ And what goes along?[0m
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m[38;2;79;168;255m question[0m
+ 
+  [0m[38;2;78;200;126m(✓) Way[0m  [0m[1m[38;2;224;224;224m[48;2;79;168;255m Load [0m  [0m[38;2;136;136;136m Submit [0m
+ 
+ [0m[38;2;79;168;255m ? What goes along? Choose all that fit.[0m                                                                     
+ [0m[38;2;136;136;136m   Type your answer, then press Enter to save.[0m                                                               
+                                                                                                              
+ [0m[38;2;78;200;126m  [✓] Letters[0m                                                                                                
+ [0m[38;2;136;136;136m        Every day[0m                                                                                            
+ [0m[38;2;136;136;136m  [ ] Parcels[0m                                                                                                
+ [0m[38;2;136;136;136m        Up to ten kilos each, and nothing that is alive or that can break on the way over the hill[0m           
+ [0m[38;2;136;136;136m  [ ] Furniture[0m                                                                                              
+ [0m[38;2;79;168;255m  [ ] Other: [0ma cat[0m[7m [0m                                                                                          
+                                                                                                              
+                                                                                                              
+                                                                                                              
+ 
+ [0m[38;2;136;136;136m  type answer  ↵ save  tab switch  esc cancel[0m
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m[0m

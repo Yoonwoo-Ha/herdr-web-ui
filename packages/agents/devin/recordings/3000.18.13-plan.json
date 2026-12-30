@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Starting implementation",
+  "about": "Add export function double(n: number): number { return n * 2; } to /home/sam/sho p/b.ts, then verify both exports remain present.",
+  "plan": true,
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, switch to accept edits mode",
+    "detail": "Auto-approve edits in workspace dirs"
+   },
+   {
+    "id": "2",
+    "label": "Yes, switch to bypass mode",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "No",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

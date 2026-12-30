@@ -1,0 +1,27 @@
+{
+ "question": {
+  "text": "Do you want to proceed?",
+  "about": "Enter Plan Mode To plan the shop\n\nThis will restrict the agent to read-only tools to allow for safe planning.",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "No, suggest changes (esc)",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

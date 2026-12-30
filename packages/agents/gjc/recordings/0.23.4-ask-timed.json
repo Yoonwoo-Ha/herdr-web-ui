@@ -1,0 +1,25 @@
+{
+ "question": {
+  "text": "What is the shop called?",
+  "about": null,
+  "left": 22,
+  "place": "1/2",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Corner",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Market",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

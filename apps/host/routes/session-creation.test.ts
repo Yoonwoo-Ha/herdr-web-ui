@@ -197,7 +197,8 @@ describe.each(openings)("the saved launch mode on %s", (path, target) => {
 
   it("adds nothing to a call that chooses what the agent may do in any other way, in both spellings", async () => {
     const saved = { claudeLaunchMode: "bypassPermissions", codexLaunchMode: "fullAccess", agentPermissions: {
-      opencode: "on", grok: "bypassPermissions", agy: "on", omp: "yolo", omo: "full-access", droid: "high", qwen: "yolo" } };
+      opencode: "on", grok: "bypassPermissions", agy: "on", omp: "yolo", omo: "full-access", droid: "high", qwen: "yolo",
+      devin: "dangerous", gemini: "yolo", kimi: "on", muse: "never" } };
     // each from the agent's own --help: the version is beside its row in saved-launch-mode.ts
     const own: Record<string, { flags?: string; valued?: string }> = {
       claude: { flags: "--allow-dangerously-skip-permissions --restricted --strict-mcp-config --safe-mode --bare",
@@ -207,6 +208,10 @@ describe.each(openings)("the saved launch mode on %s", (path, target) => {
       grok: { flags: "--always-approve --no-plan --no-subagents --disable-web-search",
         valued: "--allow=Read --allowedTools=Read --allowed-tools=Read --deny=Bash --disallowedTools=Bash --disallowed-tools=bash --tools=read --sandbox=strict --agent=reviewer" },
       agy: { flags: "--sandbox -sandbox", valued: "--mode=plan -mode=plan --settings={} --agent=reviewer" },
+      devin: { flags: "--sandbox --cloud", valued: "--config=c.json --respect-workspace-trust=true" },
+      muse: { flags: "--yolo --disable-approval --disable-sandbox --disable-write --disable-shell --trust-workspace", valued: "--approval-mode=untrusted --permission-profile=strict --approval-judge=on --sandbox-network=restricted --config=a=1 -c=a=1" },
+      gemini: { flags: "--yolo -y --sandbox -s --skip-trust", valued: "--allowed-tools=read --allowed-mcp-server-names=a --policy=p.toml --admin-policy=p.toml --approval-mode=plan --approvalMode=plan --extensions=e" },
+      kimi: { flags: "--yolo -y --plan --auto", valued: "--agent=reviewer --agent-file=a.md --skills-dir=s" },
       omp: { flags: "--auto-approve --plan-yolo --no-tools --no-pty", valued: "--tools=read --approval-mode=always-ask --config=c.yml --profile=work --hook=h.ts" },
       omo: { flags: "--no-tools -nt --no-builtin-tools --approve --no-approve --no-ask-user", valued: "--permission=bash=ask --permission-preset=ask --tools=read --exclude-tools=bash --extension=e.ts" },
       droid: { flags: "--use-spec", valued: "--auto=low --settings=s.json" },
@@ -228,10 +233,12 @@ describe.each(openings)("the saved launch mode on %s", (path, target) => {
       claude: [["--model", "opus", "--effort", "high"], ["--model=opus", "--add-dir", "/a", "/b"], ["-c"], ["--resume"], ["--resume", "id", "--fork-session"], ["--settings", '{"ultracode":true}'], ["Fix it"]],
       codex: [["--model", "gpt-6", "-c", "model_reasoning_effort=high"], ["-m", "gpt-6", "--config=model_reasoning_effort=high"], ["--add-dir=/a"], ["resume", "--last"], ["--model", "gpt-6", "--", "--yolo"]],
       agy: [["--model", "m", "--effort=high"], ["-model", "m"], ["--continue"]], grok: [["-m", "m", "--effort", "high"]],
+      devin: [["--model", "m"]], gemini: [["-m", "m"], ["--resume", "latest"]], kimi: [["--model", "m", "--continue"]], muse: [["--model", "m", "--reasoning-effort=high"]],
       omp: [["--model=m", "--thinking=high"]], omo: [["--model", "m", "--thinking", "high"]],
       qwen: [["--model", "m", "--add-dir", "/a"]], opencode: [["--continue"]], droid: [["--resume", "id"]],
     };
-    const saved = { claudeLaunchMode: "plan", codexLaunchMode: "readOnly", agentPermissions: { agy: "on", grok: "plan", omp: "write", omo: "ask", qwen: "plan", opencode: "on", droid: "low" } };
+    const saved = { claudeLaunchMode: "plan", codexLaunchMode: "readOnly", agentPermissions: { agy: "on", grok: "plan", omp: "write", omo: "ask", qwen: "plan", opencode: "on", droid: "low",
+      devin: "auto", gemini: "plan", kimi: "on", muse: "untrusted" } };
     for (const [kind, calls] of Object.entries(ordinary)) {
       const mode = launchModeArgs(kind, saved);
       expect(mode.length).toBeGreaterThan(0);

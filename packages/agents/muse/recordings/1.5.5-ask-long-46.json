@@ -1,0 +1,23 @@
+{
+ "question": {
+  "text": "How should the parcels go?\n\n1. By sea it is cheap\n2. By air it is quick\n\nWhat do you want?",
+  "about": null,
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "By sea and then on foot over the hill and through the long tunnel to the shop",
+    "detail": "Cheap, and it takes a week: the boat goes on Mondays only and nobody is at the harbour before noon."
+   },
+   {
+    "id": "2",
+    "label": "By air",
+    "detail": "Quick."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

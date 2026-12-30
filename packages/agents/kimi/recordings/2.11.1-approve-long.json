@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Run this command?",
+  "about": "cwd: /home/sam/shop\n$ weigh 1 --in kilos --note \"parcel number 1\" && weigh 2 --in kilos --note \"parcel number 2\" && weigh 3\n  --in kilos --note \"parcel number 3\" && weigh 4 --in kilos --note \"parcel number 4\" && weigh 5 --in\n  kilos --note \"parcel number 5\" && weigh 6 --in kilos --note \"parcel number 6\" && weigh 7 --in kilos\n  --note \"parcel number 7\" && weigh 8 --in kilos --note \"parcel number 8\" && weigh 9 --in kilos --note\n  \"parcel number 9\" && weigh 10 --in kilos --note \"parcel number 10\" && weigh 11 --in kilos --note",
+  "cut": true,
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Approve once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Approve for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Reject",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

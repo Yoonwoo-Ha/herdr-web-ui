@@ -41,6 +41,19 @@ const OTHER = { rate_limit: { primary_window: { used_percent: 40, limit_window_s
 // on macOS the keychain of whoever runs this would be asked
 const there = it.skipIf(process.platform === "darwin");
 
+it("sends the key of Devin in what is asked alone, as its maker looks for it there", async () => {
+  await Bun.write(join(home, ".local/share/devin/credentials.toml"), 'windsurf_api_key = "key-devin"\n');
+  const sent: { url: string; headers: Record<string, string>; body: string }[] = [], before = maker.getMockImplementation()!;
+  maker.mockImplementation((async (url: string, { headers, body }: { headers: Record<string, string>; body: string }) => {
+    sent.push({ url, headers, body });
+    return Response.json({ userStatus: { email: "me@example.com", userId: "u1", planStatus: { planInfo: { planName: "Pro" }, dailyQuotaRemainingPercent: 75, dailyQuotaResetAtUnix: 1_800_000_000 } } });
+  }) as unknown as typeof fetch);
+  try {
+    expect((await new Limits(state, () => new Set()).whole()).map(({ agent, account, plan, windows }) => [agent, account, plan, windows.map(({ span, used }) => [span, used])])).toEqual([["devin", "me@example.com", "Pro", [["day", 0.25]]]]);
+    expect(sent.map(({ url, headers, body }) => [url, "authorization" in headers, JSON.parse(body).metadata.apiKey])).toEqual([["https://server.codeium.com/exa.seat_management_pb.SeatManagementService/GetUserStatus", false, "key-devin"]]);
+  } finally { maker.mockImplementation(before); rmSync(join(home, ".local"), { recursive: true }); }
+});
+
 there("reads each account that is signed in here, not a hidden one, and not again before five minutes are over", async () => {
   await claude(".claude", "one", "one@example.com", "key-one", Date.now() + 48 * HOUR);
   await claude(".claude-work", "two", "two@example.com", "key-two");

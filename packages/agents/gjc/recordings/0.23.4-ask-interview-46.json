@@ -1,0 +1,23 @@
+{
+ "question": {
+  "text": "Shall it be a bakery?",
+  "about": null,
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, as said…",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Change it, as there is something else that somebody wanted to say about it before it can go on from here with the rest",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

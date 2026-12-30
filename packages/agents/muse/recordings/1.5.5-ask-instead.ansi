@@ -1,0 +1,40 @@
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mroom.","options":[{"label":"A file (Recommended)","description":"One file beside the shop, which is simple[0m[48;2;55;55;55m  [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mto copy and to look at."},{"label":"A server","description":"A database that the team has already, with[0m[48;2;55;55;55m     [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mmore to look after."}]}]}[0m[48;2;55;55;55m                                                                                   [0m
+[0m[48;2;55;55;55m                                                                                                              [0m
+
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mStructured user input clarified: x[0m
+
+[0m[1m[38;2;204;211;219m◆ [0m[38;2;204;211;219mFinished 1. The work is [0m[1m[38;2;234;237;241mdone[0m[38;2;204;211;219m:[0m
+[0m[1m[38;2;204;211;219m  [0m
+[0m[1m[38;2;204;211;219m  [0m[38;2;103;108;116m• [0m[38;2;204;211;219mone point[0m
+[0m[1m[38;2;204;211;219m  [0m[38;2;103;108;116m• [0m[38;2;204;211;219manother point[0m
+[0m[1m[38;2;204;211;219m  [0m
+[0m[1m[38;2;204;211;219m  [0m[38;2;103;108;116m  [0m[38;2;137;161;181mconst[0m[38;2;255;255;255m done [0m[38;2;162;183;180m=[0m[38;2;255;255;255m [0m[38;2;178;148;187mtrue[0m[38;2;125;126;127m;[0m
+
+[0m[48;2;55;55;55m                                                                                                              [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m❯ [0m[38;2;204;211;219m[48;2;55;55;55mtool:request_user_input {"questions":[{"id":"store","header":"Store","question":"Where should the shop keep[0m[48;2;55;55;55m [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mwhat is sold? It runs on one small machine that nobody looks after, and has little[0m[48;2;55;55;55m                          [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mroom.","options":[{"label":"A file (Recommended)","description":"One file beside the shop, which is simple[0m[48;2;55;55;55m  [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mto copy and to look at."},{"label":"A server","description":"A database that the team has already, with[0m[48;2;55;55;55m     [0m
+[0m[38;2;90;160;255m[48;2;55;55;55m  [0m[38;2;204;211;219m[48;2;55;55;55mmore to look after."}]}]}[0m[48;2;55;55;55m                                                                                   [0m
+[0m[48;2;55;55;55m                                                                                                              [0m
+
+[0m[38;2;204;211;219m◆[0m[38;2;138;144;152m Request user input Store — running[0m[38;2;103;108;116m (5s)[0m
+
+[0m[38;2;103;108;116m  [0m[1m[38;2;204;211;219mWhere should the shop keep what is sold? It runs on one small machine that nobody looks after, and has[0m
+[0m[38;2;103;108;116m  [0m[1m[38;2;204;211;219mlittle room.[0m
+[0m[38;2;103;108;116m  [0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  1. A file (Recommended)          [0m[38;2;138;144;152mOne file beside the shop, which is simple to copy and to look at.[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  2. A server                      [0m[38;2;138;144;152mA database that the team has already, with more to look after.[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  3. None of the above             [0m[38;2;138;144;152mOptionally, add details in notes (tab).[0m
+[0m[38;2;103;108;116m  [0m[1m[38;2;90;160;255m⟩ 4. Tell Muse what to do instead  [0m[38;2;138;144;152mType a direct instruction instead of answering.[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  Clarify: Ask the team first, they know the machine and what it has to carry in the weeks before the[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  feast, and then choose the one that needs the least care of us all▌[0m
+[0m[38;2;103;108;116m  [0m                                                                           
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mEnter to select · ↑/↓ to move · Tab for an optional note · Esc to interrupt[0m
+                                                                                                              
+[0m[38;2;103;108;116m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m❯ [0m                                                                                                            
+[0m[38;2;103;108;116m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m  [0m[38;2;90;160;255mmuse-spark-1.3[0m[38;2;138;144;152m · [0m[38;2;90;160;255mhigh[0m[38;2;138;144;152m · ~/shop · [0m[38;2;90;160;255mLaunch overrides[0m[0m

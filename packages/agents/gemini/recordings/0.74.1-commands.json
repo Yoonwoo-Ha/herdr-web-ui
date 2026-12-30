@@ -1,0 +1,221 @@
+{
+ "entries": [
+  {
+   "id": "1384.0",
+   "type": "user",
+   "at": 1798603399343,
+   "text": "What does @README.md say about the shop?",
+   "files": []
+  },
+  {
+   "id": "1834.0",
+   "type": "text",
+   "at": 1798603399359,
+   "text": "You said: --- End of content ---",
+   "ends": true
+  },
+  {
+   "id": "2155.0",
+   "type": "user",
+   "at": 1798603402166,
+   "text": "/weigh-it by sea",
+   "files": []
+  },
+  {
+   "id": "2423.0",
+   "type": "text",
+   "at": 1798603402171,
+   "text": "Weighed it.",
+   "ends": true
+  },
+  {
+   "id": "2723.0",
+   "type": "user",
+   "at": 1798603405109,
+   "text": "Look at @dot.png and @price.ts",
+   "files": []
+  },
+  {
+   "id": "3152.0",
+   "type": "text",
+   "at": 1798603405116,
+   "text": "You said: --- End of content ---",
+   "ends": true
+  },
+  {
+   "id": "3473.0",
+   "type": "user",
+   "at": 1798603407987,
+   "text": "/git:commit",
+   "files": []
+  },
+  {
+   "id": "3722.0",
+   "type": "text",
+   "at": 1798603407992,
+   "text": "Committed.",
+   "ends": true
+  },
+  {
+   "id": "4021.0",
+   "type": "user",
+   "at": 1798603410383,
+   "text": "tool:activate_skill {\"name\":\"weigh\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "4236.0",
+   "at": 1798603410390,
+   "name": "activate_skill",
+   "summary": "weigh",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "7076.0",
+   "type": "text",
+   "at": 1798603423584,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "type": "tool",
+   "id": "7076.1",
+   "at": 1798603423584,
+   "name": "activate_skill",
+   "summary": "weigh",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "9797.0",
+   "type": "user",
+   "at": 1798603431399,
+   "text": "/weigh",
+   "files": []
+  },
+  {
+   "id": "10028.0",
+   "type": "text",
+   "at": 1798603431405,
+   "text": "You said: Use the skill weigh",
+   "ends": true
+  },
+  {
+   "id": "10346.0",
+   "type": "user",
+   "at": 1798603434376,
+   "text": "tool:run_shell_command {\"command\":\"sleep 12; echo waited\",\"description\":\"Wait\",\"is_background\":true}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "10631.0",
+   "at": 1798603434382,
+   "name": "run_shell_command",
+   "summary": "Wait",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "14021.0",
+   "type": "text",
+   "at": 1798603436721,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "14409.0",
+   "type": "note",
+   "at": 1798603506170,
+   "text": "Model set to gemini-2.5-pro"
+  },
+  {
+   "id": "14600.0",
+   "type": "user",
+   "at": 1798603508034,
+   "text": "hi",
+   "files": []
+  },
+  {
+   "id": "14777.0",
+   "type": "text",
+   "at": 1798603508050,
+   "text": "You said: hi",
+   "ends": true
+  },
+  {
+   "id": "15076.0",
+   "type": "note",
+   "at": 1798603526945,
+   "text": "Model set to gemini-3.8-flash"
+  },
+  {
+   "id": "15269.0",
+   "type": "note",
+   "at": 1798603528738,
+   "text": "Model set to auto"
+  },
+  {
+   "id": "15450.0",
+   "type": "user",
+   "at": 1798603567023,
+   "text": "shut down",
+   "files": []
+  },
+  {
+   "id": "15634.0",
+   "type": "text",
+   "at": 1798603567030,
+   "text": "You said: shut down",
+   "ends": true
+  }
+ ],
+ "shown": [
+  "What does @README.md say about the shop?",
+  "You said: --- End of content ---",
+  "/weigh-it by sea",
+  "Weighed it.",
+  "Look at @dot.png and @price.ts",
+  "You said: --- End of content ---",
+  "/git:commit",
+  "Committed.",
+  "tool:activate_skill {\"name\":\"weigh\"}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "/weigh",
+  "You said: Use the skill weigh",
+  "tool:run_shell_command {\"command\":\"sleep 12; echo waited\",\"description\":\"Wait\",\"is_background\":true}",
+  "sleep 12; echo waited",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "hi",
+  "You said: hi",
+  "shut down",
+  "You said: shut down"
+ ],
+ "before": null,
+ "after": "16110,16110,0-1798603394424",
+ "runs": {
+  "model": {
+   "id": "gemini-3.8-flash",
+   "name": "gemini-3.8-flash"
+  },
+  "context": {
+   "used": 1200,
+   "window": 1048576
+  }
+ },
+ "over": true
+}

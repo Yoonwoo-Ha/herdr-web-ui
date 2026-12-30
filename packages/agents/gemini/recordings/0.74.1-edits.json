@@ -1,0 +1,493 @@
+{
+ "entries": [
+  {
+   "id": "1566.0",
+   "type": "note",
+   "at": 1798604285293,
+   "text": "Request cancelled.",
+   "of": "stop"
+  },
+  {
+   "id": "1853.0",
+   "type": "user",
+   "at": 1798604286162,
+   "text": "one",
+   "files": []
+  },
+  {
+   "id": "2031.0",
+   "type": "text",
+   "at": 1798604286166,
+   "text": "You said: one",
+   "ends": true
+  },
+  {
+   "id": "2333.0",
+   "type": "user",
+   "at": 1798604286624,
+   "text": "two words here that go on and on, by sea and then on foot over the hill and through the long tunnel to the shop where they weigh",
+   "files": []
+  },
+  {
+   "id": "2636.0",
+   "type": "text",
+   "at": 1798604286629,
+   "text": "You said: two words here that go on and on, by sea and then on foot over the hill and through the long tunnel to the shop where they weigh",
+   "ends": true
+  },
+  {
+   "id": "3063.0",
+   "type": "user",
+   "at": 1798604287081,
+   "text": "three",
+   "files": []
+  },
+  {
+   "id": "3243.0",
+   "type": "text",
+   "at": 1798604287085,
+   "text": "You said: three",
+   "ends": true
+  },
+  {
+   "id": "3547.0",
+   "type": "user",
+   "at": 1798604287538,
+   "text": "four\nlines",
+   "files": []
+  },
+  {
+   "id": "3733.0",
+   "type": "text",
+   "at": 1798604287542,
+   "text": "You said: lines",
+   "ends": true
+  },
+  {
+   "id": "4037.0",
+   "type": "user",
+   "at": 1798604309132,
+   "text": "slow:16",
+   "files": []
+  },
+  {
+   "id": "4219.0",
+   "type": "text",
+   "at": 1798604325112,
+   "text": "Line 1 of a long answer, written slowly.\n\nLine 2 of a long answer, written slowly.\n\nLine 3 of a long answer, written slowly.\n\nLine 4 of a long answer, written slowly.\n\nLine 5 of a long answer, written slowly.\n\nLine 6 of a long answer, written slowly.\n\nLine 7 of a long answer, written slowly.\n\nLine 8 of a long answer, written slowly.\n\nLine 9 of a long answer, written slowly.\n\nLine 10 of a long answer, written slowly.\n\nLine 11 of a long answer, written slowly.\n\nLine 12 of a long answer, written slowly.\n\nLine 13 of a long answer, written slowly.\n\nLine 14 of a long answer, written slowly.\n\nLine 15 of a long answer, written slowly.\n\nLine 16 of a long answer, written slowly.\n\nLine 17 of a long answer, written slowly.\n\nLine 18 of a long answer, written slowly.\n\nLine 19 of a long answer, written slowly.\n\nLine 20 of a long answer, written slowly.\n\nLine 21 of a long answer, written slowly.\n\nLine 22 of a long answer, written slowly.\n\nLine 23 of a long answer, written slowly.\n\nLine 24 of a long answer, written slowly.\n\nLine 25 of a long answer, written slowly.\n\nLine 26 of a long answer, written slowly.\n\nLine 27 of a long answer, written slowly.\n\nLine 28 of a long answer, written slowly.\n\nLine 29 of a long answer, written slowly.\n\nLine 30 of a long answer, written slowly.\n\nLine 31 of a long answer, written slowly.\n\nLine 32 of a long answer, written slowly.\n\nLine 33 of a long answer, written slowly.\n\nLine 34 of a long answer, written slowly.\n\nLine 35 of a long answer, written slowly.\n\nLine 36 of a long answer, written slowly.\n\nLine 37 of a long answer, written slowly.\n\nLine 38 of a long answer, written slowly.\n\nLine 39 of a long answer, written slowly.\n\nLine 40 of a long answer, written slowly.\n\nLine 41 of a long answer, written slowly.\n\nLine 42 of a long answer, written slowly.\n\nLine 43 of a long answer, written slowly.\n\nLine 44 of a long answer, written slowly.\n\nLine 45 of a long answer, written slowly.\n\nLine 46 of a long answer, written slowly.\n\nLine 47 of a long answer, written slowly.\n\nLine 48 of a long answer, written slowly.\n\nLine 49 of a long answer, written slowly.\n\nLine 50 of a long answer, written slowly.\n\nLine 51 of a long answer, written slowly.\n\nLine 52 of a long answer, written slowly.\n\nLine 53 of a long answer, written slowly.\n\nLine 54 of a long answer, written slowly.\n\nLine 55 of a long answer, written slowly.\n\nLine 56 of a long answer, written slowly.\n\nLine 57 of a long answer, written slowly.\n\nLine 58 of a long answer, written slowly.\n\nLine 59 of a long answer, written slowly.\n\nLine 60 of a long answer, written slowly.\n\nLine 61 of a long answer, written slowly.\n\nLine 62 of a long answer, written slowly.\n\nLine 63 of a long answer, written slowly.\n\nLine 64 of a long answer, written slowly.",
+   "ends": true
+  },
+  {
+   "id": "7375.0",
+   "type": "user",
+   "at": 1798604325143,
+   "text": "one\n\ntwo words here that go on and on, by sea and then on foot over the hill and through the long tunnel to the shop where they weigh\n\nthree\n\nfour\nlines",
+   "files": []
+  },
+  {
+   "id": "7709.0",
+   "type": "text",
+   "at": 1798604325148,
+   "text": "You said: lines",
+   "ends": true
+  },
+  {
+   "id": "8013.0",
+   "type": "user",
+   "at": 1798604337389,
+   "text": "tool:invoke_agent {\"agent_name\":\"codebase_investigator\",\"prompt\":\"say:The shop sells parcels.\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "8291.0",
+   "at": 1798604337396,
+   "name": "invoke_agent",
+   "summary": "codebase_investigator: say:The shop sells parcels.",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "11660.0",
+   "type": "text",
+   "at": 1798604337465,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "12048.0",
+   "type": "user",
+   "at": 1798604353287,
+   "text": "tool:run_shell_command {\"command\":\"echo out; ls /nowhere; exit 3\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "12293.0",
+   "at": 1798604353294,
+   "name": "run_shell_command",
+   "summary": "echo out; ls /nowhere; exit 3",
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "16415.0",
+   "type": "text",
+   "at": 1798604355003,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "16803.0",
+   "type": "user",
+   "at": 1798604357098,
+   "text": "tool:write_file {\"file_path\":\"notes/new.md\",\"content\":\"# New\\u000a\\u000aA line.\\u000a\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "17076.0",
+   "at": 1798604357105,
+   "name": "write_file",
+   "summary": "notes/new.md",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "19746.0",
+   "type": "text",
+   "at": 1798604366586,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "type": "files",
+   "id": "19746.2f",
+   "at": 1798604366586,
+   "changed": [
+    "/home/sam/shop/notes/new.md"
+   ],
+   "added": [
+    "/home/sam/shop/notes/new.md"
+   ],
+   "lines": [
+    {
+     "added": 3,
+     "removed": 0
+    }
+   ]
+  },
+  {
+   "id": "20134.0",
+   "type": "user",
+   "at": 1798604369237,
+   "text": "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"price = 3\",\"new_string\":\"price = 4\",\"instruction\":\"Raise\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "20434.0",
+   "at": 1798604369245,
+   "name": "replace",
+   "summary": "price.ts",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "25140.0",
+   "type": "text",
+   "at": 1798604370855,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "type": "files",
+   "id": "25140.2f",
+   "at": 1798604370855,
+   "changed": [
+    "/home/sam/shop/price.ts"
+   ],
+   "lines": [
+    {
+     "added": 1,
+     "removed": 1
+    }
+   ]
+  },
+  {
+   "id": "25528.0",
+   "type": "user",
+   "at": 1798604373507,
+   "text": "tool:write_todos {\"todos\":[{\"description\":\"Weigh\",\"status\":\"completed\"},{\"description\":\"Sail\",\"status\":\"in_progress\"}]}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "25840.0",
+   "at": 1798604373511,
+   "name": "write_todos",
+   "summary": "write_todos",
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "27961.0",
+   "type": "text",
+   "at": 1798604373523,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "28349.0",
+   "type": "user",
+   "at": 1798604375942,
+   "text": "tool:update_topic {\"title\":\"Shipping\",\"summary\":\"We ship.\",\"strategic_intent\":\"Send the parcels off\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "28637.0",
+   "at": 1798604375951,
+   "name": "update_topic",
+   "summary": "Shipping: Send the parcels off",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "30905.0",
+   "type": "text",
+   "at": 1798604375971,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "31293.0",
+   "type": "user",
+   "at": 1798604981854,
+   "text": "tool:ask_user {\"questions\":[{\"question\":\"Which way?\",\"header\":\"Route\",\"type\":\"choice\",\"options\":[{\"label\":\"By sea\",\"description\":\"Slow\"},{\"label\":\"Over the hill\",\"description\":\"Fast\"},{\"label\":\"By air\",\"description\":\"Loud\"}]}]}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "31735.0",
+   "at": 1798604981864,
+   "name": "ask_user",
+   "summary": "Which way?",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "33987.0",
+   "type": "text",
+   "at": 1798604985945,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "34375.0",
+   "type": "user",
+   "at": 1798604995261,
+   "text": "tool:ask_user {\"questions\":[{\"question\":\"Which **parts** does `the shop` need?\\u000a\\u000a- the scale\\u000a- the till\",\"header\":\"Parts\",\"type\":\"choice\",\"multiSelect\":true,\"placeholder\":\"Something else\",\"options\":[{\"label\":\"Scale\",\"description\":\"To weigh\"},{\"label\":\"Till\",\"description\":\"To pay\"},{\"label\":\"Door\",\"description\":\"To come in\"}]},{\"question\":\"What is the shop called?\",\"header\":\"Name\",\"type\":\"text\",\"placeholder\":\"e.g. The Tunnel\"},{\"question\":\"Open on Sunday?\",\"header\":\"Sunday\",\"type\":\"yesno\"}]}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "35136.0",
+   "at": 1798604995266,
+   "name": "ask_user",
+   "summary": "Which **parts** does `the shop` need?",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "38693.0",
+   "type": "text",
+   "at": 1798605002677,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "39081.0",
+   "type": "user",
+   "at": 1798605004707,
+   "text": "tool:ask_user {\"questions\":[{\"question\":\"Which **parts** does `the shop` need?\\u000a\\u000a- the scale\\u000a- the till\",\"header\":\"Parts\",\"type\":\"choice\",\"multiSelect\":true,\"placeholder\":\"Something else\",\"options\":[{\"label\":\"Scale\",\"description\":\"To weigh\"},{\"label\":\"Till\",\"description\":\"To pay\"},{\"label\":\"Door\",\"description\":\"To come in\"}]},{\"question\":\"What is the shop called?\",\"header\":\"Name\",\"type\":\"text\",\"placeholder\":\"e.g. The Tunnel\"},{\"question\":\"Open on Sunday?\",\"header\":\"Sunday\",\"type\":\"yesno\"}]}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "39842.0",
+   "at": 1798605004713,
+   "name": "ask_user",
+   "summary": "Which **parts** does `the shop` need?",
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "42379.0",
+   "type": "note",
+   "at": 1798605014101,
+   "text": "Request cancelled.",
+   "of": "stop"
+  }
+ ],
+ "shown": [
+  "one",
+  "You said: one",
+  "two words here that go on and on, by sea and then on foot over the hill and through the long tunnel to the shop where they weigh",
+  "You said: two words here that go on and on, by sea and then on foot over the hill and through the long tunnel to the shop where they weigh",
+  "three",
+  "You said: three",
+  "four",
+  "lines",
+  "You said: lines",
+  "slow:16",
+  "Line 1 of a long answer, written slowly.",
+  "Line 2 of a long answer, written slowly.",
+  "Line 3 of a long answer, written slowly.",
+  "Line 4 of a long answer, written slowly.",
+  "Line 5 of a long answer, written slowly.",
+  "Line 6 of a long answer, written slowly.",
+  "Line 7 of a long answer, written slowly.",
+  "Line 8 of a long answer, written slowly.",
+  "Line 9 of a long answer, written slowly.",
+  "Line 10 of a long answer, written slowly.",
+  "Line 11 of a long answer, written slowly.",
+  "Line 12 of a long answer, written slowly.",
+  "Line 13 of a long answer, written slowly.",
+  "Line 14 of a long answer, written slowly.",
+  "Line 15 of a long answer, written slowly.",
+  "Line 16 of a long answer, written slowly.",
+  "Line 17 of a long answer, written slowly.",
+  "Line 18 of a long answer, written slowly.",
+  "Line 19 of a long answer, written slowly.",
+  "Line 20 of a long answer, written slowly.",
+  "Line 21 of a long answer, written slowly.",
+  "Line 22 of a long answer, written slowly.",
+  "Line 23 of a long answer, written slowly.",
+  "Line 24 of a long answer, written slowly.",
+  "Line 25 of a long answer, written slowly.",
+  "Line 26 of a long answer, written slowly.",
+  "Line 27 of a long answer, written slowly.",
+  "Line 28 of a long answer, written slowly.",
+  "Line 29 of a long answer, written slowly.",
+  "Line 30 of a long answer, written slowly.",
+  "Line 31 of a long answer, written slowly.",
+  "Line 32 of a long answer, written slowly.",
+  "Line 33 of a long answer, written slowly.",
+  "Line 34 of a long answer, written slowly.",
+  "Line 35 of a long answer, written slowly.",
+  "Line 36 of a long answer, written slowly.",
+  "Line 37 of a long answer, written slowly.",
+  "Line 38 of a long answer, written slowly.",
+  "Line 39 of a long answer, written slowly.",
+  "Line 40 of a long answer, written slowly.",
+  "Line 41 of a long answer, written slowly.",
+  "Line 42 of a long answer, written slowly.",
+  "Line 43 of a long answer, written slowly.",
+  "Line 44 of a long answer, written slowly.",
+  "Line 45 of a long answer, written slowly.",
+  "Line 46 of a long answer, written slowly.",
+  "Line 47 of a long answer, written slowly.",
+  "Line 48 of a long answer, written slowly.",
+  "Line 49 of a long answer, written slowly.",
+  "Line 50 of a long answer, written slowly.",
+  "Line 51 of a long answer, written slowly.",
+  "Line 52 of a long answer, written slowly.",
+  "Line 53 of a long answer, written slowly.",
+  "Line 54 of a long answer, written slowly.",
+  "Line 55 of a long answer, written slowly.",
+  "Line 56 of a long answer, written slowly.",
+  "Line 57 of a long answer, written slowly.",
+  "Line 58 of a long answer, written slowly.",
+  "Line 59 of a long answer, written slowly.",
+  "Line 60 of a long answer, written slowly.",
+  "Line 61 of a long answer, written slowly.",
+  "Line 62 of a long answer, written slowly.",
+  "Line 63 of a long answer, written slowly.",
+  "Line 64 of a long answer, written slowly.",
+  "one",
+  "two words here that go on and on, by sea and then on foot over the hill and through the long tunnel to the shop where they weigh",
+  "three",
+  "four",
+  "lines",
+  "You said: lines",
+  "tool:invoke_agent {\"agent_name\":\"codebase_investigator\",\"prompt\":\"say:The shop sells parcels.\"}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:run_shell_command {\"command\":\"echo out; ls /nowhere; exit 3\"}",
+  "echo out; ls /nowhere; exit 3",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:write_file {\"file_path\":\"notes/new.md\",\"content\":\"# New\\u000a\\u000aA line.\\u000a\"}",
+  "notes/new.md",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"price = 3\",\"new_string\":\"price = 4\",\"instruction\":\"Raise\"}",
+  "price.ts",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:write_todos {\"todos\":[{\"description\":\"Weigh\",\"status\":\"completed\"},{\"description\":\"Sail\",\"status\":\"in_progress\"}]}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:update_topic {\"title\":\"Shipping\",\"summary\":\"We ship.\",\"strategic_intent\":\"Send the parcels off\"}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:ask_user {\"questions\":[{\"question\":\"Which way?\",\"header\":\"Route\",\"type\":\"choice\",\"options\":[{\"label\":\"By sea\",\"description\":\"Slow\"},{\"label\":\"Over the hill\",\"description\":\"Fast\"},{\"label\":\"By air\",\"description\":\"Loud\"}]}]}",
+  "Which way?",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:ask_user {\"questions\":[{\"question\":\"Which **parts** does `the shop` need?\\u000a\\u000a- the scale\\u000a- the till\",\"header\":\"Parts\",\"type\":\"choice\",\"multiSelect\":true,\"placeholder\":\"Something else\",\"options\":[{\"label\":\"Scale\",\"description\":\"To weigh\"},{\"label\":\"Till\",\"description\":\"To pay\"},{\"label\":\"Door\",\"description\":\"To come in\"}]},{\"question\":\"What is the shop called?\",\"header\":\"Name\",\"type\":\"text\",\"placeholder\":\"e.g. The Tunnel\"},{\"question\":\"Open on Sunday?\",\"header\":\"Sunday\",\"type\":\"yesno\"}]}",
+  "Which **parts** does `the shop` need?",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:ask_user {\"questions\":[{\"question\":\"Which **parts** does `the shop` need?\\u000a\\u000a- the scale\\u000a- the till\",\"header\":\"Parts\",\"type\":\"choice\",\"multiSelect\":true,\"placeholder\":\"Something else\",\"options\":[{\"label\":\"Scale\",\"description\":\"To weigh\"},{\"label\":\"Till\",\"description\":\"To pay\"},{\"label\":\"Door\",\"description\":\"To come in\"}]},{\"question\":\"What is the shop called?\",\"header\":\"Name\",\"type\":\"text\",\"placeholder\":\"e.g. The Tunnel\"},{\"question\":\"Open on Sunday?\",\"header\":\"Sunday\",\"type\":\"yesno\"}]}",
+  "Which **parts** does `the shop` need?"
+ ],
+ "before": "1566",
+ "after": "50235,50235,0-1798604269689",
+ "runs": {
+  "model": {
+   "id": "gemini-3.8-flash",
+   "name": "gemini-3.8-flash"
+  },
+  "context": {
+   "used": 1200,
+   "window": 1048576
+  }
+ },
+ "over": true
+}

@@ -4,20 +4,29 @@ import { claude } from "./claude/agent.ts";
 import { codex } from "./codex/agent.ts";
 import { copilot } from "./copilot/agent.ts";
 import { cursor } from "./cursor/agent.ts";
+import { devin } from "./devin/agent.ts";
+import { gemini } from "./gemini/agent.ts";
+import { gjc } from "./gjc/agent.ts";
 import { grok } from "./grok/agent.ts";
 import { hermes } from "./hermes/agent.ts";
+import { kimi } from "./kimi/agent.ts";
+import { muse } from "./muse/agent.ts";
 import { omo } from "./omo/agent.ts";
 import { omp } from "./omp/agent.ts";
 import { opencode } from "./opencode/agent.ts";
 import { pi } from "./pi/agent.ts";
 
 /** Every agent with a folder here: a new one is its folder and its line. */
-export const AGENTS: readonly Agent[] = [claude, codex, cursor, copilot, grok, agy, opencode, pi, omp, omo, hermes];
+export const AGENTS: readonly Agent[] = [claude, codex, cursor, copilot, grok, agy, opencode, pi, omp, omo, hermes, devin, gjc, kimi, muse, gemini];
 
 const byName = new Map(AGENTS.flatMap((agent) => [agent.id, ...agent.reportedAs ?? []].map((name) => [name, agent] as const)));
 
-/** Whether a program of this name is an agent known here. */
-export const isAgent = (name: string): boolean => byName.has(name);
+/** The word by which the agent goes whose program is in front, before that says anything of itself. */
+export function inFront({ name, argv }: { name?: string | null | undefined; argv?: readonly string[] | null | undefined }): string | null {
+  if (name && byName.has(name)) return name;
+  const file = argv?.[0]?.split(/[\\/]/).at(-1);
+  return file ? AGENTS.find(({ program }) => program?.test(file))?.id ?? null : null;
+}
 
 /** The folder of the agent a runtime calls `name`, where there is one. */
 export const agentOf = (name: string): Agent | undefined => byName.get(name);
@@ -36,10 +45,16 @@ export function whoRuns(agent: Agent, programs: readonly (readonly string[])[]):
   return null;
 }
 
-/** Whether that agent might run it in its shell, whatever is put before it. */
-export const mayRun = (agent: Agent | null | undefined, text: string): boolean => agent?.shell === undefined && /^\s*!/.test(text);
+/** The agent that these words of a terminal's title are of, where its program tells no runtime of itself: only what runs there proves it. */
+export const titledAs = (title: string): Agent | undefined => AGENTS.find(({ unreported }) => unreported?.says(title) !== undefined);
+/** The agent that runs by this command, where its program tells no runtime of itself. */
+export const unreportedIn = (argv: readonly string[]): Agent | undefined => AGENTS.find(({ unreported }) => unreported?.runs(argv));
+
+const isRun = (agent: Agent | null | undefined, text: string): boolean => (agent?.signs ?? /^\s*!/).test(text);
+/** Whether that agent might run it itself, whatever is put before it. */
+export const mayRun = (agent: Agent | null | undefined, text: string): boolean => agent?.shell === undefined && isRun(agent, text);
 /** A message for that agent as it is typed: one that begins with "!" is words as well, and no command for the shell. */
-export const asWords = (agent: Agent | null | undefined, text: string): string => agent?.shell && /^\s*!/.test(text) ? agent.shell + text.trimStart() : text;
+export const asWords = (agent: Agent | null | undefined, text: string): string => agent?.shell && isRun(agent, text) ? agent.shell + text.trimStart() : text;
 
 /** The agent a runtime calls `name`; one without a folder keeps the runtime's word. */
 export function agentNamed(name: string): { id: string; name: string } {

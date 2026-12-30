@@ -4,7 +4,10 @@
  *
  * Its own file: the browser imports the value, and packages/protocol/protocol.ts reads `process.env` as it loads.
  */
-export const SUPPORTED_AGENT_KINDS: ReadonlySet<string> = new Set(["claude", "codex", "omp", "omo", "pi", "opencode", "grok", "hermes", "agy", "letta", "dsh-tui"]);
+const PICKED: Readonly<Record<string, true>> = {
+  claude: true, codex: true, omp: true, omo: true, pi: true, opencode: true, grok: true, hermes: true, agy: true, devin: true, gjc: true, kimi: true, muse: true, gemini: true, letta: true, "dsh-tui": true,
+};
+export const SUPPORTED_AGENT_KINDS: ReadonlySet<string> = new Set(Object.keys(PICKED));
 
 /**
  * herdr's custom agents that launch an agent Ovis reads under a name of their own: gentle-shell runs pi

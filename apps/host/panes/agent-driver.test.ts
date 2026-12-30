@@ -155,8 +155,8 @@ it("uses one transcript reader for history and live output, and only the agent's
 
 it("exposes only implemented operations and keeps unsupported sends off native channels", () => {
   for (const name of SUPPORTED_AGENT_KINDS) {
-    const driver = agentDriver(name);
-    expect([driver.stream, driver.page].filter(Boolean).length, name).toBe(name === "letta" ? 0 : 1);
+    const driver = agentDriver(name), unread = ["letta", "devin", "gjc", "kimi", "muse", "gemini"].includes(name);
+    expect([driver.stream, driver.page].filter(Boolean).length, name).toBe(unread ? 0 : 1);
     expect(Boolean(driver.model), name).toBe(["claude", "codex", "pi", "omo", "agy"].includes(name));
   }
   for (const name of ["constructor", "__proto__", "toString", "other", "letta", "prime-agent"]) {

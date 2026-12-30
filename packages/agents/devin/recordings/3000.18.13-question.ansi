@@ -1,0 +1,40 @@
+ [0m[38;2;74;222;128m✓[0m sleep 9; echo two[0m[38;2;128;128;128m · Running in background shell c10464[0m
+
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mAlso say bye at the end[0m[48;2;30;30;30m                                                                               [0m[38;2;128;128;128m[48;2;30;30;30m12:45[0m[48;2;30;30;30m [0m
+
+ [0m[38;2;248;81;73m✗[0m get_output(command="", shell_id="c10464", timeout=10000)[0m[38;2;128;128;128m · Tool 'get_output' validation failed: Failed to [0m…
+ [0m[38;2;74;222;128m✓[0m Read shell [0m[38;2;128;128;128mc10464[0m
+
+ Done, bye
+
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mMake a todo list of two steps with your todo tool: Fix the price, Add b.ts. Then use your edit tool [0m[48;2;30;30;30m  [0m[38;2;128;128;128m[48;2;30;30;30m12:45[0m[48;2;30;30;30m [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mto change 3 to 4 in price.ts, and your write tool to create b.ts with the one line 'export const b = [0m[48;2;30;30;30m       [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30m1;'. Keep the todos up to date. Then say done[0m[48;2;30;30;30m                                                               [0m
+
+ [0m[38;2;74;222;128m● [0mUpdated todo list [0m[38;2;128;128;128m(2 items)[0m
+ [0m[38;2;72;72;72m│[0m [0m[38;2;255;209;102m●[0m 1. Fix the price
+ [0m[38;2;72;72;72m└[0m [0m[38;2;128;128;128m○[0m 2. Add b.ts
+
+ [0m[38;2;74;222;128m✓[0m Edited [0m[38;2;128;128;128m./price.ts[0m[38;2;74;222;128m +1[0m[38;2;248;81;73m -1[0m
+ [0m[38;2;74;222;128m✓[0m Wrote [0m[38;2;128;128;128m./b.ts[0m[38;2;74;222;128m +1[0m
+
+ [0m[38;2;74;222;128m● [0mUpdated todo list [0m[38;2;128;128;128m(2 items)[0m
+ [0m[38;2;72;72;72m│[0m [0m[38;2;74;222;128m✓[0m 1. Fix the price
+ [0m[38;2;72;72;72m└[0m [0m[38;2;74;222;128m✓[0m 2. Add b.ts
+
+ Done
+
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mAsk me with your question tool, one call with two questions. First 'Which color should the shop door [0m[48;2;30;30;30m [0m[38;2;128;128;128m[48;2;30;30;30m12:46[0m[48;2;30;30;30m [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mhave?' with the options Red (warm and loud) and Blue (cool and calm). Second 'Which toppings do we [0m[48;2;30;30;30m         [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30msell?' where several may be chosen: Nuts, Cream, Fruit. Then repeat my answers in one line[0m[48;2;30;30;30m                  [0m
+
+  [0m[38;2;108;182;255mDoor color[0m [0m[38;2;128;128;128m·[0m [0m[38;2;128;128;128mToppings[0m [0m[38;2;128;128;128m›[0m [0m[1m[38;2;238;238;238mWhich color should the shop door have?[0m
+
+[0m[38;2;168;168;168m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30m1[0m[48;2;30;30;30m [0m[1m[38;2;238;238;238m[48;2;30;30;30mRed[0m[48;2;30;30;30m                                                                                                       [0m
+[0m[38;2;168;168;168m┃[0m[48;2;30;30;30m   [0m[38;2;128;128;128m[48;2;30;30;30mwarm and loud[0m[48;2;30;30;30m                                                                                             [0m
+  [0m[38;2;128;128;128m2[0m Blue
+    [0m[38;2;128;128;128mcool and calm[0m
+    Other
+    [0m[38;2;128;128;128mtype your own[0m
+
+[0m[38;2;128;128;128m↑↓[0m [0m[38;2;128;128;128mselect[0m [0m[38;2;128;128;128m·[0m [0m[38;2;128;128;128m↵[0m [0m[38;2;128;128;128mconfirm[0m [0m[38;2;128;128;128m·[0m [0m[38;2;128;128;128m←→[0m [0m[38;2;128;128;128mswitch question[0m [0m[38;2;128;128;128m·[0m [0m[38;2;220;220;170m?[0m [0m[38;2;220;220;170mhelp me out[0m [0m[38;2;128;128;128m·[0m [0m[38;2;128;128;128mesc[0m [0m[38;2;128;128;128mcancel[0m[0m

@@ -10,7 +10,7 @@ export type Window = Limit["windows"][number];
 export interface Account extends Limit { pc: string | null; off: boolean }
 
 /** What people know the service of an agent by. */
-const NAMES: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex", cursor: "Cursor", copilot: "GitHub Copilot", grok: "Grok", agy: "Antigravity", opencode: "OpenCode" };
+const NAMES: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex", cursor: "Cursor", copilot: "GitHub Copilot", grok: "Grok", agy: "Antigravity", opencode: "OpenCode", devin: "Devin", kimi: "Kimi" };
 export const serviceOf = (agent: string): string => NAMES[agent] ?? agent;
 
 export const SORTS = ["manual", "remaining", "used"] as const;

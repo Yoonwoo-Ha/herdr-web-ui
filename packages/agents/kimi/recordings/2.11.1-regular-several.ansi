@@ -1,0 +1,40 @@
+ [0m[38;2;79;168;255m│[0m  [0m[1m[38;2;136;136;136mVersion:   [0m2.11.1                                                                                       [0m[38;2;79;168;255m│[0m
+ [0m[38;2;79;168;255m│[0m                                                                                                          [0m[38;2;79;168;255m│[0m
+ [0m[38;2;79;168;255m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+ 
+ [0m[1m[38;2;79;168;255m✦ K2.8 Preview & K2.7 Code Highspeed[0m [0m[1m[38;2;245;245;245mwill retire on 2027-01-12 at 20:00 (UTC+8)[0m
+   [0m[38;2;136;136;136mRun /model to select another available model before then[0m
+ 
+   [0m[38;2;136;136;136mNo session yet — one will be created on your first message.[0m                                               
+ 
+ [0m[1m[38;2;255;203;107m❯ Which way do the parcels go?[0m
+ 
+ [0m[38;2;224;224;224m● [0mBy boat, once the tide is high.
+ 
+ [0m[1m[38;2;255;203;107m❯ Clean up and run the tests[0m
+ 
+ [0m[38;2;232;84;84m✗ [0m[1m[38;2;232;84;84mRan a command[0m[2m · $ npm test -- --runInBand && rm -rf dist[0m
+   [0m[38;2;232;84;84mTool "Bash" was not run because the user rejected the approval request.[0m                                   
+ 
+   [0m[38;2;245;245;245mRejected: Running: npm test -- --runInBand && rm -rf dist[0m                                                 
+ 
+ [0m[38;2;224;224;224m● [0mThen I leave it as it is.
+ 
+ [0m[1m[38;2;255;203;107m❯ And what goes along?[0m
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m[38;2;79;168;255m question[0m
+ 
+  [0m[38;2;78;200;126m(✓) Way[0m  [0m[1m[38;2;224;224;224m[48;2;79;168;255m Load [0m  [0m[38;2;136;136;136m Submit [0m
+ 
+ [0m[38;2;79;168;255m ? What goes along? Choose all that fit.[0m
+ 
+ [0m[38;2;79;168;255m  [ ] Letters[0m
+ [0m[38;2;136;136;136m        Every day[0m
+ [0m[38;2;136;136;136m  [ ] Parcels[0m
+ [0m[38;2;136;136;136m        Up to ten kilos each[0m
+ [0m[38;2;136;136;136m  [ ] Other[0m
+ 
+ [0m[38;2;136;136;136m  ↑↓ select  1-3 / ↵ toggle  ←/→/tab switch  esc cancel[0m
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[38;2;224;224;224mDeep Sea thinking: high[0m  [0m[38;2;136;136;136m~/shop[0m  [0m[38;2;136;136;136mmain [±][0m                                               [0m[38;2;107;107;107m/help: show commands[0m
+                                                                                        [0m[38;2;224;224;224mcontext: 8% (9k/125k)[0m[0m

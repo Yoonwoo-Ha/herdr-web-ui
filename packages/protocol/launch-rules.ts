@@ -193,6 +193,10 @@ export const AGENT_PERMISSIONS: Readonly<Record<string, AgentPermission>> = {
   opencode: { kind: "switch", args: ["--auto"] }, // 2.2.2
   grok: { kind: "modes", flag: "--permission-mode", modes: ["default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan"], skip: "bypassPermissions" }, // 1.0.92
   agy: { kind: "switch", args: ["--dangerously-skip-permissions"] }, // 1.5.20
+  devin: { kind: "modes", flag: "--permission-mode", modes: ["auto", "accept-edits", "smart", "dangerous"], skip: "dangerous" }, // 3000.12.43
+  gemini: { kind: "modes", flag: "--approval-mode", modes: ["default", "auto_edit", "yolo", "plan"], skip: "yolo" }, // 0.74.1
+  kimi: { kind: "switch", args: ["--auto"] }, // 2.8.1: Never Ask mode
+  muse: { kind: "modes", flag: "--approval-mode", modes: ["untrusted", "on-request", "never"], skip: "never" }, // 1.5.5
   omp: { kind: "modes", flag: "--approval-mode", modes: ["always-ask", "always-ask-cached", "write", "yolo"], skip: "yolo" }, // 18.14.0
   omo: { kind: "modes", flag: "--permission-preset", modes: ["ask", "read-only", "auto", "accept-edits", "workspace", "full-access"], skip: "full-access" }, // 5.1.86
   droid: { kind: "modes", flag: "--auto", modes: ["low", "medium", "high"], skip: "high" }, // 1.9.0

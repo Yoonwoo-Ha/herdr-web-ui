@@ -1,0 +1,29 @@
+{
+ "question": {
+  "text": "Would you like to run the following command?",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow this stage once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Always allow in this workspace: git log ...",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Abort the entire command",
+    "detail": null
+   }
+  ],
+  "about": "git log --oneline --decorate --graph --all --since=2020-01-01 --until=2026-12-30 --author=sam -- packages/agents/muse && ls\n\nCurrent argv: [\"git\",\"log\",\"--oneline\",\"--decorate\",\"--graph\",\"--all\",\"--since=2020-01-01\",\"--until=2026-12-30\",\"--author=sam\",\"--\",\"packages/agents/muse\"]",
+  "command": "git log --oneline --decorate --graph --all --since=2020-01-01 --until=2026-12-30 --author=sam -- packages/agents/muse && ls",
+  "place": "1/2"
+ },
+ "input": null,
+ "suggestion": null
+}

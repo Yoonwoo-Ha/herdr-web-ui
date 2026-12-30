@@ -122,7 +122,7 @@ it("gives each agent a message that begins with the sign of its shell as words, 
   const unseen = pane("claude", () => draft.replace("leftover 글", ""), undefined, undefined, { key: 0, look: 0, runs: "sh" });
   expect([await unseen.message("!ls"), unseen.typed]).toEqual(["refused", []]);
   // those with the sign that nobody sees cut the blank off, and OpenCode runs nothing that is put in at once
-  expect(Object.fromEntries(AGENTS.map(({ id, shell }) => [id, shell]))).toEqual({ claude: " ", codex: " ", agy: " ", grok: " ", opencode: "", pi: "\u200b", omo: "\u200b", omp: "\u200b", hermes: "\u200b", copilot: "\u200b", cursor: undefined });
+  expect(Object.fromEntries(AGENTS.map(({ id, shell }) => [id, shell]))).toEqual({ claude: " ", codex: " ", agy: " ", grok: " ", opencode: "", pi: "\u200b", omo: "\u200b", omp: "\u200b", hermes: "\u200b", copilot: "\u200b", cursor: undefined, devin: "", gjc: "\u200b", kimi: " ", muse: " ", gemini: "" });
   // of any other nobody knows whether it runs that: it is told so, and nothing is typed. Other words go
   for (const id of ["cursor", "newcomer"]) {
     const other = pane(id, () => ""), receipt = await other.talk.message("p", { request: crypto.randomUUID(), text: "\n !ls", files: [], conversation: null });

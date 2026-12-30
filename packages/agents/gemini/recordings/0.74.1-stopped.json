@@ -1,0 +1,202 @@
+{
+ "entries": [
+  {
+   "id": "1032.0",
+   "type": "user",
+   "at": 1798602202938,
+   "text": "second say:New talk.",
+   "files": []
+  },
+  {
+   "id": "1227.0",
+   "type": "text",
+   "at": 1798602202944,
+   "text": "New talk.",
+   "ends": true
+  },
+  {
+   "id": "1525.0",
+   "type": "user",
+   "at": 1798602460620,
+   "text": "slow:12",
+   "files": []
+  },
+  {
+   "id": "1707.0",
+   "type": "note",
+   "at": 1798602463636,
+   "text": "Request cancelled.",
+   "of": "stop"
+  },
+  {
+   "id": "2137.0",
+   "type": "user",
+   "at": 1798602463668,
+   "text": "wait for me",
+   "files": []
+  },
+  {
+   "id": "2323.0",
+   "type": "text",
+   "at": 1798602463672,
+   "text": "You said: wait for me",
+   "ends": true
+  },
+  {
+   "id": "2633.0",
+   "type": "user",
+   "at": 1798602486535,
+   "text": "slow:5",
+   "files": []
+  },
+  {
+   "id": "2814.0",
+   "type": "note",
+   "at": 1798602488614,
+   "text": "Request cancelled.",
+   "of": "stop"
+  },
+  {
+   "id": "3318.0",
+   "type": "note",
+   "at": 1798602491308,
+   "text": "You said: Critically evaluate the <state_snapshot> you just generated. Did you omit any specific technical details, file paths, tool results, or user constraints mentioned in the history? If anything is missing",
+   "of": "summary"
+  },
+  {
+   "id": "4497.0",
+   "type": "user",
+   "at": 1798602494816,
+   "text": "after compress",
+   "files": []
+  },
+  {
+   "id": "4686.0",
+   "type": "text",
+   "at": 1798602494819,
+   "text": "You said: after compress",
+   "ends": true
+  },
+  {
+   "id": "4999.0",
+   "type": "user",
+   "at": 1798602514379,
+   "text": "third message",
+   "files": []
+  },
+  {
+   "id": "5187.0",
+   "type": "text",
+   "at": 1798602514383,
+   "text": "You said: third message",
+   "ends": true
+  },
+  {
+   "id": "6367.0",
+   "type": "user",
+   "at": 1798602558271,
+   "text": "note:Let me look. tool:run_shell_command {\"command\":\"ls -la && echo done > made.txt\",\"description\":\"List files and make one\"}",
+   "files": []
+  },
+  {
+   "id": "6675.0",
+   "type": "text",
+   "at": 1798602558277,
+   "text": "Let me look."
+  },
+  {
+   "type": "tool",
+   "id": "6675.1",
+   "at": 1798602558277,
+   "name": "run_shell_command",
+   "summary": "List files and make one",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "12093.0",
+   "type": "text",
+   "at": 1798602592851,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "12481.0",
+   "type": "user",
+   "at": 1798602602066,
+   "text": "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"export const price = 3;\",\"new_string\":\"export const price = 4;\nexport const tax = 0.19;\n// the price of a very long parcel that goes by sea and then on foot over the hill and through the long tunnel to the shop\",\"instruction\":\"Raise the price\"}",
+   "files": []
+  },
+  {
+   "id": "12969.0",
+   "type": "text",
+   "at": 1798602602071,
+   "text": "You said: // the price of a very long parcel that goes by sea and then on foot over the hill and through the long tunnel to the shop\",\"instruction\":\"Raise the price\"}",
+   "ends": true
+  },
+  {
+   "id": "13429.0",
+   "type": "user",
+   "at": 1798602616770,
+   "text": "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"export const price = 3;\",\"new_string\":\"export const price = 4;\\u000aexport const tax = 0.19;\\u000a// the price of a very long parcel that goes by sea and then on foot over the hill and through the long tunnel to the shop\",\"instruction\":\"Raise the price\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "13927.0",
+   "at": 1798602616779,
+   "name": "replace",
+   "summary": "price.ts",
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "18849.0",
+   "type": "note",
+   "at": 1798602630494,
+   "text": "Request cancelled.",
+   "of": "stop"
+  }
+ ],
+ "shown": [
+  "second say:New talk.",
+  "New talk.",
+  "slow:12",
+  "wait for me",
+  "You said: wait for me",
+  "slow:5",
+  "after compress",
+  "You said: after compress",
+  "third message",
+  "You said: third message",
+  "note:Let me look. tool:run_shell_command {\"command\":\"ls -la && echo done > made.txt\",\"description\":\"List files and make one\"}",
+  "Let me look.",
+  "ls -la && echo done > made.txt",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"export const price = 3;\",\"new_string\":\"export const price = 4;",
+  "export const tax = 0.19;",
+  "// the price of a very long parcel that goes by sea and then on foot over the hill and through the long tunnel to the shop\",\"instruction\":\"Raise the price\"}",
+  "You said: // the price of a very long parcel that goes by sea and then on foot over the hill and through the long tunnel to the shop\",\"instruction\":\"Raise the price\"}",
+  "tool:replace {\"file_path\":\"price.ts\",\"old_string\":\"export const price = 3;\",\"new_string\":\"export const price = 4;\\u000aexport const tax = 0.19;\\u000a// the price of a very long parcel that goes by sea and then on foot over the hill and through the long tunnel to the shop\",\"instruction\":\"Raise the price\"}",
+  "price.ts"
+ ],
+ "before": null,
+ "after": "19877,19877,2-1798602199334",
+ "runs": {
+  "model": {
+   "id": "gemini-3.8-flash",
+   "name": "gemini-3.8-flash"
+  },
+  "context": {
+   "used": 1200,
+   "window": 1048576
+  }
+ },
+ "over": true
+}

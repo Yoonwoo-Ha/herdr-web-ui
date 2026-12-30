@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Frictionless onboarding",
+  "about": "GJC checks Codex, Claude, OpenCode, OMP, and OMO directory metadata. Supported session content is analyzed on…",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Analyze supported local evidence",
+    "detail": "GJC checks Codex, Claude, OpenCode, OMP, and OMO directory metadata. Supported session content is analyze…"
+   },
+   {
+    "id": "2",
+    "label": "Which GJC workflow do you want help with?",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "I'm experienced with GJC",
+    "detail": null
+   },
+   {
+    "id": "4",
+    "label": "Later",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

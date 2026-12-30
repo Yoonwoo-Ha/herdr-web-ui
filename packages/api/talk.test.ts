@@ -175,6 +175,15 @@ it("gives an agent at work the keys that queue a message, and those that stop it
   expect(written).toEqual(["p", "p"]);
 }, 10_000);
 
+it("queues words for an agent at work, and hands it a command with Enter where its queue makes words of that", async () => {
+  const working = await recorded("gjc/recordings/0.23.4-working.ansi"), holding = (words: string): string => working.replace(/Type your message.*/, `\x1b[0m${words}${" ".repeat(105 - words.length)} │`);
+  for (const [words, key] of [["and the tests", process.platform === "linux" ? "alt+enter" : "alt+q"], ["/new", "enter"]] as const) {
+    const { message, typed } = pane("gjc", (after) => after === 1 ? holding(words) : working, (after) => ({ status: "working", mark: after > 1 ? "2" : "1" }));
+    await message(words);
+    expect(typed).toEqual([{ text: words }, { key }]);
+  }
+}, 10_000);
+
 it("takes Codex for at work where herdr calls it blocked for a question that it goes on without", async () => {
   const working = await recorded("codex/recordings/0.179.0-aside.ansi"), draft = working.replace("Ask Codex to do anything", "\x1b[0mthe first one");
   const { message, stop, typed } = pane("codex", (after) => after === 1 ? draft : working, (after) => ({ status: "blocked", mark: after > 1 ? "2" : "1" }));

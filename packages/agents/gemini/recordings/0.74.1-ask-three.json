@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Which way?",
+  "about": null,
+  "prose": true,
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "By sea",
+    "detail": "Slow"
+   },
+   {
+    "id": "2",
+    "label": "Over the hill",
+    "detail": "Fast"
+   },
+   {
+    "id": "3",
+    "label": "By air",
+    "detail": "Loud"
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

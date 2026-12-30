@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Drop goal?",
+  "about": "This removes the goal record. Accumulated usage stays in the session log.",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

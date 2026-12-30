@@ -1,0 +1,25 @@
+{
+ "question": {
+  "text": "Which way should the parcels go to the island shop this winter?",
+  "about": null,
+  "topic": "Way",
+  "many": false,
+  "write": true,
+  "optional": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "By boat (Recommended)",
+    "detail": "Slow, cheap, and it carries everything at once, but the harbour closes when the wind is strong"
+   },
+   {
+    "id": "2",
+    "label": "By plane",
+    "detail": "Fast and dear"
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

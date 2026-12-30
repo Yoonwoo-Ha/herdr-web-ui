@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Writing ./b.ts",
+  "about": " 1 +  export const a1 = 1;\n 2 +  export const a2 = 2;\n 3 +  export const a3 = 3;\n 4 +  export const a4 = 4;\n 5 +  export const a5 = 5;\n 6 +  export const a6 = 6;\n 7 +  export const a7 = 7;\n 8 +  export const a8 = 8;\n 9 +  export const a9 = 9;\n10 +  export const a10 = 10;\n11 +  export const a11 = 11;\n12 +  export const a12 = 12;\n13 +  export const a13 = 13;\n14 +  export const a14 = 14;\n15 +  export const a15 = 15;\n16 +  export const a16 = 16;\n17 +  export const a17 = 17;\n18 +  export const a18 = 18;\n19 +  export const a19 = 19;\n20 +  export const a20 = 20;\n21 +  export const a21 = 21;\n22 +  export const a22 = 22;\n23 +  export const a23 = 23;\n24 +  export const a24 = 24;\n25 +  export const a25 = 25;\n26 +  export const a26 = 26;\n27 +  export const a27 = 27;\n28 +  export const a28 = 28;\n29 +  export const a29 = 29;\n30 +  export const a30 = 30;",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow",
+    "detail": "Write(~/shop)"
+   },
+   {
+    "id": "2",
+    "label": "Accept edits mode",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Bypass mode",
+    "detail": null
+   },
+   {
+    "id": "4",
+    "label": "Deny",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

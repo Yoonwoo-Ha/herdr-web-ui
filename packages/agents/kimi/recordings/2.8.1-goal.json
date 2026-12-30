@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Start a goal with approvals on?",
+  "about": "Always Ask mode asks you before Kimi Code runs commands, edits files, or takes other risky actions, and is not suitable for unattended goal work.\n\nYou can go back without losing your command.",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Switch to Never Ask and start",
+    "detail": "Best if you want Kimi Code to keep working while you are away. Tools are approved automatically and questions are skipped; only plans in Plan mode wait for your review."
+   },
+   {
+    "id": "2",
+    "label": "Switch to Ask When Needed and start",
+    "detail": "Tools are approved automatically. Kimi Code may still ask you questions."
+   },
+   {
+    "id": "3",
+    "label": "Start in Always Ask",
+    "detail": "Keep approvals on. Kimi Code will ask before risky actions, so the goal may stop and wait for you."
+   },
+   {
+    "id": "4",
+    "label": "Do not start",
+    "detail": "Return to the input box with your goal command."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

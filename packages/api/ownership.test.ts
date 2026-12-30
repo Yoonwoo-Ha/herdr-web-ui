@@ -1,4 +1,5 @@
 import { expect, it, setSystemTime } from "bun:test";
+import { join } from "node:path";
 import type { Agent, Claim, Records } from "../agents/agent.ts";
 import { AGENTS } from "../agents/index.ts";
 import type { Status } from "../wire/v1.ts";
@@ -54,7 +55,7 @@ function trial(agent: Agent, count: number) {
   return {
     a, b, typed, runtime, calls: () => calls, state: (next: Status) => { status = next; }, prove: (file?: Claim) => { proof = file; },
     quote: () => { terminal = [...shown(a), ...all.slice(1).flatMap(paths)]; },
-    resume: () => { terminal = shown(b); }, restart: () => { pid++; }, restore: () => {
+    shows: (text: string) => { terminal = text.split("\n"); }, resume: () => { terminal = shown(b); }, restart: () => { pid++; }, restore: () => {
       for (const key of ["question", "press", "input", "written", "models", "stop"] as const) if (!(key in original)) delete agent[key];
       Object.assign(agent, original);
     },
@@ -132,6 +133,26 @@ for (const agent of agents) {
     } finally { t.restore(); }
   });
 }
+
+it("shows nothing of the conversation before while Gemini still names that over the empty screen of a new one, and has the new one with its first words", async () => {
+  const agent = AGENTS.find(({ id }) => id === "gemini")!, t = trial(agent, 2);
+  try {
+    const chats = new Chats(t.runtime);
+    t.prove(t.a);
+    expect((await chats.find("p")).chat).toMatchObject({ record: t.a, sure: true });
+    // its list of what was typed may lack the /clear, where another one wrote it at once
+    const screen = async (name: string): Promise<string> => Bun.stripANSI(await Bun.file(join(import.meta.dir, `../agents/gemini/recordings/0.74.1-${name}.ansi`)).text());
+    t.shows(await screen("first"));
+    expect(await chats.find("p")).toMatchObject({ chat: null, unsaid: true });
+    expect(await chats.read("p")).toMatchObject({ conversation: null, entries: [] });
+    expect([await chats.hasLeft("p", nameOf(t.a)), await chats.hasLeft("p", null)]).toEqual([true, false]);
+    // it asks something before it has answered a word, and its own line is gone
+    t.prove(t.b);
+    t.shows(await screen("ask-filled"));
+    expect((await chats.find("p")).chat).toMatchObject({ record: t.b, sure: true });
+    expect([await chats.hasLeft("p", nameOf(t.b)), await chats.hasLeft("p", nameOf(t.a))]).toEqual([false, true]);
+  } finally { t.restore(); }
+});
 
 it("rejects the last write if the foreground program has gone or changed, even with the same file name", async () => {
   const t = trial(agents[0]!, 2);

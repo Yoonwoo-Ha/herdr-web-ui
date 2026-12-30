@@ -1,0 +1,13 @@
+
+[0m[38;2;127;29;29m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+
+ [0m[1m[38;2;255;106;61mThis session is open in another process[0m                                                                      
+ [0m[38;2;255;106;61mSession 01a2c50d is open for writing in another terminal (pid 1369154).[0m                                      
+ [0m[38;2;255;106;61mOnly one process can write a session at a time.[0m                                                              
+
+ [0m[38;2;255;106;61m❯ Fork into a new session — copy the conversation and continue there[0m                                         
+   [0m[38;2;255;231;220mCancel[0m                                                                                                     
+
+ [0m[38;2;111;71;67mup/down navigate  enter select  esc cancel[0m                                                                   
+
+[0m[38;2;127;29;29m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m[0m[38;2;127;29;29m─[0m[0m

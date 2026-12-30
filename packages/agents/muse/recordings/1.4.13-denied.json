@@ -1,0 +1,143 @@
+{
+ "entries": [
+  {
+   "id": "3225.1",
+   "type": "user",
+   "at": 1792951856443,
+   "text": "Read notes.txt, run sh greet.sh, and run ls missing-folder. Then tell me in one sentence what the notes say.",
+   "files": []
+  },
+  {
+   "id": "3845.0",
+   "type": "thinking",
+   "at": 1792951861441,
+   "text": "Reading notes and executing two shell commands in parallel while planning a concise one-sentence summary of the notes content."
+  },
+  {
+   "id": "4685.0",
+   "type": "text",
+   "at": 1792951861540,
+   "text": "I'll read your notes and run those commands.",
+   "update": true
+  },
+  {
+   "type": "tool",
+   "id": "5436.0",
+   "at": 1792951862449,
+   "name": "read_file",
+   "summary": "notes.txt",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "5436.1",
+   "at": 1792951862449,
+   "name": "bash",
+   "summary": "Run greet script",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "5436.2",
+   "at": 1792951862449,
+   "name": "bash",
+   "summary": "List missing folder",
+   "says": true,
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "8335.0",
+   "type": "thinking",
+   "at": 1792951892677,
+   "text": "Summarizing garden notes into a single concise sentence while noting the user also requested command results."
+  },
+  {
+   "id": "9159.0",
+   "type": "text",
+   "at": 1792951892779,
+   "text": "The notes lay out a garden plan to plant tomatoes in May and water every other day."
+  },
+  {
+   "id": "11958.1",
+   "type": "user",
+   "at": 1792951913971,
+   "text": "Run rm greet.sh to delete the script.",
+   "files": []
+  },
+  {
+   "id": "12508.0",
+   "type": "text",
+   "at": 1792951916489,
+   "text": "Deleting the script now.",
+   "update": true
+  },
+  {
+   "type": "tool",
+   "id": "13240.0",
+   "at": 1792951916871,
+   "name": "bash",
+   "summary": "Delete greet script",
+   "says": true,
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "14862.0",
+   "type": "text",
+   "at": 1792951939048,
+   "text": "I didn't delete [greet.sh](/home/user/garden/greet.sh) — the delete action was rejected, so the file is still there."
+  },
+  {
+   "id": "18641.1",
+   "type": "user",
+   "at": 1792952001507,
+   "text": "Count the lines in notes.txt with wc -l and tell me the number.",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "19217.0",
+   "at": 1792952004155,
+   "name": "bash",
+   "summary": "Count lines in notes",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "21063.0",
+   "type": "text",
+   "at": 1792952012132,
+   "text": "[notes.txt](/home/user/garden/notes.txt) has 3 lines."
+  }
+ ],
+ "shown": [
+  "Read notes.txt, run sh greet.sh, and run ls missing-folder. Then tell me in one sentence what the notes say.",
+  "I'll read your notes and run those commands.",
+  "notes.txt",
+  "sh greet.sh",
+  "ls missing-folder",
+  "The notes lay out a garden plan to plant tomatoes in May and water every other day.",
+  "Run rm greet.sh to delete the script.",
+  "Deleting the script now.",
+  "rm greet.sh",
+  "I didn't delete [greet.sh](/home/user/garden/greet.sh) — the delete action was rejected, so the file is still there.",
+  "Count the lines in notes.txt with wc -l and tell me the number.",
+  "wc -l notes.txt",
+  "[notes.txt](/home/user/garden/notes.txt) has 3 lines."
+ ],
+ "before": null,
+ "after": "23231",
+ "runs": {
+  "model": {
+   "id": "muse-spark-1.2",
+   "name": "muse-spark-1.2"
+  },
+  "over": true
+ },
+ "over": true
+}

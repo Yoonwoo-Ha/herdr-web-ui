@@ -1,0 +1,40 @@
+ 
+   [0m[38;2;245;245;245mRejected: Running: weigh 1 --in kilos     [0m
+ [0m[38;2;245;245;245m--note "parcel number 1" && wei…[0m            
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Three steps, please[0m
+ 
+   [0m[38;2;136;136;136m$ for i in 1 2 3; do…[0m[2m · interrupted[0m
+ 
+   [0m[38;2;245;245;245mRejected: Running: for i in 1 2 3; do[0m     
+ [0m[38;2;245;245;245m  weigh $i[0m                                  
+ [0m[38;2;245;245;245mdone[0m                                        
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Look at the price outside[0m
+ 
+   [0m[38;2;136;136;136mRead /home/sam/outside.ts[0m
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Make it four[0m
+ 
+   [0m[38;2;136;136;136mEditing files[0m
+ 
+ [0m[38;2;232;168;56m────────────────────────────────────────────[0m
+   [0m[1m[38;2;232;168;56m▶[0m [0m[1m[38;2;232;168;56mApply these edits?[0m
+ 
+   [0m[1m[38;2;122;217;155m+1 [0m[1m[38;2;240;133;133m-1 [0m/home/sam/outside.ts                 
+   [0m[38;2;107;107;107m   1 [0m[38;2;232;84;84m- export const price = 3;[0m             
+   [0m[38;2;107;107;107m   1 [0m[38;2;78;200;126m+ export const price = 4;[0m             
+ 
+   [0m[1m[38;2;91;192;190m▶[0m [0m[1m[38;2;91;192;190m1. Approve once[0m
+     [0m[38;2;245;245;245m2. Approve for this session[0m
+     [0m[38;2;245;245;245m3. Reject[0m
+     [0m[38;2;245;245;245m4. Reject with feedback[0m
+ 
+   [0m[38;2;136;136;136m↑/↓ select · 1/2/3/4 choose · ↵ confirm[0m...
+ [0m[38;2;232;168;56m────────────────────────────────────────────[0m[0m

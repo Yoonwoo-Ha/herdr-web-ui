@@ -1066,6 +1066,10 @@ it("goes by the PC alone for what an agent may do without asking, and by this de
   expect([startsWith("claude", {}, { claudeLaunchMode: "auto" }).permission, startsWith("claude", { claudeLaunchMode: "bypassPermissions" }, {}).permission]).toEqual(["auto", "bypassPermissions"]);
   keep({ claudeLaunchMode: "plan", codexLaunchMode: "readOnly", claudeLaunchModel: "opus[1m]" });
   expect([startsWith("claude", {}, { claudeLaunchMode: "bypassPermissions" }).permission, startsWith("codex", undefined, undefined).permission]).toEqual(["plan", "readOnly"]);
+  // where the PC lets it do all, whatever else was chosen on this device lets it do less
+  keep({ agentPermissions: { muse: "on-request", gemini: "auto_edit", devin: "dangerous" } });
+  expect(["muse", "gemini", "devin"].map((agent) => startsWith(agent, {}, { agentPermissions: { muse: "never", gemini: "yolo", devin: "auto" } }).permission)).toEqual(["on-request", "auto_edit", "auto"]);
+  expect(startsWith("muse", {}, { agentPermissions: { muse: "untrusted" } }).permission).toBe("untrusted");
 
   keep({ claudeLaunchMode: "bypassPermissions", codexLaunchMode: "fullAccess", piApprovals: false, agentPermissions: { omp: "yolo" }, claudeLaunchModel: "opus[1m]", restoreLostScreen: false });
   const pc = pcWith({ agentPermissions: { agy: "strict" } });

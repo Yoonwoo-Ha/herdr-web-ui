@@ -1,0 +1,19 @@
+{
+ "question": {
+  "text": "Submit these answers?",
+  "sends": true,
+  "many": false,
+  "write": false,
+  "about": "Parts → Till, a bell, a lamp\nName → The long tunnel\nSunday → No",
+  "back": "shift+tab",
+  "options": [
+   {
+    "id": "1",
+    "label": "Submit answers",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

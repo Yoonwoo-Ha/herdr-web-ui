@@ -1588,8 +1588,10 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
   } },
   "a PC is added over SSH: one this PC knows with a press, what its installer and Tailscale say, and what to run where it is refused": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.dev.sshCandidates = [{ name: "lab", destination: "lab", detail: "me@10.0.0.7", source: "ssh_config" }, { name: "attic", destination: "attic.example.ts.net", detail: "attic.example.ts.net", source: "tailscale" }];
+    bare(pc);
     await open("/settings/environments");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    // among the first of its part: while the browsers start, a slow runner took more than ten seconds to this press
+    await page.getByRole("button", { name: "Add", exact: true }).click({ timeout: 30_000 });
     const sheet = page.getByRole("dialog", { name: "Connect", exact: true });
     await sheet.getByRole("radio", { name: "SSH" }).click();
     const host = sheet.getByRole("textbox", { name: "SSH host" }), connect = sheet.getByRole("button", { name: "Connect", exact: true });

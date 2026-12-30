@@ -1,0 +1,27 @@
+{
+ "question": {
+  "text": "Do you trust the files in this folder?",
+  "about": "Trusting a folder allows Gemini CLI to load its local configurations, including custom commands, hooks, MCP servers, agent skills, and settings. These configurations could execute code on your behalf or change the behavior of the CLI.\n\nThis folder contains:\n  • Commands (1):\n    - there",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Trust folder (shop2)",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Trust parent folder (gemini)",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Don't trust",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

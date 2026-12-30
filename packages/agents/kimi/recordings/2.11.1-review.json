@@ -1,0 +1,19 @@
+{
+ "question": {
+  "text": "Submit these answers?",
+  "sends": true,
+  "many": false,
+  "write": false,
+  "about": "Which way should the parcels go to the island shop this winter?\n→ on foot, over the hill and through the long tunnel to the shop",
+  "options": [
+   {
+    "id": "1",
+    "label": "Submit",
+    "detail": null
+   }
+  ],
+  "back": "left"
+ },
+ "input": null,
+ "suggestion": null
+}

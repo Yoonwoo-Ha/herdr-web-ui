@@ -16,16 +16,21 @@ export const AGENT_PERMISSIONS: Readonly<Record<string, AgentPermission>> = {
   opencode: { kind: "switch", args: ["--auto"] },
   grok: { kind: "modes", flag: "--permission-mode", modes: ["default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan"], skip: "bypassPermissions" },
   agy: { kind: "switch", args: ["--dangerously-skip-permissions"] },
+  devin: { kind: "modes", flag: "--permission-mode", modes: ["auto", "accept-edits", "smart", "dangerous"], skip: "dangerous" },
+  gemini: { kind: "modes", flag: "--approval-mode", modes: ["default", "auto_edit", "yolo", "plan"], skip: "yolo" },
+  kimi: { kind: "switch", args: ["--auto"] },
+  muse: { kind: "modes", flag: "--approval-mode", modes: ["untrusted", "on-request", "never"], skip: "never" },
   omp: { kind: "modes", flag: "--approval-mode", modes: ["always-ask", "always-ask-cached", "write", "yolo"], skip: "yolo" },
   omo: { kind: "modes", flag: "--permission-preset", modes: ["ask", "read-only", "auto", "accept-edits", "workspace", "full-access"], skip: "full-access" },
   droid: { kind: "modes", flag: "--auto", modes: ["low", "medium", "high"], skip: "high" },
   qwen: { kind: "modes", flag: "--approval-mode", modes: ["plan", "default", "auto-edit", "auto", "yolo"], skip: "yolo" },
 };
 
-export const SUPPORTED_AGENT_KINDS: ReadonlySet<string> = new Set(["claude", "codex", "omp", "omo", "pi", "opencode", "grok", "hermes", "agy", "letta", "dsh-tui"]);
+export const SUPPORTED_AGENT_KINDS: ReadonlySet<string> = new Set(["claude", "codex", "omp", "omo", "pi", "opencode", "grok", "hermes", "agy", "devin", "gjc", "kimi", "muse", "gemini", "letta", "dsh-tui"]);
 export const AGENT_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   claude: "Claude Code", codex: "Codex", opencode: "OpenCode", grok: "Grok Build", agy: "Antigravity", qwen: "Qwen Code",
   "prime-agent": "Prime Agent", omp: "Oh My Pi", omo: "OmO", pi: "pi", letta: "Letta Code", droid: "Droid", "dsh-tui": "DeepSeek Harness", hermes: "Hermes",
+  devin: "Devin CLI", gemini: "Gemini CLI", gjc: "Gajae Code", kimi: "Kimi Code", muse: "Muse Code",
 };
 export const agentDisplayName = (kind: string): string => Object.hasOwn(AGENT_DISPLAY_NAMES, kind) ? AGENT_DISPLAY_NAMES[kind]! : kind;
 export const skipPermission = (p: AgentPermission): string => p.kind === "switch" ? PERMISSION_ON : p.skip;
@@ -38,6 +43,9 @@ export const MODEL_CAPABILITIES: Readonly<Record<string, ModelCapability>> = {
   hermes: { model: true, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
   "prime-agent": { model: true, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
   "dsh-tui": { model: false, efforts: ["off", "low", "high", "max"] },
+  gjc: { model: true, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
+  muse: { model: true, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
+  devin: MODEL_ONLY, gemini: MODEL_ONLY, kimi: MODEL_ONLY,
   grok: MODEL_ONLY, omp: MODEL_ONLY, omo: MODEL_ONLY, pi: MODEL_ONLY, letta: MODEL_ONLY, qwen: MODEL_ONLY,
 };
 export const MODEL_ALIASES: Readonly<Record<string, readonly string[]>> = { claude: ["sonnet", "opus", "haiku"] };

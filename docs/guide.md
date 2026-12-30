@@ -183,7 +183,7 @@ Ovis replaces none of them. The terminals it shows from herdr or the Herdr app a
 
 ## Supported agents
 
-Every agent herdr runs shows up with its live status, terminal and alerts. How much of the chat works depends on the agent: all of it for Claude Code; most of it for Codex, omp and omo; part of it for pi, OpenCode, Hermes, Antigravity, Grok and the rest of the table, with fewer prompt cards and extras. Any other agent shows the terminal's text where the chat would be, and the real terminal always works.
+Every agent herdr runs shows up with its live status, terminal and alerts. How much of the chat works depends on the agent: all of it for Claude Code; most of it for Codex, omp and omo; part of it for pi, OpenCode, Hermes, Antigravity, Grok, Devin CLI, Gajae Code, Kimi Code, Muse Code, Gemini CLI and the rest of the table, with fewer prompt cards and extras. Any other agent shows the terminal's text where the chat would be, and the real terminal always works.
 
 The chat view reads the agent's own session files wherever it knows where they are:
 
@@ -198,8 +198,16 @@ The chat view reads the agent's own session files wherever it knows where they a
 | **Grok** | Native update log on Linux and macOS; Windows uses Terminal | — use Terminal |
 | **Hermes** | Native SQLite session store | — use Terminal |
 | **Antigravity (agy)** | **Experimental; macOS untested.** Native ledger. On Windows, Chat only reads it, while the runtime or `agy --conversation <id>` names the conversation; send from Terminal | — use Terminal |
+| **Devin CLI** | Native session in its own database, found by the lock its process holds | ✓ folder trust, approvals, questions and plans |
+| **Gajae Code** (`gjc`) | Native session file. It needs no extension of Ovis | ✓ questions and hook approvals; a plan in a pane narrower than about 97 columns — use Terminal |
+| **Kimi Code** | Native wire log of the pane's own Kimi. On herdr, install its integration (`herdr integration install kimi`): without it a Kimi at work looks idle. On macOS a `KIMI_CODE_HOME` is found only beside `~/.kimi-code`, under a name that begins so (`~/.kimi-code-work`); elsewhere the terminal's text stands in for the chat | ✓ folder trust, approvals, questions and plans |
+| **Muse Code** | Native session log on Linux and macOS | ✓ folder trust, approvals and questions; one that has no room in a low pane — use Terminal |
+| **Gemini CLI** | Native session file. Its status comes from the title of its terminal: leave **Dynamic Window Title** on in its `/settings` | ✓ folder trust, approvals, plans, and questions with up to three answers in sight; longer lists — use Terminal |
 | **DeepSeek Harness** (`dsh-tui`) | **Linux.** Native session log. Install it from **Settings → Agents** (`npm install -g @deepseek-ai/dsh @deepseek-harness-tui/dsh-tui`; its first start needs pnpm), and start it from **New workspace**, **New tab with agent…** or **New worktree**. macOS uses Terminal; Windows is not offered | — use Terminal |
 | **Anything else**, Letta Code and Prime Agent included | The terminal's text | — use Terminal |
+
+Devin CLI, Gajae Code, Kimi Code, Muse Code and Gemini CLI were not tried on Windows: there Chat knows a conversation
+only by the words on the screen, and shows the terminal's text where those fit more than one.
 
 While Claude Code writes a reply, Chat can preview the lines visible in its terminal.
 Line breaks and formatting may change when Claude saves the original Markdown.
@@ -292,12 +300,17 @@ check its queue in **Terminal** before you send the same message again.
 
 | Agent | Queue shortcut |
 | --- | --- |
-| Claude Code, Grok, Antigravity | Enter |
+| Claude Code, Grok, Antigravity, Gemini CLI | Enter |
 | Codex | Tab |
+| Devin CLI | Ctrl+Enter |
+| Kimi Code | Ctrl+Q |
 | Pi | Alt+Enter |
+| Gajae Code | Alt+Enter, on macOS and Windows Alt+Q (Option+Q) |
 | Oh My Pi | Ctrl+Q |
 | OpenCode 2 with a known session | Ctrl+X then Enter |
 | Hermes CLI | Tab or Enter, as indicated by the active prompt |
+
+Muse Code has no queue for later: Enter gives a message to the turn that runs, at its next step.
 
 Ovis keeps commands and other messages that need to wait above the input box.
 For example, a new message waits behind an earlier queued request on the same pane.
@@ -350,6 +363,8 @@ The strip beside the **Settings** gear shows the plan limits of the AI tools sig
 | Grok | Every account in `~/.grok/auth.json` |
 | Antigravity | None: its own CLI gives its Gemini and other-model quota (`agy usage --json` on 1.5.22 or later, `agy --print /usage` on earlier versions). Its sign-in is never read, as [Antigravity's terms](https://antigravity.google/docs/faq) let only its own CLI use it. The email the CLI prints for `agy login --status` (1.6.1 or later); an earlier CLI's account is not named |
 | OpenCode | OpenCode Go: the `opencode-go` key, else the `opencode` key, and the active console sign-in (`opencode auth login`'s device or browser flow), from `opencode.db` (`~/.local/share/opencode/opencode.db`, or where `XDG_DATA_HOME` and `OPENCODE_DB` put it). An active key takes precedence over the console sign-in; an imported key does not hide it. With no OpenCode 2 store, keys come from `~/.local/share/opencode/auth.json` (`opencode/auth.json` under `XDG_DATA_HOME` when set). If there is no stored key or usable console sign-in, `OPENCODE_API_KEY` can supply the rolling, weekly and monthly limits. A key without Go is left out; a console sign-in without Go is listed without limits |
+| Devin | Devin CLI: `credentials.toml` in `~/.local/share/devin` (or under `XDG_DATA_HOME`; `%APPDATA%\devin` on Windows): its daily and weekly quota and what is left of its extra usage. The email of its account |
+| Kimi | Kimi Code: `credentials/kimi-code.json` in `~/.kimi-code` (or the directory `KIMI_CODE_HOME` names), or the global region's `kimi-code-env-*.json` beside it. A sign-in the CLI scoped to another API base (`KIMI_CODE_BASE_URL`) is not read. The nickname or email from the account's profile |
 
 Only providers with a sign-in, or with another tool's record of one (below), are shown, each account named by its email (a login for Copilot). Where each sign-in lives and which endpoint states its limits follows [OpenUsage](https://github.com/robinebers/openusage).
 

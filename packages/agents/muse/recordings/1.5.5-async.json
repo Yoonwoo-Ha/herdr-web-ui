@@ -1,0 +1,117 @@
+{
+ "entries": [
+  {
+   "id": "3594.1",
+   "type": "user",
+   "at": 1798605982070,
+   "text": "tool:request_user_input_async {\"questions\":[{\"question\":\"Where should the shop keep what is sold?\",\"options\":[\"A file\",\"A server\"]},{\"question\":\"What is it called?\"}]}\ntool:bash {\"command\":\"sleep 12\",\"description\":\"Work on\",\"yield_time_ms\":20000}",
+   "files": []
+  },
+  {
+   "id": "4379.0",
+   "type": "text",
+   "at": 1798605982146,
+   "text": "Where should the shop keep what is sold?\n- A file\n- A server\n\nWhat is it called?",
+   "asks": true
+  },
+  {
+   "type": "tool",
+   "id": "4379.1",
+   "at": 1798605982146,
+   "name": "bash",
+   "summary": "Work on",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "6642.0",
+   "type": "text",
+   "at": 1798605994316,
+   "text": "Finished 2. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "9910.1",
+   "type": "user",
+   "at": 1798606021866,
+   "text": "tool:request_user_input_async {\"questions\":[{\"question\":\"Where should the shop keep what is sold?\",\"options\":[\"A file\",\"A server\"]},{\"question\":\"What is it called?\"}]}\ntool:bash {\"command\":\"sleep 12\",\"description\":\"Work on\",\"yield_time_ms\":20000}",
+   "files": []
+  },
+  {
+   "id": "10696.0",
+   "type": "text",
+   "at": 1798606021928,
+   "text": "Where should the shop keep what is sold?\n- A file\n- A server\n\nWhat is it called?",
+   "asks": true
+  },
+  {
+   "type": "tool",
+   "id": "10696.1",
+   "at": 1798606021928,
+   "name": "bash",
+   "summary": "Work on",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "12961.0",
+   "type": "text",
+   "at": 1798606034087,
+   "text": "Finished 2. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "15718.1",
+   "type": "user",
+   "at": 1798606039347,
+   "text": "It is called Shop",
+   "files": []
+  },
+  {
+   "id": "16248.0",
+   "type": "text",
+   "at": 1798606039410,
+   "text": "You said: It is called Shop"
+  }
+ ],
+ "shown": [
+  "tool:request_user_input_async {\"questions\":[{\"question\":\"Where should the shop keep what is sold?\",\"options\":[\"A file\",\"A server\"]},{\"question\":\"What is it called?\"}]}",
+  "tool:bash {\"command\":\"sleep 12\",\"description\":\"Work on\",\"yield_time_ms\":20000}",
+  "Where should the shop keep what is sold?",
+  "- A file",
+  "- A server",
+  "What is it called?",
+  "sleep 12",
+  "Finished 2. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:request_user_input_async {\"questions\":[{\"question\":\"Where should the shop keep what is sold?\",\"options\":[\"A file\",\"A server\"]},{\"question\":\"What is it called?\"}]}",
+  "tool:bash {\"command\":\"sleep 12\",\"description\":\"Work on\",\"yield_time_ms\":20000}",
+  "Where should the shop keep what is sold?",
+  "- A file",
+  "- A server",
+  "What is it called?",
+  "sleep 12",
+  "Finished 2. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "It is called Shop",
+  "You said: It is called Shop"
+ ],
+ "before": null,
+ "after": "17555",
+ "runs": {
+  "model": {
+   "id": "muse-spark-1.3",
+   "name": "Muse Spark 1.3"
+  },
+  "over": true
+ },
+ "over": true
+}

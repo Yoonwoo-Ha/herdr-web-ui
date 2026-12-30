@@ -1,0 +1,40 @@
+ 
+ [0m[1m[38;2;255;203;107m❯ Which way do the parcels go?[0m
+ 
+ [0m[38;2;224;224;224m● [0mBy boat, once the tide is high.
+ 
+   [0m[38;2;224;224;224m• [0mthe harbour opens at six
+   [0m[38;2;224;224;224m• [0mthe crossing takes [0m[1mtwo hours[0m
+ 
+ [0m[1m[38;2;255;203;107m❯ Clean up and run the tests[0m
+ 
+ [0m[38;2;224;224;224m● [0mI clean up first.
+ 
+   [0m[38;2;136;136;136m$ npm test -- --runInBand && rm -rf dist[0m[2m · interrupted[0m
+ 
+   [0m[38;2;245;245;245mRejected: Running: npm test -- --runInBand && rm -rf dist — "only the tests, and leave what is in dist    [0m
+ [0m[38;2;245;245;245mwhere it is"[0m                                                                                                
+ 
+ [0m[38;2;224;224;224m● [0mThen I leave it as it is.
+ 
+ [0m[1m[38;2;255;203;107m❯ Weigh them all[0m
+ 
+   [0m[38;2;136;136;136mRunning c[0m[38;2;148;148;148mo[0m[38;2;173;173;173mm[0m[38;2;199;199;199mm[0m[38;2;219;219;219ma[0m[38;2;224;224;224mn[0m[38;2;212;212;212md[0m[38;2;187;187;187ms[0m
+ 
+ [0m[38;2;232;168;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+   [0m[1m[38;2;232;168;56m▶[0m [0m[1m[38;2;232;168;56mRun this command?[0m
+ 
+   [0m[38;2;136;136;136mcwd: /home/sam/shop[0m                                                                                       [0m[38;5;7m┃[0m
+   [0m[38;2;91;192;190m$[0m [0m[38;2;245;245;245mweigh 1 --in kilos --note "parcel number 1" && weigh 2 --in kilos --note "parcel number 2" && weigh 3   [0m[38;5;7m┃[0m
+     [0m[38;2;245;245;245m--in kilos --note "parcel number 3" && weigh 4 --in kilos --note "parcel number 4" && weigh 5 --in      [0m[38;5;8m│[0m
+     [0m[38;2;245;245;245mkilos --note "parcel number 5" && weigh 6 --in kilos --note "parcel number 6" && weigh 7 --in kilos     [0m[38;5;8m│[0m
+     [0m[38;2;245;245;245m--note "parcel number 7" && weigh 8 --in kilos --note "parcel number 8" && weigh 9 --in kilos --note    [0m[38;5;8m│[0m
+     [0m[38;2;245;245;245m"parcel number 9" && weigh 10 --in kilos --note "parcel number 10" && weigh 11 --in kilos --note        [0m[38;5;8m│[0m
+ 
+   [0m[1m[38;2;91;192;190m▶[0m [0m[1m[38;2;91;192;190m1. Approve once[0m
+     [0m[38;2;245;245;245m2. Approve for this session[0m
+     [0m[38;2;245;245;245m3. Reject[0m
+     [0m[38;2;245;245;245m4. Reject with feedback[0m
+ 
+   [0m[38;2;136;136;136m↑/↓ select · 1/2/3/4 choose · ↵ confirm · shift+↑/↓ scroll[0m
+ [0m[38;2;232;168;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m[0m

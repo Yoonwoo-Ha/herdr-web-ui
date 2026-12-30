@@ -1,0 +1,19 @@
+{
+ "question": {
+  "text": "Submit these answers?",
+  "sends": true,
+  "many": false,
+  "write": false,
+  "about": "Way: None of the above; note: first line second line of the note fourth",
+  "options": [
+   {
+    "id": "1",
+    "label": "Submit answers",
+    "detail": null
+   }
+  ],
+  "back": "esc"
+ },
+ "input": null,
+ "suggestion": null
+}

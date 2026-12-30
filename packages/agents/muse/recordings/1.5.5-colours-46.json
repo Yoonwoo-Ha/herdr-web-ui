@@ -1,0 +1,27 @@
+{
+ "question": {
+  "text": "Colors for your terminal's background",
+  "about": null,
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Match my terminal",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Dark",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Light",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

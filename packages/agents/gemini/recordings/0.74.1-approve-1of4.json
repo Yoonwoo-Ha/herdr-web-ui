@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Allow execution of [Shell]?",
+  "about": "for i in 1 2 3; do\n  echo \"parcel $i goes by sea and then on foot over the hill and through the long tunnel to the shop\" >> log.txt\ndone\n\necho a\necho b\necho c\necho d\necho e\necho f\necho g\necho h\necho i\necho j\necho k\necho l\necho m\necho n\necho o\necho p",
+  "place": "1/4",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "No, suggest changes (esc)",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

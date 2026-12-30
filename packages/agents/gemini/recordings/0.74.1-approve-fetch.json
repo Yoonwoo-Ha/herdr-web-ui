@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Do you want to proceed?",
+  "about": "WebFetch\n\nRead https://example.com/shop and tell me the price\n\nURLs to fetch:\n - https://example.com/shop",
+  "place": "4/4",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "No, suggest changes (esc)",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

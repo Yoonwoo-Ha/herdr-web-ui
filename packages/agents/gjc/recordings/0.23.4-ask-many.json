@@ -1,0 +1,29 @@
+{
+ "question": {
+  "text": "Which days are you open?",
+  "about": null,
+  "place": "1/2",
+  "many": true,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Monday",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Tuesday",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Saturday, from the morning on until late in the evening, and in summer also on the terrace behind the house…",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

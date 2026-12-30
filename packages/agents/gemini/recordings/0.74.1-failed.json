@@ -1,0 +1,176 @@
+{
+ "entries": [
+  {
+   "id": "1109.0",
+   "type": "user",
+   "at": 1798603283579,
+   "text": "think:Weighing the parcels|I look at the scale first.|say:Weighed.",
+   "files": []
+  },
+  {
+   "id": "1350.0",
+   "type": "thinking",
+   "at": 1798603286591,
+   "text": "**Weighing the parcels**\n\nI look at the scale first."
+  },
+  {
+   "id": "1350.1",
+   "type": "text",
+   "at": 1798603286591,
+   "text": "Weighed.",
+   "ends": true
+  },
+  {
+   "id": "1763.0",
+   "type": "user",
+   "at": 1798603289470,
+   "text": "think:Weighing the parcels that go by sea and then on foot over the hill and through the long tunnel|I look.|say:Weighed.",
+   "files": []
+  },
+  {
+   "id": "2059.0",
+   "type": "thinking",
+   "at": 1798603292477,
+   "text": "**Weighing the parcels that go by sea and then on foot over the hill and through the long tunnel**\n\nI look."
+  },
+  {
+   "id": "2059.1",
+   "type": "text",
+   "at": 1798603292477,
+   "text": "Weighed.",
+   "ends": true
+  },
+  {
+   "id": "2527.0",
+   "type": "user",
+   "at": 1798603306114,
+   "text": "slow:8",
+   "files": []
+  },
+  {
+   "id": "2708.0",
+   "type": "note",
+   "at": 1798603308199,
+   "text": "Request cancelled.",
+   "of": "stop"
+  },
+  {
+   "id": "3215.0",
+   "type": "user",
+   "at": 1798603316429,
+   "text": "slow:8",
+   "files": []
+  },
+  {
+   "id": "3396.0",
+   "type": "note",
+   "at": 1798603320575,
+   "text": "Request cancelled.",
+   "of": "stop"
+  },
+  {
+   "id": "3683.0",
+   "type": "user",
+   "at": 1798603329143,
+   "text": "hang:6 say:x",
+   "files": []
+  },
+  {
+   "id": "3870.0",
+   "type": "note",
+   "at": 1798603331225,
+   "text": "Request cancelled.",
+   "of": "stop"
+  },
+  {
+   "id": "4157.0",
+   "type": "user",
+   "at": 1798603333945,
+   "text": "fail:400",
+   "files": []
+  },
+  {
+   "id": "4445.0",
+   "type": "note",
+   "at": 1798603333951,
+   "text": "[API Error: {\"error\":{\"code\":400,\"message\":\"The stub fails with 400\",\"status\":\"INVALID_ARGUMENT\"}}]",
+   "failed": true
+  },
+  {
+   "id": "5006.0",
+   "type": "user",
+   "at": 1798603337562,
+   "text": "after the failure",
+   "files": []
+  },
+  {
+   "id": "5198.0",
+   "type": "text",
+   "at": 1798603337567,
+   "text": "You said: after the failure",
+   "ends": true
+  },
+  {
+   "id": "5514.0",
+   "type": "user",
+   "at": 1798603339966,
+   "text": "fail:429",
+   "files": []
+  },
+  {
+   "id": "5697.0",
+   "type": "note",
+   "at": 1798603353991,
+   "text": "Request cancelled.",
+   "of": "stop"
+  },
+  {
+   "id": "6223.0",
+   "type": "note",
+   "at": 1798603355676,
+   "text": "Conversation checkpoint saved with tag: point."
+  },
+  {
+   "id": "6433.0",
+   "type": "user",
+   "at": 1798603357692,
+   "text": "after the save",
+   "files": []
+  },
+  {
+   "id": "6622.0",
+   "type": "text",
+   "at": 1798603357696,
+   "text": "You said: after the save",
+   "ends": true
+  }
+ ],
+ "shown": [
+  "think:Weighing the parcels|I look at the scale first.|say:Weighed.",
+  "Weighed.",
+  "think:Weighing the parcels that go by sea and then on foot over the hill and through the long tunnel|I look.|say:Weighed.",
+  "Weighed.",
+  "slow:8",
+  "slow:8",
+  "hang:6 say:x",
+  "fail:400",
+  "after the failure",
+  "You said: after the failure",
+  "fail:429",
+  "after the save",
+  "You said: after the save"
+ ],
+ "before": null,
+ "after": "6935,6935,0-1798603278833",
+ "runs": {
+  "model": {
+   "id": "gemini-3.8-flash",
+   "name": "gemini-3.8-flash"
+  },
+  "context": {
+   "used": 1200,
+   "window": 1048576
+  }
+ },
+ "over": true
+}

@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Would you like to allow this file access?",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, proceed",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No, and tell Muse Code what to do differently",
+    "detail": null
+   }
+  ],
+  "about": "write path: /home/sam/projects/harbour/boats-1/shop/.git/hooks/pre-push-with-a-long-name-that-has-to-wrap-somewhere-in-the-pane/and-one-more-folder/hook.sh"
+ },
+ "input": null,
+ "suggestion": null
+}

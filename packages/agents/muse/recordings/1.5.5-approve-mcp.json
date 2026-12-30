@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Would you like to allow this tool action?",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, proceed",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Yes, don't ask again this session",
+    "detail": "tool `mcp__till__refund`"
+   },
+   {
+    "id": "3",
+    "label": "Always allow this MCP tool",
+    "detail": "tool `mcp__till__refund`"
+   },
+   {
+    "id": "4",
+    "label": "No, and tell Muse Code what to do differently",
+    "detail": null
+   }
+  ],
+  "about": "tool action: mcp__till__refund"
+ },
+ "input": null,
+ "suggestion": null
+}

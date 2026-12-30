@@ -1,0 +1,23 @@
+{
+ "question": {
+  "text": "Which way should the parcels go to the shop?",
+  "about": null,
+  "prose": true,
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "By sea",
+    "detail": "Slow, but it costs the least, and the parcels are weighed at the shop when they come out of the long tunnel"
+   },
+   {
+    "id": "2",
+    "label": "Over the hill",
+    "detail": "Fast"
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

@@ -1,0 +1,40 @@
+ [0m[1m[38;2;255;203;107m❯ and then write to the shop[0m
+ 
+ [0m[38;2;224;224;224m● [0mWritten.
+ 
+ [0m[1m[38;2;189;147;249m$ ls[0m
+   [0m[38;2;136;136;136mAGENTS.md[0m                                                                                                 
+   [0m[38;2;136;136;136mREADME.md[0m                                                                                                 
+   [0m[38;2;136;136;136mprice.ts[0m                                                                                                  
+ 
+ [0m[1m[38;2;255;203;107m❯ Wait for the tide[0m
+ 
+   [0m[38;2;136;136;136m$ ls -la > /dev/null; sleep 9[0m
+ 
+   [0m[38;2;245;245;245mApproved: Running: ls -la > /dev/null; sleep 9[0m                                                            
+ 
+ [0m[38;2;224;224;224m● [0mThe tide is high.
+ 
+ [0m[1m[38;2;255;203;107m❯ Look at the harbour, and go on meanwhile[0m
+ 
+ [0m[38;2;224;224;224m● [0mI look at both.
+ 
+   [0m[38;2;136;136;136mUpdated todos, ran 1 command · 1 interrupted[0m
+ 
+   [0m[38;2;245;245;245mApproved: Starting background: sleep 30; echo the boat is there[0m                                           
+ 
+ [0m[38;2;79;168;255m● bash task started in background[0m[38;2;136;136;136m (Wait for the boat)[0m                                                       
+ 
+ [0m[38;2;78;200;126m● [0m[1m[38;2;78;200;126mExplore Agent[0m [0m[38;2;78;200;126mCompleted (Look at the harbour) · stub · 0 tools · 0s · 9k tok[0m
+ [0m[2m  · 0 tools[0m                                                                                                 
+   [0m[2m│[0m [0m[38;2;224;224;224mThe harbour is open until six.[0m                                                                          
+   [0m[2m│[0m 
+ 
+ [0m[38;2;224;224;224m● [0mThe harbour is open, and the boat comes soon.
+ 
+  [0m[38;2;136;136;136mWorked for 2s · done 1:33 PM[0m                                                                               
+ [0m[38;2;90;90;90m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────╮[0m
+ [0m[38;2;90;90;90m│[0m > [0m[7m [0m                                                                                                      [0m[38;2;90;90;90m│[0m
+ [0m[38;2;90;90;90m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+ [0m[38;2;224;224;224mstub[0m  [0m[38;2;79;168;255m[1 task running][0m  [0m[38;2;136;136;136m~/shop[0m  [0m[38;2;136;136;136mmain [±][0m                         [0m[38;2;107;107;107m@: mention files | ! to run a shell command[0m
+                                                                                      [0m[38;2;224;224;224mcontext: 5% (9.5k/195k)[0m[0m

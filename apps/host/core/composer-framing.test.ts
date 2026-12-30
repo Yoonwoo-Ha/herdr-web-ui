@@ -207,6 +207,9 @@ it("puts before a leading ! what makes it words for that agent, inside the paste
       for (const text of ["wow!", "first\r!second", "/model"]) expect(messageForBox(agent, wrap(text))).toBe(wrap(text));
     }
     expect(messageForBox("pi", wrap("  !ls"))).toBe(wrap("\u200b!ls"));
+    // Gajae Code runs what begins with "$" as Python
+    for (const text of ["$5 is a price", "${name} is empty", " !ls"]) expect(messageForBox("gjc", wrap(text))).toBe(wrap(`\u200b${text.trim()}`));
+    expect(messageForBox("pi", wrap("$5 is a price"))).toBe(wrap("$5 is a price"));
     expect(messageForBox("claude", wrap("!echo \\"))).toBe(wrap(" !echo \\ "));
   }
 });

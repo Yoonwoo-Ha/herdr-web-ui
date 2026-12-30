@@ -1,0 +1,27 @@
+{
+ "question": {
+  "text": "Apply these edits?",
+  "about": "/home/sam/outside.ts\n   1 - export const price = 3;\n   1 + export const price = 4;",
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Approve once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Approve for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Reject",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

@@ -1,0 +1,36 @@
+{
+ "question": {
+  "text": "Which parts does the shop need?\n\n - the scale\n - the till",
+  "about": null,
+  "prose": true,
+  "topic": "Parts",
+  "place": "1/3",
+  "many": true,
+  "write": true,
+  "given": {
+   "options": [
+    "2"
+   ],
+   "text": null
+  },
+  "options": [
+   {
+    "id": "1",
+    "label": "Scale",
+    "detail": "To weigh"
+   },
+   {
+    "id": "2",
+    "label": "Till",
+    "detail": "To pay"
+   },
+   {
+    "id": "3",
+    "label": "Door",
+    "detail": "To come in"
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

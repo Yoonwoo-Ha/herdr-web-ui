@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Apply this change?",
+  "about": "price.ts\n1 - export const price = 3;\n1 + export const price = 4;\n2 + export const tax = 0.19;\n3 + // the price of a very long parcel that goes by sea and then on foot over the hill and through the long tunnel to the shop",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Modify with external editor",
+    "detail": null
+   },
+   {
+    "id": "4",
+    "label": "No, suggest changes (esc)",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

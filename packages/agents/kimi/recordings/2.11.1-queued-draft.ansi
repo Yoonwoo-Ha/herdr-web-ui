@@ -1,0 +1,40 @@
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m52. [0mStep number 52, which says what to do with parcel 52                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m53. [0mStep number 53, which says what to do with parcel 53                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m54. [0mStep number 54, which says what to do with parcel 54                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m55. [0mStep number 55, which says what to do with parcel 55                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m56. [0mStep number 56, which says what to do with parcel 56                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m57. [0mStep number 57, which says what to do with parcel 57                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m58. [0mStep number 58, which says what to do with parcel 58                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m59. [0mStep number 59, which says what to do with parcel 59                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m│[0m [0m[38;2;224;224;224m60. [0mStep number 60, which says what to do with parcel 60                                               [0m[38;2;78;200;126m│[0m
+   [0m[38;2;78;200;126m└────────────────────────────────────────────────────────────────────────────────────────────────────────┘[0m
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+   [0m[38;2;136;136;136mGoal not started.[0m                                                                                         
+ 
+ [0m[1m[38;2;255;203;107m❯ Load the boat[0m
+ 
+ [0m[38;2;224;224;224m● [0mThe boat has parcel 1 on board now.
+ 
+   The boat has parcel 2 on board now.
+ 
+   The boat has parcel 3 on board now.
+ 
+   The boat has parcel 4 on board now.
+ 
+   The boat has parcel 5 on board now.
+ 
+   The boat has parcel 6 on board now.
+ 
+   The boat has parce
+ 
+  [0m[38;2;79;168;255m⠹[0m Working for 6s                                                                                           
+ [0m[38;2;90;90;90m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[38;2;91;192;190m  ❯ and then write to the shop[0m                                                                               
+ [0m[38;2;91;192;190m  ❯ [0m[38;2;189;147;249m$ ls[0m                                                                                                     
+ [0m[38;2;136;136;136m  ↑ to edit · ctrl-s to steer immediately[0m
+ [0m[38;2;90;90;90m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────╮[0m
+ [0m[38;2;90;90;90m│[0m > is it far?[0m[7m [0m                                                                                            [0m[38;2;90;90;90m│[0m
+ [0m[38;2;90;90;90m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+ [0m[38;2;224;224;224mstub[0m  [0m[38;2;136;136;136m~/shop[0m  [0m[38;2;136;136;136mmain [±][0m                [0m[38;2;107;107;107m/model: switch model | click a group summary to reveal every tool call[0m
+                                                                                     [0m[38;2;224;224;224mcontext: 6% (10.6k/195k)[0m[0m

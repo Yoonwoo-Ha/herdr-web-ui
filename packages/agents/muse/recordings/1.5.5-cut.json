@@ -1,0 +1,155 @@
+{
+ "entries": [
+  {
+   "id": "3284.1",
+   "type": "user",
+   "at": 1798604960040,
+   "text": "tool:bash {\"command\":\"echo one; sleep 9; echo two\",\"description\":\"Take a while\",\"yield_time_ms\":30000}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "3908.0",
+   "at": 1798604960105,
+   "name": "bash",
+   "summary": "Take a while",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "7368.1",
+   "type": "user",
+   "at": 1798604969169,
+   "text": "steered into the command",
+   "files": []
+  },
+  {
+   "id": "8307.0",
+   "type": "text",
+   "at": 1798604969250,
+   "text": "You said: steered into the command"
+  },
+  {
+   "id": "11186.1",
+   "type": "user",
+   "at": 1798604971914,
+   "text": "tool:bash {\"command\":\"echo one; sleep 9; echo two\",\"description\":\"Take a while\",\"yield_time_ms\":30000}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "11811.0",
+   "at": 1798604971992,
+   "name": "bash",
+   "summary": "Take a while",
+   "says": true,
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "15243.0",
+   "type": "note",
+   "at": 1798604975288,
+   "text": "Interrupted",
+   "of": "stop"
+  },
+  {
+   "id": "16480.1",
+   "type": "user",
+   "at": 1798604975309,
+   "text": "send me now",
+   "files": []
+  },
+  {
+   "id": "17893.0",
+   "type": "text",
+   "at": 1798604975390,
+   "text": "You said: send me now"
+  },
+  {
+   "id": "20757.1",
+   "type": "user",
+   "at": 1798604984502,
+   "text": "tool:bash {\"command\":\"echo one; sleep 9; echo two\",\"description\":\"Take a while\",\"yield_time_ms\":30000}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "21382.0",
+   "at": 1798604984571,
+   "name": "bash",
+   "summary": "Take a while",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "33985.1",
+   "type": "user",
+   "at": 1798604987654,
+   "text": "read me meanwhile",
+   "files": []
+  },
+  {
+   "id": "34904.0",
+   "type": "text",
+   "at": 1798604987721,
+   "text": "You said: read me meanwhile"
+  },
+  {
+   "id": "36214.0",
+   "type": "note",
+   "at": 1798604993621,
+   "of": "task",
+   "title": "Take a while",
+   "text": "one\ntwo"
+  },
+  {
+   "id": "41053.0",
+   "type": "text",
+   "at": 1798604993688,
+   "text": "Noted what ended."
+  },
+  {
+   "id": "43703.1",
+   "type": "user",
+   "at": 1798604996671,
+   "text": "slow:10",
+   "files": []
+  },
+  {
+   "id": "46406.0",
+   "type": "note",
+   "at": 1798604999606,
+   "text": "Interrupted",
+   "of": "cut"
+  }
+ ],
+ "shown": [
+  "tool:bash {\"command\":\"echo one; sleep 9; echo two\",\"description\":\"Take a while\",\"yield_time_ms\":30000}",
+  "echo one; sleep 9; echo two",
+  "steered into the command",
+  "You said: steered into the command",
+  "tool:bash {\"command\":\"echo one; sleep 9; echo two\",\"description\":\"Take a while\",\"yield_time_ms\":30000}",
+  "echo one; sleep 9; echo two",
+  "send me now",
+  "You said: send me now",
+  "tool:bash {\"command\":\"echo one; sleep 9; echo two\",\"description\":\"Take a while\",\"yield_time_ms\":30000}",
+  "echo one; sleep 9; echo two",
+  "read me meanwhile",
+  "You said: read me meanwhile",
+  "Noted what ended.",
+  "slow:10"
+ ],
+ "before": null,
+ "after": "46984",
+ "runs": {
+  "model": {
+   "id": "muse-spark-1.3",
+   "name": "Muse Spark 1.3"
+  },
+  "over": true
+ },
+ "over": true
+}

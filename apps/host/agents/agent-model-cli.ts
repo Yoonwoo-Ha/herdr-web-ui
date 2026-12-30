@@ -36,6 +36,14 @@ function jsonChoices(rows: unknown, idKey: string, labelKey: string): AgentModel
   });
 }
 
+/** Each family lists its models as `variants` since 3000.12, as `models` before. */
+function devinModels(output: string): AgentModelChoice[] {
+  const families = record(json(output))?.["families"];
+  return Array.isArray(families)
+    ? families.flatMap((family) => jsonChoices(record(family)?.["variants"] ?? record(family)?.["models"], "model_uid", "label"))
+    : [];
+}
+
 /**
  * pi's `--list-models` table, which OmO prints too: a model is `<provider>/<model>`, the form their
  * `--model` takes exactly (a bare name is matched fuzzily).
@@ -68,6 +76,7 @@ export interface CliModelList {
 
 export const cliModelLists = {
   "grok": { args: ["grok", "models"], parse: grokModels },
+  "devin": { args: ["devin", "models", "list", "--format", "json"], parse: devinModels },
   "omp": { args: ["omp", "models", "--json", "--no-extensions"], parse: (output) => jsonChoices(record(json(output))?.["models"], "selector", "name") },
   "claude": { ...claudeModelRequest, parse: claudeLaunchModels },
   "agy": { args: ["agy", "models"], parse: agyModels },

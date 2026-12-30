@@ -1,0 +1,40 @@
+   [0m[38;2;136;136;136mRun /model to select another available[0m
+   [0m[38;2;136;136;136mmodel before then[0m
+ 
+   [0m[38;2;136;136;136mNo session yet — one will be created on   [0m
+ [0m[38;2;136;136;136myour first message.[0m                         
+ 
+   [0m[38;2;245;245;245mKimi Code now starts in fullscreen by     [0m
+ [0m[38;2;245;245;245mdefault.[0m                                    
+   [0m[38;2;136;136;136mTo keep the conversation in your          [0m
+ [0m[38;2;136;136;136mterminal's scrollback, choose Regular in    [0m
+ [0m[38;2;136;136;136m/settings → TUI mode.[0m                       
+ 
+ [0m[1m[38;2;255;203;107m❯ Which way do the parcels go?[0m
+ 
+ [0m[38;2;224;224;224m● [0mBy boat, once the tide is high.
+ 
+   [0m[38;2;224;224;224m• [0mthe harbour opens at six
+   [0m[38;2;224;224;224m• [0mthe crossing takes [0m[1mtwo hours[0m
+ 
+ [0m[1m[38;2;255;203;107m❯ Clean up and run the tests[0m
+ 
+ [0m[38;2;224;224;224m● [0mI clean up first.
+ 
+   [0m[38;2;136;136;136mRunni[0m[38;2;143;143;143mn[0m[38;2;164;164;164mg[0m[38;2;191;191;191m [0m[38;2;214;214;214mc[0m[38;2;224;224;224mo[0m[38;2;217;217;217mm[0m[38;2;196;196;196mm[0m[38;2;169;169;169ma[0m[38;2;146;146;146mn[0m[38;2;136;136;136mds[0m
+ 
+ [0m[38;2;232;168;56m────────────────────────────────────────────[0m
+   [0m[1m[38;2;232;168;56m▶[0m [0m[1m[38;2;232;168;56mRun this command?[0m
+ 
+   [0m[38;2;136;136;136mcwd: /home/sam/shop[0m                        
+   [0m[1m[38;2;232;84;84mDangerous: recursive delete[0m                
+   [0m[38;2;91;192;190m$[0m [0m[38;2;245;245;245mnpm test -- --runInBand && rm -rf dist[0m   
+     [0m[38;2;136;136;136mRun the tests and clean up[0m               
+ 
+     [0m[38;2;245;245;245m1. Approve once[0m
+     [0m[38;2;245;245;245m2. Approve for this session[0m
+     [0m[38;2;245;245;245m3. Reject[0m
+   [0m[1m[38;2;91;192;190m▶[0m [0m[1m[38;2;91;192;190m4. Reject with feedback[0m  st where it is[0m[7m [0m
+ 
+   [0m[38;2;136;136;136mType feedback · ↵ submit.[0m
+ [0m[38;2;232;168;56m────────────────────────────────────────────[0m[0m

@@ -1,0 +1,40 @@
+ [0m[38;2;245;245;245m  weigh $i[0m                                                                                                  
+ [0m[38;2;245;245;245mdone[0m                                                                                                        
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Look at the price outside[0m
+ 
+   [0m[38;2;136;136;136mRead /home/sam/outside.ts[0m
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ Make it four[0m
+ 
+   [0m[38;2;136;136;136mEdit /home/sam/outside.ts[0m[2m · interrupted[0m
+ 
+   [0m[38;2;245;245;245mRejected: Editing /home/sam/outside.ts[0m                                                                    
+ 
+ [0m[38;2;224;224;224m● [0mDone.
+ 
+ [0m[1m[38;2;255;203;107m❯ How do we send them?[0m
+ 
+ [0m[38;2;224;224;224m● [0mOne thing to settle.
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m[38;2;79;168;255m question[0m
+ 
+  [0m[38;2;78;200;126m(✓) Way[0m  [0m[1m[38;2;224;224;224m[48;2;79;168;255m Submit [0m
+ 
+ [0m[1m[38;2;224;224;224m Review your answer before submit[0m                                                                            
+                                                                                                              
+   [0m[38;2;136;136;136mQ[0m  Which way should the parcels go to the island shop this winter?                                         
+   [0m[38;2;79;168;255m→[0m  [0m[38;2;224;224;224mon foot, over the hill and through the long tunnel to the shop[0m                                          
+                                                                                                              
+ [0m[38;2;224;224;224m Ready to submit your answers?[0m                                                                               
+                                                                                                              
+ [0m[38;2;79;168;255m  → [1] Submit[0m                                                                                               
+ [0m[38;2;136;136;136m    [2] Cancel[0m                                                                                               
+                                                                                                              
+ 
+ [0m[38;2;136;136;136m  ↑↓ select  1/2 choose  ↵ confirm  ←/→/tab switch  esc cancel[0m
+ [0m[38;2;79;168;255m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m[0m

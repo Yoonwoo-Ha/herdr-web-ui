@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { AGENTS } from "../../../packages/agents/index.ts";
 import { argvOf, asking } from "../../../packages/api/work.ts";
 import { AGENT_PERMISSIONS, CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, launchModeArgs, PERMISSION_ON } from "../../../packages/protocol/launch-rules.ts";
+import { agentDriver } from "../agents/agent-driver.ts";
+import { isGeminiProcess } from "../agents/gemini-process.ts";
 import { ALLOW_LABEL, DENY_LABEL } from "../approvals/extension.ts";
 import { ALLOW_SESSION_LABEL } from "../approvals/pi.ts";
 
@@ -49,4 +51,10 @@ it("has Pi ask before each command as today's does, unless the setting says not 
     expect([await runs(ALLOW_SESSION_LABEL), await runs(DENY_LABEL)]).toEqual([undefined, undefined]);
     expect(asked.length).toBe(5);
   } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+it("knows a Gemini, and what an agent runs itself, as the new screens do", () => {
+  const own = agent("gemini").unreported!;
+  for (const [argv, is] of [[["node", "/usr/bin/gemini", "--model", "m"], true], [["bun", "--smol", "/x/@google/gemini-cli/bundle/gemini.js"], true], [["C:\\npm\\gemini.cmd"], true], [["vim", "gemini"], false], [["node", "/srv/server.js", "gemini"], false], [[], false]] as const) expect([argv, isGeminiProcess(argv), own.runs(argv)]).toEqual([argv, is, is]);
+  for (const { id, signs } of AGENTS) expect([id, agentDriver(id).signs]).toEqual([id, signs]);
 });

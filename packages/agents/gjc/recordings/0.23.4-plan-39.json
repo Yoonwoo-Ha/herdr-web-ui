@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Plan review",
+  "about": "# Sell more\n\n## Steps\n\n1. Lower the price in `price.ts` so that far more people come by and look at what is there to buy\n2. Tell everybody\n\n## Checks\n\n- Run the tests",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Approve and execute",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Approve and compact context",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Approve and keep context",
+    "detail": null
+   },
+   {
+    "id": "4",
+    "label": "Refine plan",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

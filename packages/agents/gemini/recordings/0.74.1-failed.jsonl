@@ -1,0 +1,53 @@
+{"sessionId":"7b1e4c3c-46ba-4e40-9d9b-d39f99daea18","projectHash":"f314d3587382232a2bd6350d7803f9314f3088f42c7e04971444f0b08648da2e","startTime":"2026-12-30T04:01:18.833Z","lastUpdated":"2026-12-30T04:01:18.833Z","kind":"main"}
+{"id":"d04923d38bb0f6017037e74183378ef4","timestamp":"2026-12-30T04:01:18.834Z","type":"user","content":[{"text":"<session_context>\nThis is the Gemini CLI. We are setting up the context for our chat.\nToday's date is Wednesday, December 30, 2026 (formatted according to the user's locale).\nMy operating system is: linux\nThe project's temporary directory is: /home/sam/.gemini/tmp/shop\n- **Workspace Directories:**\n  - /home/sam/shop\n- **Directory Structure:**\n\nShowing up to 200 items (files + folders). Folders or files indicated with ... contain more items not shown, were ignored, or the display limit (200 items) was reached.\n\n/home/sam/shop/\n├───log.txt\n├───made.txt\n├───one\n├───price.ts\n├───README.md\n├───two\n└───.git/...\n\n\n</session_context>"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:01:18.835Z"}}
+{"id":"17f72196-52e6-41e1-88f9-440cc8df0850","timestamp":"2026-12-30T04:01:23.579Z","type":"user","content":[{"text":"think:Weighing the parcels|I look at the scale first.|say:Weighed."}]}
+{"$set":{"lastUpdated":"2026-12-30T04:01:23.580Z"}}
+{"id":"8f6302f1-5f70-402b-96c9-3cd70f25c01b","timestamp":"2026-12-30T04:01:26.591Z","type":"gemini","content":"Weighed.","thoughts":[{"subject":"Weighing the parcels","description":"I look at the scale first.","timestamp":"2026-12-30T04:01:26.591Z"}],"tokens":{"input":1200,"output":40,"cached":0,"thoughts":0,"tool":0,"total":1240},"model":"gemini-3.8-flash"}
+{"$set":{"lastUpdated":"2026-12-30T04:01:26.591Z"}}
+{"id":"9ca0afad-75b7-4b0a-b35c-f7ad54507826","timestamp":"2026-12-30T04:01:29.470Z","type":"user","content":[{"text":"think:Weighing the parcels that go by sea and then on foot over the hill and through the long tunnel|I look.|say:Weighed."}]}
+{"$set":{"lastUpdated":"2026-12-30T04:01:29.470Z"}}
+{"id":"2cdfc210-2392-4828-8052-5b485ba57ec9","timestamp":"2026-12-30T04:01:32.477Z","type":"gemini","content":"Weighed.","thoughts":[{"subject":"Weighing the parcels that go by sea and then on foot over the hill and through the long tunnel","description":"I look.","timestamp":"2026-12-30T04:01:32.477Z"}],"tokens":{"input":1200,"output":40,"cached":0,"thoughts":0,"tool":0,"total":1240},"model":"gemini-3.8-flash"}
+{"$set":{"lastUpdated":"2026-12-30T04:01:32.477Z"}}
+{"id":"c7e2e5e4-18cf-4541-8e13-c9325edfed7a","timestamp":"2026-12-30T04:01:46.114Z","type":"user","content":[{"text":"slow:8"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:01:46.114Z"}}
+{"id":"9c7391ea-d291-452d-ae9c-bd1359304e80","timestamp":"2026-12-30T04:01:48.199Z","type":"info","content":"Request cancelled."}
+{"$set":{"lastUpdated":"2026-12-30T04:01:48.200Z"}}
+{"$patch":{"updates":[{"id":"8f6302f1-5f70-402b-96c9-3cd70f25c01b","content":[{"text":"Weighed."}]},{"id":"2cdfc210-2392-4828-8052-5b485ba57ec9","content":[{"text":"Weighed."}]}],"removeIds":["c7e2e5e4-18cf-4541-8e13-c9325edfed7a","9c7391ea-d291-452d-ae9c-bd1359304e80"]}}
+{"$set":{"lastUpdated":"2026-12-30T04:01:48.201Z"}}
+{"id":"1395a231-f87d-4add-b928-e09c3c321078","timestamp":"2026-12-30T04:01:56.429Z","type":"user","content":[{"text":"slow:8"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:01:56.430Z"}}
+{"id":"1ec680d9-60ef-4f7e-a2c6-2bff71becf1c","timestamp":"2026-12-30T04:02:00.575Z","type":"info","content":"Request cancelled."}
+{"$set":{"lastUpdated":"2026-12-30T04:02:00.575Z"}}
+{"$rewindTo":"1395a231-f87d-4add-b928-e09c3c321078"}
+{"$set":{"lastUpdated":"2026-12-30T04:02:00.575Z"}}
+{"id":"ef24d90a-9a95-4184-9277-2be86529a2f7","timestamp":"2026-12-30T04:02:09.143Z","type":"user","content":[{"text":"hang:6 say:x"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:02:09.143Z"}}
+{"id":"98d700c2-cded-4346-a55a-95ea0bbab298","timestamp":"2026-12-30T04:02:11.225Z","type":"info","content":"Request cancelled."}
+{"$set":{"lastUpdated":"2026-12-30T04:02:11.225Z"}}
+{"$rewindTo":"ef24d90a-9a95-4184-9277-2be86529a2f7"}
+{"$set":{"lastUpdated":"2026-12-30T04:02:11.226Z"}}
+{"id":"f6b1ae23-42f7-48dd-a1b8-e1d671587afe","timestamp":"2026-12-30T04:02:13.945Z","type":"user","content":[{"text":"fail:400"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:02:13.945Z"}}
+{"$rewindTo":"f6b1ae23-42f7-48dd-a1b8-e1d671587afe"}
+{"$set":{"lastUpdated":"2026-12-30T04:02:13.949Z"}}
+{"id":"e3c99525-4c1b-4d9a-a6b9-48ad5732e9ea","timestamp":"2026-12-30T04:02:13.951Z","type":"error","content":"[API Error: {\"error\":{\"code\":400,\"message\":\"The stub fails with 400\",\"status\":\"INVALID_ARGUMENT\"}}]"}
+{"$set":{"lastUpdated":"2026-12-30T04:02:13.951Z"}}
+{"id":"023be873-9733-40f1-8bdb-f571ffef756f","timestamp":"2026-12-30T04:02:13.951Z","type":"info","content":"This request failed. Press F12 for diagnostics, or run /settings and change \"Error Verbosity\" to full for full details."}
+{"$set":{"lastUpdated":"2026-12-30T04:02:13.951Z"}}
+{"id":"60bd1da7-8e5a-4da6-a13c-d8b5d1547c1c","timestamp":"2026-12-30T04:02:17.562Z","type":"user","content":[{"text":"after the failure"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:02:17.562Z"}}
+{"id":"8615089d-01ca-4e2e-830a-f903e6f7a102","timestamp":"2026-12-30T04:02:17.567Z","type":"gemini","content":"You said: after the failure","thoughts":[],"tokens":{"input":1200,"output":40,"cached":0,"thoughts":0,"tool":0,"total":1240},"model":"gemini-3.8-flash"}
+{"$set":{"lastUpdated":"2026-12-30T04:02:17.567Z"}}
+{"id":"38fe0fef-e6e2-4240-9e98-b04548dd5599","timestamp":"2026-12-30T04:02:19.966Z","type":"user","content":[{"text":"fail:429"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:02:19.966Z"}}
+{"id":"e4734877-1f11-42ff-ae75-132df348ee0c","timestamp":"2026-12-30T04:02:33.991Z","type":"info","content":"Request cancelled."}
+{"$set":{"lastUpdated":"2026-12-30T04:02:33.991Z"}}
+{"$patch":{"updates":[{"id":"8615089d-01ca-4e2e-830a-f903e6f7a102","content":[{"text":"You said: after the failure"}]}],"removeIds":["e3c99525-4c1b-4d9a-a6b9-48ad5732e9ea","023be873-9733-40f1-8bdb-f571ffef756f","38fe0fef-e6e2-4240-9e98-b04548dd5599","e4734877-1f11-42ff-ae75-132df348ee0c"]}}
+{"$set":{"lastUpdated":"2026-12-30T04:02:33.991Z"}}
+{"id":"cdaa8464-6691-40bd-a379-4e2244b233fb","timestamp":"2026-12-30T04:02:35.676Z","type":"info","content":"Conversation checkpoint saved with tag: point."}
+{"$set":{"lastUpdated":"2026-12-30T04:02:35.677Z"}}
+{"id":"be37b8dc-07e0-4a3a-9257-99a1c0d434e5","timestamp":"2026-12-30T04:02:37.692Z","type":"user","content":[{"text":"after the save"}]}
+{"$set":{"lastUpdated":"2026-12-30T04:02:37.692Z"}}
+{"id":"d5fce841-9363-4490-a3ff-87418d95f5d8","timestamp":"2026-12-30T04:02:37.696Z","type":"gemini","content":"You said: after the save","thoughts":[],"tokens":{"input":1200,"output":40,"cached":0,"thoughts":0,"tool":0,"total":1240},"model":"gemini-3.8-flash"}
+{"$set":{"lastUpdated":"2026-12-30T04:02:37.696Z"}}

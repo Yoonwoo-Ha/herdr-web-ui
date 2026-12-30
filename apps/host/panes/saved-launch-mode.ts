@@ -24,6 +24,10 @@ const PLAIN_OPTIONS: Readonly<Record<string, ReturnType<typeof options>>> = {
   omo: options("--model --provider --thinking --session --session-id --name -n --system-prompt --append-system-prompt", "--continue -c --resume -r --verbose"), // 5.1.164
   droid: options("--append-system-prompt --cwd --fork", "--resume -r --last --worktree -w"), // 1.9.0
   qwen: options("--model -m --prompt-interactive -i --system-prompt --append-system-prompt --include-directories --add-dir --session-id", "--continue -c --resume -r --fork-session --worktree"), // 0.28.4
+  devin: options("--model --prompt-file --verbosity", "--continue -c --resume -r"), // 3000.12.43
+  muse: options("--model --reasoning-effort --effort --image", "--worktree -w"), // 1.4.25
+  gemini: options("--model -m --prompt-interactive -i --include-directories --session-id", "--resume -r --worktree -w"), // 0.71.1
+  kimi: options("--model -m --add-dir", "--session -S --continue -c"), // 2.8.1
 };
 const CODEX_PLAIN_CONFIG = /^\s*(["']?)model(?:_reasoning_effort)?\1\s*=/u;
 

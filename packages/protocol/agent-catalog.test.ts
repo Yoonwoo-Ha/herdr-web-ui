@@ -5,7 +5,7 @@ import { COMMAND_TESTS } from "./agent-catalog-command-tests.ts";
 import { SUPPORTED_AGENT_KINDS } from "./supported-agents.ts";
 import type { UsageProviderId } from "./usage.ts";
 
-const PROVIDERS: Record<UsageProviderId, true> = { claude: true, codex: true, cursor: true, copilot: true, grok: true, antigravity: true, opencode: true };
+const PROVIDERS: Record<UsageProviderId, true> = { claude: true, codex: true, cursor: true, copilot: true, grok: true, antigravity: true, opencode: true, devin: true, kimi: true };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const methods = (entry: AgentCatalogEntry): [string, InstallMethod][] => CATALOG_PLATFORMS.flatMap((platform) => {
   const install = entry.install[platform];

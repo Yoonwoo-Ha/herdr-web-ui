@@ -1,0 +1,370 @@
+{
+ "entries": [
+  {
+   "id": "1210.0",
+   "type": "user",
+   "at": 1798604792604,
+   "text": "note:I read it first. tool:read {\"_i\":\"Reading the readme\",\"path\":\"README.md\"}\ntool:bash {\"_i\":\"Failing on purpose\",\"command\":\"echo broken >&2; exit 3\"}",
+   "files": []
+  },
+  {
+   "id": "1586.0",
+   "type": "text",
+   "at": 1798604792905,
+   "text": "I read it first."
+  },
+  {
+   "type": "tool",
+   "id": "1586.1",
+   "at": 1798604792905,
+   "name": "read",
+   "summary": "README.md",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "1586.2",
+   "at": 1798604792905,
+   "name": "bash",
+   "summary": "Failing on purpose",
+   "says": true,
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "3090.0",
+   "type": "text",
+   "at": 1798604793704,
+   "text": "Finished 2. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "3632.0",
+   "type": "user",
+   "at": 1798604795886,
+   "text": "tool:edit {\"_i\":\"Raising the price\",\"path\":\"price.ts\",\"edits\":[{\"old_text\":\"price = 3\",\"new_text\":\"price = 4\"}]}\ntool:write {\"path\":\"notes/today.md\",\"content\":\"# Today\\u000a\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "4042.0",
+   "at": 1798604796018,
+   "name": "edit",
+   "summary": "price.ts",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "4042.1",
+   "at": 1798604796018,
+   "name": "write",
+   "summary": "notes/today.md",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "5504.0",
+   "type": "text",
+   "at": 1798604796083,
+   "text": "Finished 2. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "type": "files",
+   "id": "5504.2f",
+   "at": 1798604796083,
+   "changed": [
+    "/home/sam/shop/price.ts"
+   ]
+  },
+  {
+   "id": "6046.0",
+   "type": "user",
+   "at": 1798604799296,
+   "text": "tool:todo_write {\"ops\":[{\"op\":\"init\",\"list\":[{\"phase\":\"Build\",\"items\":[\"Add the page\",\"Test the page\"]}]},{\"op\":\"done\",\"task\":\"Add the page\"},{\"op\":\"done\",\"task\":\"Test the page\"}]}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "6467.0",
+   "at": 1798604799320,
+   "name": "todo_write",
+   "summary": "todo_write",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "7562.0",
+   "type": "text",
+   "at": 1798604799359,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "8104.0",
+   "type": "user",
+   "at": 1798604801709,
+   "text": "tool:task {\"agent\":\"executor\",\"tasks\":[{\"id\":\"Look\",\"description\":\"Look at the readme\",\"assignment\":\"look\"},{\"id\":\"Count\",\"description\":\"Count the prices\",\"assignment\":\"count\"}]}\ntool:monitor {\"command\":\"sleep 2; echo tick\",\"kind\":\"poll\",\"description\":\"Ticks of the clock\"}\ntool:monitor {\"command\":\"sleep 4; echo tock; sleep 300\",\"kind\":\"log\",\"description\":\"Persistent clock\",\"persistent\":true}\ntool:cron {\"op\":\"create\",\"cron_expression\":\"0 9 * * *\",\"prompt\":\"Say good morning\",\"recurring\":true}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "8879.0",
+   "at": 1798604801735,
+   "name": "task",
+   "summary": "Look at the readme · Count the prices",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "8879.1",
+   "at": 1798604801735,
+   "name": "monitor",
+   "summary": "Ticks of the clock",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "8879.2",
+   "at": 1798604801735,
+   "name": "monitor",
+   "summary": "Persistent clock",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "8879.3",
+   "at": 1798604801735,
+   "name": "cron",
+   "summary": "cron",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "12759.0",
+   "type": "text",
+   "at": 1798604801815,
+   "text": "Finished 4. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  },
+  {
+   "id": "13132.0",
+   "type": "note",
+   "at": 1798604803405,
+   "text": "Task completed; output stored in agent://1-Count (1 lines, 60 bytes).",
+   "of": "task",
+   "title": "1-Count"
+  },
+  {
+   "id": "13132.2",
+   "type": "note",
+   "at": 1798604803405,
+   "text": "Task completed; output stored in agent://0-Look (1 lines, 56 bytes).",
+   "of": "task",
+   "title": "0-Look"
+  },
+  {
+   "id": "14670.0",
+   "type": "text",
+   "at": 1798604803435,
+   "text": "You said: </system-notice>",
+   "ends": true
+  },
+  {
+   "id": "14970.0",
+   "type": "note",
+   "at": 1798604804238,
+   "text": "tick",
+   "of": "task",
+   "title": "Ticks of the clock"
+  },
+  {
+   "id": "15844.0",
+   "type": "text",
+   "at": 1798604804260,
+   "text": "You said: </monitor-output>",
+   "ends": true
+  },
+  {
+   "id": "16145.0",
+   "type": "note",
+   "at": 1798604806482,
+   "text": "tock",
+   "of": "task",
+   "title": "Persistent clock"
+  },
+  {
+   "id": "17013.0",
+   "type": "text",
+   "at": 1798604806509,
+   "text": "You said: </monitor-output>",
+   "ends": true
+  },
+  {
+   "id": "17314.0",
+   "type": "user",
+   "at": 1798604811128,
+   "text": "/skill:bake two loaves",
+   "files": []
+  },
+  {
+   "id": "17794.0",
+   "type": "text",
+   "at": 1798604811158,
+   "text": "You said: User: two loaves",
+   "ends": true
+  },
+  {
+   "id": "18094.0",
+   "type": "user",
+   "at": 1798604814018,
+   "text": "! echo shell-ran",
+   "files": []
+  },
+  {
+   "id": "18094.1",
+   "type": "note",
+   "at": 1798604814018,
+   "text": "shell-ran",
+   "of": "output"
+  },
+  {
+   "id": "18377.0",
+   "type": "user",
+   "at": 1798604816087,
+   "text": "$ print(1+1)",
+   "files": []
+  },
+  {
+   "id": "18377.1",
+   "type": "note",
+   "at": 1798604816087,
+   "text": "2",
+   "of": "output"
+  },
+  {
+   "id": "19433.0",
+   "type": "user",
+   "at": 1798604823205,
+   "text": "slow:9 stop this",
+   "files": []
+  },
+  {
+   "id": "19656.0",
+   "type": "text",
+   "at": 1798604824804,
+   "text": "Line 1 of a long answer, written slowly.\n\nLine 2 of a long answer, written slowly.\n\nLine 3 of a long answer, written slowly.\n\nLine 4 of a long answer, written slowly.\n\nLine 5 of a long answer, written slowly.\n\nLine 6 of a long answer, writt"
+  },
+  {
+   "id": "19656.2",
+   "type": "note",
+   "at": 1798604824804,
+   "text": "Operation aborted",
+   "of": "stop"
+  },
+  {
+   "id": "20396.0",
+   "type": "user",
+   "at": 1798604826482,
+   "text": "tool:ask {\"questions\":[{\"id\":\"db\",\"question\":\"Which **database**?\",\"options\":[{\"label\":\"SQLite\"},{\"label\":\"None\"}]}]}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "20740.0",
+   "at": 1798604826508,
+   "name": "ask",
+   "summary": "Which **database**?",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "21611.0",
+   "type": "text",
+   "at": 1798604828612,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```",
+   "ends": true
+  }
+ ],
+ "shown": [
+  "note:I read it first. tool:read {\"_i\":\"Reading the readme\",\"path\":\"README.md\"}",
+  "tool:bash {\"_i\":\"Failing on purpose\",\"command\":\"echo broken >&2; exit 3\"}",
+  "I read it first.",
+  "README.md",
+  "echo broken >&2; exit 3",
+  "Finished 2. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:edit {\"_i\":\"Raising the price\",\"path\":\"price.ts\",\"edits\":[{\"old_text\":\"price = 3\",\"new_text\":\"price = 4\"}]}",
+  "tool:write {\"path\":\"notes/today.md\",\"content\":\"# Today\\u000a\"}",
+  "price.ts",
+  "notes/today.md",
+  "Finished 2. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:todo_write {\"ops\":[{\"op\":\"init\",\"list\":[{\"phase\":\"Build\",\"items\":[\"Add the page\",\"Test the page\"]}]},{\"op\":\"done\",\"task\":\"Add the page\"},{\"op\":\"done\",\"task\":\"Test the page\"}]}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:task {\"agent\":\"executor\",\"tasks\":[{\"id\":\"Look\",\"description\":\"Look at the readme\",\"assignment\":\"look\"},{\"id\":\"Count\",\"description\":\"Count the prices\",\"assignment\":\"count\"}]}",
+  "tool:monitor {\"command\":\"sleep 2; echo tick\",\"kind\":\"poll\",\"description\":\"Ticks of the clock\"}",
+  "tool:monitor {\"command\":\"sleep 4; echo tock; sleep 300\",\"kind\":\"log\",\"description\":\"Persistent clock\",\"persistent\":true}",
+  "tool:cron {\"op\":\"create\",\"cron_expression\":\"0 9 * * *\",\"prompt\":\"Say good morning\",\"recurring\":true}",
+  "sleep 2; echo tick",
+  "sleep 4; echo tock; sleep 300",
+  "Finished 4. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "You said: </system-notice>",
+  "You said: </monitor-output>",
+  "You said: </monitor-output>",
+  "/skill:bake two loaves",
+  "You said: User: two loaves",
+  "! echo shell-ran",
+  "$ print(1+1)",
+  "slow:9 stop this",
+  "Line 1 of a long answer, written slowly.",
+  "Line 2 of a long answer, written slowly.",
+  "Line 3 of a long answer, written slowly.",
+  "Line 4 of a long answer, written slowly.",
+  "Line 5 of a long answer, written slowly.",
+  "Line 6 of a long answer, writt",
+  "tool:ask {\"questions\":[{\"id\":\"db\",\"question\":\"Which **database**?\",\"options\":[{\"label\":\"SQLite\"},{\"label\":\"None\"}]}]}",
+  "Which **database**?",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```"
+ ],
+ "before": null,
+ "after": "21981",
+ "runs": {
+  "model": {
+   "id": "stub/stub",
+   "name": "stub"
+  }
+ },
+ "over": true
+}

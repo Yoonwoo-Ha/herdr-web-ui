@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "This session is open in another process",
+  "about": "Session 01a2c50d is open for writing in another terminal (pid 1369154).\nOnly one process can write a session at a time.",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Fork into a new session — copy the conversation and continue there",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Cancel",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

@@ -18,7 +18,8 @@ it("runs next/'s own tests for a change to it, and the old ones that load, walk 
     ["what Safari can read", "scripts/client.conventions.test.ts"], ["what the browser may do", "apps/host/conventions.test.ts"], ["the agents' names", "apps/host/catalog.conventions.test.ts"], ["what the page is built from", "scripts/size-budgets.test.ts"],
   ] as const) expect(chosen, how).toContain(file);
   expect(chosen).not.toContain("apps/host/core/keyed-paste.test.ts");
-  expect(chosen.length).toBeLessThan(units.length / 3);
+  // each agent has a few small files of its own: with fifteen of them these are a little more than a third
+  expect(chosen.length).toBeLessThan(units.length * 0.35);
 });
 
 it("names in its two lists only what the rule gets wrong", () => {

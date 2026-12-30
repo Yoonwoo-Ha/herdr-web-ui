@@ -1,0 +1,24 @@
+{
+ "question": {
+  "text": "Ready to start implementation?",
+  "about": "The shop\n\nWe raise the price, and weigh the parcels.\n\nChanges\n\n - price.ts: the price is 4\n - README.md: says so",
+  "plan": true,
+  "cut": true,
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, automatically accept edits",
+    "detail": "Approves plan and allows tools to run automatically"
+   },
+   {
+    "id": "2",
+    "label": "Yes, manually accept edits",
+    "detail": "Approves plan but requires confirmation for each tool"
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

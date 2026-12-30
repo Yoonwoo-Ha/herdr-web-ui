@@ -1,0 +1,40 @@
+   [0m[38;2;136;136;136mGoal not started.[0m                                                                                         
+ 
+ [0m[1m[38;2;255;203;107m❯ Load the boat[0m
+ 
+ [0m[38;2;224;224;224m● [0mThe boat has parcel 1 on board now.
+ 
+   The boat has parcel 2 on board now.
+ 
+   The boat has parcel 3 on board now.
+ 
+   The boat has parcel 4 on board now.
+ 
+   The boat has parcel 5 on board now.
+ 
+   The boat has parcel 6 on board now.
+ 
+   The boat has parcel 7 on board now.
+ 
+   The boat has parcel 8 on board now.
+ 
+   The boat has parcel 9 on board now.
+ 
+   The boat has parcel 10 on b
+   [0m[38;2;232;84;84mInterrupted by user[0m                                                                                       
+ 
+ [0m[1m[38;2;255;203;107m❯ and then write to the shop[0m
+ 
+ [0m[38;2;224;224;224m● [0mWritten.
+ 
+ [0m[1m[38;2;189;147;249m$ ls[0m
+   [0m[38;2;136;136;136mAGENTS.md[0m                                                                                                 
+   [0m[38;2;136;136;136mREADME.md[0m                                                                                                 
+   [0m[38;2;136;136;136mprice.ts[0m                                                                                                  
+ 
+  [0m[38;2;136;136;136mWorked for 1s · done 1:31 PM[0m                                                                               
+ [0m[38;2;189;147;249m╭[0m [0m[1m[38;2;189;147;249m! shell mode[0m [0m[38;2;189;147;249m────────────────────────────────────────────────────────────────────────────────────────────╮[0m
+ [0m[38;2;189;147;249m│[0m [0m[38;2;189;147;249m![0m ls -la[0m[7m [0m                                                                                                [0m[38;2;189;147;249m│[0m
+ [0m[38;2;189;147;249m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+ [0m[38;2;224;224;224mstub[0m  [0m[38;2;136;136;136m~/shop[0m  [0m[38;2;136;136;136mmain [±][0m                                   [0m[38;2;107;107;107mask Kimi to schedule tasks, e.g. "remind me at 5pm"[0m
+                                                                                      [0m[38;2;224;224;224mcontext: 5% (9.3k/195k)[0m[0m

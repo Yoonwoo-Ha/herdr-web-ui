@@ -1,0 +1,25 @@
+{
+ "question": {
+  "text": "What is it called?",
+  "about": null,
+  "topic": "Name",
+  "place": "3/3",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Shop",
+    "detail": "As it is."
+   },
+   {
+    "id": "2",
+    "label": "Store",
+    "detail": "As others say."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

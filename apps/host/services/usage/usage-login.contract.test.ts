@@ -32,7 +32,7 @@ const ctx: UsageContext = {
 };
 beforeAll(async () => {
   mkdirSync(bin);
-  for (const provider of ["claude", "codex", "agent", "gh", "grok", "opencode"]) {
+  for (const provider of ["claude", "codex", "agent", "gh", "grok", "opencode", "devin", "kimi"]) {
     writeFileSync(join(bin, provider), `#!${process.execPath}
 import { renameSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +63,7 @@ const receipt = process.env.TEST_LOGIN_RECEIPT ?? join(${JSON.stringify(root)}, 
 await Bun.write(receipt + ".tmp", JSON.stringify({ argv: process.argv.slice(2), home,
   ...(["claude", "codex"].includes(provider) ? { configured: process.env[variable] ?? null } : {}),
   ...(provider === "agent" ? { noOpenBrowser: process.env.NO_OPEN_BROWSER } : {}),
-  ...(["gh", "opencode"].includes(provider) ? { configHome: process.env[provider === "gh" ? "XDG_CONFIG_HOME" : "XDG_DATA_HOME"] } : {}) }));
+  ...(["gh", "opencode", "devin"].includes(provider) ? { configHome: process.env[provider === "gh" ? "XDG_CONFIG_HOME" : "XDG_DATA_HOME"] } : {}) }));
 renameSync(receipt + ".tmp", receipt);
 console.log("Signed in to the isolated fixture.");
 // a login still open in its tab: it ends when the tab closes
@@ -894,6 +894,8 @@ for (const [provider, cli, argv] of [
   ["copilot", "gh", ["auth", "login", "--hostname", "github.com"]],
   ["grok", "grok", ["login", "--device-auth"]],
   ["opencode", "opencode", ["auth", "login"]],
+  ["devin", "devin", ["auth", "login"]],
+  ["kimi", "kimi", ["login"]],
 ] as const) {
   it(`starts ${provider} with official argv and the discovery home when no named homes are supported`, async () => {
     const receipt = `${cli}-receipt.json`;
@@ -910,7 +912,7 @@ for (const [provider, cli, argv] of [
       expect(JSON.parse(readFileSync(join(root, receipt), "utf8"))).toEqual({
         argv, home: root,
         ...(provider === "cursor" ? { noOpenBrowser: "1" } : {}),
-        ...(provider === "copilot" ? { configHome: join(root, "xdg-config") } : provider === "opencode" ? { configHome: join(root, "xdg-data") } : {}),
+        ...(provider === "copilot" ? { configHome: join(root, "xdg-config") } : provider === "opencode" || provider === "devin" ? { configHome: join(root, "xdg-data") } : {}),
       });
       expect(readdirSync(root).some((name) => name.startsWith(`.${provider}-`))).toBe(false);
     } finally { clearTimeout(timer); watcher.close(); }
@@ -919,9 +921,9 @@ for (const [provider, cli, argv] of [
 
 it("lists every advertised provider in discovery order without requesting upstream usage", async () => {
   const local = new UsageLoginService(root, { PATH: bin }, { ...ctx, fetch: async () => { throw new Error("upstream usage requested"); } });
-  const response = await local.handle(new Request("http://localhost/api/usage/login?providers=claude,codex,cursor,copilot,grok,antigravity,opencode"));
+  const response = await local.handle(new Request("http://localhost/api/usage/login?providers=claude,codex,cursor,copilot,grok,antigravity,opencode,devin,kimi"));
   const result = await response.json();
-  expect(result.providers.map((provider: { id: string }) => provider.id)).toEqual(["claude", "codex", "cursor", "copilot", "grok", "antigravity", "opencode"]);
+  expect(result.providers.map((provider: { id: string }) => provider.id)).toEqual(["claude", "codex", "cursor", "copilot", "grok", "antigravity", "opencode", "devin", "kimi"]);
   expect(result.providers.filter((provider: { separate_home: boolean }) => provider.separate_home).map((provider: { id: string }) => provider.id)).toEqual(["claude", "codex"]);
 });
 
@@ -954,7 +956,7 @@ it("omits device auth when the installed Grok help does not list it", async () =
 
 it("rejects unknown providers and names for single-home providers before launching a tab", async () => {
   const bodies = [{ provider: "unknown" }, { provider: "constructor" }, { provider: "grok;id" },
-    ...["cursor", "copilot", "grok", "opencode"].flatMap((provider) => ["work", "../escape", "$(id)"].map((name) => ({ provider, name })))];
+    ...["cursor", "copilot", "grok", "opencode", "devin"].flatMap((provider) => ["work", "../escape", "$(id)"].map((name) => ({ provider, name })))];
   const responses = await Promise.all(bodies.map(start));
   expect(responses.map((response) => response.status)).toEqual(bodies.map(() => 400));
 });

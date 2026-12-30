@@ -1,0 +1,27 @@
+{
+ "question": {
+  "text": "Permission required: bash",
+  "about": "Command: $ ls -la | head -5 && echo a long command that needs more than one line to be shown in a pane of this width || true",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow all for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Deny",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

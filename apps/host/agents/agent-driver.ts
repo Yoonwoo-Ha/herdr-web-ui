@@ -1,4 +1,5 @@
 import { SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
+import { isGeminiProcess } from "./gemini-process.ts";
 import type { HerdrPane, SlashCommand } from "../../../packages/protocol/protocol.ts";
 import type { PaneProcessInfoProcess } from "../../../packages/protocol/runtime-api.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
@@ -84,6 +85,8 @@ export interface AgentDriver {
   readonly backslashContinuesLine?: true;
   /** What makes words of a message that starts with "!", which an agent may run in its shell, as `Agent.shell` in packages/agents/ has it for the new screens. Without this nobody knows, and none is sent. */
   readonly bangAsWords?: "" | " " | "\u200b";
+  /** What begins a message that it would run, where that is more than a "!", as `Agent.signs` has it. */
+  readonly signs?: RegExp;
   /** herdr gives this label to an OmO as well, while that asks this agent. Whether such a program is this agent, and has the terminal itself. */
   readonly ownsTerminal?: (argv: readonly string[]) => boolean;
   /** Choices for launching a new process, independent of controls on a running pane. */
@@ -107,7 +110,7 @@ export interface AgentDriver {
 }
 
 type ShellKind = (typeof SHELL_AGENT_KINDS)[number];
-type DriverKind = CommandAgent | ShellKind | keyof typeof streamReaders | Exclude<keyof typeof pageReaders, "dsh">;
+type DriverKind = CommandAgent | "devin" | "kimi" | "muse" | ShellKind | keyof typeof streamReaders | Exclude<keyof typeof pageReaders, "dsh">;
 type Registration = Omit<AgentDriver, "source" | "readVersion" | "launch"> & { launch?: NativeLaunch | ShellLaunch };
 type Registry = {
   [K in DriverKind]: Registration
@@ -162,6 +165,12 @@ const drivers = {
     rewriteCommand: text => text.trim() === "/model" ? "/switch" : text,
     terminalModelReason: () => "omp lists its models only by refreshing its sign-in: pick one in its terminal with /model",
   },
+  devin: { models: cliProbe("devin"), bangAsWords: "" },
+  kimi: { bangAsWords: " " },
+  muse: { bangAsWords: " " },
+  // herdr names neither by its command in time: gjc tells of itself later, and Gemini never does
+  gjc: { bangAsWords: "\u200b", signs: /^\s*[!$]/, launch: { shell: true, windows: true, process: ([program = ""]) => /(?:^|[\\/])gjc(?:\.exe)?$/i.test(program) } },
+  gemini: { bangAsWords: "", launch: { shell: true, windows: true, process: isGeminiProcess } },
   "dsh-tui": { launch: { shell: true, windows: false, process: isDshProcess, start: startDshTui }, prompt: dialogs("dsh-tui", { blockedOnly: true }), page: pageReaders.dsh },
   opencode: {
     commands: { sessionBound: true, route: openCodeCommand, send: sendOpenCodeCommand }, bangAsWords: "", prompt: dialogs("opencode"),

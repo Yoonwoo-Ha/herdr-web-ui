@@ -1,0 +1,40 @@
+[0m[38;2;220;220;170m┃[0m[48;2;35;35;27m [0m[38;2;220;220;170m[48;2;35;35;27m![0m[48;2;35;35;27m [0m[38;2;238;238;238m[48;2;35;35;27mecho hey[0m[48;2;35;35;27m                                                                                            [0m[38;2;128;128;128m[48;2;35;35;27m12:47[0m[48;2;35;35;27m [0m
+
+ [0m[38;2;74;222;128m● [0mExecute
+ [0m[38;2;72;72;72m│[0m $ [0m[38;2;108;182;255mecho[0m hey
+ [0m[38;2;72;72;72m│[0m hey
+ [0m[38;2;72;72;72m└[0m [0m[38;2;128;128;128mExited with code 0[0m
+
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mWrite a poem of 200 lines about a shop, with a heading, a list of 3 points and a code block first. No[0m[48;2;30;30;30m [0m[38;2;128;128;128m[48;2;30;30;30m12:48[0m[48;2;30;30;30m [0m
+[0m[38;2;238;238;238m┃[0m[48;2;30;30;30m [0m[38;2;238;238;238m[48;2;30;30;30mtools[0m[48;2;30;30;30m                                                                                                       [0m
+
+ [0m[1mThe Corner Shop on Elm Street[0m
+
+  [0m[38;2;128;128;128m•[0m Open since 1962, still owned by the same family
+  [0m[38;2;128;128;128m•[0m Famous for its handwritten price tags and free samples
+  [0m[38;2;128;128;128m•[0m Closed only three days a year: Christmas, New Year's, and the flood of '87
+
+ [0m[48;2;30;30;30m                                                                                                             [0m
+ [0m[48;2;30;30;30m  [0m[38;2;238;238;238m[48;2;30;30;30mshop config {[0m[48;2;30;30;30m                                                                                              [0m
+ [0m[48;2;30;30;30m  [0m[38;2;238;238;238m[48;2;30;30;30m  name: "Marta's Corner Store";[0m[48;2;30;30;30m                                                                            [0m
+ [0m[48;2;30;30;30m  [0m[38;2;238;238;238m[48;2;30;30;30m  hours: "7am - 9pm";[0m[48;2;30;30;30m                                                                                      [0m
+ [0m[48;2;30;30;30m  [0m[38;2;238;238;238m[48;2;30;30;30m  motto: "Everything you need, nothing you don't";[0m[48;2;30;30;30m                                                         [0m
+ [0m[48;2;30;30;30m  [0m[38;2;238;238;238m[48;2;30;30;30m}[0m[48;2;30;30;30m                                                                                                          [0m
+ [0m[48;2;30;30;30m                                                                                                             [0m
+
+ The bell above the door rings soft and bright, a sound like coins spilling into morning light. The sign
+ creaks gently on its iron hook, welcoming bakers, builders, and the heartbroken.
+
+ Inside, the air smells of bread and pine, of coffee dark as evening, sharp and fine. Shelves rise like canyon
+ walls of tins and jars, of soup and soap and paper stars.
+
+ The owner Marta moves without a sound, her pencil stub ticking numbers to the ground. She knows the regulars
+ by their shoes, and wraps their parcels in yesterday's news.
+
+ A child presses nose to glass and sighs, watching the candy like a fireworks prize. Her mother pulls her g
+
+[0m[38;2;215;175;255m⠠⠤[0m[38;2;128;128;128m Typing · 4s [0m[38;2;220;220;170m(esc again to interrupt)[0m
+[0m[38;2;72;72;72m─────────────────────────────────────────────────────────────────────────────────────────────[0m[48;2;30;30;30m [0m[38;2;168;168;168m[48;2;30;30;30mRun ls command[0m[48;2;30;30;30m [0m[38;2;72;72;72m─[0m
+❭ [0m[38;2;128;128;128mGuide Devin while it works[0m
+[0m[38;2;72;72;72m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+SWE-2 Flash Medium                                                                      [0m[38;2;128;128;128mctrl+o[0m [0m[38;2;128;128;128mto expand edits[0m[0m

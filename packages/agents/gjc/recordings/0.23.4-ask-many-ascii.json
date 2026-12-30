@@ -1,0 +1,23 @@
+{
+ "question": {
+  "text": "Which days are you open?",
+  "about": null,
+  "many": true,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Monday",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Tuesday",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

@@ -1,0 +1,27 @@
+{
+ "question": {
+  "text": "What goes along? Choose all that fit.",
+  "about": null,
+  "topic": "Load",
+  "place": "2/2",
+  "back": "left",
+  "many": true,
+  "write": true,
+  "optional": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Letters",
+    "detail": "Every day"
+   },
+   {
+    "id": "2",
+    "label": "Parcels",
+    "detail": "Up to ten kilos each"
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

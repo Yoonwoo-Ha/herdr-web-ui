@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Editing ./price.ts",
+  "about": "1 -  export const price = 3;\n1 +  export const price = 4;",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow",
+    "detail": "Write(~/shop)"
+   },
+   {
+    "id": "2",
+    "label": "Accept edits mode",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Bypass mode",
+    "detail": null
+   },
+   {
+    "id": "4",
+    "label": "Deny",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

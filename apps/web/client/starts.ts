@@ -11,7 +11,9 @@ function startIn(all: Record<string, unknown>, agent: string): Partial<Record<"p
   return Object.fromEntries(Object.entries({ permission, model, effort }).filter(([, word]) => typeof word === "string"));
 }
 /** Those that let an agent do less by itself than it does where nobody chose anything. */
-const CAREFUL = new Set(["plan", "readOnly", "read-only", "ask", "always-ask", "always-ask-cached"]);
+const CAREFUL = new Set(["plan", "readOnly", "read-only", "ask", "always-ask", "always-ask-cached", "untrusted"]);
+/** Those that let one do all of it: beside such a choice of a PC any other of this device lets it do less. */
+const FREE = new Set(["on", "bypassPermissions", "fullAccess", "full-access", "yolo", "dangerous", "never", "high"]);
 /**
  * How somebody has an agent started: what it may do without asking, its model, and how hard it thinks; "" where they chose
  * nothing. The settings of the page's `own` PC are the ones that open here, and lie over what this device kept of them, as in
@@ -23,5 +25,5 @@ export function startsWith(agent: string, own: Pc["settings"], there: Pc["settin
   const said = startIn(own ?? {}, agent), kept = startIn({ ...fields(saved("ovis:settings")), ...own }, agent), far = startIn(there ?? {}, agent);
   // an effort is one of its model, and not mixed with another one
   const { model = "", effort = "" } = said.model !== undefined || said.effort !== undefined ? said : kept.model || kept.effort ? kept : far;
-  return { permission: said.permission ?? (CAREFUL.has(kept.permission ?? "") ? kept.permission! : far.permission || ""), model, effort };
+  return { permission: said.permission ?? (kept.permission && (CAREFUL.has(kept.permission) || (FREE.has(far.permission ?? "") && !FREE.has(kept.permission))) ? kept.permission : far.permission || ""), model, effort };
 }

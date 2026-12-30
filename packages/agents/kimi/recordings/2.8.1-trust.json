@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Trust this folder?",
+  "about": "/home/sam/shop\n\nLoad project instructions\n  Check: AGENTS.md · .kimi-code/skills/\n\nTrust is remembered for this folder, including future project config changes.\nTool approvals follow your permission settings.",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Trust and continue",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Exit",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

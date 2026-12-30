@@ -1,0 +1,24 @@
+{
+ "question": {
+  "text": "Where should the shop keep what is sold? It runs on one small machine that nobody looks after, and has little room.",
+  "about": null,
+  "topic": "Store",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "A file (Recommended)",
+    "detail": "One file beside the shop, which is simple to copy and to look at."
+   },
+   {
+    "id": "2",
+    "label": "A server",
+    "detail": "A database that the team has already, with more to look after."
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

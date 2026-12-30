@@ -1726,6 +1726,190 @@ describe("providers", () => {
     expect(report.providers).toEqual([]);
   });
 
+  // Devin CLI keeps one sign-in in credentials.toml, with a Windsurf-family key the
+  // seat-management endpoint takes inside the request's metadata envelope.
+  const DEVIN_STATUS = "https://server.codeium.com/exa.seat_management_pb.SeatManagementService/GetUserStatus";
+  const devinPublicKey = `devin:${createHash("sha256").update("https://server.codeium.com").digest("hex")}:user-1`;
+
+  function signInDevin(extra = "", dir = join(home, ".local", "share", "devin")) {
+    write(join(dir, "credentials.toml"), `windsurf_api_key = "devin-session-token$test"\n${extra}`);
+  }
+
+  function devinReply(planStatus: Record<string, unknown>, user: Record<string, unknown> = {}): Reply {
+    return { body: { userStatus: { email: "me@example.com", userId: "user-1", name: "Me", planStatus, ...user } } };
+  }
+
+  it("reads Devin's daily and weekly windows, its plan, account and extra-usage balance", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({
+      planInfo: { planName: "Pro" },
+      dailyQuotaRemainingPercent: 68, dailyQuotaResetAtUnix: "1795766400",
+      weeklyQuotaRemainingPercent: "11", weeklyQuotaResetAtUnix: "1795939200",
+      overageBalanceMicros: "-318375",
+    }));
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage).toEqual({
+      id: "devin", key: devinPublicKey, account: "me@example.com", plan: "Pro", problem: null,
+      windows: [
+        { kind: "day", scope: null, used_percent: 32, resets_at: "2026-11-27T08:00:00.000Z", starts_at: "2026-11-26T08:00:00.000Z" },
+        { kind: "week", scope: null, used_percent: 89, resets_at: "2026-11-29T08:00:00.000Z", starts_at: "2026-11-22T08:00:00.000Z" },
+      ],
+      credits: { kind: "balance", balance: -0.318375, unlimited: false, currency: "USD" },
+      checked_at: new Date(NOW).toISOString(),
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).toBe(DEVIN_STATUS);
+    expect(requests[0]!.init.method).toBe("POST");
+    expect(new Headers(requests[0]!.init.headers).get("connect-protocol-version")).toBe("1");
+    expect(JSON.parse(String(requests[0]!.init.body))).toEqual({ metadata: {
+      apiKey: "devin-session-token$test", ideName: "devin", ideVersion: "1.108.2",
+      extensionName: "devin", extensionVersion: "1.108.2", locale: "en",
+    } });
+    // the key is a bearer secret: the report must never carry it
+    expect(JSON.stringify((await new UsageService(context("linux"), only("devin")).report()))).not.toMatch(/devin-session-token/);
+  });
+
+  it("keeps the configured Devin seat endpoint's tenant path, without the query or hash", async () => {
+    signInDevin('api_server_url = "https://seat.example.com/tenant/api/?query=value#fragment"');
+    replies.set("https://seat.example.com/tenant/api/exa.seat_management_pb.SeatManagementService/GetUserStatus", devinReply({ weeklyQuotaRemainingPercent: 50 }));
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage).toMatchObject({ id: "devin", windows: [{ kind: "week", used_percent: 50 }] });
+  });
+
+  it("names Devin accounts by both issuer path and user across credential locations", async () => {
+    const readTenant = async (tenant: string, location: string) => {
+      const issuer = `https://seat.example.com/${tenant}`;
+      const data = join(home, location);
+      signInDevin(`api_server_url = "${issuer}/"`, join(data, "devin"));
+      replies.set(`${issuer}/exa.seat_management_pb.SeatManagementService/GetUserStatus`, devinReply({}));
+      const service = new UsageService({ ...context("linux"), env: { XDG_DATA_HOME: data } }, only("devin"));
+      const [row] = (await service.report()).providers;
+      return row!.key;
+    };
+    const first = await readTenant("one", "first");
+    expect(await readTenant("two", "second")).not.toBe(first);
+    expect(await readTenant("one", "third")).toBe(first);
+  });
+
+  it("keeps Devin's email-only identity local and honors its previous removal key", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({}, { userId: null }));
+    const service = new UsageService(context("linux"), only("devin"));
+    const [row] = (await service.report()).providers;
+    expect(row?.key).toMatch(/^devin@[0-9a-f]{12}$/);
+    expect(service.legacyAliases().get(row!.key)).toBe("devin:me@example.com");
+  });
+
+  it.each(['"http://seat.example.com"', '"garbage"', '""', '"https://"', '"https:///tenant"', "123"])("never sends the Devin key with an unusable configured endpoint: %s", async (endpoint) => {
+    signInDevin(`api_server_url = ${endpoint}`);
+    replies.set(DEVIN_STATUS, devinReply({ weeklyQuotaRemainingPercent: 50 }));
+    const report = await new UsageService(context("linux"), only("devin")).report();
+    expect(requests.map(({ url }) => url)).toEqual([]);
+    expect(report.providers).toEqual([]);
+  });
+
+  it("refuses redirects on the Devin seat-status POST", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, { status: 307 });
+    await new UsageService(context("linux"), only("devin")).report();
+    expect(requests.map(({ init }) => init.redirect)).toEqual(["error"]);
+  });
+
+  it("shows Devin's daily share as the weekly one on a plan that hides it, without its own reset", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({
+      planInfo: { planName: "Max", hideDailyQuota: true },
+      dailyQuotaRemainingPercent: 40, dailyQuotaResetAtUnix: "1795766400", weeklyQuotaResetAtUnix: "1795939200",
+    }));
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    // the weekly window reports only a reset (proto3 drops a zero share): it wins over the daily one
+    expect(usage!.windows).toEqual([
+      { kind: "week", scope: null, used_percent: 100, resets_at: "2026-11-29T08:00:00.000Z", starts_at: "2026-11-22T08:00:00.000Z" },
+    ]);
+
+    replies.set(DEVIN_STATUS, devinReply({
+      planInfo: { planName: "Max", hideDailyQuota: true },
+      dailyQuotaRemainingPercent: 40, dailyQuotaResetAtUnix: "1795766400",
+    }));
+    const service = new UsageService(context("linux"), only("devin"));
+    now += MIN_REFRESH_MS;
+    const [again] = (await service.report(true)).providers;
+    expect(again!.windows).toEqual([{ kind: "week", scope: null, used_percent: 60, resets_at: null, starts_at: null }]);
+  });
+
+  it("reads a Devin window whose share is absent but reset is present as exhausted", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({ dailyQuotaResetAtUnix: "1795766400" }));
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage!.windows).toEqual([
+      { kind: "day", scope: null, used_percent: 100, resets_at: "2026-11-27T08:00:00.000Z", starts_at: "2026-11-26T08:00:00.000Z" },
+    ]);
+  });
+
+  it("drops a Devin quota window with an unreadable share even when its reset is valid", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({
+      dailyQuotaRemainingPercent: "unavailable", dailyQuotaResetAtUnix: "1795766400",
+      weeklyQuotaRemainingPercent: 40,
+    }));
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage?.windows.map(({ kind, used_percent }) => ({ kind, used_percent }))).toEqual([{ kind: "week", used_percent: 60 }]);
+  });
+
+  it.each([false, true])("keeps hidden Devin weekly quota out of the report (daily hidden: %s)", async (hideDailyQuota) => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({
+      planInfo: { hideWeeklyQuota: true, hideDailyQuota },
+      dailyQuotaRemainingPercent: 40, weeklyQuotaRemainingPercent: 50,
+    }));
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage?.windows.map(({ kind }) => kind)).toEqual(hideDailyQuota ? [] : ["day"]);
+  });
+
+  it.each([{}, { userStatus: null }, { userStatus: [] }])("reports bad_response for a Devin answer without a userStatus object (%j)", async (body) => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, { body });
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage).toMatchObject({ id: "devin", problem: "failed", failure: "bad_response", windows: [] });
+  });
+
+  it("lists a signed-in Devin account whose plan reports no quota", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({ planInfo: { planName: "Pro" } }));
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage).toMatchObject({ id: "devin", key: devinPublicKey, account: "me@example.com", plan: "Pro", windows: [], problem: null });
+  });
+
+  it("lists no Devin account without a key, whatever else the credentials file says", async () => {
+    write(join(home, ".local", "share", "devin", "credentials.toml"), 'api_server_url = "https://server.codeium.com"');
+    write(join(home, ".local", "share", "devin", "credentials.toml.bak"), 'windsurf_api_key = "devin-session-token$old"');
+    expect((await new UsageService(context("linux"), only("devin")).report()).providers).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it("reads Devin's credentials.toml under XDG_DATA_HOME on Linux", async () => {
+    signInDevin("", join(home, "xdg", "devin"));
+    replies.set(DEVIN_STATUS, devinReply({ weeklyQuotaRemainingPercent: 25 }));
+    const [usage] = (await new UsageService({ ...context("linux"), env: { XDG_DATA_HOME: join(home, "xdg") } }, only("devin")).report()).providers;
+    expect(usage).toMatchObject({ id: "devin", problem: null });
+  });
+
+  it.each([true, false])("reads Devin's Windows credentials from Roaming AppData (APPDATA set: %s)", async (configured) => {
+    const appData = join(home, "custom-roaming");
+    const env = { APPDATA: configured ? appData : undefined, XDG_DATA_HOME: join(home, "xdg") };
+    signInDevin("", join(configured ? appData : join(home, "AppData", "Roaming"), "devin"));
+    replies.set(DEVIN_STATUS, devinReply({ weeklyQuotaRemainingPercent: 25 }));
+    const [usage] = (await new UsageService({ ...context("win32"), env }, only("devin")).report()).providers;
+    expect(usage).toMatchObject({ id: "devin", problem: null });
+  });
+
+  it("says the Devin sign-in expired when the seat endpoint refuses its key", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, { status: 401 });
+    const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
+    expect(usage).toMatchObject({ id: "devin", problem: "expired", windows: [] });
+  });
+
   it.each([
     ["", true], ["?providers=codex,opencode,future", true], ["?providers=codex,future", false], ["?providers=", false],
   ] as const)("lists OpenCode in usage and sign-in discovery unless the client names its providers without it (%s)", async (query, known) => {

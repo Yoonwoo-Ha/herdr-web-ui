@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Run this command? Dangerous: recursive delete",
+  "about": "cwd: /home/sam/shop\nnpm test -- --runInBand && rm -rf dist\nRun the tests and clean up",
+  "command": "npm test -- --runInBand && rm -rf dist",
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Approve once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Approve for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Reject",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

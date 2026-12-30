@@ -1,0 +1,354 @@
+{
+ "entries": [
+  {
+   "id": "721.0",
+   "type": "user",
+   "at": 1798605318519,
+   "text": "Which way do the parcels go?",
+   "files": []
+  },
+  {
+   "id": "1776.0",
+   "type": "thinking",
+   "at": 1798605318639,
+   "text": "The tide is low at noon.\nSo the boat waits."
+  },
+  {
+   "id": "2166.0",
+   "type": "text",
+   "at": 1798605318640,
+   "text": "By boat, once the tide is high."
+  },
+  {
+   "id": "2962.0",
+   "type": "user",
+   "at": 1798605320536,
+   "text": "! ls",
+   "files": []
+  },
+  {
+   "id": "3194.0",
+   "type": "note",
+   "at": 1798605320601,
+   "text": "AGENTS.md\nREADME.md\nprice.ts",
+   "of": "output"
+  },
+  {
+   "id": "3705.0",
+   "type": "user",
+   "at": 1798605322093,
+   "text": "The price is four now",
+   "files": []
+  },
+  {
+   "id": "4279.0",
+   "type": "text",
+   "at": 1798605322123,
+   "text": "I change it."
+  },
+  {
+   "type": "tool",
+   "id": "4600.0",
+   "at": 1798605322135,
+   "name": "TodoList",
+   "summary": "TodoList",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "5850.0",
+   "at": 1798605322150,
+   "name": "Edit",
+   "summary": "price.ts",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "7367.0",
+   "type": "text",
+   "at": 1798605322178,
+   "text": "It is four."
+  },
+  {
+   "type": "files",
+   "id": "7962.0f",
+   "at": 1798605322178,
+   "changed": [
+    "/home/sam/shop/price.ts"
+   ]
+  },
+  {
+   "id": "8352.0",
+   "type": "user",
+   "at": 1798605324350,
+   "text": "Clean up",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "9651.0",
+   "at": 1798605327411,
+   "name": "Bash",
+   "summary": "Test and clean up",
+   "says": true,
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "11078.0",
+   "type": "text",
+   "at": 1798605327437,
+   "text": "I leave it as it is."
+  },
+  {
+   "id": "12086.0",
+   "type": "user",
+   "at": 1798605329266,
+   "text": "How do we send them?",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "12659.0",
+   "at": 1798605329294,
+   "name": "AskUserQuestion",
+   "summary": "Which way?",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "14540.0",
+   "type": "text",
+   "at": 1798605331492,
+   "text": "By plane then."
+  },
+  {
+   "id": "16147.0",
+   "type": "user",
+   "at": 1798605333334,
+   "text": "/weigh the red one",
+   "files": []
+  },
+  {
+   "id": "17325.0",
+   "type": "text",
+   "at": 1798605333354,
+   "text": "It weighs two kilos."
+  },
+  {
+   "id": "18351.0",
+   "type": "user",
+   "at": 1798605335584,
+   "text": "Look at the harbour, and go on meanwhile",
+   "files": []
+  },
+  {
+   "id": "18944.0",
+   "type": "text",
+   "at": 1798605335603,
+   "text": "I look at both."
+  },
+  {
+   "type": "tool",
+   "id": "20006.0",
+   "at": 1798605337087,
+   "name": "Bash",
+   "summary": "Wait for the boat",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "21639.0",
+   "at": 1798605337097,
+   "name": "Agent",
+   "summary": "Look at the harbour",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "24622.0",
+   "type": "text",
+   "at": 1798605337213,
+   "text": "Good to know."
+  },
+  {
+   "id": "26719.0",
+   "type": "note",
+   "at": 1798605337251,
+   "text": "The harbour is open until six.",
+   "of": "task",
+   "title": "Look at the harbour"
+  },
+  {
+   "id": "27796.0",
+   "type": "text",
+   "at": 1798605337276,
+   "text": "Good to know."
+  },
+  {
+   "id": "29624.0",
+   "type": "note",
+   "at": 1798605343105,
+   "text": "the boat is there",
+   "of": "task",
+   "title": "Wait for the boat"
+  },
+  {
+   "id": "30664.0",
+   "type": "text",
+   "at": 1798605343130,
+   "text": "Good to know."
+  },
+  {
+   "id": "31759.0",
+   "type": "user",
+   "at": 1798605349221,
+   "text": "Plan the crossing",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "33114.0",
+   "at": 1798605349281,
+   "name": "Write",
+   "summary": "/home/sam/.kimi-code/sessions/wd_shop_6807da554af5/session_1cbc7cda-600f-4da4-bdd7-8d5c25547534/agents/main/plans/shatterstar-wolfsbane-raven.md",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "34985.0",
+   "type": "text",
+   "at": 1798605349313,
+   "text": "The plan is written."
+  },
+  {
+   "id": "35984.0",
+   "type": "user",
+   "at": 1798605351462,
+   "text": "Show it to me",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "38030.0",
+   "at": 1798605352966,
+   "name": "ExitPlanMode",
+   "summary": "ExitPlanMode",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "40179.0",
+   "type": "text",
+   "at": 1798605352990,
+   "text": "Then I go."
+  },
+  {
+   "id": "41175.0",
+   "type": "user",
+   "at": 1798605354529,
+   "text": "Count the parcels",
+   "files": []
+  },
+  {
+   "id": "41941.0",
+   "type": "text",
+   "at": 1798605357329,
+   "text": "Parcel 1 is there.\n\nParcel 2 is there."
+  },
+  {
+   "id": "43040.0",
+   "type": "note",
+   "at": 1798605357330,
+   "text": "Interrupted by user",
+   "of": "stop"
+  },
+  {
+   "id": "43788.0",
+   "type": "user",
+   "at": 1798605362239,
+   "text": "Anybody there?",
+   "files": []
+  },
+  {
+   "id": "44406.0",
+   "type": "note",
+   "at": 1798605362258,
+   "text": "fetch failed",
+   "failed": true
+  },
+  {
+   "id": "48654.0",
+   "type": "note",
+   "at": 1798605380833,
+   "text": "Parcels go to the island shop by boat. The price is four.\n\n## TODO List\n  [in_progress] Change the price\n  [pending] Write to the shop",
+   "of": "summary",
+   "tokens": {
+    "before": 9290,
+    "after": 24416
+   }
+  },
+  {
+   "id": "49545.0",
+   "type": "user",
+   "at": 1798605383965,
+   "text": "Good night",
+   "files": []
+  },
+  {
+   "id": "50894.0",
+   "type": "text",
+   "at": 1798605383985,
+   "text": "Good night."
+  }
+ ],
+ "shown": [
+  "Which way do the parcels go?",
+  "By boat, once the tide is high.",
+  "! ls",
+  "The price is four now",
+  "I change it.",
+  "price.ts",
+  "It is four.",
+  "Clean up",
+  "npm test && rm -rf dist",
+  "I leave it as it is.",
+  "How do we send them?",
+  "Which way?",
+  "By plane then.",
+  "/weigh the red one",
+  "It weighs two kilos.",
+  "Look at the harbour, and go on meanwhile",
+  "I look at both.",
+  "sleep 6; echo the boat is there",
+  "Good to know.",
+  "Good to know.",
+  "Good to know.",
+  "Plan the crossing",
+  "/home/sam/.kimi-code/sessions/wd_shop_6807da554af5/session_1cbc7cda-600f-4da4-bdd7-8d5c25547534/agents/main/plans/shatterstar-wolfsbane-raven.md",
+  "The plan is written.",
+  "Show it to me",
+  "Then I go.",
+  "Count the parcels",
+  "Parcel 1 is there.",
+  "Parcel 2 is there.",
+  "Anybody there?",
+  "Good night",
+  "Good night."
+ ],
+ "before": null,
+ "after": "51672",
+ "runs": {
+  "model": {
+   "id": "deep",
+   "name": "deep"
+  },
+  "effort": "high",
+  "plans": false
+ },
+ "over": true
+}

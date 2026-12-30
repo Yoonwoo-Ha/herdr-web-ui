@@ -37,6 +37,7 @@ test("what the agents really asked: the yes grants once, wherever one is found",
     claude: ["Yes / No", "Yes / No, and tell Claude what to do differently"],
     codex: ["Yes, proceed / No, and tell Codex what to do differently"],
     grok: ["Yes, proceed / No, reject (type to add feedback)"],
+    devin: ["Allow once / Deny"], gjc: ["Allow once / Deny", "Yes / No"],
     hermes: ["Allow once / Deny"], omo: ["Allow once / Deny"], omp: ["Approve / Deny", "Approve Once / Deny"], opencode: ["Allow once / Reject"], pi: ["Allow once / Deny"],
   });
 });

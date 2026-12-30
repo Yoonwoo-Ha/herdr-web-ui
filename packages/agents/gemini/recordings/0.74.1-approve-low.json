@@ -1,0 +1,28 @@
+{
+ "question": {
+  "text": "Allow execution of [Shell]?",
+  "about": "echo three\necho four 4\necho five 5\necho six 6\necho seven 7\necho eight 8\necho nine 9\necho ten 10\necho eleven\necho twelve\necho thirteen\necho fourteen\necho fifteen\necho sixteen\necho seventeen\necho eighteen",
+  "cut": true,
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Allow once",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Allow for this session",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "No, suggest changes (esc)",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

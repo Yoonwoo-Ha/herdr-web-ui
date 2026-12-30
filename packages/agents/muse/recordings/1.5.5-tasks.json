@@ -1,0 +1,265 @@
+{
+ "entries": [
+  {
+   "id": "3528.1",
+   "type": "user",
+   "at": 1798603412691,
+   "text": "tool:monitor {\"command\":\"for i in 1 2; do echo READY $i; sleep 2; done\",\"description\":\"Watch the build\",\"wake_delay_ms\":0}\ntool:cron_create {\"cron\":\"* * * * *\",\"prompt\":\"say:The minute is over.\",\"recurring\":false}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "4274.0",
+   "at": 1798603412744,
+   "name": "monitor",
+   "summary": "Watch the build",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "type": "tool",
+   "id": "4274.1",
+   "at": 1798603412744,
+   "name": "cron_create",
+   "summary": "say:The minute is over.",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "7117.0",
+   "type": "note",
+   "at": 1798603412809,
+   "of": "task",
+   "title": "Watch the build",
+   "text": "READY 1"
+  },
+  {
+   "id": "10484.0",
+   "type": "text",
+   "at": 1798603412869,
+   "text": "Finished 2. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "11862.0",
+   "type": "note",
+   "at": 1798603414779,
+   "of": "task",
+   "title": "Watch the build",
+   "text": "READY 2"
+  },
+  {
+   "id": "14928.0",
+   "type": "text",
+   "at": 1798603415021,
+   "text": "Noted what ended."
+  },
+  {
+   "id": "19648.0",
+   "type": "text",
+   "at": 1798603416827,
+   "text": "Noted what ended."
+  },
+  {
+   "id": "20943.0",
+   "type": "note",
+   "at": 1798603440673,
+   "of": "session",
+   "title": "Scheduled",
+   "text": "say:The minute is over."
+  },
+  {
+   "id": "24308.0",
+   "type": "text",
+   "at": 1798603440711,
+   "text": "The minute is over."
+  },
+  {
+   "id": "27103.1",
+   "type": "user",
+   "at": 1798603481241,
+   "text": "tool:cron_create {\"cron\":\"*/5 * * * *\",\"prompt\":\"say:Again.\",\"recurring\":true}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "27704.0",
+   "at": 1798603481293,
+   "name": "cron_create",
+   "summary": "say:Again.",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "29383.0",
+   "type": "text",
+   "at": 1798603481356,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "32136.1",
+   "type": "user",
+   "at": 1798603483649,
+   "text": "tool:cron_list {}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "32666.0",
+   "at": 1798603483701,
+   "name": "cron_list",
+   "summary": "cron_list",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "34502.0",
+   "type": "text",
+   "at": 1798603483768,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "37297.1",
+   "type": "user",
+   "at": 1798603485593,
+   "text": "tool:cron_delete {\"id\":\"cdda33e5\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "37848.0",
+   "at": 1798603485643,
+   "name": "cron_delete",
+   "summary": "cron_delete",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "39472.0",
+   "type": "text",
+   "at": 1798603485714,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "42669.1",
+   "type": "user",
+   "at": 1798603488453,
+   "text": "tool:workflow {\"script\":\"export default async function workflow(host) { const one = await host.agent({ input: \\\"say:From the first\\\" }); const two = await host.agent({ input: \\\"say:From the second\\\" }); return { one, two }; }\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "43421.0",
+   "at": 1798603488501,
+   "name": "workflow",
+   "summary": "workflow",
+   "ok": false,
+   "detail": true
+  },
+  {
+   "id": "45348.0",
+   "type": "text",
+   "at": 1798603488569,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "48731.1",
+   "type": "user",
+   "at": 1798603498486,
+   "text": "tool:workflow {\"name\":\"two-words\",\"script\":\"export const meta = { name: 'two-words', description: 'Asks two' };\\nexport default async function workflow(host) { const one = await host.agent({ input: \\\"say:From the first\\\" }); const two = await host.agent({ input: \\\"say:From the second\\\" }); return { one, two }; }\"}",
+   "files": []
+  },
+  {
+   "type": "tool",
+   "id": "49576.0",
+   "at": 1798603498540,
+   "name": "workflow",
+   "summary": "two-words",
+   "says": true,
+   "ok": true,
+   "detail": true
+  },
+  {
+   "id": "54741.0",
+   "type": "text",
+   "at": 1798603498642,
+   "text": "Finished 1. The work is **done**:\n\n- one point\n- another point\n\n```ts\nconst done = true;\n```"
+  },
+  {
+   "id": "65768.0",
+   "type": "note",
+   "at": 1798603499153,
+   "of": "task",
+   "title": "two-words",
+   "text": "{\"one\":{\"ref\":\"owner-result-ref:dedupe-fnv64:1c4d90ef4bd1d040:runtime-tool-call:workflow-script-code-run-workflow-run-model-tool-call_51c7d36d4fdf4e1fbb29:agent-1\",\"summary\":\"child finished without reporting a result\",\"text\":\"child finished without reporting a result\",\"error_kind\":\"child_result_missing\"},\"two\":{\"ref\":\"owner-result-ref:dedupe-fnv64:1c4d93ef4bd1d559:runtime-tool-call:workflow-script-code-run-workflow-run-model-tool-call_51c7d36d4fdf4e1fbb29:agent-2\",\"summary\":\"child finished without reporting a result\",\"text\":\"child finished without reporting a result\",\"error_kind\":\"child_result_missing\"}}"
+  },
+  {
+   "id": "87708.0",
+   "type": "text",
+   "at": 1798603499196,
+   "text": "Noted what ended."
+  }
+ ],
+ "shown": [
+  "tool:monitor {\"command\":\"for i in 1 2; do echo READY $i; sleep 2; done\",\"description\":\"Watch the build\",\"wake_delay_ms\":0}",
+  "tool:cron_create {\"cron\":\"* * * * *\",\"prompt\":\"say:The minute is over.\",\"recurring\":false}",
+  "for i in 1 2; do echo READY $i; sleep 2; done",
+  "Finished 2. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "Noted what ended.",
+  "Noted what ended.",
+  "The minute is over.",
+  "tool:cron_create {\"cron\":\"*/5 * * * *\",\"prompt\":\"say:Again.\",\"recurring\":true}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:cron_list {}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:cron_delete {\"id\":\"cdda33e5\"}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:workflow {\"script\":\"export default async function workflow(host) { const one = await host.agent({ input: \\\"say:From the first\\\" }); const two = await host.agent({ input: \\\"say:From the second\\\" }); return { one, two }; }\"}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "tool:workflow {\"name\":\"two-words\",\"script\":\"export const meta = { name: 'two-words', description: 'Asks two' };\\nexport default async function workflow(host) { const one = await host.agent({ input: \\\"say:From the first\\\" }); const two = await host.agent({ input: \\\"say:From the second\\\" }); return { one, two }; }\"}",
+  "Finished 1. The work is **done**:",
+  "- one point",
+  "- another point",
+  "```ts",
+  "const done = true;",
+  "```",
+  "Noted what ended."
+ ],
+ "before": null,
+ "after": "89003",
+ "runs": {
+  "model": {
+   "id": "muse-spark-1.3",
+   "name": "muse-spark-1.3"
+  },
+  "over": true
+ },
+ "over": true
+}

@@ -1,0 +1,24 @@
+{
+ "question": {
+  "text": "Ready to build with this plan?",
+  "about": "32. Step number 32, which says what to do with parcel 32\n33. Step number 33, which says what to do with parcel 33\n34. Step number 34, which says what to do with parcel 34\n35. Step number 35, which says what to do with parcel 35\n36. Step number 36, which says what to do with parcel 36\n37. Step number 37, which says what to do with parcel 37\n38. Step number 38, which says what to do with parcel 38\n39. Step number 39, which says what to do with parcel 39\n40. Step number 40, which says what to do with parcel 40\n41. Step number 41, which says what to do with parcel 41\n42. Step number 42, which says what to do with parcel 42\n43. Step number 43, which says what to do with parcel 43\n44. Step number 44, which says what to do with parcel 44\n45. Step number 45, which says what to do with parcel 45\n46. Step number 46, which says what to do with parcel 46\n47. Step number 47, which says what to do with parcel 47\n48. Step number 48, which says what to do with parcel 48\n49. Step number 49, which says what to do with parcel 49\n50. Step number 50, which says what to do with parcel 50\n51. Step number 51, which says what to do with parcel 51\n52. Step number 52, which says what to do with parcel 52\n53. Step number 53, which says what to do with parcel 53\n54. Step number 54, which says what to do with parcel 54\n55. Step number 55, which says what to do with parcel 55\n56. Step number 56, which says what to do with parcel 56\n57. Step number 57, which says what to do with parcel 57\n58. Step number 58, which says what to do with parcel 58\n59. Step number 59, which says what to do with parcel 59\n60. Step number 60, which says what to do with parcel 60",
+  "plan": true,
+  "cut": true,
+  "many": false,
+  "write": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Approve",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Reject",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

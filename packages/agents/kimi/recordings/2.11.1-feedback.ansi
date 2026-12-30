@@ -1,0 +1,40 @@
+ [0m[38;2;79;168;255m│[0m  [0m[1m[38;2;136;136;136mVersion:   [0m2.11.1                                                                                       [0m[38;2;79;168;255m│[0m
+ [0m[38;2;79;168;255m│[0m                                                                                                          [0m[38;2;79;168;255m│[0m
+ [0m[38;2;79;168;255m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+ 
+ [0m[1m[38;2;79;168;255m✦ K2.8 Preview & K2.7 Code Highspeed[0m [0m[1m[38;2;245;245;245mwill retire on 2027-01-12 at 20:00 (UTC+8)[0m
+   [0m[38;2;136;136;136mRun /model to select another available model before then[0m
+ 
+   [0m[38;2;136;136;136mNo session yet — one will be created on your first message.[0m                                               
+ 
+   [0m[38;2;245;245;245mKimi Code now starts in fullscreen by default.[0m                                                            
+   [0m[38;2;136;136;136mTo keep the conversation in your terminal's scrollback, choose Regular in /settings → TUI mode.[0m           
+ 
+ [0m[1m[38;2;255;203;107m❯ Which way do the parcels go?[0m
+ 
+ [0m[38;2;224;224;224m● [0mBy boat, once the tide is high.
+ 
+   [0m[38;2;224;224;224m• [0mthe harbour opens at six
+   [0m[38;2;224;224;224m• [0mthe crossing takes [0m[1mtwo hours[0m
+ 
+ [0m[1m[38;2;255;203;107m❯ Clean up and run the tests[0m
+ 
+ [0m[38;2;224;224;224m● [0mI clean up first.
+ 
+   [0m[38;2;136;136;136mRunning commands[0m
+ 
+ [0m[38;2;232;168;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+   [0m[1m[38;2;232;168;56m▶[0m [0m[1m[38;2;232;168;56mRun this command?[0m
+ 
+   [0m[38;2;136;136;136mcwd: /home/sam/shop[0m                                                                                        
+   [0m[1m[38;2;232;84;84mDangerous: recursive delete[0m                                                                                
+   [0m[38;2;91;192;190m$[0m [0m[38;2;245;245;245mnpm test -- --runInBand && rm -rf dist[0m                                                                   
+     [0m[38;2;136;136;136mRun the tests and clean up[0m                                                                               
+ 
+     [0m[38;2;245;245;245m1. Approve once[0m
+     [0m[38;2;245;245;245m2. Approve for this session[0m
+     [0m[38;2;245;245;245m3. Reject[0m
+   [0m[1m[38;2;91;192;190m▶[0m [0m[1m[38;2;91;192;190m4. Reject with feedback[0m  [0m[7m [0m                                                                              
+ 
+   [0m[38;2;136;136;136mType feedback · ↵ submit.[0m
+ [0m[38;2;232;168;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m[0m

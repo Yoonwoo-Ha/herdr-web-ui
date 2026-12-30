@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Do you trust the authors of this directory? For security, devin should not be run in directories with untrusted content.",
+  "about": "~/yard",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, trust",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No, exit",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

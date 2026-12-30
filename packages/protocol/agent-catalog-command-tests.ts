@@ -1,6 +1,38 @@
 import type { CommandTest } from "./agent-catalog.ts";
 
 export const COMMAND_TESTS: Readonly<Record<string, readonly CommandTest[]>> = {
+  "linux|curl -fsSL https://cli.devin.ai/install.sh | bash": [
+    {
+      on: "2026-10-29",
+      where: "docker ubuntu:24.04 x64; curl, git, tar, unzip; no Node; normal user",
+      result: "ok",
+      note: "3000.11.228; the installer exits 1 after its sign-in finds no browser"
+    }
+  ],
+  "macos|curl -fsSL https://cli.devin.ai/install.sh | bash": [
+    {
+      on: "2026-10-29",
+      where: "macOS 27 arm64 (test Mac); no Node or Homebrew; a throwaway HOME",
+      result: "ok",
+      note: "3000.11.228; the installer exits 1 after its sign-in finds no browser"
+    }
+  ],
+  "linux|curl -fsSL https://raw.githubusercontent.com/Yeachan-Heo/gajae-code/v0.15.3/scripts/install.sh -o gjc-install.sh && sh gjc-install.sh": [
+    {
+      on: "2026-10-29",
+      where: "docker ubuntu:24.04 x64; curl, git, tar, unzip; no Node; normal user",
+      result: "ok",
+      note: "0.19.0"
+    }
+  ],
+  "macos|curl -fsSL https://raw.githubusercontent.com/Yeachan-Heo/gajae-code/v0.15.3/scripts/install.sh -o gjc-install.sh && sh gjc-install.sh": [
+    {
+      on: "2026-10-29",
+      where: "macOS 27 arm64 (test Mac); no Node or Homebrew; a throwaway HOME",
+      result: "ok",
+      note: "0.19.0"
+    }
+  ],
   "windows|irm https://claude.ai/install.ps1 | iex": [
     {
       on: "2026-10-29",

@@ -1,0 +1,25 @@
+{
+ "question": {
+  "text": "Which color should the shop door have?",
+  "about": null,
+  "topic": "Door color",
+  "place": "1/2",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Red",
+    "detail": "warm and loud"
+   },
+   {
+    "id": "2",
+    "label": "Blue",
+    "detail": "cool and calm"
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}
