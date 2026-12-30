@@ -15816,6 +15816,42 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(asked.length, 3);
   } },
 
+  "an old Ovis on another PC whose update could not be asked for says so, and is asked again by a press": { async walk({ page, pc, pcs, open }) {
+    const hatch = pcs.get("hatch")!, desk = pc.entities.get("pc") as Pc;
+    hatch.old = true;
+    pc.put({ ...desk, others: desk.others!.map((other) => other.id === "hatch" ? { ...other, update: "offered", brings: true } : other) });
+    await page.addInitScript("const asks = fetch; let lost = 0; globalThis.fetch = (of, how) => String(of?.url ?? of).endsWith('/update') && ++lost === 1 ? Promise.reject(new TypeError('lost')) : asks(of, how);");
+    await open("/");
+    const row = page.getByRole("region", { name: "호스트해치" });
+    await see(row.getByText("Ovis there could not be updated."));
+    equal(hatch.updates, 0);
+    await row.getByRole("button", { name: "Update Ovis", exact: true }).tap();
+    await until(() => hatch.updates === 1);
+  } },
+
+  "an old Ovis on another PC is updated by itself once it can be seen then, and only once": { async walk({ page, pc, pcs, open }) {
+    const hatch = pcs.get("hatch")!, desk = pc.entities.get("pc") as Pc;
+    hatch.old = true;
+    const others = (more: object): void => pc.put({ ...desk, others: desk.others!.map((other) => other.id === "hatch" ? { ...other, ...more } : other) });
+    // the release that it offers would not be seen here either
+    others({ update: "offered" });
+    await open("/");
+    const row = page.getByRole("region", { name: "호스트해치" }), press = row.getByRole("button", { name: "Update Ovis", exact: true });
+    await see(press);
+    equal(hatch.updates, 0);
+    others({ update: "offered", brings: true });
+    await until(() => hatch.updates === 1);
+    others({ update: "runs", brings: true });
+    await see(row.getByText("Updating Ovis there…"));
+    others({ update: "failed", brings: true });
+    await see(row.getByText("Ovis there could not be updated."));
+    equal(hatch.updates, 1);
+    await press.tap();
+    await until(() => hatch.updates === 2);
+    hatch.old = false;
+    await see(page.getByText("landing"));
+  } },
+
   "the PCs stand as somebody put them in the old client, and one that is off asks for nobody": { async walk({ page, pc, pcs, open }) {
     const desk = pc.entities.get("pc") as Pc, mini = pcs.get("mini")!;
     pc.put({ ...desk, server: "0105aa", others: [...desk.others!, { id: "spare", name: "쓰래드리퍼", server: "0105bb" }, { id: "attic", name: "다락" }] });

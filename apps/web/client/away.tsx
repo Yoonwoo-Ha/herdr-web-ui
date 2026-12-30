@@ -152,22 +152,33 @@ export function Older({ pc: { id, address }, earlier = today(address), opens }: 
   return at && (!ITSELF.test(new URL(at).hostname) || ITSELF.test(location.hostname)) ? <a className={look} href={opens ? new URL(`/?${opens}`, at).href : at} target="_blank" rel="noreferrer">{words.opensItself}</a> : <span>{words.opensThere}</span>;
 }
 
+/** Those whose update was begun from this page without a press: each once, whatever came of it. */
+const begun = new Set<string>();
+
 /** Below the name of another PC: why its rows may not be what it shows now, and what can be done about it from here. */
 export function Whereabouts({ pc, away: isAway, watch }: { pc: PcView; away: boolean; /** This device may only look. */ watch: boolean }) {
-  const { id, connection, seen, update } = pc, away = isAway || isAlone(pc);
+  const { id, connection, seen, update, brings, renew } = pc, away = isAway || isAlone(pc);
   const [asked, setAsked] = useState<"asks" | "refused" | null>(null);
   useEffect(() => { setAsked(null); }, [update]);
-  const ask = async (): Promise<void> => {
+  const ask = async (pressed: boolean): Promise<void> => {
     setAsked("asks");
-    const taken = await fetch(`/api/machines/${encodeURIComponent(id!)}/update`, { method: "POST", headers: { "x-herdr-machine": "1", "x-herdr-update": "1" } }).then(({ ok }) => ok, () => false);
-    if (!taken) setAsked("refused");
+    const taken = await (renew ? renew() : fetch(`/api/machines/${encodeURIComponent(id!)}/update`, { method: "POST", headers: { "x-herdr-machine": "1", "x-herdr-update": "1" } }).then(({ ok }) => ok, () => null));
+    // nobody is told that a try they did not make was refused: another window may have begun it, or this device may not. One that did not get there is told
+    if (!taken) setAsked(pressed || taken === null ? "refused" : null);
   };
+  // whoever has it before them wants to see it. One this device reaches by itself is looked after on the way there (apps/web/bridge/renewal.ts)
+  const begins = away && connection === "update" && !watch && !renew && update === "offered" && brings === true;
+  useEffect(() => {
+    if (!begins || begun.has(id!)) return;
+    begun.add(id!);
+    void ask(false);
+  }, [begins, id]);
   const why = !away ? isOn(pc) && troubleOf(pc) : connection === "update" && (update === "failed" || asked === "refused") ? words.notUpdated : troubleOf(pc);
   const old = away && connection === "update";
   return <div role="status" className={`flex flex-wrap items-center gap-x-2 gap-y-1 pr-2 pb-1 pl-8 text-dim empty:hidden ${SMALL}`}>
     {why && <p className={old ? "w-full" : "min-w-0 flex-1"}>{why}{away && (connection === "lost" || connection === "off") && seen !== null && ` · ${words.lastSeen(clock(seen))}`}</p>}
     {away && !pc.cut && <Helps pc={pc} />}
-    {old && !watch && update && update !== "runs" && <button type="button" aria-disabled={asked === "asks"} className="min-h-7 flex-none rounded-md border border-line-strong px-2 font-medium text-strong hover:bg-hover aria-disabled:opacity-50 touch:min-h-11" onClick={() => { if (asked !== "asks") void ask(); }}>{t.updateOvis}</button>}
+    {old && !watch && update && update !== "runs" && <button type="button" aria-disabled={asked === "asks"} className="min-h-7 flex-none rounded-md border border-line-strong px-2 font-medium text-strong hover:bg-hover aria-disabled:opacity-50 touch:min-h-11" onClick={() => { if (asked !== "asks") void ask(true); }}>{t.updateOvis}</button>}
     {/* it shows that PC still, with what somebody had open there last */ old && <Older pc={pc} earlier={today(pc.address, lastOpen(id!))} />}
   </div>;
 }

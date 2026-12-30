@@ -32,12 +32,14 @@ interface Named { readonly server_id: string; readonly name: string | null }
 /** Which PCs the new client shows, each under the address `/pc/<server id>`. `page` is the one the page belongs to, and leads; null where that one has served the page, and stands at no address. */
 export class Shown<Page extends string | null = string> {
   readonly #changed = new Set<() => void>();
-  readonly #causes = new Map<string, Pick<Reached, "cause" | "relayed">>();
-  readonly #again = new Map<string, () => void>();
+  readonly #causes = new Map<string, Pick<Reached, "cause" | "relayed" | "update">>();
+  readonly #again = new Map<string, Required<Pick<Reached, "again" | "renew">>>();
   #named: readonly Named[];
   #list: readonly Reached[];
   /** Tries the PC with this server id at once, for somebody who does not want to wait. */
   again: (serverId: string) => void = () => {};
+  /** Has the Ovis of that PC updated, for somebody who pressed. */
+  renew: (serverId: string) => Promise<boolean> = async () => false;
 
   constructor(readonly page: Page) {
     // every page of these screens begins here, also where nobody is signed in any more: the list alone stays (pcs.ts)
@@ -56,9 +58,9 @@ export class Shown<Page extends string | null = string> {
     if (this.#tell()) remember(SHOWN, pcs);
   }
 
-  /** Why one is not reached now; undefined once it is, or where nobody knows. And whether what it sends goes through a relay then. */
-  because(serverId: string, cause: Reached["cause"], relayed = false): void {
-    this.#causes.set(serverId, { ...cause && { cause }, ...relayed && { relayed } });
+  /** Why one is not reached now; undefined once it is, or where nobody knows. And whether what it sends goes through a relay then, and how its update stands. */
+  because(serverId: string, cause: Reached["cause"], relayed = false, update?: Reached["update"]): void {
+    this.#causes.set(serverId, { ...cause && { cause }, ...relayed && { relayed }, ...update && { update } });
     this.#tell();
   }
 
@@ -70,10 +72,10 @@ export class Shown<Page extends string | null = string> {
     return true;
   }
 
-  #helps(serverId: string): Pick<Reached, "cause" | "again" | "relayed"> {
-    const again = this.#again.get(serverId) ?? (() => { this.again(serverId); });
+  #helps(serverId: string): Pick<Reached, "cause" | "again" | "relayed" | "update" | "renew"> {
+    const again = this.#again.get(serverId) ?? { again: () => { this.again(serverId); }, renew: () => this.renew(serverId) };
     this.#again.set(serverId, again);
-    return { ...this.#causes.get(serverId), again };
+    return { ...this.#causes.get(serverId), ...again };
   }
 
   #of(pcs: readonly Named[]): readonly Reached[] {

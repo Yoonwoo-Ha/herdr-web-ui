@@ -5,12 +5,13 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OWN_CHROME } from "../../../../packages/wire/v1.ts";
-import type { MachineEvent } from "../../../../packages/protocol/machines.ts";
+import type { Machine, MachineEvent } from "../../../../packages/protocol/machines.ts";
 import { createNext } from "../../../../packages/api/index.ts";
 import type { Runtime } from "../../../../packages/api/runtime.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
 import { openAddressPcForward, PERSON_HEADER } from "./address-pc.ts";
-import { passOn, passOnSocket } from "./next-pcs.ts";
+import type { MachineManager } from "./machines.ts";
+import { nextHost, passOn, passOnSocket } from "./next-pcs.ts";
 
 const cleanup: (() => unknown)[] = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); });
@@ -252,4 +253,17 @@ it("gives a PC only so long for its first word, though a line on the way there h
   // whoever has said it may be silent then
   await Promise.race([Bun.sleep(1_200), until(() => late.closed.length > 0)]);
   expect(late.closed).toEqual([]);
+});
+
+it("says of a PC's update whether that PC can be seen here with it", () => {
+  const offer = { how: "own", current_version: "0.5.17", updatable: true, reason: null } as const;
+  const told = (more: Partial<Machine>) => {
+    const list = [{ id: "b", name: "Desk", kind: "address", enabled: true, state: "connected", error: null, snapshot: null, ...more }] as Machine[];
+    const [{ update, brings } = {}] = nextHost({ list: () => list } as unknown as MachineManager).others();
+    return [update, brings];
+  };
+  expect([
+    told({}), told({ ovis_update: { ...offer, latest_version: "0.5.19" } }), told({ ovis_update: { ...offer, latest_version: "0.6.0" } }),
+    told({ ovis_update: { ...offer, latest_version: "0.6.0", updatable: false, reason: "Local changes" } }), told({ ovis_update: { ...offer, latest_version: "0.6.0" }, update_error: "no space" }),
+  ]).toEqual([[undefined, undefined], ["offered", undefined], ["offered", true], [undefined, undefined], ["failed", true]]);
 });

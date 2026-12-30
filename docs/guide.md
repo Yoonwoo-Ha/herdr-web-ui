@@ -26,6 +26,9 @@ screens: a pane, a file, a form for new work or a settings page. Another PC in y
 has **Update Ovis**, and a way to its own page. At [app.ovis.sh](https://app.ovis.sh) and in the phone apps such
 a PC opens in the screens of 0.5.19 until you update it.
 
+Such a PC [updates by itself](#a-pc-that-is-too-old-to-open) when you open the list, as soon as a release with
+the new screens is out for it.
+
 The screenshots below show the screens of 0.5.19.
 
 ## A look around
@@ -893,6 +896,20 @@ herdr plugin action invoke devswha.ovis.start-windows
 From a checkout, stop `bun run start` and run it again.
 
 A source install updates only from a clean checkout: `main`, or the one the installer made. Local changes block an update, and they are never overwritten.
+
+### A PC that is too old to open
+
+When another PC in your list runs an Ovis that is too old for these screens, Ovis there is asked to update as soon as
+you open the list, and the PC opens once it is back. The list says **Updating Ovis there…** meanwhile; herdr and the agents
+there keep running. This happens only when all of this is so:
+
+- that PC updates itself (see above), and nothing blocks its update, such as local changes in its checkout;
+- the release it offers has the new screens, so 0.5.19 or older is not installed for this. A PC takes its releases from its
+  own channel: one on `stable` is never given a beta;
+- your device may update that PC. One that only watches never does.
+
+A PC that can be opened is not updated this way, even when it is behind. An update that failed is not begun again by itself:
+the list says so, and **Update Ovis** tries it once more.
 
 ### Beta builds
 

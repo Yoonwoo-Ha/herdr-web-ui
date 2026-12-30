@@ -6,7 +6,7 @@ import { fetch, openSocket, type Reached } from "./way.ts";
 import { Writings } from "./writing.ts";
 
 /** What the client knows of a PC, and what the list of the PC the page came from says of it. A lost connection leaves `entities` as they were, and `seen` says of when they are. */
-export interface PcView extends Pick<OtherPc, "server" | "way" | "update" | "cut"> {
+export interface PcView extends Pick<OtherPc, "server" | "way" | "update" | "brings" | "cut"> {
   /** null for the PC the page belongs to. */
   id: string | null;
   /** Where the PC answers; the empty one is where the page came from. */
@@ -20,6 +20,7 @@ export interface PcView extends Pick<OtherPc, "server" | "way" | "update" | "cut
   /** Of one that this device reaches by itself, as `Reached` has it. */
   cause?: Reached["cause"];
   again?: Reached["again"];
+  renew?: Reached["renew"];
   /** Of one over SSH that is not reached: why, and what ends that in a terminal of the PC the page came from (`OtherPc`). */
   why?: string | undefined;
   command?: string | undefined;
@@ -143,13 +144,13 @@ export class PcConnection {
   }
 
   #place(): void {
-    const { id, name, server, cause, again } = this.of, pc = this.#at(this.of.address).entities.get("pc") as Pc | undefined;
-    this.#views = [{ id, name: name || pc?.name || "", server: server ?? pc?.server, cause, again }, ...id === null && pc?.others || []].map(({ id, name, server, way, update, cut, cause, again, why, command }: Omit<OtherPc, "id"> & Pick<PcView, "id" | "cause" | "again">) => {
+    const { id, name, server, cause, again, update, renew } = this.of, pc = this.#at(this.of.address).entities.get("pc") as Pc | undefined;
+    this.#views = [{ id, name: name || pc?.name || "", server: server ?? pc?.server, cause, again, update, renew }, ...id === null && pc?.others || []].map(({ id, name, server, way, update, brings, cut, cause, again, renew, why, command }: Omit<OtherPc, "id"> & Pick<PcView, "id" | "cause" | "again" | "renew">) => {
       const address = id === this.of.id ? this.of.address : this.#behind(id!), known = this.#at(address);
       const brief = cut ? false : known.brief;
       if (cut && known.brief) { clearTimeout(this.#brief.get(address)); this.#brief.delete(address); }
-      if (known.id === id && known.name === name && known.server === server && known.way === way && known.update === update && known.cut === cut && known.brief === brief && known.cause === cause && known.again === again && known.why === why && known.command === command) return known;
-      const now = { ...known, id, name, server, way, update, cut, brief, cause, again, why, command };
+      if (known.id === id && known.name === name && known.server === server && known.way === way && known.update === update && known.brings === brings && known.cut === cut && known.brief === brief && known.cause === cause && known.again === again && known.renew === renew && known.why === why && known.command === command) return known;
+      const now = { ...known, id, name, server, way, update, brings, cut, brief, cause, again, renew, why, command };
       this.#known.set(address, now);
       return now;
     });

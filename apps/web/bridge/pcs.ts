@@ -20,12 +20,14 @@ import { readRemovals, subscribeRemovals } from "./lib/relay/removedPcs.ts";
 import { revokeResourceUrl } from "./lib/relay/resources.ts";
 import { RelayPcOfflineError, RelayUnreachableError, SecurityOfferChangedError } from "./lib/relay/channel.ts";
 import { failureOf } from "./lib/relay/shellState.ts";
+import { WITHOUT } from "../../../packages/wire/renew.ts";
 import { compareVersions, parseVersion } from "./lib/relay/skew.ts";
 import { openRelayTransport, type RelayTransport } from "./lib/relay/transport.ts";
 import { thisDeviceLabel } from "./lib/phone.ts";
 import { CarrierDownError } from "./lib/transport.ts";
 import type { Reached } from "../client/way.ts";
 import { ready, sleep } from "./ready.ts";
+import { Renewal } from "./renewal.ts";
 import { kept, remember, says, type Shown, until } from "./shown.ts";
 import { holdBack } from "./socket.ts";
 
@@ -35,8 +37,8 @@ const AGAIN_MS = 1_500, LONGEST_MS = 60_000;
 const SOON_MS = 100, TRIES = 5;
 /** So long a PC that this device does not know is looked for in the account, whose service may be slow; and so soon this device's records are read again after they could not be. */
 const ACCOUNT_MS = 10_000, RECORDS_MS = 5_000;
-/** The last release without the new screens. What is built from main says it is this one too, so it is asked. */
-const WITHOUT = parseVersion("0.5.19")!;
+/** So long the first word that a PC is too old waits for its update to be asked for: with that word the page may leave. */
+const RENEWS_MS = 3_000;
 
 export { loadedAnew } from "./lib/relay/fits.ts";
 
@@ -79,9 +81,14 @@ export class PhonePc {
   #turn = 0;
   #unlisten: (() => void) | undefined;
   #met = false;
+  readonly #renewal: Renewal;
+  #isOld = false;
 
   /** `told` hears of a PC that only today's screens can open: its Ovis is from before the new ones, or it does not let this device in. `because` hears whenever there is another cause why it is not reached, and whenever it is reached another way. `leaves`, asked as a PC newer than this page is reached for the first time, says whether the page goes for one of now. */
-  constructor(readonly candidate: OtherPcCandidate, private readonly told: () => void, private readonly open = opens, readonly because: () => void = () => {}, private readonly leaves: (version: string) => boolean = () => false) {}
+  constructor(readonly candidate: OtherPcCandidate, private readonly told: () => void, private readonly open = opens, readonly because: () => void = () => {}, private readonly leaves: (version: string) => boolean = () => false) {
+    const key = `ovis:renewal-failed:${candidate.server_id}`;
+    this.#renewal = new Renewal(() => { this.because(); }, { get: () => kept<string>(key), set: (revision) => { remember(key, revision); } });
+  }
 
   /** Its transport, once it was reached; null where it cannot be. */
   async connected(): Promise<OtherPcTransport | null> { const transport = await this.#up(); return transport instanceof Response ? null : transport; }
@@ -96,6 +103,7 @@ export class PhonePc {
 
   close(): void {
     this.#closed.abort();
+    this.#renewal.close();
     const transport = this.#transport;
     this.#gone();
     transport?.close();
@@ -127,6 +135,14 @@ export class PhonePc {
 
   /** What it sends goes through a relay just now, and not straight to this device. */
   get relayed(): boolean { return this.#transport?.route === "relay"; }
+
+  /** How the update of an Ovis that is too old stands (`Reached` in apps/web/client/way.ts). */
+  get update(): Reached["update"] { return this.#renewal.state; }
+  /** Somebody has it updated. Whether the PC took that on. */
+  async renew(): Promise<boolean> {
+    const transport = this.#transport;
+    return transport !== undefined && transport.role !== "watch" && await this.#renewal.press((target, init) => transport.fetch(target, init));
+  }
 
   /** Somebody does not want to wait for the next try. */
   again(): void {
@@ -215,12 +231,17 @@ export class PhonePc {
         if (listens && !await this.#carrier(transport, signal)) return says(503, "machine_offline");
         const version = parseVersion((transport as Partial<RelayTransport>).server?.version ?? "");
         // the oldest of them would end the connection over a header it does not know
-        if (version && compareVersions(version, WITHOUT) < 0) return this.#tooOld();
+        if (version && compareVersions(version, WITHOUT) < 0) return await this.#tooOld(transport);
         const answer = await transport.fetch(target, init);
-        if (!listens || !answer.ok || answer.headers.get("content-type")?.startsWith("text/event-stream")) return answer;
+        if (!listens || !answer.ok) return answer;
+        if (answer.headers.get("content-type")?.startsWith("text/event-stream")) {
+          this.#isOld = false;
+          this.#renewal.done();
+          return answer;
+        }
         // an Ovis from before the new screens answers with its own page
         void answer.body?.cancel();
-        return this.#tooOld();
+        return await this.#tooOld(transport);
       } catch (error) {
         signal?.throwIfAborted();
         if (!(error instanceof CarrierDownError) && !listens) throw error;
@@ -231,7 +252,13 @@ export class PhonePc {
     }
   }
 
-  #tooOld(): Response {
+  /** Whoever comes to such a PC has it updated, unless they may only watch it. */
+  async #tooOld(transport: OtherPcTransport): Promise<Response> {
+    const looks = transport.role === "watch" ? undefined : this.#renewal.look((target, init) => transport.fetch(target, init));
+    if (!this.#isOld) {
+      this.#isOld = true;
+      await Promise.race([looks, sleep(RENEWS_MS)]);
+    }
     this.told();
     return says(409, "pc_update_required");
   }
@@ -303,6 +330,7 @@ export class PhonePcs {
   constructor(private readonly shown: Shown<string | null>, private readonly told: (serverId: string, blocked?: PhonePc["blocked"]) => void, private readonly from: { devices: Pick<typeof indexedDeviceStore, "list">; accounts: Pick<typeof indexedAccountStore, "get">; account: () => Pick<ReturnType<typeof signedInAccount>, "list">; registers?: () => Promise<void> } = RECORDS, private readonly otherwise: () => ReadonlySet<string> = () => new Set(), private readonly leaves: (serverId: string, version: string) => boolean = () => false) {
     this.#account = from.account();
     shown.again = (serverId) => { this.#pcs.get(serverId)?.again(); };
+    shown.renew = async (serverId) => await this.#pcs.get(serverId)?.renew() ?? false;
     this.#known = this.look();
     watchSavedDeviceWrites();
     window.addEventListener(SAVED_PCS_CHANGED_EVENT, () => void this.look());
@@ -385,7 +413,7 @@ export class PhonePcs {
     const were = [...this.#pcs.keys()];
     for (const [id, pc] of this.#pcs) if (!candidates.some((now) => now.server_id === id && pc.isStill(now))) { this.#pcs.delete(id); pc.close(); this.shown.because(id, undefined); }
     for (const candidate of candidates) if (!this.#pcs.has(candidate.server_id)) {
-      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id, pc.blocked); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed); }, (version) => this.leaves(candidate.server_id, version));
+      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id, pc.blocked); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed, pc.update); }, (version) => this.leaves(candidate.server_id, version));
       this.#pcs.set(candidate.server_id, pc);
     }
     // by the name it was paired under, which the PC itself sent, and not by that of the account (apps/web/bridge/lib/pcNames.ts)

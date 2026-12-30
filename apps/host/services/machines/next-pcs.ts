@@ -6,6 +6,7 @@
 import { LOCAL_MACHINE, pcServerId } from "../../../../packages/protocol/machines.ts";
 import type { Host, Until } from "../../../../packages/api/index.ts";
 import type { Wired } from "../../../../packages/api/terminals.ts";
+import { hasScreens } from "../../../../packages/wire/renew.ts";
 import { type OtherPc, OWN_CHROME, ViewerWord } from "../../../../packages/wire/v1.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
@@ -30,7 +31,7 @@ const LISTENS_MS = 10 * 60_000;
 const nextPcs = (machines: Pick<MachineManager, "list">): OtherPc[] =>
   machines.list().filter(({ id }) => id !== LOCAL_MACHINE).map((machine) => {
     const { id, name, kind, enabled, updating, ovis_update, update_error, ssh } = machine, trouble = machine.state === "connected" ? undefined : ssh?.trouble;
-    return { id, name, server: pcServerId(machine), way: kind, update: updating ? "runs" : ovis_update?.updatable ? update_error ? "failed" : "offered" : undefined, cut: enabled ? undefined : true, why: trouble?.failure, command: trouble?.command };
+    return { id, name, server: pcServerId(machine), way: kind, update: updating ? "runs" : ovis_update?.updatable ? update_error ? "failed" : "offered" : undefined, brings: ovis_update?.updatable && hasScreens(ovis_update.latest_version) ? true : undefined, cut: enabled ? undefined : true, why: trouble?.failure, command: trouble?.command };
   });
 
 /** What the new Ovis is told of them, and how it asks one itself. */

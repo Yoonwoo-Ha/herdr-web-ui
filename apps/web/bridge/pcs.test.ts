@@ -118,10 +118,29 @@ it("knows an Ovis from before the new screens, by its version or by the page it 
   const page = (): Response => new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
   const old = reached(stream, "0.5.18"), last = reached(page, "0.5.19");
   expect((await old.pc.fetch("/v1/panes/p1/chat")).status).toBe(409);
-  // the oldest would end the connection over what the new screens send
-  expect(old.asked).toEqual([]);
+  // the oldest would end the connection over what the new screens send: it is only asked what it offers to update to
+  expect(old.asked).toEqual(["/api/updates"]);
   expect((await last.pc.fetch("/v1/events?others")).status).toBe(409);
   expect([old.told(), last.told()]).toEqual([1, 1]);
+});
+
+it("has an old Ovis updated as somebody comes to it, says so while it runs, and is seen once it is back", async () => {
+  const offer = { managed: true, phase: "idle", current_version: "0.5.17", latest_version: "0.6.0", latest_revision: "f".repeat(40), available: true, checked_at: null, blocked_reason: null, error: null, revision_bound_install: true };
+  const far = reached((target) => target === "/api/updates" ? Response.json(offer) : target === "/api/updates/install" ? Response.json({ accepted: true }, { status: 202 }) : stream(), "0.5.17");
+  // the first word that it is too old, with which the page may leave, comes after the update was asked for
+  expect((await far.pc.fetch("/v1/events")).status).toBe(409);
+  expect([far.asked, far.pc.update, far.told()]).toEqual([["/api/updates", "/api/updates/install"], "runs", 1]);
+  await far.pc.fetch("/v1/events");
+  expect(far.asked.filter((target) => target.endsWith("install")).length).toBe(1);
+  const back = reached(stream, "0.6.0");
+  expect([(await back.pc.fetch("/v1/events")).status, back.asked, back.pc.update]).toEqual([200, ["/v1/events"], undefined]);
+  far.pc.close();
+});
+
+it("has no PC updated from a device that may only watch it", async () => {
+  const asked: string[] = [], transport = { route: "relay", role: "watch", server: { version: "0.5.17", relayProtocol: 1 }, fetch: async (target: string) => { asked.push(target); return stream(); }, close: () => {} };
+  const pc = new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, () => async () => transport as unknown as OtherPcTransport);
+  expect([(await pc.fetch("/v1/events")).status, await pc.renew(), asked]).toEqual([409, false, []]);
 });
 
 it("tells who waits for the connection once there will be none, and opens nothing after it was closed", async () => {
