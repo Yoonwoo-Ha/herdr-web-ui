@@ -374,8 +374,8 @@ describe("the queue's turn gate (#4118)", () => {
     d.event("working");
     await d.queue("X");
     await d.queue("Y");
-    // the 6th screen read of a Send now is the last before its Enter (noMaskedPrompt), after the read that said working
-    d.on.read = (count) => { if (count === 6) { d.now.status = "idle"; d.delivery.pending.status("p", "idle"); } };
+    // the 7th screen read of a Send now is the last look for a prompt before its Enter (noMaskedPrompt; the paste had a last check of its own), after the read that said working
+    d.on.read = (count) => { if (count === 7) { d.now.status = "idle"; d.delivery.pending.status("p", "idle"); } };
     await d.sendNow("X");
     await d.settled();
     expect(d.typed).toEqual(["paste:X", "Enter"]);

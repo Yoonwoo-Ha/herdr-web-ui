@@ -1781,7 +1781,7 @@ describe("the Claude generation a message arrives with (#7020)", () => {
   });
 });
 
-describe("Codex's own box as the last check on Windows", () => {
+describe("Codex's own box as the last check", () => {
   const BOX = "› Ask Codex to do anything\n\n  stub default · C:\\work\n  ← for agents · ? for shortcuts";
   const VIM = `hello\n~\n~\n"/c/work/.tmpLlsj99.md" 0 lines, 0 bytes`;
   const gate = (platform: NodeJS.Platform, screen: string | Error, text?: string) => {
@@ -1804,10 +1804,29 @@ describe("Codex's own box as the last check on Windows", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["linux", "darwin"] as const)("refuses on %s where the screen cannot be read, or not all of it", async (platform) => {
+    const gone = gate(platform, new Error("gone")), cut = gate(platform, BOX);
+    cut.read.mockResolvedValue({ text: BOX, truncated: true } as Awaited<ReturnType<typeof herdr.paneRead>>);
+    expect(await cut.confirm()).toBe(false);
+    expect(cut.refusal()).toMatchObject({ code: "agent_blocked", check: "own-box-not-shown" });
+    gone.read.mockRejectedValue(new Error("gone"));
+    expect(await gone.confirm()).toBe(false);
+    expect(gone.refusal()).toMatchObject({ code: "agent_blocked", check: "own-box-not-shown" });
+  });
+
   it.each([["an editor Codex opened", VIM], ["a screen that cannot be read", new Error("gone")]] as const)("refuses over %s", async (_what, screen) => {
     const { confirm, refusal } = gate("win32", screen);
     expect(await confirm()).toBe(false);
     expect(refusal()).toMatchObject({ code: "agent_blocked", check: "own-box-not-shown" });
+  });
+
+  it.each(["linux", "darwin", "win32"] as const)("refuses on %s over the box while Codex says that its editor is open", async (platform) => {
+    const open = BOX.replace("← for agents · ? for shortcuts", "Save and close external editor to continue.");
+    const { confirm, refusal } = gate(platform, open, "Save and close external editor to continue.");
+    expect(await confirm()).toBe(false);
+    expect(refusal()).toMatchObject({ code: "agent_blocked", check: "own-box-not-shown" });
+    // that a message says so itself is no editor
+    expect(await gate(platform, BOX.replace("Ask Codex to do anything", "Save and close external editor to continue.")).confirm()).toBe(true);
   });
 
   it("knows the box by the message in it when that starts like a row of a list", async () => {
@@ -1824,9 +1843,9 @@ describe("Codex's own box as the last check on Windows", () => {
     }
   });
 
-  it("asks nothing more where the foreground process group tells", async () => {
+  it("asks the screen for the editor alone where the foreground process group tells the rest", async () => {
     const { read, confirm } = gate("linux", VIM);
     expect(await confirm()).toBe(true);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

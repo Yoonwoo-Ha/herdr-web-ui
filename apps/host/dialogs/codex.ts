@@ -604,6 +604,17 @@ export function codexOwnScreenOpen(screen: string): boolean {
 }
 
 /**
+ * Whether the editor that Codex's Ctrl+G opened has the terminal, or a shell in its place. Codex leaves its box on the
+ * screen and says this as the last row of its own; an editor that draws no screen writes right behind it. A draft with
+ * a line that begins with these words is taken for it too: then nothing is typed, where the other mistake types into an editor.
+ */
+export function codexEditorOpen(screen: string): boolean {
+  const rows = plainLines(screen, true);
+  const marked = findLastIndex(rows, (row) => /^[›»!](?:\s|$)/.test(row));
+  return marked >= 0 && rows.slice(marked + 1).some((row) => /^ {2}Save and close external\b/.test(row));
+}
+
+/**
  * A list's row under the cursor: where the box has its mark, or (a question's) indented and apart from the last message.
  * The box draws a text that starts with a number the same way; a row right under its first one is a text that quotes a list.
  */

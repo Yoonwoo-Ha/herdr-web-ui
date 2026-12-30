@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { codexBoxShown, codexOwnScreenOpen } from "./codex.ts";
+import { codexBoxShown, codexOwnScreenOpen, codexEditorOpen } from "./codex.ts";
 
 // Screens recorded from a real Codex in an isolated herdr session (apps/host/fixtures/input-rows/README.md): 0.163.0 as
 // `herdr pane read --format ansi` gave them, and 0.167.0 as the text the bridge reads before a send.
@@ -235,5 +235,16 @@ describe("codexBoxShown", () => {
     ["nothing", [""]],
   ])("finds none in %s", (_editor, rows) => {
     expect(codexBoxShown(rows.join("\n"))).toBeFalse();
+  });
+});
+
+describe("the editor that Codex opened with Ctrl+G", () => {
+  // Codex 0.180.0, in 120 columns and in 39, with an editor that draws no screen of its own
+  it.each(["editor", "editor-40"])("has the terminal in the recording %s, though the box still shows", (name) => {
+    const screen = Bun.stripANSI(readFileSync(new URL(`../../../packages/agents/codex/recordings/0.180.0-${name}.ansi`, import.meta.url), "utf8"));
+    const closed = screen.replace(/Save and close external.*/, "? for shortcuts");
+    expect([codexEditorOpen(screen), codexEditorOpen(closed)]).toEqual([true, false]);
+    // the same words in what was said, over the box
+    expect(codexEditorOpen(closed.replace("say ok CONTROL", "$&\n  Save and close external editor to continue."))).toBeFalse();
   });
 });

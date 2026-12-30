@@ -319,14 +319,15 @@ describe("a message to Codex on Windows", () => {
     expect(rig.codex.keys).toEqual(["Enter"]);
   });
 
-  it.each(["linux", "darwin"] as const)("costs nothing on %s: no look at the box, and no wait", async (platform) => {
+  it.each(["linux", "darwin"] as const)("costs one look for an open editor before each write on %s, and no wait for the box", async (platform) => {
     using rig = setup({ platform, submitDelayMs: 0 });
     // no box at all
     rig.codex.over = `› ${HINT}\n\n  gpt-6.1 default · /work`;
     const sent = await rig.send();
     expect(sent).toMatchObject({ ok: true });
     expect(rig.codex.keys).toEqual(["Enter"]);
-    expect(rig.reads.limited).toBe(0);
+    // before the text and before Enter (target-guard.ts)
+    expect(rig.reads.limited).toBe(2);
   });
 
   describe("on another PC, reached through this one's herdr-core", () => {
@@ -483,7 +484,7 @@ describe("a message to Codex on Windows", () => {
         expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
         expect(rig.prompted).toEqual(delivery === "immediate" ? [LONG] : []);
         expect(rig.codex.keys).toEqual(delivery === "immediate" ? [] : ["Enter"]);
-        expect([rig.reads.limited, rig.far.asked]).toEqual([0, 0]);
+        expect([rig.reads.limited, rig.far.asked]).toEqual([delivery === "immediate" ? 0 : 2, 0]);
         mock.restore();
       }
     });

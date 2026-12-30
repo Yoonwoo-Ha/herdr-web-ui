@@ -29,6 +29,9 @@ import { checkPiTarget, piBoundTo, piPinLost, piTarget, submittedPi } from "./pi
 import { queueBoxHolds } from "./native-queue.ts";
 import { omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
 
+/** How long the last look at the screen may take: the pane waits for it with a write under way. */
+const SCREEN_MS = 2_000;
+
 export const TARGET_CHANGED_FAULT = {
   code: "pending_target_changed",
   message: "The pane's terminal or agent session changed; review the message before sending it again",
@@ -352,13 +355,20 @@ export function createTargetWriter(
     }
     // Windows names no foreground process group: herdr-core keeps Codex in front while the editor its Ctrl+G opens in the
     // same console takes every key, a message's Enter too. Only Codex's own box on the screen read now tells them apart
+    // herdr-core names the first program of a terminal alone, and herdr 1 the editor beside a Codex that is still in front:
+    // elsewhere the screen is asked for that editor only
     const ownBox = boxOnScreen(identity.agent);
-    if (ownBox && ((deps.platform ?? process.platform) === "win32" || identity.farPid !== undefined)) {
-      const screen = await paneRead({ paneId, source: "detection", format: "text" }).then((read) => read.text, () => "");
-      const other = otherChatFault(identity, screen);
-      if (other) return fail(other);
-      const holds = () => options.text !== undefined && queueBoxHolds(identity.agent, screen, options.text);
-      if (!ownBox.shown(screen, holds)) return fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));
+    if (ownBox) {
+      const screen = await paneRead({ paneId, source: "detection", format: "text", timeoutMs: SCREEN_MS }).then((read) => read.truncated ? null : read.text, () => null);
+      const covered = () => fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));
+      // a screen that cannot be read, or not all of it, may show the editor: nothing is typed on a guess
+      if (screen === null || ownBox.editing(screen)) return covered();
+      if ((deps.platform ?? process.platform) === "win32" || identity.farPid !== undefined) {
+        const other = otherChatFault(identity, screen);
+        if (other) return fail(other);
+        const holds = () => options.text !== undefined && queueBoxHolds(identity.agent, screen, options.text);
+        if (!ownBox.shown(screen, holds)) return covered();
+      }
     }
     if (identity.agent === null
       && !await windowsShellIdle(identity.processPid, undefined, deps.platform, deps.processTable)) {

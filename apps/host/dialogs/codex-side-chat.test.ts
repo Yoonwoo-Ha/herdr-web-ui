@@ -40,6 +40,16 @@ describe("Codex with a Side Chat open", () => {
     }
   });
 
+  it("knows the editor that the main column says is open, beside the side chat, and none without those words", () => {
+    const mains = windows.filter(({ name }) => name.includes(", main") && !name.includes("approval"));
+    expect(mains.length).toBeGreaterThan(3);
+    for (const { name, screen } of windows) expect([name, box.editing(screen)]).toEqual([name, false]);
+    for (const { name, screen } of mains) {
+      const rows = screen.split("\n"), at = rows.at(-1)!.indexOf("│"), says = "  Save and close external editor to continue.";
+      expect([name, box.editing([...rows.slice(0, -1), says.slice(0, at).padEnd(at) + rows.at(-1)!.slice(at)].join("\n"))]).toEqual([name, true]);
+    }
+  });
+
   it("cuts at the line between the columns, not at one an answer or a message has", () => {
     const { screen } = windows.find(({ name }) => name === "herdr-core, main with a draft")!;
     // wide characters take two places each

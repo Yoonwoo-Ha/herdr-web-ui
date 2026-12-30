@@ -1,4 +1,4 @@
-import { codexBoxShown, CODEX_OWN_SCREEN_MESSAGE } from "./codex.ts";
+import { codexBoxShown, codexEditorOpen, CODEX_OWN_SCREEN_MESSAGE } from "./codex.ts";
 import { type BoxColumns, type CodexChat, codexChatInFront, codexColumnsOf } from "./codex-side-chat.ts";
 
 interface OwnBox {
@@ -13,6 +13,8 @@ interface OwnBox {
   readonly shown: (screen: string, holds?: () => boolean) => boolean;
   /** what a message written in the chat `chat` is told where the keys go to the other one; null where they do not, or nothing says */
   readonly otherChat: (screen: string, chat: CodexChat | undefined) => string | null;
+  /** whether an editor of the agent's has the keys though its box still shows, on every system */
+  readonly editing: (screen: string) => boolean;
   /** what a send is told where it does not */
   readonly refusal: string;
 }
@@ -35,6 +37,8 @@ const OWN_BOXES: Readonly<Record<string, OwnBox>> = {
       return front === "main" && codexBoxShown(main, holds);
     },
     otherChat: (screen, chat) => chat !== undefined && (codexChatInFront(screen) ?? chat) !== chat ? OTHER_CODEX_CHAT[chat] : null,
+    // beside a side chat each column has a box and rows of its own
+    editing: (screen) => { const { main, side } = codexColumnsOf(screen); return [screen, main, side].some(codexEditorOpen); },
     refusal: CODEX_OWN_SCREEN_MESSAGE,
   },
 };

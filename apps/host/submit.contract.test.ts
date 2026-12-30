@@ -1816,8 +1816,10 @@ describe("WebSocket submit", () => {
       expect(await socket.result(21)).toMatchObject({ ok: true });
       await received(codex, from, 1);
       expect(typed(codex, from)).toBe(`${paste("follow up")}\r`);
-      // the last read checks Codex's own screens again after the paste, before its Enter (composer.ts)
-      expect(read.mock.calls.filter(([options]) => options.paneId === codex.pane).map(([options]) => options.source)).toEqual(["visible", "detection", "detection", "detection"]);
+      // the live screen is read before the paste and again before its Enter (composer.ts), and by the last check of each write (target-guard.ts): never the viewport
+      const [first, ...later] = read.mock.calls.filter(([options]) => options.paneId === codex.pane).map(([options]) => options.source);
+      expect([first, new Set(later)]).toEqual(["visible", new Set(["detection"])]);
+      expect(later.length).toBeGreaterThanOrEqual(3);
     } finally {
       read.mockRestore();
       socket.close();
