@@ -304,6 +304,8 @@ export class ScriptedPc {
   goesOn = 0;
   /** Before every answer, and before another PC says what it has. */
   delayMs = 0;
+  /** It tells which agents it has only once this is done. */
+  agentsWait: Promise<void> | null = null;
   /** What the next answer or message comes to instead of being taken. */
   next: ((request: string) => Receipt) | null = null;
   /** What happens in the terminal when an answer or a message was typed. */
@@ -516,7 +518,7 @@ export class ScriptedPc {
       behind.get(pc)!.change(pane, { quiet: on || undefined });
       return new Response(null, { status: 204 });
     }
-    if (path === "/v1/agents") return Response.json({ agents: this.agents } satisfies Agents);
+    if (path === "/v1/agents") { await this.agentsWait; return Response.json({ agents: this.agents } satisfies Agents); }
     const offers = /^\/v1\/agents\/([^/]+)\/models$/.exec(path)?.[1];
     if (offers) return this.offers.has(offers) ? Response.json(this.offers.get(offers)) : new Response(null, { status: 502 });
     if (path === "/v1/conversations") return Response.json({ conversations: this.earlier.get(query.get("folder")!) ?? [] } satisfies Conversations);

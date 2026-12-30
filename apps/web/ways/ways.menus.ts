@@ -637,14 +637,23 @@ export const MENU_WAYS: Ways = {
     await first.fill("Fix the login error");
     await page.keyboard.press("Escape");
     await gone(make(page));
+    // until the PC has told which of its agents hear a first message the branch has only its proposal, and nothing is made of that, not with Enter either
+    const told = Promise.withResolvers<void>(), before = pc.layouts.length;
+    pc.agentsWait = told.promise;
     await menuOf(page, checkout);
     await entry(page, "New worktree").click();
     await see(make(page));
+    ok(await make(page).isDisabled());
+    for (const one of [branch, name]) await one.press("Enter");
+    await Bun.sleep(300);
+    deepEqual([pc.layouts.length, await make(page).isVisible()], [before, true]);
+    told.resolve();
+    await until(() => make(page).isEnabled());
     deepEqual([await branch.inputValue(), await name.inputValue()], [`worktree/fix-login-error-${end}`, "Mine"]);
     await make(page).click();
     await until(() => /\/pane\/new\d+/.test(page.url()));
-    const { start, ...made } = pc.layouts.at(-1) as unknown as { start: { first: { text: string } } };
-    deepEqual([made, start.first.text], [{ do: "new_worktree", workspace: "checkout", branch: `worktree/fix-login-error-${end}`, name: "Mine" }, "Fix the login error"]);
+    const { start, ...made } = pc.layouts.at(-1) as unknown as { start: { agent: string; first: { text: string } } };
+    deepEqual([made, start.agent, start.first.text], [{ do: "new_worktree", workspace: "checkout", branch: `worktree/fix-login-error-${end}`, name: "Mine" }, "claude", "Fix the login error"]);
     // the next one begins with a proposal of its own, and a branch of one's own stays
     await menuOf(page, checkout);
     await entry(page, "New worktree").click();
