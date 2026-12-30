@@ -3,7 +3,7 @@ import type { HerdrPane, SlashCommand } from "../../../packages/protocol/protoco
 import type { PaneProcessInfoProcess } from "../../../packages/protocol/runtime-api.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import type { SessionHistoryAgent } from "../../../packages/protocol/session-history.ts";
-import { claudeApprovals, claudeHookSelection } from "../approvals/claude.ts";
+import { claudeApprovals, claudeHookSelection, claudeStatusLineArgs } from "../approvals/claude.ts";
 import { agyRunningVersion } from "./agy/agy-version.ts";
 import { claudeGeneration } from "./claude/claude-selection.ts";
 import type { CodexServers } from "../approvals/codex-servers.ts";
@@ -94,6 +94,8 @@ export interface AgentDriver {
   readonly typedModel?: true;
   readonly terminalModelReason?: (canType: boolean) => string;
   readonly launch: ShellLaunch | NativeLaunch;
+  /** Words on its command where the new screens start it in `folder` (packages/api/work.ts). `dir` keeps the files they name, and `relay` runs Ovis's own hook. */
+  readonly startWords?: (folder: string, dir: string, relay: readonly string[]) => readonly string[];
   readonly resume?: ReturnType<typeof sessionResume>;
   readonly approval?: ApprovalAdapter;
   readonly prompt?: PromptDriver;
@@ -122,6 +124,7 @@ const drivers = {
     prompt: dialogs("claude", { suggestion: parseClaudeSuggestion }),
     stream: streamReaders.claude, resume: sessionResume("claude", "-r"),
     model: (_pane, host) => host.claude(), typedModel: true, backslashContinuesLine: true, bangAsWords: " ", ownsTerminal: claudeOwnsTerminal, launch: { projectSettings: true, args: agentStartArgs, file: { installed: () => nativeClaude(), toStart: claudeProgram } },
+    startWords: claudeStatusLineArgs,
     terminalModelReason: (canType) => canType
       ? "Ovis could not read Claude Code's models: pick one in its terminal with /model"
       : "Ovis types /model for Claude Code only on herdr-core: pick one in its terminal",

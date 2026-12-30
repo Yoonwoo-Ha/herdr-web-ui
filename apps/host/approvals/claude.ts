@@ -14,14 +14,13 @@
  * the same way: an allow with the request's input and the answer (`answers`, by the question's words), measured on
  * 2.1.330 for a pick and for words typed. Answered in the terminal first, the hook's later answer is ignored there too.
  */
-import { homedir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, relative } from "node:path";
 
 import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
 import { SESSION_ID } from "../agents/claude/claude-sessions.ts";
 import { foregroundChoice } from "../agents/claude/claude-selection.ts";
 import { settingsFile } from "../agents/claude/claude-settings-file.ts";
-import { configuredStatusLine, shellQuote, type SettingSource } from "../agents/claude/statusline-install.ts";
+import { ownStatusLine, shellQuote, type SettingSource } from "../agents/claude/statusline-install.ts";
 import type { ApprovalAdapter, ApprovalDecision, ApprovalRequest } from "./hub.ts";
 
 /**
@@ -69,10 +68,23 @@ function statusLineOf(given: unknown, hook: { command: string; args: string[] },
   if (process.platform === "win32") return null;
   const lineOf = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value)
     && typeof (value as Record<string, unknown>)["command"] === "string" && ((value as Record<string, unknown>)["command"] as string).trim() !== "" ? value as Record<string, unknown> : null;
-  const line = lineOf(given) ?? (cwd === null ? null : configuredStatusLine(process.env["CLAUDE_CONFIG_DIR"]?.trim() || join(homedir(), ".claude"), cwd, sources, homedir()));
+  const line = lineOf(given) ?? (cwd === null ? null : ownStatusLine(cwd, sources));
   if (line === null) return null;
   const words = [hook.command, ...hook.args, "--statusline", "--statusline-command", Buffer.from(line["command"] as string).toString("base64")];
   return { ...line, type: "command", command: words.map(shellQuote).join(" ") };
+}
+
+/**
+ * The words that give a Claude the new screens start in `folder` that status line and nothing else: they read its
+ * dialogs off the screen, so it gets no hook. None where the user has no line of their own, as above. The line's command
+ * is not in the file, which `dir` keeps: `relay` looks for it at each draw (approvals/statusline.ts), where Claude's own
+ * environment names its config directory (the shell may set another than Ovis has) and a line changed since is found.
+ */
+export function claudeStatusLineArgs(folder: string, dir: string, relay: readonly string[]): string[] {
+  const line = process.platform === "win32" ? null : ownStatusLine(folder);
+  if (line === null) return [];
+  const command = [...relay, "--statusline"].map(shellQuote).join(" ");
+  return ["--settings", settingsFile(JSON.stringify({ statusLine: { ...line, type: "command", command } }), dir)];
 }
 
 /** Yes allows and No declines; any other option of the dialog goes as its keys. */

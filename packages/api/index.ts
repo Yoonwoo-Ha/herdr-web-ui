@@ -129,6 +129,8 @@ export interface Host {
   counts?: Counts;
   /** Whether this agent, which does everything without asking by itself, is to ask. Where nobody says so it is. */
   asks?(agent: string): boolean;
+  /** Words of the host's own on the command of an agent that starts in this folder of the PC, before those that were chosen for it. */
+  adds?(agent: string, folder: string): readonly string[];
   /** The agents a restart ended. Today's Ovis keeps that record, and which of them were started again since: both offer the same ones, and none is started twice. */
   stopped?: { offers(): Stopped | undefined; /** Starts none any more once `access` has ended. */ again(asked: Again, access?: AbortSignal): Promise<Begun> };
   /** Installed agent binaries and versions the host already detected, reused by agent update checks. */
@@ -348,6 +350,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return done;
   };
   const inOrder: Runtime = { ...runtime, change: (wanted, access) => inTurn(wanted, access) };
+  const adds = (agent: string, place: string): readonly string[] => host?.adds?.(agent, place) ?? [];
   const passed = new Passed();
   let isOver = false;
   collie?.hands(async ({ name, agent, folder: place, text }) => {
@@ -355,7 +358,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     const went: Parameters<Tells["went"]>[1][] = [];
     // in the next one its pane and its terminal may be another agent's
     const before = host?.run();
-    const pane = await begin(inOrder, { do: "new_workspace", folder: place, name, start: { agent, first } }, turns, never, asking(folder, (one) => host?.asks?.(one) ?? true), { place: firstsIn, went: (_, how) => void went.push(how) });
+    const pane = await begin(inOrder, { do: "new_workspace", folder: place, name, start: { agent, first } }, turns, never, asking(folder, (one) => host?.asks?.(one) ?? true), { place: firstsIn, went: (_, how) => void went.push(how) }, adds);
     void list.news();
     if (!pane) throw new Error("No terminal was opened for it.");
     const run = host?.run() ?? before;
@@ -409,7 +412,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       const wanted = Change.safeParse(asked);
       if (!wanted.success) return failure(400, "invalid", "This is no change of a layout");
       const firsts: Parameters<Tells["went"]>[] = [], tells: Tells = { place: firstsIn, went: (...one) => { firsts.push(one); } };
-      const pane = await begin(counted, wanted.data, turns, access, asking(folder, (agent) => host?.asks?.(agent) ?? true), tells);
+      const pane = await begin(counted, wanted.data, turns, access, asking(folder, (agent) => host?.asks?.(agent) ?? true), tells, adds);
       for (const [first, how] of pane ? firsts : []) {
         const expect = (): void => { list.expect(pane!); writing.expect(pane!); void list.refresh(); };
         if (how !== "later") talk.begun(first.request, how === "told");

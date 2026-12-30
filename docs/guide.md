@@ -247,11 +247,14 @@ on the left to see one provider or your favorites. Star a model to save it in th
 that PC and agent. The star has no effect on what the agent runs.
 
 A ring by the message box shows how much of the model's context the last request filled, with its
-token counts on a tap. A todo list the agent recorded folds into the turn's **Worked** row. The button
-by the message box lists background tasks (subagents, background commands, monitors and timers),
-with a count while some run, led by the pane's plan (Claude Code's `TaskCreate` / `TaskUpdate`, or
-Codex's `update_plan`) and its done count (`2/5`). A turn that ends while such work still runs reads
-**Background**, not Done, and the finish is alerted once, when that work's turn ends.
+token counts on a tap. Claude Code tells the size of its context only to a status line: on Linux and
+macOS the ring shows for a Claude that Ovis started while Claude Code has a status line of yours, or
+for any with **Read Claude's limits from its status line** on. A todo list the agent recorded folds
+into the turn's **Worked** row. The button by the message box lists background tasks (subagents,
+background commands, monitors and timers), with a count while some run, led by the pane's plan
+(Claude Code's `TaskCreate` / `TaskUpdate`, or Codex's `update_plan`) and its done count (`2/5`). A
+turn that ends while such work still runs reads **Background**, not Done, and the finish is alerted
+once, when that work's turn ends.
 
 ## Features
 

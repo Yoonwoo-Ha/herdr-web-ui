@@ -1,4 +1,4 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll, expect, it, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,8 @@ import { agentOf } from "../agents/index.ts";
 import type { Receipt } from "../wire/v1.ts";
 import { createNext } from "./index.ts";
 import type { Runtime } from "./runtime.ts";
+import { Turns } from "./turns.ts";
+import { change } from "./work.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-begun-")), claude = agentOf("claude")!, was = { ...claude };
 // one that is on every PC
@@ -60,3 +62,20 @@ it("takes away what an Ovis left there that ended before it could", () => {
   createNext({ kind: "herdr" } as Runtime, folder);
   expect(readdirSync(place)).toEqual(["new"]);
 });
+
+it("puts the words the host has for the folder before those that were chosen, and starts the agent without them where they fail", async () => {
+  const typed: string[] = [], warn = spyOn(console, "warn").mockImplementation(() => {});
+  const runtime = {
+    kind: "herdr", change: async () => "p", screen: async () => "$", type: async (_: string, { command }: { command: string }) => { typed.push(command); },
+    // the folder of a new worktree is known only once that is there
+    read: async () => ({ version: "1", tabs: [], marks: new Map(), panes: [], workspaces: [{ id: "w2", folder: root, panes: ["p"] }] }),
+    running: async () => ({ folder: root, processes: [{ pid: 2 ** 30, argv: ["/bin/sh"] }], session: null }),
+  } as unknown as Runtime;
+  const start = (adds: Parameters<typeof change>[6]) => change(runtime, { do: "new_worktree", workspace: "w", branch: "retry", start: { agent: "claude", permission: "plan" } }, new Turns(), new AbortController().signal, undefined, undefined, adds);
+  try {
+    await start((agent, folder) => ["--settings", `${folder}/a line.json`, agent]);
+    await start(() => { throw new Error("The disk is full"); });
+    expect(typed.map((command) => command.slice(command.indexOf(" --")))).toEqual([` --settings '${root}/a line.json' claude --permission-mode plan`, " --permission-mode plan"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally { warn.mockRestore(); }
+}, 30_000);

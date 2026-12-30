@@ -28,11 +28,11 @@ import { readDeviceRegistry, type StoredDevice } from "./services/access/device-
 import { PreferenceStore } from "./services/preferences.ts";
 import { readOmpHeldFilesSetting } from "./agents/omp/omp.ts";
 import { readAgentAliases, useApprovalHub } from "./panes/agent-launch.ts";
-import { ApprovalHub } from "./approvals/hub.ts";
+import { ApprovalHub, relayCommand } from "./approvals/hub.ts";
 import { useTerminalCommandDeps } from "./pane-models/type-command.ts";
 import { endLeftoverAcpKeepers } from "./services/acp-leftovers.ts";
 
-import { driverApprovals } from "./agents/agent-driver.ts";
+import { agentDriver, driverApprovals } from "./agents/agent-driver.ts";
 import { CodexServers, codexSession } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
 import { BrowserControls } from "./services/browser/browser-control.ts";
@@ -787,6 +787,7 @@ export function createServer(
       typed(pane) { core.personTyped(pane); chromes?.typed(pane); },
       seen: (pane) => { core.workers.seen(pane); },
       asks,
+      adds: (agent, folder) => agentDriver(agent).startWords?.(folder, join(stateDir, "start-words"), relayCommand()) ?? [],
       stopped: nextStopped(stoppedSessions),
       installedAgents: async () => {
         const platform = catalogPlatform(process.platform);

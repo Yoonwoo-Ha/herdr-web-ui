@@ -26,7 +26,7 @@ function shellOf(argv: readonly string[]): string | undefined {
 }
 
 /** Makes a change, and starts the agent it names in the new terminal: typed there as a person would, so that it has all their shell gives it. */
-export async function change(runtime: Runtime, wanted: Change, turns: Turns, access: AbortSignal, asks: Asking = () => [], tells?: Tells): Promise<string | null> {
+export async function change(runtime: Runtime, wanted: Change, turns: Turns, access: AbortSignal, asks: Asking = () => [], tells?: Tells, adds: Adding = () => []): Promise<string | null> {
   const start = "start" in wanted ? wanted.start : undefined;
   if (start && runtime.elsewhere) throw new Error(`Nobody here knows the agents of ${runtime.elsewhere}`);
   if (runtime.elsewhere && wanted.do.endsWith("_worktree")) throw new Error("Worktrees are made only on the PC that runs Ovis");
@@ -46,8 +46,15 @@ export async function change(runtime: Runtime, wanted: Change, turns: Turns, acc
   const pane = await runtime.change(wanted, access);
   // a worktree's folder is known only by now
   const folder = async (): Promise<string | undefined> => "folder" in wanted ? wanted.folder : (await runtime.read()).workspaces.find(({ panes }) => panes.includes(pane!))?.folder;
+  let added: readonly string[] = [];
+  const goes = async (): Promise<string | undefined> => {
+    const place = await folder();
+    // the agent starts without them rather than not at all
+    if (start && place) try { added = adds(start.agent, place); } catch (error) { console.warn(`${start.agent} starts without the words of this PC's own:`, error); }
+    return place;
+  };
   // what somebody else types there already comes after it, and not into the same line
-  if (pane && path) await turns.take(pane, () => begin(runtime, pane, (shell) => `${typed(shell, path, rest)}${start ? told(shell, path, start, tells) : ""}`, folder, access));
+  if (pane && path) await turns.take(pane, () => begin(runtime, pane, (shell) => `${typed(shell, path, [...added, ...rest])}${start ? told(shell, path, start, tells) : ""}`, goes, access));
   return pane;
 }
 
@@ -149,6 +156,8 @@ async function isHeld(shell: number): Promise<boolean> {
 
 /** The words that have an agent ask before it does something, where it would not by itself. */
 type Asking = (agent: Agent) => readonly string[];
+/** The words that the host puts on the command of an agent that starts in `folder`. */
+type Adding = (agent: string, folder: string) => readonly string[];
 
 /** `wanted`: whether this agent is to ask. The file is written anew each time: another Ovis may have written the one there. */
 export const asking = (folder: string | null, wanted: (agent: string) => boolean): Asking => ({ id, name, asks }) => {

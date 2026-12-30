@@ -19,6 +19,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createScanner, type SyntaxKind } from "jsonc-parser";
 import { contextDirectorySafe, contextProfile, removeContextFile } from "./statusline-context.ts";
@@ -161,6 +162,10 @@ export function configuredStatusLine(configDir: string, projectDir: string, sour
   }
   return null;
 }
+
+/** That line for a Claude in `projectDir` that runs with this process's own home and config directory. */
+export const ownStatusLine = (projectDir: string, sources: readonly SettingSource[] = ["user", "project", "local"]): Record<string, unknown> | null =>
+  configuredStatusLine(process.env["CLAUDE_CONFIG_DIR"]?.trim() || join(homedir(), ".claude"), projectDir, sources, homedir());
 
 export interface StatuslineInstallOptions {
   /** the home whose ~/.herdr holds the captured payload, and ~/.claude when no config dir is set */

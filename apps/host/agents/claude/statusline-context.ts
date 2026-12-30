@@ -14,8 +14,8 @@ export function contextDirectorySafe(directory: string): boolean {
     && stat.uid === process.getuid() && (stat.mode & 0o077) === 0;
 }
 
-/** No following the final link, no FIFO wait, and no unbounded read after fstat. */
-export function readContextFile(path: string, profile: string) {
+/** No following the final link, no FIFO wait, and no unbounded read after fstat. A capture that is `same` as this text counts as written now. */
+export function readContextFile(path: string, profile: string, same?: string) {
   const fd = contextFs.openSync(path, contextFs.constants.O_RDONLY | contextFs.constants.O_NOFOLLOW | contextFs.constants.O_NONBLOCK);
   try {
     const stat = contextFs.fstatSync(fd);
@@ -30,7 +30,9 @@ export function readContextFile(path: string, profile: string) {
     if (typeof body !== "object" || body === null || !("_herdr" in body)
       || typeof body._herdr !== "object" || body._herdr === null
       || !("profile" in body._herdr) || body._herdr.profile !== profile) return null;
-    return { body, mtimeMs: stat.mtimeMs };
+    const renewed = text === same, now = new Date();
+    if (renewed) contextFs.futimesSync(fd, now, now);
+    return { body, mtimeMs: stat.mtimeMs, renewed, ino: stat.ino };
   } finally {
     contextFs.closeSync(fd);
   }
@@ -103,20 +105,30 @@ export function pruneContextFiles(directory: string, profile: string, now: numbe
   }
 }
 
-/** Exclusive temp creation and hard-link publication never overwrite a target. */
+/**
+ * Exclusive temp creation and hard-link publication never overwrite a target. A new one is put in the place of the last
+ * only once that is gone, and whoever reads between the two finds none: Claude draws its line again and again with the
+ * same size, also as an answer ends and the chat is read, so the same capture stays where it is.
+ */
 export function publishContext(directory: string, profile: string, capture: { session_id: string; model: string; window: number }): void {
   if (!contextDirectorySafe(directory)) return;
+  const target = contextJoin(directory, contextFilename(profile, capture.session_id));
+  const text = `${CONTEXT_MARK}${JSON.stringify({ ...capture, _herdr: { profile } }).slice(1)}`;
+  try {
+    const kept = readContextFile(target, profile, text);
+    // a cleanup that had read its old time may have taken it away meanwhile
+    if (kept?.renewed && contextFs.lstatSync(target).ino === kept.ino) return;
+  } catch { /* None yet, none of ours, or none any more: seen to below. */ }
   const pending = contextJoin(directory, `.${capture.session_id}.${contextUUID()}.tmp`);
   let created = false;
   try {
     const fd = contextFs.openSync(pending, "wx", 0o600);
     created = true;
     try {
-      contextFs.writeFileSync(fd, `${CONTEXT_MARK}${JSON.stringify({ ...capture, _herdr: { profile } }).slice(1)}`);
+      contextFs.writeFileSync(fd, text);
     } finally {
       contextFs.closeSync(fd);
     }
-    const target = contextJoin(directory, contextFilename(profile, capture.session_id));
     let fresh = true;
     try {
       contextFs.linkSync(pending, target);
