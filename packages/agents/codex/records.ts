@@ -28,6 +28,16 @@ async function shownBy(processes: Running["processes"]): Promise<string | undefi
   return undefined;
 }
 
+const isWindows = (path: string): boolean => /^(?:[a-z]:)?\\/i.test(path);
+/** One name for a folder: Codex writes `\\?\` before those of Windows, where a letter is the same small and large. */
+function placed(cwd: string): string {
+  const path = cwd.replace(/^\\\\\?\\(?:UNC(?=\\))?/i, (prefix) => prefix.length > 4 ? "\\" : "");
+  return isWindows(path) ? path.toLowerCase() : path;
+}
+/** As Codex may have written this folder down: on Windows in letters that only its list tells. */
+const spelled = (list: Database, folder: string): string[] => isWindows(placed(folder))
+  ? list.query<{ cwd: string }, []>("SELECT DISTINCT cwd FROM threads WHERE archived = 0").all().flatMap(({ cwd }) => placed(cwd) === placed(folder) ? cwd : []) : [folder, `\\\\?\\${folder}`];
+
 interface Row { path: string; named: number; here: number; at: number }
 /**
  * The named ones, the newest of a folder, and the newest of all; of one second the one made later goes first. There may be tens
@@ -35,19 +45,27 @@ interface Row { path: string; named: number; here: number; at: number }
  * other row is read. The pluses keep SQLite in the one by time, which it leaves once there are enough.
  */
 const NEWEST = `WITH near AS (SELECT id FROM threads WHERE id IN (?1, ?2)
-    UNION SELECT * FROM (SELECT id FROM threads WHERE cwd IN (?3, '\\\\?\\' || ?3) AND source IN ('cli', 'vscode') AND archived = 0 ORDER BY updated_at DESC, id DESC LIMIT 40)
+    UNION SELECT * FROM (SELECT id FROM threads WHERE cwd IN (SELECT value FROM json_each(?3)) AND source IN ('cli', 'vscode') AND archived = 0 ORDER BY updated_at DESC, id DESC LIMIT 40)
     UNION SELECT * FROM (SELECT id FROM threads WHERE +rowid IN (SELECT rowid FROM threads WHERE source IN ('cli', 'vscode')) AND +rowid NOT IN (SELECT rowid FROM threads WHERE archived > 0)
       ORDER BY updated_at DESC, id DESC LIMIT 40))
-  SELECT rollout_path AS path, id = ?1 AS named, id = ?2 OR cwd IN (?3, '\\\\?\\' || ?3) AS here, updated_at AS at FROM threads WHERE id IN near
+  SELECT rollout_path AS path, id = ?1 AS named, id = ?2 OR cwd IN (SELECT value FROM json_each(?3)) AS here, updated_at AS at FROM threads WHERE id IN near
   ORDER BY id IN (?1, ?2) DESC, here DESC, at DESC, id DESC LIMIT 40`;
+const ID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/;
+/** What is given the word behind it, as Codex's `--help` has them. */
+const GIVEN = /^(?:-[acimpsC]|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|image|local-provider|model|profile|remote|remote-auth-token-env|sandbox))$/;
+/** The ID that a command goes on with: the first word behind `resume` that is neither an option nor given to one, for a folder may be called by such an ID too. */
+function resumedBy(argv: readonly string[]): string | undefined {
+  const words = argv.filter((word, n) => !word.startsWith("-") && !GIVEN.test(argv[n - 1] ?? "")), id = words[words.indexOf("resume") + 1];
+  return words.includes("resume") && id !== undefined && ID.exec(id)?.[0] === id ? id : undefined;
+}
 /** The conversation that is noted or that herdr names, then this folder's, the one its command names among them as `/new` leaves that, and all others by Codex's own list: one goes on in any folder. An old one is compressed. */
 async function newest({ folder, processes, session, past }: Running): Promise<string[]> {
-  const words = processes.flatMap(({ argv }) => argv);
-  const named = [await shownBy(processes) ?? session ?? "", words[words.indexOf("resume") + 1] ?? ""].map((name) => /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/.exec(name)?.[0] ?? "");
+  const resumed = processes.map(({ argv }) => resumedBy(argv)).find(Boolean);
+  const named = [await shownBy(processes) ?? session ?? "", resumed ?? ""].map((name) => ID.exec(name)?.[0] ?? "");
   const found = (await homesFor({ processes, past }, ".codex", "CODEX_HOME")).flatMap(({ at }) => {
     try {
       // the rest is what programs and Codex's own helpers said to it
-      return inList(at, (list) => list.query<Row, string[]>(NEWEST).all(...named as [string, string], folder)) ?? [];
+      return inList(at, (list) => list.query<Row, string[]>(NEWEST).all(...named as [string, string], JSON.stringify(spelled(list, folder)))) ?? [];
     } catch { return []; /* a copy, or an older Codex's */ }
   });
   return found.sort((a, b) => b.named - a.named || b.here - a.here || b.at - a.at).map(({ path }) => path).filter((path) => existsSync(path) || (past && existsSync(`${path}.zst`)));
@@ -318,8 +336,8 @@ async function helperOf(record: string, task: string): Promise<string | null> {
   return path?.endsWith(".jsonl") && existsSync(path) ? path : null;
 }
 
-/** How a helper stands by its own record, as far as that was read: when its last turn began, where that was seen, and ended, and when it wrote last. */
-interface Stands { mark: string; end: number; at: number; began?: number | undefined; ended?: "done" | "failed" | "cancelled" | undefined }
+/** How a helper, or the conversation itself, stands by its own record, as far as that was read: when its last turn began, where that was seen, and ended, when it wrote last, and whether that was anything of a turn. */
+interface Stands { mark: string; end: number; at: number; began?: number | undefined; ended?: "done" | "failed" | "cancelled" | undefined; wrote?: true }
 const stood = new Map<string, Stands>();
 const TURN = /^(?:task_started|task_complete|turn_aborted)$/, isTurn = ({ type, payload }: Json): boolean => type === "event_msg" && TURN.test(payload?.type);
 async function standsOf(helper: string): Promise<Stands | undefined> {
@@ -331,6 +349,7 @@ async function standsOf(helper: string): Promise<Stands | undefined> {
     const at = Date.parse(value["timestamp"]);
     // what it writes after the end of its turn is no more work
     if (at && (!stands.ended || isTurn(value))) stands.at = at;
+    if (value["type"] === "response_item") stands.wrote = true;
     if (!isTurn(value)) continue;
     const { type, error }: Json = value["payload"];
     if (type === "task_started") [stands.began, stands.ended] = [at, undefined]; else stands.ended = type === "turn_aborted" ? "cancelled" : error ? "failed" : "done";
@@ -352,6 +371,11 @@ export const records: Records = {
     const matches = [...new Set(paths.filter((path) => basename(path).replace(/(?:_[a-f0-9-]{36})?\.jsonl$/i, "").endsWith(`-${id}`)))];
     if (matches.length > 1) return null;
     return matches[0] ?? { begun: `${(await homeOf(running.processes)).at}#${id}` };
+  },
+  /** By its last beginning or end, however far up: a command may tell what it printed long after its turn was broken off. Of one that began further up than is looked there is nothing but what it writes. */
+  async inTurn(record, since = 0) {
+    const { at = 0, began, ended, wrote } = await standsOf(record) ?? {};
+    return !ended && at >= since && (began !== undefined || wrote === true);
   },
   /** A command says by its number that it runs on, also to a script of Codex's own, which may do so in turn; only what a script prints is here. */
   async leaves(record, since) {

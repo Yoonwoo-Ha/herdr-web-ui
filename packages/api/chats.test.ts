@@ -128,13 +128,14 @@ it("lets go of the conversation before as soon as the screen says that a new one
   }
 });
 
-/** Codex at rest on a server that other panes share, where the display names the record that `selected` gives. */
-const sharing = (terminal: string, selected: () => string | null | undefined): Chats => new Chats({
+/** Codex at rest on a server that other panes share, where the display names the record that `selected` gives: false is one that nothing proves, null a line that cannot be read. `heard`: before that is told. */
+const sharing = (terminal: string, selected: () => string | false | null | undefined, heard?: () => Promise<void>): Chats => new Chats({
   kind: "herdr-core", state: async () => ({ agent: "codex", status: "idle", mark: "1", since: 1 }), history: async () => terminal,
   running: async () => ({ folder: "/shop", processes: [{ pid: 42, argv: ["codex"] }], session: null }),
   displayed: async (_pane: string, _agent: string, pid: number) => {
-    const record = selected();
-    return pid !== 42 ? null : record == null ? record : { record, check: async () => selected() === record };
+    const record = selected(), check = async (): Promise<boolean> => selected() === record;
+    await heard?.();
+    return pid !== 42 ? null : record == null ? record : record ? { record, check } : { names: () => false, check };
   },
 } as unknown as Runtime);
 
@@ -163,8 +164,6 @@ it("follows the live thread across identical screens without scanning or authori
     const next = await chats.read("p", { conversation: first.conversation!, after: "2" });
     expect(next).toMatchObject({ from: "record", fresh: true, entries: [{ text: b }] });
     expect(next.conversation).not.toBe(first.conversation);
-    selected = null;
-    expect((await chats.read("p")).from).toBe("screen");
     selected = a;
     switchDuringRead = true;
     expect((await chats.read("p")).from).toBe("screen");
@@ -189,21 +188,44 @@ it("follows the live thread across identical screens without scanning or authori
   } finally { Object.assign(agent, { records: original }); }
 });
 
-it("sends only where Chat shows it while the live thread cannot be told", async () => {
+it("stays in a conversation while the line that names it cannot be read, and shows and sends nothing there once that names another one, though nothing proves which", async () => {
   const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", words = "Look at the login page";
-  let selected: string | null = a;
+  let selected: string | false | null = a;
   Object.assign(agent, { records: { of: async () => [a], mark: async () => "1", read: async () => ({ entries: [{ type: "text", id: "1", at: null, text: words }], shown: [words], before: null, after: "2" }) } });
   try {
     const chats = sharing(words + "\n› Ask Codex to do anything", () => selected), { conversation } = await chats.read("p"), { program } = await chats.find("p");
-    expect(await chats.hasLeft("p", conversation)).toBe(false);
+    /** What Chat shows, and whether what names that conversation, or none, is kept from it before and after it was typed. */
+    const told = async (): Promise<unknown[]> => {
+      const shown = (await chats.read("p")).conversation, left: boolean[] = [];
+      for (const [to, said] of [[conversation, ""], [conversation, "Fix it"], [null, ""], [null, "Fix it"]] as const) left.push(await chats.hasLeft("p", to, said, { program }));
+      return [shown, ...left];
+    };
+    expect(await told()).toEqual([conversation, false, false, true, true]);
     selected = null;
-    // the draft that was just typed hides the ID: the check before it had seen it
-    expect(await chats.hasLeft("p", conversation, "Fix it")).toBe(false);
-    // before that, words alone do not say that this conversation is open
-    expect(await chats.hasLeft("p", conversation)).toBe(true);
-    // Chat shows the terminal, and what is sent from there names no conversation
-    expect((await chats.read("p")).from).toBe("screen");
-    for (const said of ["", "Fix it"]) expect(await chats.hasLeft("p", null, said, { program })).toBe(false);
+    expect(await told()).toEqual([conversation, false, false, true, true]);
+    // Chat shows the terminal then, and what is sent from there names no conversation
+    selected = false;
+    expect(await told()).toEqual([null, true, true, false, false]);
+    // that it cannot be read again brings nothing back but by its words
+    selected = null;
+    expect(await told()).toEqual([conversation, false, false, true, true]);
+  } finally { Object.assign(agent, { records: original }); }
+});
+
+it("takes no conversation for a pane's own that the display of another pane names, though its words stand there", async () => {
+  const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", words = "Look at the login page";
+  Object.assign(agent, { records: { of: async () => [a], mark: async () => "1", read: async () => ({ entries: [], shown: [words], before: null, after: "2" }) } });
+  try {
+    const look = async (...panes: string[]): Promise<unknown[]> => {
+      const chats = new Chats({
+        kind: "herdr", state: async () => ({ agent: "codex", status: "idle", mark: "1", since: 1 }), history: async () => words + "\n› Ask Codex to do anything",
+        running: async (pane: string) => ({ folder: "/shop", processes: [{ pid: pane === "its own" ? 42 : 43, argv: ["codex"] }], session: null }),
+        displayed: async (pane: string) => pane === "its own" ? { record: a, check: async () => true } : null,
+      } as unknown as Runtime), found: unknown[] = [];
+      for (const pane of panes) found.push((await chats.find(pane)).chat?.sure ?? false);
+      return found;
+    };
+    expect([await look("another"), await look("its own", "another")]).toEqual([[true], [true, false]]);
   } finally { Object.assign(agent, { records: original }); }
 });
 
@@ -230,27 +252,57 @@ it("drops what a record says of its work, end and title when the live thread swi
 
 it("does not bring back the conversation before when a slow look ends after a later one saw another", async () => {
   const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", b = "/tmp/two.jsonl", words = "Look at the login page";
-  let selected: string | null = a, scan = Promise.withResolvers<void>(), waits: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+  let selected: string | false | null = a, scan = Promise.withResolvers<void>(), waits: ReturnType<typeof Promise.withResolvers<void>> | null = null, slowAt = "the records";
+  // the slow look alone waits
+  const reaches = async (at: string): Promise<void> => { if (at !== slowAt) return; const slow = waits; waits = null; scan.resolve(); await slow?.promise; };
   Object.assign(agent, { records: {
-    of: async () => { scan.resolve(); await waits?.promise; return [a]; }, mark: async () => "1",
+    of: async () => { await reaches("the records"); return [a]; }, mark: async () => "1",
     read: async (path: string) => ({ entries: [{ type: "text", id: "1", at: null, text: path }], shown: [words], before: null, after: "2" }),
   } });
   try {
-    const chats = sharing(words + "\n› Ask Codex to do anything", () => selected), { conversation } = await chats.read("p");
-    for (const later of [b, null]) {
+    const chats = sharing(words + "\n› Ask Codex to do anything", () => selected, () => reaches("the line")), { conversation } = await chats.read("p");
+    // a line that only could not be read then is no other conversation
+    for (slowAt of ["the records", "the line"]) for (const later of [b, false, null] as const) {
       selected = a;
-      waits = null;
       expect(await chats.hasLeft("p", conversation)).toBe(false);
-      [scan, waits] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const held = waits = Promise.withResolvers<void>();
+      scan = Promise.withResolvers<void>();
       const slow = chats.hasLeft("p", conversation);
       await scan.promise;
       selected = later;
       const { conversation: now } = await chats.read("p"), listed = chats.selection("p");
-      waits.resolve();
-      expect([later, await slow, chats.selection("p")]).toEqual([later, true, listed]);
-      expect(now).not.toBe(conversation);
+      held.resolve();
+      expect([slowAt, later, now === conversation, await slow, chats.selection("p")]).toEqual([slowAt, later, later === null, later !== null, listed]);
     }
   } finally { Object.assign(agent, { records: original }); }
+});
+
+it("gives away no page of a conversation that a line only named, however it was found, once that names another one", async () => {
+  const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", words = "Look at the login page", since = Date.now();
+  let named: string | null = null, terminal = "", leaves = false;
+  Object.assign(agent, { records: { of: async () => [a], mark: async () => "1", read: async (_: string, from?: { files?: boolean }) => {
+    if (from?.files && leaves) named = "/tmp/two.jsonl";
+    return { entries: [{ type: "text", id: "1", at: null, text: words }], shown: [words], before: null, after: "2" };
+  } } });
+  try {
+    for (const way of ["by its words", "while somebody looks further up", "as nothing has changed there"]) for (const switches of [false, true]) {
+      const chats = new Chats({
+        kind: "herdr", state: async () => ({ agent: "codex", status: "idle", mark: "1", since: 1 }), history: async () => terminal, running: async () => ({ folder: "/shop", processes: [{ pid: 42, argv: ["codex"] }], session: null }),
+        displayed: async () => { const told = named; return told && { names: (record: string) => record === told, check: async () => named === told }; },
+      } as unknown as Runtime);
+      terminal = `${words}\n› Ask Codex to do anything`;
+      // it was known by its words before, as long as nothing could be read there
+      const looks = way === "by its words" ? [] : way === "as nothing has changed there" ? [0, 1_000, 10_000] : [10_000];
+      named = null;
+      leaves = false;
+      for (const at of looks) { setSystemTime(since + at); expect((await chats.read("p")).from).toBe("record"); }
+      setSystemTime(since + 11_500);
+      if (way === "while somebody looks further up") terminal = "row 1\n        ↓ Back to bottom · esc\n\n› Ask Codex to do anything";
+      named = a;
+      leaves = switches;
+      expect([way, switches, (await chats.read("p")).from]).toEqual([way, switches, switches ? "screen" : "record"]);
+    }
+  } finally { setSystemTime(); Object.assign(agent, { records: original }); }
 });
 
 it("shows neither the queue nor the limit of a conversation that the pane left during the read", async () => {
@@ -905,14 +957,15 @@ it("looks at which record a Codex pane is in without a page of each that may be 
   for (const name of NAMES) process.env[name] = home;
   try {
     list.run("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at INTEGER)");
-    const idOf = (name: string): string => `01a2a9bf-0000-7000-8000-00000000000${name}`, at = (name: string): string => join(home, `rollout-${idOf(name)}.jsonl`), line = (payload: object): string => `${JSON.stringify({ type: "response_item", payload })}\n`;
+    const idOf = (name: string): string => `01a2a9bf-0000-7000-8000-00000000000${name}`, at = (name: string): string => join(home, `rollout-${idOf(name)}.jsonl`), line = (payload: object, type = "response_item"): string => `${JSON.stringify({ timestamp: new Date().toISOString(), type, payload })}\n`;
     const command = (name: string, n: number): string => line({ type: "function_call", call_id: `${name}${n}`, name: "exec_command", arguments: JSON.stringify({ cmd: `ls ${name}${n}` }) }) + line({ type: "function_call_output", call_id: `${name}${n}`, output: "x".repeat(9_000) });
     // its own, and another agent's of the same folder, 3 MB each
     for (const [n, name] of ["a", "b"].entries()) {
-      writeFileSync(at(name), line({ type: "message", role: "user", content: [{ type: "input_text", text: `Build the till of ${name}` }] }) + Array.from({ length: 300 }, (_, m) => command(name, m)).join(""));
+      writeFileSync(at(name), line({ type: "task_started" }, "event_msg") + line({ type: "message", role: "user", content: [{ type: "input_text", text: `Build the till of ${name}` }] }) + Array.from({ length: 300 }, (_, m) => command(name, m)).join(""));
       list.run("INSERT INTO threads VALUES (?, ?, '/shop', 'cli', 0, ?)", [idOf(name), at(name), n]);
     }
-    const runtime = { kind: "herdr", state: async () => ({ agent: "codex", status: "working", background: false, mark: "1", since: 1 }), history: async () => [...Array.from({ length: 30 }, (_, n) => `ls a${270 + n}`), "› Ask Codex to do anything", "  gpt-6 · /shop"].join("\n"), running: async () => ({ folder: "/shop", processes: [], session: null }) } as unknown as Runtime;
+    let status = "idle";
+    const runtime = { kind: "herdr", state: async () => ({ agent: "codex", status, background: false, mark: "1", since: 1 }), history: async () => [...Array.from({ length: 30 }, (_, n) => `ls a${270 + n}`), "› Ask Codex to do anything", "  gpt-6 · /shop"].join("\n"), running: async () => ({ folder: "/shop", processes: [], session: null }) } as unknown as Runtime;
     const chats = new Chats(runtime);
     /** Which one it is in, and how many tenths of a megabyte were read to tell. */
     const look = async (): Promise<unknown[]> => {
@@ -924,7 +977,11 @@ it("looks at which record a Codex pane is in without a page of each that may be 
     const first = await look();
     // the other agent goes on: a command more in its rollout
     appendFileSync(at("b"), command("b", 300));
-    expect([first, await look()]).toEqual([[true, 23], [true, 2]]);
+    const then = await look();
+    // at work it is in no other one than that whose turn goes on: only its own is looked at, once back to where that began
+    status = "working";
+    const grows = async (n: number): Promise<unknown[]> => { for (const name of ["a", "b"]) appendFileSync(at(name), command(name, n)); return await look(); };
+    expect([first, then, await grows(301), await grows(302)]).toEqual([[true, 23], [true, 2], [true, 42], [true, 1]]);
   } finally {
     list.close();
     for (const [at, name] of NAMES.entries()) if (before[at] === undefined) delete process.env[name]; else process.env[name] = before[at];

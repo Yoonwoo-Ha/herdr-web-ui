@@ -84,10 +84,11 @@ export interface Runtime {
   /** Types at once. When it fails, nobody knows whether the input arrived. `access`: as for a change, nothing is typed once it has ended. `still` throws where nothing is to be typed any more: it is called with the connection there, right before the input goes out. */
   type(pane: string, input: Input, access?: AbortSignal, still?: () => void): Promise<void>;
   running(pane: string): Promise<Running>;
-  /** Read-only identity, checked again after reading. Null vetoes inference from text,
-   * except once our own words are typed: a draft can hide the ID.
+  /** Read-only identity, checked again after reading. Where nothing proves the conversation
+   * that is named there, `names` tells whether it is that of a record: another one it vetoes.
+   * Null says only that it cannot be read now, as below a draft or behind a dialog.
    * Undefined means this program has no display identity provider. */
-  displayed?(pane: string, agent: string, pid: number): Promise<{ record: string; check(): Promise<boolean> } | null | undefined>;
+  displayed?(pane: string, agent: string, pid: number): Promise<({ record: string } | { names(record: string): boolean }) & { check(): Promise<boolean> } | null | undefined>;
   /** A display-only AGY record whose old job is suspended. Never a target for input or an approval. */
   agyDisplay?(pane: string): Promise<AgyDisplay | null>;
   /** Opens its terminal, in the size wanted or the one it has. `take`: from whoever has it open, where the runtime gives it to one only. */

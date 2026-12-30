@@ -10,9 +10,12 @@ import type { Input, Runtime } from "../../../packages/api/runtime.ts";
 import { Talk } from "../../../packages/api/talk.ts";
 import { Turns } from "../../../packages/api/turns.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
+import * as homes from "../agents/codex/codex-home.ts";
+import * as servers from "../agents/codex/codex-remote-server.ts";
 import { omoSessionFolder } from "../agents/omo/omo.ts";
 import { holdSession } from "../agents/omo/session.fixture.ts";
-import { proving } from "./next-held.ts";
+import * as starts from "../platform/process-start.ts";
+import { heldBy, proving } from "./next-held.ts";
 
 /** A home of its own for a test, in which OmO's records are looked for too: where they lie is settled as their code is loaded. */
 const inHome = (test: (folder: string) => Promise<void>) => () => withTempDir("next-omo-", async (folder) => {
@@ -97,6 +100,22 @@ it("keeps an OmO pane to the record its process holds, whatever its terminal sho
   busy = false;
   expect(await found(new Chats(runtime))).toEqual("screen");
 }));
+
+it.skipIf(process.platform === "win32")("looks once for the server of a Codex on --remote, and anew for another one with its number, or where nobody tells when it began", async () => {
+  let where: "here" | "elsewhere" = "here", born: number | null = 1, looks = 0;
+  using _home = spyOn(homes, "paneProcessStore").mockResolvedValue({ home: "/srv/codex" });
+  using _server = spyOn(servers, "remoteServer").mockImplementation(async () => { looks++; return where; });
+  using _born = spyOn(starts, "processStartIdentity").mockImplementation(() => born);
+  const held = async (): Promise<unknown[]> => [await heldBy("codex", "p", { folder: "/shop", processes: [{ pid: 2 ** 30, argv: ["codex", "--remote", "unix:///srv/codex.sock"] }], session: null }, "herdr", false), looks];
+  expect([await held(), await held()]).toEqual([[undefined, 1], [undefined, 1]]);
+  // the same address leads to another PC by then, whose conversations are not here
+  [where, born] = ["elsewhere", 2];
+  expect(await held()).toEqual([null, 2]);
+  [where, born] = ["here", null];
+  expect(await held()).toEqual([undefined, 3]);
+  where = "elsewhere";
+  expect(await held()).toEqual([null, 4]);
+});
 
 /** An OmO at rest whose terminal ends in words that only the record of the pane beside it has, as long as `turns` says so. */
 async function quoted(home: string, turns: (typed: readonly Input[]) => boolean, looked = (): void => {}, wrong = (): string => "") {

@@ -19,7 +19,7 @@ interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | unde
 
 const LABEL_BATCH_SIZE = 32;
 
-function statusId(item: string, ids: string[], now: number): string | null {
+export function statusId(item: string, ids: string[], now: number): string | null {
   if (UUID.test(item)) return item;
   const cut = cutThreadId(item);
   let match: string | null = null;

@@ -215,6 +215,7 @@ posix("finds among many of Codex's conversations the named one, those of its fol
   for (let n = 10; n < 70; n++) add(`else-${n}`, 100 + Math.floor(n / 2), { cwd: "/else", source: n % 2 ? "cli" : "vscode" });
   for (let n = 0; n < 3; n++) add(`here-${n}`, 10 + n);
   add("here-3", 9, { cwd: "\\\\?\\/shop" });
+  add("windows", 8, { cwd: "\\\\?\\D:\\Shop" });
   // a program's, and one that was put away
   add("run", 900, { source: "exec" });
   add("away", 901, { archived: 1 });
@@ -222,8 +223,9 @@ posix("finds among many of Codex's conversations the named one, those of its fol
   try {
     expect(await codex.of({ folder: "/shop", session: named, processes: [one] })).toEqual([path(named), ...here, ...others.slice(0, 35)]);
     expect(await codex.of({ folder: "/none", session: null, processes: [one] })).toEqual(others);
+    expect(await codex.of({ folder: "d:\\shop", session: null, processes: [one] })).toEqual([path("windows"), ...others.slice(0, 39)]);
     // and no row is read but those that are told, or that one folder has
-    const steps = all.query<{ detail: string }, string[]>(`EXPLAIN QUERY PLAN ${asked.mock.calls[0]![0]}`).all(named, "", "/shop").map(({ detail }) => detail);
+    const steps = [...new Set(asked.mock.calls.map(([sql]) => sql))].flatMap((sql) => all.query<{ detail: string }, string[]>(`EXPLAIN QUERY PLAN ${sql}`).all(...sql.includes("?3") ? [named, "", "[]"] : []).map(({ detail }) => detail));
     expect(steps.filter((step) => / threads /.test(`${step} `) && !/ COVERING INDEX |\(id=\?\)|cwd=\?/.test(step))).toEqual([]);
   } finally { asked.mockRestore(); all.close(); }
 });

@@ -94,6 +94,25 @@ it("tells where a turn ends, and that one began since, though nobody has said a 
   expect((await records.read(file, { after: after! }))!.runs).toEqual({ over: false });
 });
 
+it("says that a turn goes on until it ends or is broken off, however much is written after that, and not where its program ended in the midst of it", async () => {
+  const output = (at: number): string => lined("response_item", { type: "function_call_output", call_id: "c1", output: "x".repeat(30_000) }, { at }), late = [output(11), output(12), output(13)].join("");
+  const told: unknown[] = [];
+  for (const [n, lines] of [
+    // an older Codex says of none that it began
+    output(1), event("task_started", 0) + late, event("task_started", 0) + event("turn_aborted", 10) + late, event("task_started", 0) + event("task_complete", 10) + late,
+    event("task_started", 0) + event("turn_aborted", 10) + late + event("task_started", 20) + output(21),
+  ].entries()) {
+    const file = join(folder, `turn-${n}.jsonl`), first = join(folder, `turn-${n}-first.jsonl`);
+    // read at once, and followed as it grows
+    writeFileSync(first, lines);
+    writeFileSync(file, "");
+    let on = false;
+    for (const line of lines.split(/(?<=\n)/)) { appendFileSync(file, line); on = await records.inTurn!(file); }
+    told.push([on, await records.inTurn!(first), await records.inTurn!(first, START + 13_000), await records.inTurn!(first, START + 30_000)]);
+  }
+  expect(told).toEqual([[true, true, false, false], [true, true, true, false], [false, false, false, false], [false, false, false, false], [true, true, true, false]]);
+});
+
 it("gives nobody the words that Codex tells the model in their place, and them what they did instead", async () => {
   const kept = (kind: string | undefined, ...parts: string[]) => ({ type: "response_item", payload: { type: "message", role: "user", content: parts.map((text) => ({ type: "input_text", text })), ...kind && { internal_chat_message_metadata_passthrough: { content_item_kinds: parts.map(() => kind) } } } }), says = (...parts: string[]) => kept(undefined, ...parts);
   const goal = (text: string) => says(`<codex_internal_context source="user_goal">\n${text}\n</codex_internal_context>`), review = (target: object, user_facing_hint: string) => ({ type: "event_msg", payload: { type: "item_completed", item: { type: "EnteredReviewMode", target, user_facing_hint } } });

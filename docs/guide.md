@@ -1132,7 +1132,7 @@ If the server can't supply a complete preview, Chat can show the visible reply a
 The preview can lose formatting or stop growing at 16 KiB. The saved answer replaces it in Chat.
 If the selected thread becomes unclear, Ovis stops the server preview.
 
-On Linux and macOS, Ovis adds `thread-id` to the built-in status line the first time you launch or resume local Codex through Ovis. When several panes share a Codex server, Chat uses the configured ID to open the active main thread directly, even if the messages are identical or have scrolled away. If Ovis cannot verify the ID during a switch, Chat shows terminal text until it can verify the new thread. Anyone who can see the terminal can see the ID, including in Codex sessions outside Ovis.
+On Linux and macOS, Ovis adds `thread-id` to the built-in status line the first time you launch or resume local Codex through Ovis. When several panes share a Codex server, Chat uses the configured ID to open the active main thread directly, even if the messages are identical or have scrolled away. While something hides the ID, such as a question or a list in the terminal, Chat stays in the conversation it showed. Once the ID names another thread, Chat leaves that conversation, and shows terminal text until it can verify the new thread. Anyone who can see the terminal can see the ID, including in Codex sessions outside Ovis.
 
 You can remove the ID in `/statusline`. Ovis respects that choice. It also leaves a disabled status line or a custom provider alone. For a shorter marker, you can [choose the Ovis Chat status line](sdk-sessions.md#identify-a-local-codex-conversation).
 

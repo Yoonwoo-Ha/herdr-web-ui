@@ -91,6 +91,19 @@ function statusItem(screen: string, shortcuts: boolean, split: boolean, cols?: n
   return UUID.test(item) ? item.toLowerCase() : TOKEN.test(item) ? item : null;
 }
 
+/** The thread that Codex's own rows name below its input box, whatever stands in that box or in the place of their hints: enough to
+ * show the conversation, not to find a target. They are the last rows without a gap. A draft may name a thread too, and ends above one. */
+export function codexFooterStatus(screen: string): CodexStatus | undefined {
+  const rows = screen.trimEnd().split("\n").map(row => row.trimEnd());
+  const gap = lastLine(rows, row => row === "" || SOLID_RULE_RE.test(row));
+  const editor = lastLine(rows, row => /^[›»!](?: |$)/.test(row));
+  if (editor < 0 || gap < editor) return undefined;
+  // an ID wraps behind one of its hyphens, and a hint may follow it on a row of its own
+  const text = rows.slice(gap + 1).reduce((all, row) => all + (all.endsWith("-") ? "" : " ") + row.trim(), "");
+  const ids = new Set(text.split("·").map(item => item.trim().split(" ", 1)[0]!.toLowerCase()).filter(word => UUID.test(word) || TOKEN.test(word) || cutThreadId(word)));
+  return ids.size === 1 ? { focus: "single", main: [...ids][0]! } : undefined;
+}
+
 /** Undefined leaves ordinary screen matching available. A contradictory status must veto it. */
 export function codexDisplayStatus(screen: string, columns: Columns | null, cols?: number): CodexStatus | null | undefined {
   if (columns?.main === null) {

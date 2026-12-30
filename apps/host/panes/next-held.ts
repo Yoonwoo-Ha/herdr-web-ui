@@ -10,6 +10,7 @@ import { claudeProjectDir, claudeTranscriptFile, processClaudeProjectName } from
 import { resumedAgyRecord } from "../agents/agy/agy-resume-evidence.ts";
 import { defaultCodexHome, paneProcessStore } from "../agents/codex/codex-home.ts";
 import { codexProcessesOf, ownServerRollout, readHeldRollouts } from "../agents/codex/codex-processes.ts";
+import { remoteServer } from "../agents/codex/codex-remote-server.ts";
 import { reportedRollout } from "../agents/codex/codex-thread-owners.ts";
 import { authorizedTranscript, unwrittenSession } from "../agents/common/transcript-store.ts";
 import { agyStoreFromLocks, isAgyProcessName } from "../agents/agy/agy-store.ts";
@@ -25,8 +26,25 @@ import { viewerSelection } from "../approvals/codex-selection.ts";
 import { launchFolder } from "../approvals/codex-server-wire.ts";
 import { agentGet, type ProcessInfo } from "../herdr/client.ts";
 import { optionValue } from "../herdr-core/codex-executable.ts";
+import { processStartIdentity } from "../platform/process-start.ts";
+import { remember } from "../platform/remember.ts";
 import { codexDisplayedThread } from "./codex-history-view.ts";
 import { capabilities } from "../runtime/capabilities.ts";
+
+/** The viewers whose app server was found on this PC, with the conversations of their home. */
+const served = new Map<string, true>();
+/**
+ * They keep its address as long as they run, so one look is enough: a Mac lists
+ * every socket for it, and Codex lets go of a lock now and then for a moment.
+ */
+async function servedHere(viewers: readonly { pid: number; argv?: string[] }[], home: string): Promise<boolean> {
+  const born = viewers.map(({ pid }) => processStartIdentity(pid)), key = JSON.stringify([home, viewers.map(({ pid, argv }, at) => [pid, born[at], argv])]);
+  if (served.has(key)) return true;
+  const isHere = await remoteServer(viewers, home) === "here";
+  // a number alone may be that of another one by the next look
+  if (isHere && !born.includes(null)) remember(served, key, true, 256);
+  return isHere;
+}
 
 /**
  * Only this terminal's foreground processes. Never pass the PID of a shared app-server
@@ -53,9 +71,11 @@ async function rollout(info: ProcessInfo): Promise<Claim> {
     return path ?? (choice.fresh ? { begun: `${home}#${choice.threadId}` } : null);
   }
   const server = await ownServerRollout(list, home);
-  if (server === "unproven") return null;
-  if (server) return authorizedTranscript(server.path, home)?.identity === server.identity ? server.path : null;
-  if (remote) return null;
+  if (server && server !== "unproven") return authorizedTranscript(server.path, home)?.identity === server.identity ? server.path : null;
+  // A server that someone runs on this PC does not say which thread a viewer
+  // shows, and any number of them may be on it, as on the daemon that all of a
+  // home share: only the screen tells. One elsewhere has no records here.
+  if (server || remote) return await servedHere(list, home) ? undefined : null;
   const { open, held, complete } = await readHeldRollouts(list, home);
   if (!open.size) return;
   const files = [...open].map((file) => { const found = authorizedTranscript(file, home); return found && held.get(file) === found.identity ? found.path : null; });

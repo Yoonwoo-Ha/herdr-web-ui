@@ -209,18 +209,53 @@ export function waiting(screen: Screen): string[] {
   return head < 0 ? [] : lines.slice(head + 1, at).flatMap((line) => /^ {2}↳ (\S.*)/.exec(line)?.[1] ?? []);
 }
 
+/** Right over the line for messages while somebody looks further up. */
+const UP = /^ +↓ Back to bottom · esc *\n(?:[ ─]*\n)*[›»!] (?![\s\S]*\n[›»!] )/m;
+/** Its name stands over a conversation where that begins, and over the card that /status draws in the midst of one: this one has such rows. */
+const BEGINS = /^ *>_ OpenAI Codex \(v\d[^)]*\)$/, CARD = /^ *(?:Visit https:\/\/chatgpt\.com\/|(?:Model|Directory|Token usage|Context window): )/;
+/** Its rows, with nothing where such a card begins, and with each warning in one row however the terminal has wrapped it. */
+function rowsOf(terminal: string): string[] {
+  const lines = linesOf(withoutDots(terminal));
+  for (const [at, line] of lines.entries()) {
+    if (BEGINS.test(line)) {
+      const next = lines.findIndex((other, row) => row > at && (BEGINS.test(other) || /^[›»!](?: |$)/.test(other)));
+      if (lines.slice(at + 1, next < 0 ? undefined : next).some((row) => CARD.test(row))) lines[at] = "";
+    } else if (/^ *⚠ /.test(line)) for (let row = at + 1; /^ {2}\S/.test(lines[row] ?? ""); row++) [lines[at], lines[row]] = [`${lines[at]} ${lines[row]!.trim()}`, ""];
+  }
+  return lines;
+}
+
 /** What went wrong at its start is to be read, but not how much of the allowance is left, nor that there is something to look at. */
 export function unsaid(terminal: string): string | null {
-  const lines = linesOf(withoutDots(terminal)), at = composer(lines)?.[0];
+  const lines = rowsOf(terminal), at = UP.test(terminal) ? undefined : composer(lines)?.[0];
   // its own line is the one that is let pass there, whatever stands in it: with a command in it what somebody said once was let pass instead
-  return at === undefined ? null : unsaidUnder(lines.with(at, "›").join("\n"), /^ *>_ OpenAI Codex \(v\d[^)]*\)$/, /^ *(?:[›»!](?! *\/)(?: |$)|■|⚠(?! \d|.*\b(?:limit|left)\b))/);
+  return at === undefined ? null : unsaidUnder(lines.with(at, "›").join("\n"), BEGINS, /^ *(?:[›»!](?! *\/)(?: |$)|■|⚠(?! \d|.*\b(?:limit|left)\b))/);
+}
+export function since(terminal: string): string | null {
+  const lines = rowsOf(terminal), at = lines.findLastIndex((line) => BEGINS.test(line));
+  return at < 0 ? null : lines.slice(at).join("\n");
+}
+
+export const WORKS = /^[•◦] .+ • esc to interrupt\)/;
+/** What a tool printed stands under its call behind a `└`, which may be above the terminal, and a quote behind a `>`. */
+export function said(terminal: string): string {
+  const lines = linesOf(terminal), writes = lines.some((line) => WORKS.test(line));
+  let printed = true;
+  return lines.filter((line) => {
+    printed = /^ {2,}└ /.test(line) || (printed && /^(?: {4}|$)/.test(line));
+    return !printed && !(writes && /^ {2,}> /.test(line));
+  }).join("\n");
 }
 
 /** "1 background terminal running · /ps to view · /stop to close" stands over the line for messages. */
 export const leaves = (terminal: string): boolean => /^ {2}[1-9]\d* background terminals?\b/m.test(terminal);
 
-/** The sign stands right over the line for messages. */
-export const isUp = (terminal: string): boolean => /^ +↓ Back to bottom · esc *\n(?:[ ─]*\n)*[›»!] (?![\s\S]*\n[›»!] )/m.test(terminal);
+/** A card of /status hides what came last as well, where none of what is said begins in sight: that stands at the edge. */
+export function isUp(terminal: string): boolean {
+  if (UP.test(terminal)) return true;
+  const lines = linesOf(withoutDots(terminal)), over = lines.slice(0, composer(lines)?.[0] ?? 0).filter((line) => line && !/^─+$/.test(line));
+  return over.every((line) => line.startsWith(" ")) && over.filter((line) => CARD.test(line)).length > (over.some((line) => BEGINS.test(line)) ? 0 : 1);
+}
 
 /**
  * A side chat has a row of tabs over it, or other words in its empty line for messages, or says so in the last row. Where

@@ -94,6 +94,10 @@ export interface Agent {
    * where nobody seems to have said anything there yet; null where somebody has, or that is not certain.
    */
   unsaid?(terminal: string): string | null;
+  /** The same where somebody has, as long as the place is in sight: what stands over it is of another conversation, as in a terminal in which it ran before. */
+  since?(terminal: string): string | null;
+  /** What of that the conversation itself says: without what its tools printed, which may be words of any other one, and while it writes an answer without what it quotes, for that is in no record of its own yet. */
+  said?(terminal: string): string;
   /** Tried with the real program: what names its conversation is never the one before while the screen of a new one is empty. Of any other a record counts as proven only while the screen is not empty. */
   namesAtOnce?: true;
   /** Whether the end of its terminal says that something went wrong where nothing is written down yet: only there it is to be read. */
@@ -294,6 +298,8 @@ export interface Records {
   read(record: string, from?: ({ before?: string; retained?: true } | { after: string }) & { files?: boolean }): Promise<Stretch | null>;
   /** What goes on beside its answers, since its last turn began, or with `far` as far back as somebody looks. It may be asked every few seconds: who is asked again reads only what is new. */
   work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made" | "calls" | "queue" | "rings" | "goal" | "worked" | "whole" | "activity">>;
+  /** For one that stays in its conversation while it works: whether a turn goes on there, by its own lines. One that was open while the pane rested, at `since`, and has written nothing after that ended with its program, which nobody writes down. */
+  inTurn?(record: string, since?: number): Promise<boolean>;
   /** Whether it left commands running, since then, whose end it does not tell: only that nobody knows. */
   leaves?(record: string, since: number): Promise<boolean>;
   /** The pages it has put on the web, the last one first. All of a record is read for them, once. */

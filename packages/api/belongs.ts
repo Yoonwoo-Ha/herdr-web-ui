@@ -184,6 +184,12 @@ function fits(terminal: string, records: readonly (readonly string[])[], known =
   return shared * 2 >= shown.length ? { at: known, ahead: shared < shown.length, thin: true } : told(best);
 }
 
+/** Whether a line stands in this terminal, across rows as a long one is looked for above. */
+export function standsIn(terminal: string): (line: string) => boolean {
+  const rows = terminal.split("\n").map(bare), text = rows.join("");
+  return (line) => { const own = bare(line); return own !== "" && (own.length < LONG ? rows.includes(own) : text.includes(own.slice(0, HEAD))); };
+}
+
 /** Whether `part`, a dialog's own shortened view with its headings and line numbers, is one of `whole`. */
 export function holds(whole: string, part: string): boolean {
   const all = bare(whole);
