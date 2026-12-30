@@ -53,7 +53,15 @@ case $p in
 esac
 if [ "$op" = folder ]; then
   if cd -- "$p" 2>/dev/null; then printf '%s\\000' "$PWD"; exit 0; fi
+  links=0
   while [ ! -d "$p" ]; do
+    # A link may point behind a folder we cannot search. Follow its target before
+    # walking up to distinguish a missing folder from a permission failure.
+    if [ -L "$p" ] && [ "$links" -lt 40 ] && target=$(readlink "$p" 2>/dev/null); then
+      links=$((links + 1))
+      case $target in /*) p=$target ;; *) p=\${p%/*}/$target ;; esac
+      continue
+    fi
     case $p in */*) p=\${p%/*} ;; *) exit 2 ;; esac
   done
   [ -x "$p" ] && exit 2

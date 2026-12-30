@@ -70,7 +70,7 @@ export function press(screen: Screen, answer: Choice): Press | null {
     // while words are being written, a number is one of them
     if (!text || other >= 0) return null;
     // what it was answered with before stands there as its line opens, and gives way; what somebody writes in the terminal does not
-    return own === "" ? { at, text } : pi.holds(own, text, columns) ? { at, key: "enter", last: true } : left && pi.holds(own, left, columns) ? { at, key: "ctrl+u" } : null;
+    return own === "" ? { at, text } : pi.holds(own, text, columns) ? { at, key: "enter", last: true } : left && own.replace(/\s+/g, " ").trim() === left.replace(/\s+/g, " ").trim() ? { at, key: "ctrl+u" } : null;
   }
   // own words from before would go along: this takes them away, and the ticks with them
   if (left && !text) return { at, key: "backspace" };

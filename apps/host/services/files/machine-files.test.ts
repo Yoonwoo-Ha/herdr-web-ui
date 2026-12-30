@@ -66,6 +66,7 @@ describe("the files of another machine of herdr-core (#4905, #4504)", () => {
     writeFileSync(join(folder, "long.txt"), "x".repeat(20_000));
     symlinkSync("a.txt", join(folder, "link.txt"));
     symlinkSync("nowhere", join(folder, "broken"));
+    symlinkSync("locked/in", join(dir, "alias"));
   });
   afterAll(async () => {
     for (const server of servers) await server.stop();
@@ -86,9 +87,9 @@ describe("the files of another machine of herdr-core (#4905, #4504)", () => {
       expect(create.mock.calls.map(([options]) => options?.cwd)).toEqual([started]);
     }
     create.mockClear();
-    for (const cwd of ["~/gone", "~/project/a.txt", "~/\0"]) expect(await error(await make(ask, cwd))).toEqual([400, "invalid_cwd"]);
+    for (const cwd of ["~/gone", "~/project/broken", "~/project/a.txt", "~/\0"]) expect(await error(await make(ask, cwd))).toEqual([400, "invalid_cwd"]);
     // root enters any folder
-    if (process.getuid?.() !== 0) for (const cwd of ["~/locked", "~/locked/in", "~/locked/gone"]) expect(await error(await make(ask, cwd))).toEqual([400, "permission_denied"]);
+    if (process.getuid?.() !== 0) for (const cwd of ["~/locked", "~/locked/in", "~/locked/gone", "~/alias"]) expect(await error(await make(ask, cwd))).toEqual([400, "permission_denied"]);
     expect(await error(await make(serve(core([]).hc), "~/project"))).toEqual([501, "unsupported"]);
     expect(create).not.toHaveBeenCalled();
   });

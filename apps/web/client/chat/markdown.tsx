@@ -363,6 +363,8 @@ function pathIn(path: string): string | null {
   // Codex writes a file that it made as `sandbox:/mnt/data/a.pdf`
   let plain = withoutPart(path).replace(/^(?:file:\/\/(?:localhost)?|sandbox:(?=\/))/i, "");
   try { plain = decodeURIComponent(plain); } catch { /* a percent sign of its own */ }
+  // The viewer would reinterpret an encoded filename suffix as a line number.
+  if (/^sandbox:/i.test(path) && (placed(plain).line !== null || /[\p{Cc}\\]/u.test(plain))) return null;
   // file:///C:/a.ts
   return plain.replace(/^\/(?=[a-z]:[\\/])/i, "");
 }

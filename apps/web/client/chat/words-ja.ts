@@ -1,7 +1,7 @@
 import type { Words } from "./words.ts";
 
 export const ja: Words = {
-  typeNumber: (range) => `${range} を入力して選択…`, typeNumberOrWords: (range) => `${range} または返答を入力…`, typeNumbers: "選ぶ番号を入力（例: 1 3）", typeAnswer: "返答を入力…",
+  typeNumber: (range) => `${range} を入力して選択…`, typeNumberOrWords: (range) => `${range} または返答を入力…`, typeNumbersOrWords: "番号（例: 1 3）または返答を入力…", typeNumbers: "選ぶ番号を入力（例: 1 3）", typeAnswer: "返答を入力…",
   answerAbove: "上のカードで回答してください", allowsNothing: "送信していません。ここに入力しても何も許可されません。上のカードで回答してください。", asMessage: "メッセージとして送信", skipped: "スキップしました",
   chooseFirst: (range) => `上の選択肢から選び、${range} を入力してください。`, seeTerminal: "ターミナルを見る", findInChat: "会話を検索", empty: "まだ会話はありません。", begins: (agent, folder) => `${folder} で ${agent} に何を頼みますか？`, older: "以前のメッセージを表示", between: "間のメッセージを省略しています。続きを表示",
   chatFailed: "会話を読み込めませんでした。", fromScreen: "この会話の記録が見つからないため、ターミナルの文字を表示しています。", newBelow: "新しいメッセージ", toMine: "上の自分のメッセージへ", toMyLast: "自分の最後のメッセージへ", isLate: "チャットの表示が遅れています", workingNow: "作業中…", compactsNow: "会話を圧縮中…", noPc: "PC に接続できません。再接続中…",

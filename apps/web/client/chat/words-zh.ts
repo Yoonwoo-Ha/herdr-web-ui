@@ -1,7 +1,7 @@
 import type { Words } from "./words.ts";
 
 export const zh: Words = {
-  typeNumber: (range) => `输入 ${range} 进行选择…`, typeNumberOrWords: (range) => `输入 ${range} 或你自己的回复…`, typeNumbers: "输入所选编号，例如 1 3", typeAnswer: "输入你的回复…",
+  typeNumber: (range) => `输入 ${range} 进行选择…`, typeNumberOrWords: (range) => `输入 ${range} 或你自己的回复…`, typeNumbersOrWords: "输入多个编号（例如 1 3）或自己的回复…", typeNumbers: "输入所选编号，例如 1 3", typeAnswer: "输入你的回复…",
   answerAbove: "请在上方卡片中回答", allowsNothing: "未发送：在这里输入不会允许任何操作。请在上方卡片中回答。", asMessage: "作为消息发送", skipped: "已跳过",
   chooseFirst: (range) => `请从上方选项中选择一项：输入 ${range}。`, seeTerminal: "查看终端", findInChat: "搜索对话", empty: "还没有对话内容。", begins: (agent, folder) => `要让 ${agent} 在 ${folder} 做什么？`, older: "显示更早的消息", between: "中间的消息已省略。显示更多",
   chatFailed: "无法读取对话。", fromScreen: "找不到此对话的记录，这里显示的是终端文本。", newBelow: "下方有新消息", toMine: "转到上方我的消息", toMyLast: "转到我的最后一条消息", isLate: "聊天显示有延迟", workingNow: "工作中…", compactsNow: "正在压缩对话…", noPc: "无法连接到电脑。正在重新连接…",

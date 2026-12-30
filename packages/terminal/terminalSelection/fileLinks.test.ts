@@ -24,6 +24,17 @@ describe("terminal file links", () => {
     expect(terminalFileLinks(term.buffer.active, 1, () => {}).map((link) => link.text)).toEqual(["file:///tmp/Bob's-notes.md", "file:///tmp/a.md"]);
     term.dispose();
   });
+  it("keeps filename brackets and excludes surrounding punctuation and URL queries", async () => {
+    const term = await testTerminal({ cols: 200 });
+    await written(term, "[sandbox:/mnt/[a].pdf] {sandbox:/mnt/b.pdf} path=sandbox:/mnt/c.pdf https://far/?q=sandbox:/mnt/d.pdf sandbox://far?x=(path=sandbox:/mnt/a.pdf) (path=sandbox:/mnt/e.pdf)");
+    const paths: string[] = [];
+    for (const link of terminalFileLinks(term.buffer.active, 1, path => paths.push(path)).filter(link => link.text.startsWith("sandbox:"))) link.activate(click);
+    expect(paths).toEqual(["/mnt/[a].pdf", "/mnt/b.pdf", "/mnt/c.pdf", "/mnt/e.pdf"]);
+    expect(fileUriPath("sandbox:/mnt/a%23l12")).toBe("/mnt/a#l12");
+    for (const suffix of ["%3A12", "%23L12", "%3A12%3A5"]) expect(fileUriPath("sandbox:/mnt/data/a.md" + suffix)).toBeNull();
+    term.dispose();
+  });
+
   it("links a sandbox:/ URI and none inside the address of a host", async () => {
     const term = await testTerminal({ cols: 200 });
     await written(term, "sandbox:/mnt/data/a.pdf (sandbox:/mnt/data/b.pdf) sandbox://far/sandbox:/mnt/data/c.pdf https://far/sandbox:/mnt/data/d.pdf sandbox://far?x=sandbox:/mnt/a.md (https://far)(sandbox:/mnt/data/e.pdf)");

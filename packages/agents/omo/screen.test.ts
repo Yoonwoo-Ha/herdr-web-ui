@@ -45,6 +45,8 @@ it("takes own words beside the answers of a question that takes several, and han
   // other ticks, or words that somebody is writing there, are not handed in; those from before give way
   expect([press(line(""), both("문서도", "2")), press(line("not"), both("문서도", "1", "3"))]).toEqual([null, null]);
   expect(press(line("before", "before"), both("문서도", "1", "3"))).toMatchObject({ key: "ctrl+u" });
+  const suffix = "a".repeat(60);
+  expect(press(line(suffix, "hidden " + suffix), both("new", "1", "3"))).toBeNull();
   // and none of them go along with ticks alone
   const left = plain.replace(row, `${row}: before`);
   expect([question(left), press(left, both(null, "1", "3"))]).toMatchObject([{ many: true, write: true }, { key: "backspace" }]);

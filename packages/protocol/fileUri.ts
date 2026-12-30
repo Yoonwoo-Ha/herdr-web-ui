@@ -7,6 +7,8 @@ export function fileUriPath(uri: string): string | null {
     const url = new URL(file);
     if (url.host || url.search || url.hash) return null;
     const path = decodeURIComponent(url.pathname);
+    // The viewer reads a trailing line reference as a location inside a different file.
+    if (file !== uri && /(?::\d+(?:[:-]\d+)?|#L\d+(?:-L?\d+)?)$/.test(path)) return null;
     // two separators in front name a network share on a Windows PC, however the second was written
     if (/[\u0000-\u001f\u007f]/.test(path) || /^[\\/]{2}/.test(path)) return null;
     // `/C:/Users/me/a.md` is how a URI writes a Windows drive path
