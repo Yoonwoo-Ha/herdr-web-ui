@@ -27,6 +27,8 @@ export class Frames {
   #calledLast = 0;
   #rest: Buffer = Buffer.alloc(0);
   #framed = false;
+  /** Why nothing is answered any more. */
+  #over: Error | undefined;
 
   constructor(socket: string, private readonly ms = 10_000) {
     const ready = Promise.withResolvers<void>(), ended = Promise.withResolvers<void>();
@@ -40,6 +42,7 @@ export class Frames {
     let why = new Error("herdr-core closed the connection");
     connection.once("error", (error) => { why = error; });
     connection.once("close", () => {
+      this.#over = why;
       ready.reject(why);
       for (const { failed } of this.#calls.values()) failed(why);
       this.#calls.clear();
@@ -70,6 +73,7 @@ export class Frames {
   }
 
   async call(method: string, params: object, answered?: (result: unknown) => void): Promise<unknown> {
+    if (this.#over) throw this.#over;
     const { promise, resolve, reject } = Promise.withResolvers<unknown>();
     const timer = setTimeout(() => reject(new Error(`${method}: no answer in ${this.ms} ms`)), this.ms);
     const id = ++this.#calledLast;

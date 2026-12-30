@@ -41,3 +41,16 @@ it("keeps no size that the terminal never had, as herdr-core let nobody attach",
   expect(hc.asked).toContain("terminal.attach");
   expect({ had, rests }).toEqual({ had: [], rests: [null] });
 });
+
+it("lets go at once of a terminal whose herdr-core has ended, as who comes back waits for that", async () => {
+  const hc = refusing(), holds = { had: () => {}, rest: async () => {}, drop: async () => {} } as unknown as Holds;
+  const terminal = coreTerminal(hc.socket, "t1", { columns: 200, rows: 120 }, null, 1, holds), ended = Promise.withResolvers<void>();
+  await terminal.type(new TextEncoder().encode("a")).catch(() => {});
+  terminal.look({ screen: () => {}, print: () => {}, shown: () => {}, end: () => { ended.resolve(); } }, 0);
+  await ended.promise;
+  hc[Symbol.dispose]();
+  await Bun.sleep(100);
+  const from = performance.now();
+  await terminal.leave();
+  expect(performance.now() - from).toBeLessThan(500);
+});

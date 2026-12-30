@@ -502,6 +502,8 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: leaves the 
     await Promise.resolve();
     await before.giveWay(live.runtime.own?.(pane) ?? pane);
     await Bun.write(`${file}-again`, kept);
+    // on herdr-core a phone that leaves gives it back the wide size of before, which the program may see a little later
+    await Bun.sleep(200);
     const { length } = await all(), after = new Terminals(live.runtime, new Turns(), undefined, `${file}-again`);
     const first = look(after, pane, { ...other, mark: one.mark });
     await first.size();
@@ -509,6 +511,7 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: leaves the 
     await last.size();
     await until(all, (sizes) => sizes.at(-1) === size);
     expect(last.words.findLast((word) => word.type === "screen")).toMatchObject({ yours: true });
+    expect(first.words.some((word) => word.type === "screen" && word.yours)).toBe(false);
     expect((await all()).slice(length)).not.toContain(`${other.rows} ${other.columns}`);
     // as when a connection was lost, the other one has it once this one has gone
     last.leave();
