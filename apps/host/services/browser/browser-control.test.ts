@@ -53,7 +53,7 @@ function pages() {
       evaluate: async (script: string) => {
         still();
         await step("evaluate", "");
-        return script.includes("elementFromPoint") ? { x: 40, y: 60, name: "Go", facts: { name: "Go" } } : { url: at(), title, text: "hello", cut: false, elements: [] };
+        return script.includes("scrollIntoView") ? { x: 40, y: 60, name: "Go", facts: { name: "Go" } } : { url: at(), title, text: "hello", cut: false, elements: [] };
       },
       input: async (calls: readonly InputCall[], waitMs?: number, given?: AbortSignal) => {
         still();

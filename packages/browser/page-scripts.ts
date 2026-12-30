@@ -104,21 +104,39 @@ const CONTROLS = [
   "[role=option]",
 ];
 
+/** What says itself that it does something as it is pressed. */
+const ACTS = "[onclick], [onmousedown], [onmouseup], [onpointerdown], [onpointerup]";
+/** What lies over a field that a press is all it takes may be a label of its own, which hands the click on to it: but for what does something else there. And a field may lie over its label. */
+const HANDS_ON = String.raw`
+  const isPressed = (element) => element?.localName === "input" && /^(?:file|checkbox|radio)$/.test(element.type) && !element.matches(":disabled");
+  const handsOn = (element, top) => {
+    if (element.localName === "label") return top === element.control && isPressed(top) && !element.matches(${JSON.stringify(ACTS)});
+    const label = isPressed(element) ? [...element.labels ?? []].find((one) => one.contains(top)) : undefined;
+    for (let at = top; label && at !== label; at = at.parentElement) if (at.matches(${JSON.stringify(`${CONTROLS.join(", ")}, a, ${ACTS}, [tabindex], [role=treeitem]`)})) return false;
+    return label !== undefined && !label.matches(${JSON.stringify(ACTS)});
+  };
+`;
+
 /** So many elements are asked whether they may be controls that the page does not call so. */
 const MOST_ASKED = 20_000;
+/** So many file fields, checkboxes and radio buttons are asked whether a click reaches them. Of any other its label is told of as a hint is. */
+const MOST_PRESSED = 400;
+/** So long is asked what clicks would meet: thousands of words in one paragraph make each answer slow. Nobody can tell of the rest, as of what is out of view. */
+const MOST_MEETING_MS = 500;
 /**
  * `hintsBeside` the controls: what can be clicked by no more than a sign of it, as a span with the hand of the mouse. The hand is
  * handed down to all that stands in such an element, so only the outermost has it of its own. What holds another control is left
  * out, as a card around its link: a click on its middle may press that one.
  */
 const HINTS = String.raw`
+  const LIST = "ul, ol, menu, table, thead, tbody", hand = (style) => /pointer$/.test(style.cursor), scrolls = (style) => /auto|scroll/.test(style.overflowX + style.overflowY);
+  const signed = (element, style) => element.matches("a:not([href]), [onclick], [role=treeitem]")
+    || (element.matches("[tabindex]:not([tabindex^='-']):is(:not([role]), [role=gridcell], [role=listbox])") && !scrolls(style));
   const hintsBeside = (controls) => {
-    const known = new Set(controls), around = new Set(), hints = [];
+    // a label that is told of for its field stands for that, and for any other label of it
+    const known = new Set(controls.flatMap((element) => element.localName === "label" && element.control ? [element, element.control] : [element])), around = new Set(), hints = [];
     const surround = (element) => { for (let at = element.parentElement; at !== null && !around.has(at); at = at.parentElement) around.add(at); };
     controls.forEach(surround);
-    const LIST = "ul, ol, menu, table, thead, tbody", hand = (style) => /pointer$/.test(style.cursor), scrolls = (style) => /auto|scroll/.test(style.overflowX + style.overflowY);
-    const signed = (element, style) => element.matches("a:not([href]), [onclick], [role=treeitem]")
-      || (element.matches("[tabindex]:not([tabindex^='-']):is(:not([role]), [role=gridcell], [role=listbox])") && !scrolls(style));
     // each with whether the hand that it has is that of what it stands in; the next one is the last
     const next = [], into = (element, handed) => { for (let at = element.children.length - 1; at >= 0; at -= 1) next.push([element.children[at], handed]); };
     into(root, hand(getComputedStyle(root)) && !root.matches(LIST));
@@ -132,11 +150,156 @@ const HINTS = String.raw`
       // what has no name leaves the hand to a picture in it that has one; and what a picture is drawn of is no control
       if (element.localName !== "svg") into(element, has && (handed || (its && named)));
       // a label is told of by its field, where that can be seen
-      if (named && !around.has(element) && !known.has(element.control)) hints.push(element);
+      if (named && !around.has(element) && (!known.has(element.control) || (element.matches(${JSON.stringify(ACTS)}) && !controls.includes(element.control))) && !dead.has(element)) hints.push(element);
     }
     hints.forEach(surround);
     return hints.filter((element) => !around.has(element));
   };
+`;
+
+/**
+ * The `controls` under the root. A file field, checkbox or radio button that no click reaches, as a page has one that it draws a label of its own for, is told of by
+ * that label: a click there does what one on the field would. `dead` is what no click works on. It needs `shown`, `drawn`, `handsOn`
+ * and the signs of a hint.
+ */
+const FOUND = (maxElements: number, itself = "[]"): string => String.raw`
+  // whether a click on its middle can come to it once it is scrolled there, as far as that can be told without doing so
+  const reaches = (element) => {
+    if (!shown(element) || (element.localName !== "label" && getComputedStyle(element).pointerEvents === "none")) return false;
+    const box = element.getBoundingClientRect();
+    let x = box.left + box.width / 2, y = box.top + box.height / 2, place = box;
+    if (box.width < 2 || box.height < 2) return false;
+    for (let at = element; at !== null; at = at.parentElement) {
+      const style = getComputedStyle(at), [top, right, bottom, left] = (/^rect\((.*)\)$/.exec(style.clip)?.[1] ?? "").split(/[\s,]+/).map(parseFloat);
+      if (/absolute|fixed/.test(style.position) && (right - left < 2 || bottom - top < 2)) return false;
+      if (/^(?:inset\((?:[5-9]\d|\d{3,})(?:\.\d+)?%|circle\(0(?:px|%)?[\s)])/.test(style.clipPath)) return false;
+      if (at !== element) {
+        const around = at.getBoundingClientRect();
+        if ((/hidden|clip/.test(style.overflowX) && around.width < 2) || (/hidden|clip/.test(style.overflowY) && around.height < 2)) return false;
+        x += at.scrollLeft;
+        y += at.scrollTop;
+        // what can be scrolled within this comes to where this is
+        if (/auto|scroll|hidden/.test(style.overflowX + style.overflowY) && (at.scrollWidth > at.clientWidth || at.scrollHeight > at.clientHeight)) place = around;
+      }
+      // the page scrolls nothing that is fixed, as a drawer that is closed beside it
+      if (style.position === "fixed") return place.right > 0 && place.left < innerWidth && place.bottom > 0 && place.top < innerHeight;
+    }
+    // what stands before the beginning of the page is scrolled to by nobody; of what begins there, a part is in view
+    return x + box.width / 2 > 0 && y + box.height / 2 > 0;
+  };
+  const FIRST = ${JSON.stringify(CONTROLS[0])}, ANY = ${JSON.stringify(CONTROLS.join(", "))}, every = [...${itself}, ...root.querySelectorAll(ANY)];
+  const listed = new Set(every.filter((element) => element.matches(FIRST) ? shown(element) : drawn(element)));
+  const until = Date.now() + ${MOST_MEETING_MS};
+  /**
+   * What of the group a click on the middle of that one meets, which is scrolled to the middle of all that it stands in before: null
+   * where only that can tell, and false where something else is met, or nothing.
+   */
+  const meets = (element, group) => {
+    if (Date.now() > until) return null;
+    const box = element.getBoundingClientRect(), from = [box.left + box.width / 2, box.top + box.height / 2], movers = [];
+    let [x, y] = from, isFixed = false, position = "static", isCut = false, pageMoves = false;
+    const hit = (x, y) => x < 0 || y < 0 || x >= innerWidth || y >= innerHeight ? null : document.elementFromPoint(x, y), own = (top) => group.some((one) => one.contains(top));
+    const within = (value, least, most) => Math.min(Math.max(value, least), most);
+    const scrolls = (at, style, left, top, width, height) => {
+      const across = Math.max(0, at.scrollWidth - width), down = Math.max(0, at.scrollHeight - height), least = style.direction === "rtl" ? -across : 0;
+      const dx = within(x - left - width / 2, least - at.scrollLeft, least + across - at.scrollLeft), dy = within(y - top - height / 2, -at.scrollTop, down - at.scrollTop);
+      x -= dx;
+      y -= dy;
+      return Math.abs(dx) >= 1 || Math.abs(dy) >= 1;
+    };
+    const stays = (top) => { for (let at = top; at !== null; at = at.parentElement) if (/fixed|sticky/.test(getComputedStyle(at).position)) return true; return false; };
+    const page = document.scrollingElement ?? document.documentElement, cuts = /auto|scroll|hidden|clip/, whole = getComputedStyle(document.documentElement);
+    for (let at = element; at !== null && at !== document.documentElement; at = at.parentElement) {
+      const style = getComputedStyle(at), holds = style.position !== "static" || (style.transform ?? "none") !== "none";
+      if (at !== element) {
+        // one that is placed by something further out is not cut off by this
+        if (position === "absolute" && !holds) continue;
+        // what the body says of that is said of the page
+        if (cuts.test(style.overflowX + style.overflowY) && (at !== document.body || cuts.test(whole.overflowX + whole.overflowY))) {
+          const around = at.getBoundingClientRect();
+          if (/auto|scroll|hidden/.test(style.overflowX + style.overflowY) && scrolls(at, style, around.left + at.clientLeft, around.top + at.clientTop, at.clientWidth, at.clientHeight)) movers.push(at);
+          if ((cuts.test(style.overflowX) && (x < around.left || x > around.right)) || (cuts.test(style.overflowY) && (y < around.top || y > around.bottom))) isCut = true;
+        }
+      }
+      position = style.position;
+      if (position === "fixed") { isFixed = true; break; }
+    }
+    if (!isFixed) pageMoves = scrolls(page, whole, 0, 0, innerWidth, innerHeight);
+    if (isCut || Math.abs(x - innerWidth / 2) >= (innerWidth + box.width) / 2 || Math.abs(y - innerHeight / 2) >= (innerHeight + box.height) / 2) return false;
+    const now = hit(...from), then = hit(within(x, 0, innerWidth - 1), within(y, 0, innerHeight - 1));
+    if (movers.length === 0 && !pageMoves) return then !== null && own(then) ? then : false;
+    // what lies over it now comes along with it, or lies there, too, where it comes to: but for what it stands in, which is met where it is cut off
+    if (now !== null && !own(now) && ((movers.every((one) => one.contains(now)) && !stays(now)) || (!now.contains(element) && document.elementsFromPoint(within(x, 0, innerWidth - 1), within(y, 0, innerHeight - 1)).includes(now)))) return false;
+    // what lies over the box that it is scrolled in stays there
+    if (!pageMoves && then !== null && !own(then) && !then.contains(element) && !movers.some((one) => one.contains(then))) return false;
+    return now !== null && own(now) ? now : null;
+  };
+  // what in that label may do another thing than the label, whether it has a name or can be seen. What only looks like a button and has no words but those of the label is its face
+  const othersIn = (label, field) => [...label.querySelectorAll("*")].filter((one) => {
+    if (one === field) return false;
+    if (listed.has(one)) return true;
+    const acts = one.matches(${JSON.stringify(`a, ${ACTS}`)});
+    if ((!acts && one.parentElement.closest("svg")) || !shown(one)) return false;
+    const style = getComputedStyle(one);
+    if (acts || signed(one, style)) return acts || nameOf(one) !== nameOf(label);
+    return hand(style) && !hand(getComputedStyle(one.parentElement)) && !one.matches(LIST) && !["", nameOf(label)].includes(nameOf(one));
+  });
+  // whether a selector of it is short enough to act by: it is written only where it may not be, as that asks for all that stands beside each
+  const isNamed = (element) => {
+    let most = 0;
+    for (let at = element; at !== null; at = at.parentElement) most += at.localName.length + 24;
+    return most <= ${MAX_SELECTOR} || selectorOf(element).length <= ${MAX_SELECTOR};
+  };
+  // a label under the root may be of a field elsewhere, which is not told of itself
+  const fields = new Set([...every, ...[root, ...root.querySelectorAll("label")].map((element) => element.localName === "label" ? element.control : null)]), dead = new Set();
+  // looked up once: each field would look through the whole page for its own
+  const labelsOf = new Map();
+  if ([...fields].some(isPressed)) for (const label of document.querySelectorAll("label")) if (label.control) labelsOf.set(label.control, [...labelsOf.get(label.control) ?? [], label]);
+  const found = new Set();
+  let asked = 0;
+  const standsFor = (field) => {
+    const its = listed.has(field) ? [field] : [];
+    const labels = labelsOf.get(field);
+    // each one that is asked about costs a look at all that is drawn around it: none is once as many are found as may be told of
+    if (!labels || !isPressed(field) || found.size >= ${maxElements} || asked >= ${MOST_PRESSED}) return its;
+    asked += 1;
+    const group = [field, ...labels], reached = reaches(field), clear = !drawn(field);
+    // a page may draw another one over it, or lay it over that while nobody sees it: what is met there tells
+    const top = reached && meets(field, group);
+    if (reached && (top === field || (!clear && !top))) return its;
+    let covered = false;
+    const met = new Map(), fit = labels.filter((label) => {
+      if (!root.contains(label) || !drawn(label)) return false;
+      const at = reaches(label) && meets(label, group), others = othersIn(label, field), box = label.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      const hears = (one) => getComputedStyle(one).pointerEvents !== "none";
+      const works = at === null ? hears(label) || [...label.querySelectorAll("*")].some(hears) : at && (label.contains(at) || handsOn(label, at));
+      const stolen = others.some((other) => {
+        const its = other.getBoundingClientRect();
+        return at ? other.contains(at) : hears(other) && its.left <= x && x <= its.right && its.top <= y && y <= its.bottom;
+      });
+      if (!works || stolen) {
+        covered = true;
+        dead.add(label);
+      }
+      met.set(label, at);
+      // what is transparent is told of to nobody: it is in the way only where it takes the click
+      return works && !stolen && !others.some(drawn) && nameOf(label) !== "" && isNamed(label);
+    });
+    // of several one stands for all: one that is a control by itself, and one that is sure to be met. Where none is sure, each may be the one that works
+    const own = fit.filter((label) => listed.has(label)), sure = own.find((label) => met.get(label)) ?? fit.find((label) => met.get(label));
+    // but one that does something of its own is no other's double
+    if (sure) return [sure, ...fit.filter((label) => label.matches(${JSON.stringify(ACTS)}))];
+    const some = own.length > 0 ? fit.filter((label) => listed.has(label) || label.matches(${JSON.stringify(ACTS)})) : fit;
+    // the field itself is of use where it may be met, or its own label hands the click on; or where nobody knows of any that is covered
+    const may = reached ? top === null || (top ? !clear || handsOn(field, top) : false) : !covered;
+    if (!may) dead.add(field);
+    return some.length > 0 && (!reached || some.some((label) => label.contains(field))) ? some : [...may ? its : [], ...some];
+  };
+  const controls = [...new Set([...fields].flatMap((field) => {
+    const its = standsFor(field);
+    if (its.some((one) => one.localName === "label" || one.matches(FIRST))) its.forEach((one) => found.add(one));
+    return its;
+  }))];
 `;
 
 /**
@@ -157,8 +320,10 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
   };
   // a page may draw a field of its own over a transparent one, which hears the click; what else is transparent is not there for now
   const drawn = (element) => shown(element) && element.checkVisibility({ opacityProperty: true });
+  ${HANDS_ON}
   ${HINTS}
-  const controls = [...root.querySelectorAll(${JSON.stringify(CONTROLS.join(", "))})].filter((element) => element.matches(${JSON.stringify(CONTROLS[0])}) ? shown(element) : drawn(element)), told = [];
+  ${FOUND(maxElements)}
+  const told = [];
   const tell = (some) => {
     for (const element of some) {
       if (told.length >= ${maxElements}) return;
@@ -166,8 +331,9 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
       if (selector.length <= ${MAX_SELECTOR}) told.push([element, selector]);
     }
   };
+  // a label that stands for its field has the rank of that
   const ranks = ${JSON.stringify(CONTROLS)}, ranked = ranks.map(() => []);
-  for (const element of controls) ranked[ranks.findIndex((rank) => element.matches(rank))].push(element);
+  for (const element of controls) ranked[Math.max(0, ranks.findIndex((rank) => element.matches(rank)))].push(element);
   ranked.forEach(tell);
   // a hint takes the place of no control
   if (told.length < ${maxElements}) tell(hintsBeside(controls));
@@ -231,6 +397,7 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
     return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
   };
   const drawn = (element) => shown(element) && element.checkVisibility({ opacityProperty: true });
+  ${HANDS_ON}
   ${HINTS}
   ${OPTIONS}
   let room = 0;
@@ -267,7 +434,8 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
     return { options, ...more > 0 && { more_options: more }, ...list.multiple && { multiple: true } };
   };
   // a list that is read alone is told of itself
-  const controls = [...root.localName === "select" ? [root] : [], ...root.querySelectorAll(${JSON.stringify(CONTROLS.join(", "))})].filter((element) => element.matches(${JSON.stringify(CONTROLS[0])}) ? shown(element) : drawn(element)), candidates = [];
+  ${FOUND(maxElements, `root.localName === "select" ? [root] : []`)}
+  const candidates = [];
   const tell = (some) => {
     for (const element of some) {
       if (candidates.length >= ${maxElements}) return;
@@ -275,8 +443,9 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
       candidates.push([element, selectorOf(element)]);
     }
   };
+  // a label that stands for its field has the rank of that
   const ranks = ${JSON.stringify(CONTROLS)}, ranked = ranks.map(() => []);
-  for (const element of controls) ranked[ranks.findIndex((rank) => element.matches(rank))].push(element);
+  for (const element of controls) ranked[Math.max(0, ranks.findIndex((rank) => element.matches(rank)))].push(element);
   ranked.forEach(tell);
   if (candidates.length < ${maxElements}) tell(hintsBeside(controls));
   candidates.sort(([one], [other]) => one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
@@ -310,6 +479,7 @@ export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words)
 const POINTS = `
   ${HELPERS}
   ${FACTS}
+  ${HANDS_ON}
   if (!element || !element.isConnected || element.nodeType !== 1) return { error: "not_found" };
   const before = element.getBoundingClientRect();
   element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
@@ -320,7 +490,7 @@ const POINTS = `
   const facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
   for (let at = element; at; ) {
     const root = at.getRootNode(), top = root.elementFromPoint(x, y);
-    if (!top || (top !== at && !at.contains(top))) return { error: "covered", facts };
+    if (!top || (top !== at && !at.contains(top) && !handsOn(at, top))) return { error: "covered", facts };
     at = root.host;
   }
 `, POINT = `return { x, y, name: facts.name ?? "", facts };`, AT_ELEMENT = `${POINTS} ${POINT}`;

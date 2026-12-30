@@ -81,7 +81,11 @@ it("names a place where somebody writes by what the page calls it, and never by 
   expect(found).toMatchObject({ name: "Letter", facts: { name: "Letter" } });
 });
 
-/** What a read finds of that page, by its names. happy-dom lays nothing out: each element has a box but one that is `hidden`, or that says `data-flat`. */
+/**
+ * What a read finds of that page, by its names, and the read by refs with it. happy-dom lays nothing out: each element has a box in a row
+ * of its own, but one that is `hidden`, or that says `data-flat`; `data-tiny` is one pixel large, `data-off` left of the page, `data-aside`
+ * right of it, `data-below` further down than is in view, and `data-on` where the element of that ID is. Of several at one place the last is met.
+ */
 function reads(html: string, { selector = null, most = 200 }: { selector?: string | null; most?: number } = {}): string[] {
   const window = new Window();
   try {
@@ -93,14 +97,24 @@ function reads(html: string, { selector = null, most = 200 }: { selector?: strin
       let cursor = "auto";
       for (let at: One | null = element; at !== null && cursor === "auto"; at = at.parentElement as One | null) cursor = at.style.getPropertyValue("cursor") || "auto";
       const overflow = own("overflow") || "visible";
-      return { cursor, display: own("display") || "block", visibility: own("visibility") || "visible", overflowX: overflow, overflowY: overflow, webkitTextSecurity: "none" };
+      return { cursor, display: own("display") || "block", visibility: own("visibility") || "visible", overflowX: overflow, overflowY: overflow, webkitTextSecurity: "none", position: own("position") || "static", clip: own("clip") || "auto", clipPath: own("clip-path") || "none", pointerEvents: own("pointer-events") || "auto" };
     };
+    const all = (): One[] => [...document.querySelectorAll("*")] as unknown as One[];
+    document.elementFromPoint = ((x: number, y: number) => all().findLast((one) => {
+      const box = one.getBoundingClientRect(), style = styleOf(one);
+      return box.left <= x && x < box.right && box.top <= y && y < box.bottom && style.visibility !== "hidden" && style.pointerEvents !== "none";
+    }) ?? document.documentElement) as never;
+    (document as unknown as { elementsFromPoint: unknown }).elementsFromPoint = ((x: number, y: number) => all().filter((one) => { const box = one.getBoundingClientRect(); return box.left <= x && x < box.right && box.top <= y && y < box.bottom; }).reverse());
     window.Element.prototype.getBoundingClientRect = function (this: One) {
-      const side = this.closest("[hidden]") || this.hasAttribute("data-flat") ? 0 : 10;
-      return { left: 0, top: 0, right: side, bottom: side, width: side, height: side };
+      const side = this.closest("[hidden]") || this.hasAttribute("data-flat") ? 0 : this.hasAttribute("data-tiny") ? 1 : 10, left = this.hasAttribute("data-off") ? -9999 : this.hasAttribute("data-aside") ? 110 : 0;
+      const top = 20 * all().indexOf(document.getElementById(this.getAttribute("data-on") ?? "") as One | null ?? this) + (this.closest("[data-below]") ? 1e6 : 0);
+      return { left, top, right: left + side, bottom: top + side, width: side, height: side };
     } as never;
+    // the page can be scrolled to what is below
+    Object.defineProperty(document.documentElement, "scrollHeight", { value: 2e6 });
     window.Element.prototype.checkVisibility = function (this: One, { opacityProperty = false } = {}) { return !opacityProperty || this.closest("[data-clear]") === null; } as never;
-    const page = runInNewContext(String(readPageScript(selector, 1_000, most)), { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: styleOf, innerWidth: 100, innerHeight: 100, location: { href: "" } }) as { elements: { selector: string; name: string }[] };
+    const [page, byRefs] = [readPageScript(selector, 1_000, most), readRefsPageScript(selector, 1_000, most, "snap-1", "doc-1")].map((script) => runInNewContext(String(script), { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: styleOf, innerWidth: 100, innerHeight: 100_000, location: { href: "" } }) as { elements: { selector: string; name: string }[] }) as [{ elements: { selector: string; name: string }[] }, { elements: { selector: string; name: string }[] }];
+    expect(byRefs.elements.map((one) => one.selector)).toEqual(page.elements.map((one) => one.selector));
     // each is found again by its selector, and once
     expect(new Set(page.elements.map((one) => document.querySelector(one.selector))).size).toBe(page.elements.length);
     return page.elements.map((one) => one.name);
@@ -182,6 +196,221 @@ it("never leaves out a button or a field for the options of a long list, and tel
   expect(reads(`${list}<div role="switch">Remote</div><input aria-label="Name"><span style="cursor: pointer">Maybe</span>`)).toEqual([...options.slice(0, 198), "Remote", "Name"]);
   // who asks for the list alone has all that may be told
   expect(reads(`${list}<button>Submit</button>`, { selector: "#list" })).toEqual(options.slice(0, 200));
+});
+
+describe("a field that no click reaches", () => {
+  const UNREACHED = ["hidden", "data-flat", "data-tiny", "data-off", `style="visibility: hidden"`, `style="position: absolute; clip: rect(0px, 0px, 0px, 0px)"`, `style="clip-path: inset(50%)"`, `style="pointer-events: none"`];
+
+  it("is told of by its label that can be seen, which needs no hand of the mouse, and once", () => {
+    for (const how of UNREACHED) for (const type of ["file", "checkbox", "radio"]) {
+      for (const html of [
+        `<input id="cv" type="${type}" aria-label="Field" ${how}><label for="cv">Choose</label>`,
+        `<label for="cv" style="cursor: pointer">Choose</label><input id="cv" type="${type}" aria-label="Field" ${how}>`,
+        `<label>Choose<input type="${type}" aria-label="Field" ${how}></label>`,
+        // of several labels the first that can be seen
+        `<label for="cv" hidden>Gone</label><label for="cv">Choose</label><label for="cv" style="cursor: pointer">Or here</label><input id="cv" type="${type}" ${how}>`,
+      ]) expect([html, reads(html)]).toEqual([html, ["Choose"]]);
+    }
+    // what stands around it may be what cuts it off
+    expect(reads(`<div data-tiny style="overflow: hidden"><input id="cv" type="file" aria-label="Field"></div><label for="cv">Choose</label>`)).toEqual(["Choose"]);
+  });
+
+  it("is told of as before where no label does its part", () => {
+    for (const label of ["", `<label for="cv" hidden>Choose</label>`, `<label for="cv" data-clear>Choose</label>`, `<label for="cv"></label>`, `<label for="other">Choose</label>`]) {
+      const html = `<input id="cv" type="file" aria-label="Field" data-tiny>${label}`;
+      expect([html, reads(html)]).toEqual([html, ["Field"]]);
+    }
+    // a click on the middle of that label may press the link
+    expect(reads(`<input id="cv" type="checkbox" aria-label="Field" data-tiny><label for="cv">I accept the <a href="/terms">terms</a></label>`)).toEqual(["Field", "terms"]);
+    // one that is switched off does nothing, and a field for text that is not there cannot be written in
+    expect(reads(`<input id="cv" type="file" disabled hidden><label for="cv">Choose</label><input id="city" hidden><label for="city">City</label>`)).toEqual([]);
+  });
+
+  it("is told of by whichever of the two is met where it is transparent and lies at its label", () => {
+    for (const type of ["file", "checkbox", "radio"]) {
+      const field = (more = ""): string => `<input id="cv" type="${type}" aria-label="Field" data-clear ${more}>`, label = (more = ""): string => `<label id="its" for="cv" ${more}>Choose</label>`;
+      for (const [html, names] of [
+        // under what is drawn for it: in its label, in one around it, and beside that
+        [field() + label(`data-on="cv"`), ["Choose"]],
+        [`<label>${field()}<span data-on="cv">Choose</span></label>`, ["Choose"]],
+        [`${field()}<i data-on="cv"></i>${label()}`, ["Choose"]],
+        // over it
+        [label() + field(`data-on="its"`), ["Field"]],
+        [`<label id="its">Choose${field(`data-on="its"`)}</label>`, ["Field"]],
+        // elsewhere, and met there
+        [field() + label(), ["Field"]],
+        // out of view nobody can tell which is met: but in a label around it, it is that in any case
+        [`<div data-below>${field()}${label(`data-on="cv"`)}</div>`, ["Field", "Choose"]],
+        [`<div data-below><label>Choose${field()}</label></div>`, ["Choose"]],
+      ] as const) expect([html, reads(html)]).toEqual([html, [...names]]);
+      // one that is drawn, but under its label
+      expect(reads(`<input id="cv" type="${type}" aria-label="Field"><label for="cv" data-on="cv">Choose</label>`)).toEqual(["Choose"]);
+      // something else that lies over it for now, as a bar at the top does, says nothing of it
+      expect(reads(`<input id="cv" type="${type}" aria-label="Field"><label for="cv">Choose</label><i data-on="cv"></i>`)).toEqual(["Field"]);
+    }
+  });
+
+  it("leaves what does something else in its label to be told of", () => {
+    const box = `<input type="checkbox" aria-label="Field" hidden>`;
+    for (const sign of [`onclick="showTerms()"`, `tabindex="0"`, `style="cursor: pointer"`]) {
+      const html = `<label>${box}I accept the <span ${sign}>terms</span></label>`;
+      expect([html, reads(html)]).toEqual([html, ["terms"]]);
+    }
+    // also where that has all of its words
+    expect(reads(`<label for="cv" id="its"><a>Choose</a></label><input id="cv" type="file" aria-label="Field" data-tiny>`)).toEqual(["Choose", "Field"]);
+    // and where it has no name, as a picture alone, also where the label has the hand of the mouse
+    for (const picture of [`<span onclick="clears()" data-on="its"></span>`, `<svg onclick="clears()" data-on="its"></svg>`, `<svg data-on="its"><path onclick="clears()" data-on="its"></path></svg>`, `<i tabindex="0" data-on="its"></i>`]) {
+      for (const type of ["file", "checkbox", "radio"]) for (const style of ["", `style="cursor: pointer"`]) {
+        const html = `<input id="cv" type="${type}" hidden><label for="cv" id="its" ${style}>Choose${picture}</label>`;
+        expect([html, reads(html)]).toEqual([html, []]);
+      }
+    }
+    expect(reads(`<input id="cv" type="file" hidden><label for="cv">Choose<svg style="cursor: pointer"></svg></label>`)).toEqual(["Choose"]);
+    // no more than the look of a button is none of that
+    expect(reads(`<label for="cv"><span style="cursor: pointer">Choose</span></label><input id="cv" type="file" aria-label="Field" data-tiny>`)).toEqual(["Choose"]);
+  });
+
+  it("is not told of by a label whose click something transparent in it takes, and is where that lies beside", () => {
+    const read = (where: string) => reads(`<input id="cv" type="file" hidden><label for="cv" id="its" style="cursor: pointer">Choose<span data-clear onclick="helps()" ${where}></span></label>`);
+    expect(read(`data-on="its"`)).toEqual([]);
+    expect(read("")).toEqual(["Choose"]);
+  });
+
+  it("is told of by each label that does something of its own", () => {
+    for (const on of ["onclick", "onmousedown", "onmouseup", "onpointerdown", "onpointerup"]) {
+      expect([on, reads(`<input id="cv" type="file" hidden><label for="cv" ${on}="one()">Upload one</label><label for="cv" ${on}="more()">Upload several</label><label for="cv" style="cursor: pointer">Upload</label>`)]).toEqual([on, ["Upload one", "Upload several"]]);
+      // and none is hidden behind another action in it
+      expect([on, reads(`<input id="cv" type="file" hidden><label for="cv" id="its">Choose<i ${on}="clears()" data-on="its"></i></label>`)]).toEqual([on, []]);
+    }
+  });
+
+  it("leaves a label that does something of its own to be told of, whatever field it is of", () => {
+    expect(reads(`<input id="cv" hidden><label for="cv" role="button">First</label><label for="cv" onclick="second()">Second</label><label for="cv" style="cursor: pointer">Third</label>`)).toEqual(["First", "Second"]);
+    // but a field that can be seen speaks for all of its labels
+    expect(reads(`<input id="cv" aria-label="Field"><label for="cv" onclick="second()">Second</label>`)).toEqual(["Field"]);
+  });
+
+  it("is told of by a label that only what stands in it hears the mouse for", () => {
+    const read = (inner: string, below = "") => reads(`<input id="cv" type="file" hidden><div ${below}><label for="cv" id="its" style="pointer-events: none; cursor: pointer">${inner}</label></div>`);
+    for (const below of ["", "data-below"]) {
+      expect(read(`<span data-on="its" style="pointer-events: auto">Choose</span>`, below)).toEqual(["Choose"]);
+      expect(read(`<span data-on="its" style="pointer-events: none">Choose</span>`, below)).toEqual([]);
+    }
+  });
+
+  it("is told of once where one of its labels is a control by itself", () => {
+    for (const below of ["", "data-below"]) expect(reads(`<input id="cv" type="file" hidden><div ${below}><label for="cv">Upload</label><label for="cv" role="button" tabindex="0">Choose</label></div>`)).toEqual(["Choose"]);
+  });
+
+  it("is asked about no more than there is room to tell of, which are the first ones", () => {
+    const html = Array.from({ length: 30 }, (_, n) => `<label><input type="checkbox" hidden>Choice ${n}</label>`).join("");
+    expect(reads(html, { most: 3 })).toEqual(["Choice 0", "Choice 1", "Choice 2"]);
+    expect(reads(html)).toHaveLength(30);
+    // one that does something of its own is counted once, too
+    const acts = Array.from({ length: 4 }, (_, n) => `<input id="cv${n}" type="file" hidden><label for="cv${n}" onclick="picks()">Upload ${n}</label>`).join("");
+    expect(reads(`${acts}<input id="last" type="file" hidden><label for="last">Last</label>`, { most: 5 })).toEqual(["Upload 0", "Upload 1", "Upload 2", "Upload 3", "Last"]);
+    // as is one that is a control by itself
+    expect(reads(`<input id="a" type="file" hidden><label for="a" role="button">First</label><input id="b" type="file" hidden><label for="b">Last</label>`, { most: 2 })).toEqual(["First", "Last"]);
+  });
+
+  it("is told of by a label that a selector can name", () => {
+    expect(reads(`<input id="cv" type="file" hidden>${"<div>".repeat(55)}<label for="cv">Deep</label>${"</div>".repeat(55)}<label id="alt" for="cv">Choose</label>`)).toEqual(["Choose"]);
+  });
+
+  it("is told of by a label that is sure to be met before one that is not, and by each where none is", () => {
+    const field = `<input id="cv" type="file" aria-label="Field" hidden>`, upload = `<label for="cv" style="cursor: pointer">Upload</label>`;
+    // a drawer that is closed, fixed beside the page; and one that the page could be scrolled to
+    for (const where of [`style="position: fixed" data-aside`, "data-below", `data-on="bar"`]) {
+      const html = `${field}<div ${where}><label for="cv" ${where}>Drawer</label></div>${upload}<i id="bar"></i>`;
+      expect([html, reads(html)]).toEqual([html, ["Upload"]]);
+    }
+    expect(reads(`${field}<div style="position: fixed" data-aside><label for="cv" data-aside>Drawer</label></div>`)).toEqual([]);
+    expect(reads(`${field}<div style="position: fixed"><label for="cv">Drawer</label></div>`)).toEqual(["Drawer"]);
+    expect(reads(`${field}<div data-below><label for="cv">One</label><label for="cv">Two</label></div>`)).toEqual(["One", "Two"]);
+  });
+
+  it("is not told of where something else lies over all that could be clicked for it", () => {
+    for (const type of ["file", "checkbox", "radio"]) for (const style of ["", `style="cursor: pointer"`]) {
+      for (const html of [
+        `<input id="cv" type="${type}" aria-label="Field" hidden><label id="its" for="cv" ${style}>Choose</label><i data-on="its"></i>`,
+        `<input id="cv" type="${type}" aria-label="Field" data-tiny ${style}><label id="its" for="cv" ${style}>Choose</label><i data-on="its"></i>`,
+        `<input id="cv" type="${type}" aria-label="Field" data-clear><label id="its" for="cv" ${style}>Choose</label><i data-on="its"></i><i data-on="cv"></i>`,
+        `<input id="cv" type="${type}" aria-label="Field" data-clear><label for="cv" hidden>Choose</label><i data-on="cv"></i>`,
+        // cut off by what it stands in, which cannot be scrolled
+        `<div style="overflow: hidden" id="box"><input id="cv" type="${type}" aria-label="Field" hidden><label for="cv" data-aside ${style}>Choose</label></div>`,
+      ]) expect([html, reads(html)]).toEqual([html, []]);
+      // another label that works is told of, and only that
+      expect(reads(`<input id="cv" type="${type}" hidden><label id="its" for="cv" ${style}>Covered</label><i data-on="its"></i><label for="cv">Choose</label>`)).toEqual(["Choose"]);
+    }
+  });
+
+  it("is told of by its label in the part that is read, also where it is not in that itself", () => {
+    const part = `<section id="upload"><label for="cv">Choose</label></section>`, read = (field: string, selector = "#upload") => reads(`${field}${part}<label for="cv">Elsewhere</label>`, { selector });
+    expect(read(`<input id="cv" type="file" aria-label="Field" hidden>`)).toEqual(["Choose"]);
+    expect(read(`<input id="cv" type="file" aria-label="Field" data-tiny>`)).toEqual(["Choose"]);
+    expect(read(`<input id="cv" type="file" aria-label="Field" hidden>`, "#upload label")).toEqual(["Choose"]);
+    // which needs none where it can be clicked, or is switched off
+    for (const how of ["", "hidden disabled"]) expect(read(`<input id="cv" type="file" aria-label="Field" ${how}>`)).toEqual([]);
+  });
+
+  it("leaves a field that can be clicked to speak for its label", () => {
+    for (const type of ["file", "checkbox", "text"]) for (const label of [`<label for="cv">Choose</label>`, `<label for="cv" style="cursor: pointer">Choose</label>`]) {
+      expect(reads(`<input id="cv" type="${type}" aria-label="Field">${label}`)).toEqual(["Field"]);
+    }
+  });
+
+  it("keeps its place before what may be a control: its label is one", () => {
+    expect(reads(`<span style="cursor: pointer">Maybe</span><input id="cv" type="file" hidden><label for="cv">Choose</label>`, { most: 1 })).toEqual(["Choose"]);
+  });
+
+  it("is clicked through a label of its own that lies over it, but not through what does something else there", () => {
+    const window = new Window();
+    try {
+      const { document } = window;
+      const finds = (html: string): unknown[] => {
+        document.body.innerHTML = html;
+        window.Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 20, bottom: 20, width: 20, height: 20 }) as never;
+        window.Element.prototype.checkVisibility = () => true;
+        document.elementFromPoint = () => document.querySelector("#top") as never;
+        const context = { document, CSS: { escape: (id: string) => id }, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100, __ovisBrowserRefs: { snapshot: "snap-1", document: "doc-1", elements: new Map([["@e1", document.querySelector("#cv")]]) } };
+        const said = [findElementScript("#cv"), findRefElementScript("@e1", "snap-1", "doc-1")].map((script) => runInNewContext(String(script), context) as { error?: string; x?: number });
+        // an element that is found by what it is for a screen reader is asked the same
+        const byRole = (runInNewContext(`(${String(all.axElementScript(null))})`, context) as (this: unknown) => { error?: string; x?: number }).call(document.querySelector("#cv"));
+        expect(byRole).toEqual(said[0]!);
+        return said.map(({ error, x }) => error ?? x);
+      };
+      for (const type of ["file", "checkbox", "radio"]) {
+        for (const html of [`<label><input id="cv" type="${type}"><span><b id="top">Choose</b></span></label>`, `<input id="cv" type="${type}"><label id="top" for="cv" tabindex="0">Choose</label>`,
+          // and a label through its field
+          `<label id="cv" for="top">Choose</label><input id="top" type="${type}">`]) expect([html, ...finds(html)]).toEqual([html, 10, 10]);
+        for (const html of [
+          `<label><input id="cv" type="${type}"><span onclick="showTerms()"><b id="top">terms</b></span></label>`, `<label><input id="cv" type="${type}"><a id="top" href="/terms">terms</a></label>`, `<label><input id="cv" type="${type}"><span id="top" role="treeitem">Open</span></label>`,
+          `<label><input id="cv" type="${type}" disabled><span id="top">Choose</span></label>`, `<input id="cv" type="${type}"><label for="other" id="top">Other</label>`, `<input id="cv" type="${type}"><div id="top"></div>`, `<label id="cv" for="top" onclick="goes()">Choose</label><input id="top" type="${type}">`, `<input id="cv" type="${type}"><label for="cv" id="top" onclick="goes()">Choose</label>`, `<input id="cv" type="${type}"><label for="cv" id="top" onmousedown="goes()">Choose</label>`,
+        ]) expect([html, ...finds(html)]).toEqual([html, "covered", "covered"]);
+      }
+      // a click on the label of a field for text may lead elsewhere, and what is typed with it
+      expect(finds(`<input id="cv"><label for="cv" id="top">City</label>`)).toEqual(["covered", "covered"]);
+    } finally { window.close(); }
+  });
+
+  it("is clicked by the ref and by the selector of its label", () => {
+    const window = new Window();
+    try {
+      const { document } = window, clicked: string[] = [];
+      document.body.innerHTML = `<input id="cv" type="file" style="display: none"><label for="cv">Choose</label>`;
+      const field = document.querySelector("input")!, label = document.querySelector("label")!, box = (side: number) => ({ left: 0, top: 0, right: side, bottom: side, width: side, height: side });
+      window.Element.prototype.getBoundingClientRect = function (this: unknown) { return box(this === field ? 0 : 20); } as never;
+      window.Element.prototype.checkVisibility = () => true;
+      document.elementFromPoint = () => label as never;
+      field.addEventListener("click", () => clicked.push("field"));
+      const context = { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: (element: unknown) => ({ display: element === field ? "none" : "block", visibility: "visible", cursor: "auto" }), innerWidth: 100, innerHeight: 100, location: { href: "" } };
+      const { elements } = runInNewContext(String(readRefsPageScript(null, 1_000, 10, "snap-1", "doc-1")), context) as { elements: { ref: string; selector: string; tag: string; name: string }[] };
+      expect(elements).toMatchObject([{ ref: "@e1", tag: "label", name: "Choose" }]);
+      for (const script of [findRefElementScript("@e1", "snap-1", "doc-1"), findElementScript(elements[0]!.selector)]) expect(runInNewContext(String(script), context)).toMatchObject({ x: 10, y: 10, name: "Choose" });
+      (document.querySelector(elements[0]!.selector) as unknown as { click: () => void }).click();
+      expect(clicked).toEqual(["field"]);
+    } finally { window.close(); }
+  });
 });
 
 it("passes over what the page has made transparent, but for a field, which it may draw anew over that", () => {
