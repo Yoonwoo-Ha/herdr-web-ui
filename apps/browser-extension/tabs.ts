@@ -209,22 +209,22 @@ export class Tabs {
     return its;
   }
   /** Has Chrome let the gate at that tab, which hears of it with that. `its`: it is one of Ovis's already. */
-  private holds(id: number, its?: Its): Promise<Its> {
-    const holds = this.takes(id, its).finally(() => { this.holding.delete(holds); });
+  private holds(id: number, its?: Its, deadline = Infinity): Promise<Its> {
+    const holds = this.takes(id, its, deadline).finally(() => { this.holding.delete(holds); });
     this.holding.add(holds);
     return holds;
   }
-  private async takes(tabId: number, known?: Its): Promise<Its> {
+  private async takes(tabId: number, known: Its | undefined, deadline: number): Promise<Its> {
     const lets = async (): Promise<never> => {
       await chrome.debugger.detach({ tabId }).catch(() => undefined);
       throw new Error("that tab is no page of Ovis's");
     };
     await chrome.debugger.attach({ tabId }, "1.3");
     // they have taken it as Chrome let the gate at it: it is asked nothing
-    if (known && (this.over || this.all.get(tabId) !== known)) return lets();
+    if (Date.now() >= deadline || (known && (this.over || this.all.get(tabId) !== known))) return lets();
     const { targetInfo } = await chrome.debugger.sendCommand({ tabId }, "Target.getTargetInfo").catch(lets) as { targetInfo: { targetId: string; openerId?: string } };
     const its = known ?? (this.ours.has(targetInfo.openerId ?? "") ? this.adds(tabId) : undefined);
-    if (!its || this.all.get(tabId) !== its || (known?.target && known.target !== targetInfo.targetId)) return lets();
+    if (Date.now() >= deadline || !its || this.all.get(tabId) !== its || (known?.target && known.target !== targetInfo.targetId)) return lets();
     if (this.over) throw new Error(OVER);
     Object.assign(its, { target: targetInfo.targetId, name: `tab ${this.serial += 1}` });
     this.ours.add(targetInfo.targetId);
@@ -334,7 +334,7 @@ export class Tabs {
         if (this.over || this.all.get(id) !== its) return;
         await its.doubt;
         if (await this.whose(its) !== "ovis's" || this.over || this.all.get(id) !== its || Date.now() - now >= REATTACH_MS) return;
-        if (await this.holds(id, its).then(() => true, () => false)) return;
+        if (await this.holds(id, its, now + REATTACH_MS).then(() => true, () => false)) return;
       }
     });
   };

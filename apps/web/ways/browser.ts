@@ -90,6 +90,7 @@ export class ScriptedBrowser {
     if (word.type === "there") return this.#tell(wire);
     if (word.type === "size") { this.rooms.push(`${word.width}x${word.height}@${word.sharpness}`); return; }
     if (word.type === "seen") { this.seen = word.frames; return; }
+    if (word.type === "visibility") return;
     this.did.push(word);
     if (word.type === "copy") wire.send(JSON.stringify({ type: "copied", n: word.n, text: this.marked } satisfies BrowserWord));
     if (this.stands) return;

@@ -111,7 +111,7 @@ function pageDone(message: string | Uint8Array): PageFrame["type"] | undefined {
   try { said = typeof message === "string" && JSON.parse(message); } catch { return undefined; }
   const word = BrowserInput.safeParse(said).data;
   switch (word?.type) {
-    case undefined: case "size": case "seen": case "there": case "read": case "wheel": return undefined;
+    case undefined: case "size": case "seen": case "there": case "visibility": case "read": case "wheel": return undefined;
     case "open": case "take": case "give": case "close": return `browser-${word.type}`;
     // a mouse on its way over it is no action, as on a terminal
     case "pointer": return word.do === "move" ? undefined : "browser-input";

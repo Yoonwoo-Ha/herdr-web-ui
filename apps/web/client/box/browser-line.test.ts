@@ -361,14 +361,14 @@ it("has the PC send on where a window came in front of pictures that nobody had 
   hides(true);
   for (const name of ["one", "two"]) last().shows(name);
   last().says({ type: "page", uses: true, page: { ...LOGIN, blank: true } });
-  expect(last().heard).toEqual([{ type: "seen", frames: 2 }]);
+  expect(last().heard).toEqual([{ type: "visibility", hidden: true }, { type: "seen", frames: 2 }]);
   // it is said once, and the next one again when that is drawn
   last().says({ type: "page", uses: true, page: { ...LOGIN, title: "Another", blank: true } });
   last().shows("window");
   hides(false);
   await until(() => drawn.length === 1);
   await after(0);
-  expect([drawn, last().heard]).toEqual([["window"], [{ type: "seen", frames: 2 }, { type: "seen", frames: 3 }]]);
+  expect([drawn, last().heard]).toEqual([["window"], [{ type: "visibility", hidden: true }, { type: "seen", frames: 2 }, { type: "visibility", hidden: false }, { type: "seen", frames: 3 }]]);
 });
 
 it("has the PC send on where a picture could not be read, and shows nothing for it", async () => {
@@ -382,11 +382,11 @@ it("draws nothing where nobody sees it, and has a new connection when somebody c
   hides(true);
   last().shows("one");
   await after(1_000);
-  expect([drawn, last().heard]).toEqual([[], []]);
+  expect([drawn, last().heard]).toEqual([[], [{ type: "visibility", hidden: true }]]);
   hides(false);
   await until(() => drawn.length === 1);
   await after(0);
-  expect([sockets.length, last().heard]).toEqual([1, [{ type: "seen", frames: 1 }]]);
+  expect([sockets.length, last().heard]).toEqual([1, [{ type: "visibility", hidden: true }, { type: "visibility", hidden: false }, { type: "seen", frames: 1 }]]);
   hides(true);
   await after(60_000);
   hides(false);

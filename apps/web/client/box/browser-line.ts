@@ -180,9 +180,9 @@ export class BrowserLine {
   };
   #anew = (): void => { this.#tries = 0; this.#connect(); };
   #look = (): void => {
-    if (document.hidden) this.#hidden = Date.now();
+    if (document.hidden) { this.#hidden = Date.now(); if (this.#shown.uses) this.say({ type: "visibility", hidden: true }); }
     else if (this.#greeted === null || Date.now() - this.#hidden > AWAY_MS) this.#anew();
-    else void this.#paint();
+    else { if (this.#shown.uses) this.say({ type: "visibility", hidden: false }); void this.#paint(); }
   };
 
   /** Nothing more is heard on this connection. */
@@ -247,6 +247,7 @@ export class BrowserLine {
     this.#show({ page: word.page, tabs: word.tabs, ended: word.ended, uses: word.uses, lost: false, ...blank && { drawn: null }, /* they are told anew on each connection */ ...(this.#greeted === null || !word.page) && { acts: NO_ACTS }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();
+    if (word.uses && document.hidden) this.say({ type: "visibility", hidden: true });
     if (this.#room) this.size(this.#room);
     for (const what of [this.#given, this.#wants]) if (what) this.ask(what);
   }

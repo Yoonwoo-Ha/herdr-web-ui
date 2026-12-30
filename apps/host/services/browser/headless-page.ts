@@ -51,7 +51,7 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env): string | null 
   const named = env["OVIS_CHROME_PATH"];
   if (named) return existsSync(named) ? named : null;
   for (const name of ["google-chrome-stable", "google-chrome", "chromium-browser", "chromium", "brave-browser", "microsoft-edge", "chrome"]) {
-    const found = Bun.which(name);
+    const found = Bun.which(name, env["PATH"] === undefined ? undefined : { PATH: env["PATH"] });
     if (found) return found;
   }
   const programs = [env["ProgramFiles"], env["ProgramFiles(x86)"], env["LOCALAPPDATA"]].filter((dir): dir is string => dir !== undefined);

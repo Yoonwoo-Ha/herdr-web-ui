@@ -100,6 +100,10 @@ it("lowers motion quality only for a page whose active viewers are all congested
     await is({ picture: picture() });
   }
   expect(congested).toEqual([]);
+  fast.says({ type: "visibility", hidden: true });
+  expect(congested).toEqual(["one"]);
+  fast.says({ type: "visibility", hidden: false });
+  expect(congested).toEqual([]);
   fast.wired.close(1000);
   expect(congested).toEqual(["one"]);
   for (let frames = 4; frames <= 15; frames++) {

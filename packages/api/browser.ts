@@ -26,7 +26,7 @@ export interface Beside {
 }
 
 /** What somebody does with a page, and does not only say of themselves. The files that they give it are another matter. */
-export type Deed = Exclude<z.output<typeof BrowserInput>, { type: "size" | "seen" | "there" | "files" }>;
+export type Deed = Exclude<z.output<typeof BrowserInput>, { type: "size" | "seen" | "there" | "files" | "visibility" }>;
 /** What whoever did it is told of that: why it could not be done, or what they copied. */
 export type Answer = Exclude<BrowserWord, { type: "page" | "act" | "acts" }>;
 
@@ -139,6 +139,7 @@ interface Viewer {
   /** What it was told that the agent has done there; undefined before the first word of that. */
   acts?: readonly PageAct[] | undefined;
   waits: OnTheirWay;
+  hidden?: boolean;
   seen: number;
   /** What it has begun in the page and not ended, each by its name (`nameOf`), and in which window: the buttons and the keys that are down, and the word that an input method writes. */
   begun: Map<number | string, string | undefined>;
@@ -221,6 +222,13 @@ export class Browsers {
     let said: unknown;
     try { said = JSON.parse(message); } catch { return; }
     const word = BrowserInput.safeParse(said).data;
+    if (word?.type === "visibility") {
+      if (viewer.uses && !!viewer.hidden !== word.hidden) {
+        viewer.hidden = word.hidden;
+        this.#looked();
+      }
+      return;
+    }
     if (word?.type === "there") this.#tell(viewer, true);
     if (word?.type === "seen" && word.frames > viewer.seen && word.frames <= viewer.seen + viewer.waits.count) {
       const before = viewer.waits.congested;
@@ -321,8 +329,8 @@ export class Browsers {
   #looked(): void {
     if (!this.pages.looked) return;
     const active = new Set<string>(), congested = new Set<string>();
-    for (const { pane, wire, uses, waits } of this.#viewers.values()) {
-      if (!wire || !uses) continue;
+    for (const { pane, wire, uses, waits, hidden } of this.#viewers.values()) {
+      if (!wire || !uses || hidden) continue;
       const page = this.pages.of(pane)?.id;
       if (page === undefined) continue;
       if (!active.has(page)) congested.add(page);

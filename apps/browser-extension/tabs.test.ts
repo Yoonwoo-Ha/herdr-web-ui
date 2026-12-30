@@ -604,3 +604,22 @@ test("of what an earlier one has left that is closed which is Ovis's still", asy
     expect([theirs, left()]).toEqual([theirs, theirs === "nothing" ? [7] : [7, theirs === "a page" ? page : theirs === "a pop-up" ? 203 : keeper]]);
   }
 });
+
+test("drops an attachment that finishes after the gate's reattach deadline", async () => {
+  const { letsGo, slow, page, debugged, heard, all } = await open();
+  const reply = Promise.withResolvers<void>(), next: string[] = [];
+  slow.set(`say ${page}`, reply.promise);
+  heard.length = 0;
+  all.cdp.on("Target.attachedToTarget", ({ sessionId }) => next.push(String(sessionId)));
+  jest.useFakeTimers();
+  try {
+    letsGo(page, "target_closed");
+    jest.advanceTimersByTime(150);
+    for (let turn = 0; turn < 30; turn++) await Promise.resolve();
+    expect(heard).toContain(page);
+    jest.advanceTimersByTime(3_200);
+    reply.resolve();
+    for (let turn = 0; turn < 30; turn++) await Promise.resolve();
+    expect([next, debugged.has(page)]).toEqual([[], false]);
+  } finally { reply.resolve(); jest.useRealTimers(); await all.ends(); }
+});

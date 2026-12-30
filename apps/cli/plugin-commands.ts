@@ -28,7 +28,7 @@ import { link, pair, pairingParts, pairWithRelay, profileRelayOnly } from "./plu
  * release left running: Bun runs the listener from the event loop, after `child` is set. A release that could not be
  * started has nothing to pass one on to, and the listeners go on every way out.
  */
-export async function handOn(active: string, args: readonly string[], rebind: Record<string, string> = {}): Promise<number> {
+export async function handOn(active: string, args: readonly string[], rebind: Record<string, string> = {}, cwd = ROOT): Promise<number> {
   let child: Bun.Subprocess | undefined;
   const pass = (signal: NodeJS.Signals) => () => { child?.kill(signal); };
   const handlers = { SIGINT: process.platform === "win32" ? () => undefined : pass("SIGINT"), SIGTERM: pass("SIGTERM"), SIGHUP: pass("SIGHUP") } as const;
@@ -36,7 +36,7 @@ export async function handOn(active: string, args: readonly string[], rebind: Re
   try {
     // the merged environment as it is (the release may not find a settings file named by a relative path), and the folder
     // this command was run with apart, to name both where it finds no machine profile (stateDirWayOut)
-    child = Bun.spawn([process.execPath, active, ...args], { cwd: ROOT, windowsHide: true, env: { ...env, [GIVEN_STATE_DIR_VARIABLE]: GIVEN_STATE_DIR, ...rebind }, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+    child = Bun.spawn([process.execPath, active, ...args], { cwd, windowsHide: true, env: { ...env, [GIVEN_STATE_DIR_VARIABLE]: GIVEN_STATE_DIR, ...rebind }, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
     return await child.exited;
   } finally {
     for (const [signal, handler] of Object.entries(handlers)) process.off(signal, handler);
@@ -178,12 +178,12 @@ export async function skillCommand(args: readonly string[]): Promise<number> {
   return 0;
 }
 
-export async function browserCommand(args: readonly string[]): Promise<number> {
+export async function browserCommand(args: readonly string[], path: string): Promise<number> {
   const active = activePluginScript(ROOT, port, APP_STATE_DIR);
-  if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(pluginFile)) return await handOn(active, ["browser", ...args]);
+  if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(pluginFile)) return await handOn(active, ["browser", ...args], {}, process.cwd());
   // Keep status and stop usable when an interrupted checkout has no dependencies.
   const { runBrowserCommand } = await import("./browser-command.ts");
-  return runBrowserCommand(args, APP_STATE_DIR, env);
+  return runBrowserCommand(args, APP_STATE_DIR, { ...env, PATH: path });
 }
 
 export async function phoneSetup(): Promise<number> {

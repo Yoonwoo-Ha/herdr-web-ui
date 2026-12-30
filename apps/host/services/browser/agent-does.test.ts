@@ -70,3 +70,18 @@ it("keeps AX node identities local, moves without a press, and rejects stale ref
   await expect(does({ kind: "click", ...target }, doing(page))).rejects.toThrow("stale");
   expect(effects).toEqual([[82, null], ["Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 9 }], [82, "kr"]]);
 });
+
+it("drops AX pointer actions if the document changes as Chrome returns the coordinates", async () => {
+  for (const kind of ["hover", "click"] as const) {
+    let document = "old", sent = false;
+    const page = fakePage("https://example.test", () => undefined, {
+      document: () => document,
+      accessibility: async () => ({ snapshot: "@e1 button", cut: false, nodesByRef: [42] }),
+      onNode: async (_node, _value, check) => { check(); document = "new"; return { x: 30, y: 50, name: "Open" }; },
+      input: async () => { sent = true; },
+    });
+    await does({ kind: "read", accessibility: true }, doing(page));
+    await expect(does({ kind, ref: "@e1" }, doing(page))).rejects.toThrow("stale");
+    expect(sent).toBe(false);
+  }
+});

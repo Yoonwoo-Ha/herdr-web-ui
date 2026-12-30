@@ -713,6 +713,7 @@ export const BrowserInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("key"), do: z.enum(["down", "up"]), key: named, code: z.string().check(z.maxLength(32)), number: z.int().check(z.gte(0), z.lte(255)), held, mac: z.optional(z.literal(true)), again: z.optional(z.literal(true)), front }),
   z.object({ type: z.enum(["text", "composing"]), text: z.string().check(z.maxLength(100_000)), front }),
   z.object({ type: z.literal("size"), width: side, height: side, sharpness }),
+  z.object({ type: z.literal("visibility"), hidden: z.boolean() }),
   z.object({ type: z.literal("seen"), frames: z.int(), stood: z.optional(z.literal(true)) }),
   z.object({ type: z.literal("there") }),
 ]);

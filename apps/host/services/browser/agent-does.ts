@@ -216,15 +216,17 @@ type Found = { x: number; y: number; name: string; facts?: ActFacts } | { error:
 
 async function pointAt(asks: Asks, target: Target, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void, signal: AbortSignal): Promise<string> {
   const selector = "selector" in target ? target.selector : null, ref = "ref" in target ? target.ref : "", snapshot = "snapshot_id" in target ? target.snapshot_id ?? "" : "";
+  let verify: (() => void) | undefined;
   const found = await asks(async (page) => {
-    const tree = trees.get(page);
+    const tree = trees.get(page), document = page.document();
+    verify = () => {
+      signal.throwIfAborted();
+      if (page.document() !== document || (ref && trees.get(page) !== tree)) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
+    };
     if (ref && tree) {
       const node = tree.nodes[Number(ref.slice(2)) - 1];
       if (!page.onNode || !node || (snapshot && tree.snapshot !== snapshot) || tree.document !== page.document()) return { error: "stale" };
-      return page.onNode(node, target.kind === "select" ? target.value : null, () => {
-        signal.throwIfAborted();
-        if (tree.document !== page.document() || trees.get(page) !== tree) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
-      });
+      return page.onNode(node, target.kind === "select" ? target.value : null, verify);
     }
     const script = target.kind === "select" ? selectElementScript(selector, ref, snapshot, page.document(), target.value)
       : selector === null ? findRefElementScript(ref, snapshot, page.document()) : findElementScript(selector);
@@ -240,6 +242,7 @@ async function pointAt(asks: Asks, target: Target, send: (...calls: InputCall[])
         : found.error === "hidden" ? name + " is not shown." : "No element matches " + name + ".";
     throw new ActionFailed(message, found.error === "covered" ? "covered" : found.error === "hidden" ? "hidden" : "missing");
   }
+  if (target.kind !== "select") verify?.();
   if (target.kind === "hover") await send(hovered(found.x, found.y));
   if (target.kind === "click") await send(...clicked(found.x, found.y));
   return found.facts ? found.facts.name ?? "" : found.name;

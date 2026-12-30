@@ -914,7 +914,7 @@ export async function runPlugin(): Promise<void> {
     case "phone-setup": return await exitAfterOutput(await phoneSetup());
     case "sdk": return await exitAfterOutput(await (await import("./sdk-cmd.ts")).runSdkCommand(args));
     case "mcp": return await runMcpCli(args);
-    case "browser": return await exitAfterOutput(await browserCommand(args));
+    case "browser": return await exitAfterOutput(await browserCommand(args, toolPath()));
     case "skill": return await exitAfterOutput(await skillCommand(args));
   }
 }

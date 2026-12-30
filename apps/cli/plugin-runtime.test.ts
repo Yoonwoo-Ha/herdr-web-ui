@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
 import { updateStateDir } from "../host/platform/update-state.ts";
 import { testGitEnv } from "../../scripts/test-git.ts";
@@ -86,3 +86,12 @@ it("falls back for a missing, malformed or escaped release", () => withFixture((
   save(); rmSync(join(release, "scripts", "plugin.ts"));
   expect(activePluginScript(root, 7317, state)).toBe(join(root, "scripts", "plugin.ts"));
 }), 30_000);
+
+it("keeps relative browser state paths anchored to the caller when the active release handles them", () => withFixture(({ root, state, release, save }) => {
+  save();
+  writeFileSync(join(release, "scripts", "plugin.ts"), 'import { resolve } from "node:path"; console.log(resolve(process.env["OVIS_STATE_DIR"]));');
+  const env = { ...testGitEnv(), HOME: root, USERPROFILE: root, HERDR_PLUGIN_CONFIG_DIR: join(root, "settings"), HERDR_PLUGIN_ROOT: root, PORT: "7317", OVIS_STATE_DIR: relative(dirname(root), state) };
+  const child = Bun.spawnSync([process.execPath, join(import.meta.dir, "plugin.ts"), "browser", "status"], { env, cwd: dirname(root), timeout: 60_000 });
+  expect(child.exitCode).toBe(0);
+  expect(child.stdout.toString().trim()).toBe(state);
+}));
