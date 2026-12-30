@@ -3,7 +3,8 @@
  * known to whoever asks (browser-control.ts): it says so again before each thing that goes to the page.
  */
 import { basename } from "node:path";
-import { findElementScript, focusedScript, readPageScript } from "../../../../packages/browser/page-scripts.ts";
+import { randomUUID } from "node:crypto";
+import { findElementScript, findRefElementScript, focusedScript, readRefsPageScript } from "../../../../packages/browser/page-scripts.ts";
 import { isKept } from "../../../../packages/browser/sites.ts";
 import { type ActionResult, type AgentAction, type ControlAction, MAX_READ_ELEMENTS, MAX_READ_TEXT, type PageRead } from "../../../../packages/protocol/browser-control.ts";
 import { FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
@@ -91,7 +92,9 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
   };
   switch (action.kind) {
     case "read": {
-      const read = await asks(() => page.evaluate(readPageScript(action.selector ?? null, MAX_READ_TEXT, MAX_READ_ELEMENTS))) as PageRead & { facts?: ActFacts } | { error: string };
+      const snapshotId = randomUUID();
+      const readScript = readRefsPageScript(action.selector ?? null, MAX_READ_TEXT, MAX_READ_ELEMENTS, snapshotId, page.document());
+      const read = await asks(() => page.evaluateInWorld?.(readScript) ?? page.evaluate(readScript)) as PageRead & { facts?: ActFacts } | { error: string };
       if ("error" in read) throw new ActionFailed(`No element matches ${action.selector}.`, "missing");
       its.turn();
       const { facts, ...what } = read;
@@ -142,8 +145,10 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
       did("navigate", { target: action.url });
       return done();
     case "click": {
-      if ("selector" in action) {
-        const name = await clickElement(asks, action.selector, send, knows);
+      if ("selector" in action || "ref" in action) {
+        const name = "selector" in action
+          ? await clickElement(asks, action.selector, send, knows)
+          : await clickRefElement(asks, action.ref, action.snapshot_id ?? "", send, knows);
         did("click", { target: name });
       } else {
         const { width, height } = page.size();
@@ -161,8 +166,14 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
     case "type": {
       let most = action.text.length, field: ActFacts | undefined;
       const goesTo = (facts: ActFacts): ActFacts => ({ ...field = facts, chars: most });
-      const name = action.selector === undefined ? undefined : await clickElement(asks, action.selector, send, (facts) => knows(goesTo(facts)));
-      if (action.selector === undefined) goesThere(goesTo);
+      const selector = "selector" in action ? action.selector : undefined;
+      const ref = "ref" in action ? action.ref : undefined;
+      const name = selector !== undefined
+        ? await clickElement(asks, selector, send, (facts) => knows(goesTo(facts)))
+        : ref !== undefined
+          ? await clickRefElement(asks, ref, "snapshot_id" in action ? action.snapshot_id ?? "" : "", send, (facts) => knows(goesTo(facts)))
+          : undefined;
+      if (selector === undefined && ref === undefined) goesThere(goesTo);
       // a dialog that it opens is what it answers with, and what it had left to do is not done
       let chars = 0;
       for (; chars < action.text.length && !whole.dialog(); chars = Math.min(chars + TYPE_CHUNK, action.text.length)) await send(typed(action.text.slice(chars, chars + TYPE_CHUNK)));
@@ -195,5 +206,22 @@ async function clickElement(asks: Asks, selector: string, send: (...calls: Input
   if ("error" in found) throw new ActionFailed(found.error === "covered" ? `Another element covers ${selector}.` : found.error === "hidden" ? `${selector} is not shown.` : `No element matches ${selector}.`, found.error === "not_found" ? "missing" : found.error);
   await send(...clicked(found.x, found.y));
   // what is written in a field is no name of it
+  return found.facts ? found.facts.name ?? "" : found.name;
+}
+
+/** Clicks the element named by the latest isolated-world ref snapshot. */
+async function clickRefElement(asks: Asks, ref: string, snapshotId: string, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void): Promise<string> {
+  const found = await asks((page) => {
+    const script = findRefElementScript(ref, snapshotId, page.document());
+    return page.evaluateInWorld?.(script) ?? page.evaluate(script);
+  }) as { x: number; y: number; name: string; facts?: ActFacts } | { error: "stale" | "not_found" | "hidden" | "covered"; facts?: ActFacts };
+  if (found.facts) knows(found.facts);
+  if ("error" in found) {
+    const message = found.error === "stale" ? `The ref ${ref} is stale. Read the page again.`
+      : found.error === "covered" ? `Another element covers ${ref}.`
+        : found.error === "hidden" ? `${ref} is not shown.` : `No element matches ${ref}.`;
+    throw new ActionFailed(message, found.error === "covered" ? "covered" : found.error === "hidden" ? "hidden" : "missing");
+  }
+  await send(...clicked(found.x, found.y));
   return found.facts ? found.facts.name ?? "" : found.name;
 }

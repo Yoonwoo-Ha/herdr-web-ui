@@ -32,7 +32,7 @@ const same = (name: string, text: string): Script => script(name, z.tuple([]), (
 /** What stands in a text as it is may be nothing but a number. */
 /** So long a part of a file may be, as base64. */
 const MOST_PART = 400_000;
-const words = z.string().check(z.maxLength(MAX_SELECTOR)), count = z.int().check(z.gte(0)), point = z.number();
+const words = z.string().check(z.maxLength(MAX_SELECTOR)), refWords = z.string().check(z.maxLength(200)), count = z.int().check(z.gte(0)), point = z.number();
 
 /** The address and the title of the page. */
 export const whereScript = same("where", "[location.href, document.title]");
@@ -186,6 +186,63 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
   return { url: location.href, title: document.title, text: text.slice(0, ${maxText}), cut: text.length > ${maxText}, elements, facts };
 })()`);
 
+/**
+ * The page read used by the ref-based browser driver. It keeps the same selector
+ * data as `readPageScript`, while also storing the current element map in Ovis's
+ * isolated world. Refs are deliberately short so an agent can use them without
+ * repeating a long CSS path.
+ */
+export const readRefsPageScript = script("read-refs", z.tuple([z.nullable(words), count, count, refWords, refWords]), (selector, maxText, maxElements, snapshotId, documentId) => `(() => {
+  ${HELPERS}
+  ${FACTS}
+  let root;
+  try { root = ${JSON.stringify(selector)} === null ? document.body : document.querySelector(${JSON.stringify(selector)}); } catch { root = null; }
+  if (root === null) return { error: "not_found" };
+  const text = root.innerText ?? "";
+  const shown = (element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  };
+  const drawn = (element) => shown(element) && element.checkVisibility({ opacityProperty: true });
+  ${HINTS}
+  const controls = [...root.querySelectorAll(${JSON.stringify(CONTROLS.join(", "))})].filter((element) => element.matches(${JSON.stringify(CONTROLS[0])}) ? shown(element) : drawn(element)), candidates = [];
+  const tell = (some) => {
+    for (const element of some) {
+      if (candidates.length >= ${maxElements}) return;
+      if (candidates.some(([one]) => one === element)) continue;
+      candidates.push([element, selectorOf(element)]);
+    }
+  };
+  const ranks = ${JSON.stringify(CONTROLS)}, ranked = ranks.map(() => []);
+  for (const element of controls) ranked[ranks.findIndex((rank) => element.matches(rank))].push(element);
+  ranked.forEach(tell);
+  if (candidates.length < ${maxElements}) tell(hintsBeside(controls));
+  candidates.sort(([one], [other]) => one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  const refs = new Map(), elements = candidates.map(([element, selector], index) => {
+    const ref = "@e" + (index + 1);
+    refs.set(ref, element);
+    const found = { selector, ref, tag: element.tagName.toLowerCase(), name: nameOf(element) };
+    const role = element.getAttribute("role"), type = element.getAttribute("type");
+    if (role !== null) found.role = role;
+    if (type !== null) found.type = type;
+    if (element.getAttribute("href") !== null) found.href = element.href;
+    return found;
+  });
+  const clean = (value) => value.replace(/\\s+/g, " ").trim().slice(0, 120).replace(/["\\\\]/g, "\\\\$&");
+  const quote = String.fromCharCode(34);
+  const snapshot = elements.map(({ ref, tag, role, name }) => ref + " " + (role || tag) + (name ? " " + quote + clean(name) + quote : "")).join("\\n");
+  globalThis.__ovisBrowserRefs = { snapshot: ${JSON.stringify(snapshotId)}, document: ${JSON.stringify(documentId)}, elements: refs };
+  const seen = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  if (root === document.body) for (let at = walk.nextNode(), left = ${MOST_WALKED}; at && seen.length < ${MOST_SEEN} && left > 0; at = walk.nextNode(), left -= 1) {
+    if (!at.matches("h1, h2, h3, h4, p, li, td, label, a, button, input, textarea, select") || seen.some(([one]) => one.contains(at)) || !shown(at)) continue;
+    const box = placeOf(at);
+    if (box) seen.push([at, box]);
+  }
+  const facts = root === document.body ? { seen: seen.map(([, box]) => box) } : { box: placeOf(root), name: root.matches("input, textarea, select, button, a") ? labelOf(root) || undefined : undefined, secret: isSecret(root) || undefined };
+  return { url: location.href, title: document.title, text: text.slice(0, ${maxText}), cut: text.length > ${maxText}, elements, snapshot, snapshot_id: ${JSON.stringify(snapshotId)}, document_id: ${JSON.stringify(documentId)}, facts };
+})()`);
+
 /** Where to click the element `selector` names: its centre, once scrolled into view, unless it is hidden or covered. With its `facts` for whoever is shown that. */
 export const findElementScript = script("find", z.tuple([words]), (selector) => `(() => {
   ${HELPERS}
@@ -201,6 +258,25 @@ export const findElementScript = script("find", z.tuple([words]), (selector) => 
   const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
   const top = document.elementFromPoint(x, y);
   const facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
+  if (top === null || (top !== element && !element.contains(top))) return { error: "covered", facts };
+  return { x, y, name: labelOf(element), facts };
+})()`);
+
+/** Finds an element from the latest isolated-world ref snapshot. */
+export const findRefElementScript = script("find-ref", z.tuple([refWords, refWords, refWords]), (ref, snapshotId, documentId) => `(() => {
+  const state = globalThis.__ovisBrowserRefs;
+  if (!state || state.document !== ${JSON.stringify(documentId)} || (${JSON.stringify(snapshotId)} !== "" && state.snapshot !== ${JSON.stringify(snapshotId)})) return { error: "stale" };
+  const element = state.elements?.get?.(${JSON.stringify(ref)}) ?? null;
+  if (!element || !element.isConnected) return { error: "not_found" };
+  ${HELPERS}
+  ${FACTS}
+  const before = element.getBoundingClientRect();
+  element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  const box = element.getBoundingClientRect();
+  if (box.width === 0 || box.height === 0) return { error: "hidden", facts: factsOf(element) };
+  const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
+  const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
+  const top = document.elementFromPoint(x, y), facts = { ...factsOf(element), moved: Math.abs(before.top - box.top) >= 1 || Math.abs(before.left - box.left) >= 1 || undefined };
   if (top === null || (top !== element && !element.contains(top))) return { error: "covered", facts };
   return { x, y, name: labelOf(element), facts };
 })()`);

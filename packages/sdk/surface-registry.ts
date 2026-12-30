@@ -166,6 +166,8 @@ const PANEL_ID = NON_EMPTY.meta({ description: "Browser panel id from browser.li
 const CONTROL_KEY = NON_EMPTY.meta({
   description: "The key browser.control returned. Keep it to this task: never in a file or a log.",
 });
+const BROWSER_REF = NON_EMPTY.max(32).meta({ description: "The @eN ref from the latest browser.read snapshot." });
+const BROWSER_SNAPSHOT_ID = NON_EMPTY.max(100).meta({ description: "Optional snapshot_id from browser.read, used to reject stale refs." });
 const BROWSER_DRIVER_FIELDS = {
   panelId: PANEL_ID,
   controlKey: CONTROL_KEY,
@@ -851,7 +853,7 @@ const SURFACE_SPECS = [
     name: "browser.read",
     category: "browser",
     access: "write",
-    description: "Read the controlled page: its text and the elements that can be clicked or typed into, each with a selector.",
+    description: "Read the controlled page: its text, compact interactive snapshot and elements with selector and @eN refs.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional().meta({ description: "Read only this part of the page." }),
@@ -861,10 +863,12 @@ const SURFACE_SPECS = [
     name: "browser.click",
     category: "browser",
     access: "write",
-    description: "Click an element of the controlled page by selector, or a point { x, y } of it as the latest browser.screenshot shows it. Where the answer has file, the page asks for one: browser.give_files gives it.",
+    description: "Click an element by selector or @eN ref from the latest browser.read, or a point { x, y } from browser.screenshot. Where the answer has file, browser.give_files gives it.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional(),
+      ref: BROWSER_REF.optional(),
+      snapshotId: BROWSER_SNAPSHOT_ID.optional(),
       x: z.number().optional(),
       y: z.number().optional(),
     }),
@@ -873,11 +877,13 @@ const SURFACE_SPECS = [
     name: "browser.type",
     category: "browser",
     access: "write",
-    description: "Type text into the focused element of the controlled page, or into the element selector names after clicking it.",
+    description: "Type text into the focused element, or into the element a selector or @eN ref from browser.read names after clicking it.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       text: NON_EMPTY,
       selector: NON_EMPTY.optional(),
+      ref: BROWSER_REF.optional(),
+      snapshotId: BROWSER_SNAPSHOT_ID.optional(),
       submit: z.boolean().optional().meta({ description: "Press Enter after the text." }),
     }),
   },

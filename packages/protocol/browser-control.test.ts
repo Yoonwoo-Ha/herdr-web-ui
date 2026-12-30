@@ -1,0 +1,18 @@
+import { describe, expect, it } from "bun:test";
+import { agentAction } from "./browser-control.ts";
+
+describe("browser ref actions", () => {
+  it("accepts click and type refs with an optional snapshot id", () => {
+    expect(agentAction({ kind: "click", ref: "@e1" })).toEqual({ kind: "click", ref: "@e1" });
+    expect(agentAction({ kind: "click", ref: "@e12", snapshot_id: "snap-1" })).toEqual({ kind: "click", ref: "@e12", snapshot_id: "snap-1" });
+    expect(agentAction({ kind: "type", ref: "@e2", snapshot_id: "snap-1", text: "hello", submit: true })).toEqual({ kind: "type", ref: "@e2", snapshot_id: "snap-1", text: "hello", submit: true });
+  });
+
+  it("rejects malformed refs and mixed selector/coordinate targets", () => {
+    expect(agentAction({ kind: "click", ref: "e1" })).toBeNull();
+    expect(agentAction({ kind: "click", ref: "@x1" })).toBeNull();
+    expect(agentAction({ kind: "click", ref: "@e1", selector: "#go" })).toBeNull();
+    expect(agentAction({ kind: "type", ref: "@e1", selector: "#go", text: "hello" })).toBeNull();
+    expect(agentAction({ kind: "type", ref: "@e1", snapshot_id: "", text: "hello" })).toBeNull();
+  });
+});

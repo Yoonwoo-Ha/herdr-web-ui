@@ -23,13 +23,16 @@ that page.
    ovis sdk call browser.control --input '{"panelId":"PANEL_ID","paneId":"PANE_ID"}'
    ```
 
-3. Read before every action and use only selectors from the latest read. After an
-   action that changes the page, read again.
+3. Read before every action and use the selector or `@eN` ref from the latest read.
+   A ref can be paired with the returned `snapshot_id` to reject stale snapshots.
+   After an action that changes the page, read again.
 
    ```sh
    ovis sdk call browser.read --input '{"panelId":"PANEL_ID","controlKey":"KEY"}'
    ovis sdk call browser.click --input '{"panelId":"PANEL_ID","controlKey":"KEY","selector":"SELECTOR"}'
+   ovis sdk call browser.click --input '{"panelId":"PANEL_ID","controlKey":"KEY","ref":"@e1","snapshotId":"SNAPSHOT_ID"}'
    ovis sdk call browser.type --input '{"panelId":"PANEL_ID","controlKey":"KEY","selector":"SELECTOR","text":"TEXT","submit":false}'
+   ovis sdk call browser.type --input '{"panelId":"PANEL_ID","controlKey":"KEY","ref":"@e1","snapshotId":"SNAPSHOT_ID","text":"TEXT","submit":false}'
    ovis sdk call browser.press --input '{"panelId":"PANEL_ID","controlKey":"KEY","key":"Enter"}'
    ovis sdk call browser.scroll --input '{"panelId":"PANEL_ID","controlKey":"KEY","dy":500}'
    ovis sdk call browser.navigate --input '{"panelId":"PANEL_ID","controlKey":"KEY","url":"https://example.com/next"}'

@@ -206,6 +206,17 @@ describe("client.browser control", () => {
     expect(JSON.stringify(calls.map(({ path, body }) => ({ path, body })))).not.toContain("k-secret");
   });
 
+  it("sends a browser ref and its optional snapshot id as an action", async () => {
+    const { calls, browser } = wire(Response.json({ result: { kind: "done", url: "u", title: "t" } }), Response.json({ result: { kind: "done", url: "u", title: "t" } }), Response.json({ result: { kind: "done", url: "u", title: "t" } }));
+    const driver = browser.driver(PANEL.id, "k-secret");
+    await driver.click({ ref: "@e1", snapshotId: "snap-1" });
+    await driver.type("hello", { ref: "@e1", snapshotId: "snap-1", submit: true });
+    expect(calls.map(({ body }) => body)).toEqual([
+      { action: { kind: "click", ref: "@e1", snapshot_id: "snap-1" } },
+      { action: { kind: "type", ref: "@e1", snapshot_id: "snap-1", text: "hello", submit: true } },
+    ]);
+  });
+
   it("hands the page's DevTools Protocol on with the key in its header, and on the surface names the header beside controlKey", async () => {
     const cdp = { url: `ws://127.0.0.1:41000/cdp/${PANEL.id}`, header: KEY_HEADER };
     const { browser, transport } = wire(Response.json({ control: CONTROL, key: "k-secret", cdp }), Response.json({ control: CONTROL, key: "k-secret", cdp }), Response.json({ control: CONTROL, key: "k-2" }));

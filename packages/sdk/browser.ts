@@ -81,12 +81,12 @@ export interface BrowserDriver {
   readonly cdp: BrowserCdp | null;
   /** Opens another web page, any http(s) address; any other scheme is `browser_not_web`. */
   navigate(url: string, options?: BrowserPanelOptions): Promise<ActionResult>;
-  /** The page's text and its clickable or typable elements, each with a selector for `click` and `type`. */
+  /** The page's text and its clickable or typable elements, with a selector and a short ref for `click` and `type`. */
   read(options?: BrowserPanelOptions & { readonly selector?: string | undefined }): Promise<PageRead>;
-  /** Clicks the element a selector names, or the point `{ x, y }` of the page as the latest `screenshot` shows it. */
-  click(target: string | { readonly x: number; readonly y: number }, options?: BrowserPanelOptions): Promise<ActionResult>;
-  /** Types into the focused element, or into the one `selector` names after clicking it; `submit` presses Enter after. */
-  type(text: string, options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly submit?: boolean | undefined }): Promise<ActionResult>;
+  /** Clicks the element a selector or ref names, or the point `{ x, y }` of the page as the latest `screenshot` shows it. */
+  click(target: string | { readonly x: number; readonly y: number } | { readonly ref: string; readonly snapshotId?: string | undefined }, options?: BrowserPanelOptions): Promise<ActionResult>;
+  /** Types into the focused element, or into the one a selector or ref names after clicking it; `submit` presses Enter after. */
+  type(text: string, options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly ref?: string | undefined; readonly snapshotId?: string | undefined; readonly submit?: boolean | undefined }): Promise<ActionResult>;
   press(key: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   scroll(dy: number, options?: BrowserPanelOptions & { readonly dx?: number | undefined }): Promise<ActionResult>;
   /** The page's view as a PNG, base64. */
@@ -154,7 +154,7 @@ const CONTROL_KEYS = ["fresh", "own", "signal"] as const;
 const STATE_KEYS = ["after", "signal"] as const;
 const CLOSE_KEYS = ["tabId", "signal"] as const;
 const READ_KEYS = ["selector", "signal"] as const;
-const TYPE_KEYS = ["selector", "submit", "signal"] as const;
+const TYPE_KEYS = ["selector", "ref", "snapshotId", "submit", "signal"] as const;
 const SCROLL_KEYS = ["dx", "signal"] as const;
 const ANSWER_KEYS = ["text", "signal"] as const;
 
@@ -217,6 +217,7 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     requireText(panelId, "panelId", "browser.driver");
     requireText(key, "key", "browser.driver");
     const act = (action: AgentAction, signal?: AbortSignal): Promise<ActionResult> => requests.act(panelId, key, action, signal);
+    let latestSnapshotId: string | undefined;
     return {
       panelId, key, cdp: cdpUrl === null ? null : { url: cdpUrl, headers: { [KEY_HEADER]: key } },
       navigate: (url, options) => act({ kind: "navigate", url: requireText(url, "url", "browser.navigate") }, checked(options, SIGNAL_KEYS, "browser.navigate")?.signal),
@@ -224,12 +225,31 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
         const { selector, signal } = checked(options, READ_KEYS, "browser.read") ?? {};
         const result = await act(selector === undefined ? { kind: "read" } : { kind: "read", selector }, signal);
         if (result.kind !== "read") throw new OvisError({ kind: "protocol", code: "unexpected_response", message: "browser.read got no page back." });
+        latestSnapshotId = result.page.snapshot_id;
         return result.page;
       },
-      click: (target, options) => act(typeof target === "string" ? { kind: "click", selector: target } : { kind: "click", x: target.x, y: target.y }, checked(options, SIGNAL_KEYS, "browser.click")?.signal),
+      click: (target, options) => {
+        let action: AgentAction;
+        if (typeof target === "string") action = { kind: "click", selector: target };
+        else if ("ref" in target) {
+          const snapshot = target.snapshotId ?? latestSnapshotId;
+          action = snapshot === undefined ? { kind: "click", ref: target.ref } : { kind: "click", ref: target.ref, snapshot_id: snapshot };
+        }
+        else action = { kind: "click", x: target.x, y: target.y };
+        return act(action, checked(options, SIGNAL_KEYS, "browser.click")?.signal);
+      },
       type(text, options) {
-        const { selector, submit, signal } = checked(options, TYPE_KEYS, "browser.type") ?? {};
-        return act({ kind: "type", text, ...(selector === undefined ? {} : { selector }), ...(submit === undefined ? {} : { submit }) }, signal);
+        const { selector, ref, snapshotId: givenSnapshotId, submit, signal } = checked(options, TYPE_KEYS, "browser.type") ?? {};
+        if (selector !== undefined && ref !== undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.type takes either selector or ref." });
+        const action: AgentAction = ref === undefined
+          ? { kind: "type", text, ...(selector === undefined ? {} : { selector }), ...(submit === undefined ? {} : { submit }) }
+          : (() => {
+            const snapshot = givenSnapshotId ?? latestSnapshotId;
+            return snapshot === undefined
+              ? { kind: "type" as const, text, ref, ...(submit === undefined ? {} : { submit }) }
+              : { kind: "type" as const, text, ref, snapshot_id: snapshot, ...(submit === undefined ? {} : { submit }) };
+          })();
+        return act(action, signal);
       },
       press: (pressed, options) => act({ kind: "press", key: pressed }, checked(options, SIGNAL_KEYS, "browser.press")?.signal),
       scroll(dy, options) {

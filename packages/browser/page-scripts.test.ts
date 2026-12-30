@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 import { Window } from "happy-dom";
 import * as all from "./page-scripts.ts";
-import { chooseScript, closeFieldScript, filePartScript, findElementScript, giveFilesScript, isScript, markedScript, noteListsScript, openFieldScript, readPageScript, type Script, scriptOf, shapeScript, toldFieldScript } from "./page-scripts.ts";
+import { chooseScript, closeFieldScript, filePartScript, findElementScript, findRefElementScript, giveFilesScript, isScript, markedScript, noteListsScript, openFieldScript, readPageScript, readRefsPageScript, type Script, scriptOf, shapeScript, toldFieldScript } from "./page-scripts.ts";
 
 /** A page with that list, which its window hears of. scripts/browser-panel-live.ts has a real Chrome open them. */
 const pageOf = (multiple = false, appearance = "none") => {
@@ -116,6 +116,26 @@ it("finds each control that a page has made itself, by its role", () => {
   expect(reads(`<input aria-label="Location" role="combobox"><div role="listbox" tabindex="0"><div role="option">Seoul</div><div role="option" tabindex="-1">Busan</div></div>`)).toEqual(["Location", "Seoul", "Busan"]);
   // a branch of a tree that is open holds others, and its middle is one of them
   expect(reads(`<div role="treeitem">src<div role="group"><div role="treeitem">a.ts</div><div role="treeitem">b.ts</div></div></div>`)).toEqual(["a.ts", "b.ts"]);
+});
+
+it("gives interactive elements short refs and keeps the ref map in the isolated world", () => {
+  const window = new Window();
+  try {
+    const { document } = window;
+    document.body.innerHTML = `<button id="go">Go</button><input aria-label="Name">`;
+    const side = { left: 0, top: 0, right: 20, bottom: 20, width: 20, height: 20 };
+    window.Element.prototype.getBoundingClientRect = function () { return side; } as never;
+    window.Element.prototype.checkVisibility = function () { return true; } as never;
+    document.elementFromPoint = () => document.querySelector("#go") as never;
+    const context = { document, NodeFilter: window.NodeFilter, Node: window.Node, CSS: { escape: (id: string) => id }, getComputedStyle: () => ({ display: "block", visibility: "visible", cursor: "auto", overflowX: "visible", overflowY: "visible", webkitTextSecurity: "none" }), innerWidth: 100, innerHeight: 100, location: { href: "https://example.test/" } } as Record<string, unknown>;
+    const read = runInNewContext(String(readRefsPageScript(null, 1_000, 10, "snap-1", "doc-1")), context) as { elements: { ref: string; name: string }[]; snapshot: string; snapshot_id: string; document_id: string };
+    expect(read.elements).toEqual(expect.arrayContaining([expect.objectContaining({ ref: "@e1", name: "Go" }), expect.objectContaining({ ref: "@e2", name: "Name" })]));
+    expect(read.snapshot).toContain("@e1 button \"Go\"");
+    expect(read).toMatchObject({ snapshot_id: "snap-1", document_id: "doc-1" });
+    expect(runInNewContext(String(findRefElementScript("@e1", "snap-1", "doc-1")), context)).toMatchObject({ x: 10, y: 10, name: "Go" });
+    expect(runInNewContext(String(findRefElementScript("@e1", "old", "doc-1")), context)).toEqual({ error: "stale" });
+    expect(runInNewContext(String(findRefElementScript("@e1", "snap-1", "other-doc")), context)).toEqual({ error: "stale" });
+  } finally { window.close(); }
 });
 
 it("finds what can be clicked by no more than the page's word for it: a link that leads nowhere, a handler, a place for the keyboard, the hand of the mouse", () => {

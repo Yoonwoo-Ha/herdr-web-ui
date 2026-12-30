@@ -14,7 +14,7 @@
  * A page is CONTROL_VIEWPORT large, or as large and as sharp as it is shown to a person (`view`), and so is a window of it.
  */
 import { type Barred, siteOf } from "../../../../packages/browser/gate.ts";
-import { type Script, whereScript } from "../../../../packages/browser/page-scripts.ts";
+import { type Script, whereScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import { CONTROL_VIEWPORT, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { AGENT_CALL_WAIT_MS, CALL_WAIT_MS, type Cdp, type CdpEvent, type CdpReply, inTime } from "./chrome-cdp.ts";
 import { DialogOpen, Dialogs, WindowDialogs } from "./page-dialogs.ts";
@@ -83,6 +83,8 @@ export interface PageWindow {
   /** asks the page itself for its address and title, which waits for one on its way: what was just done there may have changed them */
   look(): Promise<void>;
   evaluate(script: string | Script): Promise<unknown>;
+  /** Runs a host-owned script in Ovis's isolated world. */
+  evaluateInWorld?: (script: Script) => Promise<unknown>;
   /** the viewport as a PNG of one pixel to each of its CSS pixels, base64, and its size in it */
   screenshot(): Promise<{ readonly data: string; readonly width: number; readonly height: number }>;
   /** The field there whose list or picker has just opened, which no picture shows and which is closed again: whoever opened it chooses elsewhere. None where somebody looks `anew` by the time it is found: it stays open for them. */
@@ -809,6 +811,12 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     },
     async evaluate(script) {
       const answer = await said(() => call("Runtime.evaluate", { expression: script, returnByValue: true, awaitPromise: true }));
+      if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
+      return (answer["result"] as { value?: unknown }).value;
+    },
+    async evaluateInWorld(script) {
+      const on = sessionId, { executionContextId: contextId } = await said(() => chrome.call("Page.createIsolatedWorld", { frameId: targetId, worldName: WORLD }, on));
+      const answer = await said(() => chrome.call("Runtime.evaluate", { expression: script, contextId, returnByValue: true, awaitPromise: true, userGesture: true }, on));
       if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
       return (answer["result"] as { value?: unknown }).value;
     },

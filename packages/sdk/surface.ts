@@ -616,20 +616,28 @@ export async function invokeSurface(
         case "browser.read": return driver.read({ selector: args.selector, signal });
         case "browser.click": {
           const selector = args.selector;
+          const ref = args.ref;
           const x = args.x;
           const y = args.y;
+          const targets = [selector !== undefined, ref !== undefined, x !== undefined || y !== undefined].filter(Boolean).length;
+          if (targets !== 1 || x !== undefined && y === undefined || x === undefined && y !== undefined) {
+            throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes exactly one of selector, ref or both x and y.` });
+          }
+          if (ref === undefined && args.snapshotId !== undefined) {
+            throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes snapshotId only with ref.` });
+          }
           if (selector !== undefined) {
-            if (x !== undefined && y !== undefined) {
-              throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes either selector or both x and y.` });
-            }
             return driver.click(selector, { signal });
           }
-          if (x === undefined || y === undefined) {
-            throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes either selector or both x and y.` });
+          if (ref !== undefined) {
+            return driver.click({ ref, ...(args.snapshotId === undefined ? {} : { snapshotId: args.snapshotId }) }, { signal });
           }
-          return driver.click({ x, y }, { signal });
+          return driver.click({ x: x!, y: y! }, { signal });
         }
-        case "browser.type": return driver.type(args.text, { selector: args.selector, submit: args.submit, signal });
+        case "browser.type": {
+          if (args.ref === undefined && args.snapshotId !== undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes snapshotId only with ref.` });
+          return driver.type(args.text, { selector: args.selector, ref: args.ref, snapshotId: args.snapshotId, submit: args.submit, signal });
+        }
         case "browser.press": return driver.press(args.key, { signal });
         case "browser.scroll": return driver.scroll(args.dy, { dx: args.dx, signal });
         case "browser.screenshot": return driver.screenshot({ signal });
