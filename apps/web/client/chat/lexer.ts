@@ -27,7 +27,7 @@ function holding(src: string): Tokens.Code | undefined {
   for (let at = 1; at < lines.length; at++) {
     const [, run, says = ""] = FENCE.exec(lines[at]!) ?? [];
     if (!run || run[0] !== sign[0] || (run[0] === "`" && says.includes("`"))) continue;
-    if (says === "" && open.length > 0) { if (run.length >= open.at(-1)!) open.pop(); } else open.push(run.length);
+    if (says === "" && open.length > 0) { if (run.length >= open.at(-1)!) open.pop(); } else if (open.length === 0 || run.length >= open.at(-1)!) open.push(run.length);
     if (end === 0 && open.length === 0) { if (!holds) return undefined; end = at; } else if (end === 0) holds ||= open.length > 1;
   }
   if (!holds || (open.length > 0 && !(isGrowing && end === 0))) return undefined;

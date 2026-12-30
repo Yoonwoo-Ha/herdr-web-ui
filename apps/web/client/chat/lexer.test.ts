@@ -58,6 +58,8 @@ it("keeps the code within a text in one block, though the backticks around both 
   expect(blocks("```text\n```bash\n```\n\nand\n\n```\nx\n```")).toEqual([["code", "text", "```bash"], ["paragraph"], ["code", "", "x"]]);
   expect(blocks(`\`\`\`\`text\n${inner}\n\`\`\`\`\n\nEnd`)).toEqual([["code", "text", inner], ["paragraph"]]);
   expect(blocks("```js\na\n```\n\n```bash\nb\n```")).toEqual([["code", "js", "a"], ["code", "bash", "b"]]);
+  const longer = "`````text\n````text\nAn example:\n```bash\necho hi\n````\n\nAfter it.\n`````";
+  expect(blocks(longer, true)).toEqual([["code", "text", longer.slice(longer.indexOf("\n") + 1, -6)]]);
   const start = performance.now();
   // about a second, and half a minute where each block looks through all that is behind it
   tokensOf("```text\n```bash\n```\n".repeat(16_000));
