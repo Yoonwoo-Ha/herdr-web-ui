@@ -40,6 +40,7 @@ import { ownChromes } from "./services/browser/own-reached.ts";
 import { BrowserPanels } from "./services/browser/browser-panels.ts";
 import { handsOf } from "./services/browser/page-hands.ts";
 import { AGENT_BROWSER_DIR, AgentBrowser } from "./services/browser/headless-page.ts";
+import { ensureManagedChrome } from "./services/browser/managed-chrome.ts";
 import { nextPages } from "./services/browser/next-pages.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
 import { TailnetIdentitySource } from "./services/access/tailscale.ts";
@@ -712,7 +713,9 @@ export function createServer(
   const chromes = browserPanels && machines ? ownChromes(stateDir, machines, (...ends) => { browserControls?.endsOwn(...ends); }, process.env, process.platform, () => { const { phase, relay } = ovisRelay.status(); return phase === "online" ? relay : undefined; }) : undefined;
   browserControls = browserPanels && machines
     ? new BrowserControls({ own: chromes, panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
-      conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null), openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage, cdp: true,
+      conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null),
+      openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR), process.platform === "darwin", undefined, undefined,
+        process.env["OVIS_CHROME_PATH"] || process.env["OVIS_MANAGED_CHROME"] === "0" ? null : () => ensureManagedChrome(stateDir)).openPage, cdp: true,
       toolConnected: () => options.telemetry?.host.count("browser_agent_tool"),
       lastPress: () => lastPressOf(preferences.get().settings),
       // of a machine that this server stands for no file is on this PC

@@ -344,12 +344,15 @@ export class AgentBrowser {
     private readonly saves = downloadsFolder(),
     /** where it is, asked for each start */
     private readonly finds: () => string | null = findChrome,
+    /** on-demand browser fallback, enabled by the production host and disabled by unit-test fakes */
+    private readonly manages: (() => Promise<string | null>) | null = null,
   ) {}
 
   private running(): Promise<Running> {
     if (this.current === null) {
       const starting = this.previous.then(async () => {
-        const program = this.finds();
+        let program = this.finds();
+        if (program === null && this.manages !== null) program = await this.manages();
         if (program === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
         try { return await startBrowser(program, this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten); } catch (error) { throw new NotStarted(nameOf(program), error); }
       });
