@@ -12,7 +12,7 @@ import { loadRelayIdentity } from "../../relay/identity.ts";
 import { sshCandidates } from "../machines/ssh-candidates.ts";
 import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
-import type { WAITS } from "./own-chrome.ts";
+import { NoChrome, type PersonsChrome, type WAITS } from "./own-chrome.ts";
 import { OWN_CHROMES_FILE, OwnChromes, PAUSED_FILE } from "./own-chromes.ts";
 import { extension, hello, stranger, wayTo } from "./own-bridge.test-helpers.ts";
 import { Computer, until, WARNED } from "./own-computer.test-helpers.ts";
@@ -870,6 +870,48 @@ describe("they pause it for agents", () => {
     expect(controls.beside(TWO)).toMatchObject({ own: { name: "MacBook" } });
     controls.handBack(panel);
     expect(await refusal(controls.act(panel, key, { kind: "read" }))).toBe("browser_own_paused");
+  }));
+
+  test("as a page of an agent is on its way there: it goes to no address, none is left behind, and it opens as ever once they turn that on", run(async ({ id, there, chromes, panelOf, controls, starts, let: lets }) => {
+    await lets(ONE);
+    const before = there.ours(), panel = await panelOf(ONE, OTHER), page = chromes.openPage.bind(chromes), opens = spyOn(chromes, "openPage").mockImplementation((...given) => async (...how) => {
+      const opened = await page(...given)(...how);
+      chromes.pauses(id, true);
+      return opened;
+    });
+    try { expect(await refusal(controls.start(panel, ONE, { own: true }))).toBe("browser_own_paused"); } finally { opens.mockRestore(); }
+    await until(() => there.ours().length === before.length);
+    expect(there.ours()).toEqual(before);
+    chromes.pauses(id, false);
+    expect(await refusal(starts(ONE, OTHER))).toBe("it did");
+  }));
+
+  test("between two tries to open a page there: there is no second one", run(async ({ id, chromes, starts, let: lets }) => {
+    await lets(ONE);
+    const opens = spyOn((chromes as unknown as { all: Map<string, { chrome: PersonsChrome }> }).all.get(id)!.chrome, "openPage").mockImplementation(async () => { chromes.pauses(id, true); throw new NoChrome("closed", "its window is gone"); });
+    try { expect([await refusal(starts(ONE, OTHER)), opens.mock.calls.length]).toEqual(["browser_own_paused", 1]); } finally { opens.mockRestore(); }
+  }));
+
+  test("its page waits for the agent however long that is, and is one that nobody uses only from then on", run(async ({ id, chromes, controls, told, let: lets }) => {
+    const { panel, key } = await lets(ONE), hours = (): void => { for (let i = 0; i < 200; i++) (controls as unknown as { look(): void }).look(); };
+    chromes.pauses(id, true);
+    hours();
+    chromes.pauses(id, false);
+    expect((await told(panel, key))?.url).toBe(SHOP);
+    hours();
+    expect(await refusal(controls.act(panel, key, { kind: "read" }))).toBe("browser_control_ended");
+  }));
+
+  test("where that cannot be written they hear so, and it holds all the same. The same once more writes it", () => withTempDir("ovis-own-", async (dir) => {
+    const there = new Computer(), before = await ovis(dir, { there }), id = await before.connects();
+    const full = spyOn(privateStateFs, "openSync").mockImplementation(() => { throw new Error("ENOSPC: no space left on device"); });
+    try { expect(() => before.chromes.pauses(id, true)).toThrow("ENOSPC"); } finally { full.mockRestore(); }
+    expect([before.is()!.paused, await refusal(before.starts(ONE))]).toEqual([true, "browser_own_paused"]);
+    expect(before.chromes.pauses(id, true)).toBe(true);
+    await before.stops();
+    const after = await ovis(dir, { there });
+    expect(after.is()!.paused).toBe(true);
+    await after.stops();
   }));
 
   test("it is so still after a restart, and where nobody can tell which were paused all are. One that they disconnect leaves nothing", () => withTempDir("ovis-own-", async (dir) => {

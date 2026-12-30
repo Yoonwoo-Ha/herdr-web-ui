@@ -379,8 +379,13 @@ export class BrowserControls implements PanelPages {
       this.end(held);
     }
     this.unchosen(pane.agent);
-    const control = this.keep(panelId, pane, { fresh, own: chrome, keyHash: hash(key) });
+    const control = this.keep(panelId, pane, { fresh, own: chrome, keyHash: hash(key) }), admitted = { turn: control.turn, keyHash: control.keyHash };
     const page = await this.open(control);
+    // they may have paused that browser as the page came there, and nobody has the key yet
+    if (chrome !== undefined && control.turn !== admitted.turn && control.holder === "agent") {
+      this.end(control);
+      throw new BrowserPanelRefused("browser_own_paused");
+    }
     let kept = false;
     await this.turn(control, async () => {
       const stop = new AbortController(), act = control.going = control.acts.begins("navigate");
@@ -424,7 +429,9 @@ export class BrowserControls implements PanelPages {
   /** Whether the page is in use by now: a person has it, a window shows it, a file is on its way, or its agent's turn goes on, which a page of a person waits for too. A roster that is not read says nothing of the agent. */
   private used(control: Control): boolean {
     const pane = this.local()?.state === "connected" ? this.paneOf(control) : undefined;
-    return !pane || ((control.keyHash !== null || control.opened !== null) && hasOngoingWork(paneStatus(pane))) || control.window !== null || this.heldByPerson(control.panelId) || control.page?.isSaving() === true;
+    return !pane || ((control.keyHash !== null || control.opened !== null) && hasOngoingWork(paneStatus(pane))) || control.window !== null || this.heldByPerson(control.panelId) || control.page?.isSaving() === true
+      // its agent goes on in it once they turn that browser on again
+      || (control.keyHash !== null && this.ownOf(control)?.paused === true);
   }
 
   private look(): void {

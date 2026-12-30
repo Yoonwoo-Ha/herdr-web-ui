@@ -102,6 +102,8 @@ export class OwnChromes {
   private left = new Map<string, object>();
   /** no agent may use these for now */
   private readonly paused = new Set<string>();
+  /** the file has them as they are now */
+  private pausedSaved = true;
   private readonly bridge: Bridge | undefined;
   private saved = "";
   private saving = false;
@@ -279,7 +281,8 @@ export class OwnChromes {
       }
       this.saved = "";
     }
-    if (this.paused.delete(id)) this.writesPaused();
+    // one that is no more is left out as they are read, too
+    if (this.paused.delete(id)) try { this.writesPaused(); } catch (error) { console.warn(`${PAUSED_FILE} could not be written: ${error instanceof Error ? error.message : String(error)}`); }
     const hasHeard = chrome instanceof BridgedChrome ? this.tells(chrome.key) : undefined, going = Promise.resolve(chrome.forgets()).then((heard) => { if (heard === true) hasHeard?.(); }).catch(() => undefined).finally(() => { this.going.delete(going); });
     this.going.add(going);
     return true;
@@ -295,11 +298,12 @@ export class OwnChromes {
   }
   /**
    * No agent does or hears anything there from now on, until they turn it on again. It stays connected, with its pages and each yes, and
-   * its person uses it as before. Nobody is asked for an agent meanwhile.
+   * its person uses it as before. Nobody is asked for an agent meanwhile. It throws where that cannot be written: it holds until this
+   * server ends then, and the same once more writes it.
    */
   pauses(id: string, on: boolean): boolean {
     if (!this.all.has(id)) return false;
-    if (this.paused.has(id) === on) return true;
+    if (this.paused.has(id) === on && this.pausedSaved) return true;
     if (on) {
       this.paused.add(id);
       for (const asking of [...this.asking.values()]) if (asking.chrome === id) this.drops(asking);
@@ -308,10 +312,11 @@ export class OwnChromes {
     this.writesPaused();
     return true;
   }
-  /** Where that cannot be written it holds until this server ends: each yes ends with that, too, and they are asked before any agent comes there again. */
   private writesPaused(): void {
     if (this.path === undefined) return;
-    try { writePrivateState(join(this.options.stateDir, PAUSED_FILE), { paused: [...this.paused] } satisfies z.infer<typeof Paused>); } catch (error) { console.warn(`${PAUSED_FILE} could not be written: ${error instanceof Error ? error.message : String(error)}`); }
+    this.pausedSaved = false;
+    writePrivateState(join(this.options.stateDir, PAUSED_FILE), { paused: [...this.paused] } satisfies z.infer<typeof Paused>);
+    this.pausedSaved = true;
   }
 
   /** Takes back that the agent in that pane may work there. */
@@ -482,14 +487,17 @@ export class OwnChromes {
     return async (events, options) => {
       const one = this.all.get(id);
       if (!one?.chrome.connected) throw new BrowserPanelRefused("browser_own_none");
-      if (terminal !== undefined && this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
-      const { chrome } = one, opens = (tries: number): ReturnType<OpenPage> => chrome.openPage(events, options).catch((error: unknown) => {
-        // its window was closed there while nobody could hear of it, and each yes of before is over with that
-        const wasClosed = chrome.is === "ready" && error instanceof NoChrome && error.why === "closed";
-        if (wasClosed && tries > 0 && (terminal === undefined || one.yes.some((yes) => yes.terminal === terminal))) return opens(tries - 1);
-        console.warn(`Could not open a page in the person's own Chrome: ${error instanceof Error ? error.message : String(error)}`);
-        throw new BrowserPanelRefused(wasClosed ? "browser_own_asked" : chrome.connected ? "browser_own_away" : "browser_own_none");
-      });
+      const { chrome } = one, opens = async (tries: number): ReturnType<OpenPage> => {
+        // looked at before each try: they may have paused it since
+        if (terminal !== undefined && this.paused.has(id)) throw new BrowserPanelRefused("browser_own_paused");
+        return chrome.openPage(events, options).catch((error: unknown) => {
+          // its window was closed there while nobody could hear of it, and each yes of before is over with that
+          const wasClosed = chrome.is === "ready" && error instanceof NoChrome && error.why === "closed";
+          if (wasClosed && tries > 0 && (terminal === undefined || one.yes.some((yes) => yes.terminal === terminal))) return opens(tries - 1);
+          console.warn(`Could not open a page in the person's own Chrome: ${error instanceof Error ? error.message : String(error)}`);
+          throw new BrowserPanelRefused(wasClosed ? "browser_own_asked" : chrome.connected ? "browser_own_away" : "browser_own_none");
+        });
+      };
       return opens(1);
     };
   }
