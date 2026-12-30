@@ -6,7 +6,7 @@ import { beginSignIn, SignInError } from "../../../packages/account/signin.ts";
 import { ACCOUNT_OS_NAMES, accountLabel } from "../../../packages/protocol/account-asker.ts";
 import type { Account, AccountRefusal, SignedIn, SignInEnd } from "../client/way.ts";
 import { signInFor } from "./lib/account/heldSignIn.ts";
-import { addPc, blockAccountDevice, deleteAccount, isSettled, readAnew, signsHere, soon, takeAdded } from "./lib/account/manage.ts";
+import { addPc, blockAccountDevice, deleteAccount, followName, isSettled, readAnew, signsHere, soon, takeAdded } from "./lib/account/manage.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "./lib/account/myPcs.ts";
 import { nativeSignIn, nativeSignInAvailable } from "./lib/account/native.ts";
 import { ownWindowRedirect, ownWindowSignIn } from "./lib/account/ownWindow.ts";
@@ -81,7 +81,11 @@ async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: b
       }));
     },
     pcs: async () => {
-      const [pcs, isOwn, may] = await Promise.all([service.listAllPcs(patience()), own, removes()]), now = accountNow();
+      const named = async () => {
+        const all = await service.listAllPcs(patience());
+        return isOwnWindow ? followName(service, all, ask).catch((error: unknown) => { warn("the account was not told this PC's name", error); return all; }) : all;
+      };
+      const [pcs, isOwn, may] = await Promise.all([named(), own, removes()]), now = accountNow();
       const tails = nameTails(pcs.map(({ server_id: id, label }) => ({ key: id, name: accountLabel(label), serverId: id })));
       return pcs.map((pc) => {
         const { server_id: id, label, last_seen_at: seen, listing_id: listing } = pc, waits = pc.unconfirmed === true;

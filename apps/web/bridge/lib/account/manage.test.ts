@@ -7,7 +7,7 @@ import { type AccountSession, type AccountStore, memoryAccountStore, memoryLock,
 import { identityAnswer } from "../../../../../packages/account/identityAnswers.ts";
 import { forgetLater, tidyUp } from "./leftovers.ts";
 import { signInFor } from "./heldSignIn.ts";
-import { addPc, blockAccountDevice, deleteAccount, forgetAccount, isSettled, readAnew, signsHere, takeAdded, type Waiting } from "./manage.ts";
+import { addPc, blockAccountDevice, deleteAccount, followName, forgetAccount, isSettled, readAnew, signsHere, takeAdded, type Waiting } from "./manage.ts";
 
 const ACCOUNT = "acct_owner", ORIGIN = "https://account.ovis.sh", MINUTE = 60_000;
 const { publicKey } = generateKeyPair(), PC = deriveServerId(publicKey);
@@ -47,6 +47,29 @@ it("brings the PC into the account of whoever is signed in, and has it told whic
   expect(await addPc(mine(), store, session, "linux", ask)).toBe("done");
   expect(fake.pcs(ACCOUNT)).toMatchObject([{ server_id: PC, label: "attic" }]);
   expect(asked.slice(-2)).toEqual([`/api/account/relay-account {"account":"${ACCOUNT}","provider":"github"}`, `/api/account/one-press {"account":"${ACCOUNT}"}`]);
+});
+
+it("has the account call the PC what it calls itself now, and asks nothing where that is so", async () => {
+  await signIn();
+  const named = async (name: string) => followName(mine(), await mine().listAllPcs(), pc({ name }).ask);
+  expect(await named("cellar")).toEqual([]);
+  await addPc(mine(), store, session, "linux", pc().ask);
+  const [before] = fake.pcs(ACCOUNT);
+  expect((await named("cellar")).map(({ label }) => label)).toEqual(["cellar"]);
+  // the same listing, by another name
+  expect(fake.pcs(ACCOUNT)).toMatchObject([{ server_id: PC, label: "cellar", listing_id: before!.listing_id }]);
+  const same = await mine().listAllPcs();
+  expect(await followName(mine(), same, pc({ name: "cellar" }).ask)).toBe(same);
+});
+
+it("tells a renamed PC apart from another one of that name, once", async () => {
+  await signIn();
+  const other = generateKeyPair().publicKey, id = deriveServerId(other);
+  await addPc(mine(), store, session, "linux", pc({ server_id: id, public_key: exportPublicKey(other), name: "Cellar" }).ask);
+  await addPc(mine(), store, session, "linux", pc().ask);
+  const label = `cellar · ${PC.slice(0, 4)}`, all = await followName(mine(), await mine().listAllPcs(), pc({ name: "cellar" }).ask);
+  expect(all.find(({ server_id }) => server_id === PC)?.label).toBe(label);
+  expect(await followName(mine(), all, pc({ name: "cellar" }).ask)).toBe(all);
 });
 
 it("waits for another device where the sign-in was made with a code, and presses nothing itself", async () => {

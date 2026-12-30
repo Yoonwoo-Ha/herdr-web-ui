@@ -67,6 +67,28 @@ export const soon = <T>(work: Promise<T>, ms = 15_000): Promise<T> => { let time
 /** Until when another device may say yes to a request. */
 const askedUntil = ({ asking_until: until, invited_at: invited, added_at: added }: DirectoryPc): number => typeof until === "string" ? Date.parse(until) : Date.parse(invited ?? added) + NEW_PC_MS;
 
+const hex = (key: string): string => Array.from(importPublicKey(key), (byte) => byte.toString(16).padStart(2, "0")).join("");
+/** What the account calls a PC that calls itself `name`: with the beginning of its id where another PC of the account has that name. */
+function labelFor(name: string | null | undefined, id: string, all: readonly DirectoryPc[]): string {
+  const own = (name || id.slice(0, 8)).slice(0, 48), taken = all.some((pc) => pc.server_id !== id && !pc.unconfirmed && pc.label.toLowerCase() === own.toLowerCase());
+  return taken ? tailedName(own.slice(0, 41), id.slice(0, 4)) : own;
+}
+
+/**
+ * Has the account call the PC that serves this page what the PC calls itself now, where that was changed since it was
+ * listed, and gives the list as it is then. A device that is paired with the PC goes on calling it what it was paired as (pcName).
+ */
+export async function followName(service: AccountService, all: DirectoryPc[], ask: (path: string) => Promise<Response>): Promise<DirectoryPc[]> {
+  const { server_id: id, public_key: key, relay: way, name } = await (await ask("/api/relay")).json() as Relay;
+  const listed = all.find((pc) => pc.server_id === id && !pc.unconfirmed);
+  if (!listed || !id || !key || !way || !name) return all;
+  const label = labelFor(name, id, all);
+  // one told apart from another PC keeps that name when the other one goes
+  if (listed.label === label || listed.label === tailedName(name.slice(0, 41), id.slice(0, 4))) return all;
+  const now = await service.putPc(id, { label, public_key: hex(key), relay: way }, patience());
+  return now ? all.map((pc) => pc === listed ? { ...pc, label: now.label } : pc) : all;
+}
+
 /**
  * Brings the PC that serves this page into the account, with one press in its own window: it is listed by its relay key and its
  * own proof, admitted by the service, and then takes the service's word itself (docs/account.md, "Adding a PC").
@@ -82,7 +104,7 @@ export async function addPc(service: AccountService, store: AccountStore, sessio
   const over = all.find((pc) => pc.server_id === id && pc.unconfirmed && accountNow() > askedUntil(pc));
   // its time stays with it, so it goes, and a new one is made
   if (typeof over?.listing_id === "string") { await soon(service.deletePc(id, over.listing_id)); all = all.filter((pc) => pc !== over); }
-  const listed = all.find((pc) => pc.server_id === id), others = new Set(all.filter((pc) => pc.server_id !== id && !pc.unconfirmed).map(({ label }) => label.toLowerCase()));
+  const listed = all.find((pc) => pc.server_id === id);
   const fresh = listed && !listed.completed_at && Date.now() - Date.parse(listed.invited_at ?? listed.added_at) < NEW_PC_MS;
   let mine = listed;
   if (!fresh) {
@@ -92,9 +114,8 @@ export async function addPc(service: AccountService, store: AccountStore, sessio
     if (again === "legacy") await soon(service.deletePc(id));
     if (again === "refreshed") mine = { ...listed!, invited_at: new Date(accountNow()).toISOString() };
     if (again !== "refreshed") {
-      const name = (relay.name || id.slice(0, 8)).slice(0, 48), label = others.has(name.toLowerCase()) ? tailedName(name.slice(0, 41), id.slice(0, 4)) : name;
       const proof = await ownPcProof(id, async (path) => { const answer = await ask(path, {}); if (!answer.ok) throw new Error(`${path}: ${answer.status}`); return answer.json(); });
-      mine = await service.putPc(id, { label, public_key: Array.from(importPublicKey(key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: way, ...os && { os }, ...proof }, patience(), undefined, { prove: true }) ?? undefined;
+      mine = await service.putPc(id, { label: labelFor(relay.name, id, all), public_key: hex(key), relay: way, ...os && { os }, ...proof }, patience(), undefined, { prove: true }) ?? undefined;
     }
   }
   const { account, provider } = session;
