@@ -29,7 +29,8 @@ it.each([
 ])("asks before a command that does more, or that cannot be judged: %j", (command) => { expect(runs(command)).toBe(false); });
 
 it.skipIf(process.platform === "win32")("looks at the place that a path leads to, and not at one of keys by whatever way", () => {
-  const all = realpathSync(mkdtempSync(join(os.tmpdir(), "allows-"))), folder = (name: string): string => { mkdirSync(join(all, name), { recursive: true }); return join(all, name); };
+  // its end is by chance: after a dash it could be the very -L that is looked for
+  const all = realpathSync(mkdtempSync(join(os.tmpdir(), "allows."))), folder = (name: string): string => { mkdirSync(join(all, name), { recursive: true }); return join(all, name); };
   try {
     const [open, state] = [folder("open"), folder("ovis"), folder("shop/.ssh")];
     for (const [name, to] of [["plain", open], ["state", state], ["keys", join(all, "shop/.ssh")]]) symlinkSync(to!, join(all, name!));
