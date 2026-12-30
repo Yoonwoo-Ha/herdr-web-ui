@@ -27,6 +27,7 @@ export interface SessionPlanDeps {
 
 interface Tracked {
   key: string;
+  unnamedKey: string | undefined;
   at: number;
   where: { source: PlanSource; path: string } | null;
   sig: string | null;
@@ -84,7 +85,13 @@ export class SessionPlans {
 
   known(pane: HerdrPane): boolean {
     const tracked = this.panes.get(pane.pane_id);
-    return tracked?.where != null && tracked.key === keyOf(pane);
+    if (tracked?.where == null) return false;
+    const key = keyOf(pane);
+    if (tracked.key === key) return true;
+    // herdr-core's own row names no Claude session, only the roster's does: a row without one is
+    // the tracked pane while its terminal, agent and folder are the same. Tracking it again under
+    // its own key made the roster's row lose its plan each time an open plan list was read.
+    return pane.agent_session == null && tracked.unnamedKey === key;
   }
 
   /** Omission retains details on the wire. Explicitly clear them on a handoff,
@@ -120,7 +127,7 @@ export class SessionPlans {
     }
     if (pane.agent === "claude") {
       const path = this.deps.claudePath(pane.pane_id);
-      this.track(pane.pane_id, key, path === null ? null : { source: "claude-transcript", path });
+      this.track(pane.pane_id, key, path === null ? null : { source: "claude-transcript", path }, keyOf({ ...pane, agent_session: null }));
       return;
     }
     const tracked = this.panes.get(pane.pane_id);
@@ -137,11 +144,11 @@ export class SessionPlans {
     }
   }
 
-  private track(paneId: string, key: string, where: { source: PlanSource; path: string } | null): void {
+  private track(paneId: string, key: string, where: { source: PlanSource; path: string } | null, unnamedKey?: string): void {
     const current = this.panes.get(paneId);
     const same = current !== undefined && current.where?.path === where?.path && current.where?.source === where?.source;
     const sameSession = same && current.key === key;
-    this.panes.set(paneId, { key, at: this.now(), where, sig: sameSession ? current.sig : null, unread: same ? current.unread : 0, summary: same ? current.summary : null, metadata: sameSession ? current.metadata : null, context: sameSession ? current.context : null });
+    this.panes.set(paneId, { key, unnamedKey, at: this.now(), where, sig: sameSession ? current.sig : null, unread: same ? current.unread : 0, summary: same ? current.summary : null, metadata: sameSession ? current.metadata : null, context: sameSession ? current.context : null });
     if (current && !same && current.summary !== null) this.deps.onChange(paneId, null);
     if (current && !sameSession && current.context !== null) this.deps.onContext?.(paneId, null);
   }

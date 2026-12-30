@@ -31,6 +31,22 @@ describe("Claude Code reply preview", () => {
     expect(next?.tail?.endsWith("🌿 grows")).toBe(true);
   });
 
+  it.each(["Running 1 shell command…", "Running 2 shell commands… · 12s", "Reading 3 files… · 1m 2s", "Ran 1 shell command",
+    "Searched for 2 patterns, read 1 file, ran 4 shell commands", "Searching for 1 pattern, reading 2 files…"])("reads no reply from a tool group, whether its blinking dot is drawn or not: %s", group => {
+    const reply = ["● All 390 rows survived.", "  Now the front end.", ""];
+    expect(claudePreviewScreen(wide(...reply, "● " + group))).toBeNull();
+    expect(claudePreviewScreen(wide(...reply, "  " + group))).toBeNull();
+  });
+
+  it("keeps a reply that only talks about running something", () => {
+    expect(claudePreviewScreen(wide("● Running the tests now."))).toBe("Running the tests now.");
+    expect(claudePreviewScreen(wide("● I will begin by", "  Running 1 shell command…"))).toBe("I will begin by\nRunning 1 shell command…");
+    expect(claudePreviewScreen(wide("● Done.", "", "  Ran 3 checks: all passed."))).toBe("Done.\n\nRan 3 checks: all passed.");
+    expect(claudePreviewScreen(wide("● Done.", "", "  Ran 3 checks"))).toBe("Done.\n\nRan 3 checks");
+    expect(claudePreviewScreen(wide("● Done.", "", "  Read 2 files, ran 3 checks"))).toBe("Done.\n\nRead 2 files, ran 3 checks");
+    expect(claudePreviewScreen(wide("● Running the tests now…"))).toBe("Running the tests now…");
+  });
+
   it("takes just the block still growing above the spinner", () => {
     const screen = wide("❯ First question", "● First answer.", "❯ Next question", "",
       "● Amberlake opens beside a long and quiet valley where the westbound train pauses every morning. The first platform",

@@ -297,6 +297,16 @@ async function ownedClaudeStore(path: string): Promise<boolean> {
   return root.isDirectory() && (root.uid === 0 || ownUid(root.uid));
 }
 
+/**
+ * `projects` right beneath the store's root may be the user's own link too: transcripts kept on another disk. Unlike
+ * the root's, its directory must be the user's own, and no link further down is taken.
+ */
+async function ownedClaudeProjects(path: string): Promise<boolean> {
+  const info = await lstat(path);
+  if (!info.isSymbolicLink()) return info.isDirectory() && ownUid(info.uid);
+  return ownUid(info.uid) && await ownedClaudeDirectory(await realpath(path));
+}
+
 async function trustedClaudeHomeAncestors(home: string): Promise<boolean> {
   const ancestors: string[] = [];
   for (let dir = dirname(home); ; dir = dirname(dir)) {
@@ -311,12 +321,15 @@ async function trustedClaudeHomeAncestors(home: string): Promise<boolean> {
 }
 
 export async function ownedClaudeFile(path: string): Promise<boolean> {
-  // Inspect the implicit store and each directory beneath it without following links below the root.
+  // Inspect the implicit store and each directory beneath it without following links below the root's `projects`.
   const parents: string[] = [];
   for (let parent = dirname(path); dirname(parent) !== parent; parent = dirname(parent)) {
     parents.push(parent);
     if (basename(parent) !== ".claude") continue;
-    for (const dir of parents.reverse()) if (!await (dir === parent ? ownedClaudeStore : ownedClaudeDirectory)(dir)) return false;
+    const projects = join(parent, "projects");
+    for (const dir of parents.reverse()) {
+      if (!await (dir === parent ? ownedClaudeStore : dir === projects ? ownedClaudeProjects : ownedClaudeDirectory)(dir)) return false;
+    }
     break;
   }
   const info = await lstat(path);
@@ -339,13 +352,28 @@ async function heldInStore(path: string, identity: string): Promise<boolean> {
   const held: Held[] = [];
   try {
     // walked as the open by path walked it, a folder it may search but not list (a volume's 0711 root) passed. Only
-    // the user's link is resolved, as ownedClaudeStore resolves it: Bun's realpath asks more than the walk (Linux's
-    // /proc/self/fd, and on macOS a folder it may read)
-    const named = (await lstat(root)).isSymbolicLink() ? await realpath(root) : root;
+    // the user's links are resolved, as ownedClaudeStore and ownedClaudeProjects resolve them: Bun's realpath asks more
+    // than the walk (Linux's /proc/self/fd, and on macOS a folder it may read)
+    let named = (await lstat(root)).isSymbolicLink() ? await realpath(root) : root;
+    // a linked `projects` is where the walk begins, and its directory must be the user's own
+    const link = join(named, "projects");
+    const projects = folders[0] === "projects" ? await lstat(link, { bigint: true }) : null;
+    const linked = projects?.isSymbolicLink() === true;
+    if (linked) {
+      if (!ownUid(projects.uid)) return false;
+      // Resolve the observed target independently of the link. A rename and restore can
+      // happen within a single filesystem timestamp tick.
+      const target = await readlink(link);
+      named = await realpath(nodePath.resolve(dirname(link), target));
+      if (await realpath(link) !== named || await readlink(link) !== target) return false;
+      const now = await lstat(link, { bigint: true });
+      if (now.dev !== projects.dev || now.ino !== projects.ino || now.ctimeNs !== projects.ctimeNs) return false;
+      folders.shift();
+    }
     let at = openHeldDirectory(named, true);
     held.push(at);
     const owner = at.stat().uid!;
-    if (owner !== 0n && !ownUid(owner)) return false;
+    if (!ownUid(owner) && (linked || owner !== 0n)) return false;
     // where nothing can be walked (Linux with no procfs) the file stands as its checks by path found it, as before
     // the walk, rather than no lookup ever ending
     if (!heldWalkable(at)) return true;

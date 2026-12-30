@@ -1173,6 +1173,65 @@ describe("CLAUDE_CONFIG_DIR", () => {
     }
   });
 
+  it.skipIf(process.platform === "win32")("reads transcripts whose projects folder is the user's own link to their own directory", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "ovis-claude-projects-")));
+    const store = join(home, ".claude");
+    const projects = join(store, "projects");
+    const target = join(home, "fast", "projects");
+    const cwd = join(home, "project");
+    const folder = claudeProjectDir(cwd);
+    const transcript = join(projects, folder, `${SESSION}.jsonl`);
+    const aside = join(home, "aside");
+    mkdirSync(store);
+    mkdirSync(join(target, folder), { recursive: true });
+    writeFileSync(join(target, folder, `${SESSION}.jsonl`), '{"type":"user"}\n');
+    symlinkSync(target, projects, "dir");
+    const own = process.getuid!();
+    const owners = new Map<string, number>();
+    const original = fsPromises.lstat;
+    const ownership = spyOn(fsPromises, "lstat").mockImplementation((async (path: string, options?: unknown) => {
+      const info = await Reflect.apply(original, fsPromises, [path, options]);
+      const uid = owners.get(path);
+      if (uid !== undefined) info.uid = typeof info.uid === "bigint" ? BigInt(uid) : uid;
+      return info;
+    }) as typeof original);
+    const lookup = async () => { forgetClaudeSessions(); return await claudeTranscriptFile(home, SESSION, [cwd], store); };
+    try {
+      const { dev, ino } = statSync(transcript, { bigint: true });
+      const proofs = new Map<string, string>();
+      expect(await claudeTranscriptFile(home, SESSION, [cwd], store, null, proofs)).toBe(transcript);
+      expect(proofs.get(transcript)).toBe(`${dev}:${ino}`);
+      // another user's link, and a directory that is another user's or root's, are refused
+      for (const [path, uid] of [[projects, own + 1], [target, own + 1], [target, 0]] as const) {
+        if (uid === own) continue;
+        owners.set(path, uid);
+        expect(await lookup()).toBeNull();
+        owners.delete(path);
+      }
+      expect(await lookup()).toBe(transcript);
+      // nor a directory that turns out to be root's once it is held open (as root that is the user's own)
+      const [fstat, held] = [fsSync.fstatSync, statSync(target, { bigint: true }).ino];
+      const opened = spyOn(fsSync, "fstatSync").mockImplementation(((...args: Parameters<typeof fstat>) => {
+        const info = Reflect.apply(fstat, fsSync, args) as unknown as { ino: bigint | number; uid: bigint | number };
+        if (BigInt(info.ino) === held) info.uid = typeof info.uid === "bigint" ? 0n : 0;
+        return info;
+      }) as unknown as typeof fstat);
+      try { if (own !== 0) await expect(lookup()).rejects.toBeInstanceOf(ConversationReadPending); } finally { opened.mockRestore(); }
+      // no link further down is taken: neither a project's folder nor the transcript itself
+      for (const beneath of [join(target, folder), join(target, folder, `${SESSION}.jsonl`)]) {
+        renameSync(beneath, aside);
+        symlinkSync(aside, beneath);
+        expect(await lookup()).toBeNull();
+        rmSync(beneath);
+        renameSync(aside, beneath);
+      }
+      expect(await lookup()).toBe(transcript);
+    } finally {
+      ownership.mockRestore(); forgetClaudeSessions();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === "win32").each(["directory", "link"])("reads a store whose root is a mounted volume root owns (%s)", async (kind) => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "ovis-claude-volume-")));
     const paneHome = join(home, "pane-home");
@@ -1335,9 +1394,43 @@ describe("CLAUDE_CONFIG_DIR", () => {
       const proofs = new Map<string, string>();
       expect(await claudeTranscriptFile(home, SESSION, [cwd], store, null, proofs)).toBe(path);
       expect(proofs.get(path)).toBe(`${dev}:${ino}`);
-      // a link left there names no path either: with no proof, the chat's reader would follow it
+      // a link left there names no path either: with no proof, the chat's reader would follow it. Another user's in the
+      // place of `projects`, and any in the place of a folder beneath it
       opened!.mockRestore();
+      const lstat = fsPromises.lstat;
+      using _ownership = spyOn(fsPromises, "lstat").mockImplementation((async (at: string, options?: unknown) => {
+        const info = await Reflect.apply(lstat, fsPromises, [at, options]);
+        if (info.isSymbolicLink()) info.uid = typeof info.uid === "bigint" ? info.uid + 1n : info.uid + 1;
+        return info;
+      }) as typeof lstat);
       around(path, 1, out, () => {});
+      await expect(claudeTranscriptFile(home, SESSION, [cwd], store)).rejects.toBeInstanceOf(ConversationReadPending);
+      back();
+      _ownership.mockRestore();
+      opened!.mockRestore();
+      around(path, 1, swap(join("projects", claudeProjectDir(cwd))).out, () => {});
+      await expect(claudeTranscriptFile(home, SESSION, [cwd], store)).rejects.toBeInstanceOf(ConversationReadPending);
+    });
+
+    it("proves no transcript through a link that took the place of the user's own `projects` link", async () => {
+      const cwd = join(home, "project");
+      const target = join(home, "fast");
+      for (const root of [target, join(outside, "projects")]) {
+        mkdirSync(join(root, claudeProjectDir(cwd)), { recursive: true });
+        writeFileSync(join(root, claudeProjectDir(cwd), `${SESSION}.jsonl`), '{"type":"user"}\n');
+      }
+      const projects = join(store, "projects");
+      symlinkSync(target, projects, "dir");
+      const path = join(projects, claudeProjectDir(cwd), `${SESSION}.jsonl`);
+      // there while the transcript is opened and while the link is resolved, and gone at each look at its owner
+      const { out, back } = swap("projects");
+      around(path, Infinity, out, back);
+      const realpath = fsPromises.realpath;
+      using _resolved = spyOn(fsPromises, "realpath").mockImplementation((async (...args: Parameters<typeof realpath>) => {
+        if (args[0] !== projects) return Reflect.apply(realpath, fsPromises, args);
+        out();
+        try { return await Reflect.apply(realpath, fsPromises, args); } finally { back(); }
+      }) as typeof realpath);
       await expect(claudeTranscriptFile(home, SESSION, [cwd], store)).rejects.toBeInstanceOf(ConversationReadPending);
     });
 

@@ -1033,9 +1033,12 @@ function claudeSubagentStateCore(parentPath: string, live: boolean, now: number,
   };
   const unresolved = () => sources.some((source) => [...source.launches].some(([id, launch]) => endOf(id, launch, source) === undefined && !(launch.at <= (halts.get(source) ?? -Infinity))));
   const historyNeeded = parent !== null && parent.windowed && unresolved();
-  const needed = () => new Set(sources.flatMap((source) => [...source.launches].filter(([id, launch]) => endOf(id, launch, source) === undefined).map(([id]) => id)));
-  const evidence = historyNeeded ? history === undefined ? commandHistory(parentPath, parent!.historyLimit, true, needed()) : history : null;
-  const wanted = needed();
+  // Reused command IDs need only the endings from their earliest outstanding launch.
+  const wanted = new Map<string, number>();
+  for (const source of sources) for (const [id, launch] of source.launches) {
+    if (endOf(id, launch, source) === undefined) wanted.set(id, Math.min(launch.at, wanted.get(id) ?? Infinity));
+  }
+  const evidence = historyNeeded ? history === undefined ? commandHistory(parentPath, parent!.historyLimit, true, wanted) : history : null;
   const current = evidence !== null && parent !== null && evidence.version.size === parent.version.size && evidence.version.mtimeMs === parent.version.mtimeMs;
   const told = evidence === null || parent === null || !sameHistory(evidence.version, parent.version) ? null
     : current ? evidence.ends : vouchedEnds(parentPath, parent.version.id, evidence.ends.filter((end) => wanted.has(end.id)));

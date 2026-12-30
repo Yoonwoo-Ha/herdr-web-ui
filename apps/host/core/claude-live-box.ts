@@ -11,14 +11,14 @@ import { capabilities } from "../runtime/capabilities.ts";
 import { claudeProcesses } from "../agents/claude/transcript-claude.ts";
 import { paneProcessRoots } from "../panes/transcript-paths.ts";
 import { claudeForegroundWaiting, claudeRestoredPaste } from "../agents/claude/claude-store.ts";
-import { claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudePasteCut, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudeFoldedPasteMatches, claudePasteCut, claudePasteMatches, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { heldCandidate, lastChatSubmitted } from "../panes/command-sends.ts";
 import { parseInteractivePrompt } from "../panes/prompt-read.ts";
 import { registry } from "../dialogs/registry.ts";
 import { CLAUDE_REWIND_OPEN_MESSAGE } from "../dialogs/claude.ts";
 import type { PendingIdentity } from "../panes/pending-input.ts";
 import { claudeBox, claudeBoxHolds, claudeBoxWords, claudeTallRead, type ClaudeInput } from "./claude-box.ts";
-import { type ClaudeBox, claudeCheckSays, type ClaudeInputLook, claudeLookSays, type ClaudeRedraw } from "./claude-redraw.ts";
+import { type ClaudeBox, claudeCheckSays, type ClaudeInputLook, claudeLookSays, type ClaudeRedraw, RedrawWait } from "./claude-redraw.ts";
 import { withFinalConfirm } from "./target-guard.ts";
 import { maskedPrompt } from "./masked-prompt.ts";
 
@@ -226,7 +226,16 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
     if (!withheld && claudeInputEmpty(...now)) return;
     throw new InputDraftError(claudeClearableDraft(...now), undefined, claudeSendAnywayBox(now[0]), claudeRefusalMessage(now[0]));
   };
-  const [live, colors] = await claudeBoxReads(paneId);
+  let [live, colors] = await claudeBoxReads(paneId);
+  // A working Claude still shows the chat's last message for a moment after its Enter, and can put its own grey words there
+  // between the two reads, which then prove nothing. Only those are looked at again: a known draft is refused at once.
+  if (working) await new RedrawWait().passes(async () => {
+    const left = sent !== null && (claudePasteMatches(live, sent) || claudeFoldedPasteMatches(live, sent));
+    if (!claudeInputDraft(live, colors) || !(left || (colors === null && claudeBox(live, null, undefined) === "words"))) return "ready";
+    [live, colors] = await claudeBoxReads(paneId);
+    return "redrawing";
+  }, () => allowed() && Date.now() < deadline);
+  if (refused !== undefined) throw refused;
   if (!claudeInputDraft(live, colors)) return;
   const box = claudeDraftRows(live);
   const typed = claudeRestoredDraft(live, colors, sent, true) !== null;

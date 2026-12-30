@@ -217,7 +217,7 @@ it("tells the ends it read at once while the transcript only grows, before any c
   await waitCommandHistory(s.path, limit);
   appendFileSync(s.path, notice("next"));
   expect(commandHistory(s.path, limit, false)).toMatchObject({ complete: true, ends: [{ id: "same" }] });
-  expect(commandHistory(s.path, limit, false, new Set(["other"]))!.ends).toEqual([]);
+  expect(commandHistory(s.path, limit, false, new Map([["other", 0]]))!.ends).toEqual([]);
 });
 
 it("shares accepted notice and successful TaskStop semantics without accepting quoted output", async () => {
@@ -1646,6 +1646,22 @@ describe("incremental state machine parity and I/O (#5607)", () => {
     expect(commandHistory(s.path, limit, false)!.ends.map((end) => end.id)).toEqual(["updated"]);
   }, 10_000);
 
+  it("keeps the end of a command still asked for when more than 5000 others end before the limit", async () => {
+    const s = fixture();
+    const old = Math.floor(Date.now() / 1000) - 60;
+    let body = notice("reused") + notice("asked-for");
+    for (let i = 0; i < 6000; i++) body += notice(`other-${i}`);
+    writeFileSync(s.path, body);
+    utimesSync(s.path, old, old);
+    const limit = s.limit();
+    // the caller names the commands it has not seen end, as claudeSubagentState does
+    commandHistory(s.path, limit, true, new Map([["asked-for", 0], ["reused", Date.parse("2026-10-02T00:00:00Z")]]));
+    expect(await waitCommandHistory(s.path, limit, 10_000)).toMatchObject({ complete: true });
+    const found = commandHistory(s.path, limit, false, new Map([["asked-for", 0], ["reused", Date.parse("2026-10-02T00:00:00Z")]]));
+    expect(found).toMatchObject({ complete: true });
+    expect(found!.ends.map((end) => end.id)).toEqual(["asked-for"]);
+  }, 15_000);
+
   it("retains completions inside the requested limit even after >5000 terminal records append past it (#5607)", async () => {
     const s = fixture();
     const old = Math.floor(Date.now() / 1000) - 60;
@@ -1659,7 +1675,7 @@ describe("incremental state machine parity and I/O (#5607)", () => {
     appendFileSync(s.path, burst);
     commandHistory(s.path, limit, true);
     await commandHistorySettled();
-    const after = commandHistory(s.path, limit, false, new Set(["prefix-keep"]));
+    const after = commandHistory(s.path, limit, false, new Map([["prefix-keep", 0]]));
     expect(after).not.toBeNull();
     expect(after!.complete).toBe(true);
     expect(after!.ends.map((end) => end.id)).toEqual(["prefix-keep"]);

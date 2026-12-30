@@ -504,6 +504,32 @@ describe("SessionPlans", () => {
     expect(plans.planOf(pane("p1", "claude", "s2"))).toBeNull();
   });
 
+  // GET /api/pane/plan asks with herdr-core's own row, which names no Claude session; the roster's row does.
+  it("keeps the roster's plan when a request asks with a row that names no session", async () => {
+    const s = claude();
+    s.create("One");
+    const plans = new SessionPlans({ claudePath: () => s.path, codexPath: async () => null, onChange: () => {} });
+    const named = pane("p1", "claude");
+    const { agent_session: _, ...unnamed } = named;
+    await plans.refresh([named]);
+    plans.poll();
+    if (!plans.known(unnamed)) await plans.ensure(unnamed, true);
+    expect(plans.planOf(unnamed)?.map((step) => step.label)).toEqual(["One"]);
+    expect(plans.known(named)).toBe(true);
+    expect(plans.summaryOf("p1")).toEqual({ done: 0, total: 1, current: null });
+  });
+
+  it("knows a row that names no session only in the same terminal and folder, and only for Claude", async () => {
+    const s = claude();
+    const plans = new SessionPlans({ claudePath: () => s.path, codexPath: async () => s.path, onChange: () => {} });
+    const { agent_session: _, ...unnamed } = pane("p1", "claude");
+    await plans.refresh([pane("p1", "claude"), pane("p2", "codex")]);
+    expect(plans.known(unnamed)).toBe(true);
+    expect(plans.known({ ...unnamed, terminal_id: "another" })).toBe(false);
+    expect(plans.known({ ...unnamed, cwd: "/other" })).toBe(false);
+    expect(plans.known({ ...unnamed, pane_id: "p2", agent: "codex" })).toBe(false);
+  });
+
   it("knows a pane's transcript only for the session it was found for", async () => {
     const f = file("rollout.jsonl");
     const plans = new SessionPlans({ claudePath: () => null, codexPath: async () => f.path, onChange: () => {} });
