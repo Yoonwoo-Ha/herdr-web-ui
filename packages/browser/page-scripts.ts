@@ -54,7 +54,8 @@ const HELPERS = String.raw`
   const nameOf = (element) => {
     const button = element.type === "submit" || element.type === "button";
     const said = element.getAttribute("aria-label") ?? (element.labels && element.labels[0] ? element.labels[0].innerText : null)
-      ?? (element.innerText || element.placeholder || (button ? element.value : "") || element.getAttribute("title") || element.getAttribute("alt") || "");
+      ?? (element.innerText || element.placeholder || (button ? element.value : "") || (element.localName === "svg" && element.querySelector("title")?.textContent) || element.getAttribute("title") || element.getAttribute("alt")
+        || (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || "").join(" "));
     return said.replace(/\s+/g, " ").trim().slice(0, 80);
   };
 `;
@@ -88,7 +89,50 @@ const FACTS = String.raw`
 /** So many boxes of what is in view are told of a whole page, looked for among so many elements. */
 const MOST_SEEN = 8, MOST_WALKED = 3_000;
 
-const QUERY = "a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=''], [contenteditable=true]";
+/**
+ * What is a control by what it is, or by the role that the page gives it, in the order in which they are told of where there are too
+ * many: a long list that is open takes the place of no button. One that only holds others, as a listbox does, is none.
+ */
+const CONTROLS = [
+  "a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=''], [contenteditable=true]",
+  "[role=radio], [role=switch], [role=combobox], [role=menuitemcheckbox], [role=menuitemradio], [role=searchbox], [role=textbox], [role=spinbutton], [role=slider]",
+  "[role=option]",
+];
+
+/** So many elements are asked whether they may be controls that the page does not call so. */
+const MOST_ASKED = 20_000;
+/**
+ * `hintsBeside` the controls: what can be clicked by no more than a sign of it, as a span with the hand of the mouse. The hand is
+ * handed down to all that stands in such an element, so only the outermost has it of its own. What holds another control is left
+ * out, as a card around its link: a click on its middle may press that one.
+ */
+const HINTS = String.raw`
+  const hintsBeside = (controls) => {
+    const known = new Set(controls), around = new Set(), hints = [];
+    const surround = (element) => { for (let at = element.parentElement; at !== null && !around.has(at); at = at.parentElement) around.add(at); };
+    controls.forEach(surround);
+    const LIST = "ul, ol, menu, table, thead, tbody", hand = (style) => /pointer$/.test(style.cursor), scrolls = (style) => /auto|scroll/.test(style.overflowX + style.overflowY);
+    const signed = (element, style) => element.matches("a:not([href]), [onclick], [role=treeitem]")
+      || (element.matches("[tabindex]:not([tabindex^='-']):is(:not([role]), [role=gridcell], [role=listbox])") && !scrolls(style));
+    // each with whether the hand that it has is that of what it stands in; the next one is the last
+    const next = [], into = (element, handed) => { for (let at = element.children.length - 1; at >= 0; at -= 1) next.push([element.children[at], handed]); };
+    into(root, hand(getComputedStyle(root)) && !root.matches(LIST));
+    for (let left = ${MOST_ASKED}; next.length > 0 && left > 0; left -= 1) {
+      const [element, handed] = next.pop();
+      if (known.has(element)) continue;
+      const style = getComputedStyle(element);
+      if (style.display === "none") continue;
+      const has = hand(style), list = element.matches(LIST), its = has && !handed && !list && drawn(element);
+      const may = its || (!list && signed(element, style) && drawn(element)), named = may && nameOf(element) !== "";
+      // what has no name leaves the hand to a picture in it that has one; and what a picture is drawn of is no control
+      if (element.localName !== "svg") into(element, has && (handed || (its && named)));
+      // a label is told of by its field, where that can be seen
+      if (named && !around.has(element) && !known.has(element.control)) hints.push(element);
+    }
+    hints.forEach(surround);
+    return hints.filter((element) => !around.has(element));
+  };
+`;
 
 /**
  * The page's text and the elements that can be clicked or typed into, under `selector` or the whole body. Its `facts` are for
@@ -106,8 +150,23 @@ export const readPageScript = script("read", z.tuple([z.nullable(words), count, 
     const style = getComputedStyle(element);
     return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
   };
-  const elements = [...root.querySelectorAll(${JSON.stringify(QUERY)})].filter(shown).map((element) => [element, selectorOf(element)])
-    .filter(([, selector]) => selector.length <= ${MAX_SELECTOR}).slice(0, ${maxElements}).map(([element, selector]) => {
+  // a page may draw a field of its own over a transparent one, which hears the click; what else is transparent is not there for now
+  const drawn = (element) => shown(element) && element.checkVisibility({ opacityProperty: true });
+  ${HINTS}
+  const controls = [...root.querySelectorAll(${JSON.stringify(CONTROLS.join(", "))})].filter((element) => element.matches(${JSON.stringify(CONTROLS[0])}) ? shown(element) : drawn(element)), told = [];
+  const tell = (some) => {
+    for (const element of some) {
+      if (told.length >= ${maxElements}) return;
+      const selector = selectorOf(element);
+      if (selector.length <= ${MAX_SELECTOR}) told.push([element, selector]);
+    }
+  };
+  const ranks = ${JSON.stringify(CONTROLS)}, ranked = ranks.map(() => []);
+  for (const element of controls) ranked[ranks.findIndex((rank) => element.matches(rank))].push(element);
+  ranked.forEach(tell);
+  // a hint takes the place of no control
+  if (told.length < ${maxElements}) tell(hintsBeside(controls));
+  const elements = told.sort(([one], [other]) => one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1).map(([element, selector]) => {
     const found = { selector, tag: element.tagName.toLowerCase(), name: nameOf(element) };
     const role = element.getAttribute("role"), type = element.getAttribute("type");
     if (role !== null) found.role = role;
