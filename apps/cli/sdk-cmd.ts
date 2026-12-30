@@ -40,6 +40,11 @@ export interface SdkCommandDeps {
   readonly signal?: AbortSignal;
   /** The Ovis this command belongs to (apps/cli/plugin-port.ts commandServer), asked when neither --url nor OVIS_URL names one. */
   readonly ownHost?: () => Promise<string>;
+  /**
+   * The token in that Ovis's own settings, asked only for the host `ownHost` found and where the caller gives no
+   * credential, and whether the server this account started is the one at an address (plugin-record.ts provedServerAt).
+   */
+  readonly ownToken?: { readonly value: () => string | undefined; readonly provedAt: (url: string) => boolean };
 }
 
 /** The `--restart-wait SECONDS` of a command: how long its calls wait for an Ovis that restarts, 0 for the error at once. */
@@ -54,13 +59,14 @@ export function parseRestartWait(value: string): number {
 /**
  * The client of a command. With neither --url nor OVIS_URL, its host is its own Ovis (`ownHost`, as `ovis status` finds
  * it); where a host is named, nothing local is looked up, so a settings file that cannot be read never stops it, and the
- * ambient host stays OVIS_URL or the loopback default. A host a command found
- * (PORT, the port a start kept, the default) is sent the environment's token only after it answered as an Ovis, asked as
- * `ovis status` asks it (bridgeHealth) with no token, no proxy and no redirect, and the requests then go to it the same
- * direct way. It is asked before the client is handed out and, while it has not answered so, again before each request
- * and each socket: a command starts with Ovis down, and its requests fail until
- * Ovis answers, with host_unverified. A request that fails to reach it, and a socket
- * to it that closes or fails, has it asked again. A shape check, not a proof: it keeps the token from another program on
+ * ambient host stays OVIS_URL or the loopback default. A host a command found (PORT, the port a start kept, the
+ * default) is sent a token only after it answered as an Ovis, asked as `ovis status` asks it (bridgeHealth) with no
+ * token, no proxy and no redirect, and the requests then go to it the same direct way. The token is the environment's,
+ * or else the one in its own settings (`ownToken`), which also needs the host to be the server this account recorded.
+ * The host is asked before the client is handed out and, while it has not answered so, again before each request and
+ * each socket: a command starts with Ovis down, and its requests fail until Ovis answers, with host_unverified. A
+ * request that fails to reach it, and a socket to it that closes or fails, has it asked again. For the environment's
+ * token this is a shape check, not a proof: it keeps the token from another program on
  * a port named by mistake, not from one that answers as an Ovis, nor from one that took the port between two requests.
  *
  * A call that loses its Ovis waits for it at the same address (packages/sdk/restart.ts), for `restartWaitMs` where the
@@ -70,9 +76,14 @@ export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommand
   const env = deps.env ?? process.env;
   const named = flags.url !== undefined || (env["OVIS_URL"]?.trim() ?? "") !== "";
   const host = named ? undefined : await deps.ownHost?.();
+  const resolved = resolveOvisConnection(flags, env, host);
+  // a terminal of this Ovis is never handed its token, so a command run there takes it from where the server reads it
+  const held = !named && resolved.token === undefined && resolved.deviceToken === undefined ? deps.ownToken?.value() : undefined;
+  // as it stands: the server compares it exactly, spaces included
+  const ownToken = held?.trim() ? held : undefined;
   // the name the host's remote action log records for this command (docs/remote-audit.md)
   const connection: OvisClientHttpOptions = {
-    ...resolveOvisConnection(flags, env, host), ...(caller === undefined ? {} : { client: caller }),
+    ...resolved, ...(ownToken ? { token: ownToken } : {}), ...(caller === undefined ? {} : { client: caller }),
     ...(restartWaitMs === undefined ? {} : { restartWaitMs }),
     onRestartWait: ({ url, waitMs }) => {
       (deps.stderr ?? ((text: string) => { process.stderr.write(text); }))(
@@ -87,25 +98,34 @@ export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommand
   const transport = createHttpTransport(connection);
   const direct = (init?: RequestInit) => ({ ...init, proxy: false, redirect: "error" as const });
   const { bridgeAnswer } = await import("./plugin-server.ts");
-  let last: Awaited<ReturnType<typeof bridgeAnswer>> = null;
+  // `unproved`: an Ovis answered, but not the recorded server the settings' token is for
+  let last: Awaited<ReturnType<typeof bridgeAnswer>> | "unproved" = null;
   const barred = () => last === "barred" ? networkForbidden(transport.baseUrl) : null;
   const unverified = () => barred() ?? new OvisError({
     kind: "unreachable",
     code: "host_unverified",
-    message: `Nothing answered as an Ovis at ${transport.baseUrl}, so the token was not sent there.`,
-    hint: "Start or update Ovis, or name its host with --url or OVIS_URL.",
+    ...(last === "unproved" ? {
+      message: `The Ovis at ${transport.baseUrl} is not the one this account started, so its settings' token was not sent there.`,
+      hint: "Restart Ovis, or set OVIS_TOKEN for this command.",
+    } : {
+      message: `Nothing answered as an Ovis at ${transport.baseUrl}, so the token was not sent there.`,
+      hint: "Start or update Ovis, or name its host with --url or OVIS_URL.",
+    }),
     // another program holds the port: no restart of Ovis to wait for (packages/sdk/transport.ts awayAtAddress)
-    ...(last === "stranger" ? { details: { answered: true } } : {}),
+    ...(last === "stranger" || last === "unproved" ? { details: { answered: true } } : {}),
   });
   let verified = false;
   let asking: Promise<boolean> | null = null;
+  // a record that a stop removes as it is read proves nothing, and is asked for again
+  const proved = () => { try { return !ownToken || deps.ownToken?.provedAt(connection.url) === true; } catch { return false; } };
   const ask = (): Promise<boolean> => {
     if (asking !== null) return asking;
     const asked = bridgeAnswer(transport.baseUrl ?? connection.url, direct()).then((answer) => {
-      const ovis = answer !== null && typeof answer !== "string";
+      const answered = answer !== null && typeof answer !== "string";
+      const ovis = answered && proved();
       if (asking === asked) {
         verified = ovis;
-        last = answer;
+        last = answered && !ovis ? "unproved" : answer;
         if (!verified) asking = null;
       }
       return ovis;
@@ -113,12 +133,17 @@ export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommand
     return asking = asked;
   };
   const lost = () => { verified = false; asking = null; };
+  // the settings' token goes out only while the recorded server lives: one that ended since the last request is asked for again
+  const still = () => {
+    if (verified && !proved()) lost();
+    return verified;
+  };
   // answered before the client is handed out, so its first socket does not wait; no answer is no failure here: the first
   // request asks again, so a command still starts while Ovis is down
   await ask();
   const listener = {
-    now: async () => { if (!verified && !await ask()) throw unverified(); },
-    open: (path: string) => socketOnceAnswered(verified ? Promise.resolve(true) : ask(), () => transport.openSocket(path), lost, barred),
+    now: async () => { if (!still() && !await ask()) throw unverified(); },
+    open: (path: string) => socketOnceAnswered(still() ? Promise.resolve(true) : ask(), () => transport.openSocket(path), lost, barred),
     lost,
   };
   return createOvisClient({

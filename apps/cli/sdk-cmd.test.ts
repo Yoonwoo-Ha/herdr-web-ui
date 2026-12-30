@@ -9,7 +9,7 @@ import { HAND_OVER } from "../../packages/protocol/browser-control.ts";
 import { EXPECTED_PASSIVE_READ_ONLY_TOOLS, makeFakeClient } from "../../packages/sdk/client.fixture.ts";
 import { mcpHelp } from "./mcp-server.ts";
 import { parseCommand } from "./plugin-cli.ts";
-import { DEFAULT_OVIS_URL, resolveOvisConnection, runSdkCommand, sdkHelp, type SdkCommandDeps } from "./sdk-cmd.ts";
+import { commandClient, DEFAULT_OVIS_URL, resolveOvisConnection, runSdkCommand, sdkHelp, type SdkCommandDeps } from "./sdk-cmd.ts";
 
 interface CapturedRun {
   readonly code: number;
@@ -140,6 +140,36 @@ describe("ovis sdk CLI", () => {
     const own = await runCaptured(["call", "workspaces.list"], { createClient, ownHost: async () => "http://127.0.0.1:4192" });
     expect(own.code, own.stderr).toBe(0);
     expect(urls).toEqual(["http://127.0.0.1:4190", "http://127.0.0.1:4191", "http://127.0.0.1:4192"]);
+  });
+
+  it("sends the settings' token to a socket or request only while the server it is for is still the recorded one", async () => {
+    const sent: (string | null)[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+      sent.push(request.headers.get("authorization"));
+      return Response.json(new URL(request.url).pathname === "/api/health"
+        ? { ok: true, auth: { required: false, authenticated: true }, bridge_protocol: 1, web_ui: { boot_id: "boot-1" } }
+        : { snapshot: { protocol: 22, version: "1", workspaces: [], tabs: [], panes: [], agents: [], layouts: [] } });
+    } });
+    try {
+      let recorded = true;
+      const client = await commandClient({}, { env: {}, ownHost: async () => server.url.origin, ownToken: { value: () => "SETTINGS", provedAt: () => recorded } });
+      await client.workspaces.list();
+      expect(sent.splice(0)).toEqual([null, "Bearer SETTINGS"]);
+      recorded = false;
+      await expect(client.workspaces.list()).rejects.toMatchObject({ code: "host_unverified" });
+      expect(sent.splice(0)).toEqual([null]);
+      await client.close();
+      // a stop removes the record as it is read: no proof then, and asked for again by the next request
+      let gone = true;
+      const again = await commandClient({}, { env: {}, ownHost: async () => server.url.origin,
+        ownToken: { value: () => "SETTINGS", provedAt: () => { if (gone) throw new Error("ENOENT: server.pid"); return true; } } });
+      await expect(again.workspaces.list()).rejects.toMatchObject({ code: "host_unverified" });
+      gone = false;
+      sent.length = 0;
+      await again.workspaces.list();
+      expect(sent).toEqual([null, "Bearer SETTINGS"]);
+      await again.close();
+    } finally { await server.stop(true); }
   });
 
   it("prints help for top-level and subcommands", async () => {

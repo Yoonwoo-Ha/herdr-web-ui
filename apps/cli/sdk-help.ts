@@ -88,7 +88,7 @@ export function sdkHelp(subcommand?: string): string {
         "",
         "Environment:",
         `  OVIS_URL           Target Ovis host URL (default: the Ovis the ovis command belongs to, else ${DEFAULT_OVIS_URL})`,
-        "  OVIS_TOKEN         Bearer token for Ovis host authentication",
+        "  OVIS_TOKEN         Bearer token for Ovis host authentication (default: the token in that Ovis's own settings)",
         "  OVIS_DEVICE_TOKEN  Device token fallback when OVIS_TOKEN is unset",
         "",
       ].join("\n");

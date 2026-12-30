@@ -47,7 +47,7 @@ import { adoptLegacyEnv, logRenamed } from "../host/platform/legacy-env.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../host/routes/static.ts";
 import { herdrStateDir } from "./plugin-state.ts";
 import { followSavedPort, GIVEN_STATE_DIR_VARIABLE, LOG_FILE, movePort, origin, OWNER_FILE, PID_FILE, pidIn, port, runningStateDir, settleContext, settleRequestedStateDir, settleStateDir, STATE_DIR, warnShadowed } from "./plugin-context.ts";
-import { forgetServer, liveProcess, provedServer, recordedPid, recordedServer, takeTurn, writeRecord } from "./plugin-record.ts";
+import { forgetServer, liveProcess, provedServer, provedServerAt, recordedPid, recordedServer, takeTurn, writeRecord } from "./plugin-record.ts";
 import { type AppHealth, appHealth, bridgeHealth, health, healthError, noNetwork, profileRecord, serverFetch, type ShownDevice, stateDirWayOut } from "./plugin-server.ts";
 import { NO_NETWORK, NO_NETWORK_HINT } from "../../packages/sdk/no-network.ts";
 import { stop, stopDependencies, stopSpawned } from "./plugin-stop.ts";
@@ -70,6 +70,16 @@ async function runMcpCli(args: readonly string[], deps: McpCommandDeps = {}): Pr
   if (signalled) process.exit(code);
   return await exitAfterOutput(code);
 }
+/**
+ * The state dir of this plugin's server. Run by hand, without herdr's HERDR_PLUGIN_STATE_DIR: a server started from a
+ * checkout keeps its own dir while it runs; otherwise the dir herdr gives the plugin, where its startup hook wrote.
+ */
+function requestedStateDir(): string {
+  const own = ownDir(join(homedir(), ".local", "state"));
+  const plugins = join(herdrStateDir(process.env, platform(), homedir()), "plugins");
+  const managed = [PLUGIN_ID, LEGACY_PLUGIN_ID].map((id) => join(plugins, id)).find((dir) => existsSync(dir)) ?? join(plugins, PLUGIN_ID);
+  return process.env["HERDR_PLUGIN_STATE_DIR"] ?? (pidIn(join(own, "server.pid")) !== null || !existsSync(managed) ? own : managed);
+}
 if (early.kind === "help" && (words[0] === "sdk" || words[1] === "sdk" || words[0] === "mcp" || words[1] === "mcp")) {
   process.stdout.write(early.text);
   await exitAfterOutput(0);
@@ -77,23 +87,20 @@ if (early.kind === "help" && (words[0] === "sdk" || words[1] === "sdk" || words[
 if (early.kind === "run" && (early.command === "sdk" || early.command === "mcp")) {
   // the Ovis this command belongs to, as `ovis status` finds it, unless OVIS_URL or --url names another
   // the settings read over the environment as started, as `ovis status` reads them: a file's old name gives way only to a new name set before this run adopted the shell's old ones
-  const ownHost = async () => commandServer(process.env, () => readPluginSettings(startedWith, homedir()), homedir());
+  let read: ReturnType<typeof readPluginSettings> = {};
+  // read again for each connection: `ovis sdk follow` finds a server that restarted on another port, and its token with it
+  const ownHost = async () => commandServer(process.env, () => read = readPluginSettings(startedWith, homedir()), homedir());
+  const ownToken = { value: () => read["OVIS_TOKEN"], provedAt: (url: string) => { settleRequestedStateDir(requestedStateDir()); return provedServerAt(url); } };
   await exitAfterOutput(early.command === "sdk"
-    ? await (await import("./sdk-cmd.ts")).runSdkCommand(early.args, { ownHost })
-    : await runMcpCli(early.args, { ownHost }));
+    ? await (await import("./sdk-cmd.ts")).runSdkCommand(early.args, { ownHost, ownToken })
+    : await runMcpCli(early.args, { ownHost, ownToken }));
 }
 
 const CONFIG_DIR = pluginConfigDir(process.env, homedir());
 adoptLegacyConfig(CONFIG_DIR);
 logRenamed(renameLegacySettings(CONFIG_DIR, startedWith));
 const ROOT = resolve(process.env["HERDR_PLUGIN_ROOT"] ?? SERVER_ROOT);
-const DEFAULT_STATE_DIR = ownDir(join(homedir(), ".local", "state"));
-const HERDR_PLUGIN_STATE = join(herdrStateDir(process.env, platform(), homedir()), "plugins");
-const MANAGED_STATE_DIR = [PLUGIN_ID, LEGACY_PLUGIN_ID].map((id) => join(HERDR_PLUGIN_STATE, id)).find((dir) => existsSync(dir)) ?? join(HERDR_PLUGIN_STATE, PLUGIN_ID);
-// run by hand, without herdr's HERDR_PLUGIN_STATE_DIR: a server started from a checkout keeps its
-// own dir while it runs; otherwise the dir herdr gives the plugin, where its startup hook wrote
-const REQUESTED_STATE_DIR = process.env["HERDR_PLUGIN_STATE_DIR"]
-  ?? (pidIn(join(DEFAULT_STATE_DIR, "server.pid")) !== null || !existsSync(MANAGED_STATE_DIR) ? DEFAULT_STATE_DIR : MANAGED_STATE_DIR);
+const REQUESTED_STATE_DIR = requestedStateDir();
 settleRequestedStateDir(REQUESTED_STATE_DIR);
 /**
  * Without it a second start found the first one's server spawned but not on its port yet, spawned

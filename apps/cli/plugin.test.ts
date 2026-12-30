@@ -835,6 +835,19 @@ describe("starts at the same moment", () => {
   };
   const freePortNumber = async () => String(quietPort());
 
+  it("take a recorded server for the one of a URL on its port, a scheme's own port included, and on no other", () => {
+    const { server } = recordedSleeper(() => null);
+    try {
+      const proved = (port: number, url: string) => {
+        recordStarted(join(scratch, "state"), server.pid!, port);
+        const script = `import { settleRequestedStateDir } from ${JSON.stringify(join(import.meta.dir, "plugin-context.ts"))}; import { provedServerAt } from ${JSON.stringify(join(import.meta.dir, "plugin-record.ts"))}; settleRequestedStateDir(${JSON.stringify(join(scratch, "state"))}); console.log(provedServerAt(${JSON.stringify(url)}));`;
+        return Bun.spawnSync([process.execPath, "-e", script]).stdout.toString().trim();
+      };
+      expect([proved(80, "http://127.0.0.1:80"), proved(443, "https://127.0.0.1"), proved(7317, "http://127.0.0.1:7317")]).toEqual(["true", "true", "true"]);
+      expect([proved(7317, "http://127.0.0.1:80"), proved(80, "http://127.0.0.1:7317"), proved(80, "http://example.com")]).toEqual(["false", "false", "false"]);
+    } finally { process.kill(-server.pid!, "SIGKILL"); }
+  });
+
   it("leave a server an earlier start left running alone when it does not answer and its port is free", async () => {
     const { server, root } = recordedSleeper((pid) => { const reading = readProcessBirth(pid); return reading.state === "identified" ? reading.birth : null; });
     try {
@@ -1356,13 +1369,13 @@ describe("stop", () => {
   }, 30_000);
 });
 
-/** The pid and owner record a start writes for the server it spawned (the pid and its birth). */
-function recordStarted(dir: string, pid: number): void {
+/** The pid and owner record a start writes for the server it spawned (the pid and its birth, and the port where a test needs it). */
+function recordStarted(dir: string, pid: number, port?: number): void {
   const reading = readProcessBirth(pid);
   if (reading.state !== "identified") throw new Error(`no birth for ${pid}: ${reading.state}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "server.pid"), `${pid}\n`);
-  writeFileSync(join(dir, "server.owner"), JSON.stringify({ pid, birth: reading.birth }));
+  writeFileSync(join(dir, "server.owner"), JSON.stringify({ pid, birth: reading.birth, port }));
 }
 
 describe("the state dir when run by hand", () => {
@@ -1460,6 +1473,88 @@ describe("ovis sdk and ovis mcp in a terminal of an Ovis", () => {
       expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /api/session/passive Bearer SENTINEL_TOKEN"]);
     } finally { await stray.stop(true); await ovis.stop(true); }
   });
+
+  it("signs in with the token of its own Ovis's settings where the terminal holds none, and sends it nowhere else", async () => {
+    const sent: string[] = [];
+    const stray = hostAt("stray", 0, sent);
+    const ovis = hostAt("ovis", 0, sent);
+    const call = `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "workspaces.list", arguments: {} } })}\n`;
+    const none = { PORT: undefined, OVIS_TOKEN: undefined, OVIS_DEVICE_TOKEN: undefined, OVIS_URL: undefined };
+    const settings = (port: number | undefined) => writeFileSync(join(configDir, ".env"), `PORT=${port}\nOVIS_TOKEN=SETTINGS_TOKEN\n`);
+    const signedIn = (auth: string) => ["ovis /api/health?scope=bridge none", `ovis /api/session/passive ${auth}`];
+    try {
+      settings(ovis.port);
+      // an answer in Ovis's shape is not enough: with no record of this account's own server there, the token stays here
+      const record = (port: number | undefined) => recordStarted(join(scratch, "state"), process.pid, port);
+      const kept = async () => {
+        const { err } = await run("sdk", none, { args: LIST });
+        expect(JSON.parse(err).error).toMatchObject({ code: "host_unverified", message: expect.stringContaining("not the one this account started") });
+        expect(sent.splice(0).filter((line) => !line.endsWith(" none"))).toEqual([]);
+      };
+      await kept();
+      record(stray.port);
+      await kept();
+      record(ovis.port);
+      const ownerFile = join(scratch, "state", "server.owner");
+      writeFileSync(ownerFile, JSON.stringify({ ...JSON.parse(readFileSync(ownerFile, "utf8")), pid: process.pid + 1 }));
+      await kept();
+      record(ovis.port);
+
+      const sdk = await run("sdk", none, { args: LIST });
+      expect(sdk.exitCode, sdk.err).toBe(0);
+      expect(sent.splice(0)).toEqual(signedIn("Bearer SETTINGS_TOKEN"));
+      const mcp = await run("mcp", none, { stdin: call });
+      expect(JSON.parse(mcp.out).result.isError, mcp.out).toBeFalsy();
+      expect(sent.splice(0)).toEqual(signedIn("Bearer SETTINGS_TOKEN"));
+      expect(sdk.out + sdk.err + mcp.out + mcp.err).not.toContain("SETTINGS_TOKEN");
+
+      // sent as the settings hold it: the server compares it exactly
+      writeFileSync(join(configDir, ".env"), `PORT=${ovis.port}\nOVIS_TOKEN=" SPACED_TOKEN"\n`);
+      await run("sdk", none, { args: LIST });
+      expect(sent.splice(0)).toEqual(signedIn("Bearer  SPACED_TOKEN"));
+      settings(ovis.port);
+
+      // the caller's own credential comes first
+      await run("sdk", { ...none, OVIS_TOKEN: "SHELL_TOKEN" }, { args: LIST });
+      expect(sent.splice(0)).toEqual(signedIn("Bearer SHELL_TOKEN"));
+      await run("sdk", { ...none, OVIS_DEVICE_TOKEN: "SHELL_DEVICE" }, { args: LIST });
+      expect(sent.splice(0)).toEqual(signedIn("Device SHELL_DEVICE"));
+
+      // a host the caller names is not sent it, even at the same address
+      await run("sdk", { ...none, OVIS_URL: ovis.url.origin }, { args: LIST });
+      await run("sdk", none, { args: [...LIST, "--url", ovis.url.origin] });
+      expect(sent.splice(0)).toEqual(["ovis /api/session/passive none", "ovis /api/session/passive none"]);
+
+      // nor is another program on the port the settings name
+      settings(stray.port);
+      record(stray.port);
+      const refused = await run("sdk", none, { args: LIST });
+      expect(JSON.parse(refused.err).error.code).toBe("host_unverified");
+      expect(sent.filter((line) => !line.endsWith(" none"))).toEqual([]);
+    } finally { await stray.stop(true); await ovis.stop(true); }
+  }, 20_000);
+
+  it("has a running follow read the settings again: it finds its Ovis on another port, with the token of now", async () => {
+    const sent: string[] = [];
+    const settings = (port: number | undefined, token: string) => writeFileSync(join(configDir, ".env"), `PORT=${port}\nOVIS_TOKEN=${token}\n`);
+    // an Ovis on its way down: it takes the connection and gives no answer
+    let asked = 0;
+    const leaving = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket) { asked += 1; socket.end(); }, data() {} } });
+    settings(leaving.port, "OLD_TOKEN");
+    const child = launch("sdk", { PORT: undefined, OVIS_TOKEN: undefined, OVIS_DEVICE_TOKEN: undefined, OVIS_URL: undefined }, { args: ["follow", crypto.randomUUID()] });
+    let ovis: ReturnType<typeof hostAt> | undefined;
+    try {
+      const deadline = Date.now() + 10_000;
+      while (asked === 0 && Date.now() < deadline) await Bun.sleep(25);
+      expect(asked).toBeGreaterThan(0);
+      ovis = hostAt("ovis", 0, sent);
+      recordStarted(join(scratch, "state"), process.pid, ovis.port);
+      settings(ovis.port, "NEW_TOKEN");
+      while (!sent.some((line) => line.endsWith("Bearer NEW_TOKEN")) && Date.now() < deadline) await Bun.sleep(25);
+      expect(sent.join("\n")).toContain("Bearer NEW_TOKEN");
+      expect(sent.join("\n")).not.toContain("OLD_TOKEN");
+    } finally { leaving.stop(true); child.kill(); await child.exited; await ovis?.stop(true); }
+  }, 15_000);
 
   const LIST_CALL = { name: "workspaces.list", arguments: {} };
 

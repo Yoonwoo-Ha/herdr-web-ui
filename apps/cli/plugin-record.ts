@@ -62,6 +62,20 @@ export function provenServer(pid: number): boolean {
   } catch { return false; }
 }
 
+/**
+ * Whether the live process start recorded, by its pid and birth, is the server of `url`: a loopback address on the port
+ * recorded with it. The record is this account's own file, so another account's program on that port is never taken for it.
+ */
+export function provedServerAt(url: string): boolean {
+  const pid = recordedPid();
+  if (pid === null || liveProcess(pid) === false || !provenServer(pid)) return false;
+  try {
+    const { hostname, port, protocol } = new URL(url);
+    if (hostname !== "[::1]" && hostname !== "localhost" && !/^127\.\d+\.\d+\.\d+$/.test(hostname)) return false;
+    return (JSON.parse(readFileSync(OWNER_FILE, "utf8")) as { port?: unknown }).port === Number(port || (protocol === "https:" ? 443 : 80));
+  } catch { return false; }
+}
+
 function startedAfter(birth: string, time: number): boolean {
   if (process.platform === "win32") return Number(birth) > time;
   if (process.platform === "darwin") {
