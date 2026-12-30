@@ -487,12 +487,17 @@ export const MENU_WAYS: Ways = {
     const box = page.locator(".composer textarea"), checkout = row(page, "workspace", "|checkout");
     await come(page);
     await box.focus();
-    deepEqual(await menuOf(page, checkout), ["Rename workspace", "Close group", "Collapse"]);
+    deepEqual(await menuOf(page, checkout), ["Rename workspace", "Close group"]);
+    // desktop workspace menus start directly at actions and highlight the row instead of repeating its name and path
+    equal(await menu(page).getByText("checkout-api").count(), 0);
+    equal(await menu(page).getByText(/\/home\/me\/shop/).count(), 0);
+    await see(checkout.and(page.locator("[data-asked]")));
     // the button that asked for it is let go of over it, and presses nothing there
     await entry(page, "Close group").hover();
     await page.mouse.up({ button: "right" });
     await page.keyboard.press("Escape");
     await gone(menu(page));
+    equal(await page.locator("[data-asked]").count(), 0);
     ok(await box.evaluate((box) => box === document.activeElement));
     // a click elsewhere closes it, and is for nothing that stands there; a right click asks there
     await menuOf(page, checkout);
@@ -503,13 +508,13 @@ export const MENU_WAYS: Ways = {
     await menuOf(page, checkout);
     await page.mouse.click(...await middle(row(page, "agent", "|export")), { button: "right" });
     await see(entry(page, "Rename tab"));
+    equal(await page.locator("[data-asked]").count(), 0);
     await page.keyboard.press("Escape");
-    await menuOf(page, checkout);
-    await entry(page, "Collapse").click();
+    await page.getByRole("button", { name: "Worktrees of checkout-api" }).click();
     await gone(row(page, "workspace", "|refund"));
-    deepEqual((await menuOf(page, checkout)).at(-1), "Expand");
-    await entry(page, "Expand").click();
+    await page.getByRole("button", { name: "Worktrees of checkout-api" }).click();
     deepEqual(await menuOf(page, row(page, "workspace", "|refund")), ["Rename workspace", "Close workspace"]);
+    await see(row(page, "workspace", "|refund").and(page.locator("[data-asked]")));
     await page.keyboard.press("Escape");
     equal(pc.layouts.length, 0);
     await menuOf(page, checkout);
@@ -543,7 +548,7 @@ export const MENU_WAYS: Ways = {
     pc.put(...trees);
     await until(async () => !await has());
     pc.put({ ...pc.entities.get("pc") as Pc, runtime: "herdr-core" });
-    await until(async () => { const has = (await menuOf(page, checkout)).join(); await page.keyboard.press("Escape"); await gone(menu(page)); return has === "Rename workspace,Close group,Close workspace,Collapse"; });
+    await until(async () => { const has = (await menuOf(page, checkout)).join(); await page.keyboard.press("Escape"); await gone(menu(page)); return has === "Rename workspace,Close workspace,Close group"; });
     await closesAlone(page, pc, async (name) => { await menuOf(page, checkout); await entry(page, name).click(); });
     equal(new URL(page.url()).pathname.startsWith("/pane/count"), true);
   } },
@@ -558,7 +563,8 @@ export const MENU_WAYS: Ways = {
     withTrees(pc);
     await open("/pane/pay");
     const checkout = row(page, "workspace", "|checkout");
-    deepEqual(await menuOf(page, checkout), ["Rename workspace", "Close group", "New worktree", "Open worktree…", "Collapse"]);
+    deepEqual(await menuOf(page, checkout), ["New worktree", "Open worktree…", "Rename workspace", "Close group"]);
+    equal(await menu(page).getByRole("separator").count(), 2);
     await entry(page, "New worktree").click();
     await see(page.getByRole("heading", { name: "New worktree · checkout-api" }));
     ok(/^worktree\/[a-z]+-[a-z]+-[0-9a-f]{4}$/.test(await field(page, "Branch").inputValue()));

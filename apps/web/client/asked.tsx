@@ -115,7 +115,7 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
 }
 
 /** What the menu says of the thing it is of, and does with it. */
-export interface Subject { title: string; /** Where it is, under its name. */ place?: ReactNode; /** How it stands, in place of that, a line each. */ stands?: readonly string[]; choices: readonly Choice[] }
+export interface Subject { title: string; /** Where it is, under its name. */ place?: ReactNode; /** How it stands, in place of that, a line each. */ stands?: readonly string[]; choices: readonly Choice[]; /** Desktop right-click omits the top header box; a phone's sheet and a sub-menu keep it. */ bare?: true }
 
 /** That menu: at the pointer, and for a finger on a phone from below. It closes where there is no `subject` any more, or nothing to do with it. */
 export function AskedMenu({ asked, subject, onClose }: { asked: Asked; subject: Subject | null; onClose: () => void }) {
@@ -130,5 +130,5 @@ export function AskedMenu({ asked, subject, onClose }: { asked: Asked; subject: 
   const { title } = into ?? subject, choices = (into ?? subject).choices.map((choice) => choice.into ? { ...choice, act: () => { since.current = performance.now(); choose({ asked, label: choice.label }); } } : choice);
   const stands = into ? undefined : subject.stands?.map((line) => <span key={line} className="block truncate">{line}</span>), place = stands ?? (into ? null : subject.place);
   if (below) return sheet && <sheet.PhoneMenu label={title} head={<>{/* it may rise under the finger that asked for it, which rests there still: an iPhone would mark it */}<span className="font-sans text-sm font-medium text-strong select-none [-webkit-touch-callout:none]">{title}</span>{place && <span className="block font-sans whitespace-normal text-dim wrap-anywhere">{place}</span>}</>} {...{ choices, row, inside, onClose, onClickCapture }} />;
-  return menu && <menu.PointMenu key={`${asked.x} ${asked.y} ${into ? 1 : 0}`} x={asked.x} y={asked.y} keys={into !== undefined || asked.by === "keys"} {...{ title, place, choices, row, inside, onClose, onClickCapture }} />;
+  return menu && <menu.PointMenu key={`${asked.x} ${asked.y} ${into ? 1 : 0}`} x={asked.x} y={asked.y} keys={into !== undefined || asked.by === "keys"} headed={into !== undefined || !subject.bare} {...{ title, place, choices, row, inside, onClose, onClickCapture }} />;
 }

@@ -22,7 +22,7 @@ const Items = ({ choices, row, inside }: Rows) => partsOf(useStood(choices)).map
 const first = (menu: HTMLElement | null): void => { requestAnimationFrame(() => menu?.querySelector<HTMLElement>("[role=menuitem]")?.focus()); };
 
 /** The menu of a right click, with its corner where the pointer is. Asked for by a key, it stands on its first entry. */
-export function PointMenu({ x, y, title, place, keys, onClose, onClickCapture, ...rows }: Rows & { onClickCapture: (event: MouseEvent) => void; x: number; y: number; title: string; place: ReactNode; keys: boolean; onClose: () => void }) {
+export function PointMenu({ x, y, title, place, keys, headed = true, onClose, onClickCapture, ...rows }: Rows & { onClickCapture: (event: MouseEvent) => void; x: number; y: number; title: string; place: ReactNode; keys: boolean; headed?: boolean; onClose: () => void }) {
   const [anchor] = useState(() => ({ getBoundingClientRect: () => new DOMRect(x, y) }));
   useBack(onClose, handy());
   return (
@@ -30,7 +30,7 @@ export function PointMenu({ x, y, title, place, keys, onClose, onClickCapture, .
       <Menu.Portal>
         <Menu.Positioner anchor={anchor} align="start" collisionAvoidance={{ side: "shift", align: "shift" }}>
           <Menu.Popup className={POPUP} aria-label={title} ref={keys ? first : undefined} finalFocus={false} onClickCapture={onClickCapture} onContextMenu={(event) => event.preventDefault()}>
-            <div className="-mx-1 mb-1 border-b border-hair px-3 pt-1 pb-2 text-xs"><p className="truncate font-medium text-strong">{title}</p>{place && <p className="truncate text-dim">{place}</p>}</div>
+            {headed && <div className="-mx-1 mb-1 border-b border-hair px-3 pt-1 pb-2 text-xs"><p className="truncate font-medium text-strong">{title}</p>{place && <p className="truncate text-dim">{place}</p>}</div>}
             <Items {...rows} />
           </Menu.Popup>
         </Menu.Positioner>

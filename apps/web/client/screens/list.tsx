@@ -27,7 +27,7 @@ import { type Given, groupIn } from "./agent-row.tsx";
 import { Agents, Arrange, useOrder } from "./agents.tsx";
 import { useEarlyMenu } from "../early.ts";
 import { countOf } from "../run.ts";
-import type { Written } from "./list-menu.tsx";
+import type { AskedRow, Written } from "./list-menu.tsx";
 import { useHold } from "./hold.ts";
 import { Asks, Behind, BUTTON, keyOf, openIn, type Place, ROW, SIGN, SMALL, State, TREE, troubleIn } from "./rows.tsx";
 import { Naming } from "./tabs.tsx";
@@ -54,7 +54,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, h
   useSyncExternalStore(placings.subscribe, placings.now);
   /** What is looked for; null while nobody looks for anything. */
   const [wanted, setWanted] = useState<string | null>(null);
-  const [isOpen, fold] = useFolds(), menu = useListMenu(false), /** The workspace or PC whose name is written in its row now. */ [writes, write] = useState<Written | null>(null), usage = useUsage(), why = useAway();
+  const [isOpen, fold] = useFolds(), menu = useListMenu(false), /** The workspace or PC whose name is written in its row now. */ [writes, write] = useState<Written | null>(null), /** The workspace row whose context menu is open now. */ [asked, setAsked] = useState<AskedRow | null>(null), usage = useUsage(), why = useAway();
   // its name has the address of its PC already
   useEarlyMenu(menu !== null, useListMenu.get, (name) => { const pc = all.find(({ address }) => name.slice(name.indexOf(":") + 1).startsWith(`${address}|`)); return `${pc && countOf(pc)}`; }, "pc", "workspace", "agent");
   const tree = useSyncExternalStore(onTree, treeNow), [order, reorder] = useOrder();
@@ -125,21 +125,21 @@ export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, h
     const those = [...twig ? [] : own, ...hidden].filter(({ pane }) => pane.agent).sort((a, b) => urgency(a) - urgency(b));
     // that a message did not arrive is no sign of how one stands, and the list of the agents may have that one folded away
     const first = silent ? those.find((each) => troubleIn(sent, each)) ?? those.find((each) => openIn(sent, each)) : those[0];
-    const lit = !twig?.here && own.some((each) => keyOf(each) === chosen), sign = `flex-none ${lit ? "text-strong" : "text-dim"}`;
-    const ofRow = menuOf("workspace", pc, workspace.id);
+    const ofRow = menuOf("workspace", pc, workspace.id), onMenu = ofRow !== undefined && asked?.key === ofRow && asked.agent === undefined;
+    const lit = !twig?.here && own.some((each) => keyOf(each) === chosen), sign = `flex-none ${lit || onMenu ? "text-strong" : "text-dim"}`;
     // for terminals that are in no workspace its menu may have nothing
-    const asks = menu !== null && ofRow !== undefined && (!workspace.loose || pinnedOn(pc).includes(workspace.id) || !!tree && own.some(({ pane }) => pane.agent));
+    const asks = menu !== null && ofRow !== undefined && (!workspace.loose || pinnedOn(pc).includes(workspace.id));
     /** Words at its end, or nothing, in place of the small sign that "…" stands before. */
     const words = silent && !first || first !== undefined && (troubleIn(sent, first) || openIn(sent, first) || herdr && !first.pane.failed && statusOf(first) === "blocked");
     if (writes?.at === `${pc.address}|${workspace.id}`) return <div className={`${ROW} ${place === "under" ? "min-h-6.5 pl-8" : "min-h-7"}`}><span className={place === "under" ? "w-3.5 flex-none" : SIGN} /><Naming {...writes} /></div>;
-    return <><a href={linkTo(pc, opens.pane.id)} data-menu={ofRow} title={[nameOf(workspace), workspace.folder, onOf(workspace)].filter(Boolean).join(" · ") || undefined} aria-current={lit ? "page" : undefined}
-      className={`peer ${ROW} ${OPENS} group-hover/row:bg-row-hover touch:min-h-11 ${asks ? "touch:pr-11" : ""} ${ofRow === undefined || !words ? "" : workspace.pulls ? "pr-9" : asks ? "group-hover/row:pr-9 group-has-focus-visible/row:pr-9" : ""} ${place === "under" ? "min-h-6.5 pl-8 text-name" : "min-h-7 text-text"}`}>
+    return <><a href={linkTo(pc, opens.pane.id)} data-menu={ofRow} data-asked={onMenu ? "" : undefined} title={[nameOf(workspace), workspace.folder, onOf(workspace)].filter(Boolean).join(" · ") || undefined} aria-current={lit ? "page" : undefined}
+      className={`peer ${ROW} ${onMenu ? "bg-accent-soft text-strong shadow-[inset_0_0_0_1px_var(--accent)] aria-[current]:font-semibold" : `${OPENS} group-hover/row:bg-row-hover ${place === "under" ? "text-name" : "text-text"}`} touch:min-h-11 ${asks ? "touch:pr-11" : ""} ${ofRow === undefined || !words ? "" : workspace.pulls ? "pr-9" : asks ? "group-hover/row:pr-9 group-has-focus-visible/row:pr-9" : ""} ${place === "under" ? "min-h-6.5 pl-8" : "min-h-7"}`}>
       {/* where others are under it, its sign is the button that folds them */}
       {/* of a worktree: the agent a press on it opens, as today's list has it */}
       {place === "under" ? twig?.folds ? <span className="w-3.5 flex-none" /> : opens.pane.agent && !twig ? <Mark agent={opens.pane.agent} size={14} tint="text-text" /> : <GitBranch size={14} className={sign} /> : <span className={SIGN}>{place === "top" && (workspace.repo?.linked ? <GitBranch size={15} className={sign} /> : <Tag id={workspace.id} />)}</span>}
       <span className="title min-w-0 truncate leading-5">{nameOf(workspace)}</span>
-      {more > 0 && <small className={`flex-none tabular-nums ${SMALL} ${lit ? "text-dim" : "text-faint"}`}>+{more}</small>}
-      <Behind lit={lit}>{workspace.detached ? t.detached : branchNote(workspace)}</Behind>
+      {more > 0 && <small className={`flex-none tabular-nums ${SMALL} ${lit || onMenu ? "text-dim" : "text-faint"}`}>+{more}</small>}
+      <Behind lit={lit || onMenu}>{workspace.detached ? t.detached : branchNote(workspace)}</Behind>
       {pinnedOn(pc).includes(workspace.id) && <Pin size={12} className="flex-none text-faint" role="img" aria-label={t.pinned} />}
       {workspace.pulls && <PullMark pulls={workspace.pulls} of={pc.watch ? undefined : `${pc.address}|${workspace.id}`} small />}
       {/* a mark that a pointer rests on does not go from under it, nor as the menu comes */}
@@ -190,7 +190,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, h
     <section ref={list} /* what is taken before the part is here that draws it (early.ts): a browser would draw the link itself */ onPointerDown={touch ? undefined : useListMenu.want} onDragStart={menu ? undefined : (event) => event.preventDefault()} tabIndex={-1} className="list flex h-full min-h-0 flex-col border-hair bg-chrome pl-safe text-sm outline-none max-wide:border-r touch:text-base" aria-label={t.workspaces}>
       {narrow && <Restarted pcs={all} inList />}
       {newSpace.said}
-      {menu && <menu.ListMenu {...{ pcs: all, list, drafts, fold }} chosen={covered ? undefined : front} isOpen={word ? undefined : isUnfolded} tree={tree} write={narrow ? undefined : write} />}
+      {menu && <menu.ListMenu {...{ pcs: all, list, drafts }} chosen={covered ? undefined : front} searching={word !== ""} tree={tree} write={narrow ? undefined : write} onAsk={setAsked} />}
       <div className="flex flex-none items-center gap-1 px-2 py-2 touch:pt-2.5">
         <label className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-2 rounded-md bg-row-hover px-2 text-faint outline-accent has-[input:focus]:outline-1 touch:h-11">
           <img src={sheep} alt="" width={16} height={16} className="flex-none" />
@@ -241,7 +241,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, h
                     {row(pc, workspace, under.filter((other) => !shown.includes(other)), place, twigs ? { hidden: twigs.hidden, here: isLit(twigs.twigs), folds: place === "head" } : undefined)}
                     {place === "head" && folds(pc, workspace, open, (tree ? t.agentsOf : t.worktreesOf)(nameOf(workspace)), 0)}
                   </div>
-                  {twigs ? twigs.twigs.length > 0 && <Twigs {...{ given, isPinned: (place) => tree === "alone" && pinned.includes(keyOf(place)) }} twigs={twigs.twigs} menuOf={(other) => menuOf("workspace", pc, other.id)} fold={(agent, open) => fold(`helpers:${keyOf(agent)}`, open)}
+                  {twigs ? twigs.twigs.length > 0 && <Twigs given={{ ...given, asked: asked ?? undefined }} isPinned={(place) => tree === "alone" && pinned.includes(keyOf(place))} twigs={twigs.twigs} menuOf={(other) => menuOf("workspace", pc, other.id)} fold={(agent, open) => fold(`helpers:${keyOf(agent)}`, open)}
                     head={(twig) => <div className="group/row relative">{row(pc, twig.workspace!, [], "under", { hidden: twig.hidden, here: isLit([twig]), folds: twig.several })}{twig.several && folds(pc, twig.workspace!, twig.open, t.agentsOf(nameOf(twig.workspace!)), 1)}</div>} />
                     : shown.length > 0 && <ul>{shown.map((other) => <li key={other.id} ref={joins} className={`group/row ${TREE}`}>{row(pc, other, [], "under")}</li>)}</ul>}
                 </li>;

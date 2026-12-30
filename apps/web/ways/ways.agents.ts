@@ -819,20 +819,23 @@ export const AGENT_WAYS: Ways = {
     await entry(page, "Move to Replies").click();
     await until(() => (pc.preferences["agentGroupOf"] as Record<string, string>)["local:retry"] === "Replies");
     // a worktree and its only agent have one row, and one menu
-    const both = await menuOf(page, within(tree, "workspace:|refund"));
+    const refund = within(tree, "workspace:|refund"), both = await menuOf(page, refund);
     ok(["Pin agent", "Remove from Tasks", "Mute alerts", "Rename tab", "Pin workspace", "Rename workspace", "Close workspace"].every((one) => both.includes(one)));
+    await see(refund.and(page.locator("[data-asked]")));
     // nor what its tabs have, what Alt and an arrow do, and what its mark shows
     ok(!both.some((one) => /^(?:New tab with agent…|Move up|Move down|Earlier sessions…|#\d+ .*)$/.test(one)));
     await entry(page, "Mute alerts").click();
     await until(() => (pc.entities.get("pane:refund") as Pane).quiet === true);
+    equal(await page.locator("[data-asked]").count(), 0);
     // its place among the worktrees is changed as before
-    await within(tree, "workspace:|refund").getByRole("link").first().focus();
+    await refund.getByRole("link").first().focus();
     await page.keyboard.press("Alt+ArrowUp");
     await until(() => pc.layouts.length === 1);
     deepEqual(pc.layouts, [{ do: "order_workspaces", workspaces: ["checkout", "refund", "stock"] }]);
-    // what folds the agents away is in the menu of the workspace too
-    ok((await menuOf(page, within(tree, "workspace:|landing").or(within(tree, "workspace:/pc/hatch|landing")))).includes("Collapse"));
-    await entry(page, "Collapse").click();
+    // folding stays on the row's toggle, not duplicated in the context menu
+    ok(!(await menuOf(page, within(tree, "workspace:|landing").or(within(tree, "workspace:/pc/hatch|landing")))).includes("Collapse"));
+    await page.keyboard.press("Escape");
+    await tree.getByRole("button", { name: "Agents of landing" }).click();
     await gone(tree.getByText("첫 화면 문구"));
   } },
 
@@ -888,7 +891,19 @@ export const AGENT_WAYS: Ways = {
     await grows(page, ...shop, "- 재고 세기 #471", "- - 나사 세기 Done", ...rest);
     await menuOf(page, stock);
     await see(menu("재고 세기"));
+    await see(stock.and(page.locator("[data-asked]")));
+    // if the parent agent returns to a shell while its helper stays active, the merged row switches to the helper and drops the stale menu
+    const countPane = pc.entities.get("pane:count") as Pane;
+    pc.put({ ...countPane, agent: null, status: "idle" });
+    await gone(menu("재고 세기"));
+    equal(await page.locator("[data-asked]").count(), 0);
+    await grows(page, ...shop, "- 나사 세기 #471 Done", ...rest);
+    await menuOf(page, stock);
+    await see(menu("나사 세기"));
+    await see(stock.and(page.locator("[data-asked]")));
     await page.keyboard.press("Escape");
+    pc.put(countPane);
+    await grows(page, ...shop, "- 재고 세기 #471", "- - 나사 세기 Done", ...rest);
     // where only its helper is found that one has the row, and what the menu does is done to it
     const search = page.getByRole("searchbox", { name: "Search" });
     await search.fill("나사 세기");
@@ -911,15 +926,16 @@ export const AGENT_WAYS: Ways = {
     pinned({ kind: "pane", id: "bolts" });
     await grows(page, shop[0]!, "- brave-valley #471", "- - 나사 세기 Done", "- - 재고 세기", ...shop.slice(1), ...rest);
     await see(row(page, "agent", "|bolts").getByRole("img", { name: "Pinned" }));
-    // a worktree that is pinned stands above all with a row of its own, whose menu folds away what is under it
+    // a worktree that is pinned stands above all with a row of its own, folded by its row button
     pc.ends("bolts");
     pinned({ kind: "workspace", id: "stock" });
     await grows(page, "brave-valley #471", "- 재고 세기", ...shop, ...rest);
-    ok((await menuOf(page, stock)).includes("Collapse"));
+    ok(!(await menuOf(page, stock)).includes("Collapse"));
     await see(menu("brave-valley"));
-    await entry(page, "Collapse").click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Agents of brave-valley" }).click();
     await grows(page, "brave-valley #471", ...shop, ...rest);
-    ok((await menuOf(page, stock)).includes("Expand"));
+    ok(!(await menuOf(page, stock)).includes("Expand"));
   } },
 
   "while the pointer is over the agents under their workspaces a new workspace moves no row, and nobody who was there is lost": { ...DESK, async walk({ page, pc, pcs, open }) {
