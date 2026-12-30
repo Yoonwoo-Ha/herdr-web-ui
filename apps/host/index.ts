@@ -744,6 +744,7 @@ export function createServer(
         return typeof showUsage === "boolean" ? showUsage : null;
       },
       pulls: () => preferences.get().settings.showPullRequests !== false,
+      callsTrees: () => preferences.get().settings.autoWorktreeNames !== false,
       git: hasGit,
       settings: () => nextSettings(preferences.get().settings),
       onlyMarks: () => !readHerdrUi(options.herdrConfigPath).copy_on_select,

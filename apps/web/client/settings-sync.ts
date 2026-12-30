@@ -12,7 +12,7 @@ import { fetch } from "./way.ts";
 const SHARED = new Set<string>(NEXT_SHARED_KEYS), MAP_KEYS = new Set(["agentPermissions", "agentModels"]), LIST_KEYS = new Set(["quickReplies", "usageOrder", "usageHidden"]);
 type Shared = (typeof NEXT_SHARED_KEYS)[number];
 /** What stands at the PC or nowhere: what an agent may do without asking, and how the PC itself goes about things. */
-const AT_PC = new Set<string>(["claudeLaunchMode", "codexLaunchMode", "piApprovals", "agentPermissions", "pressLastMyself", "restoreLostScreen", "agentLocks", "opencodeParentEnds", "ompHeldFiles"] satisfies Shared[]);
+const AT_PC = new Set<string>(["claudeLaunchMode", "codexLaunchMode", "piApprovals", "agentPermissions", "pressLastMyself", "restoreLostScreen", "agentLocks", "opencodeParentEnds", "ompHeldFiles", "autoWorktreeNames"] satisfies Shared[]);
 /** What a PC goes by and not a page: this device keeps it, for its other windows and its next page, only once the PC has it. */
 const HELD = new Set<string>([...AT_PC, ...["claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort", "agentModels"] satisfies Shared[]]);
 const TOLD = new Set<string>(NEXT_READ_KEYS);

@@ -1,4 +1,4 @@
-import { ALargeSmall, AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, FileText, FlaskConical, FoldVertical, Forward, Gauge, GitPullRequest, Globe, Hand, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, MonitorDown, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelRight, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Vibrate, Volume2, WrapText, X } from "lucide-react";
+import { ALargeSmall, AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, FileText, FlaskConical, FoldVertical, Forward, Gauge, GitBranch, GitPullRequest, Globe, Hand, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, MonitorDown, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelRight, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Vibrate, Volume2, WrapText, X } from "lucide-react";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf } from "../../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
@@ -17,7 +17,7 @@ import { ownOf, pcOf } from "./pcs.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Chip, Chips, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, SwitchRow, useSought, Words } from "./settings-parts.tsx";
 import { HerdrRow } from "./settings-herdr.tsx";
 import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
-import { askAgain, discardFailed, editThemes, retrySave, syncPc, useSaveState } from "./settings-sync.ts";
+import { askAgain, discardFailed, editThemes, retrySave, sharedValue, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
 import { barNow, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
@@ -103,12 +103,13 @@ function ThemeStrip({ w, own, watchOnly, side, onSide }: { w: SettingsWords; own
   </div>;
 }
 
-function SidebarCard({ w, order }: { w: SettingsWords; order: Order }) {
+function SidebarCard({ w, own, watchOnly, order }: { w: SettingsWords; own: PcView; watchOnly: boolean; order: Order }) {
   const { agentOrder, withinState } = w.rows, keep = (next: Partial<Order>): void => { keepOrder({ ...orderNow(), ...next }); notifySettings(); };
   const options = <T extends string>(of: Readonly<Record<T, string>>) => (Object.entries(of) as [T, string][]).map(([value, label]) => ({ value, label }));
   return <Card group="sidebar" title={w.old.sidebar}>
     <Row icon={ArrowDownUp} label={agentOrder.label} help={agentOrder.help} wide undo={isOrdered() && (() => { keepOrder(null); notifySettings(); })}><Segmented label={agentOrder.label} value={order.by} options={options(agentOrder.options)} onChange={(by) => keep({ by })} /></Row>
     {order.by === "state" && <Row icon={ArrowDownUp} label={withinState.label} help={withinState.help} wide><Segmented label={withinState.label} value={order.within} options={options(withinState.options)} onChange={(within) => keep({ within })} /></Row>}
+    <SwitchRow icon={GitBranch} {...w.rows.treeNames} usual checked={sharedValue("autoWorktreeNames") !== false} disabled={watchOnly} onChange={(v) => set("autoWorktreeNames", v, own)} />
   </Card>;
 }
 
@@ -146,7 +147,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
       <Row icon={Rows3} label={a.density} help={w.help.density} wide undo={all["density"] === "compact" && (() => set("density", "comfortable", own))}><Segmented label={a.density} value={all["density"] === "compact" ? "compact" : "comfortable"} onChange={(v) => set("density", v, own)} options={[{ value: "comfortable", label: a.comfortable }, { value: "compact", label: a.compact }]} /></Row>
       <Row icon={Languages} label={a.language} help={w.help.language} undo={!watchOnly && !!settings.language && (() => set("language", "system", own))} state={isOutdated() && <span className="inline-flex items-center gap-2 text-accent">{w.reloadLanguage}<button type="button" className="underline" onClick={() => reloadLanguage(speaks())}>{w.reload}</button></span>}><Choice label={a.language} value={here} disabled={watchOnly} onChange={(v) => set("language", v, own)} options={[{ value: "system", label: a.system }, { value: "en", label: "English" }, { value: "ko", label: "한국어" }, { value: "ja", label: "日本語" }, { value: "zh", label: "简体中文" }]} /></Row>
     </Card>
-    <SidebarCard w={w} order={orderNow()} />
+    <SidebarCard w={w} own={own} watchOnly={watchOnly} order={orderNow()} />
     <Fold title={w.more}><Card group="sidebar-more" title={o.sidebar}>
       {!phone && <SwitchRow icon={MousePointer2} {...w.rows.peek} checked={all["sidebarPeek"] === true} onChange={(v) => set("sidebarPeek", v, own)} />}
       <SwitchRow icon={Gauge} {...w.rows.context} checked={kept("ovis:sidebar-context")} onChange={(v) => set("sidebarContext", v, own)} />

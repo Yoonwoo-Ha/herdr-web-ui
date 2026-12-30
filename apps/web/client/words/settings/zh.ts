@@ -156,6 +156,8 @@ export const words: SettingsWords = {
       help: "在此设备上，侧边栏隐藏时，把鼠标停在它的按钮上，侧边栏会显示在窗格上方，直到鼠标移开。点击按钮则保持打开。" },
     context: { label: "在 Agent 行显示剩余上下文",
       help: "在此设备上，每个 Agent 的行以百分比显示还剩多少上下文。剩余 20% 或更少时变为红色，且只对已知上下文大小的 Agent 显示。" },
+    treeNames: { label: "按对话命名工作树",
+      help: "没有自己命名的新工作树会像标签页一样，以其中第一个 Agent 的对话名称显示。分支、文件夹和你自己起的名称不变。对所有设备生效。" },
     agentTree: { label: "在工作区下显示 Agent",
       help: "在此设备的电脑列表中，把每个工作区的 Agent 列在它下面。" },
     hideAgents: { label: "隐藏 Agent 列表" },

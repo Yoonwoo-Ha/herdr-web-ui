@@ -10,7 +10,7 @@ import { gone, see, until, type Ways } from "./ways.ts";
 const DESKTOP = { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 const PAGES = Object.keys(TODAYS_ROWS) as (keyof typeof TODAYS_ROWS)[];
 /** What only these settings have. */
-const ONLY_HERE = ["Within a state", "Open next waiting pane", "Jump to my message"];
+const ONLY_HERE = ["Within a state", "Name worktrees after their conversation", "Open next waiting pane", "Jump to my message"];
 /** Today's have them as well, beside a PC that runs herdr-core; the list is of one that does not. */
 const OF_HERDR_CORE = ["Show pictures in the terminal"];
 /** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
@@ -61,6 +61,18 @@ export const SETTINGS_WAYS: Ways = {
       wanted[each] = TODAYS_ROWS[each].filter((label) => !NOT_HERE.has(label.replace("> ", "")));
     }
     deepEqual(drawn, wanted);
+  } },
+
+  "worktrees are named after their conversation until somebody turns that off, for all devices": { ...DESKTOP, async walk({ page, pc, open }) {
+    await open("/settings/appearance");
+    const named = sheet(page).getByRole("switch", { name: "Name worktrees after their conversation" });
+    equal(await named.getAttribute("aria-checked"), "true");
+    await named.click();
+    await until(() => pc.preferences["autoWorktreeNames"] === false);
+    await open("/settings/appearance");
+    await until(async () => (await named.getAttribute("aria-checked")) === "false");
+    await named.click();
+    await until(() => pc.preferences["autoWorktreeNames"] === true);
   } },
 
   "the settings list the quick replies that the chat sends, also where nobody wrote one": { ...DESKTOP, async walk({ page, pc, open }) {

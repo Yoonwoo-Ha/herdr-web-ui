@@ -141,6 +141,8 @@ export const words = {
       help: "On this device, while the sidebar is hidden, resting the mouse on its button shows it over the pane until the mouse leaves. A click on the button keeps it open." },
     context: { label: "Context left on agent rows",
       help: "On this device, each agent's row shows how much of its context is left, as a percentage. It turns red at 20% or less, and shows only for agents whose context size is known." },
+    treeNames: { label: "Name worktrees after their conversation",
+      help: "A new worktree whose name nobody chose is called after its first agent's conversation, as that agent's tab is. The branch, the folder and names of your own stay. Applies to all devices." },
     agentTree: { label: "Agents under workspaces",
       help: "On this device, the PCs list shows each workspace's agents under it." },
     hideAgents: { label: "Hide the Agents list" },

@@ -103,6 +103,17 @@ it("asks for no pull requests where somebody turned them off", async () => {
   expect(asked).toHaveBeenCalledTimes(1);
 });
 
+it("calls a worktree as the conversation in it while that is wanted, and as before once it is not", async () => {
+  const name = "worktree-clear-valley-41ab", now = { reading: { ...reading, workspaces: [{ ...reading.workspaces[0]!, name, folder: `/trees/${name}`, repo: { id: "r", linked: true } }] } };
+  let wanted = true;
+  // a runtime of another machine: what it says of a repository is not looked up on this disk
+  const list = new List({ ...fake(now), elsewhere: "vps" }, "desk", 1_000, undefined, undefined, undefined, null, undefined, undefined, undefined, undefined, () => wanted);
+  const names = async () => { await list.refresh(); return (list.all() as Event & { type: "all" }).entities.flatMap((entity) => entity.kind === "workspace" ? [entity.name] : []); };
+  expect(await names()).toEqual(["Fix"]);
+  wanted = false;
+  expect(await names()).toEqual([name]);
+});
+
 it("tells all that is there once a runtime answers that did not when Ovis was started, and never waits for it with what the host says", async () => {
   const now: { reading: Reading | null } = { reading: null };
   let usage = true;
