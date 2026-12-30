@@ -82,6 +82,8 @@ export const settings = {
   get agentMoves() { return oneOf("agentMoves", ["quiet", "off"]) ?? "full"; },
   /** What a pane shows that was not looked at yet; null as the device is. */
   get opensWith() { return oneOf("defaultView", ["chat", "terminal"]); },
+  /** What the button for a new tab makes: a terminal, whatever is chosen in the form, or the agent that was started last on this device. */
+  get newTab() { return oneOf("newTabButton", ["choose", "agent"]) ?? "terminal"; },
   /** The PCs by their ids, `local` the one the page came from: in the order somebody put them in, and those they do not want to see here. */
   pcOrder: ids(PC_ORDER), hiddenPcs: ids("ovis:hidden-pcs"),
   /** The PCs somebody wants to hear nothing of on this device, each by what it is by itself or, where that was not known, by its name. */

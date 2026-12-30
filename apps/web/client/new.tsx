@@ -18,6 +18,7 @@ import { groupsNow, machineOf } from "./groups.ts";
 import { Held } from "./held.tsx";
 import { composes } from "./keys.ts";
 import { bringKeys, leadTo, letGo, typeAhead } from "./keys-ahead.ts";
+import { keepAgent, lastAgent } from "./last-agent.ts";
 import { type Linked, linkedIn, linkTaken } from "./new-link.ts";
 import { onceWhole } from "./once-whole.ts";
 import { change as ask } from "./layout.ts";
@@ -27,10 +28,10 @@ import { OverDialog } from "./over-dialog.tsx";
 import { Mark, matching, shortOf, TOOL } from "./parts.tsx";
 import { isSaid, type PcView } from "./pc.ts";
 import { agentsFace, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
-import { recall, remember } from "./remember.ts";
+import { remember } from "./remember.ts";
 import { countOf } from "./run.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
-import { startsWith } from "./starts.ts";
+import { launchOf, startsWith } from "./starts.ts";
 import { fetch, HOME, isOwn, NARROW, screenAt, SERVED } from "./way.ts";
 import { useAway } from "./why.tsx";
 import { language, t } from "./words.ts";
@@ -39,10 +40,6 @@ import { viewed } from "./workspaces.ts";
 import { newTree, type Tree, treeFor, treeName } from "./tree-names.ts";
 import { draftOf, keepDraft, TreeFields, Trees, treeWords } from "./worktree.tsx";
 
-/** The agent that was started last on this device, by its id, here or in today's Ovis; "" for a plain terminal. */
-const AGENT = "ovis:new-session-agent";
-/** Where these screens kept it when they had a name of their own for it. */
-const AGENT_BEFORE = "ovis:next-agent";
 const WORDS = {
   en: { allAgents: "All", newIn: (name: string) => `New tab · ${name}`, newWorkspace: "New workspace", earlierIn: (name: string) => `Earlier sessions · ${name}`, startedIn: "Sessions started in", readingSessions: "Reading sessions…", group: "Group", whereGrouped: "Where the Agents list shows it", pc: "PC", folder: "Directory", browse: "Browse", recentFolders: "Recent folders", agent: "Agent", onlyTerminal: "Shell", lookingForAgents: "Looking for the agents on this PC…", goneWorkspace: "This workspace is not open any more.", fromLink: "Filled in by a link. Look it over: nothing starts before you press Start.", linkLeft: "Some of what the link says does not fit here and was left out.", linkNoFolder: "The link's folder cannot be opened on this PC. Choose another one.", linkNoAgent: (agent: string) => `The link asks for ${agent}, which is not on this PC. Choose who is to do it.`,
     goOnWith: "Go on with an earlier conversation", openNow: "open now", start: "Start", startAnyway: "Start all the same", openThat: "Open terminal", starting: "Starting…", maybeStarted: "No answer from the PC. It may have started all the same: look in the list first.", startedBefore: "The start before this one got no answer from the PC. It may have begun: look in the list first.",
@@ -188,7 +185,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const [naming, setNaming] = useState<Naming>(null), making = useRef<AbortController>(null);
   /** Whoever goes elsewhere meanwhile, or thinks better of it, is not led into it. */
   const unname = (then: (naming: Naming) => Naming): void => { making.current?.abort(); setNaming(then); };
-  const { agents = null } = useAnswer<Agents>(pc, anew ? "/v1/agents?fresh=1" : "/v1/agents") ?? {}, [planned, setPlanned] = useState(() => draftOf(begun) ?? { ...newTree(), ...writtenIn(begun)?.hearer && { branch: writtenIn(begun)!.hearer!.branch } }), [picked, pickAgent] = useState(() => writtenIn(begun)?.agent ?? planned.agent ?? recall(AGENT) ?? recall(AGENT_BEFORE) ?? "");
+  const { agents = null } = useAnswer<Agents>(pc, anew ? "/v1/agents?fresh=1" : "/v1/agents") ?? {}, [planned, setPlanned] = useState(() => draftOf(begun) ?? { ...newTree(), ...writtenIn(begun)?.hearer && { branch: writtenIn(begun)!.hearer!.branch } }), [picked, pickAgent] = useState(() => writtenIn(begun)?.agent ?? planned.agent ?? lastAgent());
   const [name, setName] = useState(() => writtenIn(begun)?.name ?? ""), [may, setMay] = useState(() => writtenIn(begun)?.may ?? null);
   const [first, setFirst] = useState(() => writtenIn(begun)?.first ?? ""), [how, setHow] = useState<NonNullable<Written["how"]>>(() => writtenIn(begun)?.how ?? { agent: "" });
   // the one that was started last may not be on this PC, and then it is a plain terminal, as in today's Ovis; null until that is known
@@ -219,7 +216,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const named = LaunchModel.safeParse(wish.model).success ? wish.model : undefined, listed = useAnswer<Models>(pc, one?.models ? `/v1/agents/${encodeURIComponent(one.id)}/models` : null)?.models, model = listed?.find(({ id }) => id === named);
   // of a model that nobody lists, as an alias, it is not known which it has
   const efforts = one?.efforts?.filter((effort) => !model || model.efforts.includes(effort)) ?? [];
-  const runs = { ...named !== undefined && { model: named }, ...efforts.includes(wish.effort) && { effort: wish.effort } }, hears = one?.first === true, long = hears && first.trimEnd().length > MOST, /* before the PC has told of its agents it is as it was left: the branch would change under whoever types over it */ called = treeFor(planned, hears || (agents === null && writtenIn(begun)?.hearer?.agent === picked) ? first : "");
+  const runs = launchOf(one, { ...wish, permission: "" }, listed), hears = one?.first === true, long = hears && first.trimEnd().length > MOST, /* before the PC has told of its agents it is as it was left: the branch would change under whoever types over it */ called = treeFor(planned, hears || (agents === null && writtenIn(begun)?.hearer?.agent === picked) ? first : "");
   const setRuns = (now: { model?: string; effort?: string }): void => { const how = { agent: agent!, ...chosen, ...now }; setHow(how); write(begun, { how }); pin(); setState({}); };
   // nor is it begun as the settings said before, where somebody chose otherwise in them since
   const asked = state.maybe && "start" in state.maybe ? state.maybe.start : undefined, now: Partial<Start> = { ...allowed, ...runs };
@@ -364,7 +361,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
       if (tree === "open" || (tree && !from)) return;
       if (state.open !== undefined) return isOver ? undefined : setState({ pane: state.open });
       if (maybe) return void start(maybe);
-      remember(AGENT, agent!);
+      keepAgent(agent!);
       (git === null ? begin : beginAt)(agent ? { agent, ...allowed, ...runs, ...hears && first.trim() && { first: { request: uuid(), text: first.trimEnd() } } } : undefined);
     }}>
       <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-5 pb-4 sheet:pb-5">

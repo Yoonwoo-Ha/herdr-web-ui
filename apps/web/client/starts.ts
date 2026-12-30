@@ -1,4 +1,4 @@
-import type { Pc } from "../../../packages/wire/v1.ts";
+import { type Agents, LaunchModel, type Models, type Pc, type Start } from "../../../packages/wire/v1.ts";
 import { fields, saved } from "./settings.ts";
 
 /** What `all` says of how an agent is started; nothing of what stands nowhere in it. */
@@ -26,4 +26,11 @@ export function startsWith(agent: string, own: Pc["settings"], there: Pc["settin
   // an effort is one of its model, and not mixed with another one
   const { model = "", effort = "" } = said.model !== undefined || said.effort !== undefined ? said : kept.model || kept.effort ? kept : far;
   return { permission: said.permission ?? (kept.permission && (CAREFUL.has(kept.permission) || (FREE.has(far.permission ?? "") && !FREE.has(kept.permission))) ? kept.permission : far.permission || ""), model, effort };
+}
+/** What of a wish an agent is started with: only what its PC says that it takes. `models`: those it has, where they are known. */
+export function launchOf(one: Agents["agents"][number] | undefined, wish: Record<"permission" | "model" | "effort", string>, models?: Models["models"]): Pick<Start, "permission" | "model" | "effort"> {
+  const named = LaunchModel.safeParse(wish.model).success ? wish.model : undefined, model = models?.find(({ id }) => id === named);
+  // of a model that nobody lists, as an alias, it is not known which it has
+  const effort = one?.efforts?.includes(wish.effort) === true && (!model || model.efforts.includes(wish.effort));
+  return { ...one?.permissions?.includes(wish.permission) && { permission: wish.permission }, ...named !== undefined && { model: named }, ...effort && { effort: wish.effort } };
 }

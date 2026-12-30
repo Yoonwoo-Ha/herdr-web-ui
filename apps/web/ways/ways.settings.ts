@@ -10,7 +10,7 @@ import { gone, see, until, type Ways } from "./ways.ts";
 const DESKTOP = { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 const PAGES = Object.keys(TODAYS_ROWS) as (keyof typeof TODAYS_ROWS)[];
 /** What only these settings have. */
-const ONLY_HERE = ["Within a state", "Name worktrees after their conversation", "Open next waiting pane", "Jump to my message"];
+const ONLY_HERE = ["Within a state", "Name worktrees after their conversation", "Open next waiting pane", "Jump to my message", "Tab row + button"];
 /** Today's have them as well, beside a PC that runs herdr-core; the list is of one that does not. */
 const OF_HERDR_CORE = ["Show pictures in the terminal"];
 /** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
