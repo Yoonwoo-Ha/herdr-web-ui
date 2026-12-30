@@ -158,8 +158,8 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
     {unheard?.what.kind === "message" && <Said><span className="min-w-0 flex-1 truncate">{t.startedWith(unheard.what.text)}</span>
       <button type="button" className={`${SMALL} ${STRONG}`} onMouseDown={(event) => event.preventDefault()} onClick={() => void copyTold((unheard.what as { text: string }).text, "text")}>{t.copyWords}</button>
       <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => outbox.forget(unheard.request)}>{t.dismiss}</button></Said>}
-    {handed && handed.at !== past && <Said><span className="min-w-0 flex-1 [overflow-wrap:anywhere] in-data-notice:line-clamp-2 in-data-notice:text-xs">“{handed.reason}”{!handed.href && !pc.watch && ` ${t.atComputer}`}</span>
-      {handed.href && <a className={`${SMALL} ${STRONG} grid place-items-center`} href={handed.href}>{t.showIt}</a>}
+    {handed && handed.at !== past && <Said><span className="min-w-0 flex-1 [overflow-wrap:anywhere] in-data-notice:line-clamp-2 in-data-notice:text-xs">“{handed.reason}”{handed.waits ? ` ${t.afterThat}` : !handed.href && !pc.watch && ` ${t.atComputer}`}</span>
+      {handed.href && !handed.waits && <a className={`${SMALL} ${STRONG} grid place-items-center`} href={handed.href}>{t.showIt}</a>}
       <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => setPast(handed.at)}>{t.dismiss}</button></Said>}</>;
   return (
     <section className="terminal relative flex min-h-0 flex-1 flex-col px-safe-0" style={{ background: colorsNow().background }}>

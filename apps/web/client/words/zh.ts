@@ -21,7 +21,7 @@ export const words: Words = {
   sending: "正在发送…", answerGone: "晚了一步：问题已经消失，没有输入任何内容。", dismiss: "关闭",
   loading: "正在读取对话…", tryAgain: "重试",
   toEnd: "转到最新",
-  seconds: (n) => `${n} 秒`, needsYou: "需回应", atComputer: "请在电脑上完成此操作。", showIt: "显示", wrap: "自动换行",
+  seconds: (n) => `${n} 秒`, needsYou: "需回应", atComputer: "请在电脑上完成此操作。", showIt: "显示", afterThat: "用完旁边的页面后，它就会出现。", wrap: "自动换行",
   copy: "复制", copied: "已复制",
   attach: "附加文件", send: "发送",
   showMore: "显示更多",

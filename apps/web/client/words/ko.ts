@@ -21,7 +21,7 @@ export const words: Words = {
   sending: "보내는 중…", answerGone: "늦었어요. 질문이 이미 사라져서 아무것도 입력하지 않았어요.", dismiss: "닫기",
   loading: "대화를 읽는 중…", tryAgain: "다시 해 보기",
   toEnd: "맨 아래로",
-  seconds: (n) => `${n}초`, needsYou: "응답 필요", atComputer: "컴퓨터에서 할 수 있어요.", showIt: "보기", wrap: "줄 바꿈",
+  seconds: (n) => `${n}초`, needsYou: "응답 필요", atComputer: "컴퓨터에서 할 수 있어요.", showIt: "보기", afterThat: "옆에 있는 페이지를 다 쓰면 그 페이지가 나와요.", wrap: "줄 바꿈",
   copy: "복사", copied: "복사함",
   attach: "파일 붙이기", send: "보내기",
   showMore: "더 보기",

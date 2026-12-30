@@ -5,6 +5,7 @@ import { isCollie, type Pane } from "../../../../packages/wire/v1-first.ts";
 import { AlertButton, useAlerts } from "../alert-switch.tsx";
 import { fixed, linkToFile, nameOf } from "../box/first.ts";
 import type { Beside } from "../box/agent.tsx";
+import { usePageArrives } from "../box/arrives.ts";
 import { agentAt, BROWSER, type Open, placeOf, SHOWN, useOpen } from "../box/open.ts";
 import { useChanges } from "../box/use-changes.ts";
 import { Awaited } from "../awaited.tsx";
@@ -168,6 +169,9 @@ export function PaneScreen(props: ScreenProps) {
     if (!loaded) ask(place.pane);
     void useBoxes.get().then(({ openBy }) => openBy(link, pc, home, place, busy.current, large), () => { if (latest.current === link && location.href === href) go(link.href); }).finally(() => ask(undefined));
   }
+
+  // a phone on its side is wide, and has no room for it all the same
+  usePageArrives(itsPc, its, !narrow && !PHONE && !there && home !== "", loaded && !covered && !isOver() ? () => loaded.bringPage(pc!.address, home, pane!.id) : null);
 
   const menu = usePaneMenu(false);
   useEarlyMenu(menu !== null, usePaneMenu.get, () => `${address}|${pc && countOf(pc)}`, "tab", "pane");

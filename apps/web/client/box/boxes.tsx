@@ -23,7 +23,7 @@ import { withBack, withNext } from "./back.ts";
 import { change } from "./change.ts";
 import { boxWidth, BROWSER, type Open, type Place, SHOWN, thingAt } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
-import { frontOf, openBy, tabsIn, toSide, withFront } from "./with-open.ts";
+import { bringPage, frontOf, openBy, tabsIn, toSide, withFront } from "./with-open.ts";
 import { WebBox } from "./web.tsx";
 import { AgentBox, type Beside } from "./agent.tsx";
 import { back, shared, without1 } from "../tiles/record.ts";
@@ -48,7 +48,7 @@ export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
 }
 
 export { visibleFolder } from "./with-open.ts";
-export { canReopen, close, openBy, reopen, toSide };
+export { bringPage, canReopen, close, openBy, reopen, toSide };
 export { Leads } from "../tiles/lead.ts";
 /** Takes a file from its page to a box beside its pane; what was closed last opens there too. */
 export function ToSide({ pc, pane, workspace, at, covered }: Pick<BoxProps, "pc" | "pane"> & Pick<Place, "at"> & { workspace: string; covered: boolean }) {

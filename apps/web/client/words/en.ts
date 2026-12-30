@@ -23,7 +23,7 @@ export const words = {
   // the chat
   loading: "Reading the conversation…", tryAgain: "Try again",
   toEnd: "To the newest",
-  seconds: (n: number) => `${n}s`, needsYou: "Needs you", atComputer: "You can do this at a computer.", showIt: "Show it", wrap: "Wrap lines",
+  seconds: (n: number) => `${n}s`, needsYou: "Needs you", atComputer: "You can do this at a computer.", showIt: "Show it", afterThat: "It comes once you are done with the page beside it.", wrap: "Wrap lines",
   copy: "Copy", copied: "Copied",
   // the composer
   attach: "Attach files", send: "Send",

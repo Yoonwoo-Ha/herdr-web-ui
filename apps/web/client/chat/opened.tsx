@@ -30,8 +30,8 @@ const Line = ({ sign, children }: { sign: ReactNode; children: ReactNode }) =>
 export function Handed({ pc, pane }: { pc: PcView; pane: Pane }) {
   const handed = useHanded(pc, pane);
   return handed && <Line sign={<Hand size={14} className="flex-none text-blocked" aria-hidden />}>
-    <span className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]" role="status"><span className="text-strong">“{handed.reason}”</span>{!handed.href && !pc.watch && ` ${t.atComputer}`}</span>
-    {handed.href && <a className="flex-none px-3 py-1.5 text-accent" href={handed.href}>{t.showIt}</a>}
+    <span className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]" role="status"><span className="text-strong">“{handed.reason}”</span>{handed.waits ? ` ${t.afterThat}` : !handed.href && !pc.watch && ` ${t.atComputer}`}</span>
+    {handed.href && !handed.waits && <a className="flex-none px-3 py-1.5 text-accent" href={handed.href}>{t.showIt}</a>}
   </Line>;
 }
 

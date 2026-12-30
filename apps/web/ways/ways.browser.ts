@@ -1014,23 +1014,86 @@ export const BROWSER_WAYS: Ways = {
     await open("/pane/pay/terminal");
     await until(() => terminal.opened > 0);
     handsOver(pc, browser, REASON);
+    // the page comes beside the terminal by itself and says it there
+    await see(picture(page));
     await see(reason);
+    equal(await page.getByRole("link", { name: "Show it" }).count(), 0);
     // its screen asks nothing: an Enter goes there as ever
     await page.locator(".face, main").first().waitFor();
     await page.keyboard.type("go on");
     await page.keyboard.press("Enter");
     await until(() => terminal.typed === "go on\r");
+    // whoever closes that is told over the terminal, and not shown it again
+    await button(page, "Close").last().click();
     await see(page.getByRole("link", { name: "Show it" }));
+    await see(reason);
     await page.getByRole("button", { name: "Dismiss", exact: true }).click();
     await gone(reason);
+    equal(await picture(page).count(), 0);
     // the next one is another
     hasBack(pc, browser);
     await Bun.sleep(5);
     handsOver(pc, browser, "And sign here");
-    await see(page.getByText("“And sign here”"));
-    await page.getByRole("link", { name: "Show it" }).click();
     await see(picture(page));
+    await see(page.getByText("“And sign here”"));
     await gone(page.getByRole("link", { name: "Show it" }));
+  } },
+
+  "a web page beside a chat: one that a person has stays with what they send there, as another agent begins to use one": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser), boxes = page.locator("[data-box]"), uploads = page.getByText("Uploading… 0 %"), { promise, resolve } = Promise.withResolvers<boolean>();
+    const other = pc.browser("export"), url = "https://docs.example.com/";
+    browser.put({ taken: true });
+    await open(PLACE);
+    await fills(page, browser);
+    browser.put({ file: { id: "1", from: "jobs.example.com" } });
+    pc.takes = () => promise;
+    await page.getByRole("dialog", { name: "jobs.example.com" }).locator("input[type=file]").setInputFiles([{ name: "cv.pdf", mimeType: "application/pdf", buffer: Buffer.from("12345") }]);
+    await see(uploads);
+    await page.locator(".agents").getByRole("link", { name: "내보내기 버튼" }).click();
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/export"));
+    other.put({ url, title: "Docs", driven: true });
+    pc.change("export", { page: { url, at: Date.now(), driven: "export" } });
+    await see(page.getByRole("region", { name: "Docs" }));
+    equal(await boxes.count(), 2);
+    await see(uploads);
+    resolve(true);
+    await did("files 1 /lent/cv.pdf");
+    // once they have given it back it is an agent's, and makes room for the next
+    browser.put({ taken: false });
+    await gone(page.getByText("You have this page"));
+    await page.getByRole("region", { name: "Docs" }).getByRole("button", { name: "Close", exact: true }).click();
+    await until(async () => await boxes.count() === 1);
+    pc.change("export", { page: { url, at: Date.now(), driven: "export" } });
+    await see(page.getByRole("region", { name: "Docs" }));
+    equal(await boxes.count(), 1);
+  } },
+
+  "a web page beside a chat: what an agent asks in a second page is told as long as the first one that a person has stands there": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), terminal = pc.terminal("pay"), first = page.getByText("It comes once you are done with the page beside it."), shows = page.getByRole("link", { name: "Show it" });
+    terminal.print("$ ");
+    browser.put({ taken: true });
+    await open("/pane/pay");
+    await see(line(page));
+    // the PC shows the one that they had first, and tells of the other
+    pc.change("pay", { status: "blocked", handed: { at: Date.now(), reason: REASON } });
+    await see(page.getByText("You have this page"));
+    await see(line(page).getByText(quoted));
+    await see(line(page).getByText(await first.innerText()));
+    equal(await shows.count(), 0);
+    await page.getByRole("link", { name: "Terminal", exact: true }).first().click();
+    await until(() => terminal.opened > 0);
+    await see(page.getByText(quoted).filter({ visible: true }));
+    await see(first.filter({ visible: true }));
+    equal(await shows.count(), 0);
+    await button(page, "Give back").click();
+    await until(() => browser.did.at(-1)?.type === "give");
+    browser.put({ url: "https://sign.example.com/", title: "Sign here", driven: true, taken: true, reason: REASON });
+    await see(page.getByRole("region", { name: "Sign here" }).getByText(quoted));
+    await gone(first);
+    equal(await page.getByText(quoted).count(), 1);
+    await page.getByRole("link", { name: "Chat", exact: true }).first().click();
+    await see(page.locator(".composer"));
+    equal(await line(page).count(), 0);
   } },
 
   "a web page beside a chat: a phone says that one which waits does so at a computer, and leads to nothing it cannot show": { size: { width: 390, height: 760 }, device: { platform: "iPhone", touch: 5 }, async walk({ page, pc, open }) {

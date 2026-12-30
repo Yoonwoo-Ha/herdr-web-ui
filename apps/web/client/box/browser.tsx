@@ -20,6 +20,7 @@ import { AgentHand, useManner } from "./browser-shows.tsx";
 import { t } from "./browser-words.ts";
 import { type BoxProps, Frame, Note, TOOL } from "./frame.tsx";
 import { wanted } from "./open.ts";
+import { stands } from "./page-beside.ts";
 import { reached, siteTyped } from "./pages.ts";
 
 /** A page has so many pixels across at least, in which a usual site can stand: a narrower box shows it smaller. */
@@ -177,6 +178,8 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   const [chosen, setChosen] = useState<string | null>(null), chromes = chromesIn(pcOf(pc)), /** The one of their own that an address opens in while there is no page. */ next = page === null ? chromes?.find(({ id }) => id === chosen) : undefined;
   const place = `${pc.address}|${pane.id}`, [goes] = useState(() => wanted.get(place)), first = useRef(true);
   useEffect(() => { wanted.delete(place); }, []);
+  const known = page !== undefined, taken = page?.taken === true, says = mine && page.driven && !isLeft ? page.reason : undefined;
+  useLayoutEffect(() => known ? stands(place, { taken, says }) : undefined, [place, known, taken, says]);
   useEffect(() => {
     if (page === undefined || !first.current) return;
     first.current = false;

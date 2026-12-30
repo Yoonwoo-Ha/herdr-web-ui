@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright-core";
 import type { OwnChrome, Pc } from "../../../packages/wire/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { push } from "./shop.ts";
-import { gone, see, until, type Ways } from "./ways.ts";
+import { box, gone, see, until, type Ways } from "./ways.ts";
 
 const PC = { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 const MAIL = "https://mail.example.com/inbox", SETTINGS = "/settings/browser", PLACE = "/pane/pay/web/-";
@@ -340,6 +340,138 @@ export const OWN_CHROME_WAYS: Ways = {
     await yes.click();
     await gone(card);
     deepEqual(given, ["own-again"]);
+  } },
+
+  "a page that an agent begins to use while somebody is at its chat comes beside it by itself, once, and what they had open there stays": { ...PC, async walk({ page, pc, open }) {
+    const browser = page.getByText("Claude Code is using it"), line = page.locator(".opened"), card = page.getByRole("region", { name: "Question" }), message = box(page);
+    const boxes = (): Promise<number> => page.locator("[data-box]:not([hidden])").count(), closes = (): Promise<void> => page.locator("[data-box]", { has: browser }).getByRole("button", { name: "Close", exact: true }).click();
+    const again = (more: object): void => pc.change("pay", { page: { url: MAIL, at: Date.now(), driven: "pay", chrome: "macbook", ...more } });
+    pc.gone("question:q1");
+    asks(pc);
+    await open("/pane/pay/changes");
+    await until(async () => await boxes() === 1);
+    await page.getByRole("link", { name: "Chat", exact: true }).first().click();
+    await card.getByRole("button", { name: /Yes$/ }).click();
+    await gone(card);
+    equal(await browser.count(), 0);
+    await message.click();
+    const at = Date.now();
+    works(pc);
+    again({ at });
+    await see(browser);
+    equal(await boxes(), 2);
+    equal(await line.count(), 0);
+    equal(new URL(page.url()).pathname, "/pane/pay");
+    // whoever writes goes on
+    await page.keyboard.type("and then");
+    await until(async () => /and then/.test(await message.evaluate((field) => (field as unknown as { value?: string }).value ?? field.textContent ?? "")));
+    // whoever puts it away is not shown the same one again, wherever the agent goes there, and the chat leads to it
+    await closes();
+    await gone(browser);
+    again({ at, url: `${MAIL}/2` });
+    await see(line.getByRole("link", { name: "Show it" }));
+    await Bun.sleep(300);
+    equal(await browser.count(), 0);
+    // nor as this page is loaded anew, or as they come from another pane
+    await page.reload();
+    await see(line);
+    await page.locator(".agents").getByRole("link", { name: "내보내기 버튼" }).click();
+    await gone(line);
+    await page.goBack();
+    await see(line);
+    await Bun.sleep(300);
+    equal(await browser.count(), 0);
+    // the next one is another
+    pc.change("pay", { page: undefined });
+    await gone(line);
+    again({});
+    await see(browser);
+    equal(await boxes(), 2);
+  } },
+
+  "a page that an agent begins to use waits for whoever has the settings open, and comes neither into a narrow window nor for a pane that nobody is at": { ...PC, async walk({ page, pc, open }) {
+    const browser = page.getByText("Claude Code is using it"), line = page.locator(".opened"), agents = page.locator(".agents"), over = (): void => pc.change("pay", { page: undefined });
+    pc.gone("question:q1");
+    chrome(pc, "ready");
+    // what was there before somebody looked is no news
+    works(pc);
+    await open("/pane/pay");
+    await see(line.getByRole("link", { name: "Show it" }));
+    await Bun.sleep(300);
+    equal(await browser.count(), 0);
+    over();
+    await gone(line);
+    await page.setViewportSize({ width: 700, height: 900 });
+    works(pc);
+    await see(line.getByRole("link", { name: "Show it" }));
+    equal(new URL(page.url()).pathname, "/pane/pay");
+    await page.setViewportSize(PC.size);
+    await see(agents);
+    await Bun.sleep(300);
+    equal(await browser.count(), 0);
+    over();
+    await gone(line);
+    await agents.getByRole("link", { name: "내보내기 버튼" }).click();
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/export"));
+    works(pc);
+    await Bun.sleep(300);
+    equal(await page.locator("[data-box]").count(), 0);
+    await agents.getByRole("link", { name: "결제 중복 막기" }).click();
+    await see(line);
+    await Bun.sleep(300);
+    equal(await browser.count(), 0);
+    over();
+    await gone(line);
+    await page.keyboard.press("Control+Shift+Comma");
+    await see(window(page, "Settings"));
+    works(pc);
+    await Bun.sleep(300);
+    equal(await page.locator("[data-box]").count(), 0);
+    await page.keyboard.press("Escape");
+    await gone(window(page, "Settings"));
+    await see(browser);
+  } },
+
+  "a page that an agent begins to use opens nothing in a tab that is out of sight, nor writes over what another one has open": { ...PC, async walk({ page, pc, open }) {
+    const browser = page.getByText("Claude Code is using it"), line = page.locator(".opened"), kept = (of: Page): Promise<string | null> => of.evaluate<string | null>(`localStorage.getItem("ovis:next-boxes")`);
+    pc.gone("question:q1");
+    chrome(pc, "ready");
+    await page.addInitScript(`Object.defineProperty(document, "hidden", { get: () => globalThis.outOfSight === true })`);
+    await open("/pane/pay");
+    await see(box(page));
+    await page.evaluate("globalThis.outOfSight = true; document.dispatchEvent(new Event('visibilitychange'))");
+    const other = await page.context().newPage();
+    await other.goto(`${new URL(page.url()).origin}/pane/export/changes`);
+    await see(other.locator("[data-box]"));
+    const before = await kept(other);
+    ok(before?.includes("changes"));
+    works(pc);
+    await see(line);
+    await Bun.sleep(300);
+    deepEqual([await browser.count(), await kept(other)], [0, before]);
+    // it was told there: nor does it come as somebody goes back to that tab
+    await page.evaluate("globalThis.outOfSight = false; document.dispatchEvent(new Event('visibilitychange'))");
+    await Bun.sleep(300);
+    deepEqual([await browser.count(), await line.count(), await kept(other)], [0, 1, before]);
+    pc.change("pay", { page: { url: MAIL, at: Date.now(), driven: "pay", chrome: "macbook" } });
+    await see(browser);
+  } },
+
+  "a page that an agent begins to use comes beside its pane in one window, and what another one in sight has open is there still as that is loaded anew": { ...PC, async walk({ page, pc, open }) {
+    const browser = (of: Page): Locator => of.getByText("Claude Code is using it"), boxes = (of: Page): Locator => of.locator("[data-box]");
+    pc.gone("question:q1");
+    chrome(pc, "ready");
+    await open("/pane/pay");
+    await see(box(page));
+    const other = await page.context().newPage();
+    await other.goto(`${new URL(page.url()).origin}/pane/export/changes`);
+    await see(boxes(other));
+    works(pc);
+    await see(browser(page));
+    deepEqual([await boxes(page).count(), await boxes(other).count()], [1, 1]);
+    await other.reload();
+    await see(browser(other));
+    equal(await boxes(other).count(), 2);
   } },
 
   "a web page beside a chat: in which browser it is, another one opens it anew, and while an agent has it none does": { ...PC, async walk({ page, pc, pcs, open }) {
