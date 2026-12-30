@@ -137,8 +137,9 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
         const isDrawn = name.endsWith(".svg"), handed = !isDrawn && worker !== "worker" ? page.waitForEvent("download").then(() => true, () => false) : null;
         await opens(name);
         await until(`${name} was never asked of the PC`, () => harmful.includes(name));
-        // without the worker a drawing is none to the browser either, and only tried
-        if (isDrawn) await until(`${name} was not drawn`, () => page.locator(`img[alt="${name}"]`).evaluate((one, isShown) => (one as HTMLImageElement).complete && (!isShown || (one as HTMLImageElement).naturalWidth > 0), worker === "worker"));
+        // without the worker a drawing is none to the browser either, and the box says so in its place
+        if (isDrawn && worker === "worker") await until(`${name} was not drawn`, () => page.locator(`img[alt="${name}"]`).evaluate((one) => (one as HTMLImageElement).complete && (one as HTMLImageElement).naturalWidth > 0));
+        else if (isDrawn) await page.getByText("Ovis cannot show this file.").waitFor({ timeout: 20_000 });
         // the page itself gives what is no PDF to nobody as a document: it is a file to be saved
         else if (handed) assert.ok(await handed, `${name} was shown, and not handed over as a file`);
         else {

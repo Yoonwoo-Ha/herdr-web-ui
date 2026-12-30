@@ -2,9 +2,10 @@ import { Code, Copy, Download, Ellipsis, ExternalLink, FileText, Folder, Link, M
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyTold } from "../copy.ts";
 import { BoxAddress } from "../chat/linked.tsx";
-import { COPIES, copyPicture } from "../chat/copy-picture.ts";
+import { COPIES, copyPictureTold } from "../chat/copy-picture.ts";
 import { asWritten, Drawn, Html, PictureAddress } from "../chat/markdown.tsx";
 import { more } from "../chat/more-words.ts";
+import { Stage, StageTools, useStage } from "../chat/stage.tsx";
 import { Awaited } from "../awaited.tsx";
 import { keep, kept, STORE_MS } from "../kept.ts";
 import { later } from "../later.ts";
@@ -14,6 +15,7 @@ import { settings } from "../settings.ts";
 import { soon } from "../soon.ts";
 import { inOwnWindow } from "./own-window.ts";
 import { address, download, HOME, openAlone } from "../way.ts";
+import { downloadTold } from "./downloads.ts";
 import { t } from "./words.ts";
 import { about, addressOf, atFile, editOf, folderOf, madeNow, lostBy, lostNow, nameOf, pictureOf, placed, save, shortOf, urlOf, wholePath } from "./files.ts";
 import { Contents } from "./contents.tsx";
@@ -52,21 +54,29 @@ function Pages(given: { url: string; read: Opened; name: string; otherwise: Reac
   return part ? <part.Pdf {...given} /> : <div className="m-auto"><Awaited part={usePdf} /></div>;
 }
 
+/** Its size is its own until somebody makes it larger. */
+function Shown({ src, read, name, picture, otherwise }: { src: string; read: Opened; name: string; picture: RefObject<HTMLImageElement | null>; /** Where the browser cannot draw it. */ otherwise: ReactNode }) {
+  const staged = useStage({ most: 1 }), /** By what was read, as an error may come before any effect: read again, it may be a picture. */ [broken, setBroken] = useState<Opened | null>(null), lost = broken === read;
+  useEffect(() => { picture.current = staged.image.current; return () => { picture.current = null; }; }, [lost]);
+  if (lost) return <Note>{t.notShown}<br />{otherwise}</Note>;
+  return <div className="relative min-h-0 flex-1"><Stage of={staged} src={src} name={name} look="absolute inset-0" rests lost={() => setBroken(read)} />
+    <StageTools of={staged} look="absolute right-[calc(.75rem+env(safe-area-inset-right,0px))] bottom-[calc(.75rem+env(safe-area-inset-bottom,0px))]" /></div>;
+}
+
 /** A file that the browser shows by itself. */
-function Media({ opened, kind, url, name, picture }: { opened: Opened; kind: "image" | "video" | "audio" | "pdf"; url: string; name: string; picture: RefObject<HTMLImageElement | null> }) {
+function Media({ opened, kind, url, name, picture, otherwise }: { otherwise: ReactNode; opened: Opened; kind: "image" | "video" | "audio" | "pdf"; url: string; name: string; picture: RefObject<HTMLImageElement | null> }) {
   const src = useAddress(url, opened), frame = useGuarded();
   return !src ? <Note>{src === null ? t.noFile.connection : t.opening}</Note>
-    : kind === "image" ? <div className="grid min-h-0 flex-1 place-items-center overflow-auto p-4"><img ref={picture} className="max-h-full max-w-full object-contain" src={src} alt={name} /></div>
+    : kind === "image" ? <Shown src={src} read={opened} name={name} picture={picture} otherwise={otherwise} />
     : kind === "video" ? <video className="min-h-0 w-full flex-1" src={src} controls playsInline />
     : kind === "audio" ? <audio className="m-auto w-4/5" src={src} controls />
     : <iframe ref={frame} className="min-h-0 w-full flex-1 bg-[#fff]" src={src} title={name} />;
 }
 
-/** What puts the whole file at `path` on this device, and what became of that. */
-function useDownload(pc: string, pane: string, path: string): { said: string | null; say: (said: string) => void; whole: { act: () => void } | { href: string } } {
-  const [told, setTold] = useState<{ of: string; said: string | null } | null>(null), href = urlOf(pc, pane, path, { download: "" });
-  const act = (): void => { setTold({ of: href, said: t.downloading }); void download!(href).then((end) => setTold({ of: href, said: end && t.downloaded[end] })); };
-  return { said: told?.of === href ? told.said : null, say: (said) => setTold({ of: href, said }), whole: download ? { act } : { href } };
+/** What puts the whole file at `path` on this device. */
+function wholeOf(pc: string, pane: string, path: string): { act: () => void } | { href: string } {
+  const href = urlOf(pc, pane, path, { download: "" });
+  return download ? { act: () => void downloadTold(href) } : { href };
 }
 
 /** A file of the PC, or a folder, as `at` names it. `named`: as a text of the pane wrote it, who may have left out folders. */
@@ -74,7 +84,7 @@ export function FileBox({ pc, pane, at, named, ends }: BoxProps & { at: string; 
   const { path, line } = placed(at), key = editOf(pc, pane, path);
   /** Undefined until the device has told what it kept: nothing is written over that unseen. */
   const [edit, setEdit] = useState<Edit | null>(), [late, setLate] = useState(false), [reads, setReads] = useState(0), again = (): void => setReads(reads + 1);
-  const [found, setOpened] = useOpened(pc, pane, path, reads, named), { said, say, whole } = useDownload(pc.address, pane.id, path), picture = useRef<HTMLImageElement>(null);
+  const [found, setOpened] = useOpened(pc, pane, path, reads, named), whole = wholeOf(pc.address, pane.id, path), picture = useRef<HTMLImageElement>(null);
   // its head is drawn anew with what comes, and a press on it in that moment would be lost: that comes first
   const [pressed, press] = usePressed(), opened = pressed ? null : found;
   // what else its name may mean, but for a file that somebody has written over here
@@ -113,9 +123,9 @@ export function FileBox({ pc, pane, at, named, ends }: BoxProps & { at: string; 
   const url = (more?: Record<string, string>): string => urlOf(pc.address, pane.id, path, more);
   const name = nameOf(path), Sign = path.endsWith("/") ? Folder : FileText, shown = opened && "tag" in opened && opened.kind !== "text" ? url({ v: opened.tag }) : null;
   const opening = !opened || opened.kind === "text" || meant !== undefined || (none?.files?.length && edit === undefined);
-  const copy = (): void => { if (picture.current) void copyPicture(picture.current).then((done) => say(done ? more.pictureCopied : more.pictureNotCopied)); };
+  const copy = (): void => { if (picture.current) void copyPictureTold(picture.current); };
   const fetched = "act" in whole ? <button type="button" className="text-accent" onClick={whole.act}>{t.download}</button> : <a className="text-accent" href={whole.href} download>{t.download}</a>;
-  return <Frame icon={FileText} name={name} {...about(pane, path, opened && "size" in opened ? opened.size : undefined)} said={said} {...ends} onPointerDown={opening ? press : undefined} tools={shown !== null && <>{opened?.kind === "image" && COPIES && <button type="button" className={TOOL} aria-label={more.copyPicture} title={more.copyPicture} onClick={copy}><Copy size={16} /></button>}<Tools large={ends.large} pane={pane} path={path} whole={whole} again={again} choices={opened?.kind === "other" && !inOwnWindow() ? [] : alone(pc, pane, path, null, shown)} /></>}>
+  return <Frame icon={FileText} name={name} {...about(pane, path, opened && "size" in opened ? opened.size : undefined)} {...ends} onPointerDown={opening ? press : undefined} tools={shown !== null && <>{opened?.kind === "image" && COPIES && <button type="button" className={TOOL} aria-label={more.copyPicture} title={more.copyPicture} onClick={copy}><Copy size={16} /></button>}<Tools large={ends.large} pane={pane} path={path} whole={whole} again={again} choices={opened?.kind === "other" && !inOwnWindow() ? [] : alone(pc, pane, path, null, shown)} /></>}>
     {opening ? <Note>{t.opening}</Note>
       : among.length > 0 ? <div className="min-h-0 flex-1 overflow-y-auto px-safe-2 py-3">
         <p className="px-2 pb-2 text-sm text-dim wrap-anywhere">{t.severalNamed(name, path.endsWith("/"))}</p>
@@ -126,7 +136,7 @@ export function FileBox({ pc, pane, at, named, ends }: BoxProps & { at: string; 
         <button type="button" className="mt-2 min-h-11 px-3 font-medium text-accent" onClick={() => { setOpened(null); again(); }}>{t.tryAgain}</button></Note>
       : opened.kind === "other" ? <Note>{t.notShown}<br />{fetched}</Note>
       : opened.kind === "pdf" && !showsPdf() ? <Pages url={shown!} read={opened} name={name} otherwise={fetched} />
-      : <Media opened={opened} kind={opened.kind} url={shown!} name={name} picture={picture} />}
+      : <Media opened={opened} kind={opened.kind} url={shown!} name={name} picture={picture} otherwise={fetched} />}
   </Frame>;
 }
 
@@ -139,7 +149,7 @@ const alone = (pc: BoxProps["pc"], pane: BoxProps["pane"], path: string, line: n
 
 interface Given extends BoxProps { path: string; again: () => void }
 
-function Tools({ pane, path, whole, again, large, choices }: Omit<Given, "ends" | "pc"> & Pick<BoxProps["ends"], "large"> & { whole: ReturnType<typeof useDownload>["whole"]; choices: readonly Choice[] }) {
+function Tools({ pane, path, whole, again, large, choices }: Omit<Given, "ends" | "pc"> & Pick<BoxProps["ends"], "large"> & { whole: ReturnType<typeof wholeOf>; choices: readonly Choice[] }) {
   return <More label={t.more} head={path} look={TOOL} trigger={<Ellipsis size={18} />} choices={[
     ...large ? [{ icon: Maximize2, label: t.large, act: large }] : [], ...choices, { icon: Link, label: t.copyPath, act: () => void copyTold(wholePath(pane, path), "path") }, { icon: RotateCw, label: t.reload, act: again }, { icon: Download, label: t.download, ...whole },
   ]} />;
@@ -151,7 +161,7 @@ const MOST_READ = 300_000, MOST_PAGE = 8 * 1024 * 1024;
 const DEPTHS = [0, 1, 2, 3, 4, 5].map((depth) => () => <i aria-hidden className="flex-none" style={{ width: `${depth * .75}rem` }} />);
 const useHtml = later(() => import("./html.tsx")), usePage = later(() => import("./page.tsx"));
 function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; line: number | null; onEdit: () => void }) {
-  const { pc, pane, path, ends, again } = given, narrow = useNarrow(), { said, whole } = useDownload(pc.address, pane.id, path);
+  const { pc, pane, path, ends, again } = given, narrow = useNarrow(), whole = wholeOf(pc.address, pane.id, path);
   const isPage = /\.html?$/i.test(path) && (opened.of?.[1] ?? 0) <= MOST_PAGE, reads = isPage || (/\.(?:md|markdown)$/i.test(path) && opened.text.length < MOST_READ);
   const [read, setRead] = useState(reads && line === null), [wrap, setWrap] = useState(settings.wraps || narrow && /\.(?:md|markdown|txt|log)$/i.test(path));
   const tagged = read && !isPage && /<[a-z!]/i.test(opened.text), html = useHtml(tagged), failed = useHtml.useFailed(), page = usePage(read && isPage), [tries, setTries] = useState(0);
@@ -165,7 +175,7 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
   const picture = useCallback((named: string): string | null => pictureOf(pc.address, pane.id, named, folderOf(path)), [pc.address, pane.id, path]);
   // also one that is too long to be read here has its page, and its raw file beside that
   const raw = urlOf(pc.address, pane.id, path, { v: opened.tag }), isDocument = /\.(?:md|markdown|html?)$/i.test(path);
-  return <Frame icon={FileText} name={nameOf(path)} {...about(pane, path, opened.size)} said={said} {...ends} tools={<>
+  return <Frame icon={FileText} name={nameOf(path)} {...about(pane, path, opened.size)} {...ends} tools={<>
     {reads && <Switch label={nameOf(path)}>{[true, false].map((as) => <button key={String(as)} type="button" className={PART_OF_SWITCH} aria-pressed={read === as} onClick={() => setRead(as)}>{!as ? t.source : isPage ? t.page : t.reading}</button>)}</Switch>}
     {headings.length > 1 && hasRoom && <button type="button" className={`${TOOL} aria-expanded:text-accent`} aria-label={t.contents} title={t.contents} aria-expanded={listed} onClick={() => setListed(!listed)}><TableOfContents size={16} /></button>}
     {headings.length > 1 && !hasRoom && <More label={t.contents} trigger={<TableOfContents size={16} />} choices={headings.map(({ at, depth, text }) => ({ id: String(at), icon: DEPTHS[depth]!, label: text, act: () => goTo(at) }))} />}

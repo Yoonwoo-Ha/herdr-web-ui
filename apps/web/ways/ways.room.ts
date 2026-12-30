@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import type { AgentCatalogResponse } from "../../../packages/wire/settings-agents.ts";
 import type { Pane, Workspace } from "../../../packages/wire/v1.ts";
 import type { Way } from "./run.ts";
-import { gone, see, tap, until, type Ways } from "./ways.ts";
+import { see, tap, until, type Ways } from "./ways.ts";
 
 /** Whether the words of the app have room: each language at the width of a folded phone, a phone and a PC. What somebody named themselves may be cut, so all names here are short. */
 
@@ -133,28 +133,21 @@ export const ROOM_WAYS: Ways = Object.fromEntries(LANGUAGES.flatMap((language): 
   await until(atEnd);
   await page.setViewportSize({ width: 344, height: 844 });
   await until(atEnd);
-} }], ["that something was copied stands on a phone in the place of the title, and the title is there again after it", { async walk({ page, pc, open }) {
+} }], ["that something was copied stands on a phone below the header, whose title and buttons stay in reach, and goes by itself", { async walk({ page, pc, open }) {
   pc.gone("question:q1");
-  // Safari has it since 17.4 only
-  await page.addInitScript("delete Element.prototype.checkVisibility");
   await open("/pane/pay");
-  const title = page.getByRole("heading", { level: 1 }), said = page.getByRole("status").filter({ hasText: /^(?:Link copied|Not copied)/ });
+  const title = page.getByRole("heading", { level: 1 }), said = page.locator("[data-toast]").filter({ hasText: /^(?:Link copied|Not copied)/ });
   await see(title);
-  const { x } = (await title.boundingBox())!;
-  await page.getByRole("button", { name: "More" }).first().tap();
-  await tap(page.getByRole("button", { name: "Copy link", exact: true }));
-  await see(said);
-  await gone(title);
-  const box = (await said.boundingBox())!, others = await page.locator("main.pane > header a, main.pane > header button").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
-  ok(Math.abs(box.x - x) < 8);
-  equal(others.some((one) => one.left < box.x + box.width && one.right > box.x && one.top < box.y + box.height && one.bottom > box.y), false);
-  await see(title);
-  equal(await said.count(), 0);
-  // who unfolds the phone meanwhile sees it where a PC has it, and the title of what is open then
-  await page.getByRole("button", { name: "More" }).first().tap();
-  await tap(page.getByRole("button", { name: "Copy link", exact: true }));
-  await see(said);
+  const copy = async (): Promise<void> => { await page.getByRole("button", { name: "More" }).first().tap(); await tap(page.getByRole("button", { name: "Copy link", exact: true })); await see(said); };
+  await copy();
+  const header = (await page.locator("main.pane > header").boundingBox())!;
+  await until(async () => { const now = await said.boundingBox(); return now !== null && now.y >= header.y + header.height && Math.abs(now.x + now.width / 2 - 195) < 2; });
+  ok(await title.isVisible());
+  // no dialog: Back and the keys go where they went before
+  equal(await said.getAttribute("role"), "group");
+  await until(async () => await said.count() === 0);
+  // who unfolds the phone meanwhile sees it where a PC has it
+  await copy();
   await page.setViewportSize({ width: 1000, height: 844 });
-  await until(async () => { const now = await said.boundingBox(); return now !== null && Math.abs(now.x + now.width / 2 - 500) < 2; });
-  equal(await page.locator("[data-title]").evaluateAll((all) => all.some((one) => (one as HTMLElement).style.visibility === "hidden")), false);
+  await until(async () => { const now = await said.boundingBox(); return now !== null && Math.abs(now.x + now.width / 2 - 500) < 2 && now.y < 20; });
 } }]]));

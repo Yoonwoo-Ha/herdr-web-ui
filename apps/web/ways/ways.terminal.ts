@@ -1440,7 +1440,7 @@ export const TERMINAL_WAYS: Ways = {
     await into("k1");
     await press("Control+b", "2");
     await until(() => pc.terminal("k1").typed === "\x022");
-    equal(await waits.count(), 0);
+    await until(async () => await waits.count() === 0);
     await page.evaluate(() => { localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as object, herdrPrefixKeys: true, shortcutOverrides: { "split-down": "ctrl+alt+j" } })); });
     const asked = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/api/herdr-ui");
     await open("/pane/k1/terminal");
@@ -1464,7 +1464,7 @@ export const TERMINAL_WAYS: Ways = {
     await until(() => typing(page));
     await press("2");
     await until(() => pc.terminal("k3").typed === "2");
-    equal(await waits.count(), 0);
+    await until(async () => await waits.count() === 0);
     deepEqual(pc.layouts, [{ do: "split", pane: "k3", to: "down" }]);
     pc.layouts.length = 0;
     pc.terminal("k3").typed = "";
@@ -1513,7 +1513,7 @@ export const TERMINAL_WAYS: Ways = {
     await hold("b");
     await page.keyboard.up("Control");
     await until(() => pc.terminal("k3").typed === "\x02\x02\x02\x02");
-    equal(await waits.count(), 0);
+    await until(async () => await waits.count() === 0);
     pc.terminal("k3").typed = "";
     // what its config.toml put on another key is there, and no more where herdr had it
     await press("Control+b", "t");
@@ -1533,7 +1533,7 @@ export const TERMINAL_WAYS: Ways = {
     // Escape lets go of it, and so does a press elsewhere
     await press("Control+b", "Escape", "n");
     await until(() => pc.terminal("k3").typed === "\x02cXn");
-    equal(await waits.count(), 0);
+    await until(async () => await waits.count() === 0);
     await press("Control+b");
     await see(waits);
     await canvas(page).click();
@@ -1547,7 +1547,7 @@ export const TERMINAL_WAYS: Ways = {
     await until(() => page.evaluate(() => document.activeElement instanceof HTMLInputElement));
     await press("Control+b", "2");
     equal(await search.inputValue(), "2");
-    equal(await waits.count(), 0);
+    await until(async () => await waits.count() === 0);
     await press("Escape");
     // new work, over whatever is there
     await into("k3");

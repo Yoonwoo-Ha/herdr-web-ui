@@ -23,5 +23,5 @@ export const ja: Words = {
   findInChat: "会話を検索", findPlaceholder: "メッセージと回答を検索…", findsWhat: "自分のメッセージと回答から語を探します。以前のメッセージも含みます。", atLeast: (n) => `${n} 文字以上入力してください。`, searching: "以前のメッセージを検索中…", you: "あなた", tryAgain: "再試行",
   searchedAll: "会話全体を検索しました。", newestFinds: (n) => `最新の一致 ${n} 件を表示しています。`, noFinds: "これを含むメッセージや回答はありません。", searchFailed: "会話を検索できませんでした。", conversationGone: "検索中に会話が置き換えられました。", noRecord: "この会話は Ovis が読み取れる場所に保存されていないため、検索できません。",
   olderFind: "前の一致", newerFind: "次の一致", allFinds: "すべての一致", loadsEarlier: "以前のメッセージを読み込み中…", notThere: "このメッセージはもう会話にありません。", earlierFailed: "以前のメッセージを読み込めませんでした。",
-  openedPage: "ページを開きました", usesBrowser: "ブラウザーを使用中", usesOwn: (pc) => `${pc} の自分の Chrome を使用中`, showInOld: "以前の Ovis で表示", copyPicture: "画像をコピー", pictureCopied: "画像をコピーしました。", pictureNotCopied: "画像をコピーできませんでした。", previousPicture: "前の画像", nextPicture: "次の画像", putAway: "閉じる",
+  openedPage: "ページを開きました", usesBrowser: "ブラウザーを使用中", usesOwn: (pc) => `${pc} の自分の Chrome を使用中`, showInOld: "以前の Ovis で表示", copyPicture: "画像をコピー", previousPicture: "前の画像", nextPicture: "次の画像", putAway: "閉じる",
 };

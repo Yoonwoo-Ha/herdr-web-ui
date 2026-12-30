@@ -619,6 +619,47 @@ export const FILE_WAYS: Ways = {
     await page.getByRole("button", { name: "Read" }).tap();
     await see(page.locator("article").getByText("2026-12-28"));
   } },
+  "a picture in a file box is made larger and smaller with its buttons, the wheel and two presses, and fits again": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.files.set(`${SHOP}/chart.svg`, '<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1000"><rect width="2000" height="1000" fill="teal"/></svg>');
+    await open("/pane/pay/file/chart.svg");
+    const image = page.getByRole("img", { name: "chart.svg" }), press = (name: string): Promise<void> => page.getByRole("button", { name, exact: true }).click(), wide = async (): Promise<number> => (await image.boundingBox())!.width;
+    await see(image);
+    const fits = await wide(), { x, y, height } = (await image.boundingBox())!, room = page.viewportSize()!;
+    ok(x >= 0 && y >= 0 && x + fits <= room.width && y + height <= room.height, JSON.stringify([x, y, fits, height]));
+    await press("Zoom in");
+    await until(async () => Math.abs(await wide() / fits - 1.5) < .01);
+    await press("Zoom out");
+    await until(async () => Math.abs(await wide() / fits - 1) < .01);
+    // with Ctrl a browser would draw the whole page larger
+    await page.evaluate("addEventListener('wheel', (event) => { globalThis.stopped = event.defaultPrevented; })");
+    await page.mouse.move(x + fits / 2, y + height / 2);
+    await page.keyboard.down("Control"); await page.mouse.wheel(0, -100); await page.keyboard.up("Control");
+    await until(async () => await wide() > fits * 1.2);
+    equal(await page.evaluate("stopped"), true);
+    // larger than its place it is moved
+    const from = (await image.boundingBox())!;
+    await page.mouse.down(); await page.mouse.move(x + fits / 2 + 60, y + height / 2 + 40, { steps: 4 }); await page.mouse.up();
+    await until(async () => { const now = (await image.boundingBox())!; return Math.abs(now.x - from.x - 60) < 2 && Math.abs(now.y - from.y - 40) < 2; });
+    await press("Fit to screen");
+    await until(async () => Math.abs(await wide() - fits) < 1);
+    // it goes along with its place while all of it is seen
+    await page.setViewportSize({ width: room.width - 300, height: room.height });
+    await until(async () => { const now = (await image.boundingBox())!; return now.width < fits && now.x + now.width <= room.width - 300; });
+    await image.dblclick();
+    await until(async () => await wide() > fits);
+  } },
+  "a picture in a file box that is none says so, and a very long one is seen whole": { async walk({ page, pc, open }) {
+    pc.files.set(`${SHOP}/broken.png`, "no picture");
+    pc.files.set(`${SHOP}/long.svg`, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100000"><rect width="100" height="100000" fill="teal"/></svg>');
+    await open("/pane/pay/file/broken.png");
+    await see(page.getByText("Ovis cannot show this file."));
+    equal(await page.getByRole("button", { name: "Zoom in" }).count(), 0);
+    await open("/pane/pay/file/long.svg");
+    const image = page.getByRole("img", { name: "long.svg" }), room = page.viewportSize()!;
+    await see(image);
+    const { y, height } = (await image.boundingBox())!;
+    ok(y >= 0 && y + height <= room.height, JSON.stringify([y, height]));
+  } },
   "a picture in a file box is copied with one press": { on: "chromium", async walk({ page, pc, open }) {
     pc.files.set(`${SHOP}/chart.svg`, '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="100"><rect width="210" height="100" fill="teal"/></svg>');
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -626,12 +667,15 @@ export const FILE_WAYS: Ways = {
     await until(() => page.getByRole("img", { name: "chart.svg" }).evaluate((image) => (image as unknown as HTMLImageElement).naturalWidth === 210));
     // all pages share the clipboard, and another one may copy at any time: what the browser took from this one is looked at
     await page.evaluate("{ const { clipboard } = navigator, { write } = clipboard; clipboard.write = async (all) => { if (globalThis.refuses) throw new Error('no'); await write.call(clipboard, all); globalThis.took = all; }; }");
+    const image = page.getByRole("img", { name: "chart.svg" }), before = await image.boundingBox();
     await page.getByRole("button", { name: "Copy image" }).tap();
-    await see(page.getByText("Image copied."));
+    await see(page.locator("[data-toast=done]", { hasText: "Image copied" }));
+    // it lies over the page and moves nothing there
+    deepEqual(await image.boundingBox(), before);
     equal(await page.evaluate(`took[0].getType("image/png").then(createImageBitmap).then(({ width }) => width)`), 210);
     await page.evaluate("globalThis.refuses = true");
     await page.getByRole("button", { name: "Copy image" }).tap();
-    await see(page.getByText("The image could not be copied."));
+    await see(page.locator("[data-toast=failed]", { hasText: "The image could not be copied" }));
     // a text has no such button
     await open("/pane/pay/file/README.md");
     await see(page.getByRole("button", { name: "Edit", exact: true }));

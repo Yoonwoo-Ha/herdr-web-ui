@@ -6427,7 +6427,7 @@ export const WAYS: Ways = {
       // all pages share the clipboard, and another one may copy at any time: what the browser took from this one is looked at
       await page.evaluate("{ const { clipboard } = navigator, { write } = clipboard; clipboard.write = async (all) => { await write.call(clipboard, all); globalThis.took = all; }; }");
       await large.getByRole("button", { name: "Copy image" }).tap();
-      await see(large.getByText("Image copied."));
+      await see(page.locator("[data-toast]", { hasText: "Image copied" }));
       equal(await page.evaluate(`took[0].getType("image/png").then(createImageBitmap).then(({ width }) => width)`), 200);
     }
     // back closes it once, however many were seen
@@ -12914,14 +12914,14 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   "a link and a path that are copied from a menu are told of, and what could not be copied": { async walk({ page, open }) {
     await page.addInitScript("globalThis.taken = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { if (globalThis.forbids) throw new Error(); taken.push(text); } } })");
     await open("/pane/pay");
-    const said = page.locator("body > p[role=status]"), copy = async (what: string): Promise<void> => {
+    const said = page.locator("[data-toast]"), copy = async (what: string): Promise<void> => {
       await page.getByRole("button", { name: "More", exact: true }).tap();
       await tap(page.getByText(what, { exact: true }));
     };
     await copy("Copy link");
     await see(said.getByText("Link copied", { exact: true }));
     // it goes by itself
-    await until(async () => await said.textContent() === "");
+    await until(async () => await said.count() === 0);
     await page.evaluate("globalThis.forbids = true; document.execCommand = () => false");
     await copy("Copy link");
     await see(said.getByText("Not copied: the browser did not allow it"));
