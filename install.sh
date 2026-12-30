@@ -320,13 +320,17 @@ release_js() {
     const isDir = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
     const same = (left, right) => { try { return readFileSync(left).equals(readFileSync(right)); } catch { return false; } };
     const COPIES = ["devices.json", "preferences.json", "muted-panes.json", "preferences-id.json", "state-merge.json", "state-merge-devices-incomplete.json"];
+    const SHARED = ["account-pending.json", "account-move.json", "account-move-abort.json", "tailnet-nodes.json"];
     // the dir under the old name holds state of its own: more than the bridge registry and the merge copies
     const ownState = (legacy, next) => {
       try {
         if (!isDir(legacy)) return false;
         const entries = readdirSync(legacy);
         if (entries.length === 0 || isDir(next) && realpathSync(legacy) === realpathSync(next)) return false;
-        return !entries.every((entry) => entry === "bridges" || entry === "state-merge-backups" || COPIES.includes(entry) && same(join(legacy, entry), join(next, entry)));
+        const merged = [legacy, next].every((dir) => existsSync(join(dir, "state-merge.json")));
+        const copy = (entry) => merged ? [...COPIES, ...SHARED].some((name) => entry === name || entry.startsWith(name + ".") && entry.endsWith(".tmp")) || entry === "account-move.json.lock"
+          : COPIES.includes(entry) && same(join(legacy, entry), join(next, entry));
+        return !entries.every((entry) => entry === "bridges" || entry === "state-merge-backups" || copy(entry));
       } catch { return false; }
     };
     const base = env.XDG_CONFIG_HOME || join(homedir(), ".config");

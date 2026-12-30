@@ -29,6 +29,23 @@ describe("defaultStateDir", () => {
     expect(defaultStateDir({ XDG_CONFIG_HOME: config })).toBe(legacy);
   });
 
+  it("takes a merge's copies for no state of the old dir's own once both dirs hold its record, whatever they say", () => {
+    const config = configHome();
+    const legacy = join(config, "herdr-web-ui"), next = join(config, "ovis");
+    for (const [dir, devices] of [[legacy, "copied"], [next, "in use"]] as const) { mkdirSync(dir); writeFileSync(join(dir, "devices.json"), devices); }
+    expect(defaultStateDir({ XDG_CONFIG_HOME: config })).toBe(legacy);
+    writeFileSync(join(legacy, "state-merge.json"), "{}");
+    expect(defaultStateDir({ XDG_CONFIG_HOME: config })).toBe(legacy);
+    writeFileSync(join(next, "state-merge.json"), "{}");
+    expect(defaultStateDir({ XDG_CONFIG_HOME: config })).toBe(next);
+    for (const name of ["tailnet-nodes.json", "account-pending.json", "devices.json.12.abcdef.tmp"]) writeFileSync(join(legacy, name), "{}");
+    expect(defaultStateDir({ XDG_CONFIG_HOME: config })).toBe(next);
+    writeFileSync(join(legacy, "account-move.json.lock"), "");
+    expect(defaultStateDir({ XDG_CONFIG_HOME: config })).toBe(next);
+    mkdirSync(join(legacy, "relay"));
+    expect(defaultStateDir({ XDG_CONFIG_HOME: config })).toBe(legacy);
+  });
+
   it("keeps an installed supervisor on its checkout and port's state dir", () => {
     const config = configHome();
     const root = join(config, "checkout");

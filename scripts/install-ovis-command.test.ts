@@ -646,6 +646,10 @@ describe.skipIf(platform() === "win32")("the ovis launcher install.sh writes", (
     rmSync(join(named.pc.scratch, ".config", "herdr-web-ui", "updates"), { recursive: true });
     mkdirSync(join(named.pc.scratch, ".config", "herdr-web-ui", "bridges"));
     expect(ran(named.pc, named.root)).toBe("new name");
+    // a merge's copies say something else than the files in use, and are no state of the old name's own
+    for (const name of ["herdr-web-ui", "ovis"]) for (const file of ["state-merge.json", "devices.json"]) writeFileSync(join(named.pc.scratch, ".config", name, file), file === "devices.json" ? name : "{}");
+    writeFileSync(join(named.pc.scratch, ".config", "herdr-web-ui", "tailnet-nodes.json"), "{}");
+    expect(ran(named.pc, named.root)).toBe("new name");
 
     // a settings file is read, never run
     const inert = pc();

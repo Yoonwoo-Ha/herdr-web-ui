@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -72,20 +72,32 @@ const isDir = (path: string): boolean => {
 const BRIDGE_REGISTRY = "bridges";
 const MERGE_COPIES = ["devices.json", "preferences.json", "muted-panes.json", "preferences-id.json", "state-merge.json", "state-merge-devices-incomplete.json"];
 const MERGE_BACKUPS = "state-merge-backups";
+/** The merge's record, which it keeps in both dirs. */
+const MERGE_RECORD = "state-merge.json";
+/** What else a start writes into the dir it does not use (createServer: mergeAccountState, the account move, mergeTailnetNodes). */
+const MERGE_SHARED = ["account-pending.json", "account-move.json", "account-move-abort.json", "tailnet-nodes.json"];
 
 const sameFile = (left: string, right: string): boolean => {
   try { return readFileSync(left).equals(readFileSync(right)); } catch { return false; }
 };
 
-const linkable = (legacy: string, next: string, entry: string): boolean =>
-  entry === BRIDGE_REGISTRY || entry === MERGE_BACKUPS || MERGE_COPIES.includes(entry) && sameFile(join(legacy, entry), join(next, entry));
+/**
+ * Once both dirs hold the merge's record, its files under the old name are copies whatever they say: a copied device is
+ * marked `imported`, and the dir in use changes on its own until the next merge, so the two are seldom the same bytes. A
+ * server that uses a dir always leaves more there than these.
+ */
+const isCopy = (legacy: string, next: string, entry: string, merged: boolean): boolean =>
+  entry === BRIDGE_REGISTRY || entry === MERGE_BACKUPS
+  || (merged ? [...MERGE_COPIES, ...MERGE_SHARED].some((name) => entry === name || entry.startsWith(`${name}.`) && entry.endsWith(".tmp")) || entry === "account-move.json.lock"
+    : MERGE_COPIES.includes(entry) && sameFile(join(legacy, entry), join(next, entry)));
 
 function legacyContents(legacy: string, next: string): "state" | "registry" | null {
   try {
     if (!isDir(legacy)) return null;
     const entries = readdirSync(legacy);
     if (entries.length === 0 || isDir(next) && realpathSync(legacy) === realpathSync(next)) return null;
-    return entries.every((entry) => linkable(legacy, next, entry)) ? "registry" : "state";
+    const merged = [legacy, next].every((dir) => existsSync(join(dir, MERGE_RECORD)));
+    return entries.every((entry) => isCopy(legacy, next, entry, merged)) ? "registry" : "state";
   } catch (error) {
     if (["ENOENT", "EACCES", "EPERM", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
     throw error;
@@ -98,8 +110,8 @@ function holdsOwnState(legacy: string, next: string): boolean {
 
 /**
  * An install whose state never moved (the move refused or failed, or a checkout from before 0.4.14 that
- * was never started since) keeps using it: the move itself is gone. The old dir wins while it holds state of its own: the bridge registry alone is not, or a fresh
- * install would leave its state at its first restart.
+ * was never started since) keeps using it: the move itself is gone. The old dir wins while it holds state of its own: the bridge registry
+ * and what a merge wrote there are not, or an install would leave its state, its relay identity with it, at a restart.
  */
 export function currentStateDir(legacy: string, next: string): string {
   return holdsOwnState(legacy, next) ? legacy : next;
