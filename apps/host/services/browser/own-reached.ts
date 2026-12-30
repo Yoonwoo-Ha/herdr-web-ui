@@ -13,6 +13,7 @@ import { readFile } from "node:fs/promises";
 import { hostname, networkInterfaces, userInfo } from "node:os";
 import type { ChromeComputers } from "../../../../packages/wire/v1.ts";
 import { sites } from "../../../../packages/browser/sites.ts";
+import { OWN_BROWSERS, type OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 import { loadRelayIdentity } from "../../relay/identity.ts";
 import type { MachineManager } from "../machines/machines.ts";
@@ -47,12 +48,15 @@ export function ownChromes(stateDir: string, machines: Pick<MachineManager, "lis
   if (platform === "win32") return undefined;
   const { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: data, OVIS_OWN_CHROME_SSH: config, OVIS_OWN_CHROME_ALLOWS: allows, OVIS_OWN_CHROME_EXTENSION: extension } = env;
   if ((program !== undefined || data !== undefined) && !(program && data)) throw new Error("OVIS_OWN_CHROME and OVIS_OWN_CHROME_DATA are given together: with one alone, or an empty one, this would reach the person's own profile");
-  /** This PC, where it has a Chrome. */
+  /** This PC, where it has one of them. */
   const here = async (): Promise<Computers> => {
-    try {
-      const it = await far({ host: THIS_PC, socket: "", program, data });
-      try { return (await inTime(it.looks(), LOOKS_MS)).there ? [{ at: THIS_PC, name: hostname(), detail: null, here: true, on: true }] : []; } finally { it.close(); }
-    } catch { return []; }
+    const has = async (browser: OwnBrowserId): Promise<boolean> => {
+      try {
+        const it = await far({ host: THIS_PC, socket: "", program, data, browser });
+        try { return (await inTime(it.looks(), LOOKS_MS)).there; } finally { it.close(); }
+      } catch { return false; }
+    };
+    return (await Promise.all((Object.keys(OWN_BROWSERS) as OwnBrowserId[]).map(has))).includes(true) ? [{ at: THIS_PC, name: hostname(), detail: null, here: true, on: true }] : [];
   };
   return new OwnChromes({
     stateDir, over, door, machines: () => machines.list(),

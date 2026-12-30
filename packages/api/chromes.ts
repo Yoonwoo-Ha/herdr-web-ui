@@ -5,8 +5,10 @@ export interface Chromes {
   shown(): OwnChrome[];
   /** Those that this PC reaches by itself. */
   computers(): Promise<ChromeComputers["computers"]>;
-  /** Connects that of a computer, and says how it is called from then on; null where there is no such computer, or `access` has ended by the time that is known. */
-  begins(at: string, access: AbortSignal): Promise<string | null>;
+  /** Which can be connected there. */
+  readonly browsers: NonNullable<ChromeComputers["browsers"]>;
+  /** Connects that `browser` of a computer, one of those or Chrome, and says how it is called from then on; null where there is no such computer, or `access` has ended by the time that is known. */
+  begins(at: string, access: AbortSignal, browser?: string): Promise<string | null>;
   /** One may come by itself, by Ovis's own extension, once this PC is offered to it. */
   readonly extension: boolean;
   offers(): Promise<ChromeOffer>;
@@ -27,14 +29,15 @@ const refused = (status: number, code: string, message: string): Response => Res
 /** What is asked of them (/v1/chromes). `types`: whoever may use this PC, and `person`: one of them for sure, who alone changes anything. Null where their `access` has ended before that was done. */
 export async function chromesOf(chromes: Chromes, request: Request, types: boolean, person: boolean, access: AbortSignal): Promise<Response | null> {
   if (!(request.method === "GET" ? types : person)) return refused(403, "person_only", "Only a person says that, in a window of Ovis");
-  if (request.method === "GET") return Response.json({ computers: await chromes.computers(), ...chromes.extension && { extension: true } } satisfies ChromeComputers, { headers: { "cache-control": "no-store" } });
+  if (request.method === "GET") return Response.json({ computers: await chromes.computers(), browsers: chromes.browsers, ...chromes.extension && { extension: true } } satisfies ChromeComputers, { headers: { "cache-control": "no-store" } });
   if (request.method !== "POST") return refused(405, "method_not_allowed", "Use GET or POST");
   const wanted = ChromeChange.safeParse(await request.json().catch(() => null)).data;
   if (access.aborted) return null;
   if (!wanted) return refused(400, "invalid", "This is no change of a Chrome");
   if (wanted.do === "begin") {
+    if (wanted.browser !== undefined && !chromes.browsers.some(({ id }) => id === wanted.browser)) return refused(404, "not_found", "This PC connects no such browser");
     // another PC that has passed this on lets go of it as its device has no access any more
-    const asks = AbortSignal.any([access, request.signal]), chrome = await chromes.begins(wanted.at, asks);
+    const asks = AbortSignal.any([access, request.signal]), chrome = await chromes.begins(wanted.at, asks, wanted.browser);
     if (asks.aborted) return null;
     return chrome === null ? refused(404, "not_found", "This PC knows no such computer") : Response.json({ chrome } satisfies ChromeBegun);
   }

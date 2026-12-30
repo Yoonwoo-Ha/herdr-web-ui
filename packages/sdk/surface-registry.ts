@@ -819,12 +819,12 @@ const SURFACE_SPECS = [
     name: "browser.control",
     category: "browser",
     access: "write",
-    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own Chrome, signed in as they are, only where they ask for that ('in my Chrome'). Ovis asks them once for each conversation, or once for each turn where it cannot tell those apart, so that a later call on the page may wait too: browser_own_asked means that they have not answered yet, so make the same call again, and browser_own_refused is their no. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
+    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own browser, signed in as they are, only where they ask for that ('in my Chrome', 'in my Aside'). Ovis asks them once for each conversation, or once for each turn where it cannot tell those apart, so that a later call on the page may wait too: browser_own_asked means that they have not answered yet, so make the same call again, and browser_own_refused is their no. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
     schema: z.strictObject({
       panelId: PANEL_ID,
       paneId: NON_EMPTY,
       fresh: z.boolean().optional(),
-      own: z.boolean().optional().meta({ description: "In the person's own Chrome, with what they are signed in to there. Not with fresh." }),
+      own: z.union([z.boolean(), z.enum(["chrome", "aside"])]).optional().meta({ description: "In the person's own browser, with what they are signed in to there: true, or the one they named, chrome or aside. Not with fresh." }),
     }),
   },
   {

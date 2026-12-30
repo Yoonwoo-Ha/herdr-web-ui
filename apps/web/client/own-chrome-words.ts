@@ -3,8 +3,8 @@ import { language, t as all } from "./words.ts";
 
 /** The words of the person's own Chrome: to connect it, what it is used for now, and its end. */
 const en = {
-  title: "My Chrome", what: "An agent works in your own Chrome, with the sites you are signed in to. It may be on another computer.", connect: "Connect",
-  heading: "Connect my Chrome", lead: "Which computer has your Chrome? An agent then uses the sites that you are signed in to there.",
+  title: "My browsers", what: "An agent works in your own Chrome or Aside, with the sites you are signed in to. It may be on another computer.", which: "Which browser?", more: "Connect another", connect: "Connect",
+  heading: "Connect my browser", lead: "Which computer has your Chrome? An agent then uses the sites that you are signed in to there.",
   does: "Ovis opens a window in the Chrome there, over SSH where it is another computer. It puts nothing on that computer. You add one extension to Chrome yourself.",
   find: "Find a computer", isOn: "On now", here: "Where your agents run", rest: (n: number) => n === 1 ? "1 other computer" : `${n} other computers`,
   unlooked: "Could not look for computers.", none: (host: string) => `No Chrome was found on ${host}, and it knows no computer that it can reach over SSH.`, others: (host: string) => `Your computer is not here? It appears once ${host} can reach it over SSH. On a Mac, turn on Remote Login in System Settings → General → Sharing.`,
@@ -34,8 +34,8 @@ const en = {
 export type Words = typeof en;
 
 const ko: Words = {
-  title: "내 Chrome", what: "로그인해 둔 사이트를 에이전트가 그대로 써요. 다른 컴퓨터에 있는 Chrome도 돼요.", connect: "연결",
-  heading: "내 Chrome 연결하기", lead: "내 Chrome이 어느 컴퓨터에 있나요? 거기에 로그인해 둔 사이트를 에이전트가 그대로 써요.",
+  title: "내 브라우저", what: "내 Chrome이나 Aside에 로그인해 둔 사이트를 에이전트가 그대로 써요. 다른 컴퓨터에 있어도 돼요.", which: "어느 브라우저인가요?", more: "하나 더 연결", connect: "연결",
+  heading: "내 브라우저 연결하기", lead: "내 Chrome이 어느 컴퓨터에 있나요? 거기에 로그인해 둔 사이트를 에이전트가 그대로 써요.",
   does: "연결을 누르면 Ovis가 그 컴퓨터의 Chrome에 창을 하나 열어요. 다른 컴퓨터에는 SSH로 들어가고, 아무것도 설치하지 않아요. Chrome 확장 프로그램 하나만 직접 추가해 주세요.",
   find: "컴퓨터 찾기", isOn: "지금 켜져 있는 컴퓨터", here: "에이전트가 일하는 PC", rest: (n) => `그 밖의 컴퓨터 ${n}대`,
   unlooked: "컴퓨터를 찾아보지 못했어요.", none: (host) => `${host}에서는 Chrome을 찾지 못했고, SSH로 연결할 수 있는 컴퓨터도 없어요.`, others: (host) => `찾는 컴퓨터가 없나요? ${host}에서 SSH로 연결할 수 있게 하면 여기에 나타나요. Mac에서는 시스템 설정 → 일반 → 공유에서 ‘원격 로그인’을 켜세요.`,
@@ -64,8 +64,8 @@ const ko: Words = {
 };
 
 const ja: Words = {
-  title: "自分の Chrome", what: "サインイン済みのサイトを、エージェントがそのまま使います。別のコンピューターの Chrome でもかまいません。", connect: "接続",
-  heading: "自分の Chrome を接続", lead: "自分の Chrome はどのコンピューターにありますか？そこでサインイン済みのサイトを、エージェントがそのまま使います。",
+  title: "自分のブラウザー", what: "自分の Chrome や Aside でサインイン済みのサイトを、エージェントがそのまま使います。別のコンピューターでもかまいません。", which: "どのブラウザーですか？", more: "もう 1 つ接続", connect: "接続",
+  heading: "自分のブラウザーを接続", lead: "自分の Chrome はどのコンピューターにありますか？そこでサインイン済みのサイトを、エージェントがそのまま使います。",
   does: "「接続」を押すと、Ovis がそのコンピューターの Chrome にウィンドウを 1 つ開きます。別のコンピューターには SSH で接続し、何もインストールしません。Chrome の拡張機能を 1 つだけ、自分で追加してください。",
   find: "コンピューターを検索", isOn: "いま起動しているコンピューター", here: "エージェントが動いている PC", rest: (n) => `ほかのコンピューター ${n} 台`,
   unlooked: "コンピューターを探せませんでした。", none: (host) => `${host} に Chrome が見つからず、SSH で接続できるコンピューターもありません。`, others: (host) => `コンピューターが見つかりませんか？${host} から SSH で接続できるようにすると、ここに表示されます。Mac では、システム設定 → 一般 → 共有で「リモートログイン」をオンにしてください。`,
@@ -94,8 +94,8 @@ const ja: Words = {
 };
 
 const zh: Words = {
-  title: "我的 Chrome", what: "Agent 直接使用你已登录的网站，也可以是另一台电脑上的 Chrome。", connect: "连接",
-  heading: "连接我的 Chrome", lead: "你的 Chrome 在哪台电脑上？Agent 会直接使用你在那里已登录的网站。",
+  title: "我的浏览器", what: "Agent 直接使用你在自己的 Chrome 或 Aside 中已登录的网站，也可以在另一台电脑上。", which: "哪个浏览器？", more: "再连接一个", connect: "连接",
+  heading: "连接我的浏览器", lead: "你的 Chrome 在哪台电脑上？Agent 会直接使用你在那里已登录的网站。",
   does: "点“连接”后，Ovis 会在那台电脑的 Chrome 中打开一个窗口；如果是另一台电脑，就通过 SSH 连接。不会在那台电脑上安装任何东西，只需要你自己给 Chrome 添加一个扩展程序。",
   find: "查找电脑", isOn: "现在开着的电脑", here: "Agent 所在的电脑", rest: (n) => `其他 ${n} 台电脑`,
   unlooked: "无法查找电脑。", none: (host) => `没有在 ${host} 上找到 Chrome，它也没有可以通过 SSH 连接的电脑。`, others: (host) => `没有找到你的电脑？让 ${host} 能通过 SSH 连接它，它就会出现在这里。在 Mac 上，请在系统设置 → 通用 → 共享中打开“远程登录”。`,

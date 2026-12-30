@@ -34,7 +34,7 @@ const en = {
     return ends === "failed" ? `${does}: ${why === "missing" ? "not on the page" : why === "hidden" ? "not shown" : why === "covered" ? "something covers it" : why === "unloaded" ? "did not load" : why === "dialog" ? "the page asks something first" : "did not work"}` : ends === "stopped" ? `${does}: stopped` : does;
   },
   keyboard: "Keyboard",
-  ovisBrowser: "Ovis browser", whichBrowser: "Which browser", opensIn: "Open this page in", awayNow: (pc: string) => `${pc} · does not answer`, connectChrome: "Connect my Chrome…", chromeSettings: "Settings of my Chrome…",
+  ovisBrowser: "Ovis browser", whichBrowser: "Which browser", opensIn: "Open this page in", awayNow: (pc: string) => `${pc} · does not answer`, connectChrome: "Connect my browser…", chromeSettings: "Settings of my browsers…",
   ownChrome: "My Chrome", inOwnChrome: (pc: string) => `In your own Chrome on ${pc}, as you are signed in there`, chromeAway: (pc: string) => `${pc} does not answer. It may be asleep. The page goes on once it is back.`,
   terminalClosed: "The terminal it was opened from is closed",
   ended: {
@@ -85,7 +85,7 @@ const ko: Words = {
     return ends === "failed" ? `${does}: ${why === "missing" ? "페이지에 없어요" : why === "hidden" ? "보이지 않아요" : why === "covered" ? "다른 것에 가려져 있어요" : why === "unloaded" ? "불러오지 못했어요" : why === "dialog" ? "페이지가 먼저 답을 기다려요" : "하지 못했어요"}` : ends === "stopped" ? `${does}: 멈춤` : does;
   },
   keyboard: "키보드",
-  ovisBrowser: "Ovis 브라우저", whichBrowser: "어느 브라우저에서 열지", opensIn: "이 페이지를 열 브라우저", awayNow: (pc) => `${pc} · 대답 없음`, connectChrome: "내 Chrome 연결…", chromeSettings: "내 Chrome 설정…",
+  ovisBrowser: "Ovis 브라우저", whichBrowser: "어느 브라우저에서 열지", opensIn: "이 페이지를 열 브라우저", awayNow: (pc) => `${pc} · 대답 없음`, connectChrome: "내 브라우저 연결…", chromeSettings: "내 브라우저 설정…",
   ownChrome: "내 Chrome", inOwnChrome: (pc) => `${pc}에 있는 내 Chrome이에요. 로그인해 둔 그대로 써요`, chromeAway: (pc) => `${pc}에서 대답이 없어요. 잠자는 중일 수 있어요. 돌아오면 이어서 해요.`,
   terminalClosed: "이 페이지를 연 터미널은 닫혔어요",
   ended: {

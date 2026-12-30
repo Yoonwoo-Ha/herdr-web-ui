@@ -193,9 +193,16 @@ export interface ControlState {
 
 /**
  * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile, or `own` for the
- * person's own Chrome; the key comes back once and is needed for every action.
+ * person's own browser, or for that one of them; the key comes back once and is needed for every action.
  */
-export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: boolean }
+export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: boolean | OwnBrowserId }
+/**
+ * The browsers of a person's own in which Ovis can work, each by its name. All are made of Chromium and take the same extension. Without one
+ * that is named, `own` is the one that is connected, or the first of several. How each is found on a computer own-far.ts knows.
+ */
+export const OWN_BROWSERS = { chrome: "Chrome", aside: "Aside" } as const;
+export type OwnBrowserId = keyof typeof OWN_BROWSERS;
+export const isOwnBrowser = (given: unknown): given is OwnBrowserId => typeof given === "string" && Object.hasOwn(OWN_BROWSERS, given);
 export interface ControlStarted {
   control: BrowserControl;
   key: string;

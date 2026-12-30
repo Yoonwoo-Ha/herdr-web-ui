@@ -640,13 +640,13 @@ export const PageAct = z.object({
 });
 export type PageAct = z.infer<typeof PageAct>;
 /** Why a page is over that was in the person's own Chrome: `there` somebody has closed it or let go of it, that Chrome was `closed`, it was `away` for too long, the page had come to what is `near` it and no site of the internet, or Chrome `warned` of the site and let nobody on. */
-export const PageEnded = z.object({ chrome: z.string(), why: word(["there", "closed", "away", "near", "warned"], "there") });
+export const PageEnded = z.object({ chrome: z.string(), browser: z.optional(z.string()), why: word(["there", "closed", "away", "near", "warned"], "there") });
 export type PageEnded = z.infer<typeof PageEnded>;
 /** One of the pages beside a pane, or a window of one that no agent has. */
 export const PageTab = z.object({ id, url: z.string(), title: z.string(), on: z.optional(z.literal(true)), agent: z.optional(z.literal(true)), asks: z.optional(z.literal(true)) });
 export type PageTab = z.infer<typeof PageTab>;
 export const BrowserWord = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)), chrome: z.optional(z.object({ name: z.string(), away: z.optional(z.literal(true)) })) })), tabs: z.optional(z.array(PageTab)), ended: z.optional(PageEnded) }),
+  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)), chrome: z.optional(z.object({ name: z.string(), browser: z.optional(z.string()), away: z.optional(z.literal(true)) })) })), tabs: z.optional(z.array(PageTab)), ended: z.optional(PageEnded) }),
   z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "chrome", "near", "failed"], "failed"), file: z.optional(z.string()), name: z.optional(z.string()) }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
   z.object({ type: z.literal("act"), act: PageAct }),
@@ -721,12 +721,12 @@ export type BrowserInput = z.input<typeof BrowserInput>;
 /** Why a Chrome of the person's own is not reached: its computer takes no key of this PC's (`key`), is one this PC does not know (`unknown`), does not answer (`silent`), is there but its remote login does not answer (`login`), forwards no port (`port`), or has a system Ovis cannot do this on (`system`); there is no Chrome there (`none`), nobody at its screen (`screen`), or it does not answer (`closed`); its extension was taken off (`without`), is too old (`old`) or newer than this Ovis (`newer`); the person ended it there (`refused`), or pressed nothing for long (`late`). */
 export const CHROME_WHYS = ["key", "unknown", "silent", "login", "port", "system", "none", "screen", "closed", "without", "old", "newer", "refused", "late", "other"] as const;
 /**
- * A Chrome of the person's own, on the computer `name`. While they connect it: Ovis is on its way to that computer (`reaching`), waits there for
+ * A Chrome of the person's own, on the computer `name`, or another `browser` that is made of it, by its name. While they connect it: Ovis is on its way to that computer (`reaching`), waits there for
  * Microsoft's extension (`extension`) or for the press that lets it in (`allow`), or has given up (`stopped`). Once it is connected: `ready`, or
  * `away` where it was not reached the last time. `profile`: which of its profiles it is, as it is called there, where it has more
  * than one. `panes`: those whose agents the person has let into it. `comes`: it comes here by itself, wherever it is, by Ovis's own extension.
  */
-export const OwnChrome = z.object({ id, name: z.string(), is: word(["reaching", "extension", "allow", "stopped", "ready", "away"], "away"), why: z.optional(word(CHROME_WHYS, "other")), profile: z.optional(z.string()), panes: z.array(id), comes: z.optional(z.literal(true)) });
+export const OwnChrome = z.object({ id, name: z.string(), browser: z.optional(z.string()), is: word(["reaching", "extension", "allow", "stopped", "ready", "away"], "away"), why: z.optional(word(CHROME_WHYS, "other")), profile: z.optional(z.string()), panes: z.array(id), comes: z.optional(z.literal(true)) });
 export type OwnChrome = z.infer<typeof OwnChrome>;
 /** Those of a PC, undefined where it knows of none. */
 export const chromesIn = (of: Pc | undefined): OwnChrome[] | undefined => of?.chromes && known(OwnChrome, of.chromes);
@@ -735,16 +735,17 @@ export const chromesIn = (of: Pc | undefined): OwnChrome[] | undefined => of?.ch
  * GET /v1/chromes: the computers that may have it, and by which `at` this PC gets there: itself (`here`), where it has a Chrome, and those that
  * it reaches by its own SSH, of which that is not known. Each stands there once, with the other names it has in its `detail`, and first
  * those that are known to be `on` now. `extension`: one with Ovis's own extension may come here by itself, too (`offer`).
+ * `browsers`: those that can be connected there, by which `id` one `begin`s, and their names; an older PC knows Chrome alone and says none.
  */
-export const ChromeComputers = z.object({ computers: z.array(z.object({ at: z.string(), name: z.string(), detail: z.nullable(z.string()), here: z.optional(z.boolean()), on: z.optional(z.boolean()) })), extension: z.optional(z.literal(true)) });
+export const ChromeComputers = z.object({ computers: z.array(z.object({ at: z.string(), name: z.string(), detail: z.nullable(z.string()), here: z.optional(z.boolean()), on: z.optional(z.boolean()) })), extension: z.optional(z.literal(true)), browsers: z.optional(z.array(z.object({ id, name: z.string() }))) });
 export type ChromeComputers = z.infer<typeof ChromeComputers>;
 /**
- * POST /v1/chromes, of whoever may use this PC: `begin` connects the Chrome of the computer `at` and answers with its `ChromeBegun`; what is
+ * POST /v1/chromes, of whoever may use this PC: `begin` connects the Chrome of the computer `at`, or that `browser` of it, and answers with its `ChromeBegun`; what is
  * waited for there `Pc.chromes` tells. `again` goes on with one that was given up. `leave` ends one, and closes every tab that Ovis opened
  * there; `forbid` takes from the agent of a pane that it may use it. `offer` answers with a `ChromeOffer`: for a while the Chrome in which a
  * person has this PC's own page open may connect itself. `withdraw` of it ends that before it is used, and ends no Chrome that has come by it.
  */
-export const ChromeChange = z.discriminatedUnion("do", [z.object({ do: z.literal("begin"), at: z.string().check(z.minLength(1), z.maxLength(300)) }), z.object({ do: z.enum(["again", "leave", "withdraw"]), chrome: id }), z.object({ do: z.literal("forbid"), chrome: id, pane: id }), z.object({ do: z.literal("offer") })]);
+export const ChromeChange = z.discriminatedUnion("do", [z.object({ do: z.literal("begin"), at: z.string().check(z.minLength(1), z.maxLength(300)), browser: z.optional(z.string().check(z.maxLength(32))) }), z.object({ do: z.enum(["again", "leave", "withdraw"]), chrome: id }), z.object({ do: z.literal("forbid"), chrome: id, pane: id }), z.object({ do: z.literal("offer") })]);
 export type ChromeChange = z.infer<typeof ChromeChange>;
 export const ChromeBegun = z.object({ chrome: id });
 export type ChromeBegun = z.infer<typeof ChromeBegun>;

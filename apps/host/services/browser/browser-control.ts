@@ -54,7 +54,7 @@ import type { OwnChromes } from "./own-chromes.ts";
 import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import {
   CONTROL_VIEWPORT, CONTROL_WAIT_MS, KEY_HEADER, PERSON_HOLD_MS, controlUrl,
-  type ActionResult, type AgentAction, type BrowserControl, type ControlAction, type ControlFrame,
+  type ActionResult, type AgentAction, type OwnBrowserId, type BrowserControl, type ControlAction, type ControlFrame,
   type ControlHolder, type ControlStarted, type ControlState, type PersonInput,
 } from "../../../../packages/protocol/browser-control.ts";
 import { BROWSER_CONTROL_END_REASONS, browserNotStarted, FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
@@ -343,19 +343,19 @@ export class BrowserControls implements PanelPages {
 
   /**
    * Starts the agent's control of the panel, for the agent in `paneId`, any pane of this PC; `fresh` gives the page an
-   * empty profile of its own instead of the agent profile, and `own` has it in the person's own Chrome. Another agent's live
+   * empty profile of its own instead of the agent profile, and `own` has it in the person's own browser, or in that one of them. Another agent's live
    * control is not taken over; the same agent starting again gets a new key and the old one ends, unless a person holds the
    * page. The page is another one then, at the panel's address, but where the agent goes on in it (goesOn). In one of the
    * person's own Chrome it does that only as they have let it in, too. `gone`: whoever asks waits no longer, as they were asked.
    */
-  async start(panelId: string, paneId: string, { fresh = false, own = false }: { fresh?: boolean; own?: boolean } = {}, gone?: AbortSignal): Promise<ControlStarted> {
+  async start(panelId: string, paneId: string, { fresh = false, own = false }: { fresh?: boolean; own?: boolean | OwnBrowserId } = {}, gone?: AbortSignal): Promise<ControlStarted> {
     if (this.options.panels.get(panelId).machine_id !== LOCAL_MACHINE) throw new BrowserPanelRefused("browser_control_unavailable");
     const opener = await this.options.panels.agentPaneFor(panelId, paneId);
     const pane = await this.pane(opener ?? paneId, true), before = this.free(panelId, pane);
-    const asks = own || (!fresh && before?.own !== undefined && goesOn(before, pane)), chromes = this.options.own;
+    const asks = own !== false || (!fresh && before?.own !== undefined && goesOn(before, pane)), chromes = this.options.own;
     this.options.panels.asksOwn(panelId, pane.agent, asks);
     if (asks && !chromes) throw new BrowserPanelRefused("browser_own_unsupported");
-    const chrome = asks ? await chromes!.lets(pane, this.options.panels.get(panelId).url, gone) : undefined;
+    const chrome = asks ? await chromes!.lets(pane, this.options.panels.get(panelId).url, gone, typeof own === "string" ? own : undefined, before?.own) : undefined;
     if (this.stopped || gone?.aborted) throw new BrowserPanelRefused("browser_control_unavailable");
     // read again after the wait for the roster and for the person: the panel may be gone by now
     const panel = this.options.panels.get(panelId);
@@ -610,12 +610,12 @@ export class BrowserControls implements PanelPages {
   }
 
   /** The page that the pane's agent drives now, by the address of its panel, since when, and the pane beside which it is shown; of several the newest. */
-  drivenBy(paneId: string): { url: string; at: number; driven: string; chrome?: string | undefined } | undefined {
+  drivenBy(paneId: string): { url: string; at: number; driven: string; chrome?: string | undefined; browser?: string | undefined } | undefined {
     const pane = this.paneNamed(paneId), [control] = pane ? this.keptBy(pane) : [];
     if (!pane || !control) return undefined;
     // it may have been put into a tab of its own, or beside another pane
     const { url, owners } = this.options.panels.get(control.panelId);
-    return { url, at: control.startedAt, chrome: this.ownOf(control)?.name, driven: (owners.find((owner) => owner.pane_id === paneId) ?? owners.find((owner) => owner.tab_id === pane.tab_id) ?? owners.at(-1))?.pane_id ?? paneId };
+    return { url, at: control.startedAt, chrome: this.ownOf(control)?.name, browser: this.ownOf(control)?.browser, driven: (owners.find((owner) => owner.pane_id === paneId) ?? owners.find((owner) => owner.tab_id === pane.tab_id) ?? owners.at(-1))?.pane_id ?? paneId };
   }
 
   /** What the pane's agent waits for in a page that it handed over, until it has that back; of several the one it handed over first, which stands beside it too. */

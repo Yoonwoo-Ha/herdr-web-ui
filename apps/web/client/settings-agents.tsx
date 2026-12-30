@@ -239,7 +239,7 @@ function PermissionsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolea
   </>;
 }
 
-/** What belongs to web pages: a Chrome of the person's own, and what an agent does on one. */
+/** What belongs to web pages: the browsers of the person's own, and what an agent does on one. */
 function BrowserPage({ own, watchOnly, said, w }: { own: PcView; watchOnly: boolean; said: SettingsWords; w: AgentsSettingsWords }) {
   const { agentMoves } = said.rows, p = w.browser;
   return <>

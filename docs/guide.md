@@ -305,16 +305,17 @@ With an empty input box, press **Stop** to stop the agent. With a draft, press *
 
 See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP commands.
 
-### An agent in your own Chrome
+### An agent in your own Chrome or Aside
 
-In the new screens an agent can work in your own Chrome, with the sites you are signed in to. That Chrome
+In the new screens an agent can work in your own Chrome, or on a Mac in [Aside](https://aside.com), with the sites
+you are signed in to. What is said of Chrome here is so of Aside too. That Chrome
 is on this PC, or on another computer that this PC reaches over SSH without a password. Each of them has to
 be a Mac or run Linux.
 
-1. Open **Settings → Browser → My Chrome**, press **Connect** and choose the computer. Ovis puts nothing on it.
+1. Open **Settings → Browser → My browsers**, press **Connect**, and choose the browser and the computer. Ovis puts nothing on it.
 2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. Choose no tab in the window
    that opens next, and press **Allow** in it.
-3. Tell an agent to do something "in my Chrome", and answer **Yes**. Ovis asks once for each conversation, or
+3. Tell an agent to do something "in my Chrome" or "in my Aside", and answer **Yes**. Ovis asks once for each conversation, or
    once for each turn where it cannot tell the agent's conversations apart. After a restart of Ovis it asks
    once more.
 

@@ -7,7 +7,7 @@ import {
   BROWSER_PANEL_ID, BROWSER_PANELS_PATH, FOR_PANE_HEADER,
   type BrowserPanelClosed, type BrowserPanelDisplay, type BrowserPanelList, type BrowserPanelOpened,
 } from "../../../packages/protocol/browser-panel.ts";
-import {
+import { isOwnBrowser,
   ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER, NO_REASON, agentAction, handOverReason, personInput,
   type ActionResult, type BrowserControl, type ControlStarted, type ControlState,
 } from "../../../packages/protocol/browser-control.ts";
@@ -87,7 +87,7 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
       agentHere();
       const given = await body();
       const { pane_id: pane, fresh = false, own = false, ...more } = given ?? {};
-      if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || typeof fresh !== "boolean" || typeof own !== "boolean" || (fresh && own)) {
+      if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || typeof fresh !== "boolean" || (typeof own !== "boolean" && !isOwnBrowser(own)) || (fresh && own !== false)) {
         return fail("invalid_body", "Expected { pane_id } and, optionally, fresh or own", 400);
       }
       // the person is asked, and their Chrome may have to be opened

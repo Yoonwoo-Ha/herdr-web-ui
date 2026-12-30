@@ -272,10 +272,10 @@ const tagOf = ({ id }: Pick<Source, "id">, pane: { id: string }): string => id =
 const markOf = ({ id, tool, text, about, options }: Question): string => new Bun.CryptoHasher("sha256").update(JSON.stringify([text, about, options.map(({ label }) => label), ...tool === OWN_CHROME ? [id] : []])).digest("base64url").slice(0, 16);
 
 const WORDS = {
-  en: { chrome: (pc: string) => `Work in your own Chrome on ${pc}?`, finished: "Finished.", failed: "Stopped on an error", question: "Waits for an answer", yes: "Yes", no: "No", computer: "You can do this at a computer." },
-  ja: { chrome: (pc: string) => `${pc} の自分の Chrome で作業してもよいですか？`, finished: "完了しました。", failed: "エラーで停止しました", question: "回答を待っています", yes: "はい", no: "いいえ", computer: "コンピューターで操作できます。" },
-  zh: { chrome: (pc: string) => `允许在 ${pc} 上你自己的 Chrome 中工作吗？`, finished: "已完成。", failed: "因错误停止", question: "正在等待回答", yes: "是", no: "否", computer: "可以在电脑上完成此操作。" },
-  ko: { chrome: (pc: string) => `${pc}의 내 Chrome에서 작업해도 될까요?`, finished: "다 끝났어요.", failed: "오류로 멈췄어요", question: "답을 기다려요", yes: "예", no: "아니요", computer: "컴퓨터에서 할 수 있어요." },
+  en: { chrome: (pc: string, browser = "Chrome") => `Work in your own ${browser} on ${pc}?`, finished: "Finished.", failed: "Stopped on an error", question: "Waits for an answer", yes: "Yes", no: "No", computer: "You can do this at a computer." },
+  ja: { chrome: (pc: string, browser = "Chrome") => `${pc} の自分の ${browser} で作業してもよいですか？`, finished: "完了しました。", failed: "エラーで停止しました", question: "回答を待っています", yes: "はい", no: "いいえ", computer: "コンピューターで操作できます。" },
+  zh: { chrome: (pc: string, browser = "Chrome") => `允许在 ${pc} 上你自己的 ${browser} 中工作吗？`, finished: "已完成。", failed: "因错误停止", question: "正在等待回答", yes: "是", no: "否", computer: "可以在电脑上完成此操作。" },
+  ko: { chrome: (pc: string, browser = "Chrome") => `${pc}의 내 ${browser}에서 작업해도 될까요?`, finished: "다 끝났어요.", failed: "오류로 멈췄어요", question: "답을 기다려요", yes: "예", no: "아니요", computer: "컴퓨터에서 할 수 있어요." },
 };
 
 function alertOf(of: Source, { kind, mark, pane, question }: Call, { language, answers, pages }: { language: string; answers: boolean; pages: boolean }, since: number | undefined): Alert {
@@ -283,7 +283,7 @@ function alertOf(of: Source, { kind, mark, pane, question }: Call, { language, a
   const base = { language, tag: tagOf(of, pane), mark, ...of.id !== null && { pc: of.id }, pane: pane.id, title: short(title, 200), since };
   if (!question && pane.handed) return { kind: "call", ...base, text: `“${pane.handed.reason}”${answers && !pages ? `\n${words.computer}` : ""}`, ...answers && pages && { page: true } };
   if (!question) return { kind: "call", ...base, text: short(pane.said ?? (words[kind]), MOST_TEXT) };
-  const whole = [question.tool === OWN_CHROME ? words.chrome(question.topic ?? "") : question.text, question.about ?? ""].map((text) => text.trim()).filter(Boolean).join("\n");
+  const whole = [question.tool === OWN_CHROME ? words.chrome(question.topic ?? "", question.browser) : question.text, question.about ?? ""].map((text) => text.trim()).filter(Boolean).join("\n");
   const fits = whole.length <= MOST_TEXT && whole.split("\n").length <= MOST_LINES && !/[\p{Cc}\p{Cf}]/u.test(whole.replaceAll("\n", ""));
   // to be answered here it must have a plain yes and a plain no, and what it is about must be read whole
   const answer = fits && answers ? plain(question) : null, buttons = answer ? [{ option: answer.yes, label: words.yes }, { option: answer.no, label: words.no }] : [];

@@ -215,7 +215,7 @@ export const Pane = z.object({
   /** How many of the steps of its agent's plan are done, and what it says of the one it is at. */
   plan: z.optional(z.object({ done: z.number(), total: z.number(), current: z.optional(z.string()) })),
   /** The page that its agent opened last and that is still open, and when it did that. `driven`: one that it presses and types in now, since then, in a browser of its own, as /v1/panes/:pane/browser shows it, and today's Ovis beside the pane with this id there. */
-  page: z.optional(z.object({ url: z.string(), at: time, driven: z.optional(id), /** In the person's own Chrome, on the computer of that name. */ chrome: z.optional(z.string()) })),
+  page: z.optional(z.object({ url: z.string(), at: time, driven: z.optional(id), /** In the person's own Chrome, on the computer of that name; another `browser` than Chrome by its name. */ chrome: z.optional(z.string()), browser: z.optional(z.string()) })),
   /** Its agent handed a page beside it to a person at a computer, for this `reason` in words of its own, and hears nothing of that page until it has it back: the pane is `blocked` for so long, whether its turn goes on or has ended, and `since` then, unless its screen asks something too. */
   handed: z.optional(z.object({ at: time, reason: z.string() })),
   /** herdr 1: nothing is above what its agent shows. The wheel goes to the agent then, and does not move old lines of herdr's. */
@@ -254,6 +254,8 @@ export const Question = z.object({
   plan: z.optional(z.literal(true)),
   /** What it is about in a word or two, as the agent calls it: a heading for `text`. */
   topic: z.optional(z.string()),
+  /** Which browser of their own that is, where it is not Chrome. */
+  browser: z.optional(z.string()),
   /** Which one it is of several that are asked together, such as `1/2`. */
   place: z.optional(z.string()),
   /** It comes behind the last of those: its one option sends the answers, which `about` tells, also where some have none. */

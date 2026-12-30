@@ -20,6 +20,7 @@ import type { Barred } from "../../../../packages/browser/gate.ts";
 import { hasOngoingWork, isAgentBusy, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import { BROWSER_CONTROL_END_REASONS } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
+import { isOwnBrowser, OWN_BROWSERS, type OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { privateStateRefusal, writePrivateState } from "../../platform/private-state.ts";
 import { readStateDocument } from "../../platform/state-document.ts";
@@ -54,6 +55,8 @@ const isUnknown = ({ conversation, named }: Who): boolean => conversation === nu
 /** Whether it is known by `now` that another one is there: by what this server has found itself, where it has, as the roster may name the one before still. `mayBe`: whoever is known there now may be that one. */
 const isOther = ({ kind, conversation, named, run }: Who, now: Omit<Who, "at">, mayBe = false): boolean => !isRun(run, now.run) || (now.kind !== undefined && now.kind !== kind)
   || (!mayBe && (now.conversation === null ? now.named !== null && now.named !== named && now.named !== conversation : now.conversation !== (conversation ?? named)));
+/** What it is called where that is not Chrome, which nobody has to be told: an Ovis of before takes all of them for that. */
+const nameOf = ({ browser }: { readonly browser: OwnBrowserId }): { browser?: string } => browser === "chrome" ? {} : { browser: OWN_BROWSERS[browser] };
 const idOf = (): string => `${OWN_CHROME} ${crypto.randomUUID()}`;
 const Kept = z.object({ chromes: z.array(KeptChrome), bridged: z._default(z.array(KeptBridged), []), left: z._default(z.array(z.string()), []) });
 /** So many of these are kept: one of them may never come again. */
@@ -188,26 +191,29 @@ export class OwnChromes {
   /** Those that can be reached at all. One that comes by itself is kept, and is nothing here, while none may come. */
   private *usable(): Generator<One> { for (const one of this.all.values()) if (this.bridge || !(one.chrome instanceof BridgedChrome)) yield one; }
   shown(): OwnChrome[] {
-    return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []) }));
+    return [...this.usable()].map(({ chrome, chrome: { id, name, is, why, called }, yes }) => ({ id, name, ...nameOf(chrome), is, ...why && { why }, ...called !== undefined && { profile: called }, ...chrome instanceof BridgedChrome && { comes: true }, panes: yes.flatMap(({ terminal }) => this.paneOf(terminal) ?? []) }));
   }
   /** What whoever shows or drives a page of it is to know. */
-  of(id: string): { readonly name: string; readonly mac: boolean; readonly away: boolean } | undefined {
+  of(id: string): { readonly name: string; readonly browser?: string; readonly mac: boolean; readonly away: boolean } | undefined {
     const chrome = this.all.get(id)?.chrome;
-    return chrome && { name: chrome.name, mac: chrome.onMac, away: chrome.is !== "ready" };
+    return chrome && { name: chrome.name, ...nameOf(chrome), mac: chrome.onMac, away: chrome.is !== "ready" };
   }
 
   /** Why a page there has ended by itself: as its agent hears it, and as whoever looks is told. */
   whyEnded(id: string, barred?: Barred): [reason: EndReason, there?: PageEnded] {
     const chrome = this.all.get(id)?.chrome, reason = BROWSER_CONTROL_END_REASONS[barred === "near" ? "ownStrayed" : barred === "warned" ? "ownWarned" : "ownClosed"];
-    return chrome ? [reason, { chrome: chrome.name, why: barred ?? (chrome.is !== "away" ? "there" : chrome.why === "closed" ? "closed" : "away") }] : [reason];
+    return chrome ? [reason, { chrome: chrome.name, ...nameOf(chrome), why: barred ?? (chrome.is !== "away" ? "there" : chrome.why === "closed" ? "closed" : "away") }] : [reason];
   }
 
   computers(): Promise<ChromeComputers["computers"]> { return this.options.computers(); }
-  /** Connects the one of a computer, and says how it is called from now on; null where there is no such computer, or whoever asks has no `access` any more. What is waited for there `shown` tells. */
-  async begins(at: string, access?: AbortSignal): Promise<string | null> {
+  /** Those that can be connected, by their names. */
+  readonly browsers = Object.entries(OWN_BROWSERS).map(([id, name]) => ({ id, name }));
+  /** Connects that `browser` of a computer, and says how it is called from now on; null where there is no such computer, or whoever asks has no `access` any more. What is waited for there `shown` tells. */
+  async begins(at: string, access?: AbortSignal, given = "chrome"): Promise<string | null> {
+    const browser = isOwnBrowser(given) ? given : "chrome";
     const found = (await this.options.computers()).find((one) => one.at === at);
     if (!found || access?.aborted || this.stopped) return null;
-    const { chrome } = [...this.all.values()].find(({ chrome }) => chrome.at === at) ?? this.adds({ id: crypto.randomUUID(), at, name: found.name });
+    const { chrome } = [...this.all.values()].find(({ chrome }) => chrome.at === at && chrome.browser === browser) ?? this.adds({ id: crypto.randomUUID(), at, name: found.name, browser });
     this.again(chrome.id);
     return chrome.id;
   }
@@ -282,9 +288,9 @@ export class OwnChromes {
     one.chrome.rests();
   }
 
-  /** The Chrome that an agent may work in, once its person has said so. It fails with what the agent is to know. `gone`: that one waits no longer. */
-  async lets(pane: InPane, url: string, gone?: AbortSignal): Promise<string> {
-    const one = [...this.usable()].find(({ chrome }) => chrome.connected);
+  /** The browser that an agent may work in, once its person has said so. It fails with what the agent is to know. `gone`: that one waits no longer. `browser`: the one that it is to be; without it the one that it goes on in (`before`), or the first. */
+  async lets(pane: InPane, url: string, gone?: AbortSignal, browser?: OwnBrowserId, before?: string): Promise<string> {
+    const all = [...this.usable()].filter(({ chrome }) => chrome.connected && (browser === undefined || chrome.browser === browser)), one = all.find(({ chrome }) => chrome.id === before) ?? all[0];
     if (!one) throw new BrowserPanelRefused("browser_own_none");
     const who = this.who(pane), asking = this.asking.get(who.terminal), yes = one.yes.find((its) => isAgent(its, who));
     if (!this.options.sites({ resolve: async () => [], networks: () => [] }).named(url)) throw new BrowserPanelRefused("browser_own_address");
@@ -341,7 +347,7 @@ export class OwnChromes {
     } else {
       if (asking) this.drops(asking);
       const yes = { id: "yes", label: "Yes", detail: null }, no = { id: "no", label: "No", detail: null };
-      const question: Asking["question"] = { kind: "question", id: idOf(), asked: Date.now(), text: "", about: url, topic: name, tool: OWN_CHROME, options: [yes, no], many: false, write: false };
+      const question: Asking["question"] = { kind: "question", id: idOf(), asked: Date.now(), text: "", about: url, topic: name, ...nameOf(one.chrome), tool: OWN_CHROME, options: [yes, no], many: false, write: false };
       asking = { ...who, chrome: id, question, answer: Promise.withResolvers() };
       this.asking.set(terminal, asking);
     }

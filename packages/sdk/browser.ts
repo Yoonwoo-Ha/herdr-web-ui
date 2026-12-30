@@ -1,6 +1,6 @@
 import { BROWSER_REFUSALS, browserPanelUrl, isLocalhostPage, type BrowserPanel, type BrowserPanelDisplay, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { machinePath } from "../protocol/machines.ts";
-import { KEY_HEADER, NO_REASON, handOverReason, type ActionResult, type AgentAction, type BrowserControl, type ControlHolder, type ControlState, type PageRead } from "../protocol/browser-control.ts";
+import { KEY_HEADER, NO_REASON, handOverReason, isOwnBrowser, type OwnBrowserId, type ActionResult, type AgentAction, type BrowserControl, type ControlHolder, type ControlState, type PageRead } from "../protocol/browser-control.ts";
 import { browserRequests } from "./browser-requests.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
 import { type OvisTransport, assertValidMachineId, readSnapshot, requestJson, sendJson } from "./transport.ts";
@@ -34,12 +34,13 @@ export interface ControlOptions extends BrowserPanelOptions {
   /** An empty profile for a new page alone, gone with it, instead of the agent profile and its sign-ins. */
   readonly fresh?: boolean | undefined;
   /**
-   * In the person's own Chrome, with what they are signed in to there, instead of in Ovis's browser. They connect that in Ovis's settings, and
+   * In the person's own browser, with what they are signed in to there, instead of in Ovis's: `true` for the one that they have connected,
+   * or `"chrome"` or `"aside"` for the one that they named. They connect that in Ovis's settings, and
    * are asked once for each conversation whether its agent may work there: this waits for their answer for about 25 seconds and then
    * fails with `browser_own_asked`; call it again to go on waiting. Where Ovis cannot tell the agent's conversations apart they are asked once
    * for each turn, and any call of the driver may wait and fail so. Such a page has no DevTools Protocol (`driver.cdp` is null).
    */
-  readonly own?: boolean | undefined;
+  readonly own?: boolean | OwnBrowserId | undefined;
 }
 
 export interface ControlStateOptions extends BrowserPanelOptions {
@@ -321,8 +322,8 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
       requireText(panelId, "panelId", "browser.control");
       requireText(paneId, "paneId", "browser.control");
       const { fresh, own, signal } = checked(options, CONTROL_KEYS, "browser.control") ?? {};
-      if ([fresh, own].some((given) => given !== undefined && typeof given !== "boolean") || (fresh && own)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes either fresh or own as true." });
-      const { control, key, cdp, last_press: lastPress } = await requests.startControl(panelId, paneId, signal, { fresh: fresh === true, own: own === true });
+      if ([fresh, own].some((given) => given !== undefined && typeof given !== "boolean" && !(given === own && isOwnBrowser(given))) || (fresh && own)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes either fresh as true, or own as true, chrome or aside." });
+      const { control, key, cdp, last_press: lastPress } = await requests.startControl(panelId, paneId, signal, { fresh: fresh === true, own: own ?? false });
       return { control, driver: driver(panelId, key, cdp?.url ?? null), ...(lastPress === undefined ? {} : { lastPress }) };
     },
     driver: (panelId, key) => driver(panelId, key),

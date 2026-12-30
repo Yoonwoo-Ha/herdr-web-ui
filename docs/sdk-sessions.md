@@ -274,8 +274,8 @@ browser keeps one profile in Ovis's state folder, so sign-ins last from one cont
 an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
 profile. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
 
-With `own`, `browser.control` drives the page in the person's own Chrome instead, where they are signed in: on this PC, or on
-another one that it reaches over SSH, each with macOS or Linux. They connect it once in the Browser settings of the new Ovis,
+With `own` (`true`, or the one they named: `"chrome"`, `"aside"`), `browser.control` drives the page in the person's own Chrome or Aside instead, where they are signed in: on this PC, or on
+another one that it reaches over SSH. Chrome may be there on macOS or Linux, Aside on macOS alone. They connect it once in the Browser settings of the new Ovis,
 with Microsoft's Playwright Extension from Chrome's store. Ovis then asks them whether that agent may work there, once for each
 conversation and once more after Ovis was started again; no agent can connect a Chrome. The call waits for their answer for
 about 25 seconds and then fails with `browser_own_asked`: the same call waits on. Their no is `browser_own_refused`, no Chrome

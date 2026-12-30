@@ -39,7 +39,7 @@ export const OWN_CHROME_WAYS: Ways = {
     chrome(pc);
     await open(SETTINGS);
     await button(page, "Connect").click();
-    const connects = window(page, "Connect my Chrome"), offered = window(page, "Connect this Chrome"), done = window(page, "The Chrome on Mina's Mac is connected");
+    const connects = window(page, "Connect my browser"), offered = window(page, "Connect this Chrome"), done = window(page, "The Chrome on Mina's Mac is connected");
     // a Chrome of another computer comes as before. It has no use for an address that only this PC has
     await see(button(connects, "Connect: office"));
     equal(await connects.getByText(/open http/).count(), 0);
@@ -90,7 +90,7 @@ export const OWN_CHROME_WAYS: Ways = {
     await page.clock.install();
     await open(SETTINGS);
     await button(page, "Connect").click();
-    await button(window(page, "Connect my Chrome"), "Connect this Chrome").click();
+    await button(window(page, "Connect my browser"), "Connect this Chrome").click();
     const failed = window(page, "Not connected"), offered = window(page, "Connect this Chrome");
     await see(offered.getByText("ABCD-2345", { exact: true }));
     await page.clock.fastForward(600_000);
@@ -101,7 +101,7 @@ export const OWN_CHROME_WAYS: Ways = {
     // whoever goes back to choose one hears no more of the one before
     await offered.getByRole("button", { name: "Close" }).click();
     await button(page, "Connect").click();
-    await button(window(page, "Connect my Chrome"), "Connect this Chrome").click();
+    await button(window(page, "Connect my browser"), "Connect this Chrome").click();
     await see(offered);
     await page.clock.fastForward(600_000);
     // one who has asked anew waits for that, and does not go back in the middle of it
@@ -113,7 +113,7 @@ export const OWN_CHROME_WAYS: Ways = {
     await page.clock.fastForward(600_000);
     await see(failed);
     await button(failed, "Another computer").click();
-    await see(button(window(page, "Connect my Chrome"), "Connect this Chrome"));
+    await see(button(window(page, "Connect my browser"), "Connect this Chrome"));
     equal(await button(page, "Try again").count(), 0);
   } },
   "whoever connects their own Chrome says which computer has it, hears what to press there, and why it was not connected": { ...PC, async walk({ page, pc, open }) {
@@ -123,7 +123,7 @@ export const OWN_CHROME_WAYS: Ways = {
     await open(SETTINGS);
     pc.loseNext = 1;
     await button(page, "Connect").click();
-    const connects = window(page, "Connect my Chrome"), now = connects.locator("[aria-current=step]");
+    const connects = window(page, "Connect my browser"), now = connects.locator("[aria-current=step]");
     // nobody knows yet whether there is one
     await see(connects.getByRole("alert").getByText("Could not look for computers."));
     equal(await connects.getByText(/knows no computer/).count(), 0);
@@ -149,12 +149,48 @@ export const OWN_CHROME_WAYS: Ways = {
     deepEqual(pc.chromed, [{ do: "begin", at: "macbook" }, { do: "again", chrome: "mac" }]);
   } },
 
+  "whoever has another browser than Chrome says which, and is told of that one from then on, beside a Chrome that is connected already": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.computers = [{ at: "macbook", name: "macbook", detail: null }];
+    pc.browsers = [{ id: "chrome", name: "Chrome" }, { id: "aside", name: "Aside" }];
+    chrome(pc, "ready");
+    await open(SETTINGS);
+    await see(page.getByText("Chrome on macbook", { exact: true }));
+    await button(page, "Connect").click();
+    const connects = window(page, "Connect my browser");
+    equal(await button(connects, "Chrome").getAttribute("aria-pressed"), "true");
+    await button(connects, "Aside").click();
+    await see(connects.getByText(/^Which computer has your Aside\?/));
+    await button(connects, "Connect: macbook").click();
+    await until(() => pc.chromed.length === 1);
+    deepEqual(pc.chromed, [{ do: "begin", at: "macbook", browser: "aside" }]);
+    const both = (is: OwnChrome["is"]): void => pc.put({ ...pc.entities.get("pc") as Pc, chromes: [{ id: "other", name: "macbook", is: "ready", panes: [] }, { id: "mac", name: "macbook", browser: "Aside", is, panes: [] }] });
+    both("extension");
+    // the button of Chrome's store is called so in any browser
+    await see(connects.getByText(/^The Aside on macbook shows its store: Playwright Extension.* Press “Add to Chrome”/));
+    both("ready");
+    await see(window(page, "The Aside on macbook is connected").getByText(/“in my Aside”/));
+    await page.keyboard.press("Escape");
+    await see(page.getByText("Aside on macbook", { exact: true }));
+    // an address goes to the one that they choose, though both are on one computer
+    const browser = pc.browser("pay"), which = button(page, "Which browser");
+    browser.put(null);
+    await open(PLACE);
+    await which.click();
+    await page.getByRole("menuitemradio", { name: /^My Aside/ }).or(page.getByRole("menuitem", { name: /^My Aside/ })).click();
+    await see(which.getByText("My Aside"));
+    await page.getByRole("textbox", { name: "Address", exact: true }).fill("mail.example.com");
+    await page.keyboard.press("Enter");
+    await until(() => browser.did.some(({ type }) => type === "open"));
+    deepEqual(browser.did.at(-1), { type: "open", url: "https://mail.example.com/", chrome: "mac" });
+  } },
+
   "the computer with their own Chrome among a hundred: those that are on stand first, the PC of the agents before all, the others are folded, and a field finds one by any of its names": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     chrome(pc);
     const studio = { at: "-", name: "studio", detail: null, here: true, on: true }, laptop = { at: "laptop", name: "laptop", detail: "notebook, me@laptop.example.net", on: true }, attic = { at: "attic", name: "attic", detail: "old-pc, me@192.0.2.7" };
     const servers = Array.from({ length: 12 }, (_, n) => ({ at: `web-${n}`, name: `web-${n}`, detail: `deploy@web-${n}.example.net` }));
-    const connects = window(page, "Connect my Chrome"), finds = connects.getByRole("searchbox", { name: "Find a computer" }), isOn = connects.getByText("On now", { exact: true });
+    const connects = window(page, "Connect my browser"), finds = connects.getByRole("searchbox", { name: "Find a computer" }), isOn = connects.getByText("On now", { exact: true });
     /** Those that stand there to be pressed, from above. */
     const stand = async (): Promise<string[]> => (await connects.getByRole("button", { name: /^Connect: / }).evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")!.slice("Connect: ".length))));
     const opens = async (computers: ScriptedPc["computers"]): Promise<void> => {
@@ -211,9 +247,9 @@ export const OWN_CHROME_WAYS: Ways = {
     await open(SETTINGS);
     await see(page.getByText("Waits for the extension"));
     await button(page, "Go on").click();
-    await see(window(page, "Connect my Chrome").locator("[aria-current=step]").getByText("Add the extension", { exact: true }));
+    await see(window(page, "Connect my browser").locator("[aria-current=step]").getByText("Add the extension", { exact: true }));
     await page.keyboard.press("Escape");
-    await gone(window(page, "Connect my Chrome"));
+    await gone(window(page, "Connect my browser"));
     await until(() => pc.chromed.length === 1);
     deepEqual(pc.chromed, [{ do: "leave", chrome: "mac" }]);
     // these settings are open still
@@ -223,22 +259,22 @@ export const OWN_CHROME_WAYS: Ways = {
     chrome(pc);
     const begins = pc.hold(/^\/v1\/chromes begin$/);
     await button(page, "Connect").click();
-    await button(window(page, "Connect my Chrome"), "Connect: macbook").click();
+    await button(window(page, "Connect my browser"), "Connect: macbook").click();
     await until(() => pc.chromed.length === 2);
     await page.keyboard.press("Escape");
-    await gone(window(page, "Connect my Chrome"));
+    await gone(window(page, "Connect my browser"));
     begins();
     await until(() => pc.chromed.length === 3);
     // and one whose PC has answered, though its list does not have it yet
     await button(page, "Connect").click();
-    await button(window(page, "Connect my Chrome"), "Connect: macbook").click();
-    await see(window(page, "Connect my Chrome").locator("[aria-current=step]").getByText("Connect to macbook", { exact: true }));
+    await button(window(page, "Connect my browser"), "Connect: macbook").click();
+    await see(window(page, "Connect my browser").locator("[aria-current=step]").getByText("Connect to macbook", { exact: true }));
     await page.keyboard.press("Escape");
     await until(() => pc.chromed.length === 5);
     // but one that is connected by then stays, as where somebody has done so at another device
     await button(page, "Connect").click();
     const late = pc.hold(/^\/v1\/chromes begin$/);
-    await button(window(page, "Connect my Chrome"), "Connect: macbook").click();
+    await button(window(page, "Connect my browser"), "Connect: macbook").click();
     await until(() => pc.chromed.length === 6);
     chrome(pc, "ready");
     await see(page.getByText("Chrome on macbook"));
@@ -553,7 +589,7 @@ export const OWN_CHROME_WAYS: Ways = {
     deepEqual(browser.did.at(-1), { type: "open", url: "https://mail.example.com/", chrome: "mac" });
     // where one is connected lies over this page, and Back leads to it again
     await which.click();
-    await item(/^Settings of my Chrome/).click();
+    await item(/^Settings of my browsers/).click();
     const settings = window(page, "Settings");
     await see(settings.getByText("Chrome on macbook", { exact: true }));
     await page.goBack();
@@ -567,7 +603,7 @@ export const OWN_CHROME_WAYS: Ways = {
     await see(which.getByText("Ovis browser"));
     await which.click();
     await see(item(/^My Chrome/));
-    equal(await item(/^Settings of my Chrome/).count(), 0);
+    equal(await item(/^Settings of my browsers/).count(), 0);
   } },
 
   "a page in their own Chrome that is over says why, and its chat whose Chrome the agent uses": { ...PC, async walk({ page, pc, open }) {

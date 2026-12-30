@@ -41,6 +41,8 @@ export class ScriptedPc {
   held: HeldPages["pages"] = [];
   /** The computers that may have a person's own Chrome, and what was asked of it. */
   computers: ChromeComputers["computers"] = [];
+  /** Which of theirs it can connect; undefined as an older one says none. */
+  browsers: ChromeComputers["browsers"];
   /** One may come by itself, too, and this is what is offered to it. */
   offer: ChromeOffer | null = null;
   readonly chromed: ChromeChange[] = [];
@@ -551,7 +553,7 @@ export class ScriptedPc {
     if (path === "/v1/page") return this.pageHost();
     if (path === "/v1/pages") return Response.json({ pages: this.held } satisfies HeldPages);
     if (path === "/v1/chromes") {
-      if (request.method === "GET") return this.loseNext > 0 ? (this.loseNext -= 1, new Response(null, { status: 504 })) : Response.json({ computers: this.computers, ...this.offer && { extension: true } } satisfies ChromeComputers);
+      if (request.method === "GET") return this.loseNext > 0 ? (this.loseNext -= 1, new Response(null, { status: 504 })) : Response.json({ computers: this.computers, browsers: this.browsers, ...this.offer && { extension: true } } satisfies ChromeComputers);
       const change = ChromeChange.parse(await request.json());
       this.chromed.push(change);
       await this.part(`${path} ${change.do}`);

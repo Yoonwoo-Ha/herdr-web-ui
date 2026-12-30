@@ -1012,6 +1012,36 @@ test("nor is one gone on with by a server that stops, which is asked still for a
   expect([there.asked, there.open()]).toEqual([[], [0, 0]]);
 }));
 
+test("a computer may have two of theirs connected: each is kept by its name, an agent gets the one that they named, and without a name the first", () => withTempDir("ovis-own-", async (dir) => {
+  const { chromes, there, connects, panelOf, controls, answers, stops } = await ovis(dir), chrome = await connects();
+  there.handed.length = 0;
+  const aside = (await chromes.begins(AT, undefined, "aside"))!;
+  expect(aside).not.toBe(chrome);
+  await until(() => chromes.shown()[1]!.is === "allow" && there.handed.length === 1);
+  there.allows!();
+  await until(() => chromes.shown()[1]!.is === "ready");
+  expect(chromes.shown()).toMatchObject([{ id: chrome, name: "MacBook" }, { id: aside, name: "MacBook", browser: "Aside" }]);
+  expect(chromes.shown()[0]).not.toHaveProperty("browser");
+  // once more is the same one
+  expect(await chromes.begins(AT, undefined, "aside")).toBe(aside);
+  const asked = async (own: true | "aside"): Promise<unknown> => {
+    const starts = controls.start(await panelOf(ONE), ONE, { own }).then(() => "it did", ({ code }: { code: string }) => code), question = await until(() => chromes.asked(ONE));
+    await answers(ONE, false);
+    expect(await starts).toBe("browser_own_refused");
+    chromes.typed(ONE);
+    return question;
+  };
+  expect(await asked("aside")).toMatchObject({ topic: "MacBook", browser: "Aside" });
+  expect(await asked(true)).not.toHaveProperty("browser");
+  await stops();
+  const next = await ovis(dir);
+  expect(next.chromes.shown().map(({ id, browser }) => [id, browser])).toEqual([[chrome, undefined], [aside, "Aside"]]);
+  // the other one is none in its place
+  next.chromes.leaves(aside);
+  await expect(next.controls.start(await next.panelOf(ONE), ONE, { own: "aside" })).rejects.toMatchObject({ code: "browser_own_none" });
+  await next.stops();
+}));
+
 test("a computer that this PC does not know is none to connect", () => withTempDir("ovis-own-", async (dir) => {
   const { chromes, stops } = await ovis(dir);
   expect([await chromes.begins("another"), chromes.shown(), chromes.again("no"), chromes.leaves("no"), chromes.forbids("no", ONE)]).toEqual([null, [], false, false, false]);

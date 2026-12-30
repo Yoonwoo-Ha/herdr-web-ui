@@ -25,7 +25,7 @@ export const ja: Words = {
       : kind === "press" ? name ? `${name} キーを押す` : "キーを押す" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "横にスクロール" : down < 0 ? "上にスクロール" : "下にスクロール" : kind === "navigate" ? name ? `${name} を開く` : "ページを読み込む" : kind === "close-window" ? "ウィンドウを閉じる" : kind === "answer-dialog" ? "ページの確認に答える" : kind === "give-files" ? what ? `${what}を添付` : "ファイルを添付" : what ? `${what}を押す` : "ここを押す";
     return ends === "failed" ? `${does}: ${why === "missing" ? "ページにありません" : why === "hidden" ? "表示されていません" : why === "covered" ? "ほかの要素に隠れています" : why === "unloaded" ? "読み込めませんでした" : why === "dialog" ? "ページが先に回答を求めています" : "できませんでした"}` : ends === "stopped" ? `${does}: 中断` : does;
   },
-  ovisBrowser: "Ovis のブラウザー", whichBrowser: "どのブラウザーで開くか", opensIn: "このページを開くブラウザー", awayNow: (pc) => `${pc} · 応答なし`, connectChrome: "自分の Chrome を接続…", chromeSettings: "自分の Chrome の設定…",
+  ovisBrowser: "Ovis のブラウザー", whichBrowser: "どのブラウザーで開くか", opensIn: "このページを開くブラウザー", awayNow: (pc) => `${pc} · 応答なし`, connectChrome: "自分のブラウザーを接続…", chromeSettings: "自分のブラウザーの設定…",
   ownChrome: "自分の Chrome", inOwnChrome: (pc) => `${pc} にある自分の Chrome です。サインイン済みの状態のまま使います`, chromeAway: (pc) => `${pc} が応答しません。スリープ中かもしれません。戻ると続きから使えます。`,
   keyboard: "キーボード",
   terminalClosed: "このページを開いたターミナルは閉じています",

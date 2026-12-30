@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChromeOffer } from "../../packages/wire/v1.ts";
@@ -86,4 +86,29 @@ itOffers("lets in the Chrome that takes the offer, which has nothing else of thi
   expect((await asks({ do: "leave", chrome })).status).toBe(204);
   await until(() => there.is.over);
   expect(await comes({ origin: ITS })).toBe("refused");
+});
+
+itOffers("connects the browser that a person chose, and not Chrome in its place, on this PC as its own shell finds it", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "ovis-own-program-")), had = { OVIS_OWN_CHROME: process.env["OVIS_OWN_CHROME"], OVIS_OWN_CHROME_DATA: process.env["OVIS_OWN_CHROME_DATA"], OVIS_OWN_CHROME_SSH: process.env["OVIS_OWN_CHROME_SSH"] };
+  cleanup.push(() => {
+    for (const [name, was] of Object.entries(had)) if (was === undefined) delete process.env[name]; else process.env[name] = was;
+    rmSync(folder, { recursive: true, force: true });
+  });
+  // there is a computer to choose, and nothing on it is ever reached
+  writeFileSync(join(folder, "config"), "Host their-mac\n  HostName 127.0.0.1\n  Port 1\n");
+  Object.assign(process.env, { OVIS_OWN_CHROME: join(folder, "none"), OVIS_OWN_CHROME_DATA: folder, OVIS_OWN_CHROME_SSH: join(folder, "config") });
+  const { asks, base, person } = server(""), known = await (await fetch(`${base}/v1/chromes`, { headers: person })).json() as { browsers: unknown };
+  expect(known.browsers).toEqual([{ id: "chrome", name: "Chrome" }, { id: "aside", name: "Aside" }]);
+  const ids = await Promise.all([{}, { browser: "aside" }].map(async (more) => (await (await asks({ do: "begin", at: "their-mac", ...more })).json() as { chrome: string }).chrome));
+  expect(new Set(ids).size).toBe(2);
+  const events = await fetch(`${base}/v1/events`, { headers: person }), reader = events.body!.getReader();
+  let found: { id: string; browser?: string }[] | undefined;
+  for (let text = ""; found === undefined;) {
+    text += new TextDecoder().decode((await reader.read()).value);
+    const all = /"chromes":(\[.*?\}\])/.exec(text);
+    if (all) found = JSON.parse(all[1]!) as typeof found;
+  }
+  await reader.cancel();
+  expect(found.map(({ id, browser }) => [id, browser])).toEqual(expect.arrayContaining([[ids[0]!, undefined], [ids[1]!, "Aside"]]));
+  expect((await asks({ do: "begin", at: "their-mac", browser: "lynx" })).status).toBe(404);
 });

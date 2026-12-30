@@ -129,6 +129,7 @@ export class BridgedChrome {
   readonly key: string;
   /** nobody goes there */
   readonly at = "";
+  readonly browser = "chrome";
   readonly called = undefined;
   readonly connected = true;
   name: string;

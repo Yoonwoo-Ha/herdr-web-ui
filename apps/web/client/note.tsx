@@ -10,6 +10,7 @@ import { BROWSER } from "./box/open.ts";
 import { type Item, type News, waits } from "./news.ts";
 import { saidOf as saidOfEnd } from "./ends.ts";
 import { answerTo, isOpen, isTrouble, type Outbox, type Sent } from "./outbox.ts";
+import { named } from "./own-named.ts";
 import { Mark, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { linkTo, showsPages, workspacesOf } from "./pcs.ts";
@@ -103,7 +104,7 @@ function One({ item, sent, news, outbox, place, pc, many, others }: {
           <p className="text-sm whitespace-pre-wrap">{!question ? `“${pane!.handed!.reason}”` : (question.prose ? question.text.replace(/`([^`]*)`|\*\*/g, "$1") : wordsOf(question)) || (pc?.watch || question.screen ? t.unreadable : t.answerInTerminal)}</p>
           {!question && !page && !pc?.watch && <p className="text-xs text-dim">{t.atComputer}</p>}
           {question?.about && <pre className="rounded-md bg-raised px-2.5 py-2 text-xs/normal break-words whitespace-pre-wrap text-strong"><Drawing text={question.about} /></pre>}
-          {question?.tool === OWN_CHROME && question.topic && <p className="text-xs text-dim">{t.ownChrome(question.topic, question.anew)}</p>}
+          {question?.tool === OWN_CHROME && question.topic && <p className="text-xs text-dim">{named(question.browser, (keep) => t.ownChrome(keep(question.topic!), question.anew))}</p>}
         </div></div>
         <div className="mt-2 flex gap-2">
           {answers && answer(answers.yes, t.yes, "bg-primary text-on-primary")}

@@ -11,13 +11,25 @@
 import { type AddressInfo, createConnection, createServer, isIP, type Server } from "node:net";
 import * as z from "zod/mini";
 import type { Place } from "../../../../packages/browser/sites.ts";
+import type { OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
 import { inTime } from "./chrome-cdp.ts";
 import { EXTENSION } from "./own-extension.ts";
 
 /** This PC itself among the computers: no ssh would take that for a name. */
 export const THIS_PC = "-";
 
+/**
+ * How each of their browsers is found there: on a Mac by the name of its `app`, and by its `folder` of profiles; on Linux by its program and
+ * that folder, if it is made for that. `runs`: what is in the name of its program as it runs.
+ */
+const BROWSERS: Record<OwnBrowserId, { readonly app: string; readonly folder: string; readonly linux?: { readonly program: string; readonly folder: string }; readonly runs: string }> = {
+  chrome: { app: "Google Chrome", folder: "Google/Chrome", linux: { program: "/opt/google/chrome/google-chrome", folder: "google-chrome" }, runs: "hrome" },
+  aside: { app: "Aside", folder: "Aside", runs: "Aside" },
+};
+
 export interface FarOptions {
+  /** which of their browsers is looked for there: Chrome, where it is not said */
+  readonly browser?: OwnBrowserId | undefined;
   /** as ssh knows it, or THIS_PC */
   readonly host: string;
   /** the socket here */
@@ -99,7 +111,7 @@ function networksOf(line: string): string[] {
  * What the shell does there. It is given on the connection, as all that it is asked: `<number> <what> <for what>`. Each answer is one
  * line, which begins with `mark`: what else the computer says as somebody comes is none.
  */
-const shell = (mark: string, ...[program, data, before]: string[]): string => `{
+const shell = (mark: string, ...[program, data, before, app, folder, linux, linuxFolder, runs]: string[]): string => `{
 export LC_ALL=C PATH=/usr/bin:/bin:/usr/sbin:/sbin
 plain() { printf %s "$1" | base64 --decode; }
 says() { printf '%s %s %s\\n' ${mark} "$1" "$(base64 | tr -d '\\n')"; }
@@ -109,22 +121,22 @@ before=$(plain '${before}')
 [ "$before" ] && [ "$(self "\${before%% *}")" = "$before" ] && kill "\${before%% *}"
 its=$PPID
 while [ "$its" -gt 1 ]; do case $(ps -o comm= -p "$its") in *sshd*) break ;; esac; its=$(ps -o ppid= -p "$its" | tr -d ' '); done
-system=$(uname -s); own=$(plain '${program}'); program=$own; data=$(plain '${data}')
+system=$(uname -s); own=$(plain '${program}'); program=$own; data=$(plain '${data}'); app=$(plain '${app}'); runs=$(plain '${runs}')
 case $system in
 Darwin)
-  [ "$program" ] || for program in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "$HOME/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do [ -x "$program" ] && break; done
-  [ "$data" ] || data="$HOME/Library/Application Support/Google/Chrome" ;;
+  [ "$program" ] || for program in "/Applications/$app.app/Contents/MacOS/$app" "$HOME/Applications/$app.app/Contents/MacOS/$app"; do [ -x "$program" ] && break; done
+  [ "$data" ] || data="$HOME/Library/Application Support/$(plain '${folder}')" ;;
 *)
-  [ "$program" ] || program=/opt/google/chrome/google-chrome
-  [ "$data" ] || data="\${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome" ;;
+  [ "$program" ] || program=$(plain '${linux}')
+  [ "$data" ] || data="\${XDG_CONFIG_HOME:-$HOME/.config}/$(plain '${linuxFolder}')" ;;
 esac
 # its lock says which program has it: one that has crashed leaves that behind, and another program may have the number since
-opened() { [ -S "$data/SingletonSocket" ] && lock=$(readlink "$data/SingletonLock") && case $(ps -o comm= -p "\${lock##*-}") in *[Cc]hrome*) ;; *) false ;; esac; }
+opened() { [ -S "$data/SingletonSocket" ] && lock=$(readlink "$data/SingletonLock") && case $(ps -o comm= -p "\${lock##*-}") in *"$runs"*) ;; *) false ;; esac; }
 # On Linux their desktop tells their own services which one is their screen. A trial's program knows that itself
 screen() { case $system in Darwin) [ "$(stat -f %Su /dev/console)" = "$(id -un)" ] ;; *) [ "$own" ] || opened || systemctl --user show-environment | grep -qE '^(WAYLAND_)?DISPLAY=.' ;; esac; }
 look() {
   echo "system $system"
-  [ -x "$program" ] && echo there
+  [ "$program" ] && [ -x "$program" ] && echo there
   opened && echo open
   screen && echo screen
   echo "version $(cat "$data/Last Version")"
@@ -144,7 +156,7 @@ hand() {
 start() {
   if [ "$own" ]; then nohup "$program" "--user-data-dir=$data" >/dev/null 2>&1 </dev/null &
   # that hands on the environment that it has itself
-  elif [ "$system" = Darwin ]; then env -i /usr/bin/open -g -a "Google Chrome"
+  elif [ "$system" = Darwin ]; then env -i /usr/bin/open -g -a "$app"
   # by what starts their own services: so it has their screen and their keyring, and does not end with whoever asks for it here. In a scope
   # it lasts as long as any program of it, as Chrome starts itself anew for an update
   else systemd-run --user --collect -p StandardOutput=null -p StandardError=null systemd-run --user --scope --collect "$program"; fi
@@ -185,8 +197,8 @@ async function leads(socket: string): Promise<Server> {
 }
 
 /** Fails with NotReached. */
-export async function far({ host, socket, config, program, data, before }: FarOptions): Promise<Far> {
-  const here = host === THIS_PC;
+export async function far({ host, socket, config, program, data, before, browser = "chrome" }: FarOptions): Promise<Far> {
+  const here = host === THIS_PC, its = BROWSERS[browser];
   if (!here && host.startsWith("-")) throw new NotReached("silent", "that is no name of a computer");
   const mark = crypto.randomUUID(), port = Promise.withResolvers<number>(), waits = new Map<number, ReturnType<typeof Promise.withResolvers<string>>>();
   const ssh = Bun.spawn(here ? ["/bin/sh"] : [
@@ -256,7 +268,7 @@ export async function far({ host, socket, config, program, data, before }: FarOp
   /** what is looked up just now */
   const looking = new Map<string, Promise<string[]>>();
   try {
-    const [its, self] = await Promise.all([inTime(port.promise, ANSWERS_MS), asks(shell(mark, ...[program, data, here ? "" : before].map((one = "") => coded(one, "utf8", "base64"))))]);
+    const [there, self] = await Promise.all([inTime(port.promise, ANSWERS_MS), asks(shell(mark, ...[program, data, here ? "" : before, its.app, its.folder, its.linux?.program, its.linux?.folder, its.runs].map((one = "") => coded(one, "utf8", "base64"))))]);
     const looks = async (): Promise<Found> => {
       const all = isIn(await asks("look")), one = (word: string): string | undefined => all.find((line) => line.startsWith(`${word} `))?.slice(word.length + 1).trim() || undefined;
       return {
@@ -266,7 +278,7 @@ export async function far({ host, socket, config, program, data, before }: FarOp
     };
     return {
       // here it would be the ssh by which somebody has started Ovis itself
-      port: its, self: here ? "" : self.trim(), looks, ended, close,
+      port: there, self: here ? "" : self.trim(), looks, ended, close,
       async hands(args) {
         const said = await asks("hand", coded(["START", "/", "chrome", ...args].join("\0"), "utf8", "base64"));
         if (!said.startsWith("ACK")) throw new Error("their Chrome does not answer");

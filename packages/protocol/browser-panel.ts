@@ -94,7 +94,7 @@ export interface BrowserPanelDisplay { url: string }
 export interface BrowserPanelClosed { panel: BrowserPanel | null }
 
 /** Where a person connects their own Chrome, by the names that their screen has for it in each of its languages. */
-const MY_CHROME = "Browser → My Chrome (브라우저 → 내 Chrome, ブラウザー → 自分の Chrome, 浏览器 → 我的 Chrome)";
+const MY_CHROME = "Browser → My browsers (브라우저 → 내 브라우저, ブラウザー → 自分のブラウザー, 浏览器 → 我的浏览器)";
 
 /** Why the server will not open, show or close a panel, each with the status it answers. */
 export const BROWSER_REFUSALS = {
@@ -114,12 +114,12 @@ export const BROWSER_REFUSALS = {
   browser_dialog_open: { status: 409, message: "A dialog of the page is open, and the page stands still until it is answered. browser.state says what it asks. Answer it, or hand the page to the person, who answers it then." },
   browser_leads_to_file: { status: 409, message: "That address leads to a file and no page. It is saved in the folder for downloads of the computer whose browser this is, and the page stays where it is. This PC saves none over 2 GB." },
   browser_action_failed: { status: 422, message: "The page did not do it." },
-  browser_own_none: { status: 409, message: `The person has no Chrome of their own connected to Ovis. They do that in Ovis's settings: ${MY_CHROME}. Tell them so, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
-  browser_own_unsupported: { status: 501, message: "This Ovis runs on Windows, where it cannot work in the person's own Chrome. Tell them so. Ovis's own browser is not signed in where they are: go on there only if they say so." },
-  browser_own_asked: { status: 409, message: "Ovis asks the person whether you may work in their own Chrome, and they have not answered yet. Make the same call again to go on waiting." },
-  browser_own_refused: { status: 403, message: "The person has said no to you working in their own Chrome. Ask again only if they tell you to." },
-  browser_own_away: { status: 409, message: `The person's own Chrome is not reached just now: its computer may be off or asleep, or Chrome is closed there. Ovis's settings say why: ${MY_CHROME}. Tell the person, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
-  browser_own_address: { status: 403, message: "In the person's own Chrome an agent goes to sites of the internet alone, and neither to Ovis nor to a PC or a network of theirs." },
+  browser_own_none: { status: 409, message: `The person has no browser of their own connected to Ovis, or not the one that you named. They do that in Ovis's settings: ${MY_CHROME}. Tell them so, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
+  browser_own_unsupported: { status: 501, message: "This Ovis runs on Windows, where it cannot work in the person's own browser. Tell them so. Ovis's own browser is not signed in where they are: go on there only if they say so." },
+  browser_own_asked: { status: 409, message: "Ovis asks the person whether you may work in their own browser, and they have not answered yet. Make the same call again to go on waiting." },
+  browser_own_refused: { status: 403, message: "The person has said no to you working in their own browser. Ask again only if they tell you to." },
+  browser_own_away: { status: 409, message: `The person's own browser is not reached just now: its computer may be off or asleep, or the browser is closed there. Ovis's settings say why: ${MY_CHROME}. Tell the person, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
+  browser_own_address: { status: 403, message: "In the person's own browser an agent goes to sites of the internet alone, and neither to Ovis nor to a PC or a network of theirs." },
 } as const satisfies Record<string, { status: number; message: string }>;
 export type BrowserRefusal = keyof typeof BROWSER_REFUSALS;
 

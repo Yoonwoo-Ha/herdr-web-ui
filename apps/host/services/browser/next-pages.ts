@@ -257,7 +257,7 @@ export function nextPages(controls: BrowserControls): Pages {
       const field = taken ? openIn(front) : undefined, pick = field && { id: field.id, ...field.open.pick }, file = taken ? page?.file() : undefined;
       // one that is being opened is on its way
       const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
-      return { id, held, page: { url, title, pictured, wide: front?.size().width, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true, chrome: own && { name: own.name, away: own.away || undefined } }, acts, picture: frame && bytes(frame), drawnIn, past: past || undefined };
+      return { id, held, page: { url, title, pictured, wide: front?.size().width, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true, chrome: own && { name: own.name, browser: own.browser, away: own.away || undefined } }, acts, picture: frame && bytes(frame), drawnIn, past: past || undefined };
     },
     tabs: (pane) => tabsOf(pane).map(({ id, url, title, on, free, asks }) => ({ id, url, title, on: on || undefined, agent: free ? undefined : true, asks: asks || undefined })),
     ended: (pane) => controls.endedBeside(pane),

@@ -10,6 +10,7 @@
  */
 import * as z from "zod/mini";
 import type { OwnChrome } from "../../../../packages/wire/v1.ts";
+import { OWN_BROWSERS, type OwnBrowserId } from "../../../../packages/protocol/browser-control.ts";
 import { Gate, type Standing } from "../../../../packages/browser/gate.ts";
 import type { Place, Sites } from "../../../../packages/browser/sites.ts";
 import { aside, type Cdp, inTime } from "./chrome-cdp.ts";
@@ -33,6 +34,8 @@ const OVER: readonly Why[] = [...KEYLESS, "closed", "none", "old"];
 /** What is kept of it, for as long as it is connected. */
 export const KeptChrome = z.object({
   id: z.string(), at: z.string(), name: z.string(), key: z.string(), profile: z.string(), mac: z.boolean(),
+  /** which browser it is: Chrome, where it is not said */
+  browser: z.optional(z.enum(Object.keys(OWN_BROWSERS) as [OwnBrowserId, ...OwnBrowserId[]])),
   /** what that profile is called there, where it is not the only one */
   called: z.optional(z.string()),
   /** what of Ovis's stood there last (Standing), and the connection by which it did (Far.self) */
@@ -62,7 +65,7 @@ export const WAITS = {
 };
 
 export interface ChromeOptions {
-  readonly far: (options: Pick<FarOptions, "host" | "socket" | "before">) => Promise<Far>;
+  readonly far: (options: Pick<FarOptions, "host" | "socket" | "before" | "browser">) => Promise<Far>;
   readonly door: () => Door;
   readonly sites: (place: Place) => Sites;
   /** told as anything that is shown of it, or kept, is another */
@@ -89,6 +92,7 @@ export class PersonsChrome {
   readonly id: string;
   readonly at: string;
   readonly name: string;
+  readonly browser: OwnBrowserId;
   is: OwnChrome["is"] = "reaching";
   why: Why | undefined;
   private key: string | undefined;
@@ -115,10 +119,11 @@ export class PersonsChrome {
   private wakes: () => void = () => { /* nothing waits */ };
 
   constructor(given: { readonly id: string; readonly at: string; readonly name: string } & Partial<KeptChrome>, private readonly options: ChromeOptions) {
-    const { id, at, name, key, profile = "Default", mac = false, called, before, group, keeper, made } = given;
+    const { id, at, name, browser = "chrome", key, profile = "Default", mac = false, called, before, group, keeper, made } = given;
     this.id = id;
     this.at = at;
     this.name = name;
+    this.browser = browser;
     this.waits = { ...WAITS, ...options.waits };
     this.standing = { group, keeper, made: new Map(made?.map((one) => [one, true])), changed: options.changed };
     Object.assign(this, { key, profile, mac, called, before, is: key === undefined ? "reaching" : "ready" });
@@ -126,8 +131,8 @@ export class PersonsChrome {
 
   /** What is to be kept of it: nothing before it is connected. */
   kept(): KeptChrome | undefined {
-    const { id, at, name, key, profile, mac, called, before, standing: { group, keeper, made } } = this;
-    return key === undefined ? undefined : { id, at, name, key, profile, mac, ...called !== undefined && { called }, ...group !== undefined && { group }, ...keeper !== undefined && { keeper }, made: [...made.keys()], ...before !== undefined && { before } };
+    const { id, at, name, browser, key, profile, mac, called, before, standing: { group, keeper, made } } = this;
+    return key === undefined ? undefined : { id, at, name, ...browser !== "chrome" && { browser }, key, profile, mac, ...called !== undefined && { called }, ...group !== undefined && { group }, ...keeper !== undefined && { keeper }, made: [...made.keys()], ...before !== undefined && { before } };
   }
   /** It is connected, whether or not it answers now. */
   get connected(): boolean { return this.key !== undefined; }
@@ -199,7 +204,7 @@ export class PersonsChrome {
     let far: Far | undefined, over = false;
     const mine = this.making = { closes: () => { over = true; door.close(); far?.close(); } };
     try {
-      far = await this.options.far({ host: this.at, socket: door.socket, before: this.before });
+      far = await this.options.far({ host: this.at, socket: door.socket, before: this.before, browser: this.browser });
       if (over) throw new NoChrome("other");
       this.before = far.self;
       this.options.changed();

@@ -16,8 +16,9 @@ function ovis({ has = true, extension = false } = {}) {
   /** the right to a request, which `ends` takes away */
   const until: Until = (end) => { held += 1; ends = end; return () => { held -= 1; }; };
   const chromes: Chromes = {
+    browsers: [{ id: "chrome", name: "Chrome" }, { id: "aside", name: "Aside" }],
     shown: () => [MINE], computers: async () => [{ at: AT, name: "MacBook", detail: null }],
-    begins: async (at, access?: AbortSignal) => { if (at === "slow") ends(); if (access?.aborted) return null; done.push(["begins", at]); return at === AT ? MINE.id : null; },
+    begins: async (at, access?: AbortSignal, browser?: string) => { if (at === "slow") ends(); if (access?.aborted) return null; done.push(["begins", at, ...browser ? [browser] : []]); return at === AT ? MINE.id : null; },
     extension, /** the second time whoever asks has lost the right to it meanwhile */ offers: async () => { done.push(["offers"]); if (done.length > 1) ends(); return OFFER; },
     again: does("again"), withdraws: does("withdraws"), leaves: (id) => { if (id === "stuck") throw new Error("nothing can be written"); return does("leaves")(id); }, forbids: does("forbids"), asked: (pane) => pane === "p" ? asked : undefined,
     answers: (question, yes) => { done.push(["answers", question, yes]); const was = asked?.id === question; if (was) asked = undefined; return was; },
@@ -49,13 +50,17 @@ const error = (code: string) => ({ error: { code, message: expect.any(String) } 
 
 it("tells whoever uses this PC which computers have a Chrome to connect, and has a person alone connect one or end that", async () => {
   const { ask, done } = ovis(), program = { person: false };
-  expect(await ask("/v1/chromes", "GET", undefined, program)).toEqual([200, { computers: [{ at: AT, name: "MacBook", detail: null }] }]);
+  expect(await ask("/v1/chromes", "GET", undefined, program)).toEqual([200, { computers: [{ at: AT, name: "MacBook", detail: null }], browsers: [{ id: "chrome", name: "Chrome" }, { id: "aside", name: "Aside" }] }]);
   expect(await ask("/v1/chromes", "GET", undefined, { person: false, types: false })).toEqual([403, error("person_only")]);
   for (const change of [{ do: "begin", at: AT }, { do: "again", chrome: "c1" }, { do: "leave", chrome: "c1" }, { do: "withdraw", chrome: "c1" }, { do: "forbid", chrome: "c1", pane: "p" }]) expect(await ask("/v1/chromes", "POST", change, program)).toEqual([403, error("person_only")]);
   expect(done).toEqual([]);
   expect(await ask("/v1/chromes", "POST", { do: "begin", at: AT })).toEqual([200, { chrome: "c1" }]);
   for (const change of [{ do: "again", chrome: "c1" }, { do: "forbid", chrome: "c1", pane: "p" }, { do: "withdraw", chrome: "c1" }, { do: "leave", chrome: "c1" }]) expect(await ask("/v1/chromes", "POST", change)).toEqual([204]);
   expect(done).toEqual([["begins", AT], ["again", "c1"], ["forbids", "c1", "p"], ["withdraws", "c1"], ["leaves", "c1"]]);
+  // another browser there than Chrome, and one that nobody knows here
+  expect(await ask("/v1/chromes", "POST", { do: "begin", at: AT, browser: "aside" })).toEqual([200, { chrome: "c1" }]);
+  expect(await ask("/v1/chromes", "POST", { do: "begin", at: AT, browser: "lynx" })).toEqual([404, error("not_found")]);
+  expect(done.splice(5)).toEqual([["begins", AT, "aside"]]);
   for (const change of [{ do: "begin", at: "elsewhere" }, { do: "again", chrome: "another" }, { do: "leave", chrome: "another" }, { do: "withdraw", chrome: "another" }, { do: "forbid", chrome: "another", pane: "p" }]) expect(await ask("/v1/chromes", "POST", change)).toEqual([404, error("not_found")]);
   // its key is there still, and they read that it is not done
   expect(await ask("/v1/chromes", "POST", { do: "leave", chrome: "stuck" })).toEqual([500, error("failed")]);

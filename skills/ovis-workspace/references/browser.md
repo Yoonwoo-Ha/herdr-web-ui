@@ -17,7 +17,7 @@ that page.
    ```
 
 2. Take control with the opener's pane and keep the returned `controlKey` private.
-   `fresh: true` starts an empty profile. `own: true` is only for the person's Chrome.
+   `fresh: true` starts an empty profile. `own` is only for the person's own browser.
 
    ```sh
    ovis sdk call browser.control --input '{"panelId":"PANEL_ID","paneId":"PANE_ID"}'
@@ -70,10 +70,11 @@ that page.
 Never take another agent's control. An action may have partially succeeded.
 Read the state before retrying and follow the returned error's recovery advice.
 
-## The person's own Chrome
+## The person's own browser
 
-Use this only when the person explicitly asks for “my Chrome” or “where I am signed
-in”. Open the page, then request control with `own: true`.
+Use this only when the person explicitly asks for “my Chrome”, “my Aside” or “where I am
+signed in”. Open the page, then request control with `own`: `"chrome"` or `"aside"` where
+the person named it, else `true`.
 
 ```sh
 ovis sdk call browser.control --input '{"panelId":"PANEL_ID","paneId":"PANE_ID","own":true}'

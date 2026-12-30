@@ -161,10 +161,34 @@ describe.skipIf(!has("ip", "ifconfig"))("what stands there", () => {
   }));
 
   /** One with that system and a home of its own, and with what `its` says instead of its programs. */
-  const their = (system: "Darwin" | "Linux", its: (dir: string) => string, run: (given: { dir: string; reaches: () => ReturnType<typeof far> }) => Promise<void>): Promise<void> => withSsh(`echo "Allocated port ${PORT} for remote forward to $OVIS_TEST_SOCKET:-2" >&2
+  const their = (system: "Darwin" | "Linux", its: (dir: string) => string, run: (given: { dir: string; reaches: (more?: Partial<FarOptions>) => ReturnType<typeof far> }) => Promise<void>): Promise<void> => withSsh(`echo "Allocated port ${PORT} for remote forward to $OVIS_TEST_SOCKET:-2" >&2
 { cat "$OVIS_TEST_SOCKET.but"; cat; } | /bin/sh`, async ({ dir, reaches }) => {
     writeFileSync(join(dir, "own.but"), `HOME='${dir}' XDG_CONFIG_HOME=\nuname() { echo ${system}; }\n${its(dir)}\n`);
     await run({ dir, reaches });
+  });
+  test("a Mac: each browser of theirs by its own name and folder, in either folder of applications, and on Linux none that is not made for that", async () => {
+    await their("Darwin", (dir) => `stat() { id -un; }
+ifconfig() { echo "	inet 127.0.0.1 netmask 0xff000000"; }
+ps() { case "$*" in *comm=*) echo "${dir}/Applications/Aside.app/Contents/MacOS/Aside" ;; esac; }`, async ({ dir, reaches }) => {
+      const programs = join(dir, "Applications", "Aside.app", "Contents", "MacOS"), data = join(dir, "Library", "Application Support", "Aside");
+      mkdirSync(programs, { recursive: true });
+      mkdirSync(join(data, "Default", "Extensions", EXTENSION, "0.7.0_0"), { recursive: true });
+      writeFileSync(join(programs, "Aside"), "#!/bin/sh\n");
+      chmodSync(join(programs, "Aside"), 0o755);
+      writeFileSync(join(data, "Default", "Extensions", EXTENSION, "0.7.0_0", "manifest.json"), "{}");
+      writeFileSync(join(data, "Last Version"), "159.0.8154.109");
+      symlinkSync(`their-mac-${process.pid}`, join(data, "SingletonLock"));
+      symlinkSync(join(dir, "aside-socket"), join(data, "SingletonSocket"));
+      const aside = createServer().listen(join(dir, "aside-socket")), there = await reaches({ browser: "aside" }), chrome = await reaches();
+      try {
+        expect(await there.looks()).toMatchObject({ mac: true, there: true, open: true, version: 159, having: new Map([["Default", "0.7.0"]]) });
+        expect(await chrome.looks()).toMatchObject({ open: false, version: 0, having: new Map() });
+      } finally { there.close(); chrome.close(); aside.close(); }
+    });
+    await their("Linux", () => "", async ({ reaches }) => {
+      const there = await reaches({ browser: "aside" });
+      try { expect(await there.looks()).toMatchObject({ there: false, open: false, version: 0 }); } finally { there.close(); }
+    });
   });
   /** The services of whoever is signed in there were `told` that by their desktop. */
   const linux = (told: string, run: Parameters<typeof their>[2]): Promise<void> => their("Linux", (dir) => `systemctl() { [ "$*" = "--user show-environment" ] && printf '%s\\n' HOME=/home/their '${told}'; }

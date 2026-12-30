@@ -11,7 +11,7 @@ It is not in Chrome's store yet, and an Ovis takes one only where it is started 
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose that folder.
 3. Start Ovis with `OVIS_OWN_CHROME_EXTENSION=1`, and open it in the same Chrome at its address in your own network
    (`localhost`, a private address, or its name in Tailscale).
-4. Go to **Settings → Browser → My Chrome → Connect → Connect this Chrome**, and press the extension's button while that page
+4. Go to **Settings → Browser → My browsers → Connect → Connect this Chrome**, and press the extension's button while that page
    is open. Where both show the same code, press **Connect** there.
 
 One that was loaded so does not update itself: build it again, and press the round arrow at it on `chrome://extensions`.
