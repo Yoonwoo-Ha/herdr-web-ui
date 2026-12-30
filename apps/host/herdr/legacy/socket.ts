@@ -33,9 +33,16 @@ function readReply(frame: unknown, id: string): Reply | string {
 }
 
 /**
+ * herdr drops a connection that has sent no request for 5 s, and on a busy PC the checks before a write
+ * (admission, `confirm`) can take that long. Until they are done, a fresh connection takes an idle one's place well
+ * before that, so the write still follows the checks at once, with no dial between them.
+ */
+const IDLE_DIAL_MS = 2_000;
+
+/**
  * One request over herdr's socket, for herdrRpc (client.ts): one request, one connection. The herdr server closes the
  * connection after a single response, so a pooled or reused socket would never see a second reply. `connected` is
- * told once the connect has settled with a socket. `handOff` is admitted at the pane's write gate before the first byte
+ * told once the first connect has settled with a socket. `handOff` is admitted at the pane's write gate before the first byte
  * (the sender's authority is asked after that wait), begins once the request's last byte, its newline, is written,
  * when herdr can act on it, and ends when the call settles: herdr may still be typing until it answers.
  */
@@ -48,6 +55,9 @@ export function socketCall(socketPath: string, id: string, method: string, param
   let written = 0;
   let handedOver: (() => void) | undefined;
   let admission: Admission | undefined;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let replaced = false;
+  const retired = new WeakSet<object>();
 
   /** `answered`: herdr's own answer settled it; anything else after the whole request went leaves its outcome unknown */
   const finish = (fn: () => void, answered = false) => {
@@ -57,6 +67,7 @@ export function socketCall(socketPath: string, id: string, method: string, param
     handedOver?.();
     if (lost) admission?.unsure(); else admission?.leave();
     if (timer) clearTimeout(timer);
+    clearTimeout(idle);
     try {
       socket?.end();
     } catch {
@@ -64,10 +75,14 @@ export function socketCall(socketPath: string, id: string, method: string, param
     fn();
   };
 
-  timer = setTimeout(
-    () => finish(() => reject(new HerdrError("timeout", `herdr ${method} timed out after ${timeoutMs}ms`))),
-    timeoutMs,
-  );
+  const startTimer = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(
+      () => finish(() => reject(new HerdrError("timeout", `herdr ${method} timed out after ${timeoutMs}ms`))),
+      timeoutMs,
+    );
+  };
+  startTimer();
 
   // A reply that breaks the protocol fails this request alone, as `bad_frame`: it says nothing
   // about whether herdr is running. The message names the method, the reason and the size,
@@ -115,6 +130,9 @@ export function socketCall(socketPath: string, id: string, method: string, param
           : new HerdrError("socket_error", `herdr ${method} was cut short: the sender lost the right to send mid-request`)));
         return;
       }
+      clearTimeout(idle);
+      // checks that slow leave herdr its own time to answer
+      if (replaced && request === null) startTimer();
       request ??= Buffer.from(`${JSON.stringify({ id, method, params })}\n`);
       // Bun sockets are unbuffered: a partial write (or zero) leaves the suffix for drain.
       // Offsets are UTF-8 bytes, never string indices; -1 means this connection is closed.
@@ -134,35 +152,43 @@ export function socketCall(socketPath: string, id: string, method: string, param
     }
   };
 
-  Bun.connect({
+  const dial = (fresh = false) => void Bun.connect({
     unix: socketAddress(socketPath),
     socket: {
-      data(_sock, chunk) {
-        onData(chunk);
+      data(sock, chunk) {
+        if (!retired.has(sock)) onData(chunk);
       },
-      drain() {
-        void writeRequest();
+      drain(sock) {
+        if (!retired.has(sock)) void writeRequest();
       },
-      error(_sock, err) {
-        finish(() => reject(new HerdrError("socket_error", err?.message ?? "herdr socket error")));
+      error(sock, err) {
+        if (!retired.has(sock)) finish(() => reject(new HerdrError("socket_error", err?.message ?? "herdr socket error")));
       },
-      close() {
-        finish(() => reject(new HerdrError("closed", `herdr closed the connection before answering ${method}`)));
+      close(sock) {
+        if (!retired.has(sock)) finish(() => reject(new HerdrError("closed", `herdr closed the connection before answering ${method}`)));
       },
     },
   })
     .then((sock) => {
-      connected();
-      socket = sock;
-      if (settled) {
+      if (!fresh) connected();
+      // the call ended, or its request is already on the connection this one was to replace
+      const unused = settled || request !== null;
+      const left = unused ? sock : socket;
+      if (!unused) socket = sock;
+      if (left !== null) {
+        retired.add(left);
         try {
-          sock.end();
+          left.end();
         } catch {
         }
-        return;
       }
-      void writeRequest();
-    }, connectFailed);
+      if (unused) return;
+      replaced = fresh;
+      if (confirm || handOff) idle = setTimeout(() => dial(true), IDLE_DIAL_MS);
+      if (!fresh) void writeRequest();
+      // a replacement that cannot be had leaves the call to the connection it has
+    }, fresh ? () => {} : connectFailed);
+  dial();
 });
 }
 

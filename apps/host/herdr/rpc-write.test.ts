@@ -102,6 +102,41 @@ it("discards a late confirmation after the connected peer closed", async () => {
   } finally { result.resolve(false); await fixture.close(); }
 });
 
+it.concurrent.each([
+  ["writes once on a new connection when the checks outlast herdr's patience", true, 1, 1],
+  ["keeps a fresh connection for as long as the checks take", true, 1, 2],
+  ["writes nothing when such slow checks refuse", false, 0, 1],
+] as const)("%s", async (_what, answer, lines, outlasted) => {
+  // herdr itself gives up on a silent connection after 5 s; 2.5 s here
+  const received: string[] = [];
+  const dropped = Promise.withResolvers<void>();
+  let drops = 0;
+  const fixture = await peer((socket) => {
+    socket.once("close", () => { if (++drops === outlasted) dropped.resolve(); });
+    const silent = setTimeout(() => socket.destroy(), 2_500);
+    socket.on("data", (chunk: Buffer) => {
+      clearTimeout(silent);
+      received.push(chunk.toString());
+      const { id } = JSON.parse(chunk.toString()) as { id: string };
+      socket.end(`${JSON.stringify({ id, result: "typed" })}\n`);
+    });
+  });
+  try {
+    let asks = 0;
+    let guards = 0;
+    let dialsAtAnswer = 0;
+    const outcome = await herdrRpc("fixture.write", {}, fixture.path, 10_000, () => { guards++; return true; }, async () => { asks++; await dropped.promise; dialsAtAnswer = fixture.connections(); return answer; })
+      .catch((e: unknown) => (e as HerdrError).code);
+    expect(outcome).toBe(answer ? "typed" : "cancelled");
+    expect(received).toHaveLength(lines);
+    expect(asks).toBe(1);
+    // nothing comes between the checks and the write: the new connection was already there
+    expect(guards).toBe(answer ? 1 : 0);
+    expect(dialsAtAnswer).toBe(outlasted + 1);
+    expect(fixture.connections()).toBe(outlasted + 1);
+  } finally { await fixture.close(); }
+}, 10_000);
+
 it.each(["guard", "confirm"] as const)("cuts a request short if the %s refuses on a socket drain", async boundary => {
   const frame = 8 * 1024 * 1024;
   const chunks: Buffer[] = [];
