@@ -236,6 +236,21 @@ at the same revision. Under the MIT License printed above, with this copyright n
 Copyright (c) 2026 Nathan Brake
 ```
 
+## GOAT 2
+
+These Ovis files adapt code, rules and test cases from [GOAT 2](https://github.com/goat-si/goat) at
+revision `a03f630395249cb94688ba029b7a8e43661c873f`, under the MIT License printed above, with this
+copyright notice:
+
+```
+Copyright (c) 2026 goat-si contributors
+```
+
+- `packages/wire/secrets.ts` <- `packages/secret-redaction/src/index.ts`,
+  `packages/secret-redaction/src/spans.ts`
+- `packages/wire/secret-rules.ts` <- `packages/secret-redaction/rules.json`
+- `packages/wire/secrets.fixture.json` <- `packages/secret-redaction/fixtures.json`
+
 ## T3 Code
 
 These Ovis files adapt logic from [t3code](https://github.com/pingdotgg/t3code) at revision

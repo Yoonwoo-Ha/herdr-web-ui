@@ -32,7 +32,7 @@ export { defaultStateDir } from "../../platform/update-state.ts";
 import { phoneAddresses, samePhoneApp } from "./push-phone.ts";
 import { PushTopics } from "./push-topics.ts";
 import { ALERT_CLOCK, AlertRun, type AlertTry, type AlertTryNow } from "./alert-run.ts";
-import { alertDelays, alertTitle, classifyFailure, DEFAULT_ALERT_TIMING, DEFAULT_SUBJECT, DELIVERY_LIMIT, DELIVERY_TTL_MS, type DeliveryRecord, endedMessage, expire, failedMessage, FOCUSED_ALERT_WAIT_MS, mayTakeLater, normalizeEndpoint, onPc, parseSubscription, placeOf, PUSH_TIMEOUT_MS, pushTtlSeconds, pushUrgency, type PushDelivery, type PushService, type PushServiceOptions, type PushSubscriptionRecord, readJson, readPrivateJson, readActions, readExtraKeys, readQuestions, RELAY_ENDPOINT_PATH, RELAY_MAX_BODY_BYTES, RETIRED_LIMIT, retryAfterMs, type RetiredMark, type Scheduled, statusMessage, storedSubscription, type VapidKeys, writeJsonPrivate } from "./push-payload.ts";
+import { alertDelays, alertTitle, classifyFailure, DEFAULT_ALERT_TIMING, DEFAULT_SUBJECT, DELIVERY_LIMIT, DELIVERY_TTL_MS, type DeliveryRecord, endedMessage, expire, failedMessage, FOCUSED_ALERT_WAIT_MS, mayTakeLater, normalizeEndpoint, onPc, parseSubscription, placeOf, PUSH_TIMEOUT_MS, pushTtlSeconds, pushUrgency, type PushDelivery, type PushService, type PushServiceOptions, type PushSubscriptionRecord, readJson, readPrivateJson, readActions, readExtraKeys, readQuestions, RELAY_ENDPOINT_PATH, RELAY_MAX_BODY_BYTES, RETIRED_LIMIT, retryAfterMs, type RetiredMark, type Scheduled, statusMessage, storedSubscription, type VapidKeys, writeJsonPrivate, withoutSecrets } from "./push-payload.ts";
 import { QuestionBook, type QuestionFacts } from "./question-book.ts";
 
 export function createPushService(options: PushServiceOptions): PushService {
@@ -277,12 +277,14 @@ export function createPushService(options: PushServiceOptions): PushService {
   /** `again`: how long to wait at least before the same push may be taken after all; null when it was, or never will be. */
   async function deliver(subscription: PushSubscriptionRecord, sent: PushPayload, urgency: "normal" | "high"): Promise<{ delivery: PushDelivery; again: number | null }> {
     const toApp = RELAY_ENDPOINT_PATH.test(new URL(subscription.endpoint).pathname);
-    const message: PushPayload = {
-      ...sent,
+    const safe = withoutSecrets(sent, options.conceals ?? ((text) => text)), message: PushPayload = {
+      ...safe,
+      // cut only now: half a secret would not be known for one
+      title: alertTitle(safe.title),
       // the alert's words in the language this device said it reads (AlertPrefs.language)
-      body: alertBodyIn(sent.body, subscription.alerts?.language),
+      body: alertBodyIn(safe.body, subscription.alerts?.language),
       // the phone app shows the alerts of all its PCs side by side, and one replaces another of its tag
-      ...(toApp ? { tag: `${pcMark()}-${sent.tag}` } : {}),
+      ...(toApp ? { tag: `${pcMark()}-${safe.tag}` } : {}),
     };
     // what the new screens do not call for themselves, in the form of theirs (`Alert` in packages/wire/v1.ts), so that a press opens them and not today's in a second window. With the workspace, as the pane is gone or another one has its number
     if (!toApp && (message.kind === "ended" || message.pane_id === null) && newScreens?.has(subscription.endpoint)) {
@@ -842,7 +844,7 @@ export function createPushService(options: PushServiceOptions): PushService {
       if (seedOptions?.unheard) questions.unheard(here);
       for (const pane of panes) {
         const key = paneStorageId(machineId, pane.pane_id);
-        const window = paneWindowName(pane, seedOptions?.tabs ?? []);
+        const window = paneWindowName(pane, seedOptions?.tabs ?? [], options.conceals);
         // the window goes with the pane's own name, so a pane named as its window says it once after the PC's name
         titles.set(key, `${machineName ? machineName + " · " : ""}${withWindowName(pushPaneTitle(pane), window)}`);
         if (window !== null) windows.set(key, window); else windows.delete(key);
@@ -1076,7 +1078,7 @@ export function createPushService(options: PushServiceOptions): PushService {
     async onTerminalsLost(machineId = "local") {
       const to = wanting((subscription) => wants(subscription, "ended", machineId));
       if (to.length === 0) return;
-      const title = alertTitle(pcKeys(machineId)[0]);
+      const [title] = pcKeys(machineId);
       await announce({
         message: { ...(machineId === "local" ? {} : { machine_id: machineId }), pane_id: null, title, body: TERMINALS_LOST_NOTIFICATION_BODY, tag: pcNotificationTag(machineId), kind: "ended" },
         // every agent of the PC stopped: not for a sleeping phone to get when it next wakes

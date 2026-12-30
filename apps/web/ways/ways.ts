@@ -18604,6 +18604,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal((await shown()).length, 1);
     mini.gone("question:later");
     await until(async () => (await shown()).length === 0);
+    // no secret stands in one, as in those that a PC sends
+    asks(mini, "flag", { id: "with a key", about: "deploy --token abc123 --env prod" });
+    await wait();
+    deepEqual((await shown()).map((one) => (one as unknown[])[1]), ["Do you want to proceed?\ndeploy --token ••• --env prod"]);
+    mini.gone("question:with a key");
+    await until(async () => (await shown()).length === 0);
     // a press turns them off, and the next one tries again and says what is in the way
     await hide(false);
     await bell.click();

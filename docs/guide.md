@@ -550,6 +550,12 @@ An alert for an approval or a question with two short options (**Allow** / **Den
 the app, unless the question changed or was answered elsewhere meanwhile. Other questions, and
 alerts on iOS, in the relay app and on a device paired to watch only, open the pane.
 
+An alert lies on a locked phone, where others may read it. What looks like a secret in its title or
+text shows as `•••`: the keys of well-known services, `Authorization` lines, the values of `--token`,
+`password=` and the like, a password in an address, private keys and card numbers. Such an alert has
+no buttons, as it does not show all that you would allow: open the pane for that. A secret that looks
+like any other word is not found.
+
 ### Using the app
 
 On a phone:

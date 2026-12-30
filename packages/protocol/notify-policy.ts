@@ -37,13 +37,14 @@ export function pushPaneTitle(pane: Parameters<typeof paneTitle>[0] & Pick<PaneI
  * The name the window (tab) holding a pane was given, or null while herdr names it by its place in
  * its workspace's row: an alert that names no window leaves two sessions of one project sending the same one.
  * herdr-core's "Other terminals" hold one terminal per tab, named after it (or its address): no window of its own.
- * A name longer than Ovis lets a tab have (herdr takes any) is cut there, to keep a push within its size.
+ * A name longer than Ovis lets a tab have (herdr takes any) is cut there, to keep a push within its size: after `conceals`
+ * took the secrets out, as half a one would not be known.
  */
-export function paneWindowName(pane: Pick<PaneInfo, "tab_id" | "workspace_id">, tabs: readonly Pick<TabInfo, "tab_id" | "workspace_id" | "label" | "number">[]): string | null {
+export function paneWindowName(pane: Pick<PaneInfo, "tab_id" | "workspace_id">, tabs: readonly Pick<TabInfo, "tab_id" | "workspace_id" | "label" | "number">[], conceals = (name: string): string => name): string | null {
   if (pane.workspace_id === HC_OTHER_WORKSPACE_ID) return null;
   const row = tabs.filter((tab) => tab.workspace_id === pane.workspace_id);
   const place = row.findIndex((tab) => tab.tab_id === pane.tab_id);
-  const name = place === -1 ? null : customTabLabel(row[place]!, place + 1);
+  const label = place === -1 ? null : customTabLabel(row[place]!, place + 1), name = label === null ? null : conceals(label);
   const chars = name === null ? [] : [...name];
   return chars.length > MAX_LABEL_CHARS ? `${chars.slice(0, MAX_LABEL_CHARS - 1).join("")}…` : name;
 }

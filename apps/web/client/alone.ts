@@ -1,3 +1,4 @@
+import { concealed } from "../../../packages/wire/secrets.ts";
 import { alertsNow } from "./alerts.ts";
 import { saidOf } from "./ends.ts";
 import { type Item, type News, waits } from "./news.ts";
@@ -70,6 +71,10 @@ async function show(item: Item, tag: string, of: PcView | undefined): Promise<vo
   const words = question ? [question.text, question.about].filter(Boolean).join("\n") || WORDS.asks : handed ? [`“${handed.reason}”`, !page && !of?.watch && t.atComputer].filter(Boolean).join("\n") : pane.said ?? WORDS[pane.failed ? "failed" : "done"];
   await put(pc === undefined || !of?.name ? title : `${of.name} · ${title}`, words, { kind: "call", mark: key, tag, language, title, pane: pane.id, ...page && { page }, ...pc !== undefined && { pc: decodeURIComponent(pc) } });
 }
-const put = async (title: string, words: string, data: { tag: string } & Record<string, unknown>): Promise<void> => (await workerNow()).showNotification(title, {
-  icon: "/icons/icon-192.png?v=sheep2", badge: "/icons/badge-96.png?v=sheep2", tag: data.tag, renotify: true, body: words.length > MOST ? `${words.slice(0, MOST)}…` : words, data,
-} as NotificationOptions);
+/** Neither has a secret in it: the PC takes them out of the alerts that it sends (packages/api/alerts.ts). */
+async function put(title: string, said: string, data: { tag: string } & Record<string, unknown>): Promise<void> {
+  const words = concealed(said, MOST);
+  await (await workerNow()).showNotification(concealed(title), {
+    icon: "/icons/icon-192.png?v=sheep2", badge: "/icons/badge-96.png?v=sheep2", tag: data.tag, renotify: true, body: words.length > MOST ? `${words.slice(0, MOST)}…` : words, data,
+  } as NotificationOptions);
+}

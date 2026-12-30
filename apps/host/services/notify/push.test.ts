@@ -1893,6 +1893,25 @@ describe("answer buttons on a question's alert (#2916)", () => {
     return { prompt_id, actions };
   };
 
+  it("tells no secret on a locked phone, and lets nobody allow what it left out", async () => {
+    const key = ["ghp", "_", "0123456789abcdefghijABCDEFGHIJ456789"].join("");
+    const conceals = (text: string): string => text.replaceAll(key, "•••");
+    expect(await alertFor(prompt({ body: `git clone https://me:${key}@github.com/ovis-sh/ovis` }), { conceals })).toEqual({ prompt_id: undefined, actions: undefined });
+    expect(fake.received[0]!.payload.body).toContain("git clone https://me:•••@github.com/ovis-sh/ovis");
+    // nor where its title or a button lost something, though what is asked is told whole
+    const push = subscribed({ conceals, lookupPrompt: async () => onScreen(prompt()) }), titled = `Deploy with ${"x".repeat(170)} ${key} ${"y".repeat(100)}`;
+    push.seed([{ ...pane("w1:p2", "working", "omp"), terminal_title: titled, terminal_title_stripped: titled }]);
+    await push.onStatus("w1:p2", "blocked");
+    const { title, actions, prompt_id } = fake.received.at(-1)!.payload;
+    // cut after that: half a key would stand there else
+    expect([title, actions, prompt_id]).toEqual([`Deploy with ${"x".repeat(170)} ••• ${"y".repeat(12)}…`, undefined, undefined]);
+    // so is the name of its tab, which herdr lets be of any length
+    push.seed([{ ...pane("w1:p3", "working", "omp"), terminal_title: "Deploy", terminal_title_stripped: "Deploy" }], "local", undefined, undefined, { tabs: [{ tab_id: "t1", workspace_id: "w1", label: `${"t".repeat(60)} ${key}`, number: 7 }] });
+    await push.onStatus("w1:p3", "blocked");
+    expect(fake.received.at(-1)!.payload.title).toBe(`Deploy · ${"t".repeat(60)} •••`);
+    expect(await alertFor(prompt({ kind: "question", options: [{ label: key.slice(0, 20), description: null }, { label: "No", description: null }] }), { conceals: (text) => text.replaceAll(key.slice(0, 20), "•••") })).toEqual({ prompt_id: undefined, actions: undefined });
+  });
+
   it("carries the prompt's identity and its two short options", async () => {
     expect(await alertFor(prompt())).toEqual({ prompt_id: "prompt-1", actions: [{ option_index: 0, label: "Allow once" }, { option_index: 1, label: "Deny" }] });
     expect(await alertFor(prompt({ kind: "question", options: [{ label: "Yes", description: null }, { label: "No", description: null }] })))

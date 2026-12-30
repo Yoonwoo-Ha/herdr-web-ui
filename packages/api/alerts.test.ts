@@ -141,6 +141,25 @@ it("lets nobody answer from an alert what it does not show whole, or what has no
   }
 });
 
+it("tells no secret on a locked phone: not in what is asked, which has no buttons then, nor in a title, in last words, or in why a page was handed over", async () => {
+  const ovis = await start(pane("working")), phone = await subscribe(ovis, "phone"), key = ["sk", "-ant-", "api03-a1B2c3D4e5F6g7H8"].join("");
+  const last = async (...entities: Entity[]): Promise<unknown> => { put(...entities); await pass(130); return phone.at(-1); };
+  expect(await last(pane("blocked"), question({ about: `curl -H "x-api-key: 1" -H "Authorization: Bearer ${key}" https://api.example.com` })))
+    .toMatchObject({ text: 'Do you want to proceed?\ncurl -H "x-api-key: 1" -H "Authorization: Bearer •••" https://api.example.com', buttons: [] });
+  tell({ type: "change", put: [pane("working")], gone: ["question:q1"] });
+  // one that is cut in the middle of what an alert shows is found before that
+  expect(await last(pane("blocked"), question({ id: "q2", about: `${"x".repeat(265)} ${key}` }))).toMatchObject({ text: expect.stringMatching(/^[^•]*•••$/), buttons: [] });
+  tell({ type: "change", put: [pane("working")], gone: ["question:q2"] });
+  // nor has one whose title alone lost something: it does not say all of what it is about
+  expect(await last(pane("blocked", { title: `Use ${key}` }), question({ id: "q3", about: "ls" }))).toMatchObject({ title: "Use •••", text: expect.stringContaining("ls"), buttons: [] });
+  tell({ type: "change", put: [pane("working")], gone: ["question:q3"] });
+  expect(await last(pane("blocked", { handed: { at: Date.now(), reason: `Sign in with password=${key}` } }))).toMatchObject({ text: expect.stringMatching(/^“Sign in with password=•••”/) });
+  put(pane("working"));
+  await pass(61);
+  expect(await last(pane("done", { said: `The key is ${key}.` }))).toMatchObject({ text: "The key is •••." });
+  expect(JSON.stringify(phone)).not.toContain(key.slice(0, 12));
+});
+
 it("asks in their own words whether an agent may work in their Chrome, with a yes and a no where the page is told whole", async () => {
   const languages = ["en", "ko", "ja", "zh"] as const, ovis = await start(pane("working")), phones = await Promise.all(languages.map((language) => subscribe(ovis, language, { language })));
   const asks = (id: string, about: string): Question => question({ id, text: "", about, topic: "MacBook", tool: "my Chrome", options: [{ id: "yes", label: "Yes", detail: null }, { id: "no", label: "No", detail: null }] });

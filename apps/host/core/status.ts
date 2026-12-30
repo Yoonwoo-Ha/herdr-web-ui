@@ -107,6 +107,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     alertTiming?: Partial<AlertTiming>;
     serverId?: () => string | undefined;
     pushLoopbackHttp?: boolean;
+    /** takes the secrets out of what an alert says */
+    conceals?: (text: string) => string;
     backgroundWait?: { grace: number; limit: number };
     statusNow?: () => number;
     openCodeState?: OpenCodePromptState;
@@ -156,6 +158,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     timing: options.alertTiming,
     now: options.statusNow,
     loopbackHttp: options.pushLoopbackHttp === true,
+    conceals: options.conceals,
     canDeliver,
     // a device paired to watch gets the alert, never its answer buttons
     canAnswer: (id) => id === null || (id === undefined ? !devices.gated : devices.canDrive(id)),
