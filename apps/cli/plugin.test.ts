@@ -1832,6 +1832,26 @@ describe("the devices status lists apart", () => {
     } finally { await server.stop(true); }
   });
 
+  it("says that the PC's account does not list it, with how to add it again, however well the relay looks", async () => {
+    let account: string | null = "acct_1";
+    const server = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/health") return Response.json({ ...APP_HEALTH, account_devices: { unlinked: [], own_word: [] }, relay: { phase: "online" } });
+      if (path === "/api/account/status") return Response.json({ account, members: 0, waiting_for_add: false });
+      if (path === "/api/relay") return Response.json({ phase: "online", blocked: null, pass: { state: "not_listed", refused: false } });
+      return new Response(null, { status: 404 });
+    } });
+    writeFileSync(join(configDir, ".env"), "PORT="+server.port+"\n");
+    const env = { HOST: "127.0.0.1", HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_STATE_DIR: join(scratch, "app-state"), OVIS_TOKEN: "" };
+    const problem = async () => (JSON.parse((await run("status", env, { args: ["--json"] })).out) as { problem: string | null }).problem;
+    try {
+      expect(await problem()).toContain("does not list it");
+      expect((await run("status", env)).out).toMatch(/^problem: This PC's Ovis account does not list it.*ovis login/m);
+      account = null;
+      expect(await problem()).toBeNull();
+    } finally { await server.stop(true); }
+  });
+
   it("--json says of a PC that cannot read its account state what it cannot read, and nothing else of its account", async () => {
     const WHY = "This PC cannot read /home/me/.herdr/account-pc.json (EACCES)";
     const server = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch(request) {

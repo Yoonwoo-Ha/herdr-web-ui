@@ -713,11 +713,13 @@ async function statusJson(): Promise<number> {
   const told = answer !== null && (answer.devices != null || answer.strict) ? await accountTold() : null;
   const account = told !== null && "problem" in told ? null : told;
   let serverId: string | null = null;
+  let unlisted = false;
   if (answer !== null) {
     try {
       const response = await serverFetch("/api/relay", { signal: AbortSignal.timeout(1500) });
-      const body = response.ok ? await response.json() as { server_id?: unknown } : null;
+      const body = response.ok ? await response.json() as { server_id?: unknown; pass?: { state?: unknown } } : null;
       if (typeof body?.server_id === "string" && /^[0-9a-f]{32}$/.test(body.server_id)) serverId = body.server_id;
+      unlisted = body?.pass?.state === "not_listed";
     } catch {}
   }
   const phase = answer?.relay ?? null;
@@ -730,12 +732,20 @@ async function statusJson(): Promise<number> {
     account: account?.account ?? null,
     account_known: account !== null,
     waiting_for_add: account?.waiting ?? null,
-    // the PC cannot read its own account state, and lets only itself in: what it cannot read
-    problem: noNetwork() ? `Not asked: ${NO_NETWORK}. ${NO_NETWORK_HINT}` : told !== null && "problem" in told ? told.problem : answer === null && await withoutRuntime() ? NO_RUNTIME : null,
+    // the PC cannot read its own account state, and lets only itself in: what it cannot read. Or its account does not list it
+    problem: noNetwork() ? `Not asked: ${NO_NETWORK}. ${NO_NETWORK_HINT}` : told !== null && "problem" in told ? told.problem : unlisted && account?.account != null ? NOT_LISTED : answer === null && await withoutRuntime() ? NO_RUNTIME : null,
   })}\n`);
   return 0;
 }
 
+/** Said where this PC is bound to an account whose service answers that it does not list it (`pass.state` in GET /api/relay). */
+const NOT_LISTED = "This PC's Ovis account does not list it, so the account's devices may not reach it through the relay. To add it again, run ovis logout and then ovis login: every device then has to sign in or pair again.";
+const accountUnlisted = async (): Promise<boolean> => {
+  try {
+    const response = await serverFetch("/api/relay", { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.json() as { pass?: { state?: unknown } }).pass?.state === "not_listed";
+  } catch { return false; }
+};
 /** Said where Ovis itself answers but its health does not: the program its terminals run in is away. */
 const NO_RUNTIME = `Ovis answers, but the program its terminals run in (herdr-core or herdr) does not. Its log: ${LOG_FILE}`;
 const withoutRuntime = async (): Promise<boolean> => !machineProfile && !noNetwork() && await bridgeHealth() !== null;
@@ -755,6 +765,7 @@ async function status(args: readonly string[] = []): Promise<number> {
   const account = answer?.devices == null ? null : await accountOf();
   if (account !== null) {
     process.stdout.write(`account: ${account.account === null ? "none (run ovis login)" : `${shortAccount(account.account)} (${account.members} device${account.members === 1 ? "" : "s"})`}\n`);
+    if (account.account !== null && await accountUnlisted()) process.stdout.write(`problem: ${NOT_LISTED}\n`);
   }
   if (typeof answer?.relay === "string") process.stdout.write(`relay: ${answer.relay}\n`);
   // the groups of the app's own answer, which carries no token: on a machine profile's owner socket, or over TCP when

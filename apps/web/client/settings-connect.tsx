@@ -38,6 +38,7 @@ export function relayText(s: RelayStatus): string {
   const pass = s.pass;
   if (pass && pass.state !== "ok") {
     if (pass.refused && s.phase === "error") return dw.devices.relayPass[pass.state];
+    if (passProblem(s) === "not_listed") return dw.devices.relayPass.not_listed;
     if (s.phase === "online" && pass.relay !== null && pass.relay !== "ok" && pass.enforce_at !== null) return dw.devices.relayUntil(new Date(pass.enforce_at).toLocaleDateString(language));
   }
   return s.phase === "off" ? dw.devices.relayOff : s.phase === "connecting" ? dw.devices.relayConnecting : s.phase === "online" ? dw.devices.relayOnline(s.sessions) : dw.devices.relayError(s.error ?? t.notDone);
@@ -123,15 +124,20 @@ function OnlyRelay() {
   </div>;
 }
 
+/** Why the relay keeps this PC out; and, where it lets it in all the same, that the account does not list the PC: a device that signs in by the account then cannot open it, however well the relay looks. */
+export function passProblem({ phase, pass }: Pick<RelayStatus, "phase" | "pass">): NonNullable<RelayStatus["pass"]>["state"] | null {
+  return pass && ((phase === "error" && pass.refused) || (phase === "online" && pass.state === "not_listed")) ? pass.state : null;
+}
+
 /** The relay for a phone, in the words of today's guide: what it is for and what it closes stand here before anything is turned on. `children`: its QR code, once it is on. */
 export function RelayWay({ relay, first, closesGate, only, busy, failed, turnOn, children }: { relay: RelayStatus; /** Nothing else leads here: it is what to press. */ first: boolean; closesGate: boolean; only: boolean; busy: boolean; failed: string | null; turnOn: () => void; children: ReactNode }) {
-  const isOff = relay.phase === "off" && relay.blocked === null, pass = relay.phase === "error" && relay.pass?.refused ? relay.pass.state : null;
+  const isOff = relay.phase === "off" && relay.blocked === null, pass = passProblem(relay);
   const press = (Icon: typeof Smartphone, text: string): ReactNode => <button type="button" className={first ? BTN_PRIMARY : BTN} disabled={busy} onClick={turnOn}><Icon size={15} aria-hidden="true" />{text}</button>;
   return <>
     {isOff && relay.error === null && <><p className="text-sm text-strong">{dw.devices.reach}</p>{closesGate && <p className="text-xs text-dim">{dw.devices.gateNote}</p>}{press(Smartphone, dw.devices.turnOn)}</>}
     {isOff && relay.error !== null && <><p role="alert" className="text-xs text-blocked">{dw.devices.notOn(relay.error)}</p>{press(RotateCw, dw.github.retry)}</>}
     {isOff && failed !== null && failed !== relay.error && <p role="alert" className="text-xs text-blocked">{failed}</p>}
-    {relay.phase === "online" && relay.blocked === null ? children : !isOff && <p role="status" className="flex items-center gap-2 text-xs text-dim">{relay.phase === "connecting" && <LoaderCircle size={14} className="flex-none animate-spin text-accent" aria-hidden="true" />}<span className="min-w-0 wrap-anywhere">{relayText(relay)}</span></p>}
+    {relay.phase === "online" && relay.blocked === null ? <>{pass === "not_listed" && <p role="alert" className="text-xs text-blocked">{dw.devices.relayPass.not_listed}</p>}{children}</> : !isOff && <p role="status" className="flex items-center gap-2 text-xs text-dim">{relay.phase === "connecting" && <LoaderCircle size={14} className="flex-none animate-spin text-accent" aria-hidden="true" />}<span className="min-w-0 wrap-anywhere">{relayText(relay)}</span></p>}
     {pass !== null && pass !== "ok" && pass !== "unavailable" && <a className={BTN} href={ACCOUNT}>{pass === "limit" ? dw.account.manage : dw.account.signIn}</a>}
     {only && relay.blocked === null && <OnlyRelay />}
   </>;
