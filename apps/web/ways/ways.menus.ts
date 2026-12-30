@@ -616,6 +616,49 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.layouts[2], { do: "open_worktree", workspace: "checkout", path: "/home/me/old" });
   } },
 
+  "a worktree form that is opened again has its branch as it was left, there to be typed over, before its PC has told of its agents": { ...PC, async walk({ page, pc, open }) {
+    withTrees(pc);
+    pc.agents = pc.agents.map((one) => one.id === "claude" ? { ...one, first: true } : one);
+    // nobody chooses the agent here: it is the one of the last work
+    await page.addInitScript(() => localStorage.setItem("ovis:new-session-agent", "claude"));
+    await open("/pane/pay");
+    const checkout = row(page, "workspace", "|checkout"), branch = field(page, "Branch"), first = field(page, "First message (optional)");
+    const begins = async (): Promise<void> => { await menuOf(page, checkout); await entry(page, "New worktree").click(); await see(make(page)); };
+    await begins();
+    await first.fill("Fix the login error");
+    const left = await branch.inputValue();
+    ok(left.startsWith("worktree/fix-login-error-"), left);
+    await page.keyboard.press("Escape");
+    await gone(make(page));
+    const told = Promise.withResolvers<void>();
+    pc.agentsWait = told.promise;
+    await begins();
+    const early = await branch.inputValue();
+    told.resolve();
+    await until(() => make(page).isEnabled());
+    const late = await branch.inputValue();
+    await page.keyboard.type("mine");
+    deepEqual([early, late, await branch.inputValue()], [left, left, "mine"]);
+    // what was thrown away or made is not proposed again
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await gone(make(page));
+    await begins();
+    await until(() => make(page).isEnabled());
+    const next = await branch.inputValue();
+    ok(next.slice(-4) !== left.slice(-4), `${next} after ${left}`);
+    await first.fill("Fix the payment");
+    await page.keyboard.press("Escape");
+    await gone(make(page));
+    await begins();
+    await until(() => make(page).isEnabled());
+    equal(await branch.inputValue(), `worktree/fix-payment-${next.slice(-4)}`);
+    await make(page).click();
+    await until(() => /\/pane\/new\d+/.test(page.url()));
+    await begins();
+    await until(() => make(page).isEnabled());
+    deepEqual([await first.inputValue(), (await branch.inputValue()).slice(-4) === next.slice(-4)], ["", false]);
+  } },
+
   "a worktree is called by its first message, but for what somebody wrote": { ...PC, async walk({ page, pc, open }) {
     withTrees(pc);
     pc.agents = pc.agents.map((one) => one.id === "claude" ? { ...one, first: true } : one);
