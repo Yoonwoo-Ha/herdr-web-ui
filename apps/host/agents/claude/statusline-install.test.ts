@@ -97,6 +97,21 @@ describe("status-line switch and capture", () => {
     });
   }
 
+  it("edits only the last statusLine spelling and preserves the original bytes around it", () => {
+    const before = '{\r\n  "statusLine":null, "nested":[{"statusLine":"a\\"}["},2],\r\n  "status\\u004cine" : ';
+    const value = '{ "command" : "echo 집", "args":[true, null, -2.2e3] }';
+    const after = '  , "theme": "dark"\r\n}\r\n';
+    writeFileSync(settings(), before + value + after);
+    install();
+    const installed = readFileSync(settings(), "utf8");
+    expect(installed).toStartWith(before);
+    expect(installed).toEndWith(after);
+    expect(settingsCommand()).toContain("herdr-statusline");
+    writeFileSync(settings(), installed.replace('"dark"', '"light"'));
+    install("--remove");
+    expect(readFileSync(settings(), "utf8")).toBe(before + value + after.replace('"dark"', '"light"'));
+  });
+
   it("--remove puts back only the status line when other settings changed since the install", () => {
     const original = { type: "command", command: "~/.claude/statusline.sh", padding: 2, refreshInterval: 30 };
     writeFileSync(settings(), JSON.stringify({ theme: "dark", statusLine: original }));

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import * as z from "zod/mini";
 import type { Agent, Written } from "../agent.ts";
 import { homedir, readJson } from "../homes.ts";
-import { jsonOf } from "../models.ts";
+import { openCodeEvents } from "./events.ts";
 
 /**
  * OpenCode answers in a service of its own, which tells whoever listens what is written in every conversation, letter by
@@ -59,12 +59,8 @@ async function events(signal: AbortSignal): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     // `fetch` would ask a proxy of the surroundings for this PC's own address
     request(new URL(`/api/event`, service.url), { agent: false, signal, headers: { authorization: `Basic ${btoa(`opencode:${service.password}`)}` } }, (answer) => {
-      let rest = "";
-      answer.setEncoding("utf8").on("data", (more: string) => {
-        const events = (rest + more).split("\n\n");
-        rest = events.pop()!;
-        for (const event of events) if (/^data: .*"type":"session\.(?:text|step|retry|execution)\./.test(event)) hear(jsonOf((read: unknown) => read)(event.slice("data: ".length)));
-      }).on("close", resolve).on("error", reject);
+      const feed = openCodeEvents(64 * 1024 * 1024, hear, () => answer.destroy());
+      answer.setEncoding("utf8").on("data", feed).on("close", resolve).on("error", reject);
       if (answer.statusCode !== 200) answer.destroy();
     }).on("error", reject).end();
   });

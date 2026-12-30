@@ -181,6 +181,17 @@ describe("shared skill walk", () => {
     expect(walkSkills(root, { ...one, skipNames: (name) => name === "skipped" }).some(({ name }) => name === "ignored")).toBeTrue();
   });
 
+  it("scopes nested basename rules, anchors and exceptions to their own folders", () => {
+    const root = temp();
+    const paths = ["[a]/deep/HIDDEN", "[a]/top", "[a]/deep/top", "b/deep/hidden", "[a]/deep/reopened", "[a]/one", "[a]/two"];
+    for (const name of paths) put(join(root, name, "SKILL.md"), "---\nname: " + JSON.stringify(name) + "\ndescription: present\n---\n");
+    put(join(root, ".gitignore"), "reopened/\n");
+    put(join(root, "[a]", ".gitignore"), "hidden/\n/top/\n!reopened/\none/\ntwo/\n");
+    put(join(root, "[a]", ".ignore"), "!one/\n!two/\n");
+    put(join(root, "[a]", ".fdignore"), "two/\n");
+    expect(walkSkills(root, recursive).map(({ name }) => name).sort()).toEqual(["[a]/deep/reopened", "[a]/deep/top", "[a]/one", "b/deep/hidden"]);
+  });
+
   it("reads complete UTF-8 YAML metadata and rejects malformed frontmatter", () => {
     const root = temp();
     const path = join(root, "SKILL.md");

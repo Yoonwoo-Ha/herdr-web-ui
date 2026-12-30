@@ -10,7 +10,7 @@ const until = async (done: () => boolean): Promise<void> => { while (!done()) aw
 it("tells what is written in its conversation, of a text whose beginning it heard, until the turn is over", async () => {
   const state = mkdtempSync(join(tmpdir(), "opencode-")), before = process.env["XDG_STATE_HOME"], says: ((event: object) => void)[] = [];
   using service = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: ({ headers }) => headers.get("authorization") !== `Basic ${btoa("opencode:secret")}` ? new Response(null, { status: 401 })
-    : new Response(new ReadableStream({ start: (stream) => { says.push((event) => stream.enqueue(`data: ${JSON.stringify(event)}\n\n`)); } })) });
+    : new Response(new ReadableStream({ start: (stream) => { says.push((event) => stream.enqueue(`event: changed\r\ndata:${JSON.stringify(event)}\r\n\r\n`)); } })) });
   try {
     process.env["XDG_STATE_HOME"] = state;
     mkdirSync(join(state, "opencode"));

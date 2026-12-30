@@ -20,6 +20,7 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { createScanner, type SyntaxKind } from "jsonc-parser";
 import { contextDirectorySafe, contextProfile, removeContextFile } from "./statusline-context.ts";
 import { COMPILED } from "../../platform/entries.ts";
 
@@ -189,54 +190,40 @@ function locations(options: StatuslineInstallOptions) {
 
 interface Member { start: number; valueStart: number; valueEnd: number }
 
-function members(text: string): { found: Map<string, Member>; order: Member[]; close: number } {
-  let at = 0;
-  const space = () => { while (" \t\r\n".includes(text[at] ?? "x")) at++; };
-  const string = (): string => {
-    const start = at++;
-    while (text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
-    at++;
-    return JSON.parse(text.slice(start, at)) as string;
-  };
-  const value = () => {
-    if (text[at] === '"') { string(); return; }
-    if (text[at] !== "{" && text[at] !== "[") {
-      while (at < text.length && !" \t\r\n,}]".includes(text[at]!)) at++;
-      return;
-    }
-    let depth = 0;
-    do {
-      if (text[at] === '"') { string(); continue; }
-      if (text[at] === "{" || text[at] === "[") depth++;
-      else if (text[at] === "}" || text[at] === "]") depth--;
-      at++;
-    } while (depth > 0);
-  };
-  const found = new Map<string, Member>();
+// jsonc-parser declares an ambient const enum. Check the tokens against it under verbatimModuleSyntax.
+const kind = {
+  OpenBraceToken: 1, CloseBraceToken: 2, OpenBracketToken: 3, CloseBracketToken: 4,
+  CommaToken: 5, ColonToken: 6, StringLiteral: 10, EOF: 17,
+} as const satisfies Partial<typeof SyntaxKind>;
+
+/** readSettings has already checked this object with JSON.parse. Keep its original spacing and the last spelling of a repeated key. */
+function members(text: string) {
+  const scanner = createScanner(text, true);
   const order: Member[] = [];
-  space();
-  at++;
-  space();
-  while (text[at] !== "}") {
-    const start = at;
-    const key = string();
-    space();
-    at++;
-    space();
-    const valueStart = at;
-    value();
-    const member = { start, valueStart, valueEnd: at };
-    found.set(key, member); // JSON.parse keeps the last of a repeated key, and so does this
-    order.push(member);
-    space();
-    if (text[at] === ",") { at++; space(); }
+  let member: Member | undefined;
+  scanner.scan(); // opening brace
+  for (let token = scanner.scan(); token !== kind.CloseBraceToken; token = scanner.scan()) {
+    if (token !== kind.StringLiteral) throw new StatuslineInstallError("Invalid settings.json property name");
+    const start = scanner.getTokenOffset(), key = scanner.getTokenValue();
+    if (scanner.scan() !== kind.ColonToken) throw new StatuslineInstallError("Invalid settings.json property");
+    let value = scanner.scan(), depth = 0;
+    const valueStart = scanner.getTokenOffset();
+    for (;;) {
+      if (value === kind.OpenBraceToken || value === kind.OpenBracketToken) depth++;
+      else if (value === kind.CloseBraceToken || value === kind.CloseBracketToken) depth--;
+      if (value === kind.EOF || scanner.getTokenError()) throw new StatuslineInstallError("Invalid settings.json value");
+      if (depth === 0) break;
+      value = scanner.scan();
+    }
+    const span = { start, valueStart, valueEnd: scanner.getPosition() };
+    if (key === KEY) member = span;
+    order.push(span);
+    if (scanner.scan() !== kind.CommaToken) break;
   }
-  return { found, order, close: at };
+  return { member, order, close: scanner.getTokenOffset() };
 }
 
-function withStatusLine(text: string, value: string | null): string {
-  const { found, order, close } = members(text);
-  const member = found.get(KEY);
+function withStatusLine(text: string, value: string | null, { member, order, close } = members(text)): string {
   if (member && value !== null) return text.slice(0, member.valueStart) + value + text.slice(member.valueEnd);
   if (member) {
     const index = order.indexOf(member);
@@ -476,8 +463,9 @@ function installUnlocked(options: StatuslineInstallOptions): string {
 
   const previous = isObject(current) && typeof current["command"] === "string" && current["command"].trim() !== "" ? current["command"] : null;
   const statusLine = JSON.stringify({ ...(isObject(current) ? current : {}), type: "command", command: where.command });
-  const member = text === null ? undefined : members(text).found.get(KEY);
-  const installed = text === null ? `{\n  "${KEY}": ${statusLine}\n}\n` : withStatusLine(text, statusLine);
+  const spans = text === null ? undefined : members(text);
+  const member = spans?.member;
+  const installed = text === null ? `{\n  "${KEY}": ${statusLine}\n}\n` : withStatusLine(text, statusLine, spans);
   const record: InstallRecord = { generatedBy: GENERATED, original: text, installed, statusLine: member && text !== null ? text.slice(member.valueStart, member.valueEnd) : null, command: where.command };
 
   mkdirSync(where.own, { recursive: true, mode: 0o700 });

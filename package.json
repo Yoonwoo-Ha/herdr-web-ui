@@ -49,6 +49,7 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
+    "@bufbuild/protobuf": "2.17.0",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.5.0",
     "@noble/hashes": "2.5.0",
@@ -57,7 +58,9 @@
     "@tanstack/highlight": "1.2.12",
     "base64-js": "1.5.1",
     "diff": "9.0.0",
+    "eventsource-parser": "3.1.1",
     "fzstd": "0.1.1",
+    "ignore": "7.0.18",
     "jsonc-parser": "3.3.1",
     "katex": "0.19.1",
     "lucide-react": "1.89.0",
@@ -100,6 +103,6 @@
     "dompurify": "3.5.1",
     "katex": "0.19.1",
     "plist": "5.0.1",
-    "tar": "8.1.4"
+    "tar": "8.1.12"
   }
 }

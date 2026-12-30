@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "n
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { createParser } from "eventsource-parser";
 
 export interface OpenCodeServiceConfig {
   baseUrl: string;
@@ -303,12 +304,8 @@ export interface OpenCodeEvent {
   data: Record<string, unknown>;
 }
 
-/** One SSE block of GET /api/event (`data: {json}` lines; `:` heartbeats), or null. */
-export function parseOpenCodeEvent(block: string): OpenCodeEvent | null {
-  const data = block.split(/\r?\n/u).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).replace(/^ /u, "")).join("\n");
-  if (!data) return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(data); } catch { return null; }
+/** The parts of one OpenCode service event used to refresh the catalog and pending forms. */
+export function openCodeEvent(parsed: unknown): OpenCodeEvent | null {
   const event = object(parsed);
   if (!event || typeof event.type !== "string") return null;
   const directory = object(event.location)?.directory;
@@ -346,17 +343,25 @@ export function subscribeOpenCodeEvents(config: OpenCodeServiceConfig, handlers:
       open = true;
       attempt = 0;
       handlers.onOpen();
-      let buffer = "";
-      response.setEncoding("utf8");
-      response.on("data", (chunk: string) => {
-        buffer += chunk;
-        if (buffer.length > 4 * 1024 * 1024) { req.destroy(); return; }
-        for (let end = buffer.search(/\r?\n\r?\n/u); end >= 0; end = buffer.search(/\r?\n\r?\n/u)) {
-          const block = buffer.slice(0, end);
-          buffer = buffer.slice(end).replace(/^\r?\n\r?\n/u, "");
-          const event = parseOpenCodeEvent(block);
+      const maxBufferSize = 4 * 1024 * 1024;
+      const overflow = (): void => { req.destroy(); lost(); };
+      const parser = createParser({
+        maxBufferSize,
+        onError(error) { if (error.type === "max-buffer-size-exceeded") overflow(); },
+        onEvent({ data }) {
+          if (current !== req) return;
+          if (data.length > maxBufferSize) return overflow();
+          let value: unknown;
+          try { value = JSON.parse(data); } catch { return; }
+          const event = openCodeEvent(value);
           if (event) handlers.onEvent(event);
-        }
+        },
+      });
+      let first = true;
+      response.setEncoding("utf8").on("data", (chunk: string) => {
+        if (!chunk || current !== req) return;
+        parser.feed(first && chunk.startsWith("\uFEFF") ? chunk.slice(1) : chunk);
+        first = false;
       });
       response.once("end", lost);
       response.once("error", lost);

@@ -12,7 +12,7 @@ import {
   openCodeService,
   opencodeAuthHeader,
   opencodeStateDir,
-  parseOpenCodeEvent,
+  openCodeEvent,
   readOpenCodeService,
   replyOpenCodeForm,
   subscribeOpenCodeEvents,
@@ -253,12 +253,12 @@ describe("opencode-service", () => {
     });
   });
 
-  it("parses event blocks and ignores heartbeats and torn data", () => {
-    expect(parseOpenCodeEvent(": heartbeat")).toBeNull();
-    expect(parseOpenCodeEvent("data: {\"type\":")).toBeNull();
-    expect(parseOpenCodeEvent(`data: ${JSON.stringify({ id: "evt_1", created: 5, type: "skill.updated", location: { directory: "/p" }, data: {} })}`))
+  it("reads only the catalog and session fields of OpenCode events", () => {
+    expect(openCodeEvent(null)).toBeNull();
+    expect(openCodeEvent({ type: 42 })).toBeNull();
+    expect(openCodeEvent({ id: "evt_1", created: 5, type: "skill.updated", location: { directory: "/p" }, data: {} }))
       .toEqual({ type: "skill.updated", created: 5, directory: "/p", data: {} });
-    expect(parseOpenCodeEvent(`data: ${JSON.stringify({ type: "session.skill.activated", created: 7, data: { sessionID: "ses_1", id: "effect" } })}`))
+    expect(openCodeEvent({ type: "session.skill.activated", created: 7, data: { sessionID: "ses_1", id: "effect" } }))
       .toEqual({ type: "session.skill.activated", created: 7, data: { sessionID: "ses_1", id: "effect" } });
   });
 
@@ -274,7 +274,8 @@ describe("opencode-service", () => {
         return new Response(new ReadableStream<Uint8Array>({
           start(controller) {
             const encoder = new TextEncoder();
-            controller.enqueue(encoder.encode("data: {\"type\":\"server.connected\",\"data\":{}}\n\n: heartbeat\n\n"));
+            controller.enqueue(encoder.encode('data: {"type":\n\n: heartbeat\n\nunknown: ignored\r\ndata:{"type":"server.connected",\r\n'));
+            controller.enqueue(encoder.encode('data: "data":{}}\r\n\r\n'));
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "command.updated", created: 1, location: { directory: "/p" }, data: {} })}\n\n`));
             if (first) controller.close();
           },

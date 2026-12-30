@@ -1,68 +1,44 @@
-/** The gitignore subset used by senpi's skill discovery, without an npm dependency. */
+import ignore, { type Ignore } from "ignore";
+
+/** A nested ignore file describes paths relative to its own directory. A basename can match at any depth below it. */
+function scoped(content: string, prefix: string): string[] {
+  const root = "/" + prefix.replace(/[\\*?[\]]/g, "\\$&");
+  const rules: string[] = [];
+  for (const line of content.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    if (line.startsWith("#")) continue;
+    const negated = line.startsWith("!");
+    const pattern = negated ? line.slice(1) : line;
+    if (!pattern.trim() || pattern === "/") continue;
+    const anywhere = !pattern.replace(/\/$/, "").includes("/");
+    rules.push((negated ? "!" : "") + root + (anywhere ? "**/" : "") + pattern.replace(/^\//, ""));
+  }
+  return rules;
+}
+
+/** Read parents before children. A single rule list per scope lets negations reopen a directory and its children. */
 export class SkillIgnore {
-  private readonly rules: { pattern: RegExp; negated: boolean; directory: boolean }[] = [];
+  private readonly scopes = new Map<string, Ignore>();
+
+  private parent(path: string): Ignore | undefined {
+    for (let end = path.lastIndexOf("/", path.length - 2); end > 0; end = path.lastIndexOf("/", end - 1)) {
+      const rules = this.scopes.get(path.slice(0, end + 1));
+      if (rules) return rules;
+    }
+    return this.scopes.get("");
+  }
 
   add(content: string, prefix = ""): void {
-    for (let line of content.split(/\r?\n/)) {
-      if (!line.trim() || line.trim().startsWith("#")) continue;
-      const negated = line.startsWith("!");
-      if (negated) line = line.slice(1);
-      const anchored = line.startsWith("/");
-      if (anchored) line = line.slice(1);
-      // Only unescaped trailing spaces disappear; an escaped space remains literal.
-      while (line.endsWith(" ")) {
-        let slashes = 0;
-        for (let i = line.length - 2; i >= 0 && line[i] === "\\"; i--) slashes++;
-        if (slashes % 2) break;
-        line = line.slice(0, -1);
-      }
-      line = prefix + line;
-      const directory = line.endsWith("/");
-      if (directory) line = line.slice(0, -1);
-      if (!line) continue;
-      const start = anchored || line.includes("/") ? "^" : "(?:^|/)";
-      this.rules.push({ pattern: new RegExp(start + ignoreGlob(line) + "$", "i"), negated, directory });
+    let rules = this.scopes.get(prefix);
+    if (!rules) {
+      rules = ignore({ ignorecase: true });
+      const parent = this.parent(prefix);
+      if (parent) rules.add(parent);
+      this.scopes.set(prefix, rules);
     }
+    rules.add(prefix ? scoped(content, prefix) : content);
   }
 
   ignores(path: string): boolean {
-    const directory = path.endsWith("/");
-    const parts = path.replace(/\/$/, "").split("/");
-    for (let count = 1; count <= parts.length; count++) {
-      const parent = count < parts.length;
-      const candidate = parts.slice(0, count).join("/");
-      let ignored = false;
-      for (const rule of this.rules) {
-        if ((!rule.directory || parent || directory) && rule.pattern.test(candidate)) ignored = !rule.negated;
-      }
-      if (ignored) return true;
-    }
-    return false;
+    return this.parent(path)?.ignores(path) ?? false;
   }
-}
-
-function ignoreGlob(pattern: string): string {
-  let result = "";
-  for (let i = 0; i < pattern.length; i++) {
-    const char = pattern.charAt(i);
-    if (char === "\\" && i + 1 < pattern.length) {
-      result += pattern.charAt(++i).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    } else if (char === "*") {
-      if (pattern[i + 1] === "*" && (i === 0 || pattern[i - 1] === "/") && (i + 2 === pattern.length || pattern[i + 2] === "/")) {
-        i++;
-        if (pattern[i + 1] === "/") { result += "(?:[^/]+/)*"; i++; }
-        else result += ".*";
-      } else result += "[^/]*";
-    } else if (char === "?") result += "[^/]";
-    else if (char === "[") {
-      const end = pattern.indexOf("]", i + 1);
-      if (end === -1) result += "\\[";
-      else {
-        const body = pattern.slice(i + 1, end).replace(/^!/, "^");
-        result += `(?!/)[${body}]`;
-        i = end;
-      }
-    } else result += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return result;
 }
