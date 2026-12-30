@@ -30,6 +30,8 @@ authorize an action. Leave sign-ins and secrets to the person. Read
 - For parallel work, start independent tasks first. Give each a new UUID key.
   For an uncertain start, follow `ovis sdk guide recovery` before retrying. Run
   `ovis sdk follow TASK_ID ANOTHER_TASK_ID` with all outstanding IDs.
+- For a review, tell the worker not to edit or commit. Compare `git status --short` and
+  `git rev-parse HEAD` from before and after, and tell the person about any change.
 - Use `ovis sdk guide agents` for a selected conversation, `ovis sdk guide worktrees`
   for changes, and `ovis sdk guide recovery` after a lost reply.
 - Use `ovis sdk guide machines` only for a PC and work the person names.
