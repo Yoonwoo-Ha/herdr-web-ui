@@ -79,6 +79,7 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "machines/legacy-relay": "GET DELETE",
   "machines/legacy-relay/:id": "DELETE",
   "machines/settings": "GET",
+  "machines/ssh": "POST",
   "machines/ssh-candidates": "GET",
   "native-tasks": "GET",
   "native-tasks/assign": "POST",

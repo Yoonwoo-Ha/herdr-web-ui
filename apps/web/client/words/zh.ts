@@ -2,7 +2,7 @@ import type { Words } from "../words.ts";
 
 export const words: Words = {
   connection: { connecting: "正在连接…", live: "已连接", lost: "无连接", signed_out: "无连接", off: "无连接", update: "要在这里查看，请更新那台电脑上的 Ovis", refused: "不再允许此电脑连接" }, tooOld: "那台电脑上的 Ovis 版本太旧，无法执行。请先更新。",
-  host: "主机", ways: { address: "地址" }, updateOvis: "更新 Ovis", updatesOvis: "正在更新那台电脑上的 Ovis…",
+  host: "主机", ways: { address: "地址", ssh: "SSH" }, updateOvis: "更新 Ovis", updatesOvis: "正在更新那台电脑上的 Ovis…",
   signIn: "请先登录此电脑。", openOvis: "打开 Ovis",
   workspaces: "工作区", worktreesOf: (name) => `${name} 的工作树`, agentsOf: (name) => `${name} 的 Agent`, agents: "Agent", hideList: "隐藏工作区列表", showList: "显示工作区列表", listWidth: "列表宽度。拖动可调整，双击恢复", agentsHeight: "Agent 区域高度。拖动可调整，双击恢复", nothingOpen: "此电脑上没有打开任何内容。",
   nothingFound: "未找到结果。", search: "搜索", searchOvis: "在 Ovis 中搜索", clearSearch: "清除搜索", settings: "设置", back: "返回", backWaiting: (n) => `返回，其他地方有 ${n} 个等待回应`,

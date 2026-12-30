@@ -18,7 +18,7 @@ interface Part { name: string; at: Partial<Record<Language, Place>>; row?: true 
 
 /** Names, keys of a keyboard and commands, which are written alike on purpose: by the end of the key. */
 const NAMES = [
-  "providers.github", "providers.google", "providers.apple", "routes.tailscale", "groups.github", "about.version", "themes.codex", "themes.catppuccin", "themes.catppuccin-latte", "themes.tokyo-night", "themes.tokyo-night-day",
+  "providers.github", "providers.google", "providers.apple", "routes.tailscale", "ways.ssh", "groups.github", "about.version", "themes.codex", "themes.catppuccin", "themes.catppuccin-latte", "themes.tokyo-night", "themes.tokyo-night-day",
   "enterKey", "keys.BackTab", "keys.ctrl-c", "keys.ctrl-d", "keys.ctrl-z", "terminal.mb(7001)", "terminal.mb(1)", "kind.pr",
   // a command, and a switch of Brave's own settings
   "github.cliDesc", ":brave",

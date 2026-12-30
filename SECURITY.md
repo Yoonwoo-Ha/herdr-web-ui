@@ -40,8 +40,8 @@ In scope, for example:
   device that can still type, send keys or resize;
 - reading files, transcripts or screens outside what the app shows a signed-in client;
 - script injection in the web client (chat Markdown, file viewer, prompt cards, push payloads);
-- the remote-PC path: a PC added by its address, its saved token and its terminals
-  (`apps/host/services/machines/address-pc.ts`, `apps/host/routes/machine-api.ts`, `apps/host/services/machines/machine-relay.ts`);
+- the remote-PC path: a PC added by its address or over SSH, its saved token, its SSH connection and its terminals
+  (`apps/host/services/machines/address-pc.ts`, `apps/host/services/machines/ssh-link.ts`, `apps/host/services/machines/ssh-pc.ts`, `apps/host/routes/machine-api.ts`, `apps/host/services/machines/machine-relay.ts`);
 - updates installing anything other than a published release (`apps/host/services/updates/updater.ts`,
   `apps/host/supervisor.ts`, `install.sh`);
 - sign-ins the subscription usage strip reads (`apps/host/services/usage/usage*.ts`) leaving the server's PC other than

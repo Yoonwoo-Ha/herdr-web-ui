@@ -1586,4 +1586,62 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     equal(await sheet.getByRole("textbox").count(), 0);
     deepEqual(asked, []);
   } },
+  "a PC is added over SSH: one this PC knows with a press, what its installer and Tailscale say, and what to run where it is refused": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.dev.sshCandidates = [{ name: "lab", destination: "lab", detail: "me@10.0.0.7", source: "ssh_config" }, { name: "attic", destination: "attic.example.ts.net", detail: "attic.example.ts.net", source: "tailscale" }];
+    await open("/settings/environments");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Connect", exact: true });
+    await sheet.getByRole("radio", { name: "SSH" }).click();
+    const host = sheet.getByRole("textbox", { name: "SSH host" }), connect = sheet.getByRole("button", { name: "Connect", exact: true });
+    ok(await connect.isDisabled());
+
+    // a refusal has the command that ends it, and what is typed next takes it away
+    pc.dev.sshAnswers = [{ status: 502, body: { error: { code: "ssh_pc_auth", message: "refused", said: "me@10.0.0.9: Permission denied (publickey).", command: "ssh-copy-id me@10.0.0.9" } } }];
+    await host.fill("me@10.0.0.9");
+    await connect.click();
+    await see(sheet.getByRole("alert").filter({ hasText: "took no SSH key" }));
+    await see(sheet.getByText("ssh-copy-id me@10.0.0.9", { exact: true }));
+    await see(sheet.getByText("Permission denied (publickey)."));
+    await host.fill("bare@10.0.0.9:2222");
+    equal(await sheet.getByRole("alert").count(), 0);
+
+    // nothing is installed before somebody asks for it
+    pc.dev.sshAnswers = [{ status: 409, body: { error: { code: "ssh_pc_no_ovis", message: "none", command: "curl -fsSL https://ovis.sh/install.sh | sh" } } }];
+    await connect.click();
+    await see(sheet.getByText("Ovis is not installed on that PC."));
+    const installed = Promise.withResolvers<void>();
+    pc.dev.sshAnswers = [{ status: 202, body: { said: "downloading herdr" } }, { comes: installed.promise }];
+    await sheet.getByRole("button", { name: "Install Ovis there" }).click();
+    await see(sheet.getByText("downloading herdr"));
+    await see(sheet.getByText("Installing Ovis on bare@10.0.0.9:2222."));
+    installed.resolve();
+    await see(sheet.getByText("Added 10.0.0.9."));
+    deepEqual(pc.dev.sshAdds, [{ destination: "me@10.0.0.9" }, { destination: "bare@10.0.0.9:2222" }, { destination: "bare@10.0.0.9:2222", install: true }, { destination: "bare@10.0.0.9:2222", install: true }]);
+
+    // Tailscale waits for a person: only its own link is one
+    const approved = Promise.withResolvers<void>();
+    pc.dev.sshAnswers = [{ status: 202, body: { said: "# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/12ab34" } }, { comes: approved.promise }];
+    await sheet.getByRole("button", { name: "Add attic" }).click();
+    equal(await sheet.getByRole("link", { name: "Approve in Tailscale" }).getAttribute("href"), "https://login.tailscale.com/a/12ab34");
+    approved.resolve();
+    await see(sheet.getByText("Added attic.example.ts.net."));
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await gone(sheet);
+    equal(await page.getByRole("dialog", { name: "Settings" }).getByText("SSH", { exact: true }).count(), 2);
+  } },
+  "a PC over SSH that is not reached says why, what to run, and is tried again with a press": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
+    const own = pc.entities.get("pc") as Pc;
+    pc.put({ ...own, others: [{ id: "mini", name: "lab", way: "ssh", why: "host_key", command: "ssh me@lab" }] });
+    pcs.get("mini")!.off = true;
+    await open("/settings/environments");
+    await see(page.getByText("This PC does not know that PC's host key yet."));
+    await see(page.getByText("ssh me@lab", { exact: true }));
+    equal(await page.getByText("Reconnecting").count(), 0);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await until(() => pc.keeps.length > 0);
+    deepEqual(pc.keeps, [["mini", "PATCH", { enabled: true }]]);
+    pcs.get("mini")!.off = false;
+    pc.put({ ...own, others: [{ id: "mini", name: "lab", way: "ssh" }] });
+    await gone(page.getByText("This PC does not know that PC's host key yet."));
+  } },
 };

@@ -671,7 +671,7 @@ export class ScriptedPc {
     if (updated) { pcs().get(updated)!.updates += asked ? 1 : 0; return new Response(null, { status: asked ? 202 : 403 }); }
     const [, kept] = /^\/api\/machines\/([^/]+)$/.exec(pathname) ?? [];
     if (pathname.startsWith("/api/machines/") && request.method !== "GET" && request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
-    if (kept && kept !== "address" && kept !== "ssh-candidates") {
+    if (kept && !["address", "ssh", "ssh-candidates"].includes(kept)) {
       const own = pcs().get("")!;
       if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
       if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page." } }, { status: 403 });

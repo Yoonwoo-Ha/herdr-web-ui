@@ -9,6 +9,7 @@ export const ACCOUNT_OWNER_ONLY = "Manage the account from this PC itself, or fr
 
 const DIRECT_PC_ACTIONS = new Map([
   ["/api/machines/address", "Add a PC by its address on this PC itself, or from a device paired with it directly."],
+  ["/api/machines/ssh", "Add a PC over SSH on this PC itself, or from a device paired with it directly."],
   ["/api/machines/ssh-candidates", "See the PCs this PC knows on this PC itself, or from a device paired with it directly."],
 ]);
 
@@ -136,7 +137,7 @@ export class PermissionManager {
     if (pathname === "/api/account/move" && (!ownWindow || funnel)) {
       return { route: "owner-refusal", code: "owner_only", message: "Move this PC from its own window." };
     }
-    // Only a direct client may use this PC's SSH list or add a PC by address.
+    // Only a direct client may use this PC's SSH list or keys, or add a PC by address.
     if (access.level === "full" && (access.via === "open" || access.via === "relay")) {
       const message = DIRECT_PC_ACTIONS.get(pathname);
       if (message) return { route: "owner-refusal", code: "owner_only", message };

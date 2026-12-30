@@ -79,7 +79,7 @@ export function useAccess(at: string, watched: boolean, isLive = true): [Access 
   return [access, setAccess];
 }
 
-function Command({ text }: { text: string }) {
+export function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false), label = copied ? dw.devices.copied : t.copy;
   return <p className="flex max-w-full items-center gap-1 self-stretch rounded-md border border-hair bg-well py-0.5 pr-0.5 pl-3"><code className="min-w-0 flex-1 font-mono text-xs text-strong wrap-anywhere">{text}</code><button type="button" className={SMALL} aria-label={label} title={label} onClick={() => void copy(text).then(setCopied)}><Copy size={14} aria-hidden="true" /></button></p>;
 }

@@ -7,6 +7,7 @@ import type { PcView } from "./pc.ts";
 import { codeOf, endAtPc, type Access, type Held, hostOf, isStep, MACHINE_HEADERS, MUTATE_HEADERS, type PairedDevice, type PairingCode, phoneAddress, type RelayStatus, RelayWay, relayText, TailscaleStep, UPDATE_HEADERS, useAccess, whyNot } from "./settings-connect.tsx";
 import { dw } from "./settings-devices-words.ts";
 import { AlertBox, BTN, BTN_PRIMARY, formatCountdown, INPUT, readError, stepRadio } from "./settings-parts.tsx";
+import { SshWay } from "./settings-ssh.tsx";
 import { fetch } from "./way.ts";
 import { Window } from "./window.tsx";
 import { t } from "./words.ts";
@@ -225,9 +226,15 @@ interface Candidate { name: string; destination: string; source: "ssh_config" | 
 
 /** The PC gives neither its list nor another PC to a browser that only its open gate lets in, or the relay (apps/host/services/access/permission-manager.ts): it is asked for nothing before. */
 function AddPc({ openGate, asksHow, retryHow, relayDirect, pairSelf, ...rest }: Parameters<typeof AddPcHere>[0]) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), { onAdding, setWatched } = rest, may = !openGate && asksHow === null && relayDirect;
-  useEffect(() => { if (!may) { onAdding({ busy: false, may: false }); setWatched(false); } }, [may, onAdding, setWatched]);
-  if (may) return <AddPcHere {...{ openGate, asksHow, retryHow, relayDirect, pairSelf }} {...rest} />;
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [by, setBy] = useState<"address" | "ssh">("address"), { onAdding, setWatched } = rest, may = !openGate && asksHow === null && relayDirect;
+  useEffect(() => { if (!may) onAdding({ busy: false, may: false }); if (!may || by === "ssh") setWatched(false); }, [may, by, onAdding, setWatched]);
+  if (may) return <>
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-hair bg-frame py-1.5 pr-1.5 pl-4 shadow-edge">
+      <span className="text-xs font-medium text-dim">{dw.devices.route}</span>
+      <div role="radiogroup" aria-label={dw.devices.route} className="flex gap-1" onKeyDown={stepRadio}>{([["address", dw.devices.address], ["ssh", "SSH"]] as const).map(([to, label]) => <button key={to} type="button" role="radio" aria-checked={by === to} tabIndex={by === to ? 0 : -1} onClick={() => setBy(to)} className={`min-h-7.5 rounded-sm px-3 text-xs font-medium touch:min-h-11 ${by === to ? "bg-accent-soft text-accent" : RESTS}`}>{label}</button>)}</div>
+    </div>
+    {by === "ssh" ? <SshWay form={ADD} onAdding={onAdding} /> : <AddPcHere {...{ openGate, asksHow, retryHow, relayDirect, pairSelf }} {...rest} />}
+  </>;
   if (asksHow === "loading") return <p role="status" className="text-xs text-dim">{dw.devices.loading}</p>;
   if (asksHow === "failed") return <div className="rounded-lg border border-hair bg-frame shadow-edge"><AlertBox message={t.notDone} retryLabel={dw.github.retry} onRetry={retryHow} /></div>;
   if (!relayDirect) return <p className="text-sm text-strong">{dw.devices.onPc}</p>;

@@ -38,7 +38,7 @@ export type AskedRow = { key: string; agent?: string | undefined };
 
 /** Whether a PC runs, how it is reached and what holds its terminals, as far as this page knows. One that the PC of the page reaches for its account may go through a relay or not: that is not told here. */
 function standsAt(pc: PcView): string[] {
-  const runtime = pcOf(pc)?.runtime, way = pc.id === null ? isRelayed(pc.address) ? words.byRelay : "" : pc.way === "address" ? words.byAddress : !isReached(pc.address) || !isOn(pc) ? "" : isRelayed(pc.address) ? words.byRelay : words.direct;
+  const runtime = pcOf(pc)?.runtime, way = pc.id === null ? isRelayed(pc.address) ? words.byRelay : "" : pc.way === "address" ? words.byAddress : pc.way === "ssh" ? words.bySsh : !isReached(pc.address) || !isOn(pc) ? "" : isRelayed(pc.address) ? words.byRelay : words.direct;
   return [[pc.cut ? words.cut : isOn(pc) ? words.on : t.connection[pc.connection], way].filter(Boolean).join(" · "), ...runtime ? [words.runtime(runtime)] : []];
 }
 

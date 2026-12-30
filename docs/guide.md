@@ -573,9 +573,19 @@ The PCs of your Ovis account are in the sidebar of every device signed in to it,
 **Settings → PCs & devices → Connect** has two tabs:
 
 - **Connect device** pairs a phone or another device with this PC: through the Ovis relay, from anywhere, or at this PC's own address, whichever **Route** says, with a QR code and the six digits it carries. When Tailscale is one step from giving the phone an address to this PC, that step is there, each one press: **Get Tailscale**, **Open Tailscale**, or **Open with Tailscale**, which runs `tailscale serve` for this PC. Only when Tailscale refuses the serve (on Linux, a user that is not Tailscale's operator) does it show the command to run once, with `sudo tailscale set --operator=$USER`. The phone needs the Tailscale app on too.
-- **Add PC** lists the PCs of your own Tailscale login that are not here yet, each added by one press, and takes another PC's Ovis by its `https://` address, such as the one `tailscale serve` gives it: on that PC, open **Settings → PCs & devices → Connect** and type the six digits under **Code** here. Leave the code empty for a PC that [lets this one in by its Tailscale login](#access-and-safety): both PCs signed in to Tailscale as you, no `OVIS_TOKEN` on that PC, and its full `https://<pc>.<tailnet>.ts.net` address. Any other PC, and one on an older Ovis, asks for its code.
+- **Add PC** lists the PCs of your own Tailscale login that are not here yet, each added by one press, and takes another PC's Ovis by its `https://` address, such as the one `tailscale serve` gives it: on that PC, open **Settings → PCs & devices → Connect** and type the six digits under **Code** here. Leave the code empty for a PC that [lets this one in by its Tailscale login](#access-and-safety): both PCs signed in to Tailscale as you, no `OVIS_TOKEN` on that PC, and its full `https://<pc>.<tailnet>.ts.net` address. Any other PC, and one on an older Ovis, asks for its code. **SSH** beside **Route** adds a PC that this one signs in to with SSH, by `user@host`, `host:port` or a name from this PC's SSH config, or by one press from the list of the PCs this one knows. There is no code to type ([Over SSH](#over-ssh)).
 
-A PC added by its address runs its own Ovis, and its sessions, files and settings stay there. When a newer release is out for it, its row here offers the update. With Ovis on herdr-core, the machines that core reaches join the sidebar too, with nothing of Ovis installed on them ([Herdr app terminals](#herdr-app-terminals)).
+A PC added by its address or over SSH runs its own Ovis, and its sessions, files and settings stay there. When a newer release is out for it, its row here offers the update. With Ovis on herdr-core, the machines that core reaches join the sidebar too, with nothing of Ovis installed on them ([Herdr app terminals](#herdr-app-terminals)).
+
+### Over SSH
+
+Ovis signs in with this PC's own `ssh`, as the account the server runs as, with its config, keys and agent. On the other PC it finds your Ovis, starts it if it is installed and not running, and pairs with it. If there is none, it says so, and **Install Ovis there** runs the official installer for your account on that PC. That PC needs no Tailscale, no open port and no relay, only an SSH server. Both PCs run Linux or macOS.
+
+- **It never asks for a password.** Sign-in is by key. Where the other PC takes none of yours, or this PC has not seen its host key yet, **Add PC** shows the command to run once in a terminal on this PC (`ssh-copy-id`, `ssh`), and you check the fingerprint there. Where Tailscale SSH wants a login approved, it shows the link.
+- **The other PC lists this one as a paired device** and can revoke it under **Settings → PCs & devices**.
+- **The connection is a private socket on this PC,** not a port, so other accounts here cannot use it.
+- **It comes back by itself** when the connection drops or Ovis restarts, but does not start an Ovis you stopped there: **Try again** on its row does. After a refused key or an unknown host key it waits ten minutes before it tries again.
+- `OVIS_SSH` names another `ssh` than the one on the server's `PATH`.
 
 ## Access and safety
 
@@ -856,6 +866,7 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_HERDR_BIN` | `herdr` | herdr executable used for terminal attach |
 | `OVIS_RUNTIME` | chosen | `herdr-core` shows the terminals of [herdr-core](https://herdr.dev/core) (`hc`), the core the Herdr desktop app runs on, instead of herdr's TUI server. Set, it wins over Settings: see [Herdr app terminals](#herdr-app-terminals) |
+| `OVIS_SSH` | `ssh` | The OpenSSH client that reaches the PCs added over SSH ([Over SSH](#over-ssh)) |
 | `OVIS_HC_BIN` | found | The hc executable used with `OVIS_RUNTIME=herdr-core`, and the only one tried when set: one whose `--version` does not say `hc …` stops the server (see [Herdr app terminals](#herdr-app-terminals)). `HC_SESSION` and `HC_SOCKET` pick the core as for any hc command |
 | `OVIS_APP_NAME` | unset (`Ovis`) | The name the installed app has on a phone or computer, for example the PC's name, so each PC's app can be told apart. An app already installed takes the new name when the browser next updates it. Keep it short: a home screen cuts a long label |
 | `OVIS_PASTE_DIR` | `<pane cwd>/.ovis` | Where pasted and attached files are saved: an absolute path or `~/…`. Set it to keep them out of your projects; an agent may then ask before reading one. It covers the panes of this server's PC; a remote PC keeps the default |
@@ -1018,7 +1029,7 @@ flowchart LR
   H --- A
   A -. writes .-> T
   S -. reads .-> T
-  S <-- HTTPS / WebSocket --> R
+  S <-- HTTPS / WebSocket, or SSH --> R
 ```
 
 A React client talks to a Bun HTTP/WebSocket server.
@@ -1060,7 +1071,7 @@ Session files stay on the PC running each agent, and their contents are sent to 
 
 Optional features can send data off the PC:
 - [Subscription usage](#subscription-usage), when enabled, sends each provider's credentials to that provider's usage endpoint.
-- Updates fetch releases over the network; the panes of a PC added by its address are reached at that address.
+- Updates fetch releases over the network; the panes of a PC added by its address are reached at that address, and those of one added over SSH through that connection.
 - Enabled push alerts go through the browser vendor's push service as encrypted notifications.
 - The [Ovis relay](#through-the-ovis-relay), while it's on, carries everything between a paired phone and this PC through `relay.ovis.sh`, end-to-end encrypted: the relay sees connection addresses, timing and sizes, down to the timing of keystrokes, but none of the content. The app on the phone comes from `app.ovis.sh`, which itself sees only requests for the app's files, whose path names the PC. You have to trust whoever serves that app, since it's the code that holds the phone's key and shows you the PC ([trust model](relay.md#trust-model)).
 

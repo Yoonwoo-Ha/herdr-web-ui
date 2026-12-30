@@ -60,7 +60,7 @@ Sign in to your Ovis account with GitHub, Google or Apple (your first sign-in ma
 - **Push alerts.** Even with the app closed.
 - **The real terminal, one click away.** With a key bar on phones.
 - **New agents from anywhere.** In a folder you pick, from the desktop or the phone.
-- **Every workspace in one list.** Your other PCs too, over the relay or by address.
+- **Every workspace in one list.** Your other PCs too, over the relay, over SSH or by address.
 
 [All features →](docs/guide.md#features)
 

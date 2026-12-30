@@ -2,7 +2,7 @@ import type { Cuts } from "../../../../packages/wire/v1.ts";
 
 export const words = {
   connection: { connecting: "Connecting…", live: "Connected", lost: "No connection", signed_out: "No connection", off: "No connection", update: "Update Ovis there to see it here", refused: "Does not let this PC in any more" }, tooOld: "The Ovis there is too old for it. Update it first.",
-  host: "Host", ways: { address: "Address" } as Readonly<Record<string, string>>, updateOvis: "Update Ovis", updatesOvis: "Updating Ovis there…",
+  host: "Host", ways: { address: "Address", ssh: "SSH" } as Readonly<Record<string, string>>, updateOvis: "Update Ovis", updatesOvis: "Updating Ovis there…",
   signIn: "Sign in to this PC first.", openOvis: "Open Ovis",
   workspaces: "Workspaces", worktreesOf: (name: string) => `Worktrees of ${name}`, agentsOf: (name: string) => `Agents of ${name}`, agents: "Agents", hideList: "Hide workspace list", showList: "Show workspace list", listWidth: "Width of the list. Drag it, or double-click to put it back", agentsHeight: "Height of the agents. Drag it, or double-click to put it back", nothingOpen: "Nothing is open on this PC.",
   nothingFound: "Nothing found.", search: "Search", searchOvis: "Search Ovis", clearSearch: "Clear search", settings: "Settings", back: "Back", backWaiting: (n: number) => `Back, ${n} waiting elsewhere`,

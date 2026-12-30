@@ -7,6 +7,7 @@ import { BUTTON, SMALL } from "./screens/rows.tsx";
 import { saved } from "./settings.ts";
 import { fetch, isReached, SERVED, today, whyAt } from "./way.ts";
 import { clock } from "./times.ts";
+import { ssh } from "./ssh-words.ts";
 import { language, t } from "./words.ts";
 
 // This comes after the first picture, with its words. What needs it uses useAway of why.tsx.
@@ -50,7 +51,7 @@ export const words = { en, ko, ja, zh }[language];
 
 /** Why what is shown of `pc` may be old, or nothing of it is, and what to do; empty while it tells all. */
 export function troubleOf(pc: PcView): string {
-  const { id, connection, cause, update, cut } = pc, now = pcOf(pc);
+  const { id, connection, cause, update, cut, way, why } = pc, now = pcOf(pc);
   // what was shown stays while it is read anew; where nothing is shown yet, that is said
   if (isOn(pc) && now?.reads) return pc.entities.size > 1 ? "" : t.connection.connecting;
   if (isOn(pc)) return !now?.problem ? "" : /* one this version does not know only does not answer */ now.off && Object.hasOwn(words.runtime, now.runtime) ? (words.runtime as Readonly<Record<string, string>>)[now.runtime]! : words.silent(now.runtime);
@@ -59,6 +60,7 @@ export function troubleOf(pc: PcView): string {
   if (connection === "signed_out") return id === null ? t.signIn : words.shut;
   if (connection === "refused") return words.refused;
   if (connection !== "lost" && connection !== "off") return t.connection[connection];
+  if (way === "ssh" && connection === "off" && why && ssh.why[why]) return ssh.why[why];
   // on the PC itself its own page needs none, and those behind it do. Some phones say that they have none while they do: what a relay has told is so
   const none = navigator.onLine === false && (SERVED && /^(?:localhost|127\.|\[::1\])/.test(location.hostname) ? id !== null : connection === "lost");
   return none && (!cause || cause === "relay") ? words.network : words[cause ?? "pc"];

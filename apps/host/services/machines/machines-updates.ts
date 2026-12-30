@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
-import { PcUpdateRefused, type Runtime } from "./machines-parts.ts";
+import { isAdded, PcUpdateRefused, type Runtime } from "./machines-parts.ts";
 import type { MachineManager } from "./machines.ts";
 import { followOwnUpdate, offerFromStatus, OwnUpdateCancelled, readOwnStatus } from "./pc-update.ts";
 
@@ -30,7 +30,7 @@ export class MachineUpdates {
     return { ...runtime.ownOffer, revision: runtime.offerRevision ?? null };
   }
   watchOwnOffer(runtime: Runtime, generation: number): void {
-    if (runtime.machine.kind !== "address") return;
+    if (!isAdded(runtime.machine.kind)) return;
     const read = async () => {
       const endpoint = runtime.endpoint;
       if (runtime.offerReading === generation || !endpoint || generation !== runtime.generation || this.manager.stopped) return;

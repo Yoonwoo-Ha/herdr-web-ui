@@ -18,6 +18,8 @@ import { ConnectDialog, type Opening } from "./settings-connect-dialog.tsx";
 import { dw } from "./settings-devices-words.ts";
 import { AlertBox, Badge, BTN, BTN_PRIMARY, Card, Fold, formatBytes, Found, INPUT, pcApi, readError, Row, says, Sought, Toggle, Unreached } from "./settings-parts.tsx";
 import { hideOnly, onHidden, settings } from "./settings.ts";
+import { SshTrouble } from "./settings-ssh.tsx";
+import { ssh } from "./ssh-words.ts";
 import { Sure } from "./sure.tsx";
 import { letOut } from "./let-out.ts";
 import { ACCOUNT, fetch, HOME, isReached, isRelayed } from "./way.ts";
@@ -457,11 +459,12 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
       {pcError && <AlertBox message={pcError.message} retryLabel={dw.github.retry} disabled={pcBusy !== null} onRetry={pcError.retry} />}
       {others.length === 0 && <p className="px-4 py-3 text-xs text-dim">{dw.devices.noOthers}</p>}
       {others.map((pc) => {
-        const live = isOn(pc) && !pc.cut, tried = !live && !pc.cut && ["connecting", "lost", "off"].includes(pc.connection), away = isAway(pcs, pc), kept = !isReached(pc.address) && pc.way !== "hc" && !watchOnly && ownLive, way = wayOf(pc), busy = pcBusy === pc.id;
+        const live = isOn(pc) && !pc.cut, /* one that has a command waits for a person, and not for the next try */ tried = !live && !pc.cut && !pc.command && ["connecting", "lost", "off"].includes(pc.connection), away = isAway(pcs, pc), kept = !isReached(pc.address) && pc.way !== "hc" && !watchOnly && ownLive, way = wayOf(pc), busy = pcBusy === pc.id;
         const rt = live && pcOf(pc)?.runtime ? [pcOf(pc)?.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", pcOf(pc)?.version].filter(Boolean).join(" ") : null, shown = !hidden.includes(pc.id!) || shownSidebarCount <= 0, last = shown && shownSidebarCount <= 1;
         return (
           <Item key={pc.address} icon={pc.way === "ssh" ? SquareTerminal : Laptop} name={pc.name} quiet={away} badges={way && <Badge>{way}</Badge>}
-            note={<p className="flex items-center gap-1.5">{tried ? <LoaderCircle size={11} className="flex-none animate-spin text-accent" aria-hidden="true" /> : <Dot look={live ? "bg-done" : "border border-dim"} />}<span className="min-w-0">{[pc.cut ? dw.devices.disconnected : tried && pc.connection !== "connecting" ? dw.devices.reconnecting : t.connection[live ? "live" : pc.connection], rt].filter(Boolean).join(" · ")}</span></p>}>
+            note={<><p className="flex items-center gap-1.5">{tried ? <LoaderCircle size={11} className="flex-none animate-spin text-accent" aria-hidden="true" /> : <Dot look={live ? "bg-done" : "border border-dim"} />}<span className="min-w-0">{[pc.cut ? dw.devices.disconnected : tried && pc.connection !== "connecting" ? dw.devices.reconnecting : t.connection[live ? "live" : pc.connection], rt].filter(Boolean).join(" · ")}</span></p>
+              {!live && !pc.cut && pc.way === "ssh" && pc.why && <div className="flex flex-col items-start gap-2 pt-1.5"><SshTrouble why={pc.why} command={pc.command} />{kept && <button type="button" className={BTN} disabled={busy} onClick={() => void mutatePc(pc, "PATCH", { enabled: true }, true)}><RefreshCw size={14} aria-hidden="true" />{ssh.again}</button>}</div>}</>}>
             {pc.cut && kept ? <button type="button" className={BTN} disabled={busy} aria-label={`${dw.devices.reconnect} ${pc.name}`} onClick={() => void mutatePc(pc, "PATCH", { enabled: true }, true)}>{dw.devices.reconnect}</button>
               : <button type="button" aria-pressed={shown} aria-label={dw.devices.showPcInSidebar(pc.name)} title={dw.devices.showPcInSidebar(pc.name)} disabled={last} onClick={() => toggleSidebarPc(pc, !shown)} className="inline-flex min-h-6.5 items-center justify-center gap-1 rounded-full bg-key px-2.5 sheet:bg-transparent touch:min-w-11 text-xs text-dim hover:text-strong disabled:opacity-60 touch:min-h-11">{shown ? <Eye size={13} className="flex-none text-accent" aria-hidden="true" /> : <EyeOff size={13} className="flex-none" aria-hidden="true" />}<span className={`sheet:hidden ${shown ? "" : "line-through"}`}>{dw.devices.sidebar}</span></button>}
             {kept ? <Acts name={pc.name} choices={[

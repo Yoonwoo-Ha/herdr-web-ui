@@ -26,8 +26,9 @@ export type Status = z.infer<typeof Status>;
  * itself, whatever it is called and whoever names it. `way`: how it is reached, `address` where somebody typed its
  * address. `update`: a newer Ovis can be put on it from here, by today's /api/machines/:id/update; that was `offered`, `runs`, or `failed` the last time.
  * `cut`: somebody disconnected it there, by today's /api/machines/:id, where it is renamed and removed too; not one of `way` "hc", which herdr-core has.
+ * `why`: why one of `way` "ssh" is not reached, by a name (`SshPcFailure`, ../protocol/machines.ts); `command` ends that where somebody runs it in a terminal of this PC.
  */
-export const OtherPc = z.object({ id, name: z.string(), server: z.optional(z.string()), way: z.optional(z.string()), update: z.optional(word(["offered", "runs", "failed"], undefined)), cut: z.optional(z.literal(true)) });
+export const OtherPc = z.object({ id, name: z.string(), server: z.optional(z.string()), way: z.optional(z.string()), update: z.optional(word(["offered", "runs", "failed"], undefined)), cut: z.optional(z.literal(true)), why: z.optional(z.string()), command: z.optional(z.string()) });
 export type OtherPc = z.infer<typeof OtherPc>;
 
 /** The agents a restart of the PC or of its runtime ended, each while its terminal stands there again with only a shell: `at` is when it last ran. What the runtime brings back by itself is not among them. */

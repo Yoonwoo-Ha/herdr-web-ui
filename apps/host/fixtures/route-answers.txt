@@ -364,6 +364,10 @@ machines/settings  GET
   wrong  405 method_not_allowed "Use GET"
   beside 1 49 49 5 2 2 1 1 1 49 49 2 4 5 49
 
+machines/ssh  POST
+  wrong  GET HEAD PUT OPTIONS: 404 not_found "Unknown PC endpoint" | PATCH DELETE: 400 machine_request_failed "PC not found"
+  beside 1 49 49 5 2 2 1 1 1 49 49 2 50 49 49
+
 machines/ssh-candidates  GET
   wrong  405 method_not_allowed "Use GET"
   beside 1 49 49 5 2 2 1 1 1 49 49 2 4 5 49

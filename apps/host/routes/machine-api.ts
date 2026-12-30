@@ -13,6 +13,7 @@ import { updateRequestAllowed } from "../services/updates/update-api.ts";
 import { crossSiteFileRead } from "../services/files/file-view.ts";
 import { withoutHiddenTokens } from "../herdr-host/herdr-sidebar.ts";
 import { ADDRESS_PC_WORDS, AddressPcError } from "../services/machines/address-pc.ts";
+import { SSH_PC_WORDS, SshPcError } from "../services/machines/ssh-link.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
 
@@ -62,6 +63,9 @@ export const machineEventsQueuedBytes = (): number => {
   for (const queue of eventsQueues) total += queue.queued();
   return total;
 };
+
+/** So long a request waits for the end of an add over SSH, before it tells what was said so far. */
+const SSH_ADD_WAITS_MS = 2_000;
 
 interface MachineRequestOptions extends Pick<MachineEventDocument, "preferences" | "herdrSidebar" | "seen" | "browserPanels" | "pairings"> {
   readonly onRevoke?: ((close: () => void) => () => void) | undefined;
@@ -258,6 +262,20 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
         if (!(error instanceof AddressPcError)) throw error;
         const [message, status] = ADDRESS_PC_WORDS[error.failure];
         return fail(`address_pc_${error.failure}`, message, status);
+      }
+    }
+    // Add PC, by SSH, from the same windows. 202: it goes on, and the same request asks for its end
+    if (parts[0] === "ssh" && parts.length === 1 && request.method === "POST") {
+      setRequestRoute("/api/machines/ssh");
+      const body: unknown = await request.json().catch(() => null);
+      if (!isJsonObject(body)) return fail("invalid_body", "Expected where ssh goes", 400);
+      try {
+        const answer = await manager.addSsh(body.destination, body.install === true, SSH_ADD_WAITS_MS);
+        return "machine" in answer ? jsonResponse({ machine: wireMachine(answer.machine, UNASKED_ROSTER_WIRE) }, 201) : jsonResponse(answer, 202);
+      } catch (error) {
+        if (!(error instanceof SshPcError)) throw error;
+        const [message, status] = SSH_PC_WORDS[error.failure], { said, command } = error.more;
+        return jsonResponse({ error: { code: `ssh_pc_${error.failure}`, message, ...(said ? { said } : {}), ...(command ? { command } : {}) } }, status);
       }
     }
     if (parts[0] === "ssh-candidates" && parts.length === 1) {

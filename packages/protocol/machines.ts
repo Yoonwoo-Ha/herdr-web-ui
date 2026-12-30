@@ -13,8 +13,14 @@ export type MachineState = "connecting" | "connected" | "reconnecting" | "discon
 /** Why POST /api/machines/address added no PC, answered as `address_pc_<failure>`: the app words each one. */
 export const ADDRESS_PC_FAILURES = ["address", "target", "code", "wrong_code", "waiting", "unreachable", "not_ovis", "added", "self"] as const;
 export type AddressPcFailure = typeof ADDRESS_PC_FAILURES[number];
-/** A PC this server is paired with as one of its devices (relay, address): it runs its own Ovis, which it is revoked on. */
-export function pairedPc(machine: Pick<Machine, "kind">): boolean { return machine.kind === "relay" || machine.kind === "address"; }
+/** Why a PC was not added over SSH (POST /api/machines/ssh, as `ssh_pc_<failure>`), or is not reached over it (Machine.ssh): the app words each one. */
+export const SSH_PC_FAILURES = ["target", "windows", "no_ssh", "host_key", "host_key_changed", "auth", "approval", "unreachable", "unsupported", "unsafe",
+  "no_ovis", "not_running", "not_started", "install", "no_forward", "no_pairing", "added", "self"] as const;
+export type SshPcFailure = typeof SSH_PC_FAILURES[number];
+/** `said`: the last lines of ssh, the installer or the check there, as they are. `command`: what a person runs in a terminal of this PC to end it. */
+export interface SshPcTrouble { failure: SshPcFailure; said?: string; command?: string }
+/** A PC this server is paired with as one of its devices (relay, address, ssh): it runs its own Ovis, which it is revoked on. */
+export function pairedPc(machine: Pick<Machine, "kind">): boolean { return machine.kind === "relay" || machine.kind === "address" || machine.kind === "ssh"; }
 /** The PC's relay ID as far as this server knows it: a relay PC's from its pairing, any other's from its own server. */
 export function pcServerId(machine: Pick<Machine, "relay" | "server_id">): string | undefined { return machine.relay?.server_id ?? machine.server_id; }
 export interface Machine {
@@ -22,13 +28,16 @@ export interface Machine {
   name: string;
   /** hc: another machine of this PC's herdr-core (`hc machine add`), reached through that core */
   /** address: another PC's own Ovis added by its https address, paired as a device that drives it */
-  kind: "local" | "relay" | "hc" | "address";
+  /** ssh: another PC's own Ovis, reached through this PC's own ssh and paired as an address PC is */
+  kind: "local" | "relay" | "hc" | "address" | "ssh";
   /** Last observation from the core's machine list, for PCs reached through hc. */
   logout_warning?: LogoutWarning;
   /** a PC added through the Ovis relay: its relay ID and the relay it is reached through */
   relay?: { server_id: string; relay: string };
   /** an address PC's origin, such as https://desk.example.ts.net */
   address?: string;
+  /** an SSH PC: where ssh goes (`me@desk`, `desk:2222` or a name of its config), and why it is not reached while it is not */
+  ssh?: { destination: string; trouble?: SshPcTrouble };
   /**
    * How a connected relay PC is reached now: on one of its direct carriers (its own network, or Tailscale), or
    * through the relay. Absent while it is not connected, and for other kinds of PC.
@@ -95,7 +104,7 @@ export interface Machine {
   runtime_move?: PcMoveOffer | null;
 }
 /**
- * An update a PC can take from here: the PC runs its own Ovis (a relay PC, direct or through the relay, or an address PC)
+ * An update a PC can take from here: the PC runs its own Ovis (a relay PC, direct or through the relay, an address PC or an SSH PC)
  * and its own updater offers a newer release, which it installs by revision when asked from here.
  * `updatable` false: `reason` says why in plain words, and asking for it is refused with that reason.
  * Versions are releases without the v (`0.5.1`), null where the PC names none.
@@ -240,7 +249,7 @@ export interface MachineUpdate {
 /** GET /api/machines/settings */
 export interface MachineSettings {
   /**
-   * The Host's saved-PC file (address-pcs.json) when it was not JSON as this server started, by the name it was
+   * The Host's saved-PC files (address-pcs.json, ssh-pcs.json) of which one was not JSON as this server started, by the name it was
    * moved to beside it; absent when none was moved.
    */
   set_aside?: string[];

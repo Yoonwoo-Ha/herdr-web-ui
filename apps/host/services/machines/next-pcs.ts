@@ -29,8 +29,8 @@ const LISTENS_MS = 10 * 60_000;
 /** The other PCs as today's list names and orders them. */
 const nextPcs = (machines: Pick<MachineManager, "list">): OtherPc[] =>
   machines.list().filter(({ id }) => id !== LOCAL_MACHINE).map((machine) => {
-    const { id, name, kind, enabled, updating, ovis_update, update_error } = machine;
-    return { id, name, server: pcServerId(machine), way: kind, update: updating ? "runs" : ovis_update?.updatable ? update_error ? "failed" : "offered" : undefined, cut: enabled ? undefined : true };
+    const { id, name, kind, enabled, updating, ovis_update, update_error, ssh } = machine, trouble = machine.state === "connected" ? undefined : ssh?.trouble;
+    return { id, name, server: pcServerId(machine), way: kind, update: updating ? "runs" : ovis_update?.updatable ? update_error ? "failed" : "offered" : undefined, cut: enabled ? undefined : true, why: trouble?.failure, command: trouble?.command };
   });
 
 /** What the new Ovis is told of them, and how it asks one itself. */

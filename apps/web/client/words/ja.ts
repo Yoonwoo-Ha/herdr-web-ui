@@ -2,7 +2,7 @@ import type { Words } from "../words.ts";
 
 export const words: Words = {
   connection: { connecting: "接続中…", live: "接続済み", lost: "接続なし", signed_out: "接続なし", off: "接続なし", update: "ここで見るには、その PC の Ovis を更新してください", refused: "この PC からの接続を受け付けなくなりました" }, tooOld: "その PC の Ovis が古いため、できません。先に更新してください。",
-  host: "ホスト", ways: { address: "アドレス" }, updateOvis: "Ovis を更新", updatesOvis: "その PC の Ovis を更新中…",
+  host: "ホスト", ways: { address: "アドレス", ssh: "SSH" }, updateOvis: "Ovis を更新", updatesOvis: "その PC の Ovis を更新中…",
   signIn: "先にこの PC にサインインしてください。", openOvis: "Ovis を開く",
   workspaces: "ワークスペース", worktreesOf: (name) => `${name} のワークツリー`, agentsOf: (name) => `${name} のエージェント`, agents: "エージェント", hideList: "ワークスペース一覧を非表示", showList: "ワークスペース一覧を表示", listWidth: "一覧の幅。ドラッグで変更、ダブルクリックで元に戻す", agentsHeight: "エージェント欄の高さ。ドラッグで変更、ダブルクリックで元に戻す", nothingOpen: "この PC では何も開いていません。",
   nothingFound: "見つかりませんでした。", search: "検索", searchOvis: "Ovis 内を検索", clearSearch: "検索語を消去", settings: "設定", back: "戻る", backWaiting: (n) => `戻る、ほかに応答待ちが ${n} 件`,

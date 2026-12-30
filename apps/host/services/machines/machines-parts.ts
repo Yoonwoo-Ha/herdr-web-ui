@@ -2,19 +2,32 @@
  * MachineManager's types, constants and small helpers (machines.ts): the runtime's shape, the refusals and the messages
  * the manager shows.
  */
-import type { Machine, PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
+import type { Machine, PcUpdateOffer, SshPcFailure } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { alertStatus } from "../../../../packages/protocol/notify-policy.ts";
 import type { FinishEpochLedger } from "../../panes/finish-epoch-ledger.ts";
 import type { RemoteFailures } from "./remote-failures.ts";
 import type { MachineBridge } from "../../herdr-core/machine-bridge.ts";
 import { addressOrigin, type AddressPcForward } from "./address-pc.ts";
+import { sshDestination, type SshLink } from "./ssh-link.ts";
 
-/** An address PC's registration in address-pcs.json. */
-export interface StoredMachine { id: string; name: string; enabled: boolean; snapshot?: SessionSnapshot | null; kind: "address"; address: string }
+/** The registration of a PC that was added here: an address PC's in address-pcs.json, an SSH PC's in ssh-pcs.json. */
+export type StoredMachine = { id: string; name: string; enabled: boolean; snapshot?: SessionSnapshot | null } & ({ kind: "address"; address: string } | { kind: "ssh"; destination: string; /** Runtime.slot */ slot?: string });
+/** The kinds of PC that are added here. Each has a file of its own, as an older release refuses to start on a kind it does not know; the folder of that name has the device tokens. */
+export const ADDED_KINDS = ["address", "ssh"] as const;
+export type AddedKind = typeof ADDED_KINDS[number];
+export const isAdded = (kind: Machine["kind"]): kind is AddedKind => kind === "address" || kind === "ssh";
 export interface Runtime {
   machine: Machine;
   forward?: AddressPcForward | undefined;
+  /** an SSH PC's connection, from the moment it is tried */
+  link?: SshLink | undefined;
+  /** the herdr session that the Ovis of this SSH PC serves there: another Ovis of that account does not know this PC's device token */
+  slot?: string | undefined;
+  /** the boot id of the Ovis an SSH PC was reached at last, by which the same PC under another name is known at once */
+  boot?: string | undefined;
+  /** a person turned this SSH PC on just now: an Ovis that does not run there is started, which no try of the server's own does */
+  asked?: boolean;
   hc?: { id: string; name: string; bridge?: MachineBridge | undefined };
   endpoint?: { url: string; token: string } | undefined;
   observer?: WebSocket | undefined;
@@ -55,6 +68,18 @@ export class PcUpdateRefused extends Error {}
 export function savedOrigin(value: unknown): value is string {
   try { return addressOrigin(value) === value; } catch { return false; }
 }
+export function savedDestination(value: unknown): value is string {
+  try { return sshDestination(value).text === value; } catch { return false; }
+}
+/** What a registration says of its PC beside what every PC has, or null for one that is damaged. */
+export function savedPlace(kind: AddedKind, item: StoredMachine): Pick<Machine, "address" | "ssh"> | null {
+  if (item.kind !== kind) return null;
+  if (item.kind === "address") return savedOrigin(item.address) ? { address: item.address } : null;
+  return savedDestination(item.destination) ? { ssh: { destination: item.destination } } : null;
+}
+/** So long an SSH PC is left alone after a failure that only a person ends: each try is a refused sign-in in that PC's log, which some block an address for. */
+export const SSH_SETTLED_RETRY_MS = 10 * 60_000;
+export const SSH_SETTLED: ReadonlySet<SshPcFailure> = new Set(["host_key", "host_key_changed", "auth", "approval", "unsupported", "unsafe", "no_ovis", "no_ssh", "windows"]);
 /**
  * how often a PC's move badge is read again: every minute, and every 5 s while its move waits or runs.
  * Each read has that PC build its whole plan, so not more often.

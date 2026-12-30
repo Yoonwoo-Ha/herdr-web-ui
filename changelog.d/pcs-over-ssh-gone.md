@@ -1,4 +1,5 @@
-### Removed
-- Adding another PC to Ovis over SSH. The PCs you had added that way are not listed any more. To use such
-  a PC, install Ovis on it and add it by its address, open it through the relay with your Ovis account, or
-  join it to herdr-core on this PC. SSH in the phone apps stays.
+### Changed
+- PCs over SSH are added in a new way: this PC finds the other one's own Ovis over SSH, starts it and
+  pairs with it, with no bridge of its own beside it. The PCs you had added over SSH before are not
+  listed any more; add them again under **Settings → PCs & devices → Other PCs → Add**, with **SSH**
+  beside **Route**. Windows PCs are reached by address or through the relay. SSH in the phone apps stays.

@@ -26,15 +26,22 @@ import { sshCandidates, type SshCandidatesOptions } from "./ssh-candidates.ts";
 import { readMoveOffer } from "./remote-move.ts";
 import { MachineUpdates } from "./machines-updates.ts";
 import type { HcMachine, MachineBridge } from "../../herdr-core/machine-bridge.ts";
-import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAddressTarget, loadAddressPcToken, openAddressPcForward, pairAddressPc, removeAddressPcToken, saveAddressPcToken } from "./address-pc.ts";
+import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAddressTarget, knowsToken, loadAddressPcToken, openAddressPcForward, pairAddressPc, removeAddressPcToken, saveAddressPcToken } from "./address-pc.ts";
+import { lastSaid, SshLink, SshPcError, sshDestination, type SshDestination } from "./ssh-link.ts";
+import { openSshPc, pairSshPc, type SshPcDoor } from "./ssh-pc.ts";
 import { predatesFinish, snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
 import { RemoteFailures } from "./remote-failures.ts";
 import { deleteLegacyRelayPc, readLegacyRelayPcs, readLegacyRelayPcsSnapshot, type LegacyRelayPc, type LegacyRelayPcsSnapshot } from "./legacy-relay-pcs.ts";
-import { DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, QUICK_TRIES, type Runtime, savedOrigin, SOURCE_CHECK_INTERVAL_MS, type SourceCheck, type SourceProof, type StoredMachine } from "./machines-parts.ts";
+import { DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, QUICK_TRIES, type Runtime, ADDED_KINDS, type AddedKind, savedPlace, SOURCE_CHECK_INTERVAL_MS, SSH_SETTLED, SSH_SETTLED_RETRY_MS, type SourceCheck, type SourceProof, type StoredMachine } from "./machines-parts.ts";
 
 export { DEMANDED_RETRY_INTERVAL_MS, olderOrderRead, OWN_UPDATE_START_MS, PcUpdateRefused, type Runtime, SOURCE_CHECK_INTERVAL_MS, type SourceProof } from "./machines-parts.ts";
 export { AgentNews, bridgeAgentNews } from "./agent-news.ts";
 
+const sshSettled = ({ machine: { ssh } }: Runtime): boolean => ssh?.trouble !== undefined && SSH_SETTLED.has(ssh.trouble.failure);
+interface SshAdding { readonly link: SshLink; readonly done: Promise<Machine>; said(): string }
+/** So long the end of an add over SSH is kept for whoever asks for it again. */
+const SSH_TOLD_MS = 30_000;
+const SSH_HEARD_CHARS = 16_384;
 const pcLabel = (): string => `Ovis on ${hostname()}`.slice(0, 64);
 
 /**
@@ -55,8 +62,12 @@ export class MachineManager {
   private localTimer: ReturnType<typeof setInterval>;
   private saveTimer?: ReturnType<typeof setTimeout> | undefined;
   private readonly agentChanges: AgentChanges;
-  private addressStatePath: string;
-  private addressWritten: string | undefined;
+  /** what each file of added PCs holds, once this server has written it */
+  private readonly written = new Map<AddedKind, string>();
+  /** The PCs that are being added over SSH, by where ssh goes. One that is done stays until who asked has heard of it. */
+  private readonly addingSsh = new Map<string, SshAdding>();
+  /** The boot ids of those that are being paired with: two names may lead to one PC at the same time. */
+  private readonly pairingSsh = new Set<string>();
   private setAside: string[] = [];
   private local: Machine = { id: LOCAL_MACHINE, name: hostname(), kind: "local", enabled: true, state: "connecting", error: null, snapshot: null };
   private localFinishes = new FinishEpochLedger();
@@ -95,23 +106,24 @@ export class MachineManager {
     this.now = options.now ?? (() => performance.now());
     if (this.bootId) this.local.source_boot_id = this.bootId;
     this.agentChanges = new AgentChanges(stateDir);
-    this.addressStatePath = join(stateDir, "address-pcs.json");
     // bytes that are not JSON (a crash can leave the file all NULs) are moved aside and the app starts
     // without saved PCs; JSON that is not a list of PCs still refuses to start, so nothing replaces it
-    const path = this.addressStatePath;
-    const read = readStateDocument(path);
-    if (read.kind === "malformed") {
-      const aside = setAsideDamaged(path);
-      this.setAside.push(basename(aside));
-      console.error(`${path} is not JSON; it was set aside as ${aside}, and the app starts without the PCs added here`);
-    }
-    if (read.kind === "json") {
+    for (const kind of ADDED_KINDS) {
+      const path = this.registrations(kind);
+      const read = readStateDocument(path);
+      if (read.kind === "malformed") {
+        const aside = setAsideDamaged(path);
+        this.setAside.push(basename(aside));
+        console.error(`${path} is not JSON; it was set aside as ${aside}, and the app starts without the PCs added here`);
+      }
+      if (read.kind !== "json") continue;
       const saved = read.value;
       if (!Array.isArray(saved)) throw new Error(`Invalid ${basename(path)}; registrations were preserved`);
       for (const item of saved as StoredMachine[]) {
-        if (!/^[a-f0-9-]{36}$/.test(item.id) || typeof item.name !== "string" || typeof item.enabled !== "boolean") throw new Error("Invalid machine registration");
-        if (item.kind !== "address" || !savedOrigin(item.address)) throw new Error("Invalid machine registration");
-        const runtime = this.runtime({ id: item.id, name: item.name, enabled: item.enabled, state: "disconnected", snapshot: remoteSnapshot(item.snapshot ?? null), error: null, kind: "address", address: item.address });
+        const place = savedPlace(kind, item);
+        if (!/^[a-f0-9-]{36}$/.test(item.id) || typeof item.name !== "string" || typeof item.enabled !== "boolean" || !place) throw new Error("Invalid machine registration");
+        const runtime = this.runtime({ id: item.id, name: item.name, enabled: item.enabled, state: "disconnected", snapshot: remoteSnapshot(item.snapshot ?? null), error: null, kind, ...place });
+        if (item.kind === "ssh" && typeof item.slot === "string") runtime.slot = item.slot;
         this.machines.set(item.id, runtime);
         if (item.enabled) queueMicrotask(() => void this.reconnect(runtime));
       }
@@ -306,25 +318,27 @@ export class MachineManager {
   }
   private saveSoon(): void {
     if (this.saveTimer || this.stopped) return;
-    this.saveTimer = setTimeout(() => { this.saveTimer = undefined; if (!this.stopped) { try { this.persist(); } catch (e) { console.error("PC state could not be saved:", e instanceof Error ? e.message : "write failed"); } } }, 1000);
+    this.saveTimer = setTimeout(() => { this.saveTimer = undefined; if (this.stopped) return; for (const kind of ADDED_KINDS) try { this.persist([kind]); } catch (e) { console.error("PC state could not be saved:", e instanceof Error ? e.message : "write failed"); } }, 1000);
     this.saveTimer.unref();
   }
   /**
-   * address-pcs.json. The registrations cannot be recomputed, so they are written durably (writePrivateState): a
+   * address-pcs.json and ssh-pcs.json. The registrations cannot be recomputed, so they are written durably (writePrivateState): a
    * crash after a plain rename can leave the file its old length in NULs. Every refresh of a remote
    * PC saves soon, mostly with the same snapshot, so only a document that differs from the one on
    * disk pays for the write and its fsync.
    */
-  private persist(): void {
-    const path = this.addressStatePath;
-    const pcs: StoredMachine[] = [...this.machines.values()].map(({ machine }) => machine).filter((m) => m.kind === "address")
-      .map((m) => ({ id: m.id, name: m.name, kind: "address", address: m.address!, enabled: m.enabled, snapshot: m.snapshot }));
-    const text = JSON.stringify(pcs);
-    if (text !== this.addressWritten || !holdsDocument(path, text)) {
-      if (pcs.length > 0 || this.addressWritten !== undefined || existsSync(path)) writePrivateState(path, pcs);
-      this.addressWritten = text;
+  private persist(kinds: readonly AddedKind[] = ADDED_KINDS): void {
+    for (const kind of kinds) {
+      const path = this.registrations(kind);
+      const pcs: StoredMachine[] = [...this.machines.values()].filter(({ machine }) => machine.kind === kind)
+        .map(({ machine: { id, name, enabled, snapshot, address, ssh }, slot }) => ({ id, name, ...(kind === "address" ? { kind, address: address! } : { kind, destination: ssh!.destination, ...(slot === undefined ? {} : { slot }) }), enabled, snapshot }));
+      const text = JSON.stringify(pcs);
+      if (text === this.written.get(kind) && holdsDocument(path, text)) continue;
+      if (pcs.length > 0 || this.written.has(kind) || existsSync(path)) writePrivateState(path, pcs);
+      this.written.set(kind, text);
     }
   }
+  private registrations(kind: AddedKind): string { return join(this.stateDir, `${kind}-pcs.json`); }
   /** Legacy host-stored relay PCs waiting to migrate to the browser's IndexedDB device store. */
   legacyRelayPcs(): LegacyRelayPc[] { return readLegacyRelayPcs(this.stateDir); }
   legacyRelayPcsSnapshot(): LegacyRelayPcsSnapshot { return readLegacyRelayPcsSnapshot(this.stateDir); }
@@ -456,6 +470,7 @@ export class MachineManager {
     await this.refresh(runtime);
     if (generation !== runtime.generation || this.stopped) throw new Error("Connection cancelled");
     runtime.machine.state = "connected"; runtime.attempts = 0; runtime.failingSince = undefined;
+    delete runtime.machine.ssh?.trouble;
     this.openObserver(runtime, generation);
     this.watchOwnOffer(runtime, generation);
     runtime.poll = setInterval(() => void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e)), runtime.hc ? 30_000 : 5000);
@@ -552,22 +567,27 @@ export class MachineManager {
     runtime.machine.error = message;
     // the other PC turned this one away for good (revoked it, say): trying again could only fail the same way
     if (error instanceof AddressPcRefused) {
+      delete runtime.machine.ssh?.trouble;
       runtime.machine.state = "error";
       this.emit();
       return;
     }
-    this.retryLater(runtime);
+    if (runtime.machine.ssh) {
+      if (error instanceof SshPcError) runtime.machine.ssh.trouble = error.trouble;
+      else delete runtime.machine.ssh.trouble;
+    }
+    this.retryLater(runtime, sshSettled(runtime) ? SSH_SETTLED_RETRY_MS : 0);
   }
-  private retryLater(runtime: Runtime): void {
+  private retryLater(runtime: Runtime, atLeastMs = 0): void {
     runtime.machine.state = "reconnecting";
-    const delay = Math.min(60_000, 1000 * 2 ** Math.max(0, ++runtime.attempts - QUICK_TRIES));
+    const delay = Math.max(atLeastMs, Math.min(60_000, 1000 * 2 ** Math.max(0, ++runtime.attempts - QUICK_TRIES)));
     runtime.retryAt = this.now() + delay;
     runtime.retry = setTimeout(() => { runtime.retry = undefined; void this.reconnect(runtime); }, delay); runtime.retry.unref();
     this.emit();
   }
   retryNow(id: string): void {
     const runtime = this.machines.get(id);
-    if (!runtime || runtime.retry === undefined || this.stopped || !runtime.machine.enabled) return;
+    if (!runtime || runtime.retry === undefined || this.stopped || !runtime.machine.enabled || sshSettled(runtime)) return;
     if (runtime.triedAt !== undefined && this.now() - runtime.triedAt < DEMANDED_RETRY_INTERVAL_MS) return;
     clearTimeout(runtime.retry); runtime.retry = undefined;
     void this.reconnect(runtime);
@@ -599,12 +619,31 @@ export class MachineManager {
     }
     try {
       delete runtime.machine.herdr;
-      await checkAddressTarget(runtime.machine.address!);
+      let origin = runtime.machine.address!, socket: string | undefined;
+      const token = loadAddressPcToken(this.tokenPath(runtime.machine));
+      if (runtime.machine.ssh) {
+        const ask = runtime.asked ? "start" : "look";
+        runtime.asked = false;
+        this.holdLink(runtime, new SshLink(sshDestination(runtime.machine.ssh.destination)), generation);
+        const door = await openSshPc(runtime.link!, ask, runtime.slot);
+        ({ origin, socket } = door);
+        runtime.boot = door.boot;
+        // another Ovis of that account, while the one that knows this PC is away
+        if (door.slot !== runtime.slot) {
+          if (!await knowsToken(origin, token, socket)) throw new SshPcError("not_running");
+          if (generation === runtime.generation) { runtime.slot = door.slot; this.saveSoon(); }
+        }
+      } else await checkAddressTarget(origin);
       if (generation !== runtime.generation || this.stopped) return;
-      runtime.forward = openAddressPcForward(runtime.machine.address!, loadAddressPcToken(this.addressTokenPath(runtime.machine.id)), (error) => this.lost(runtime, generation, error));
+      runtime.forward = openAddressPcForward(origin, token, (error) => this.lost(runtime, generation, error), socket);
       runtime.endpoint = runtime.forward.endpoint;
       await this.observe(runtime); this.emit();
     } catch (e) { this.lost(runtime, generation, e); }
+  }
+  /** The connection goes with whatever else this one has (`disconnect`), and that goes with it. */
+  private holdLink(runtime: Runtime, link: SshLink, generation: number): void {
+    runtime.link = link;
+    link.onLost = (error) => this.lost(runtime, generation, error);
   }
   private trackBridgeWork(id: string, work: Promise<void>): Promise<void> {
     const tracked = work.finally(() => {
@@ -625,6 +664,7 @@ export class MachineManager {
     for (const close of runtime.terminals) close(); runtime.terminals.clear();
     runtime.endpoint = undefined;
     runtime.forward?.close(); runtime.forward = undefined;
+    runtime.link?.close(); runtime.link = undefined;
     if (runtime.hc?.bridge) {
       const drain = runtime.hc.bridge.stop().catch((error) => console.warn("Could not stop the machine bridge:", error));
       void this.trackBridgeWork(runtime.hc.id, drain);
@@ -747,9 +787,10 @@ export class MachineManager {
       if (typeof patch.enabled !== "boolean") throw new Error("enabled must be boolean");
       runtime.machine.enabled = patch.enabled;
       this.disconnect(runtime);
+      delete runtime.machine.ssh?.trouble;
       if (!patch.enabled) this.dropUpdate(runtime);
       // turned on again by a person: what fails from here on is a new run of failures
-      if (patch.enabled) { runtime.failingSince = undefined; void this.reconnect(runtime); }
+      if (patch.enabled) { runtime.failingSince = undefined; runtime.asked = true; void this.reconnect(runtime); }
     }
     this.persist(); this.emit();
   }
@@ -760,13 +801,13 @@ export class MachineManager {
     runtime.machine.enabled = false; this.disconnect(runtime);
     this.dropUpdate(runtime);
     // the key goes first: a registration saved without the PC must not leave its credential behind
-    removeAddressPcToken(this.addressTokenPath(id));
+    removeAddressPcToken(this.tokenPath(runtime.machine));
     this.machines.delete(id); this.agentChanges.forget(id); this.persist();
     // nobody is to be told of its panes any more, nor by the next run of this server
     this.push.seed([], id, undefined, undefined, { reconcileDeferrals: true });
     this.emit();
   }
-  private addressTokenPath(id: string): string { return join(this.stateDir, "address-pcs", `${id}.json`); }
+  private tokenPath({ id, kind }: Pick<Machine, "id" | "kind">): string { return join(this.stateDir, `${kind}-pcs`, `${id}.json`); }
   /**
    * Add a connection → Address, an https address: pairs with that PC's own Ovis with the six-digit code it shows, as a
    * device that drives it (apps/host/services/machines/address-pc.ts), and adds it once that pairing is saved here.
@@ -785,17 +826,20 @@ export class MachineManager {
     if (this.bootId && await addressBootId(origin) === this.bootId) throw new AddressPcError("self");
     const deviceToken = await pairAddressPc(origin, typed || undefined, pcLabel());
     if (this.stopped || added()) throw new Error(this.stopped ? "Server stopping" : `That PC is already added. It now also lists ${pcLabel()} once more under Phone & devices: revoke that one there.`);
+    return await this.added({ kind: "address", name: typeof name === "string" ? name.trim() : new URL(origin).hostname, address: origin }, deviceToken, origin);
+  }
+  /** Saves a PC that has let this one in, and connects to it. */
+  private async added(place: Pick<Machine, "name" | "address" | "ssh"> & { kind: AddedKind }, deviceToken: string, origin: string, over?: { link: SshLink; door: SshPcDoor }): Promise<Machine> {
     const id = randomUUID();
-    const tokenPath = this.addressTokenPath(id);
-    const runtime = this.runtime({
-      id, name: typeof name === "string" ? name.trim() : new URL(origin).hostname, kind: "address", address: origin,
-      enabled: true, state: "connecting", error: null, snapshot: null,
-    });
+    const runtime = this.runtime({ id, ...place, enabled: true, state: "connecting", error: null, snapshot: null });
+    runtime.slot = over?.door.slot; runtime.boot = over?.door.boot;
+    const tokenPath = this.tokenPath(runtime.machine);
     const generation = runtime.generation;
     // the PC is added only once its registration is on disk: a save that fails leaves no PC, connection or token behind
     try {
       this.machines.set(id, runtime);
-      saveAddressPcToken(tokenPath, deviceToken); this.persist();
+      // its own file alone: one that failed for the other kind would leave this PC saved, and its token taken back
+      saveAddressPcToken(tokenPath, deviceToken); this.persist([place.kind]);
     } catch (error) {
       this.machines.delete(id);
       runtime.machine.enabled = false; this.disconnect(runtime);
@@ -805,11 +849,54 @@ export class MachineManager {
     this.emit();
     // it has let this one in: whatever is in the way now is tried again
     try {
-      runtime.forward = openAddressPcForward(origin, deviceToken, (error) => this.lost(runtime, generation, error));
+      if (over) this.holdLink(runtime, over.link, generation);
+      runtime.forward = openAddressPcForward(origin, deviceToken, (error) => this.lost(runtime, generation, error), over?.door.socket);
       runtime.endpoint = runtime.forward.endpoint;
       await this.observe(runtime); this.emit();
     } catch (e) { this.lost(runtime, generation, e); }
     return runtime.machine;
+  }
+
+  /**
+   * Add PC, by SSH: signs in to that PC as `ssh` on this one does, finds its Ovis, starts it or, where `installs`,
+   * installs it, and pairs with it. That may take minutes: this waits `waitMs` for it, and answers with what was said so
+   * far where it goes on. Whoever asks again for the same place hears of the same try, and of its end once.
+   */
+  async addSsh(value: unknown, installs: boolean, waitMs: number): Promise<{ machine: Machine } | { said: string }> {
+    if (this.stopped) throw new Error("Server stopping");
+    const to = sshDestination(value);
+    let adding = this.addingSsh.get(to.text);
+    if (!adding) {
+      const link = new SshLink(to), heard = { text: "" };
+      adding = { link, said: () => heard.text ? lastSaid(heard.text) : link.said(), done: this.pairOverSsh(to, link, installs, (text) => { heard.text = (heard.text + text).slice(-SSH_HEARD_CHARS); }) };
+      this.addingSsh.set(to.text, adding);
+      const mine = adding, forget = (): void => { setTimeout(() => { if (this.addingSsh.get(to.text) === mine) this.addingSsh.delete(to.text); }, SSH_TOLD_MS).unref(); };
+      adding.done.then(forget, forget);
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const machine = await Promise.race([adding.done, new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); })]);
+      if (machine === null) return { said: adding.said() };
+      this.addingSsh.delete(to.text);
+      return { machine };
+    } catch (error) {
+      this.addingSsh.delete(to.text);
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
+  private async pairOverSsh(to: SshDestination, link: SshLink, installs: boolean, heard: (text: string) => void): Promise<Machine> {
+    const isAdded = (is: (runtime: Runtime) => boolean): boolean => [...this.machines.values()].some(is);
+    try {
+      if (isAdded(({ machine: { ssh } }) => ssh?.destination === to.text)) throw new SshPcError("added");
+      const door = await openSshPc(link, installs ? "install" : "start", undefined, heard);
+      if (door.boot === this.bootId) throw new SshPcError("self");
+      // by another name, or by its address
+      if (this.pairingSsh.has(door.boot) || isAdded(({ boot, machine: { source_boot_id } }) => [boot, source_boot_id].includes(door.boot))) throw new SshPcError("added");
+      this.pairingSsh.add(door.boot);
+      const token = await pairSshPc(link, door, pcLabel()).finally(() => this.pairingSsh.delete(door.boot));
+      if (this.stopped) throw new Error("Server stopping");
+      return await this.added({ kind: "ssh", name: to.host, ssh: { destination: to.text } }, token, door.origin, { link, door });
+    } catch (error) { link.close(); throw error; }
   }
 
   listSshCandidates() {
@@ -818,6 +905,7 @@ export class MachineManager {
 
   async stop(): Promise<void> {
     this.stopped = true; this.agentChanges.flush(); clearTimeout(this.hcTimer); clearInterval(this.localTimer); clearTimeout(this.saveTimer);
+    for (const { link } of this.addingSsh.values()) link.close();
     for (const runtime of this.machines.values()) { runtime.ownJob?.abort.abort(); this.disconnect(runtime); }
     this.listeners.clear();
     this.stopping.abort();

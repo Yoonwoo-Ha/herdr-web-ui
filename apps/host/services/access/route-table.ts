@@ -116,6 +116,7 @@ export const ROUTES = {
   "machines/legacy-relay": { pc: null, local: false, watcher: "passes" },
   "machines/legacy-relay/:id": { pc: null, local: false, watcher: "passes" },
   "machines/settings": { pc: null, local: false, watcher: "passes" },
+  "machines/ssh": { pc: null, local: false, watcher: "passes" },
   "machines/ssh-candidates": { pc: null, local: false, watcher: "passes" },
   "native-tasks": { pc: null, local: false, watcher: "refused" },
   "native-tasks/assign": { pc: null, local: false, watcher: "passes" },

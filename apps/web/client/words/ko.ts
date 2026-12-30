@@ -2,7 +2,7 @@ import type { Words } from "../words.ts";
 
 export const words: Words = {
   connection: { connecting: "연결하는 중…", live: "연결됨", lost: "연결 안 됨", signed_out: "연결 안 됨", off: "연결 안 됨", update: "여기서 보려면 그 PC의 Ovis를 업데이트하세요", refused: "이 PC를 더는 들여보내지 않아요" }, tooOld: "그 PC의 Ovis가 오래돼서 할 수 없어요. 먼저 업데이트하세요.",
-  host: "호스트", ways: { address: "주소" }, updateOvis: "Ovis 업데이트", updatesOvis: "그 PC의 Ovis를 업데이트하는 중…",
+  host: "호스트", ways: { address: "주소", ssh: "SSH" }, updateOvis: "Ovis 업데이트", updatesOvis: "그 PC의 Ovis를 업데이트하는 중…",
   signIn: "먼저 이 PC에 로그인하세요.", openOvis: "Ovis 열기",
   workspaces: "워크스페이스", worktreesOf: (name) => `${name}의 워크트리`, agentsOf: (name) => `${name}의 에이전트`, agents: "에이전트", hideList: "워크스페이스 목록 숨기기", showList: "워크스페이스 목록 보이기", listWidth: "목록 너비. 끌어서 바꾸고, 두 번 누르면 처음대로", agentsHeight: "에이전트 칸 높이. 끌어서 바꾸고, 두 번 누르면 처음대로", nothingOpen: "이 PC에 열린 것이 없어요.",
   nothingFound: "찾은 것이 없어요.", search: "찾기", searchOvis: "Ovis에서 찾기", clearSearch: "검색어 지우기", settings: "설정", back: "뒤로", backWaiting: (n) => `뒤로, 다른 곳에서 ${n}개가 기다려요`,
