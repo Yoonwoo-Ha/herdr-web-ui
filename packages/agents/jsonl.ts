@@ -577,8 +577,10 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
     return now;
   };
   /** What an entry was told as, and for a call the answer to it, if there is one. */
-  const found = (record: string, entry: string): Promise<{ item: Told | undefined; answer?: Extract<Told, { type: "answer" }> }> => reading(record, async (file, size) => {
+  const found = (record: string, entry: string, end = Infinity): Promise<{ item: Told | undefined; answer?: Extract<Told, { type: "answer" }> }> => reading(record, async (file, size) => {
+    size = Math.min(size, end);
     const [at, index] = entry.split(".").map(Number) as [number, number];
+    if (!Number.isSafeInteger(at) || at < 0 || at >= size) return { item: undefined };
     let item: Told | undefined;
     for (let from = at, window = WINDOW; from < size;) {
       const lines = await linesIn(file, from, Math.min(size, from + window));
@@ -653,9 +655,11 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
       const page = read(null);
       if (page.entries.length < PAGE) continue;
       const now = from.files ? read(await begun(file, begin, own, from)) : page;
-      if (!heads || from.before !== undefined) return now;
+      if (!heads || (from.before !== undefined && !from.retained)) return now;
       // the newest page, with what the lines before it say: of two words on the same the later one counts, and the page's are the latest
-      const top = own[0]!.at, said = await sumOf(record, file, size, begin, isAll, all), above = said.shown.flatMap(({ at, text }) => at < top ? [text] : []);
+      // A rewind's parent ends at a byte boundary. Do not use a summary of the discarded tail.
+      const said = from.retained ? await summed(file, end, begin, isAll, undefined, all) : await sumOf(record, file, size, begin, isAll, all);
+      const top = own[0]!.at, above = said.shown.flatMap(({ at, text }) => at < top ? [text] : []);
       // of those lines as many as its own lack: so whoever followed the record tells what somebody tells who reads it first
       return { ...now, shown: [...above.slice(Math.max(0, above.length + now.shown.length - KNOWN)), ...now.shown], ...(said.runs || now.runs) && { runs: { ...said.runs, ...now.runs } }, ...said.wrote !== undefined && !now.entries.some(({ type }) => type === "user") && { wrote: said.wrote } };
     }
@@ -712,12 +716,12 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
       firsts.set(record, { size, first });
       return first;
     }),
-    detail: async (record, entry) => {
-      const { item, answer } = await found(record, entry);
+    detail: async (record, entry, end) => {
+      const { item, answer } = await found(record, entry, end);
       return item?.type === "call" ? { given: item.input, answer: answer?.text ?? null, call: item.call } : null;
     },
-    picture: async (record, entry, n) => {
-      const { item, answer } = await found(record, entry), { pictures } = answer ?? (item && "pictures" in item ? item : {});
+    picture: async (record, entry, n, end) => {
+      const { item, answer } = await found(record, entry, end), { pictures } = answer ?? (item && "pictures" in item ? item : {});
       return pictures?.[n] ?? null;
     },
     ...heads && { known: (record: string): Promise<string[]> => reading(record, async (file, size) => (await sumOf(record, file, size, await beginOf(record, file, size), hasLines)).shown.map(({ text }) => text)) },

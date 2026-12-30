@@ -47,6 +47,11 @@ export function sharedDisplayWriters(home: string, pid: number): SharedDisplayWr
       if (birth !== null && directory(`/proc/${owner}`)) writers.set(owner, birth);
     }
   }
+  // A TUI can hold the home's SQLite maintenance lock alongside its launcher.
+  if (launchers.size === 2) {
+    const maintenance = key(join(home, ".sqlite-maintenance.lock"));
+    if (maintenance) launchers.delete(maintenance);
+  }
   if (launchers.size !== 1) return null;
   for (const name of readdirSync(folder)) {
     if (!/^codex-arg0[A-Za-z0-9]{6}$/.test(name)) continue;
