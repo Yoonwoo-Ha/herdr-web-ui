@@ -19,7 +19,7 @@ import { Restarted } from "../restarted.tsx";
 import { saved, touch } from "../settings.ts";
 import sheep from "../sheep.svg?no-inline";
 import { use, used } from "../used.ts";
-import { choosePc, devicesAt, DOOR, HOME, isOwn, PAGE, whyAt } from "../way.ts";
+import { allPcs, choosePc, devicesAt, DOOR, elsewhere, type Elsewhere, HOME, isOwn, PAGE, whyAt } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf, onOf, pinnedFirst, tagOf, treeOf, viewed } from "../workspaces.ts";
@@ -267,20 +267,36 @@ export function List({ pcs: all, outbox, drafts, read, chosen, front, covered, h
   );
 }
 
+/** The PCs that only another page reaches, asked for again whenever somebody comes back: one may have been added or forgotten there. */
+function useElsewhere(): readonly Elsewhere[] {
+  const [others, setOthers] = useState<readonly Elsewhere[]>([]);
+  useEffect(() => {
+    if (!elsewhere) return;
+    let over = false;
+    const look = (): void => { if (!document.hidden) elsewhere!().then((now) => { if (!over) setOthers(now); }, (error: unknown) => { console.warn("Ovis: the other PCs of this device could not be read", error); }); };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => { over = true; document.removeEventListener("visibilitychange", look); };
+  }, []);
+  return others;
+}
+
 /** The other PCs: a press goes to what was open last on one, or to new work where nothing is; one that is off and of which nothing is known leads nowhere. It says on which one is, where that is not the PC the page came from. */
 function PcButton({ all, pcs, on, own, backAt }: { all: readonly PcView[]; pcs: readonly PcView[]; on: PcView; own: PcView; backAt: (pc: PcView) => Place | undefined }) {
   const hint = (pc: PcView): string => {
     const waiting = workspacesOf(pc).flatMap((workspace) => panesNow(pc, workspace)).filter((pane) => pane.agent && halts(pane)).length;
     return isAway(all, pc) ? pc.connection === "update" ? t.updateOvis : t.connection[pc.connection] : waiting > 0 ? t.needYou(waiting) : "";
   };
+  const others = useElsewhere(), known = new Set(all.map((pc) => pc.server ?? pcOf(pc)?.server));
   return <More label={t.pcsNow(on.name)} align="start" look={on === own ? `${TOOL} text-dim aria-expanded:bg-hover` : "flex h-8.5 max-w-28 min-w-8.5 flex-none items-center gap-1.5 rounded-sm px-2.25 text-accent hover:bg-hover aria-expanded:bg-hover touch:h-11 touch:px-3.25"}
     trigger={<><Monitor size={16} className="flex-none" />{on !== own && <span className={`min-w-0 truncate ${SMALL}`}>{on.name}</span>}</>} choices={[
       ...pcs.map((pc, index): Choice => {
         const place = backAt(pc), leads = place ? { href: linkTo(pc, place.pane.id) } : isOn(pc) && canBegin(all, pc) ? { href: `${HOME}${pc.address}/new` } : { off: true };
         return { id: `pc:${pc.address}`, icon: Monitor, label: pc.name, hint: hint(pc), on: pc === on, ...leads, ...index === 0 ? { part: t.pcs } : {} };
       }),
+      ...others.filter(({ server }) => !server || !known.has(server)).map(({ id, name, hint, open }): Choice => ({ id: `elsewhere:${id}`, icon: Monitor, label: name, hint, on: false, act: () => { open().catch((error: unknown) => { console.warn("Ovis: that PC was not opened", error); }); } })),
       ...isOn(on) && canBegin(all, on) ? [{ icon: Plus, label: t.newWork, part: "", href: `${HOME}${on.address}/new` }] : [],
-      ...choosePc ? [{ icon: Undo2, label: t.otherPcs, part: "", act: choosePc }] : [],
+      ...choosePc ?? allPcs ? [{ icon: Undo2, label: t.yourPcs, part: "", act: choosePc ?? (() => { void allPcs!().then((at) => { location.assign(at); }); }) }] : [],
       ...own.watch ? [] : [{ icon: Plus, label: t.addPc, part: "", href: DOOR ?? devicesAt() }, { icon: Settings, label: t.managePcs, href: devicesAt() }],
     ]} />;
 }

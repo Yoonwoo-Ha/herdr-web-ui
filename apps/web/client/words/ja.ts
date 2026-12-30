@@ -11,7 +11,7 @@ export const words: Words = {
   justNow: "たった今", ago: (time) => `${time}前`,
   minutes: (n) => `${n}分`, hours: (n) => `${n}時間`, days: (n) => `${n}日`,
   working: "作業中", background: "バックグラウンド", pinned: "固定済み", groups: { blocked: "応答待ち", done: "完了", working: "作業中", unknown: "状態不明", idle: "準備完了" }, noGroup: "グループなし", helpersOf: (name) => `${name} のヘルパー`,
-  pcs: "PC", pcsNow: (name) => `PC: ${name}`, addPc: "PC を追加", managePcs: "PC を管理", otherPcs: "アプリのほかの PC", sortAgents: "エージェントを並べ替え",
+  pcs: "PC", pcsNow: (name) => `PC: ${name}`, addPc: "PC を追加", managePcs: "PC を管理", yourPcs: "自分の PC", sortAgents: "エージェントを並べ替え",
   muted: "通知ミュート中", planOf: (done, total) => `計画: ${total} 件中 ${done} 件完了`, detached: "分離した HEAD",
   orders: { state: "優先度順", workspace: "ワークスペース別", waiting: "応答待ちを先頭", activity: "アクティビティ順", name: "名前順" },
   noPc: "このリンクの PC は、ここでは設定されていません。", gone: "このターミナルはもう開いていません。", pick: "左でエージェントを選んでください。", toLast: "最後に見ていたものを開く",

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
-import { due, type Kept, read, watch } from "./first-on.ts";
+import { askable, due, type Kept, read, watch } from "./first-on.ts";
 
 const NOW = 1_000_000_000;
 /** Each PC as it is kept, by itself. */
@@ -17,6 +17,10 @@ it("asks eight PCs in a minute, whichever page asks, and the others after them",
   expect(asked(NOW)).toEqual(ids.slice(0, 8));
   expect(asked(NOW + 59_999)).toEqual([]);
   expect(asked(NOW + 60_000)).toEqual([...ids.slice(8), ...ids.slice(0, 4)]);
+});
+
+it("leaves a PC at an address of its own out of the turns", () => {
+  expect(askable([{ id: "https://desk.tail1.ts.net", byAddress: true }, { id: "pc0" }, { id: "https://laptop.tail1.ts.net", byAddress: true }, { id: "pc1" }])).toEqual(["pc0", "pc1"]);
 });
 
 it("gives each of many PCs its turn, however long that takes", () => {

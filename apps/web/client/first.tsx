@@ -5,7 +5,7 @@ import { useAsks, wantSignIn } from "./asks.ts";
 import { AsksCard } from "./asks-card.tsx";
 import { BTN, BTN_PRIMARY } from "./buttons.ts";
 import { FRESH_MS, useMeant } from "./card.tsx";
-import { useOn } from "./first-on.ts";
+import { askable, useOn } from "./first-on.ts";
 import { More } from "./more.tsx";
 import { ProviderIcon } from "./provider-icon.tsx";
 import { w } from "./first-words.ts";
@@ -44,7 +44,7 @@ export interface Entrance {
   /** The PC of the address, which is opened at once. */ readonly here: string | null;
   /** The PC that a link or a QR code wants to pair with. Nothing is done before somebody says so. */ readonly asked: () => { readonly name: string; /** null for one that is opened by its address. */ readonly id: string | null; readonly wantsAccount: boolean } | null;
   readonly drop: () => void;
-  /** `forget`: of one that this device was paired with. False where that is another pairing by now. */ readonly pcs: () => readonly { readonly id: string; readonly name: string; /** The beginning of its id, where another one is called the same. */ readonly tail?: string | undefined; readonly forget?: () => Promise<boolean> }[]; readonly follow: (changed: () => void) => void;
+  /** `forget`: of one that this device was paired with. False where that is another pairing by now. */ readonly pcs: () => readonly { readonly id: string; readonly name: string; /** The beginning of its id, where another one is called the same. */ readonly tail?: string | undefined; /** It has a page of its own, and neither the account nor a pairing here has a part in it. */ readonly byAddress?: true; readonly forget?: () => Promise<boolean> }[]; readonly follow: (changed: () => void) => void;
   /** Whether that PC answers just now, without anything of it being opened; null where nobody can tell. */ readonly isOn: (id: string, signal: AbortSignal) => Promise<boolean | null>;
   /** Each leads on, or says why not. `as` is the sign-in that the card named, or null for none. */
   readonly visit: (id: string, signal: AbortSignal) => Promise<Ended>; readonly pair: (as: string | null, signal: AbortSignal) => Promise<Ended>; readonly open: (text: string, signal: AbortSignal) => Promise<Ended>;
@@ -80,11 +80,12 @@ const Sheep = () => <img src="/icons/icon-192.png?v=sheep2" alt="" width="72" he
 
 function First({ to }: { to: Entrance }) {
   const [account, setAccount] = useState<Account | null>(), { again: renews } = useAsks(), [who, setWho] = useState<SignedIn | null>(), [pcs, setPcs] = useState(to.pcs), [asked, setAsked] = useState(to.asked);
-  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(to.manages), [notAdded, setNotAdded] = useState(to.notAdded), [forgets, setForgets] = useState<{ readonly name: string; readonly forget: () => Promise<boolean>; readonly busy: boolean } | null>(null), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(to.manages), [notAdded, setNotAdded] = useState(to.notAdded), [forgets, setForgets] = useState<{ readonly name: string; readonly forget: () => Promise<boolean>; readonly byAddress: true | undefined; readonly busy: boolean } | null>(null), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
+  const reached = pcs.filter(({ byAddress }) => !byAddress).length;
   const [cleared, setCleared] = useState(false);
   useEffect(() => { void to.cleared.then(setCleared); }, [to]);
   // what somebody takes away here themselves was not cleared
-  useEffect(() => { if (who || pcs.length > 0) setCleared(false); }, [who, pcs]);
+  useEffect(() => { if (who || reached > 0) setCleared(false); }, [who, reached]);
   const look = useCallback(() => { if (account !== undefined) void (account?.who() ?? Promise.resolve(null)).then(setWho, () => setWho(null)); }, [account]);
   const manage = useCallback(() => to.account, [to]);
   useEffect(() => { void to.account.then(setAccount); const now = (): void => setPcs(to.pcs()); to.follow(now); now(); }, [to]);
@@ -96,13 +97,13 @@ function First({ to }: { to: Entrance }) {
   useEffect(() => { if (who) setSheet((now) => now === "signIn" ? null : now); }, [who]);
   useEffect(() => {
     setNone(null);
-    if (!who || pcs.length > 0) return;
+    if (!who || reached > 0) return;
     let over = false, timer: ReturnType<typeof setTimeout> | undefined;
     const tell = (now: "noPcs" | "shut"): void => { if (!over) setNone(now); };
     // right after a sign-in they are on their way
     who.pcs().then((all) => { if (all.every(({ waits }) => waits)) tell("noPcs"); else if (!over) timer = setTimeout(() => { tell("shut"); }, SHUT_MS); }, () => { /* the service said nothing of them */ });
     return () => { over = true; clearTimeout(timer); };
-  }, [who, pcs.length]);
+  }, [who, reached]);
 
   /** One at a time. `at` names what is under way. */
   const run = async (at: string, act: (signal: AbortSignal) => Promise<Ended>): Promise<void> => {
@@ -137,7 +138,7 @@ function First({ to }: { to: Entrance }) {
     begun.current = true;
     void account.who().then(async (now) => { if (now === null && await account.signIn(to.begins!, new AbortController().signal, () => {}) === "done") signedIn(); });
   }, [account]);
-  const on = useOn(pcs.map(({ id }) => id), to.isOn, asked !== null || blocked !== null || busy !== null);
+  const on = useOn(askable(pcs), to.isOn, asked !== null || blocked !== null || busy !== null);
   const { isMeant } = useMeant(asked && `${asked.id ?? asked.name} ${asked.wantsAccount ? who?.as : ""}`);
 
   /** As wide and high as a phone, and a card on a larger screen. `inside` begins with the sheep, unless it has a head of its own. */
@@ -196,7 +197,7 @@ function First({ to }: { to: Entrance }) {
       </form>
     </Window>}
     {sheet === "signIn" && !who && <Window title={accountWords.signIn} onClose={() => setSheet(null)}><div className="px-5 pt-1 pb-5">{signIn}</div></Window>}
-    {forgets && <Sure title={w.forgetTitle(forgets.name)} text={w.forgetText} yes={w.forget} busy={forgets.busy} act={() => void forget()} onClose={() => setForgets(null)} />}
+    {forgets && <Sure title={w.forgetTitle(forgets.name)} text={forgets.byAddress ? w.forgetAddress : w.forgetText} yes={w.forget} busy={forgets.busy} act={() => void forget()} onClose={() => setForgets(null)} />}
   </>;
   if (pcs.length === 0) return frame(<>
     <h1 className="text-center text-[1.375rem]/tight font-semibold tracking-tight text-strong wrap-anywhere">{w.title}</h1>
@@ -220,10 +221,10 @@ function First({ to }: { to: Entrance }) {
         : <button type="button" className={`${BTN} rounded-full!`} aria-haspopup="dialog" onClick={() => opens("signIn")}><UserRound size={15} aria-hidden="true" />{accountWords.signIn}</button>)}</header>
     {!(sheet && why) && said}
     {again}
-    <ul className="flex flex-col gap-1.5 rounded-xl bg-well p-2 shadow-sunk">{pcs.map(({ id, name, tail, forget }) => { const whole = tail ? `${name} · ${tail}` : name, isHere = id === to.here; return <li key={id} className={`flex items-center rounded-lg border bg-frame shadow-edge ${isHere ? "border-accent/50" : "border-hair"}`}>
+    <ul className="flex flex-col gap-1.5 rounded-xl bg-well p-2 shadow-sunk">{pcs.map(({ id, name, tail, byAddress, forget }) => { const whole = tail ? `${name} · ${tail}` : name, isHere = id === to.here; return <li key={id} className={`flex items-center rounded-lg border bg-frame shadow-edge ${isHere ? "border-accent/50" : "border-hair"}`}>
       <div className="relative min-w-0 flex-1"><button type="button" className="flex min-h-15 w-full items-center gap-3 rounded-lg pr-24 pl-4 text-left font-medium text-strong hover:bg-hover disabled:opacity-50" aria-current={isHere || undefined} disabled={busy !== null} onClick={() => void run(id, (signal) => to.visit(id, signal))}><Laptop size={17} className="flex-none text-dim" aria-hidden="true" /><span className="min-w-0 truncate">{name}</span>{tail && <span className="flex-none text-dim"> · {tail}</span>}</button>
         <span role="status" className="pointer-events-none absolute inset-y-0 right-8 flex items-center gap-1.5 text-xs text-dim">{busy === id ? t.connection.connecting : on.has(id) && <><i aria-hidden="true" className={`size-2 rounded-full ${on.get(id) ? "bg-done" : "border border-dim"}`} />{on.get(id) ? w.on : w.off}</>}</span><ChevronRight size={16} className="pointer-events-none absolute inset-y-0 right-2.5 my-auto text-faint" aria-hidden="true" /></div>
-      {forget && <span className="flex-none border-l border-hair p-1"><More label={w.actions(whole)} head={<span className="font-sans">{whole}</span>} trigger={<Ellipsis size={17} aria-hidden="true" />} choices={[{ icon: X, label: w.forget, ends: true, off: busy !== null, act: () => setForgets({ name: whole, forget, busy: false }) }]} /></span>}
+      {forget && <span className="flex-none border-l border-hair p-1"><More label={w.actions(whole)} head={<span className="font-sans">{whole}</span>} trigger={<Ellipsis size={17} aria-hidden="true" />} choices={[{ icon: X, label: w.forget, ends: true, off: busy !== null, act: () => setForgets({ name: whole, forget, byAddress, busy: false }) }]} /></span>}
     </li>; })}</ul>
     {(renews || none === "shut") && signIn}
     <div className="sticky bottom-0 mt-auto flex gap-2 pt-2 pb-1"><button type="button" className={`${BTN} min-h-13! flex-1`} aria-haspopup="dialog" disabled={busy !== null} onClick={() => opens("open")}><Plus size={17} aria-hidden="true" />{w.add}</button>

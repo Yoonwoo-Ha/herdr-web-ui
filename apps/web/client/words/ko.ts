@@ -11,7 +11,7 @@ export const words: Words = {
   justNow: "방금", ago: (time) => `${time} 전`,
   minutes: (n) => `${n}분`, hours: (n) => `${n}시간`, days: (n) => `${n}일`,
   working: "일하는 중", background: "백그라운드", pinned: "고정됨", groups: { blocked: "응답 필요", done: "완료", working: "작업 중", unknown: "상태 알 수 없음", idle: "준비됨" }, noGroup: "그룹 없음", helpersOf: (name) => `${name}의 도우미`,
-  pcs: "PC", pcsNow: (name) => `PC: ${name}`, addPc: "PC 추가", managePcs: "PC 관리", otherPcs: "앱의 다른 PC", sortAgents: "에이전트 정렬",
+  pcs: "PC", pcsNow: (name) => `PC: ${name}`, addPc: "PC 추가", managePcs: "PC 관리", yourPcs: "내 PC", sortAgents: "에이전트 정렬",
   muted: "알림 꺼짐", planOf: (done, total) => `계획: ${total}개 중 ${done}개 완료`, detached: "분리된 HEAD",
   orders: { state: "급한 순", workspace: "워크스페이스별", waiting: "응답 필요 먼저", activity: "활동순", name: "이름순" },
   noPc: "이 링크의 PC는 여기에 설정되어 있지 않아요.", gone: "이 터미널은 이제 없어요.", pick: "왼쪽에서 에이전트를 고르세요.", toLast: "마지막에 보던 것 열기",

@@ -96,6 +96,9 @@ export function watch(ids: readonly string[], isOn: (id: string, signal: AbortSi
 }
 
 /** Which of these PCs answer, as far as anybody knows. They are not asked while the page `rests`. */
+/** Those that can be asked: one at an address of its own says nothing to this page, and would only take the turn of another. */
+export const askable = (pcs: readonly { readonly id: string; readonly byAddress?: true | undefined }[]): string[] => pcs.flatMap(({ id, byAddress }) => byAddress ? [] : [id]);
+
 export function useOn(ids: readonly string[], isOn: (id: string, signal: AbortSignal) => Promise<boolean | null>, rests: boolean): ReadonlyMap<string, boolean> {
   const all = ids.join(" "), [answers, setAnswers] = useState(() => kept(ids).pcs);
   useEffect(() => {

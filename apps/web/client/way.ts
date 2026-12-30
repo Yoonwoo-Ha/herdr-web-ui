@@ -8,6 +8,9 @@ import { inItsPlace, overSocket, withRoom } from "./over-socket.ts";
  */
 export interface Reached { readonly address: string; readonly id: string | null; readonly name: string; readonly server?: string; readonly cause?: "pc" | "relay" | "places" | "other" | undefined; readonly again?: (() => void) | undefined; /** How the update of its Ovis stands, where that is too old for these screens, and what begins it for somebody who presses: whether the PC took it on. */ readonly update?: "runs" | "failed" | undefined; readonly renew?: (() => Promise<boolean>) | undefined; /** What it sends goes through a relay just now, which is slower. */ readonly relayed?: true }
 
+/** A PC that this page does not reach, and that the app or the browser opens in its place. `server`: its server id, where that is known. */
+export interface Elsewhere { readonly id: string; readonly server?: string; readonly name: string; /** What tells it from one of the same name. */ readonly hint: string; readonly open: () => Promise<void> }
+
 /** What came of an answer. `changed`: what it was given to waits no longer as it was shown, and nothing was done. `old_sign_in`, `other_sign_in`: whoever is signed in has to sign in anew, or on this device itself. */
 export type Answered = "done" | "changed" | "expired" | "old_sign_in" | "other_sign_in" | "too_many" | "two_step" | "failed";
 /**
@@ -100,6 +103,10 @@ export interface Way {
   };
   /** Leads to the PCs that the app keeps, of which this page shows only its own and those it reaches: there somebody opens another one. */
   choosePc?: () => void;
+  /** The PCs that only another page reaches, as this device has them now. */
+  elsewhere?: () => Promise<readonly Elsewhere[]>;
+  /** The address of the page with every PC of this browser, where no app has one. */
+  allPcs?: () => Promise<string>;
   /** The page on which somebody connects another PC, where these screens have one of their own: then there are no earlier ones. */
   door?: string;
   /** The PCs that wait to be added to the account somebody is signed in to here. Without it nobody asks. */
@@ -157,7 +164,7 @@ const browsers: Way = {
 };
 
 const way = typeof handed === "function" ? handed(browsers) : app ?? browsers;
-export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, door: DOOR, download, shows, openAlone, today, troubled, alerts, joins, signedInAs, ended, account, accountPage } = way;
+export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, elsewhere, allPcs, door: DOOR, download, shows, openAlone, today, troubled, alerts, joins, signedInAs, ended, account, accountPage } = way;
 /** Where these screens stood on the page of a PC before they came first. */
 export const FORMER = "/next";
 /** Whether `href`, as a link has it, leads to one of these screens and not to a file or to today's. */

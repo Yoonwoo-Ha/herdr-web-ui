@@ -52,6 +52,13 @@ if (onHome) import("./safari.ts").then(({ linksToSafari }) => { linksToSafari();
 const app = inApp ? import("./app.ts") : undefined;
 app?.then(({ lookAfterAlerts, startsAnew, useAppsClipboard }) => { startsAnew(); useAppsClipboard(); lookAfterAlerts(); }).catch(failed);
 
+/** The page with every PC of this browser: this PC may name another one than ours for it. One that says nothing keeps nobody here. */
+async function allPcs(near: Way): Promise<string> {
+  const late = AbortSignal.timeout(3_000);
+  const { app: at } = await until(near.fetch("/api/relay", { signal: late }).then((answer) => answer.ok ? answer.json() : {}), late).catch(() => ({})) as { app?: unknown };
+  return `${typeof at === "string" && /^https:\/\/[^/?#]+\/?$/.test(at) ? at.replace(/\/$/, "") : "https://app.ovis.sh"}/#pcs`;
+}
+
 const isItself = (url: string): boolean => ITSELF.test(url);
 /** As one that is refused: whoever opened it tries again. */
 function none(): WebSocket {
@@ -78,7 +85,7 @@ if (!returns) {
 (globalThis as { ovisWay?: Handed }).ovisWay ??= (near) => ({
   ...near,
   pcs: shown,
-  ...app ? { shows: (now) => { shows(now); app.then(({ appHears }) => { appHears(now); }).catch(failed); }, troubled: async () => (await app).troubledHere(), alerts: alertSwitch(true, async () => (await app).pcHere(), async () => (await app).stayAnew()), choosePc: () => { app.then(({ chooseAnotherPc }) => chooseAnotherPc()).catch(failed); } } : { shows },
+  ...app ? { shows: (now) => { shows(now); app.then(({ appHears }) => { appHears(now); }).catch(failed); }, troubled: async () => (await app).troubledHere(), alerts: alertSwitch(true, async () => (await app).pcHere(), async () => (await app).stayAnew()), choosePc: () => { app.then(({ chooseAnotherPc }) => chooseAnotherPc()).catch(failed); }, elsewhere: async () => (await import("./elsewhere.ts")).savedInApp(true) } : { shows, allPcs: () => allPcs(near) },
   fetch: async (url, init = {}) => {
     if (!isItself(url)) return await near.fetch(url, init);
     if (!far && !looks(init)) return says(503, "machine_offline");

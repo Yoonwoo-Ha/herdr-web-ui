@@ -1,4 +1,4 @@
-import { afterAll, expect, it, jest } from "bun:test";
+import { afterAll, expect, it, jest, spyOn } from "bun:test";
 import type { Handed, Way } from "../client/way.ts";
 
 const STUDIO = "a".repeat(32), GONE = "b".repeat(32), given = globalThis as unknown as { ovisWay?: Handed; document?: unknown; localStorage?: unknown; location?: unknown };
@@ -34,4 +34,15 @@ it("sends what is of the page's PC, and of those it passes on to, the browser's 
   expect([near, opened]).toEqual([["/v1/events", "/pc/attic/v1/load"], ["/v1/files?path=a"]]);
   expect(await way.address!("/v1/files?path=a", new AbortController().signal)).toBe("/v1/files?path=a");
   expect([way.today("", "p"), way.today("/pc/attic", "p"), way.today(`/pc/${STUDIO}`, "p")]).toEqual([" p", "/pc/attic p", `/pc/shell-pc-${STUDIO} p`]);
+});
+
+it("leads to every PC of this browser though the page's PC accepts the question and never answers, or stops in its answer", async () => {
+  const made = given.ovisWay as (browsers: Way) => Way, late = new AbortController(), timeout = spyOn(AbortSignal, "timeout").mockReturnValue(late.signal);
+  const page = (answer: () => Promise<Response>): Promise<string> => made({ home: "/next", served: true, page: null, fetch: answer } as unknown as Way).allPcs!();
+  try {
+    expect(await page(async () => Response.json({ app: "https://ovis.example/" }))).toBe("https://ovis.example/#pcs");
+    const stuck = [page(() => new Promise(() => {})), page(async () => new Response(new ReadableStream()))];
+    late.abort(new DOMException("late", "TimeoutError"));
+    expect(await Promise.all(stuck)).toEqual(["https://app.ovis.sh/#pcs", "https://app.ovis.sh/#pcs"]);
+  } finally { timeout.mockRestore(); }
 });
