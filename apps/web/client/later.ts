@@ -3,7 +3,13 @@ import { heldUntil } from "./bring.ts";
 import { newerPage } from "./page.ts";
 import { restOfStyle } from "./rest-style.ts";
 
-const withStyle = <T,>(load: () => Promise<T>): Promise<T> => { const style = restOfStyle(); return Promise.all([heldUntil(style, load), style]).then(([part]) => part); };
+/** What every part needs beside its style. The page says so as it begins (main.tsx): it is asked for with each until it has come, and none is run before. */
+let needed: () => Promise<unknown> = async () => {};
+export function partsNeed(load: () => Promise<unknown>): void {
+  let one: Promise<unknown> | undefined;
+  needed = () => one ??= load().catch((error: unknown) => { one = undefined; throw error; });
+}
+const withStyle = <T,>(load: () => Promise<T>): Promise<T> => { const before = Promise.all([restOfStyle(), needed()]); return Promise.all([heldUntil(before, load), before]).then(([part]) => part); };
 
 /** The hook says null until the part is here; `get` fetches it too, and fails where it does not come; `want` fetches it until it does; `useFailed` says that it did not come when it was last asked for. */
 export interface Later<T> { (wanted?: boolean): T | null; get: () => Promise<T>; want: () => void; useFailed: () => boolean }

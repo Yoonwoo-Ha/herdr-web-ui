@@ -83,8 +83,8 @@ export interface BarDoes {
   keyboard: () => void;
 }
 
-/** With the keyboard up the bar stands on that, and not in the corners of the screen. */
-const shell = (up: boolean, floats: boolean): string => `${barLook(floats)} ${floats ? up ? "mb-2" : "mb-[max(.5rem,env(safe-area-inset-bottom,0px))]" : up ? "pb-1.5" : "pb-[max(.375rem,env(safe-area-inset-bottom,0px))]"}`;
+/** With the keyboard up the bar stands on that, and not in the corners of the screen. Nor does it on a wide one, which has a line at its foot. */
+const shell = (up: boolean, floats: boolean): string => `${barLook(floats)} ${floats ? `mb-2 ${up ? "" : "max-wide:mb-[max(.5rem,env(safe-area-inset-bottom,0px))]"}` : `pb-1.5 ${up ? "" : "max-wide:pb-[max(.375rem,env(safe-area-inset-bottom,0px))]"}`}`;
 
 /** Its place before there is a terminal, which so has its size from the start. */
 export function NoKeys({ line }: { line: boolean }) {

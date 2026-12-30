@@ -1042,7 +1042,8 @@ workspace, sidebar, settings or picker action runs the same action here. The Set
 what it read; every other binding stays herdr's, and a key with no action behind it goes to the pane
 as typed, so the prefix pressed twice sends it.
 
-On a phone, use the header, the tab's ⋯ and the More menu for app actions. The terminal key bar is configured under
+On a phone, use the header, the tab's ⋯ and the More menu for app actions. On one with little height, a workspace's only
+tab takes no row: More has **New tab** and that tab's menu then. The terminal key bar is configured under
 **Settings → Terminal**. Plain PageUp/PageDown scroll the chat transcript, even while its message
 box is focused; in the terminal they belong to the running program. For an iPad keyboard without
 PageUp/PageDown, assign letters to **Scroll pane up** and **Scroll pane down**.

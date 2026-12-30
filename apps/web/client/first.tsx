@@ -65,8 +65,8 @@ function endsAboveKeyboard(): void {
   let before = view?.height ?? 0;
   const fit = (): void => {
     if (!view) return;
-    // to look closer makes what is seen lower too, and is no keyboard
-    const tall = view.height * view.scale, room = page.clientHeight - tall > 120 && tall >= 48 ? tall : 0;
+    // to look closer makes what is seen lower too, and is no keyboard: it is narrower then. Safari's own zoom of a page leaves it as wide as that
+    const tall = view.height * page.clientWidth / view.width, room = page.clientHeight - tall > 120 && tall >= 48 ? tall : 0;
     if (room) { page.style.setProperty("--height", `${room}px`); window.scrollTo(0, 0); } else page.style.removeProperty("--height");
     if (tall < before - 1 && document.activeElement?.matches("input")) document.activeElement.scrollIntoView({ block: "center" });
     before = tall;

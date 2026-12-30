@@ -711,13 +711,17 @@ try {
   assert.ok((await ends()).every((end) => end > 433), "the keyboard would hide nothing, which shows nothing");
   await keys(true);
   assert.ok((await ends()).every((end) => end <= 433 && end > 60), "the field for an address is behind the keyboard");
-  // somebody looks closer, and the keyboard goes meanwhile
-  await last.page.evaluate(() => {
-    for (const [key, is] of [["scale", 2], ["height", 333.5]] as const) Object.defineProperty(visualViewport, key, { configurable: true, get: () => is });
+  const seen = (all: Partial<Record<"scale" | "width" | "height", number>>): Promise<void> => last.page.evaluate((all) => {
+    for (const [key, is] of Object.entries(all)) Object.defineProperty(visualViewport, key, { configurable: true, get: () => is });
     visualViewport!.dispatchEvent(new Event("resize"));
-  });
+  }, all);
+  // Safari's own zoom of the page is told as a scale too, and leaves what is seen as wide as the page
+  await seen({ scale: 1.15 });
+  assert.ok((await ends()).every((end) => end <= 433 && end > 60), "the field for an address is behind the keyboard where Safari zooms the page");
+  // somebody looks closer, and the keyboard goes meanwhile
+  await seen({ scale: 2, width: 187.5, height: 333.5 });
   assert.equal(await last.page.locator("#root").evaluate((root) => root.clientHeight), 667, "to look closer is taken for a keyboard");
-  await last.page.evaluate(() => { Reflect.deleteProperty(visualViewport!, "scale"); });
+  await last.page.evaluate(() => { for (const key of ["scale", "width"]) Reflect.deleteProperty(visualViewport!, key); });
   await keys(true);
   await keys(false);
   assert.equal(await last.page.locator("#root").evaluate((root) => root.clientHeight), 667, "the page stays low once the keyboard is gone");

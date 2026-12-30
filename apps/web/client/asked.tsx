@@ -62,6 +62,8 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
       event.preventDefault();
       event.stopPropagation();
       if (held) return;
+      // the sheet of another menu leads here (early.ts): whatever was pressed there, a sheet takes its place
+      if ((event as PointerEvent).pointerType === "touch") by = "finger";
       // Android may say so before the finger has rested as long as it has to here
       if (down) { clearTimeout(rests); return rest(on, event.target, event.clientX, event.clientY); }
       open(on, event.target, event.clientX, event.clientY);

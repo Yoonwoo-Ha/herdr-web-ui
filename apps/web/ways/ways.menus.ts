@@ -4197,6 +4197,36 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.typed, [`pay gets ${words}`, "pay gets something else"]);
   } },
 
+  "what an agent proposes to say next is taken on a phone by a finger that goes along the empty box, and by nothing else it does there": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const words = "run the tests", box = page.locator(".composer textarea");
+    pc.change("pay", { status: "done", suggestion: words });
+    await open("/pane/pay/chat");
+    await until(async () => await box.getAttribute("placeholder") === words);
+    /** From its middle, so far along it and down. */
+    const goes = async (along: number, down = 0): Promise<string> => {
+      const [x, y] = await middle(box);
+      await fingers(page, Array.from({ length: 9 }, (_, step) => ({ 1: [x + along * step / 8, y + down * step / 8] as [number, number] })));
+      await settles(page);
+      return box.inputValue();
+    };
+    await box.tap();
+    deepEqual([await box.inputValue(), await goes(-120), await goes(30), await goes(60, 120)], ["", "", "", ""]);
+    equal(await goes(120), words);
+    // it waits there for whoever sends it, or writes on
+    equal(pc.typed.length, 0);
+    await box.fill("no, wait");
+    equal(await goes(120), "no, wait");
+    await box.fill("");
+    equal(await goes(120), words);
+    await page.locator(".composer").getByRole("button", { name: "Send", exact: true }).tap();
+    await until(() => pc.typed.length === 1);
+    deepEqual(pc.typed, [`pay gets ${words}`]);
+    // the one that was answered stands there no more for a finger either
+    await until(async () => await box.getAttribute("placeholder") !== words);
+    equal(await goes(120), "");
+  } },
+
   "a held message that the browser's store does not give out holds up none behind it, and goes once it does": { ...PC, on: "chromium", async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/pane/pay/chat");

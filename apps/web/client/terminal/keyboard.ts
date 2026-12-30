@@ -1,13 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { KeyboardControlStore } from "../../../../packages/terminal/index.ts";
+import { pageKeyboard } from "../page-height.ts";
 import { touch } from "../settings.ts";
 import { terminalSettings as settings } from "./settings.ts";
 
 /** Whether the phone's keyboard is up, which it only shows by the room it takes. */
 export const keyboard = new KeyboardControlStore();
 const OWNER = "terminal";
-const LEAST_PX = 120;
-const view = window.visualViewport;
 
 export const keyboardIsUp = (): boolean => keyboard.view(OWNER).direction === "hide";
 export const useKeyboardUp = (): boolean => useSyncExternalStore(keyboard.subscribe, keyboardIsUp);
@@ -23,32 +22,19 @@ const ask = (now: boolean): void => {
 /** The fields of a terminal bring no keyboard for now, as somebody wants it who opens it with the key bar alone. */
 export const useKeyboardHeld = (): boolean => useSyncExternalStore((changed) => { heard.add(changed); return () => { heard.delete(changed); }; }, () => touch && settings.keyboardOnRequest && !asked);
 
-/** How tall the window is without a keyboard, by its width: an iPhone's takes a part of what shows, and Android's makes the page itself shorter. */
-const whole = new Map<number, number>();
-let wasUp = false, takes = 0;
-/** Turned with the keyboard up, how tall the window is without it is not known: the least that showed since. */
-let least = Infinity;
+const over = pageKeyboard();
 /** How much of the window's height the keyboard takes. */
-export const keyboardTakes = (): number => takes;
+export const keyboardTakes = (): number => over.takes;
+let wasUp = false;
 const measure = (): void => {
-  if (!touch || !view || view.scale > 1.01) return;
-  const { innerWidth: width, innerHeight: height } = window, before = whole.get(width);
-  // it goes a moment after its field has lost the focus, and stays when the phone is turned
-  const types = document.activeElement?.matches("input, textarea, [contenteditable]"), hidden = types || wasUp ? Math.max(before ?? 0, height) - view.height : 0;
-  const turned = wasUp && types === true && before === undefined;
-  least = turned ? Math.min(least, view.height) : Infinity;
-  const up = hidden > LEAST_PX || (turned && view.height < least + LEAST_PX);
-  takes = up ? hidden : 0;
-  // one that comes up slowly makes the page a little shorter many times
-  if (!up && !(types && before !== undefined && height < before)) whole.set(width, height);
-  keyboard.measure(up);
+  const { isUp } = over;
+  keyboard.measure(isUp);
   // the engine reads it there
-  document.documentElement.toggleAttribute("data-keyboard", up);
-  if (wasUp && !up) ask(false);
-  wasUp = up;
+  document.documentElement.toggleAttribute("data-keyboard", isUp);
+  if (wasUp && !isUp) ask(false);
+  wasUp = isUp;
 };
-view?.addEventListener("resize", measure);
-measure();
+if (touch) { over.heard.add(measure); measure(); }
 document.addEventListener("focusout", () => setTimeout(() => { if (!document.activeElement?.closest(".terminal")) ask(false); }));
 
 /** Brings the keyboard for `field`, or puts it away from whichever has it, as the button says that was pressed. */

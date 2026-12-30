@@ -24,6 +24,7 @@ import { leftIn } from "./remember.ts";
 import { isHeic } from "./photo.ts";
 import { chatSettings as settings, useOffers } from "./chat/settings.ts";
 import { settings as app } from "./settings.ts";
+import { swipeTakes } from "./swipe-takes.ts";
 import { fitting } from "./upload.ts";
 import { shows, use, used } from "./used.ts";
 import { fetch, isOwn } from "./way.ts";
@@ -528,7 +529,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     // with an empty box Escape is nobody's, as before
     if (event.key === "Escape" && working && !nothing) { event.preventDefault(); void stop(); return; }
     const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
-    if (plain && (event.key === "Tab" || event.key === "ArrowRight") && suggestion && empty && !asked && event.currentTarget instanceof HTMLTextAreaElement && event.currentTarget.value === "") { event.preventDefault(); put(suggestion); return; }
+    if (plain && (event.key === "Tab" || event.key === "ArrowRight") && suggest()) return event.preventDefault();
     if (!sends && !holds) return;
     event.preventDefault();
     // words that a stop gave back a moment ago were not there for whoever pressed it
@@ -585,9 +586,12 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   };
   /** Whether the pane is still in the conversation `of`, in which somebody pressed Send. One that nobody knew then may be known by now. */
   const stays = (of: string | null): boolean => of === null || conversation() === of;
+  /** What the agent suggests to say next goes into the box, where that has nothing of its own. False where there is none to take. */
+  const suggest = (): boolean => { if (!suggestion || !empty || asked || box.current!.value !== "") return false; put(suggestion); return true; };
   /** As they are now, for what comes later. */
-  const now = useRef({ bring });
-  useLayoutEffect(() => { now.current = { bring }; });
+  const now = useRef({ bring, suggest });
+  useLayoutEffect(() => { now.current = { bring, suggest }; });
+  useEffect(() => swipeTakes(box.current!, () => { if (!composing.current) now.current.suggest(); }), []);
   /** A key that takes away a part of a label takes all of it, with the blank behind it that came with it. */
   const takes = (event: InputEvent): void => {
     const { selectionStart: start, selectionEnd: end } = box.current!, back = event.inputType === "deleteContentBackward";

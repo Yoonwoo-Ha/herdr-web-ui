@@ -1,9 +1,9 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
-import type { Pc } from "../../../packages/wire/v1.ts";
+import type { Pc, Shape, Workspace } from "../../../packages/wire/v1.ts";
 import type { Way } from "./run.ts";
-import { fingers, keyboard, middle, wordAt } from "./ways.terminal.ts";
-import { rest } from "./ways.menus.ts";
+import { chosen, fingers, keyboard, middle, wordAt } from "./ways.terminal.ts";
+import { held, rest } from "./ways.menus.ts";
 import { gone, openList, see, tap, until, type Ways } from "./ways.ts";
 
 type At = [x: number, y: number];
@@ -685,6 +685,20 @@ export const THUMB_WAYS: Ways = {
     equal(await foot(), "34px");
   } },
 
+  "the message box of a phone is not there before what keeps it over a keyboard is, however late that comes": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const letGo = await held(page, /\/assets\/page-height-[^/]+\.js$/), field = page.locator(".composer textarea");
+    await open("/pane/pay/chat");
+    // what draws the chat is here, and waits for that
+    await until(() => page.evaluate<boolean>("performance.getEntriesByType('resource').some(({ name, responseEnd }) => /\\/face-[^/]+\\.js$/.test(name) && responseEnd > 0)"));
+    await page.waitForTimeout(300);
+    equal(await field.count(), 0);
+    await letGo();
+    await tap(field);
+    await keyboard(page, true);
+    ok(await field.evaluate((field) => field.getBoundingClientRect().bottom <= innerHeight - 300));
+  } },
+
   "the message box stays over the keyboard of an iPhone that was turned with it, whatever height that tells of from then on": { walk: turnedWithKeyboard(1_100) },
 
   "the message box of an iPhone turned right after its keyboard opened stays over that, too": { walk: turnedWithKeyboard(0) },
@@ -1037,6 +1051,105 @@ export const THUMB_WAYS: Ways = {
     await page.setViewportSize({ width: 874, height: 402 });
     await see(foot);
     await until(async () => { const under = (await foot.boundingBox())!.y - await bottom(); return under >= 8 && under <= 24; });
+  } },
+
+  "what stands at the end of a terminal keeps clear of the home bar that lies over it, and leaves no room for one over another pane or the line at the foot of the page": { on: "chromium", device: { platform: "MacIntel", touch: 5 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1", "tab:export-tab", "tab:retry-tab");
+    pc.put({ ...pc.entities.get("workspace:checkout") as Workspace, panes: ["pay", "export", "retry"], tabs: ["pay-tab"] });
+    for (const pane of ["pay", "export", "retry"]) pc.terminal(pane).print("$ ");
+    const HOME = 20, own = await page.context().newCDPSession(page), split = (split: "right" | "down", first: Shape, second: Shape): Shape => ({ split, share: 0.5, first, second }), [pay, exports, retry] = ["pay", "export", "retry"].map((pane) => ({ pane })) as [Shape, Shape, Shape];
+    await own.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: HOME, bottomMax: HOME } });
+    const shapes: [many: number, shape: Shape][] = [[1, pay], [2, split("down", pay, exports)], [2, split("right", pay, exports)], [3, split("down", pay, split("right", exports, retry))], [3, split("right", split("down", pay, exports), retry)]];
+    const settings = { defaultView: "terminal" }, terminals = page.locator("[data-pane] section.terminal"), keys = page.locator("[data-pane] :is([role=group][aria-label='Terminal keys'], textarea[aria-label='Input line'])");
+    // the bar that floats, one as wide as its pane, and the line with the keys behind its button
+    for (const looks of [{ settings }, { settings: { ...settings, keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "Tab" }] } }, { settings: { ...settings, terminalInputMode: "line" }, "terminal-fold-key-bar": true }]) {
+      await chosen(page, looks);
+      await open("/pane/pay/terminal");
+      for (const [width, height, different] of [[390, 844, 2], [874, 402, 2], [820, 1180, 2], [1180, 820, 5]] as const) for (const [many, shape] of shapes.slice(0, different)) {
+        await page.setViewportSize({ width, height });
+        pc.put({ kind: "tab", id: "pay-tab", name: "All", shape, alone: null });
+        const seen = width > 768 ? many : 1, read = () => page.evaluate(() => [...document.querySelectorAll("[data-pane]")].map((pane) => {
+          const end = pane.firstElementChild!.getBoundingClientRect().bottom;
+          return { pane: pane.getAttribute("data-pane"), room: Math.round(end - Math.max(...[...pane.querySelectorAll("button, textarea[aria-label='Input line']")].map((one) => one.getBoundingClientRect().bottom))), end: Math.round(innerHeight - end) };
+        }));
+        await until(async () => await terminals.count() === seen && await keys.count() === seen);
+        // the page goes over to another width in a moment
+        let ends = await read();
+        for (let before = ""; JSON.stringify(ends) !== before || ends.some(({ end }) => end < 0); ends = await read()) { before = JSON.stringify(ends); await page.waitForTimeout(60); }
+        for (const { pane, room, end } of ends) {
+          const over = Math.max(0, HOME - end);
+          ok(room >= over && room <= Math.max(over, 8) + 4, `${pane} leaves ${room} px under what is pressed in it, and the home bar lies over ${over} px of it: ${JSON.stringify([width, height, shape, looks])}`);
+        }
+      }
+    }
+  } },
+
+  "on a phone that is no higher than 700 px the only tab of a workspace takes no row, and the menu of the page has what that offers": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const space = pc.entities.get("workspace:checkout") as Workspace, strip = page.getByRole("navigation", { name: space.name }), sheet = page.getByRole("dialog"), entry = (name: string): Locator => sheet.getByRole("button", { name, exact: true });
+    // the part that has the menu of a tab comes last of all, and what leads to that is there before
+    const letGo = await held(page, /\/assets\/pane-menu-[^/]+\.js$/);
+    // a sheet takes no finger in its first half second
+    const stands = async (name: string): Promise<void> => { await see(entry(name)); await page.waitForTimeout(600); }, asks = async (): Promise<void> => { await tap(page.locator("main > header").getByRole("button", { name: "More" })); await stands("Copy link"); };
+    for (const tabs of [1, 2]) {
+      const panes = ["pay", "retry"].slice(0, tabs);
+      pc.put({ ...space, panes, tabs: panes.map((id) => `${id}-tab`) });
+      await open("/pane/pay/chat");
+      await see(page.locator("[role=log]"));
+      for (const [width, height] of tabs === 1 ? [[320, 568], [390, 844], [390, 701], [390, 700]] as const : [[320, 568]] as const) {
+        await page.setViewportSize({ width, height });
+        const isAlone = tabs === 1 && height <= 700, begins = (): Promise<number> => page.evaluate(() => document.querySelector("[role=log]")!.getBoundingClientRect().top - document.querySelector("main > header")!.getBoundingClientRect().bottom);
+        await until(async () => await strip.isVisible() !== isAlone && (isAlone ? await begins() < 4 : await begins() >= 40));
+      }
+      await asks();
+      deepEqual([await entry("New tab").count(), await entry("Tab 1…").count()], tabs === 1 ? [1, 1] : [0, 0]);
+      if (tabs > 1) return;
+      await tap(entry("Tab 1…"));
+      await letGo();
+      await stands("Close tab");
+      await tap(entry("Rename tab"));
+      const field = page.getByRole("textbox", { name: "Tab name" });
+      await field.fill("Tills");
+      await field.press("Enter");
+      await until(() => pc.layouts.some((change) => change.do === "name_tab" && change.tab === "pay-tab" && change.name === "Tills"));
+      await gone(sheet);
+      await asks();
+      await tap(entry("New tab"));
+      await until(() => pc.layouts.some((change) => change.do === "new_tab" && change.workspace === "checkout"));
+      await see(strip);
+    }
+  } },
+
+  "the only tab of a window that is as low gets its name by a key, for which its row comes back, and in its menu": { size: { width: 700, height: 600 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const space = pc.entities.get("workspace:checkout") as Workspace, strip = page.getByRole("navigation", { name: space.name }), field = strip.getByRole("textbox", { name: "Rename tab" }), box = page.locator(".composer textarea");
+    const names = (): unknown[] => pc.layouts.map((change) => change.do === "name_tab" && change.name), writes = (): Promise<boolean> => box.evaluate((box) => box === document.activeElement);
+    pc.put({ ...space, panes: ["pay"], tabs: ["pay-tab"] });
+    await chosen(page, { settings: { shortcutOverrides: { "rename-tab": "ctrl+alt+r" } } });
+    await open("/pane/pay/chat");
+    await box.click();
+    equal(await strip.count(), 0);
+    /** What hears the key comes after the first picture. */
+    const asks = (): Promise<void> => until(async () => { await page.keyboard.press("Control+Alt+KeyR"); return field.isVisible(); });
+    await asks();
+    await page.keyboard.type("Tills");
+    await page.keyboard.press("Enter");
+    await gone(strip);
+    deepEqual([names(), await writes()], [["Tills"], true]);
+    await asks();
+    await page.keyboard.type("Other");
+    await page.keyboard.press("Escape");
+    await gone(strip);
+    deepEqual([names(), await writes()], [["Tills"], true]);
+    const sheet = page.getByRole("dialog"), press = (name: string): Promise<void> => sheet.getByRole("button", { name, exact: true }).click();
+    await page.locator("main > header").getByRole("button", { name: "More" }).click();
+    await press("Tab 1…");
+    await press("Rename tab");
+    await page.getByRole("textbox", { name: "Tab name" }).fill("Kiosk");
+    await page.keyboard.press("Enter");
+    await until(() => names().length === 2);
+    await gone(sheet);
+    deepEqual([names(), await strip.count()], [["Tills", "Kiosk"], 0]);
   } },
 
   "nothing inside the list adds horizontal safe-area padding on a phone held sideways": { size: { width: 874, height: 402 }, async walk({ page, pc, open }) {
