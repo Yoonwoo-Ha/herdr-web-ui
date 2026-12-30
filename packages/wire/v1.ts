@@ -545,7 +545,7 @@ const side = z.coerce.number().check(z.int(), z.gte(1), z.lte(4_000)), sharpness
 /**
  * What opens the WebSocket /v1/panes/:pane/browser, in its address: the web page beside the pane, in a browser on the PC
  * that has none of the person's own sign-ins. The pane's agent has it, or a person, never both. Each binary frame on it is
- * a picture of what the page shows, a JPEG, in place of the one before. Text frames are the words below. It is for a window
+ * a picture of what the page shows, a JPEG or WebP, in place of the one before. Text frames are the words below. It is for a window
  * of Ovis, and refuses an agent; a program on the PC that forges a window's request is not told apart from one.
  *
  * A page may open windows, as one does for a sign-in. The newest of them stands in front of it until it closes: what is said

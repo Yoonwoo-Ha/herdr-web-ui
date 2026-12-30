@@ -13,6 +13,7 @@ import { inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, NotStarted, type PageWindow } from "./controlled-page.ts";
 import type { OpenField } from "./page-fields.ts";
 import type { InputCall } from "./page-input.ts";
+import { bytesOf } from "./page-pictures.ts";
 
 const WHY: Partial<Record<PanelRefusal, Extract<Answer, { type: "failed" }>["why"]>> = {
   browser_control_unavailable: "browser", browser_panels_full: "full", browser_not_web: "address", browser_control_ended: "gone", pane_not_found: "gone",
@@ -112,12 +113,7 @@ export function nextPages(controls: BrowserControls): Pages {
     return id !== undefined && open && document === page!.document() ? { id, open } : undefined;
   };
   /** Each picture once, for all who are shown it. */
-  const pictures = new WeakMap<ControlFrame, Uint8Array>();
-  const bytes = (frame: ControlFrame): Uint8Array => {
-    const known = pictures.get(frame) ?? Buffer.from(frame.data.slice(frame.data.indexOf(",") + 1), "base64");
-    pictures.set(frame, known);
-    return known;
-  };
+  const bytes = (frame: ControlFrame): Uint8Array => bytesOf(frame);
   /**
    * What of that is for the page that is there by now: not a press on a picture of the one before, nor the button of that press
    * until the same mouse lets go of it. What did go down in a page comes up in the next one, too.

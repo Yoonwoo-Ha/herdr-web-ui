@@ -3,7 +3,7 @@ import type { BrowserInput, BrowserWord } from "../../../../packages/wire/v1.ts"
 import { type Ask, BrowserLine, type Page } from "./browser-line.ts";
 
 /** What the PC does with a new connection: greets it, lets it stand, or does not take it. */
-let does: "greets" | "waits" | "refuses", sockets: Socket[], drawn: string[], /** The pictures that take no room any more. */ closed: string[], reads: (() => void)[] | null, line: BrowserLine, stop: (() => void) | null;
+let does: "greets" | "waits" | "refuses", sockets: Socket[], drawn: string[], /** The pictures that take no room any more. */ closed: string[], reads: (() => void)[] | null, types: string[], line: BrowserLine, stop: (() => void) | null;
 const PAGE: Page = { url: "https://example.com/", title: "Example", loading: false, back: false, forward: false, taken: true, driven: false, front: "page" };
 /** What it is while a window that it opened stands in front of it. */
 const LOGIN: Page = { ...PAGE, url: "https://accounts.example/", front: "login", window: true };
@@ -25,6 +25,7 @@ class Socket {
   }
   says(word: BrowserWord): void { if (this.readyState === 1) this.onmessage?.({ data: JSON.stringify(word) }); }
   shows(name: string): void { this.onmessage?.({ data: new TextEncoder().encode(name).buffer }); }
+  showsBytes(bytes: Uint8Array): void { this.onmessage?.({ data: bytes.buffer }); }
   send(said: string): void { this.heard.push(JSON.parse(said) as BrowserInput); }
   close(code?: number): void { this.closed ??= code; this.readyState = 3; }
   cut(): void { this.readyState = 3; this.onclose?.(); }
@@ -38,11 +39,11 @@ async function after(ms: number): Promise<void> {
 const before = ["window", "document", "location", "WebSocket", "createImageBitmap"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 beforeEach(async () => {
   jest.useFakeTimers();
-  [does, sockets, drawn, closed, reads] = ["greets", [], [], [], null];
+  [does, sockets, drawn, closed, reads, types] = ["greets", [], [], [], null, []];
   Object.assign(globalThis, {
     window: new EventTarget(), document: Object.assign(new EventTarget(), { hidden: false }), location: { origin: "http://desk.test" }, WebSocket: Socket,
     // the name of a picture stands in it
-    createImageBitmap: async (picture: Blob) => { const name = await picture.text(); if (reads) await new Promise<void>((done) => { reads!.push(done); }); return { name, close: () => { closed.push(name); } }; },
+    createImageBitmap: async (picture: Blob) => { types.push(picture.type); const name = await picture.text(); if (reads) await new Promise<void>((done) => { reads!.push(done); }); return { name, close: () => { closed.push(name); } }; },
   });
   line = new BrowserLine("/v1/panes/p/browser");
   stop = line.start({ width: 600, height: 700, sharpness: 2 }, (picture) => { drawn.push((picture as unknown as { name: string }).name); });
@@ -280,6 +281,12 @@ it("draws the newest picture, passes over those that came while one was read, an
   reads.shift()!();
   await until(() => closed.length > length);
   expect([drawn.length, closed.at(-1)]).toEqual([4, "last"]);
+});
+
+it("uses the WebP MIME type for a WebP picture", async () => {
+  last().showsBytes(Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]));
+  await until(() => types.length === 1);
+  expect(types).toEqual(["image/webp"]);
 });
 
 it("tells of each picture once it is drawn, also of one of the same page", async () => {

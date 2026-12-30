@@ -15,7 +15,7 @@ export interface Beside {
   /** What is told of it; but where it is only to who may use it while it is `held`: a person does, if only for the moment. */
   page: NonNullable<Extract<BrowserWord, { type: "page" }>["page"]>;
   held: boolean;
-  /** The last one of it, a JPEG: another object when it is another one. */
+  /** The last one of it, a JPEG or WebP: another object when it is another one. */
   picture: Uint8Array | null;
   /** What it was drawn in: what stands in front, by the name that `page` has for that, or what did before. */
   drawnIn?: string | undefined;

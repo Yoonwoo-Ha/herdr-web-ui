@@ -11,9 +11,28 @@ import { type ControlledPage, IsFile, NotStarted, type PageWindow } from "./cont
 import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
+import { bytesOf, dotsOf, frameOf, mimeOf } from "./page-pictures.ts";
 
 // of a test that fell while the clock stood still
 afterEach(() => { jest.useRealTimers(); });
+
+const webpChunk = (chunk: string, body: readonly number[]): Uint8Array => {
+  const bytes = new Uint8Array(20 + body.length + (body.length & 1));
+  bytes.set(Buffer.from("RIFF"), 0);
+  bytes.set(Buffer.from("WEBP"), 8);
+  bytes.set(Buffer.from(chunk), 12);
+  new DataView(bytes.buffer).setUint32(16, body.length, true);
+  bytes.set(body, 20);
+  return bytes;
+};
+
+it("reads WebP dimensions and keeps frame bytes binary until its data URL is read", () => {
+  expect(dotsOf(webpChunk("VP8X", [0, 0, 0, 0, 2, 0, 0, 3, 0, 0]))).toEqual({ width: 3, height: 4 });
+  expect(dotsOf(webpChunk("VP8L", [0x2f, 4, 0x40, 1, 0]))).toEqual({ width: 5, height: 6 });
+  expect(dotsOf(webpChunk("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, 7, 0, 8, 0]))).toEqual({ width: 7, height: 8 });
+  const frame = frameOf(Uint8Array.from([1, 2, 3]), "image/webp", 10, 20);
+  expect([frame.width, frame.height, mimeOf(frame), [...bytesOf(frame)], frame.data]).toEqual([10, 20, "image/webp", [1, 2, 3], "data:image/webp;base64,AQID"]);
+});
 
 it("refuses at once a browser that cannot be started, rather than waiting on it, and tries again for the next page", () => withTempDir("ovis-headless-", async (dir) => {
   const chrome = join(dir, "chrome");
@@ -566,7 +585,7 @@ it.skipIf(process.platform === "win32")("tells an agent's tool of no window that
 
 it.skipIf(process.platform === "win32")("shows a page that rests as it is, though Chrome dropped its last changes, and asks for it only after frames that came close together", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
   const frames: string[] = [];
-  const page = await browser.openPage({ onFrame: (frame) => frames.push(Buffer.from(frame!.data.slice("data:image/jpeg;base64,".length), "base64").toString()), onExit: () => undefined });
+  const page = await browser.openPage({ onFrame: (frame) => frames.push(Buffer.from(frame!.data.slice(frame!.data.indexOf(",") + 1), "base64").toString()), onExit: () => undefined });
   const calls = (method: string): number => heard().filter((line) => line === `${method} @session-1`).length;
   /** waits until the browser heard `count` acknowledgements, and what the server sent with the last of them */
   const acknowledged = async (count: number): Promise<void> => {
@@ -593,7 +612,7 @@ it.skipIf(process.platform === "win32")("shows a page that rests as it is, thoug
 }));
 
 /** what a frame of the stand-in browser shows, without the header that a size of its own gave it */
-const drawn = ({ data }: ControlFrame): string => Buffer.from(data.slice("data:image/jpeg;base64,".length), "base64").toString("latin1").replace(/^\xff\xd8.{9}/s, "");
+const drawn = ({ data }: ControlFrame): string => Buffer.from(data.slice(data.indexOf(",") + 1), "base64").toString("latin1").replace(/^\xff\xd8.{9}/s, "");
 const metrics = (width: number, height: number, sharpness = 1, scale = 1) => ({
   method: "Emulation.setDeviceMetricsOverride", params: { width, height, deviceScaleFactor: sharpness, mobile: false, ...(scale === 1 ? {} : { scale, dontSetVisibleSize: true }) },
 });

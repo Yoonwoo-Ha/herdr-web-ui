@@ -270,7 +270,7 @@ export class BrowserLine {
       const socket = this.#socket, frames = this.#came, round = this.#round, stood = behind && performance.now() - next.came > STOOD_MS;
       behind = true;
       this.#next = null;
-      const picture = await createImageBitmap(new Blob([next.bytes], { type: "image/jpeg" })).catch(() => null);
+      const picture = await createImageBitmap(new Blob([next.bytes], { type: mimeOf(next.bytes) })).catch(() => null);
       // a person sees at once what they do there
       if (this.#held && !this.#shown.page?.taken) await this.#held;
       if (picture && round === this.#round) {
@@ -290,4 +290,10 @@ export class BrowserLine {
     this.#shown = { ...this.#shown, ...shown };
     for (const changed of this.#changed) changed();
   }
+}
+
+function mimeOf(data: ArrayBuffer): "image/jpeg" | "image/webp" {
+  const bytes = new Uint8Array(data);
+  return bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50 ? "image/webp" : "image/jpeg";
 }

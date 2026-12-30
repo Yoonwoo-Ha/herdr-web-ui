@@ -24,7 +24,7 @@ import { PageFiles } from "./page-files.ts";
 import { Frames } from "./page-frames.ts";
 import { inDots, type InputCall } from "./page-input.ts";
 import { type News, Notes, type PageNote } from "./page-notes.ts";
-import { dotsOf, isOf } from "./page-pictures.ts";
+import { dotsOf, frameOf, isOf, type FrameMime } from "./page-pictures.ts";
 
 /** A window's size in CSS pixels, and how many dots of its screen are one of them across. */
 export interface PageView { readonly width: number; readonly height: number; readonly sharpness: number }
@@ -158,6 +158,7 @@ const LOAD_WAIT_MS = 30_000;
 const FRAME_GAP_MS = 33;
 const FRAMES_AHEAD = 3;
 const FRAME = { format: "jpeg", quality: 60 };
+const CATCH_UP_FRAME = { format: "webp" };
 /** What is done in a page that has just come waits so long at most for the first that is drawn of it. */
 const DRAWS_MS = 1_000;
 /**
@@ -390,7 +391,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     const takes = () => inTurn(async () => {
       if (dialogs.first() && !waits) throw new DialogOpen();
       const { width, height } = view, params = await asked(), picture = await answered(call("Page.captureScreenshot", params, dialogs.first() && AGENT_CALL_WAIT_MS));
-      if (picture) return { data: picture["data"] as string, width, height };
+      if (picture) return { data: typeof picture["data"] === "string" ? picture["data"] : "", mime: params["format"] === "webp" ? "image/webp" as const : "image/jpeg" as const, width, height };
       // Chrome does not set the page back then either
       setView();
       throw new Error("another page came");
@@ -511,12 +512,12 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   let patience = REST_MS;
   /** since when each picture has come in a size that nobody gave the page: Chrome may forget that as another page comes, and one that moves never rests, to be taken as it is */
   let strays: number | undefined;
-  const show = (data: string, its = document, { width, height }: { width: number; height: number } = view): void => {
+  const show = (data: string, its = document, { width, height }: { width: number; height: number } = view, mime: FrameMime = "image/jpeg"): void => {
     strays = undefined;
     if (data === last && its === of) return;
     last = data;
     patience = REST_MS;
-    drawn = { data: `data:image/jpeg;base64,${data}`, width, height };
+    drawn = frameOf(Buffer.from(data, "base64"), mime, width, height);
     [at, of] = [its === document ? url : left, its];
     if (front) onFrame(drawn, at, of);
     soon();
@@ -542,10 +543,10 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     const before = last;
     let had = view, its = document;
     patience = Math.min(2 * patience, MOST_REST_MS);
-    void taken(() => { [had, its] = [view, document]; return FRAME; }).then(({ data }) => {
+    void taken(() => { [had, its] = [view, document]; return far ? FRAME : CATCH_UP_FRAME; }).then(({ data, mime }) => {
       if (had !== view || its !== document) return;
       astray = fits(data) ? 0 : astray + 1;
-      if (!astray) { if (last === before) show(data); return; }
+      if (!astray) { if (last === before) show(data, its, had, mime); return; }
       // a Chrome that took it and yet draws the page no sharper
       if (astray > 1 && view.sharpness > 1) plain();
       crowded = true;

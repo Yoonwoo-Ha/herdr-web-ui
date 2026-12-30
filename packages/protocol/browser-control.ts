@@ -170,7 +170,7 @@ export interface BrowserControl {
   started_at: number;
 }
 
-/** The newest frame of the page, or of the window in front of it, a JPEG as a data URL, with the size it was drawn at. */
+/** The newest frame of the page, or of the window in front of it, as a JPEG or WebP data URL, with its drawn size. */
 export interface ControlFrame {
   data: string;
   width: number;
