@@ -11,6 +11,7 @@
   /* src/styles.css, [data-theme="light"][data-palette="codex"] */
   --bg: #ffffff;
   --bg-panel: #f9f9f9;
+  --bg-well: #f0f0f0;
   --bg-elevated: #f3f3f3;
   --bg-hover: #ebebeb;
   --bg-input: #ffffff;
@@ -71,6 +72,7 @@
     color-scheme: dark;
     --bg: #181818;
     --bg-panel: #1f1f1f;
+    --bg-well: #121212;
     --bg-elevated: #262626;
     --bg-hover: #2f2f2f;
     --bg-input: #212121;
@@ -129,14 +131,15 @@ main {
 .sheep {
   display: block;
   align-self: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: calc(var(--space-2) - var(--space-3));
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
 }
 .head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
+  column-gap: var(--space-2);
   margin-bottom: var(--space-1);
 }
 .head > .back { grid-column: 1; justify-self: start; }
@@ -151,14 +154,12 @@ h1, .lede {
   text-align: center;
   overflow-wrap: anywhere;
 }
-/* the tabs are the app's first screen, as the hosted Connect a PC is with no PC yet: its sheep (RelayShell.tsx, plain: 80 px) */
-main[data-layout="tabs"] .sheep { width: 80px; height: 80px; margin-bottom: calc(var(--space-4) - var(--space-3)); }
 /* the column's title where the hosted screen did not load, and the tabs' relay line: one size down (the approved F6 frame) */
 .lede { font-size: var(--fs-lg); }
-/* dimmed in light mode only: the navy sheep is already quiet on the dark background */
-@media (prefers-color-scheme: light) { main.offline .sheep { opacity: 0.55; } }
+main.offline .sheep { opacity: 0.6; }
 /* the way back: RelayAddPc.css .relay-add-back's ring, wide enough for the PC's name it goes back to */
 .back {
+  display: block;
   max-width: 100%;
   min-width: var(--touch-target);
   height: var(--touch-target);
@@ -253,9 +254,9 @@ button.way {
   justify-content: flex-start;
   gap: var(--space-4);
   width: 100%;
-  min-height: calc(var(--touch-target) * 1.75);
-  padding: var(--space-4);
-  border-radius: var(--radius-cta);
+  min-height: calc(var(--touch-target) * 1.25);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
   color: var(--text-strong);
   font-size: var(--fs-md);
@@ -266,12 +267,16 @@ button.way {
   display: grid;
   flex: none;
   place-items: center;
-  width: calc(var(--space-6) + var(--space-4));
-  height: calc(var(--space-6) + var(--space-4));
-  border-radius: var(--radius-cta);
-  background: var(--bg);
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
 }
-.way-icon svg { width: var(--space-5); height: var(--space-5); }
+.way-icon svg, button.scan svg { width: var(--icon-size); height: var(--icon-size); }
+button.scan { min-height: 52px; border-radius: var(--radius-lg); font-size: var(--fs-lg); }
+/* what the lines on both sides part from what stands over it */
+.or { display: flex; align-items: center; gap: var(--space-3); color: var(--text-dim); font-size: var(--fs-xs); }
+.or::before, .or::after { content: ""; flex: 1; border-top: var(--hairline) solid var(--border); }
 .way-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .way-title { font-weight: var(--fw-semibold); }
 .chevron { flex: none; width: var(--space-4); height: var(--space-4); color: var(--text-dim); }
@@ -316,9 +321,10 @@ button.way[aria-expanded="true"] .chevron { transform: rotate(90deg); }
 .panel { display: flex; flex-direction: column; gap: var(--space-3); }
 
 /* the sign-ins: RelayShell.css .relay-shell-plain .account-provider, every way in the same weight, its mark at the start */
-.providers { display: flex; flex-direction: column; gap: var(--space-2); }
+.providers { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); padding: 10px; border-radius: var(--radius-lg); background: var(--bg-well); }
+/* GitHub's the whole width, and one that is left alone in the row under it */
+.providers > [data-provider="github"], .providers > [data-provider="apple"]:is([hidden] + *), .providers > [data-provider="google"]:not(:has(+ :not([hidden]))) { grid-column: 1 / -1; }
 button.provider {
-  position: relative;
   width: 100%;
   min-height: calc(var(--touch-target) + var(--space-1));
   border-radius: var(--radius-cta);
@@ -326,23 +332,17 @@ button.provider {
   color: var(--text-strong);
   font-size: var(--fs-md);
 }
-button.provider svg { position: absolute; left: var(--space-4); width: var(--space-5); height: var(--space-5); }
+button.provider svg { flex: none; width: var(--icon-size); height: var(--icon-size); }
 
 /* Tailscale off on this phone: one line and its app (ConnectStart.tsx TailscalePanel) */
 .off { display: flex; flex-direction: column; gap: var(--space-3); }
 .off .note { text-align: start; }
 
-/* a list of PCs: RelayShell.css .my-pcs-list and .my-pc, one card, rows divided by a hairline, Forget or Manage in a cell of
+/* a list of PCs: RelayShell.css .my-pcs-list and .my-pc, cards in a well, what is done with a PC in a cell of
    its own beside the row's open button so a tap on the one never lands on the other */
 ul { margin: 0; padding: 0; list-style: none; }
-.pc-list {
-  overflow: hidden;
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-}
-.pc-list > li { display: flex; align-items: center; }
-.pc-list > li + li { border-top: var(--hairline) solid var(--border); }
+.pc-list { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--radius-lg); background: var(--bg-well); }
+.pc-list > li { display: flex; align-items: center; border: var(--hairline) solid var(--border); border-radius: var(--radius-cta); background: var(--bg-panel); }
 .pc-list .pc-open {
   display: grid;
   flex: 1;
@@ -365,19 +365,21 @@ ul { margin: 0; padding: 0; list-style: none; }
 .pc-open > .chevron { grid-area: chevron; width: var(--icon-size); height: var(--icon-size); }
 .pc-sub { display: flex; grid-area: meta; align-items: center; gap: var(--space-2); min-width: 0; }
 /* RelayShell.css .phone-pc-tag, .my-pc-address */
-.pc-tag { flex: none; padding: 0 var(--space-1); border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); color: var(--text-dim); font-size: var(--fs-xs); }
+.pc-tag { flex: none; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--bg-hover); color: var(--text-dim); font-size: var(--fs-xs); }
 .pc-address { min-width: 0; overflow: hidden; color: var(--text-dim); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 /* RelayShell.css .my-pc-state[data-pc-state="in-use"]: the PC this screen was opened from, on the accent's tint */
 .pc-on { grid-area: state; flex: none; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--accent-tint); color: var(--accent); font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
 /* RelayShell.css .my-pc > .phone-pc-forget */
-.pc-list > li > button.ghost { flex: none; min-width: 4.5em; margin-inline-end: var(--space-2); padding: 0 var(--space-2); }
+.pc-list > li > button.more { flex: none; width: var(--touch-target); margin-inline-end: var(--space-1); padding: 0; font-size: var(--fs-lg); }
 /* a PC an SSH PC knows, with Add */
 .pc-list > li > .way-text { padding: var(--space-3) var(--space-4); }
 .pc-list > li > button.primary { flex: none; margin-inline-end: var(--space-3); }
 
 /* Manage under an SSH PC of the list (connect.js managePanel) */
-.pc-list > li.manage-row { display: block; padding: 0 var(--space-4) var(--space-4); border-top: 0; }
-.manage { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.pc-list > li.manage-row { display: block; padding: var(--space-3); }
+.manage-row > .actions { display: flex; }
+.manage-row > .actions > button { flex: 1; }
+.manage { display: flex; flex-direction: column; gap: var(--space-2); }
 .manage p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .manage p.key { color: var(--text-dim); font: var(--fs-xs) / var(--lh-base) var(--font-mono); }
 .manage .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

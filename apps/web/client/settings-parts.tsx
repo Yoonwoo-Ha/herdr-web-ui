@@ -25,21 +25,23 @@ const textOf = (node: ReactNode): string => typeof node === "string" || typeof n
 export const says = (words: readonly string[], ...texts: ReactNode[]): boolean => { const text = folded(textOf(texts)); return words.every((word) => text.includes(word)); };
 
 /** `group`: by what a link leads to it (earlier-link.ts). */
-export const Card = ({ title, note, group, children }: { title?: string | undefined; note?: ReactNode; group?: string; children: ReactNode }) => {
+/** `count` and `tools` stand beside the title: how many there are, and what is done with all of them. */
+export const Card = ({ title, note, group, count, tools, children }: { title?: string | undefined; note?: ReactNode; group?: string; count?: number | undefined; tools?: ReactNode; children: ReactNode }) => {
   const words = useContext(Sought), found = title !== undefined && words.length > 0 && says(words, title);
-  return <section data-group={group} data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>}{note && <p className="px-4.25 text-xs text-dim">{note}</p>}<div className={`${CARD} empty:hidden`}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
+  return <section data-group={group} data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && ((count === undefined && !tools) || words.length > 0 ? <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>
+    : <div className="flex min-h-8.5 items-center gap-2 pr-1.5 pl-4.25 touch:min-h-11"><h2 className="text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>{count !== undefined && <span className="rounded-full bg-key px-2 py-0.5 text-2xs font-medium text-dim tabular-nums">{count}</span>}{tools && <div className="ml-auto flex items-center">{tools}</div>}</div>)}{note && <p className="px-4.25 text-xs text-dim">{note}</p>}<div className={`${CARD} empty:hidden`}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
 };
 /** Why nothing can be changed on this page of a PC just now. One that is only on its way is not said to be out of reach, and `gone` is said of one that does not answer. `itself`: what stands for a name that is not known yet. */
 export const Unreached = ({ pc: { connection, brief, name }, gone, itself }: { pc: PcView; gone: (pc: string) => string; itself: string }) => connection !== "live" && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">
   {brief || connection === "connecting" ? t.connection.connecting : connection === "update" || connection === "refused" ? `${name || itself}: ${t.connection[connection]}` : gone(name || itself)}</p>;
 /** What few look for. A search finds it like the rest. */
-export function Fold({ title, open = false, group, children }: { title: string; /** How it stands before somebody presses it. */ open?: boolean; group?: string | undefined; children: ReactNode }) {
+export function Fold({ title, brief, open = false, group, children }: { title: string; /** What stands in it, in a few words, while it is closed. */ brief?: ReactNode; /** How it stands before somebody presses it. */ open?: boolean; group?: string | undefined; children: ReactNode }) {
   const w = useContext(Words), all = useRef<HTMLDivElement>(null), [changed, setChanged] = useState(0);
   // as many as one could undo; the rows know
   useEffect(() => setChanged(all.current?.querySelectorAll("[data-changed]").length ?? 0));
   return useContext(Sought).length > 0 ? <>{children}</> : <details className="group outline-none" data-group={group} tabIndex={-1} open={open}>
     {/* a window that can be pulled down takes the press of a mouse for that, but on a button */}
-    <summary data-base-ui-swipe-ignore="" className="flex min-h-8.5 cursor-pointer list-none items-center gap-2 rounded-md px-4.25 text-sm font-semibold text-dim hover:text-strong touch:min-h-11 [&::-webkit-details-marker]:hidden"><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{changed > 0 && w && <span className="ml-auto text-xs font-medium text-accent">{w.changed(changed)}</span>}</summary>
+    <summary data-base-ui-swipe-ignore="" className={`flex cursor-pointer list-none items-center gap-2 px-4.25 text-sm font-semibold hover:text-strong [&::-webkit-details-marker]:hidden ${brief ? "min-h-11 rounded-lg border border-hair bg-frame py-1.5 text-strong shadow-edge" : "min-h-8.5 rounded-md text-dim touch:min-h-11"}`}><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{brief && <span className="ml-auto min-w-0 text-right text-xs font-normal text-dim tabular-nums group-open:hidden">{brief}</span>}{changed > 0 && w && <span className={`${brief ? "flex-none group-open:ml-auto" : "ml-auto"} text-xs font-medium text-accent`}>{w.changed(changed)}</span>}</summary>
     <div ref={all} className="flex flex-col gap-5 pt-3">{children}</div>
   </details>;
 }
@@ -146,7 +148,7 @@ export const Chip = ({ icon: Icon, label, on, disabled = false, onClick }: { ico
 export const Chips = ({ children }: { children: ReactNode }) => <div className="flex min-w-0 flex-wrap justify-end gap-2 touch:gap-3 sheet:justify-start">{children}</div>;
 
 export const Badge = ({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "done" | "warn" | undefined; children: ReactNode }) => (
-  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-medium ${tone === "accent" ? "bg-accent-soft text-accent" : tone === "done" ? "bg-done-soft text-done" : tone === "warn" ? "bg-notice-soft text-notice" : "bg-raised text-dim"}`}>{children}</span>
+  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-medium ${tone === "accent" ? "bg-accent-soft text-accent" : tone === "done" ? "bg-done-soft text-done" : tone === "warn" ? "bg-notice-soft text-notice" : "bg-key text-dim"}`}>{children}</span>
 );
 
 export const AlertBox = ({ message, retryLabel, disabled, onRetry }: { message: string; retryLabel?: string | undefined; disabled?: boolean | undefined; onRetry?: (() => void) | undefined }) => (

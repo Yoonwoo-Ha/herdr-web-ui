@@ -4,9 +4,25 @@ import { copy } from "./copy.ts";
 import { SMALL } from "./parts.tsx";
 import { recall, remember } from "./remember.ts";
 import { dw } from "./settings-devices-words.ts";
-import { BTN, BTN_PRIMARY } from "./settings-parts.tsx";
+import { BTN, BTN_PRIMARY, readError } from "./settings-parts.tsx";
 import { ACCOUNT, fetch, SERVED } from "./way.ts";
 import { language, t } from "./words.ts";
+
+export interface PairedDevice {
+  id: string; label: string; role: "drive" | "watch"; created_at: string; last_seen_at: string | null; current: boolean;
+  via_relay?: true; through_account?: true; not_me_waiting?: true; remote_revoke?: "allowed" | "older" | "unorderable" | "read_only";
+  connection?: { route: "lan" | "tailscale" | "relay"; rtt_ms: number | null };
+}
+export interface PairingCode { code: string; expires_at: string }
+
+export const MUTATE_HEADERS = { "content-type": "application/json", "x-herdr-machine": "1" };
+export const MACHINE_HEADERS = { "content-type": "application/json", "x-herdr-machine": "1", "x-herdr-update": "1" };
+export const UPDATE_HEADERS = { "content-type": "application/json", "x-herdr-update": "1" };
+/** Why the PC did not, in its words. One that takes devices through its account alone gives no code to any page. */
+export const whyNot = async (r: Response, fallback: string): Promise<string> => { const { code, message } = await readError(r, fallback); return code === "machine_profile" ? dw.devices.machineProfile : message; };
+/** What this window made and the PC still takes, by the name the PC knows it by: with that it ends this one alone, and never a newer one of another window. */
+export type Held = { code: string } | { id: string };
+export const endAtPc = (address: string, what: Held): Promise<Response> => fetch(`${address}/api/devices/pair/cancel`, { method: "POST", keepalive: true, headers: MUTATE_HEADERS, body: JSON.stringify(what) });
 
 export interface RelayStatus {
   phase: "off" | "connecting" | "online" | "error"; blocked: "serve_only" | "identity_unreadable" | null; error: string | null; sessions: number; direct?: { on: boolean };
@@ -34,15 +50,24 @@ export function phoneAddress(access: Access | null | undefined, page: Pick<Locat
   if (own !== null && page.protocol === "https:") return own;
   return access === undefined ? undefined : access?.tailscale?.serving_url || own;
 }
+/** The six digits that a link through the relay carries: the PC takes them from whoever types them at its address too. Nothing where the link has none that can be read. */
+export function codeOf(link: string): string | null {
+  try {
+    const text = atob(/#offer=([\w-]+)$/.exec(link)![1]!.replaceAll("-", "+").replaceAll("_", "/")), { code } = JSON.parse(text) as { code?: unknown };
+    return typeof code === "string" && /^\d{6}$/.test(code) ? code : null;
+  } catch { return null; }
+}
+/** Its name without what stands around it; nothing where it is none. */
+export const hostOf = (address: string | undefined): string => { try { return new URL(address ?? "").host; } catch { return ""; } };
 /** Tailscale is one step from giving this PC such an address. */
 export const isStep = (access: Access | null | undefined): boolean => { const it = access?.tailscale; return it !== undefined && !it.serving_url && (it.state !== "running" || Boolean(it.serve_command)); };
 
 const STEP_MS = 3000;
 /** What Tailscale has, asked again while a step of it stands here (`watched`): who turns it on elsewhere finds the next one. */
-export function useAccess(at: string, watched: boolean): [Access | null | undefined, (access: Access) => void] {
+export function useAccess(at: string, watched: boolean, isLive = true): [Access | null | undefined, (access: Access) => void] {
   const [access, setAccess] = useState<Access | null>();
   const ask = useCallback(async (): Promise<Access | null> => { try { const r = await fetch(`${at}/api/access`, { cache: "no-store" }); return r.ok ? await r.json() as Access : null; } catch { return null; } }, [at]);
-  useEffect(() => { let live = true; void ask().then((told) => { if (live) setAccess(told); }); return () => { live = false; }; }, [ask]);
+  useEffect(() => { if (!isLive) return; let live = true; void ask().then((told) => { if (live) setAccess(told); }); return () => { live = false; }; }, [ask, isLive]);
   useEffect(() => {
     if (!watched) return;
     let live = true;

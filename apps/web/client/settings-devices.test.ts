@@ -4,7 +4,7 @@ import type { Access, RelayStatus } from "./settings-connect.tsx";
 // they belong to a browser: what they read of one while they load
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })), window: globalThis });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-const { isStep, phoneAddress, relayText } = await import("./settings-connect.tsx"), { dw } = await import("./settings-devices-words.ts"), { formatBytes, formatCountdown, pcApi } = await import("./settings-parts.tsx");
+const { codeOf, isStep, phoneAddress, relayText } = await import("./settings-connect.tsx"), { dw } = await import("./settings-devices-words.ts"), { formatBytes, formatCountdown, pcApi } = await import("./settings-parts.tsx");
 
 it("formats byte counts, countdowns, and local/remote API paths", () => {
   expect(formatBytes(0)).toBe("0 B");
@@ -57,4 +57,11 @@ it("says what the relay does, and why it does not let this PC in", () => {
   expect(relayText(relay({ phase: "online", sessions: 2, ...pass("no_account", false, "missing", "2027-03-01T00:00:00Z") }))).toMatch(/2027/);
   expect(relayText(relay({ phase: "online", sessions: 2, ...pass("no_account", false, null) }))).toBe(dw.devices.relayOnline(2));
   expect(relayText(relay({ phase: "online", sessions: 2, ...pass("ok", false, "ok", "2027-03-01T00:00:00Z") }))).toBe(dw.devices.relayOnline(2));
+});
+
+it("reads the six digits of a link through the relay, and nothing out of any other", () => {
+  const link = (text: string): string => `https://app.ovis.sh/s/${"0".repeat(32)}/#offer=${Buffer.from(text).toString("base64url")}`;
+  // with signs that base64url writes in its own way
+  expect(codeOf(link(JSON.stringify({ v: 1, name: "??>>~~ÿ", code: "482910" })))).toBe("482910");
+  for (const none of [link(JSON.stringify({ v: 1 })), link(JSON.stringify({ code: "48291" })), link(JSON.stringify({ code: 482910 })), link("no such thing"), link("null"), "https://app.ovis.sh/s/x/#offer=%", "https://pc.example.com/?pair=482910", ""]) expect(codeOf(none)).toBeNull();
 });

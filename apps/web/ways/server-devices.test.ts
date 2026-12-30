@@ -69,9 +69,11 @@ it("takes only the addresses that the real host takes, ends the named code alone
   const start = async () => await (await ask(pcs, "/api/devices/pair/start", { method: "POST", headers: machine, body: "{}" })).json() as { code: string };
   const link = async (headers = {}) => await (await ask(pcs, "/api/relay/offer", { method: "POST", headers: { ...update, ...headers } })).json() as { url: string; pairing: { id: string } };
   const cancelled = async (body: object) => ((await (await ask(pcs, "/api/devices/pair/cancel", { method: "POST", headers: machine, body: JSON.stringify(body) })).json()) as { cancelled: boolean }).cancelled;
+  /** The code that a link carries, as whoever scans it reads it. */
+  const inLink = (url: string): string => (JSON.parse(Buffer.from(url.split("#offer=")[1]!, "base64url").toString()) as { code: string }).code;
   const { code } = await start(), carried = await link(), fresh = await link({ "x-ovis-pairing": "new" });
-  expect(carried.url).toContain(code);
-  expect(fresh.url).not.toContain(code);
+  expect(inLink(carried.url)).toBe(code);
+  expect(inLink(fresh.url)).not.toBe(code);
   expect([await cancelled({ code }), await cancelled({ id: carried.pairing.id }), await cancelled({ id: fresh.pairing.id }), own.dev.pendingCode]).toEqual([false, false, true, null]);
 
   own.dev.machineProfile = true;

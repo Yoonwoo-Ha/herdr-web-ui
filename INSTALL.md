@@ -188,7 +188,7 @@ address is open to anyone who reaches it; the server warns on startup. A token s
 plain `http://` is readable by anyone on the network path: prefer HTTPS (Tailscale or a
 TLS-terminating proxy) for any address others can reach.
 
-Other PCs are added in Ovis (Settings → PCs & devices → **Add a connection**), not by an install step here.
+Other PCs are added in Ovis (Settings → PCs & devices → **Connect**), not by an install step here.
 
 The other settings (`HOST`, `PORT`, `HERDR_SOCKET`, `OVIS_STATE_DIR` and the rest) are in the
 [user guide](docs/guide.md#configuration). Keep `OVIS_STATE_DIR` (`~/.config/ovis`) across reinstalls:

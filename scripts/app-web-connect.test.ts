@@ -112,10 +112,23 @@ describe("standing in for the hosted screen (a hosted-home build)", () => {
     const rows = await page.locator("#pcs > li:not(.manage-row) .pc-name").allTextContents();
     expect(rows).toEqual(["Studio PC", "desk", "192.168.0.12:7421", "me@studio"]);
     expect(await page.locator("#pcs .pc-tag").allTextContents()).toEqual(["Relay", "Tailscale", "Address", "SSH"]);
-    // Forget where it is today, Manage on the SSH PC
-    expect(await page.getByRole("button", { name: "Forget desk", exact: true }).count()).toBe(1);
-    expect(await page.getByRole("button", { name: "Forget Studio PC", exact: true }).count()).toBe(1);
+    // Forget stands behind the three points of a PC, where no tap for the PC lands on it, and so does Manage of the SSH PC
+    expect(await page.getByRole("button", { name: "Forget desk", exact: true }).count()).toBe(0);
+    for (const name of ["desk", "Studio PC"]) {
+      await page.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
+      expect(await page.getByRole("button", { name: `Forget ${name}`, exact: true }).count()).toBe(1);
+    }
+    expect(await called("HerdrShell.forget", () => page.getByRole("button", { name: "Forget desk", exact: true }).click())).toContain('"url":"https://desk.example.ts.net"');
     expect(await page.getByRole("button", { name: "Manage me@studio", exact: true }).count()).toBe(1);
+  });
+
+  test.skipIf(noBrowser)("names the three points of a PC by what stands behind them: Manage over SSH, Actions for any other, in Korean too", async () => {
+    for (const [locale, names] of [["en-US", ["Actions for Studio PC", "Actions for desk", "Actions for 192.168.0.12:7421", "Actions for not an address", "Manage me@studio"]], ["ko-KR", ["Studio PC 작업", "desk 작업", "192.168.0.12:7421 작업", "not an address 작업", "me@studio 관리"]]] as const) {
+      await chooser([SCOPE, "https://desk.example.ts.net", "http://192.168.0.12:7421", "not an address", SSH_PC.origin], { state: { names: { [SCOPE]: "Studio PC" } }, ssh: [SSH_PC], locale });
+      await page.locator("#pcs li").first().waitFor({ timeout: 5_000 });
+      expect(await page.locator("#pcs > li > button.more").evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))).toEqual([...names]);
+      await page.close();
+    }
   });
 
   test.skipIf(noBrowser)("says it cannot reach the internet, and Try again asks for the hosted screen", async () => {
@@ -132,7 +145,7 @@ describe("standing in for the hosted screen (a hosted-home build)", () => {
     await page.locator("#offline").waitFor({ state: "visible", timeout: 5_000 });
     expect(await page.locator("#offline-title").textContent()).toBe("인터넷에 연결할 수 없어요");
     expect(await page.locator("#try-home").textContent()).toBe("다시 시도");
-    expect(await page.locator("#direct-label").textContent()).toBe("주소로 직접 연결");
+    expect(await page.locator("#direct-label").textContent()).toBe("주소");
     expect(await page.locator("#ssh-way .way-title").textContent()).toBe("SSH로 연결");
   });
 
@@ -154,7 +167,7 @@ describe("standing in for the hosted screen (a hosted-home build)", () => {
   test.skipIf(noBrowser)("keeps the scan of a QR code, which works on a home network with no internet", async () => {
     await chooser([], { state: { fallback: true } });
     expect(await page.locator("[data-scan]").count()).toBe(1);
-    expect(await page.locator("[data-scan] .way-title").textContent()).toBe("Scan a QR code");
+    expect(await page.locator("[data-scan] .way-title").textContent()).toBe("Scan QR");
   });
 
   test.skipIf(noBrowser)("leads its SSH row to the SSH field, which opens the SSH setup with the login typed", async () => {

@@ -56,7 +56,9 @@ describe("the connect tabs (a bundled-home build)", () => {
 
   it("offer QR scanning on both the relay and Tailscale tabs", () => {
     const relay = panel("relay");
-    expect(relay).toMatch(/<button type="button" class="way" data-scan>[\s\S]*?data-ko="PC 화면의 QR 찍기">Scan the QR on the PC's screen</);
+    expect(relay).toMatch(/<button type="button" class="primary wide scan" data-scan>[\s\S]*?data-ko="QR 스캔">Scan QR</);
+    // it leads, and the sign-ins stand under it
+    expect(relay.indexOf("data-scan")).toBeLessThan(relay.indexOf("data-provider"));
     expect(panel("tailscale")).toContain("data-scan>");
   });
 
@@ -72,7 +74,7 @@ describe("the connect tabs (a bundled-home build)", () => {
   });
 
   it("ends each tab in exactly one list of the PCs this phone is on, under the tab's controls", () => {
-    const heading = 'data-ko="이 폰이 연결한 PC">PCs this phone is on</h2>';
+    const heading = 'data-ko="내 PC">Your PCs</h2>';
     for (const [tab, list, last] of [["relay", 'id="relay-pcs"', "data-scan"], ["tailscale", 'id="tailnet"', "data-scan"], ["ssh", 'id="ssh-pcs"', 'id="web-address"']] as const) {
       const shown = panel(tab);
       expect(shown.split(heading).length - 1).toBe(1);
@@ -99,7 +101,7 @@ describe("the one column (a hosted-home build, where the hosted screen did not l
     const order = ['id="offline"', 'id="try-home"', 'id="direct-label"', 'id="web-address"', "data-scan", 'id="ssh-way"', 'id="address"', 'id="known-pcs"', 'id="pcs"'];
     for (const needle of order) expect([needle, at(needle)]).not.toEqual([needle, -1]);
     expect(order.map(at)).toEqual([...order.map(at)].sort((a: number, b: number) => a - b));
-    expect(page).toMatch(/id="direct-label"[^>]*data-ko="주소로 직접 연결">Connect by address</);
+    expect(page).toMatch(/id="direct-label"[^>]*data-ko="주소">Address</);
     expect(page).toMatch(/id="offline-title"[^>]*data-ko="인터넷에 연결할 수 없어요"[^>]*>Can't connect to the internet</);
     expect(page.split('class="pc-list"').length - 1).toBe(2);
   });
@@ -153,12 +155,12 @@ describe("the app's own words", () => {
   const texts = ["web/*.html", "web/*.js", "store/*.md", "ios/App/App/Info.plist", "ios/App/App/*.lproj/*.strings", "android/app/src/main/res/values*/*.xml"]
     .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: app })]);
 
-  it("name the PC's screen the settings have: Settings → PCs & devices → Add a connection", () => {
+  it("name the PC's screen the settings have: Settings → PCs & devices → Connect", () => {
     expect(texts.length).toBeGreaterThan(5);
     const stale = texts.filter((file) => /Phone (&|&amp;|and) devices|폰 및 기기|Devices and PCs|기기와 PC/.test(readFileSync(join(app, file), "utf8")));
     expect(stale).toEqual([]);
-    expect(readFileSync(join(app, "ios/App/App/Info.plist"), "utf8")).toContain("Settings → PCs &amp; devices → Add a connection");
-    expect(readFileSync(join(app, "ios/App/App/ko.lproj/InfoPlist.strings"), "utf8")).toContain("설정 → PC와 기기 → 연결 추가");
+    expect(readFileSync(join(app, "ios/App/App/Info.plist"), "utf8")).toContain("Settings → PCs &amp; devices → Connect");
+    expect(readFileSync(join(app, "ios/App/App/ko.lproj/InfoPlist.strings"), "utf8")).toContain("설정 → PC와 기기 → 연결");
   });
 
   it("say PC, not machine, in Korean", () => {
@@ -526,7 +528,7 @@ describe("a saved PC", () => {
 describe("why an address did not open, word for word", () => {
   const TAILSCALE = " If Tailscale is off on this phone, turn it on.";
   const PHONE_ITSELF = " On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.";
-  const PLACE = "Settings → PCs & devices → Add a connection";
+  const PLACE = "Settings → PCs & devices → Connect";
   const phoneSays = (text: string, code: string | undefined, message: string | undefined = "x"): string => openFailure(new URL(text), code, message);
   const says = (text: string, code: string, said: string, message?: string) => { expect([text, code, phoneSays(text, code, message)]).toEqual([text, code, said.replace("PLACE", PLACE)]); };
   const LAN = "http://192.168.0.10:7317", TAILNET = "https://desk.tail1234.ts.net", LOCAL = "http://localhost:7317", PUBLIC = "https://ovis.example.com";

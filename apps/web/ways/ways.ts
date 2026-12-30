@@ -20587,6 +20587,15 @@ async function standsAt(page: Page, group: string): Promise<void> {
 export const box = (page: Page): Locator => page.locator(".composer textarea");
 /** As if somebody had turned on in today's settings what stands over the message box. */
 const offers = (page: Page): Promise<unknown> => page.addInitScript(`localStorage.setItem("ovis:settings", '{"showQuickReplies":true,"suggestionChip":true}')`);
+/** Picks what a device or a PC of the settings has behind its three points: a menu for a mouse, a sheet from below on a phone. */
+export async function acts(page: Page, name: string, what: string): Promise<void> {
+  await page.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
+  const one = page.getByRole("menuitem", { name: what, exact: true }).or(page.getByRole("dialog", { name: `Actions for ${name}` }).getByRole("button", { name: what, exact: true }));
+  await see(one);
+  // what comes up from below chooses nothing under a finger that is still on its way
+  if (page.viewportSize()!.width <= 768) await Bun.sleep(650);
+  await one.click();
+}
 export const see = (what: Locator): Promise<void> => what.first().waitFor({ state: "visible" });
 export const gone = (what: Locator): Promise<void> => what.first().waitFor({ state: "hidden" });
 /** Who is to work there, chosen from the list of the form of new work. */

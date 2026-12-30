@@ -2,6 +2,7 @@ import { Laptop, Smartphone, UserRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAsks, wantSignIn } from "./asks.ts";
 import { useStands } from "./later.ts";
+import { ProviderIcon } from "./provider-icon.tsx";
 import { PROVIDERS, w } from "./settings-account-words.ts";
 import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Found, Row } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
@@ -19,8 +20,8 @@ type Why = keyof typeof w.why | "relay_off";
 type Waits = Exclude<Awaited<ReturnType<NonNullable<SignedIn["addThisPc"]>>>, string>;
 type Asks = { title: string; text: string; yes: string; act: () => Promise<AccountRefusal | null>; /** What is said once it is done, and where somebody else is signed in by then. */ done?: string; other?: string };
 
-/** The buttons that sign in, and what is to be done meanwhile. `again`: somebody is signed in already, and only for too long. */
-export function SignInWays({ of, done, again = false }: { of: Account; done: () => void; again?: boolean }) {
+/** The buttons that sign in, and what is to be done meanwhile. None of them leads: what does is on the page around them. */
+export function SignInWays({ of, done }: { of: Account; done: () => void }) {
   const [step, setStep] = useState<{ page: string | null; code: string | null } | null>(null), [said, setSaid] = useState(""), under = useRef<AbortController>(null);
   useEffect(() => () => under.current?.abort(), []);
   const begin = (way: string): void => {
@@ -45,7 +46,7 @@ export function SignInWays({ of, done, again = false }: { of: Account; done: () 
     </div>
   </div>;
   return <div className="flex flex-col gap-2 px-4 py-3">
-    <div className="flex flex-wrap gap-2">{of.ways.map((way, i) => <button key={way} type="button" className={i === 0 && !again ? BTN_PRIMARY : BTN} onClick={() => begin(way)}>{PROVIDERS[way] ? w.with(PROVIDERS[way]) : w.signIn}</button>)}</div>
+    <div className="grid w-full max-w-100 grid-cols-2 gap-2 rounded-xl bg-well p-2.5 shadow-sunk">{of.ways.map((way, i) => <button key={way} type="button" className={`${BTN} min-h-11! ${i === 0 || (i === of.ways.length - 1 && i % 2 === 1) ? "col-span-2" : ""}`} aria-label={PROVIDERS[way] ? w.with(PROVIDERS[way]) : w.signIn} onClick={() => begin(way)}><ProviderIcon of={way} />{PROVIDERS[way] ?? w.signIn}</button>)}</div>
     {said && <p role="alert" className="text-xs text-blocked">{said}</p>}
   </div>;
 }
@@ -155,7 +156,7 @@ export function AccountCard({ inAccount, changed: onChange, load = accountPage, 
       {who?.addThisPc && inAccount === null && <Row label={w.addThis} note={adds !== null && adds !== "busy" ? w.waits : undefined}><button type="button" className={BTN_PRIMARY} disabled={adds !== null} onClick={() => void add()}>{adds === "busy" ? w.adding : w.add}</button></Row>}
       {said && (!who || who.as === said.was || said.other) && <p role="status" className="px-4 py-2 text-xs text-text">{who && who.as !== said.was ? said.other : said.done}</p>}
       {why && <p role="alert" className="px-4 py-2 text-xs text-blocked">{why === "relay_off" ? w.relayOff : w.why[why]}{why === "in_use" && <> <a className="underline" href={IN_USE} target="_blank" rel="noopener noreferrer">{w.how}</a></>}</p>}
-      {(!who || again) && <SignInWays of={of} again={again} done={() => { setWhy(null); setSaid(null); wantSignIn(false); void look(); }} />}
+      {(!who || again) && <SignInWays of={of} done={() => { setWhy(null); setSaid(null); wantSignIn(false); void look(); }} />}
     </Card>
     {who && (lists === "failed" ? <Card><AlertBox message={w.failed} retryLabel={w.again} onRetry={() => void look()} /></Card> : <>
       {isOlder && lists !== null && <Card><AlertBox message={w.failed} retryLabel={w.again} onRetry={() => void look()} /></Card>}

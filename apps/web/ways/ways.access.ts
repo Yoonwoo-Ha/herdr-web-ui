@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright-core";
 import type { Limit, Pane, Pc } from "../../../packages/wire/v1.ts";
 import type { MockPairedDevice } from "./server-devices.ts";
 import type { ScriptedPc } from "./server.ts";
-import { gone, see, tap, until, type Ways } from "./ways.ts";
+import { acts, gone, see, tap, until, type Ways } from "./ways.ts";
 
 const DESKTOP = { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 const device = (id: number, label: string, more: Partial<MockPairedDevice> = {}): MockPairedDevice =>
@@ -24,7 +24,7 @@ function askedOfRelay(page: Page): string[] {
   page.on("request", (request) => { const { pathname } = new URL(request.url()); if (request.method() === "POST" && pathname.startsWith("/api/relay/")) all.push(pathname.slice("/api/relay/".length)); });
   return all;
 }
-const more = async (page: Page): Promise<void> => { await page.getByText("More settings").click(); await see(page.getByText("Remote action log")); };
+const more = async (page: Page): Promise<void> => { await page.locator("summary", { hasText: "More" }).click(); await see(page.getByText("Remote action log")); };
 const row = (page: Page, name: string): Locator => page.locator("[data-row]").filter({ hasText: name });
 /** A PC that is reached through the relay, by whoever sits at it. */
 const online = (pc: ScriptedPc, sessions = 0): void => { pc.gone("question:q1"); pc.dev.relayStatus = { phase: "online", blocked: null, error: null, sessions, direct: { on: false } }; };
@@ -35,7 +35,7 @@ export const ACCESS_WAYS: Ways = {
     const sent = asked(page, "POST", /\/revoke-all$/), sure = page.getByRole("alertdialog"), all = page.getByRole("button", { name: "Revoke all" }), yes = sure.getByRole("button", { name: "Revoke all" });
     await open("/settings/devices");
     await see(page.getByText("Old phone"));
-    await page.getByText("More settings").click();
+    await page.locator("summary", { hasText: "More" }).click();
     await all.click();
     // whoever presses Enter without reading revokes nothing
     await has(sure.getByRole("button", { name: "Cancel" }));
@@ -60,11 +60,11 @@ export const ACCESS_WAYS: Ways = {
     pc.dev.devices = [device(3, "Galaxy S25", { through_account: true }), device(4, "Office PC", { through_account: true })];
     await open("/settings/devices");
     await see(page.getByText("Galaxy S25"));
-    equal(await page.getByText("Through your account").count(), 2);
-    await page.getByText("More settings").click();
+    equal(await page.getByText("Account", { exact: true }).filter({ visible: true }).count(), 3);
+    await page.locator("summary", { hasText: "More" }).click();
     await see(page.getByText("Remote action log"));
     equal(await page.getByRole("button", { name: "Revoke all" }).count(), 0);
-    await page.getByRole("button", { name: "Remove Galaxy S25 from this PC" }).click();
+    await acts(page, "Galaxy S25", "Remove");
     await see(page.getByRole("alertdialog").getByText("It stays in your account and on your other PCs."));
   } },
 
@@ -72,7 +72,7 @@ export const ACCESS_WAYS: Ways = {
     paired(pc);
     const sent = asked(page, "DELETE", /^\/(?:api\/auth|v1\/alerts)$/), sure = page.getByRole("alertdialog"), out = page.getByRole("button", { name: "Sign out of this PC" });
     await open("/settings/devices");
-    await page.getByText("More settings").click();
+    await page.locator("summary", { hasText: "More" }).click();
     for (const no of [() => sure.getByRole("button", { name: "Cancel" }).click(), () => page.keyboard.press("Escape")]) {
       await out.click();
       await has(sure.getByRole("button", { name: "Cancel" }));
@@ -124,11 +124,11 @@ export const ACCESS_WAYS: Ways = {
 
   "a PC is removed only by a yes, once however often that is pressed, and stays with the reason where it was refused": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    const sent = asked(page, "DELETE", /^\/api\/machines\//), sure = page.getByRole("alertdialog"), yes = sure.getByRole("button", { name: "Remove PC" }), remove = page.getByRole("button", { name: "Remove PC 맥미니" });
+    const sent = asked(page, "DELETE", /^\/api\/machines\//), sure = page.getByRole("alertdialog"), yes = sure.getByRole("button", { name: "Remove PC" }), remove = { click: (): Promise<void> => acts(page, "맥미니", "Remove PC") };
     const go = pc.hold(/^\/api\/machines\/mini$/);
     await open("/settings/devices");
     // on a busy runner this page alone takes up to ten seconds, and a press has to have its own
-    await remove.waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Actions for 맥미니" }).waitFor({ timeout: 30_000 });
     await remove.click();
     await sure.getByRole("button", { name: "Cancel" }).click();
     await gone(sure);
@@ -152,7 +152,7 @@ export const ACCESS_WAYS: Ways = {
     // the second one is not here any more, and counts for none
     await page.addInitScript(() => { if (!localStorage.getItem("ovis:hidden-pcs")) localStorage.setItem("ovis:hidden-pcs", '["mini","gone-long-ago"]'); });
     await open("/settings/devices");
-    await page.getByText("More settings").click();
+    await page.locator("summary", { hasText: "More" }).click();
     const shows = (name: string): Locator => page.getByRole("switch", { name: `Show ${name} in sidebar` }), all = page.getByRole("switch", { name: /^Show .+ in sidebar$/ });
     await see(shows("맥미니"));
     equal(await shows("맥미니").getAttribute("aria-checked"), "false");
@@ -175,7 +175,7 @@ export const ACCESS_WAYS: Ways = {
     const sheet = page.getByRole("dialog", { name: "Settings", exact: true });
     await see(sheet);
     await sheet.getByRole("link", { name: "PCs & devices" }).click();
-    await sheet.getByText("More settings").click();
+    await sheet.locator("summary", { hasText: "More" }).click();
     await sheet.getByRole("switch", { name: "Show 맥미니 in sidebar" }).click();
     await until(async () => await page.evaluate(() => localStorage.getItem("ovis:hidden-pcs")) === '["mini"]');
     if (await sheet.isVisible()) await sheet.getByRole("button", { name: "Close settings" }).click();
@@ -194,7 +194,7 @@ export const ACCESS_WAYS: Ways = {
     await open("/settings/devices");
     await see(row);
     // it is on its way still, and says so
-    const loading = page.getByText("Loading…", { exact: true }).first(), account = page.getByText("0123456789ab");
+    const loading = page.locator("[data-account-row]").getByText("…", { exact: true }).filter({ visible: true }), account = page.locator("[data-account-row]").getByText("GitHub", { exact: true }).filter({ visible: true });
     await see(loading);
     equal(await account.count(), 0);
     const before = await top();
@@ -207,7 +207,7 @@ export const ACCESS_WAYS: Ways = {
     paired(pc);
     const ends: Record<string, { is: object; says: Locator }> = {}, account = page.locator("[data-account-row]"), leads = account.locator("a:visible"), alert = account.getByRole("alert");
     const none = { accountId: null, accountProvider: null, accountStrict: null, accountFail: false };
-    Object.assign(ends, { in: { is: { ...none, accountId: "0123456789abcdef", accountProvider: "github" }, says: account.getByText("0123456789ab") }, out: { is: none, says: leads }, refused: { is: { ...none, accountStrict: "strict" }, says: alert }, away: { is: { ...none, accountFail: true }, says: alert } });
+    Object.assign(ends, { in: { is: { ...none, accountId: "0123456789abcdef", accountProvider: "github" }, says: account.getByText("GitHub", { exact: true }).filter({ visible: true }) }, out: { is: none, says: leads }, refused: { is: { ...none, accountStrict: "strict" }, says: alert }, away: { is: { ...none, accountFail: true }, says: alert } });
     // where the card of the devices stands in the page, in every frame
     await page.addInitScript((kept) => {
       localStorage.setItem("ovis:settings", kept);
@@ -316,18 +316,19 @@ export const ACCESS_WAYS: Ways = {
   "a relay that does not start says why, and is tried again from there": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.dev.relayStartError = "Could not start the relay.";
-    const sent = askedOfRelay(page), relay = page.getByRole("switch", { name: "Let this PC be reached from anywhere" });
+    const sent = askedOfRelay(page), relay = page.getByRole("switch", { name: "Let this PC be reached from anywhere", includeHidden: true });
     await open("/settings/devices");
     await more(page);
     await see(page.getByText("Off. Nothing goes through the relay."));
     await relay.click();
-    const alert = page.getByRole("alert").filter({ hasText: "Could not start the relay." });
+    const sure = page.getByRole("alertdialog"), alert = sure.getByRole("alert").filter({ hasText: "Could not start the relay." });
+    await sure.getByRole("button", { name: "Turn on" }).click();
     await see(alert);
     equal(await relay.getAttribute("aria-checked"), "false");
     pc.dev.relayStartError = null;
-    await alert.getByRole("button", { name: "Retry" }).click();
+    await sure.getByRole("button", { name: "Turn on" }).click();
     await see(page.getByText("Online · Incoming connections to this PC (0)"));
-    await gone(alert);
+    await gone(sure);
     deepEqual([await relay.getAttribute("aria-checked"), sent], ["true", ["start", "start"]]);
   } },
 
@@ -356,7 +357,7 @@ export const ACCESS_WAYS: Ways = {
     deepEqual([sent, pc.dev.relayNames], [["reset-identity", "reset-identity"], 1]);
     // whoever came by the old name is out, and so the PC is of its account: the page shows neither any more
     await gone(page.getByText("Phone of the relay"));
-    await gone(page.getByText("0123456789ab"));
+    await gone(page.locator("[data-account-row]").getByText("GitHub", { exact: true }).filter({ visible: true }));
     await see(page.getByText("Old phone"));
   } },
 
@@ -394,13 +395,13 @@ export const ACCESS_WAYS: Ways = {
     await open("/settings/devices");
     await see(page.getByText("Phone here"));
     const says = async (label: string): Promise<string> => (await row(page, label).first().innerText()).replaceAll("\n", " ");
-    ok((await says("Phone here")).includes("Connected to this PC now · Relay · 42 ms"), await says("Phone here"));
+    ok((await says("Phone here")).includes("Relay · 42 ms"), await says("Phone here"));
     const home = await says("Phone at home");
-    ok(home.includes("Connected to this PC now · Same network") && !home.includes(" ms"), home);
-    ok((await says("Phone that left")).includes("Offline · last seen 3h ago"), await says("Phone that left"));
+    ok(home.includes("Local") && !home.includes(" ms"), home);
+    ok((await says("Phone that left")).includes("Offline · 3h ago"), await says("Phone that left"));
     // a browser that is not on the relay may be open all the same
     const house = await says("Browser of the house");
-    ok(house.includes("Last seen 3h ago") && !house.includes("Offline"), house);
+    ok(house.includes("3h ago") && !house.includes("Offline"), house);
     await until(async () => await page.getByRole("button", { name: "Check now" }).count() === 1);
   } },
 };

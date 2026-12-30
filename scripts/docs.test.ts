@@ -130,7 +130,7 @@ describe("Settings paths in the docs", () => {
 
   it("knows a page of the app from a page it does not have", () => {
     const found = (line: string) => settingsPaths("x.md", line).length;
-    expect(found("Open **Settings → PCs & devices → Add a connection**.")).toBe(0);
+    expect(found("Open **Settings → PCs & devices → Connect**.")).toBe(0);
     expect(found("Open **Settings → Devices and PCs**.")).toBe(1);
     expect(found("<strong>Settings → Phone &amp; devices</strong>")).toBe(1);
     expect(found("Settings > Terminal > Key bar")).toBe(0);

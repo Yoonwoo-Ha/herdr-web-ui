@@ -525,9 +525,9 @@ async function rarest(scene: Scene): Promise<void> {
   } });
   await search.fill("");
   await goes(page, "/settings/devices");
-  const code = page.getByRole("dialog", { name: "Add a connection" });
-  await measure(scene, "a pairing code is made", () => pressed(code.getByRole("button", { name: "Get a pairing code" }), { where: "[role=dialog] output" }), { before: async () => {
-    await page.getByRole("button", { name: "Add a connection" }).click();
+  const code = page.getByRole("dialog", { name: "Connect", exact: true });
+  await measure(scene, "a pairing code is made", () => pressed(code.getByRole("button", { name: "Get code" }), { where: "[role=dialog] output" }), { before: async () => {
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
     await code.waitFor();
     await rests();
   }, after: () => closes(code) });

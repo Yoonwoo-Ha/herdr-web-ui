@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright-core";
 import type { Change, Pane, Pc, Workspace } from "../../../packages/wire/v1.ts";
 import { projectNextSettings } from "../../../packages/wire/preferences.ts";
 import type { ScriptedPc } from "./server.ts";
-import { enters, gone, openList, picks, see, tap, until, type Ways } from "./ways.ts";
+import { acts, enters, gone, openList, picks, see, tap, until, type Ways } from "./ways.ts";
 import { chosen, fingers, middle, typing } from "./ways.terminal.ts";
 
 const PC = { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } };
@@ -2211,7 +2211,7 @@ export const MENU_WAYS: Ways = {
       return page.getByRole("textbox", { name: "New file" });
     } },
     "a device": { at: "/settings/environments", find: async (page: Page) => {
-      await page.getByRole("button", { name: "Rename Old phone" }).click();
+      await acts(page, "Old phone", "Rename");
       return page.getByRole("textbox", { name: "Device name" });
     } },
     "a group of agents": { at: "/settings/experimental", find: async (page: Page) => {

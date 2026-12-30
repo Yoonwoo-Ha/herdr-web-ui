@@ -331,7 +331,8 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     pc.dev.devices = [{ id: "0000000000000001", label: "Chrome (Mac)", role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: "2026-12-20T00:00:00Z", current: true }];
     await open("/settings/devices");
-    await sheet(page).getByRole("button", { name: "Rename Chrome (Mac)" }).click();
+    await sheet(page).getByRole("button", { name: "Actions for Chrome · Mac" }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
     const name = sheet(page).getByRole("textbox", { name: "Device name" }), search = sheet(page).getByRole("searchbox", { name: "Search settings" });
     await name.fill("Desk");
     await search.fill("quick replies");
@@ -958,7 +959,7 @@ export const SETTINGS_WAYS: Ways = {
     await until(() => asked(/\/settings-devices-/));
     equal(asked(/\/face-/), false);
     devices();
-    await see(sheet(page).getByText("More settings"));
+    await see(sheet(page).locator("summary", { hasText: "More" }));
     await until(() => asked(/\/face-/));
     equal(await page.evaluate("globalThis.neverLate"), 1);
     await sheet(page).getByRole("button", { name: "Close settings" }).click();
@@ -990,7 +991,7 @@ export const SETTINGS_WAYS: Ways = {
   "Ovis is installed as an app from the settings, only where the browser offers it": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/settings/devices");
-    const install = sheet(page).getByRole("button", { name: "Install Ovis as an app" }), more = sheet(page).getByText("More settings");
+    const install = sheet(page).getByRole("button", { name: "Install Ovis as an app" }), more = sheet(page).locator("summary", { hasText: "More" });
     // on a busy runner the page of the settings comes late, and then little is left of one press for the press itself
     await see(more);
     await more.click();

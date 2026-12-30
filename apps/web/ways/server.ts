@@ -669,7 +669,7 @@ export class ScriptedPc {
     if (updated) { pcs().get(updated)!.updates += asked ? 1 : 0; return new Response(null, { status: asked ? 202 : 403 }); }
     const [, kept] = /^\/api\/machines\/([^/]+)$/.exec(pathname) ?? [];
     if (pathname.startsWith("/api/machines/") && request.method !== "GET" && request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
-    if (kept && kept !== "address") {
+    if (kept && kept !== "address" && kept !== "ssh-candidates") {
       const own = pcs().get("")!;
       if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
       if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page." } }, { status: 403 });
@@ -822,6 +822,8 @@ export class ScriptedPc {
         return target.runtimeMove === "fails" ? Response.json({ error: { code: "failed", message: "the PC did not look" } }, { status: 503 }) : Response.json(target.runtimeMove);
       }
       if (apiPath === "/api/health") {
+        await target.part(`${apiPath}${searchParams.size ? `?${searchParams}` : ""}`);
+        if (target.dev.healthFailed) return Response.json({ error: { code: "unavailable", message: "health unavailable" } }, { status: 503 });
         const pcEntity = target.entities.get("pc") as Pc | undefined, rt = (pcEntity?.runtime === "herdr-core" ? "herdr-core" : "herdr") as RuntimeName;
         const health: RuntimeHealth = target.runtimeHealth ?? { runtime: rt, herdr: { version: pcEntity?.version ?? "0.9.3", ...(rt === "herdr-core" ? { runtime: "herdr-core" as const } : {}) } };
         // as apps/host/routes/health-routes.ts: only an owner who drives the PC is told herdr_runtime and herdr_core, and nobody who asks for less

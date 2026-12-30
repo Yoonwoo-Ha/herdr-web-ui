@@ -134,13 +134,32 @@ const inNew = async (page: Page, id: string): Promise<void> => { await page.wait
 /** Nobody presses faster than they can read (useMeant). */
 const read = async (page: Page): Promise<void> => { await button(page, "Connect").waitFor(); await page.waitForFunction((from) => performance.now() - from > 900, await page.evaluate(() => performance.now())); };
 const until = async (said: Promise<void>, what: string): Promise<void> => { let late: ReturnType<typeof setTimeout> | undefined; try { await Promise.race([said, new Promise<never>((_, fail) => { late = setTimeout(() => { fail(new Error(`${what} did not come`)); }, 20_000); })]); } finally { clearTimeout(late); } };
+/** The field for a link or an address waits in a sheet, behind the last button of the page, and stays with what is said of it. */
+const field = (page: Page) => page.getByRole("dialog").getByRole("textbox", { name: "Link or address of a PC" });
+const opensField = async (page: Page): Promise<void> => { if (await field(page).count() === 0) await button(page, "Add PC").or(button(page, "Address · Link")).tap(); await field(page).waitFor(); };
+const types = async (page: Page, text: string): Promise<void> => { await opensField(page); await field(page).fill(text); await page.getByRole("dialog").getByRole("button", { name: "Connect", exact: true }).tap(); };
+/** What comes up from below chooses nothing under a finger until it has stood for half a second. */
+const stands = async (of: ReturnType<Page["getByRole"]>): Promise<void> => { await of.waitFor(); await of.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); })); };
+/** A PC is forgotten from the menu behind its three points. */
+const forgetting = async (page: Page, name: string): Promise<void> => { await button(page, `Actions for ${name}`).tap(); const menu = page.getByRole("dialog", { name: `Actions for ${name}` }); await stands(menu); await menu.getByRole("button", { name: "Forget", exact: true }).tap(); };
+/** Somebody is signed in: beside a list of PCs that is one small button, which leads to the account. */
+const signedIn = (page: Page): Promise<void> => button(page, "Manage account").waitFor();
+const signsOut = async (page: Page): Promise<void> => {
+  await signedIn(page);
+  if (await page.getByRole("heading", { name: "Your PCs" }).count() === 0) return button(page, "Sign out").tap();
+  await button(page, "Manage account").tap();
+  await button(page, "Sign out").tap();
+  const sure = page.getByRole("alertdialog", { name: "Sign out on this device?" });
+  await stands(sure);
+  await sure.getByRole("button", { name: "Sign out" }).tap();
+};
 const links = (offer: RelayOffer): string => encodeOffer(offer, APP);
 const enrolled = (pc: typeof desk): number => pc.devices.list(null).length;
 
 try {
   const phone = await device(), { page } = phone;
   await page.goto(`${APP}/`);
-  await page.getByRole("heading", { name: "Connect your PC" }).waitFor();
+  await page.getByRole("heading", { name: "Connect a PC" }).waitFor();
   const html = await (await fetch(`http://127.0.0.1:${now.port}/`)).text();
   assert.ok(html.includes('<div id="root"><div class="boot"></div></div>'), "the phone apps cover the page until that is gone");
   assert.ok(html.includes('<meta name="ovis-next" content="1" />'), "the worker keeps the screens of a PC only where the first page says that there are some");
@@ -156,7 +175,7 @@ try {
   await shot(page, "asks");
   assert.equal(enrolled(desk), 0, "nothing is paired before somebody says so");
   await button(page, "Cancel").tap();
-  await page.getByRole("heading", { name: "Connect your PC" }).waitFor();
+  await page.getByRole("heading", { name: "Connect a PC" }).waitFor();
   assert.equal(enrolled(desk), 0);
   await page.goto(links(first));
   await read(page);
@@ -186,22 +205,19 @@ try {
   await page.goto(`${APP}/#pcs`);
   await button(page, "Desk").waitFor();
   for (const [text, words] of [["not an address", "That is no address or link of a PC."], ["http://pc.example.com/?pair=123456", "That address is not encrypted"], [links(second).replace(APP, "https://app.0vis.example"), "This pairing link is not on Ovis's own address"], [`${APP}/s/${second.server_id}/#offer=xx`, "This link cannot be read."]] as const) {
-    await page.getByLabel("Link or address of a PC").fill(text);
-    await button(page, "Open").tap();
+    await types(page, text);
     await page.getByRole("alert").getByText(words).waitFor();
   }
   const forged = { ...second, server_public_key: first.server_public_key };
   /** The list looks whether the PCs that are known answer, but for nobody else. */
   const isDialled = (): boolean => dialled.some((url) => url.includes(second.server_id));
-  await page.getByLabel("Link or address of a PC").fill(links(forged));
-  await button(page, "Open").tap();
+  await types(page, links(forged));
   await read(page);
   await button(page, "Connect").tap();
   await page.getByRole("alert").getByText("The key in this link is not that PC's.").waitFor();
   assert.deepEqual([enrolled(laptop), isDialled()], [0, false], "nothing is paired, nor is anybody asked");
   await button(page, "Cancel").tap();
-  await page.getByLabel("Link or address of a PC").fill(links(second));
-  await button(page, "Open").tap();
+  await types(page, links(second));
   await page.getByRole("heading", { name: "Connect this device to “Laptop”?" }).waitFor();
   await read(page);
   await button(page, "Connect").tap();
@@ -253,12 +269,12 @@ try {
   const other = await device();
   await other.page.goto(`${APP}/`);
   await button(other.page, "Sign in with GitHub").tap();
-  await other.page.getByText("Signed in with GitHub").waitFor();
+  await signedIn(other.page);
   assert.equal(new URL(other.page.url()).hash, "", "what the sign-in came back with has left the address");
   await shot(other.page, "signed-in");
   await other.page.reload();
-  await other.page.getByText("Signed in with GitHub").waitFor();
-  await button(other.page, "Sign out").tap();
+  await signedIn(other.page);
+  await signsOut(other.page);
   await button(other.page, "Sign in with GitHub").waitFor();
   assert.equal(changed, tries, "it is tried again by nobody but a person");
   edits = false;
@@ -278,7 +294,7 @@ try {
   await warns("Desk");
   await other.page.goto(`${APP}/#code=${"a".repeat(32)}&state=${"b".repeat(22)}`);
   await other.page.getByRole("alert").getByText("The sign-in did not finish.").waitFor();
-  assert.equal(await other.page.getByText("Signed in with GitHub").count(), 0, "a return that nobody began signs nobody in");
+  assert.equal(await other.page.getByText("Signed in with GitHub").count() + await button(other.page, "Manage account").count(), 0, "a return that nobody began signs nobody in");
   note("somebody signs in and out, and a return that was not begun here does nothing");
   assert.equal(changed, before, "nor by the page that tells it");
   edits = false;
@@ -324,7 +340,7 @@ try {
   await button(shut.page, "Sign in with GitHub").tap();
   await shut.page.getByText("Your account has PCs, but this device cannot open them yet.").waitFor();
   assert.equal(await shut.page.getByText("No PC is in this account yet.").count(), 0);
-  await button(shut.page, "Sign out").tap();
+  await signsOut(shut.page);
   await button(shut.page, "Sign in with GitHub").waitFor();
   await shut.context.route(`${ACCOUNT}/**`, (route) => route.abort());
   await button(shut.page, "Sign in with GitHub").tap();
@@ -335,14 +351,14 @@ try {
   const leaves = await device();
   await leaves.page.goto(`${APP}/`);
   await button(leaves.page, "Sign in with GitHub").tap();
-  await button(leaves.page, "Sign out").waitFor();
+  await signedIn(leaves.page);
   await leaves.context.route(`${ACCOUNT}/**`, (route) => route.abort());
-  await button(leaves.page, "Sign out").tap();
+  await signsOut(leaves.page);
   await button(leaves.page, "Sign in with GitHub").waitFor();
   assert.equal(await leaves.page.getByRole("alert").count(), 0, "whoever is out is told of no failure");
   await leaves.page.reload();
   await button(leaves.page, "Sign in with GitHub").waitFor();
-  assert.equal(await button(leaves.page, "Sign out").count(), 0, "it is not signed in again");
+  assert.equal(await button(leaves.page, "Manage account").count(), 0, "it is not signed in again");
   note("somebody signs out here also while the service is away");
 
   const app = await device();
@@ -394,8 +410,7 @@ try {
   await button(other.page, "Desk").waitFor();
   note("another PC is connected on the first page, also from the list of the new screens");
   await page.goto(`${APP}/#pcs`);
-  await page.getByLabel("Link or address of a PC").fill("https://pc.example.com/?pair=123456");
-  await button(page, "Open").tap();
+  await types(page, "https://pc.example.com/?pair=123456");
   await page.getByRole("heading", { name: "Connect this device to “pc.example.com”?" }).waitFor();
   assert.ok(page.url().startsWith(APP), "nothing is opened before somebody says so");
   await button(page, "Cancel").tap();
@@ -441,9 +456,9 @@ try {
   await shot(keeps.page, "cleared");
   const askedOnce = asks;
   await button(keeps.page, "Sign in with GitHub").tap();
-  await button(keeps.page, "Sign out").waitFor();
+  await signedIn(keeps.page);
   await comesTo("the browser was not asked to keep the sign-in", async () => asks > askedOnce);
-  await button(keeps.page, "Sign out").tap();
+  await signsOut(keeps.page);
   await button(keeps.page, "Sign in with GitHub").waitFor();
   assert.equal(await cleared.count(), 0, "they signed out themselves");
   await comesTo("the mark outlives a sign-out", async () => !await isMarked());
@@ -521,8 +536,9 @@ try {
     await button(back.page, "Connect").click();
     await inNew(back.page, fresh.server_id);
     await back.page.goto(`${APP}/#pcs`);
+    await button(back.page, "Sign in").click();
     await button(back.page, "Sign in with GitHub").click();
-    await back.page.getByText("Signed in with GitHub").waitFor();
+    await signedIn(back.page);
     const paired = enrolled(desk);
     site = old;
     await back.page.goto(`${APP}/s/${fresh.server_id}/`);
@@ -568,7 +584,7 @@ try {
   // it goes also where that PC is gone for good
   await barn.off();
   const goes = forgets.page.getByRole("alertdialog", { name: "Forget Barn?" });
-  await button(forgets.page, "Forget Barn").tap();
+  await forgetting(forgets.page, "Barn");
   await goes.getByText("the PC keeps listing this device until it is removed there").waitFor();
   await goes.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
   await shot(forgets.page, "forget");
@@ -576,16 +592,16 @@ try {
   await goes.waitFor({ state: "hidden" });
   await shot(forgets.page, "forget-list");
   await button(forgets.page, "Barn").waitFor();
-  await button(forgets.page, "Forget Barn").tap();
+  await forgetting(forgets.page, "Barn");
   await goes.waitFor();
   await goes.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
   await goes.getByRole("button", { name: "Forget" }).tap();
   // what lies under the question has no name for anybody as long as that stands
   await goes.waitFor({ state: "hidden" });
-  await button(forgets.page, "Forget Shed").waitFor();
+  await button(forgets.page, "Actions for Shed").waitFor();
   assert.equal(await forgets.page.getByText("Barn", { exact: true }).count(), 0, "it stands there still");
   await forgets.page.reload();
-  await button(forgets.page, "Forget Shed").waitFor();
+  await button(forgets.page, "Actions for Shed").waitFor();
   assert.equal(await button(forgets.page, "Barn").count(), 0, "it came back");
   assert.equal(enrolled(barn), 1, "the PC lists this device until it is removed there");
   await button(forgets.page, "Shed").tap();
@@ -606,7 +622,7 @@ try {
   // four signs of it, or as many as it takes
   const signs = [4, 5, 6, 7, 8, 9, 10, 11, 12].find((many) => new Set(both.map((id) => id.slice(0, many))).size === 2)!, told = both.map((id) => `${long} · ${id.slice(0, signs)}`);
   await forgets.page.goto(`${APP}/#pcs`);
-  for (const name of told) await button(forgets.page, `Forget ${name}`).waitFor();
+  for (const name of told) await button(forgets.page, `Actions for ${name}`).waitFor();
   assert.equal(await button(forgets.page, long).count(), 0, "one of them stands there as if it were the only one");
   // a phone has no room for such a name, and what tells the two apart is seen all the same: within its button, and not under what it says at its end
   for (const id of both) {
@@ -614,7 +630,7 @@ try {
     assert.ok(seen.left > seen.from && seen.right <= seen.to && !seen.cut, `what tells it apart is not in sight: ${JSON.stringify(seen)}`);
   }
   await shot(forgets.page, "twins");
-  await button(forgets.page, `Forget ${told[0]!}`).tap();
+  await forgetting(forgets.page, told[0]!);
   const which = forgets.page.getByRole("alertdialog", { name: `Forget ${told[0]!}?` });
   await which.waitFor();
   await which.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
@@ -627,7 +643,7 @@ try {
   // no PC is on, and none is needed for it
   const last = await device();
   await last.page.goto(`${APP}/`);
-  await button(last.page, "Sign in with GitHub").tap();
+  await button(last.page, "Sign in with GitHub").waitFor();
   // small, or on its side: a tap of Playwright scrolls even what no finger can, so it is a finger that brings each into sight
   const size = last.page.viewportSize()!, finger = await last.context.newCDPSession(last.page);
   const reaches = async (what: string, width: number, height: number): Promise<void> => {
@@ -652,16 +668,18 @@ try {
       looks();
     }));
   };
-  await button(last.page, "Manage account").waitFor();
-  await reaches("Open", 667, 375);
+  await reaches("Address · Link", 667, 375);
+  await button(last.page, "Sign in with GitHub").tap();
+  await signedIn(last.page);
+  await opensField(last.page);
   // a keyboard lies over the page and tells of it by the visual viewport alone (Safari), or makes the page itself lower (the apps)
   await last.page.setViewportSize({ width: 375, height: 667 });
-  const field = last.page.getByRole("textbox"), keys = (up: boolean): Promise<void> => last.page.evaluate((up) => {
+  const line = field(last.page), opens = last.page.getByRole("dialog").getByRole("button", { name: "Connect", exact: true }), keys = (up: boolean): Promise<void> => last.page.evaluate((up) => {
     Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - (up ? 234 : 0) });
     visualViewport!.dispatchEvent(new Event("resize"));
   }, up);
-  const ends = async (): Promise<number[]> => Promise.all([field, button(last.page, "Open")].map((one) => one.evaluate((of) => of.getBoundingClientRect().bottom)));
-  await field.focus();
+  const ends = async (): Promise<number[]> => Promise.all([line, opens].map((one) => one.evaluate((of) => of.getBoundingClientRect().bottom)));
+  await line.focus();
   assert.ok((await ends()).every((end) => end > 433), "the keyboard would hide nothing, which shows nothing");
   await keys(true);
   assert.ok((await ends()).every((end) => end <= 433 && end > 60), "the field for an address is behind the keyboard");
@@ -675,21 +693,13 @@ try {
   await keys(true);
   await keys(false);
   assert.equal(await last.page.locator("#root").evaluate((root) => root.clientHeight), 667, "the page stays low once the keyboard is gone");
-  // Chromium brings a field into sight by itself as its window gets lower, and an iPhone does not: so the page is told what the app was seen to tell
-  await last.page.evaluate(() => {
-    document.querySelector("main")!.scrollTop = 0;
-    for (const [of, key] of [[visualViewport!, "height"], [document.documentElement, "clientHeight"]] as const) Object.defineProperty(of, key, { configurable: true, get: () => 300 });
-    document.getElementById("root")!.style.height = "300px";
-  });
-  assert.ok((await ends()).every((end) => end > 300), "the lower page would hide nothing, which shows nothing");
+  // the apps make the page itself lower
+  await last.page.setViewportSize({ width: 375, height: 300 });
   await last.page.evaluate(() => { visualViewport!.dispatchEvent(new Event("resize")); });
-  assert.ok((await ends()).every((end) => end <= 300 && end > 60), "the field for an address is behind the keyboard that makes the page lower");
-  await last.page.evaluate(() => {
-    for (const [of, key] of [[visualViewport!, "height"], [document.documentElement, "clientHeight"]] as const) Reflect.deleteProperty(of, key);
-    document.getElementById("root")!.style.removeProperty("height");
-    visualViewport!.dispatchEvent(new Event("resize"));
-  });
-  await field.blur();
+  assert.ok((await ends()).every((end) => end <= 300 && end > 60), `the field for an address is behind the keyboard that makes the page lower: ${(await ends()).join()}`);
+  await last.page.setViewportSize({ width: 375, height: 667 });
+  await last.page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
+  await line.waitFor({ state: "hidden" });
   await button(last.page, "Manage account").tap();
   await reaches("Delete account", 667, 375);
   await last.page.setViewportSize(size);
@@ -713,7 +723,7 @@ try {
   const theirs = await device();
   await theirs.page.goto(`${APP}/`);
   await button(theirs.page, "Sign in with Google").tap();
-  await button(theirs.page, "Sign out").waitFor();
+  await signedIn(theirs.page);
   await button(last.page, "Add Google").tap();
   await last.page.getByRole("alert").getByText("That sign-in is linked to another Ovis account.").waitFor();
   await last.page.getByRole("link", { name: "See how" }).waitFor();
@@ -726,15 +736,15 @@ try {
   await until(new Promise<void>((there) => { const looks = setInterval(() => { if (left > 0) { clearInterval(looks); there(); } }, 25); }), "the way to the provider");
   const beside = await last.context.newPage();
   await beside.goto(`${APP}/`);
-  await button(beside, "Sign out").tap();
+  await signsOut(beside);
   fake.signInAs("github", "acct_beside");
   await button(beside, "Sign in with GitHub").tap();
-  await button(beside, "Sign out").waitFor();
+  await signedIn(beside);
   back.resolve();
   await last.page.waitForURL(`${APP}/`);
   await last.page.getByText("Account ID: acct_beside").waitFor();
   assert.equal(await last.page.getByText("linked to another Ovis account").count() + await last.page.getByRole("alert").count(), 0, "it is told to somebody else");
-  await button(beside, "Sign out").tap();
+  await signsOut(beside);
   fake.signInAs("github", "acct_mine");
   await button(beside, "Sign in with GitHub").tap();
   await button(beside, "Manage account").waitFor();
@@ -764,7 +774,7 @@ try {
   assert.deepEqual(fake.pcs("acct_mine"), [], "the service has it still");
   await last.page.reload();
   await button(last.page, "Sign in with GitHub").waitFor();
-  assert.equal(await button(last.page, "Sign out").count(), 0, "this device is still signed in to it");
+  assert.equal(await button(last.page, "Manage account").count(), 0, "this device is still signed in to it");
   assert.equal(await last.page.getByText("This browser no longer has your Ovis sign-in or pairings").count(), 0, "no browser cleared it");
   note("the account is deleted at its service and forgotten here");
 

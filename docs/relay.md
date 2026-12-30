@@ -47,7 +47,7 @@ it's run, not something you can check from outside, so assume that whoever runs 
 network in front of it (Cloudflare, for `relay.ovis.sh`), can record everything above.
 
 A PC keeps a count of its own, on the PC: what it sent and received through the relay on each of its
-last seven days, in `relay/usage.json` of its state folder. Settings → PCs & devices → More settings →
+last seven days, in `relay/usage.json` of its state folder. Settings → PCs & devices → More →
 **Relay data** shows it for each PC in the list: since Ovis started there, today, and over the last seven
 days. It counts the frames the relay passes on, as the relay does, so what a phone sends the PC directly
 (the same Wi-Fi, Tailscale) adds nothing, and a PC that passed nothing through the relay is not listed.
@@ -238,7 +238,7 @@ To take `app.ovis.sh` out of the picture, [host the app yourself](guide.md#runni
 
 A device reaches a PC through the relay in one of **two admission modes**:
 
-1. **Account login.** Sign in on the PC (`ovis login` or **Settings → PCs & devices → Add a connection → Ovis relay**) and on your devices; the PC reads its account's snapshot from `account.ovis.sh` and admits every eligible device key directly ([Linking devices with an account](account.md)).
+1. **Account login.** Sign in on the PC (`ovis login` or **Settings → PCs & devices → Account → Sign in**) and on your devices; the PC reads its account's snapshot from `account.ovis.sh` and admits every eligible device key directly ([Linking devices with an account](account.md)).
 2. **QR code / pairing link.** Scan or paste a `#offer=` link carrying a six-digit one-time pairing code (shown in Settings or printed by `ovis pair --relay`).
 
 **Pairing.** While the relay is online (or while a direct carrier is listening on the LAN/Tailscale),
@@ -288,8 +288,7 @@ over the relay answer 403 `local_required`. While the relay is off an offer answ
 `relay_off`; while it is in error and no direct carrier is listening it answers 409 `relay_offline`
 (with a direct carrier bound, the offer still mints with `direct` hints so pairing works on the local
 network or Tailscale even when the relay is unreachable).
-An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code of the Ovis relay tab
-of Add a connection, which puts the PC in the account named for it) is made only while the PC is in no
+An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code for **Relay** under **Route** in **Connect → Connect device**, which puts the PC in the account named for it) is made only while the PC is in no
 account and an account is named for it: a PC in an account answers 409 `in_account`, one that no
 account was named for 409 `no_account_named`, and the code of such an offer ends when the PC joins
 an account ([account.md](account.md#how-it-works)). That code pairs through the relay
@@ -1211,7 +1210,7 @@ plugin; a browser stays on the relay.
   falls back to the relay silently; a refusal by the PC (a removed device) is final as over the
   relay. The carriers are saved with the pairing for the next start. A browser has no such socket
   and always uses the relay.
-- **Said where it is.** While the relay is on, Settings → PCs & devices → More settings → Devices and
+- **Said where it is.** While the relay is on, Settings → PCs & devices → More → Devices and
   access shows **Direct connection** with its one switch, which governs the home network and the Tailscale
   listener together, and one line: off, "Relay connections stay on the relay."; on, that the Ovis
   app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct
