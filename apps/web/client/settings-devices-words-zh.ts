@@ -38,7 +38,7 @@ export const zh: Words = {
     machineProfile: "请在这台机器上运行 ovis add，然后用已登录的设备扫描它的二维码。",
     qrLabel: "将设备与此电脑配对的二维码", relayOfferTitle: "通过 Ovis 中继配对", relayOfferBtn: "获取中继配对链接",
     relayQrLabel: "通过中继配对手机的二维码", addressDesc: "从此电脑添加另一台电脑", pcAddress: "电脑地址", pairingCode: "配对码",
-    codeLocation: "配对码在那台电脑的“用配对码配对”里。", needsHttps: "需要 HTTPS 或 localhost。", connectPc: "连接", connectingPc: "正在连接…", pcAdded: (name) => `已添加 ${name}。`,
+    codeLocation: "自己 Tailscale 中的电脑无需填写配对码。其他电脑的配对码在那台电脑的“用配对码配对”里。", needsHttps: "需要 HTTPS 或 localhost。", connectPc: "连接", connectingPc: "正在连接…", pcAdded: (name) => `已添加 ${name}。`,
     noTailscale: "没有安装 Tailscale。", getTailscale: "获取 Tailscale", tailscaleOff: "请打开 Tailscale 并登录。",
     tailscaleStopped: "此电脑的 Tailscale 已关闭或未登录。", openTailscale: "打开 Tailscale", tailscaleUnknown: "无法检查 Tailscale。",
     tailscaleUnserved: "Tailscale 已开启，但 Ovis 还没有在 Tailscale 地址上打开。", serve: "用 Tailscale 打开", serving: "正在打开…",

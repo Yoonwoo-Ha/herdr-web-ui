@@ -686,7 +686,7 @@ function ConnectDialog({ own, phone, relay, relayDirect, openGate, closesGate, o
           <form className="flex flex-col gap-2.5" onSubmit={(e) => void submitAddress(e)}>
             <p className="text-xs text-dim">{dw.devices.addressDesc}</p>
             <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pcAddress}<input className={INPUT} type="url" inputMode="url" value={addr} placeholder="https://my-pc.example.com" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => { if (codeInputRef.current) codeInputRef.current.value = ""; asked.current = null; setAddrError(null); setAddrDone(null); setAddr(e.target.value); }} /></label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pairingCode}<input ref={codeInputRef} className={`${INPUT} font-mono`} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" required pattern="\d{3} ?\d{3}" spellCheck={false} disabled={addrBusy || !secure} /></label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pairingCode}<input ref={codeInputRef} className={`${INPUT} font-mono`} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" pattern="\d{3} ?\d{3}" spellCheck={false} disabled={addrBusy || !secure} /></label>
             <p className="text-xs text-dim">{dw.devices.codeLocation}</p>
             {!secure && <p className="text-xs text-dim">{dw.devices.needsHttps}</p>}
             <div className="pt-1"><button type="submit" className={BTN_PRIMARY} disabled={!addr.trim() || addrBusy || !secure}>{addrBusy ? dw.devices.connectingPc : dw.devices.connectPc}</button></div>

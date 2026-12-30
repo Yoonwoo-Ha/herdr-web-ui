@@ -12,14 +12,14 @@ let never: BlockList | undefined;
 /**
  * Why POST /api/machines/address takes no such address or code, null where it goes on to ask that PC. The ways' PC answers
  * by it, and the real one is held to the same in apps/host/services/machines/address-pc.contract.test.ts. A name is not
- * looked up: here every name is a PC's.
+ * looked up: here every name is a PC's. No code at all goes on: that PC says whether it needs one.
  */
 export function addressRefusal(address: unknown, code: unknown): "address" | "code" | "target" | null {
   if (typeof address !== "string" || address.length > 2048 || !URL.canParse(address.trim())) return "address";
   const { protocol, hostname, username, password, pathname, search, hash } = new URL(address.trim());
   if (protocol !== "https:" && !(protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname))) return "address";
   if (username || password || search || hash || (pathname !== "/" && pathname !== "")) return "address";
-  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) return "code";
+  if (code !== undefined && (typeof code !== "string" || !/^(\d{6})?$/.test(code.trim()))) return "code";
   const host = hostname.replace(/^\[|\]$/g, ""), family = isIP(host);
   return family !== 0 && (never ??= forbidden()).check(host, family === 4 ? "ipv4" : "ipv6") ? "target" : null;
 }

@@ -9,7 +9,7 @@ import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.t
 
 /** Signing in and out, and the devices of this PC: waiting ones, joins seen, tailnet nodes and the paired ones. */
 export function deviceRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {
-  const { request, pathname, ctx, relayPeer, access, funnel, client, pairedDevice, ownWindow, joinViewer, authenticated } = route;
+  const { request, pathname, ctx, relayPeer, access, funnel, client, pairedDevice, tailnetNode, ownWindow, joinViewer, authenticated } = route;
   const { token, devices } = ctx.services;
   const { push, logPushError } = ctx.services.core;
   if (pathname === "/api/auth") {
@@ -43,7 +43,8 @@ export function deviceRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAn
           // and every page media address its renders were given
           forgetPageMedia({ device: id });
         }
-      }, ctx.lanHttps === true, { list: () => ctx.services.relay.connections(), check: (ms) => ctx.services.relay.checkConnections(ms) }, ownWindow && !funnel);
+      }, ctx.lanHttps === true, { list: () => ctx.services.relay.connections(), check: (ms) => ctx.services.relay.checkConnections(ms) }, ownWindow && !funnel,
+      () => tailnetNode === null ? !ctx.services.tailnetNodes.anyBlocked() : !ctx.services.tailnetNodes.isBlocked(tailnetNode));
     } catch (error) { return errorResponse(error); }
   })();
   return NO_ROUTE;

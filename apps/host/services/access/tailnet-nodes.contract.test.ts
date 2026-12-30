@@ -6,7 +6,7 @@ import type { HealthAuth } from "../../../../packages/protocol/protocol.ts";
 import type { TailnetNodesAnswer } from "../../../../packages/protocol/tailnet-nodes.ts";
 import { exportAccountKey, newRecordId } from "../../../../packages/crypto/account-records.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { bounded } from "../../relay/test-helpers.ts";
+import { bounded, deferred } from "../../relay/test-helpers.ts";
 import { DeviceStore } from "./devices.ts";
 import { createServer } from "../../index.ts";
 import { privateStateFs } from "../../platform/private-state.ts";
@@ -61,6 +61,23 @@ function start(dir: string) {
 }
 
 describe("owner decision #13: a device removed on the PC stays out over Tailscale", () => {
+  it.each([["named", "100.64.0.9"], ["that cannot be named", "100.64.0.99"]])("pairs no node %s by its login when a block lands while its request is on the way", async (_, address) => {
+    const pc = start(stateDir("late-block"));
+    const { tailnetNodes, devices } = pc.server.context.services;
+    const headers = over(address, { ...guard, accept: "application/json" });
+    const admitted = deferred<void>(), body = deferred<void>();
+    // the handler reads the body only once the request was let in
+    using reads = spyOn(Request.prototype, "json").mockImplementation(async () => { admitted.resolve(); await body.promise; return { label: "Laptop" }; });
+    const asked = fetch(`${pc.base}/api/devices/pair`, { method: "POST", headers, body: "{}" });
+    await bounded(admitted.promise);
+    devices.keepOutTailnetNodes([{ id: "nPhone1CNTRL" }]);
+    body.resolve();
+    expect((await asked).status).toBe(400);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(devices.list(null)).toEqual([]);
+    expect(tailnetNodes.isBlocked("nPhone1CNTRL")).toBe(true);
+  });
+
   it("keeps a removed row's node out, asks this PC's own window, and Allow lets it in again; another node is in as today", async () => {
     const dir = stateDir("remove");
     const pc = start(dir);

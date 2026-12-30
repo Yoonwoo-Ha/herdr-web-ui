@@ -44,8 +44,8 @@ export function createMachinesRequests(http: HostHttp) {
     if (!response.ok) throw await errorFrom("/api/machines", response);
     return response.json() as Promise<T>;
   }
-  /** POST /api/machines/address: pairs with another PC's Ovis at that https address by the six-digit code it shows, and adds it. */
-  const addAddressPc = (address: string, code: string) => machineRequest<{ machine: Machine }>("/address", "POST", { address, code });
+  /** POST /api/machines/address: pairs with another PC's Ovis at that https address by the six-digit code it shows, and adds it. No code is needed for a PC that lets this one in by its Tailscale login. */
+  const addAddressPc = (address: string, code?: string) => machineRequest<{ machine: Machine }>("/address", "POST", { address, code });
 
   return {
     fetchBridgeHealth, fetchMachines, verifySourceBoot, machineRequest,

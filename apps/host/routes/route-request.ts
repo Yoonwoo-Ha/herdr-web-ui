@@ -32,6 +32,8 @@ export interface RouteRequest extends Pick<PermissionManager, "access" | "ownWin
   readonly requestHost: string | null;
   readonly client: string | null;
   readonly pairedDevice: DeviceMatch | null;
+  /** the Tailscale node the request was let in from (tailnetNodeGate), null where none is named */
+  readonly tailnetNode: string | null;
   readonly requestIngress: () => ObservedIngress;
   readonly joinViewer: JoinViewer;
   readonly tailscaleControl: boolean;

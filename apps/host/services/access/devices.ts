@@ -415,6 +415,10 @@ export class DeviceStore {
     return this.core.enrollment.pair(code, label, role, now, origin, localCodeOnly, kind);
   }
 
+  pairByLogin(label: string, now = Date.now(), origin: readonly string[] = [], kind?: DeviceKind): { token: string; device: DeviceMatch } | null {
+    return this.core.enrollment.pairByLogin(label, now, origin, kind);
+  }
+
 
   pairRelay(code: string, label: string, publicKey: string, now = Date.now(), admit?: () => boolean, kind?: DeviceKind): { device: DeviceMatch } | null {
     return this.core.enrollment.pairRelay(code, label, publicKey, now, admit, kind);

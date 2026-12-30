@@ -153,7 +153,7 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
   });
   return {
     request, url, pathname, headers, ctx, target, permissions, access, relayPeer,
-    loopback, forwarded, funnel, requestHost, client, pairedDevice, requestIngress, ownWindow,
+    loopback, forwarded, funnel, requestHost, client, pairedDevice, tailnetNode: node, requestIngress, ownWindow,
     joinViewer, tailscaleControl, authenticated, profileRoster, engineRefusal, readOnly, loginOwner, actor,
   };
 }

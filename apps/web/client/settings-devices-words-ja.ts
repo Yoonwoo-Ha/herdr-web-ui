@@ -38,7 +38,7 @@ export const ja: Words = {
     machineProfile: "このマシンで ovis add を実行してから、サインイン済みのデバイスでその QR コードをスキャンしてください。",
     qrLabel: "デバイスをこの PC とペアリングする QR コード", relayOfferTitle: "Ovis リレー経由でペアリング", relayOfferBtn: "リレーのペアリングリンクを取得",
     relayQrLabel: "リレー経由でスマートフォンをペアリングする QR コード", addressDesc: "この PC から別の PC を追加", pcAddress: "PC のアドレス", pairingCode: "ペアリングコード",
-    codeLocation: "コードはその PC の「コードでペアリング」にあります。", needsHttps: "HTTPS または localhost が必要です。", connectPc: "接続", connectingPc: "接続中…", pcAdded: (name) => `${name} を追加しました。`,
+    codeLocation: "自分の Tailscale にある PC なら、コードは空のままにしてください。それ以外のコードはその PC の「コードでペアリング」にあります。", needsHttps: "HTTPS または localhost が必要です。", connectPc: "接続", connectingPc: "接続中…", pcAdded: (name) => `${name} を追加しました。`,
     noTailscale: "Tailscale がインストールされていません。", getTailscale: "Tailscale を入手", tailscaleOff: "Tailscale をオンにしてサインインしてください。",
     tailscaleStopped: "この PC の Tailscale がオフか、サインインしていません。", openTailscale: "Tailscale を開く", tailscaleUnknown: "Tailscale を確認できませんでした。",
     tailscaleUnserved: "Tailscale はオンですが、Ovis はまだ Tailscale のアドレスで開かれていません。", serve: "Tailscale で開く", serving: "開いています…",

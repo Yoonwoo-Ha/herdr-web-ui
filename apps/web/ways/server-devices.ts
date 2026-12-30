@@ -83,6 +83,8 @@ export interface PcDevicesState {
   auditError: { code: string } | null;
   machineFail: string | null;
   addressPcRefusal: string | null;
+  /** the PCs added by address let this one in by its Tailscale login, and need no code */
+  addressPcOwnTailnet: boolean;
   addressPcAdds: { address: string; code: string }[];
   githubStatus: MockGitHubStatus;
   githubStatusFail: boolean;
@@ -99,7 +101,7 @@ export function createDevicesState(): PcDevicesState {
     relayStatus: { phase: "off", blocked: null, error: null, sessions: 0, direct: { on: false } }, relayFail: false, relayKeepsName: false, relayNames: 0, relayStartError: null, relayWaits: false,
     relayUsage: { session: { sent: 0, received: 0, seconds: 0 }, today: { sent: 0, received: 0 }, last_7_days: { sent: 0, received: 0 } },
     auditPath: "/home/me/.ovis/audit.jsonl", auditError: null,
-    machineFail: null, addressPcRefusal: null, addressPcAdds: [],
+    machineFail: null, addressPcRefusal: null, addressPcOwnTailnet: false, addressPcAdds: [],
     githubStatus: { gh: "found", accounts: [] }, githubStatusFail: false, githubSignInFail: false, githubSignIns: 0,
   };
 }
@@ -222,7 +224,7 @@ export async function handleDevicesApi(request: Request, pathname: string, query
     const body = await request.json().catch(() => null) as { address?: unknown; code?: unknown } | null;
     if (!body || typeof body.address !== "string") return fail(400, "invalid_body", "Expected an address and a code");
     if (d.addressPcRefusal) { const [msg, st] = ADDR_ERR[d.addressPcRefusal] ?? ["Failed", 400]; return fail(st, `address_pc_${d.addressPcRefusal}`, msg); }
-    const addr = body.address.trim(), code = typeof body.code === "string" ? body.code.trim() : "", no = addressRefusal(addr, code);
+    const addr = body.address.trim(), code = typeof body.code === "string" ? body.code.trim() : "", no = addressRefusal(addr, code) ?? (code === "" && !d.addressPcOwnTailnet ? "code" : null);
     if (no) { const [msg, st] = ADDR_ERR[no]!; return fail(st, `address_pc_${no}`, msg); }
     d.addressPcAdds.push({ address: addr, code });
     const host = new URL(addr).hostname.split(".")[0] || "remote-pc";

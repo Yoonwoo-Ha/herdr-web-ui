@@ -117,20 +117,23 @@ export async function addressBootId(origin: string): Promise<string | null> {
 
 /**
  * Pairs this server with the PC at `origin` with the code that PC shows, and answers the device token it gave. Only the
- * code and this server's label are sent; that PC's own words are not passed on, only what they mean.
+ * code and this server's label are sent; that PC's own words are not passed on, only what they mean. With no code, that
+ * PC decides: it pairs only a caller it lets in by its own Tailscale login (device-requests.ts), and any other PC, an
+ * older one included, asks for its code.
  */
-export async function pairAddressPc(origin: string, code: string, label: string, signal?: AbortSignal): Promise<string> {
+export async function pairAddressPc(origin: string, code: string | undefined, label: string, signal?: AbortSignal): Promise<string> {
   let response: Response;
   try {
     response = await fetch(`${origin}/api/devices/pair`, {
       method: "POST", redirect: "error",
-      headers: { accept: "application/json", "content-type": "application/json" },
+      headers: { accept: "application/json", "content-type": "application/json", "x-herdr-machine": "1" },
       body: JSON.stringify({ code, label, kind: "computer" }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PAIR_MS)]) : AbortSignal.timeout(PAIR_MS),
     });
   } catch { throw new AddressPcError("unreachable"); }
   const answer = await readCappedJson<{ token?: unknown; error?: { code?: unknown } } | null>(response, REMOTE_LIMITS.bridgeError).catch(() => null);
   if (response.status === 401 && answer?.error?.code === "invalid_code") throw new AddressPcError("wrong_code");
+  if (code === undefined && response.status === 400 && answer?.error?.code === "missing_code") throw new AddressPcError("code");
   if (response.status === 429) throw new AddressPcError("waiting");
   if (response.ok && typeof answer?.token === "string" && /^[A-Za-z0-9_-]{16,256}$/.test(answer.token)) return answer.token;
   throw new AddressPcError("not_ovis");

@@ -46,7 +46,7 @@ function makeSessionRoute(
     funnel: false,
     requestHost: "127.0.0.1:17421",
     client: "127.0.0.1",
-    pairedDevice: null,
+    pairedDevice: null, tailnetNode: null,
     requestIngress: () => "direct",
     ownWindow: permissions.ownWindow,
     joinViewer: { ownWindow: permissions.ownWindow, since: undefined },

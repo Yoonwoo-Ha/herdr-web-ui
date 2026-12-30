@@ -356,6 +356,13 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await connect.click();
     await see(sheet.getByText("Added lab."));
     equal(await sheet.getByRole("textbox", { name: "Pairing code" }).inputValue(), "");
+    // with no code: a PC that does not know this one by its Tailscale login asks for it, one that does is added
+    await sheet.getByRole("textbox", { name: "PC address" }).fill("https://desk.example.ts.net");
+    await connect.click();
+    await see(sheet.getByText("Type the six-digit code that PC shows."));
+    pc.dev.addressPcOwnTailnet = true;
+    await connect.click();
+    await see(sheet.getByText("Added desk."));
     await sheet.getByRole("button", { name: "Close" }).click();
     await gone(sheet);
 

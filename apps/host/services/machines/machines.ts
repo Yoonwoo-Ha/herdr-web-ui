@@ -770,18 +770,20 @@ export class MachineManager {
   /**
    * Add a connection → Address, an https address: pairs with that PC's own Ovis with the six-digit code it shows, as a
    * device that drives it (apps/host/services/machines/address-pc.ts), and adds it once that pairing is saved here.
+   * Without a code, that PC adds this one only if it lets it in by its own Tailscale login (pairAddressPc).
    */
   async addAddress(address: unknown, code: unknown, name?: unknown): Promise<Machine> {
     if (this.stopped) throw new Error("Server stopping");
     const origin = addressOrigin(address);
-    if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) throw new AddressPcError("code");
+    const typed = typeof code === "string" ? code.trim() : code;
+    if (typed !== undefined && typed !== "" && (typeof typed !== "string" || !/^\d{6}$/.test(typed))) throw new AddressPcError("code");
     if (name !== undefined && (typeof name !== "string" || !name.trim() || name.length > 100)) throw new Error("Enter a PC name (1–100 characters)");
     const added = (): boolean => [...this.machines.values()].some(({ machine }) => machine.address === origin);
     if (added()) throw new AddressPcError("added");
     await checkAddressTarget(origin);
     // a code this PC shows, typed with this PC's own address, would pair it with itself
     if (this.bootId && await addressBootId(origin) === this.bootId) throw new AddressPcError("self");
-    const deviceToken = await pairAddressPc(origin, code.trim(), pcLabel());
+    const deviceToken = await pairAddressPc(origin, typed || undefined, pcLabel());
     if (this.stopped || added()) throw new Error(this.stopped ? "Server stopping" : `That PC is already added. It now also lists ${pcLabel()} once more under Phone & devices: revoke that one there.`);
     const id = randomUUID();
     const tokenPath = this.addressTokenPath(id);

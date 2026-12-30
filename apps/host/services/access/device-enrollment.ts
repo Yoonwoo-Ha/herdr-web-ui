@@ -43,17 +43,33 @@ export class DeviceEnrollment {
     // a member's code goes with the member here too (pairRelay)
     const startedBy = this.state.pending?.startedBy ?? null;
     if (this.state.pending?.memberRequired && (startedBy === null || !this.core.admission.isAccountApprover(startedBy))) return null;
+    return this.enrollCookie(label, role, now, origin, kind, startedBy, true);
+  }
+
+  /**
+   * A device the caller let in by this PC's own Tailscale login (device-requests.ts), with no code. No try is spent, and
+   * a code that waits here for another device stays.
+   */
+  pairByLogin(label: string, now = Date.now(), origin: readonly string[] = [], kind?: DeviceKind): { token: string; device: DeviceMatch } | null {
+    if (!this.core.admission.admits(undefined)) return null;
+    this.core.assertWritable();
+    this.core.pairing.pruneUnconfirmedFirstPairs(now);
+    return this.enrollCookie(label, "drive", now, origin, kind, null, false);
+  }
+
+  /** A row with a credential of its own. The first one of a PC waits for that credential to come back (DeviceMatching.match). */
+  private enrollCookie(label: string, role: DeviceRole, now: number, origin: readonly string[], kind: DeviceKind | undefined, startedBy: string | null, codeSpent: boolean): { token: string; device: DeviceMatch } | null {
     const token = randomBytes(32).toString("hex");
     const created_at = new Date(now).toISOString();
     const device: StoredDevice = { id: randomBytes(8).toString("hex"), label, role, ...(kind === undefined ? {} : { kind }), token_hash: hash(token), created_at,
       last_seen_at: null };
     if (!this.core.gated) {
-      this.core.pairing.voidPending();
+      if (codeSpent) this.core.pairing.voidPending();
       this.state.unconfirmedFirstPairs.push({ device, expires: now + CODE_TTL_MS, origin });
       if (this.state.unconfirmedFirstPairs.length > UNCONFIRMED_FIRST_PAIR_LIMIT) this.state.unconfirmedFirstPairs.shift();
       return { token, device: { id: device.id, label: device.label, role: device.role } };
     }
-    if (!this.enroll(device, now, origin, true, { startedBy })) return null;
+    if (!this.enroll(device, now, origin, codeSpent, { startedBy })) return null;
     return { token, device: { id: device.id, label: device.label, role: device.role } };
   }
 
