@@ -180,6 +180,21 @@ export const FILE_NOT_GIVEN = {
   never: "This Ovis gives a page no file of this PC.",
 } as const;
 
+/** Why the text of a field was not replaced (`browser.type` with `clear`), by what the page says of it (packages/browser/page-scripts.ts). The SDK allowlists these sentences too; none names the field. */
+export const FIELD_NOT_REPLACED = {
+  unsupported: "That is no text field that can be written in, so clear cannot replace what it has. Nothing was typed.",
+  nested: "That editor has other editors or fields in it, which clear would take away too. Nothing was typed. Name the part whose text is to be replaced.",
+  readonly: "That field can only be read. Nothing was typed.",
+  frame: "That is a frame, and clear cannot reach the fields in it. Nothing was typed.",
+  nothing: "No field has the keyboard. Name one by its selector or ref. Nothing was typed.",
+  elsewhere: "The field does not have the keyboard after the click, so clear would replace something else. Nothing was typed. Read the page again.",
+  unmarked: "The page did not let all of the field be selected, so clear could not replace it. Nothing was typed.",
+  untaken: "The page did not take the text in place of what the field has, so Enter was not pressed. Read the page before you go on.",
+  cut: "The field took only the beginning of the text, so Enter was not pressed. Read the page before you go on.",
+  left: "The text is in the field, but the keyboard went elsewhere, so Enter was not pressed. Read the page before you go on.",
+  old: "The Ovis extension in the person's own browser is too old for clear. Nothing was typed. Tell the person to update it.",
+} as const;
+
 export const isBrowserRefusal = (code: unknown): code is BrowserRefusal => typeof code === "string" && Object.hasOwn(BROWSER_REFUSALS, code);
 
 const LOOPBACK_HOST = /^(?:localhost|[^.]+(?:\.[^.]+)*\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\])$/i;

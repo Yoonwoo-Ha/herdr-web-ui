@@ -23,7 +23,7 @@ const KNOWN = new Map<string, (given: unknown) => Script | undefined>();
  * may be an older one. So a script that is to do something else than it did gets another name, which an older extension refuses.
  */
 export const scriptOf = (name: string, given: unknown): Script | undefined => KNOWN.get(name)?.(given);
-function script<Given extends readonly unknown[]>(name: string, takes: z.ZodMiniType<Given>, text: (...given: Given) => string): (...given: Given) => Script {
+export function script<Given extends readonly unknown[]>(name: string, takes: z.ZodMiniType<Given>, text: (...given: Given) => string): (...given: Given) => Script {
   const writes = (...given: Given): Script => new Text(text(...given), { script: name, given });
   KNOWN.set(name, (given) => {
     const its = takes.safeParse(given);
@@ -35,14 +35,14 @@ const same = (name: string, text: string): Script => script(name, z.tuple([]), (
 /** What stands in a text as it is may be nothing but a number. */
 /** So long a part of a file may be, as base64. */
 const MOST_PART = 400_000;
-const words = z.string().check(z.maxLength(MAX_SELECTOR)), refWords = z.string().check(z.maxLength(200)), count = z.int().check(z.gte(0)), point = z.number();
+export const words = z.string().check(z.maxLength(MAX_SELECTOR)), refWords = z.string().check(z.maxLength(200)), count = z.int().check(z.gte(0)), point = z.number();
 
 /** The address and the title of the page. */
 export const whereScript = same("where", "[location.href, document.title]");
 /** Answered once the page runs what it is given again. */
 export const nothingScript = same("nothing", "0");
 
-const HELPERS = String.raw`
+export const HELPERS = String.raw`
   // an ID that would make a selector longer than an action takes is passed over for the element's place
   const unique = (id) => ("#" + CSS.escape(id)).length <= 200 && document.querySelectorAll("#" + CSS.escape(id)).length === 1;
   const selectorOf = (element) => {
@@ -66,7 +66,7 @@ const HELPERS = String.raw`
 `;
 
 /** What whoever is shown an act of the agent is told of the element that it is about. */
-const FACTS = String.raw`
+export const FACTS = String.raw`
   // as nameOf has it, but for what is written in a field
   const labelOf = (element) => {
     if (!element.isContentEditable && !element.matches("input:not([type=submit], [type=button]), textarea, select")) return nameOf(element);
@@ -494,6 +494,7 @@ const POINTS = `
     at = root.host;
   }
 `, POINT = `return { x, y, name: facts.name ?? "", facts };`, AT_ELEMENT = `${POINTS} ${POINT}`;
+export { AT_ELEMENT };
 const bySelector = (selector: string) => `
   let element;
   try { element = document.querySelector(${JSON.stringify(selector)}); } catch { return { error: "not_found" }; }

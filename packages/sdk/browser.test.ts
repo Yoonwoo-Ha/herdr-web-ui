@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createHostClient } from "@ovis/sdk/host";
-import { BROWSER_NAMES, BROWSER_REFUSALS, browserNotStarted, ELEMENT_REFUSALS, FILE_NOT_GIVEN, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
+import { BROWSER_NAMES, BROWSER_REFUSALS, browserNotStarted, ELEMENT_REFUSALS, FIELD_NOT_REPLACED, FILE_NOT_GIVEN, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { KEY_HEADER, NO_REASON, type BrowserControl } from "../protocol/browser-control.ts";
 import { createNativeClient } from "./core.ts";
 import { createOvisClient } from "./index.ts";
@@ -236,6 +236,26 @@ describe("client.browser control", () => {
     ]);
   });
 
+  it("sends clear as it was given, by the driver and on the surface, and leaves it out where it was not", async () => {
+    const done = () => Response.json({ result: { kind: "done", url: "u", title: "t" } });
+    const { calls, browser, transport } = wire(done(), done(), done(), done(), done());
+    const driver = browser.driver(PANEL.id, "k-secret");
+    await driver.type("new", { selector: "#name", clear: true });
+    await driver.type("new", { ref: "@e1", snapshotId: "snap-1", clear: false });
+    await using client = createOvisClient({ transport });
+    const field = { panelId: PANEL.id, controlKey: "k-secret", text: "new", selector: "#name" };
+    await invokeSurface(client, "browser.type", { ...field, clear: true, submit: true });
+    await invokeSurface(client, "browser.type", field);
+    expect(calls.map(({ body }) => (body as { action: unknown }).action)).toEqual([
+      { kind: "type", text: "new", selector: "#name", clear: true },
+      { kind: "type", text: "new", ref: "@e1", snapshot_id: "snap-1", clear: false },
+      { kind: "type", text: "new", selector: "#name", clear: true, submit: true },
+      { kind: "type", text: "new", selector: "#name" },
+    ]);
+    await expect(invokeSurface(client, "browser.type", { ...field, clear: "yes" })).rejects.toMatchObject({ code: "invalid_arguments" });
+    expect(calls).toHaveLength(4);
+  });
+
   it("hands the page's DevTools Protocol on with the key in its header, and on the surface names the header beside controlKey", async () => {
     const cdp = { url: `ws://127.0.0.1:41000/cdp/${PANEL.id}`, header: KEY_HEADER };
     const { browser, transport } = wire(Response.json({ control: CONTROL, key: "k-secret", cdp }), Response.json({ control: CONTROL, key: "k-secret", cdp }), Response.json({ control: CONTROL, key: "k-2" }));
@@ -346,6 +366,11 @@ describe("client.browser control", () => {
       { kind: "select", selector: "#country", label: "\uB300\uD55C\uBBFC\uAD6D" }, { kind: "select", ref: "@e1", snapshot_id: "snap-1", value: "" }, { kind: "select", ref: "@e1", snapshot_id: "snap-0", index: 0 },
       { kind: "select", selector: "#country", value: "" }, { kind: "select", ref: "@e2", snapshot_id: "snap-2", label: "\uB300\uD55C\uBBFC\uAD6D" }, { kind: "select", ref: "@e2", index: 0 },
     ]);
+  });
+
+  it("says why the text of a field was not replaced, in the words of the protocol alone", async () => {
+    const fails = (message: string) => wire(Response.json({ error: { code: "browser_action_failed", message } }, { status: 422 })).browser.driver(PANEL.id, "k").type("new", { selector: "#a", clear: true });
+    for (const message of Object.values(FIELD_NOT_REPLACED)) await expect(fails(message)).rejects.toMatchObject({ code: "browser_action_failed", message });
   });
 
   it("names the page or the window that a person means as they press there, where it is told which", async () => {

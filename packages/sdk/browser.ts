@@ -90,8 +90,8 @@ export interface BrowserDriver {
   hover(target: ElementTarget, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Clicks the element a selector or ref names, or the point `{ x, y }` of the page as the latest `screenshot` shows it. */
   click(target: string | { readonly x: number; readonly y: number } | { readonly ref: string; readonly snapshotId?: string | undefined }, options?: BrowserPanelOptions): Promise<ActionResult>;
-  /** Types into the focused element, or into the one a selector or ref names after clicking it; `submit` presses Enter after. */
-  type(text: string, options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly ref?: string | undefined; readonly snapshotId?: string | undefined; readonly submit?: boolean | undefined }): Promise<ActionResult>;
+  /** Types into the focused element, or into the one a selector or ref names after clicking it; `clear` has the text replace all that the field has, `submit` presses Enter after. */
+  type(text: string, options?: BrowserPanelOptions & { readonly selector?: string | undefined; readonly ref?: string | undefined; readonly snapshotId?: string | undefined; readonly clear?: boolean | undefined; readonly submit?: boolean | undefined }): Promise<ActionResult>;
   /**
    * Chooses one option of the `<select>` that a selector or ref names, by its `value` (which a string is, too), its visible `label` or its `index`, as `read`
    * tells them, and the page hears `input` and `change`. Where several can be chosen it is the only one afterwards. Use it instead of
@@ -165,7 +165,7 @@ const CONTROL_KEYS = ["fresh", "own", "signal"] as const;
 const STATE_KEYS = ["after", "signal"] as const;
 const CLOSE_KEYS = ["tabId", "signal"] as const;
 const READ_KEYS = ["selector", "accessibility", "signal"] as const;
-const TYPE_KEYS = ["selector", "ref", "snapshotId", "submit", "signal"] as const;
+const TYPE_KEYS = ["selector", "ref", "snapshotId", "clear", "submit", "signal"] as const;
 const SCROLL_KEYS = ["dx", "signal"] as const;
 const ANSWER_KEYS = ["text", "signal"] as const;
 
@@ -257,15 +257,16 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
         return act(action, checked(options, SIGNAL_KEYS, "browser.click")?.signal);
       },
       type(text, options) {
-        const { selector, ref, snapshotId: givenSnapshotId, submit, signal } = checked(options, TYPE_KEYS, "browser.type") ?? {};
+        const { selector, ref, snapshotId: givenSnapshotId, clear, submit, signal } = checked(options, TYPE_KEYS, "browser.type") ?? {};
         if (selector !== undefined && ref !== undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.type takes either selector or ref." });
+        const how = { ...(clear === undefined ? {} : { clear }), ...(submit === undefined ? {} : { submit }) };
         const action: AgentAction = ref === undefined
-          ? { kind: "type", text, ...(selector === undefined ? {} : { selector }), ...(submit === undefined ? {} : { submit }) }
+          ? { kind: "type", text, ...(selector === undefined ? {} : { selector }), ...how }
           : (() => {
             const snapshot = givenSnapshotId ?? latestSnapshotId;
             return snapshot === undefined
-              ? { kind: "type" as const, text, ref, ...(submit === undefined ? {} : { submit }) }
-              : { kind: "type" as const, text, ref, snapshot_id: snapshot, ...(submit === undefined ? {} : { submit }) };
+              ? { kind: "type" as const, text, ref, ...how }
+              : { kind: "type" as const, text, ref, snapshot_id: snapshot, ...how };
           })();
         return act(action, signal);
       },

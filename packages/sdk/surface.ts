@@ -649,7 +649,7 @@ export async function invokeSurface(
         }
         case "browser.type": {
           if (args.ref === undefined && args.snapshotId !== undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes snapshotId only with ref.` });
-          return driver.type(args.text, { selector: args.selector, ref: args.ref, snapshotId: args.snapshotId, submit: args.submit, signal });
+          return driver.type(args.text, { selector: args.selector, ref: args.ref, snapshotId: args.snapshotId, clear: args.clear, submit: args.submit, signal });
         }
         case "browser.press": return driver.press(args.key, { signal });
         case "browser.scroll": return driver.scroll(args.dy, { dx: args.dx, signal });

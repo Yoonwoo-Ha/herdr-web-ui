@@ -290,8 +290,9 @@ export type AgentAction =
   | { kind: "click"; selector: string }
   | { kind: "click"; ref: string; snapshot_id?: string }
   | { kind: "click"; x: number; y: number }
-  | { kind: "type"; text: string; selector?: string; ref?: never; submit?: boolean }
-  | { kind: "type"; text: string; ref: string; snapshot_id?: string; submit?: boolean }
+  /** `clear`: the text takes the place of all that the field has, instead of going in where the caret is. */
+  | { kind: "type"; text: string; selector?: string; ref?: never; clear?: boolean; submit?: boolean }
+  | { kind: "type"; text: string; ref: string; snapshot_id?: string; clear?: boolean; submit?: boolean }
   | { kind: "press"; key: string }
   | { kind: "scroll"; dx?: number; dy: number }
   | { kind: "screenshot" }
@@ -405,14 +406,14 @@ export function agentAction(value: unknown): AgentAction | null {
       }
       return only(action, ["kind", "x", "y"]) && isPoint(action["x"], action["y"], MOST_VIEWPORT) ? { kind: "click", x: action["x"] as number, y: action["y"] as number } : null;
     case "type": {
-      const { text, selector, submit } = action;
-      if (only(action, ["kind", "text", "selector", "submit"]) && isText(text, MAX_TYPED_TEXT) && (selector !== undefined && !isSelector(selector) || submit !== undefined && typeof submit !== "boolean")) return null;
-      if (only(action, ["kind", "text", "selector", "submit"]) && isText(text, MAX_TYPED_TEXT) && (selector === undefined || isSelector(selector)) && (submit === undefined || typeof submit === "boolean")) {
-        return { kind: "type", text, ...(selector === undefined ? {} : { selector: selector as string }), ...(submit === undefined ? {} : { submit }) };
+      const { text, selector, ref, snapshot_id, clear, submit } = action;
+      if (!isText(text, MAX_TYPED_TEXT) || (clear !== undefined && typeof clear !== "boolean") || (submit !== undefined && typeof submit !== "boolean")) return null;
+      const how = { ...(clear === undefined ? {} : { clear }), ...(submit === undefined ? {} : { submit }) };
+      if (only(action, ["kind", "text", "selector", "clear", "submit"])) {
+        return selector === undefined ? { kind: "type", text, ...how } : isSelector(selector) ? { kind: "type", text, selector, ...how } : null;
       }
-      const ref = action["ref"], snapshot_id = action["snapshot_id"];
-      if (!only(action, ["kind", "text", "ref", "snapshot_id", "submit"]) || !isText(text, MAX_TYPED_TEXT) || !isRef(ref) || (snapshot_id !== undefined && !isSnapshotId(snapshot_id)) || (submit !== undefined && typeof submit !== "boolean")) return null;
-      return { kind: "type", text, ref, ...(snapshot_id === undefined ? {} : { snapshot_id }), ...(submit === undefined ? {} : { submit }) };
+      if (!only(action, ["kind", "text", "ref", "snapshot_id", "clear", "submit"]) || !isRef(ref) || (snapshot_id !== undefined && !isSnapshotId(snapshot_id))) return null;
+      return { kind: "type", text, ref, ...(snapshot_id === undefined ? {} : { snapshot_id }), ...how };
     }
     case "press": return only(action, ["kind", "key"]) && isKey(action["key"]) ? { kind: "press", key: action["key"] } : null;
     case "scroll": {

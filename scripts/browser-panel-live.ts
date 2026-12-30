@@ -81,6 +81,45 @@ const FORM = String.raw`<!doctype html><meta charset="utf-8"><title>지원서</t
   addEventListener("keydown", () => { count.dataset.on ^= 1; count.style.background = count.dataset.on === "1" ? "#fff" : "#000"; tell("corner", "", { text: count.dataset.on }); });
   tell("here", "", { text: location.href, room: [innerWidth, innerHeight, devicePixelRatio] });
 </script>`;
+/**
+ * A form with a draft in it. `held` writes itself anew from what it was told, as React does: a change that it has not heard of is
+ * taken back. `rich` is one that is written in place, and `keys` keeps its shortcuts and what a person marks to itself. `one` and `two` are
+ * parts of one editor, `writes` writes by itself what it is sent, and `inner` is an editor in another one. The others are not replaced: `outer` and `holds` as what is in them would go too, `shuts` as it lets nobody write by then, `deaf` and `stern` as they take nothing, `back` as it puts back what it had, the `first` one as another has its place, `list`, `day` and `fixed` as they are no such field, `leads` gives the keyboard to another one, and
+ * `moves` marks nothing for long.
+ */
+const DRAFT = String.raw`<!doctype html><meta charset="utf-8"><title>Draft</title><style>body > * { display: block; box-sizing: border-box; width: 400px; height: 60px; margin: 10px; font: 16px sans-serif; }</style>
+<input id="line" value="old line"><textarea id="area">old one
+old two</textarea><input id="held"><div id="rich" contenteditable><p>old <b>bold</b></p><p>second</p></div><textarea id="keys">old keys</textarea><input id="empty"><div id="shade"></div><input id="mail" type="email" value="a@xn--bcher-kva.de"><input id="many" type="number" value="12"><input id="secret" type="password" value="old secret">
+<div id="editor" contenteditable><p id="one">old one</p><p id="two">old two</p></div><div id="outer" contenteditable><p>old outer</p><div id="inner" contenteditable style="width: 80px">old inner</div></div><div id="holds" contenteditable>A<span contenteditable="false"><input value="keep"></span>B</div><pre id="spaces" contenteditable>  old</pre><input id="shuts" value="old shuts"><input class="first" value="A"><input class="first" type="password" value="saved">
+<div id="writes" contenteditable>old writes</div><form id="sends"><input id="deaf" value="old deaf"></form><form id="cuts"><input id="short" maxlength="2" value="ab"></form><form id="returns"><input id="back" value="old back"></form><div id="stern" contenteditable>old stern</div><p id="error"></p>
+<select id="list" multiple><option>a</option><option>b</option></select><input id="day" type="date" value="2026-01-02"><input id="fixed" readonly value="old fixed">
+<input id="leads" value="old leads"><input id="other" value="old other"><form id="form"><input id="moves" value="old moves"></form>
+<script>
+  const tell = (id, text) => fetch("/heard", { method: "POST", body: JSON.stringify({ n: n++, type: "draft", id, page: "/draft", text }) }), own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  let n = 0, state = "old state", known = state;
+  // as React's own: what a script writes there is known already, and is no change
+  Object.defineProperty(held, "value", { get() { return own.get.call(this); }, set(text) { known = text; own.set.call(this, text); } });
+  held.value = state;
+  held.addEventListener("input", () => { const now = own.get.call(held); if (now !== known) { known = now; state = now; } });
+  setInterval(() => { if (held.value !== state) held.value = state; }, 5);
+  keys.addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); });
+  keys.addEventListener("selectstart", (e) => e.preventDefault());
+  leads.addEventListener("click", () => other.focus());
+  moves.addEventListener("select", () => moves.setSelectionRange(0, 0));
+  shuts.addEventListener("select", () => { shuts.readOnly = true; });
+  document.querySelector(".first").addEventListener("click", (e) => { e.target.nextElementSibling.focus(); e.target.remove(); });
+  document.querySelector(".first[type=password]").addEventListener("input", () => tell("first", "written"));
+  shade.attachShadow({ mode: "open" }).innerHTML = '<input aria-label="Shadowed" value="old shadowed">';
+  shade.shadowRoot.firstChild.addEventListener("input", (e) => { e.stopPropagation(); tell("shadowed", e.target.value); });
+  for (const one of [form, sends, returns, cuts]) one.addEventListener("submit", (e) => { e.preventDefault(); tell("form", "submitted"); });
+  deaf.addEventListener("beforeinput", (e) => e.preventDefault());
+  back.addEventListener("input", () => { back.value = "old back"; });
+  stern.addEventListener("beforeinput", (e) => { e.preventDefault(); error.textContent = "Too long"; });
+  stern.addEventListener("keydown", (e) => { if (e.key === "Enter") tell("stern", "sent"); });
+  writes.addEventListener("beforeinput", (e) => { e.preventDefault(); writes.textContent = e.data; tell("writes", e.data); });
+  list.addEventListener("change", () => tell("list", "changed"));
+  for (const one of document.querySelectorAll("[id]")) one.addEventListener("input", () => tell(one.id, one.id === "held" ? state : one.value ?? one.innerText));
+</script>`;
 const site = Bun.serve({
   hostname: "127.0.0.1", port: 0, idleTimeout: 0,
   async fetch(request): Promise<Response> {
@@ -88,7 +127,7 @@ const site = Bun.serve({
     if (pathname === "/heard") { heard.push(await request.json() as Heard); return new Response(); }
     if (pathname === "/ends") { await ends.promise; return new Response(); }
     if (pathname === "/goes") { await goes.promise; return new Response(); }
-    return new Response(pathname === "/second" ? "<title>Second</title><p>second" : FORM, { headers: { "content-type": "text/html; charset=utf-8" } });
+    return new Response(pathname === "/second" ? "<title>Second</title><p>second" : pathname === "/draft" ? DRAFT : FORM, { headers: { "content-type": "text/html; charset=utf-8" } });
   },
 });
 const at = (path: string): string => `http://127.0.0.1:${site.port}${path}`;
@@ -308,6 +347,52 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.getByText("Claude Code가 쓰는 중").waitFor();
     assert.ok((await driver.read()).elements.some(({ selector }) => selector === "#name"));
     await driver.press("Escape");
+  });
+  await check("an agent adds to a draft that a form has, or replaces it with one change, whatever kind of field has it", async () => {
+    await comes(() => driver.navigate(at("/draft")));
+    const drafts = async (id: string, change: () => Promise<unknown>, whole: string): Promise<(string | undefined)[]> => {
+      const before = told("draft").length, all = () => told("draft").slice(before).filter((one) => one.id === id).map(({ text }) => text);
+      await change();
+      await until(`${id} has "${whole}": ${JSON.stringify(all())}`, () => all().at(-1) === whole);
+      return all();
+    };
+    // without it, as before
+    assert.deepEqual(await drafts("line", () => driver.type(" more", { selector: "#line" }), "old line more"), ["old line more"]);
+    assert.deepEqual(await drafts("area", () => driver.type(" more", { selector: "#area", clear: false }), "old one\nold two more"), ["old one\nold two more"]);
+    for (const id of ["line", "area", "held", "rich", "keys", "empty", "mail", "secret", "spaces", "writes"]) assert.deepEqual([id, await drafts(id, () => driver.type("new", { selector: `#${id}`, clear: true }), "new")], [id, ["new"]]);
+    // by its ref, and longer than what goes there at once
+    const { elements } = await driver.read(), ref = elements.find(({ selector }) => selector === "#held")!.ref!, long = "a longer draft, ".repeat(5);
+    assert.deepEqual(await drafts("held", () => driver.type(long, { ref, clear: true }), long), [long]);
+    // in the one that has the keyboard
+    assert.deepEqual(await drafts("held", () => driver.type("last", { clear: true }), "last"), ["last"]);
+    // by a ref of the accessibility tree, which is another one than that of the read before
+    const tree = await driver.read({ accessibility: true }), [node] = /@e\d+(?= textbox "Shadowed")/.exec(tree.snapshot!)!;
+    assert.deepEqual(await drafts("shadowed", () => driver.type("new", { ref: node, clear: true }), "new"), ["new"]);
+    assert.deepEqual(await drafts("many", () => driver.type("345", { selector: "#many", clear: true }), "345"), ["345"]);
+    // one that shows something which is no number yet
+    await drafts("many", () => driver.press("e"), "");
+    assert.deepEqual(await drafts("many", () => driver.type("6", { selector: "#many", clear: true }), "6"), ["6"]);
+    // a part of an editor, and the part beside it stays
+    assert.deepEqual((await drafts("editor", () => driver.type("new", { selector: "#one", clear: true }), "new\n\nold two")), ["new\n\nold two"]);
+    // an editor in another one goes alone: Chrome says of the outer one that it has changed
+    assert.deepEqual(await drafts("outer", () => driver.type("new", { selector: "#inner", clear: true }), "old outer\n\nnew"), ["old outer\n\nnew"]);
+    // what cannot be replaced stays as it is, and nothing is sent
+    const before = told("draft").length;
+    for (const [selector, why] of [["#outer", /has other editors or fields/], ["#holds", /has other editors or fields/], ["#short", /only the beginning/], ["#deaf", /did not take the text/], ["#back", /did not take the text/], ["#stern", /did not take the text/], [".first", /does not have the keyboard/], ["#list", /no text field/], ["#day", /no text field/], ["#fixed", /only be read/], ["#leads", /does not have the keyboard/]] as const) {
+      assert.match(await driver.type("new", { selector, clear: true, submit: true }).then(() => `${selector} was typed into`, String), why);
+    }
+    // whatever those had said would have come before this: one told of what it took back, and so did the form around it. None was sent
+    assert.deepEqual(await drafts("other", () => driver.type("!", { selector: "#other" }), "old other!"), ["old other!"]);
+    assert.deepEqual(told("draft").slice(before).map(({ id }) => id), ["short", "cuts", "back", "returns", "other"]);
+    // what these do as they are drawn next may come a moment too late: they have the new text alone then, or nothing was typed
+    for (const [id, why] of [["moves", /did not let all|did not take the text/], ["shuts", /only be read|did not take the text/]] as const) {
+      const typed = await driver.type("new", { selector: `#${id}`, clear: true }).then(() => "typed", String), has = (): string | undefined => told("draft").filter((one) => one.id === id).at(-1)?.text;
+      if (typed === "typed") await until(`${id} has the new text alone`, () => has() === "new");
+      else { assert.match(typed, why); assert.equal(has(), undefined); }
+    }
+    // the next page counts what it tells from the start
+    heard = [];
+    await comes(() => driver.navigate(at("/")));
   });
   await check("a page that the agent hands over waits for the person who is at another pane, also once its turn is over", async () => {
     const terminal = sdk.terminals.get(pane), group = page.locator(".agents h3", { hasText: /^응답 필요\s*1$/ }), note = page.getByRole("region", { name: "다른 패널의 소식" }), done = page.locator(".agents h3", { hasText: /^완료/ });

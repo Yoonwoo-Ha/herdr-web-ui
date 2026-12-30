@@ -1,7 +1,9 @@
 import { expect, jest, setSystemTime, test } from "bun:test";
 import { Gate } from "../../../../packages/browser/gate.ts";
+import { replaceFieldScript } from "../../../../packages/browser/field-scripts.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { Cdp, type Message } from "./chrome-cdp.ts";
+import { does } from "./agent-does.ts";
 import { ownBrowser } from "./own-browser.ts";
 import { clicked } from "./page-input.ts";
 
@@ -24,6 +26,8 @@ function theirs(is: { dots: number; behind?: number }) {
       return answers({ targetId: `page-${made}` });
     }
     if (method === "Target.getTargetInfo") return answers({ targetInfo: { type: "page", title: "Shop", url: SITE } });
+    if (method === "Page.createIsolatedWorld") return answers({ executionContextId: 7 });
+    if (method === "Runtime.evaluate" && message.params?.["contextId"] === 7) return answers({ result: { value: { facts: {} } } });
     if (method === "Page.captureScreenshot" && its.takes) return answers({ data: its.takes });
     if (method === "Page.getNavigationHistory") return answers({ currentIndex: 0, entries: [{ id: 1, url: SITE }] });
     if (method === "Page.getFrameTree") return answers({ frameTree: { frame: { id: sessionId!.slice(3), loaderId: "first", url: SITE } } });
@@ -64,6 +68,25 @@ test("a page is shown on a screen with two dots to a pixel too, as large and as 
   await page.input(clicked(100, 200));
   await settles();
   expect(their.heard(PRESSES)).toMatchObject(["mouseMoved", "mousePressed", "mouseReleased"].map((type) => ({ type, x: 50, y: 100 })));
+  page.close();
+});
+
+test("an agent has text replace what a field there has, by a script that the gate knows and with nothing pressed", async () => {
+  const their = theirs({ dots: 1 });
+  await their.begins();
+  const page = await their.openPage({ onFrame: () => undefined, onExit: () => undefined });
+  their.says("Page.frameNavigated", { frame: { id: "page-1", loaderId: "first", url: SITE } });
+  their.draws(1_280, 800);
+  await settles();
+  their.heard("");
+  await page.evaluateInWorld!(replaceFieldScript(null, null, "", "first", "id", "marks"));
+  expect(their.heard("Runtime.evaluate")).toEqual([expect.objectContaining({ contextId: 7, expression: expect.anything() })]);
+  const asked = their.asked();
+  await does({ kind: "type", text: "new", clear: true }, {
+    turn: () => page, isIts: () => true, signal: new AbortController().signal, act: { secret: false, at: 1, knows: () => undefined, ends: () => undefined }, own: true,
+    hands: async () => "", saw: () => page.size(), seen: () => undefined, sends: () => undefined, did: () => undefined,
+  });
+  expect(asked.filter((method) => method.startsWith("Input."))).toEqual(["Input.insertText"]);
   page.close();
 });
 

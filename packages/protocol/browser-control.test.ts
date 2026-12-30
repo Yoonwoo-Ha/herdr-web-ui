@@ -22,6 +22,19 @@ describe("browser ref actions", () => {
     }
   });
 
+  it("takes whether the text replaces what the field has, for each way to name that, and nothing but yes or no", () => {
+    for (const field of [{}, { selector: "#name" }, { ref: "@e2" }, { ref: "@e2", snapshot_id: "snap-1" }]) {
+      for (const how of [{}, { clear: true }, { clear: false }, { clear: true, submit: true }]) {
+        const action = { kind: "type", text: "hello", ...field, ...how };
+        expect(agentAction(action)).toEqual(action as never);
+      }
+      for (const clear of ["true", 1, null]) expect(agentAction({ kind: "type", text: "hello", ...field, clear })).toBeNull();
+    }
+    expect(agentAction({ kind: "type", text: "", clear: true })).toBeNull();
+    expect(agentAction({ kind: "press", key: "a", clear: true })).toBeNull();
+    expect(agentAction({ kind: "click", selector: "#name", clear: true })).toBeNull();
+  });
+
   it("rejects malformed refs and mixed selector/coordinate targets", () => {
     expect(agentAction({ kind: "click", ref: "e1" })).toBeNull();
     expect(agentAction({ kind: "click", ref: "@x1" })).toBeNull();

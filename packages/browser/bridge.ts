@@ -15,6 +15,7 @@ import { fromBase64Url, toBase64Url } from "../crypto/base64url.ts";
 import { pairFingerprint } from "../protocol/pair-fingerprint.ts";
 import { SERVER_ID_PATTERN } from "../protocol/relay-id.ts";
 import type { Message } from "./cdp.ts";
+import "./field-scripts.ts";
 import { isScript, scriptOf } from "./page-scripts.ts";
 
 /** The versions that are known here, the newest one first. */

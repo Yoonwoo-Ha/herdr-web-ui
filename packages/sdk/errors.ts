@@ -1,4 +1,4 @@
-import { BROWSER_CONTROL_END_REASONS, BROWSER_NOT_STARTED, BROWSER_REFUSALS, ELEMENT_REFUSALS, FILE_NOT_GIVEN, isBrowserRefusal } from "../protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, BROWSER_NOT_STARTED, BROWSER_REFUSALS, ELEMENT_REFUSALS, FIELD_NOT_REPLACED, FILE_NOT_GIVEN, isBrowserRefusal } from "../protocol/browser-panel.ts";
 import { DELEGATION_REFUSALS } from "../protocol/delegation.ts";
 import { TASK_REPORT_REFUSALS } from "../protocol/native-task.ts";
 import { CODEX_BUSY_MESSAGE, CODEX_TARGET_REFUSALS } from "../protocol/submit.ts";
@@ -82,7 +82,7 @@ function ownProperty(obj: Readonly<Record<string, unknown>>, key: string): unkno
 }
 
 /** The protocol's own sentences, of which each says more than its code: any other text of a host stays out. */
-const SENTENCES: readonly string[] = [...Object.values(TASK_REPORT_REFUSALS), ...Object.values(BROWSER_CONTROL_END_REASONS), ...BROWSER_NOT_STARTED, ...Object.values(FILE_NOT_GIVEN), ...Object.values(ELEMENT_REFUSALS)];
+const SENTENCES: readonly string[] = [...Object.values(TASK_REPORT_REFUSALS), ...Object.values(BROWSER_CONTROL_END_REASONS), ...BROWSER_NOT_STARTED, ...Object.values(FILE_NOT_GIVEN), ...Object.values(ELEMENT_REFUSALS), ...Object.values(FIELD_NOT_REPLACED)];
 const refusal = (code: string, upstream: unknown): string | undefined => SENTENCES.find((text) => text === upstream) ?? (isBrowserRefusal(code) ? BROWSER_REFUSALS[code].message : undefined);
 
 function safeHttpErrorMessage(status: number, kind: OvisErrorKind, code: string, upstream?: unknown): string {

@@ -181,3 +181,151 @@ it("drops AX pointer actions if the document changes as Chrome returns the coord
     expect(sent).toBe(false);
   }
 });
+
+describe("text that replaces what a field has", () => {
+  const FOUND = { x: 40, y: 60, facts: { name: "Go" } }, FACTS = { facts: { name: "Go" } };
+  /** A page that says so at each step. */
+  const replaces = (says: { looks?: unknown; marks?: unknown; took?: unknown } = {}, more: Partial<ReturnType<typeof driverPage>["page"]> = {}) => {
+    const sent: string[] = [];
+    const page = fakePage("https://example.test/", (line) => sent.push(line), {
+      evaluateInWorld: async (script) => {
+        const { script: name, given } = script.called;
+        if (name === "find-ref") return { x: 40, y: 60, name: "Go", facts: { name: "Go" } };
+        if (name !== "replace-field") throw new Error(`unexpected script ${name}`);
+        const step = given[5] as "looks" | "marks" | "took", said = { looks: given[0] ?? given[1] ? FOUND : FACTS, marks: FACTS, took: FACTS, ...says }[step];
+        sent.push(step);
+        if (said instanceof Error) throw said;
+        return said;
+      }, ...more,
+    });
+    return { page, sent };
+  };
+  const named = { kind: "type", ref: "@e1", snapshot_id: "snap-1", clear: true, submit: true } as const;
+
+  it("goes there at once when all of that is marked, and is sent when the page took it; without clear nobody is asked", async () => {
+    const { page, sent } = replaces();
+    await does({ ...named, text: "a".repeat(80) }, doing(page));
+    expect(sent.splice(0)).toEqual(["looks", "click 40,60", "marks", `type ${"a".repeat(80)}`, "took", "press Enter"]);
+    await does({ kind: "type", selector: "#a", text: "hello", clear: true }, doing(page));
+    expect(sent.splice(0)).toEqual(["looks", "click 40,60", "marks", "type hello", "took"]);
+    await does({ kind: "type", text: "hello", clear: true }, doing(page));
+    expect(sent.splice(0)).toEqual(["looks", "marks", "type hello", "took"]);
+    await does({ ...named, text: "hello", clear: false }, doing(page));
+    expect(sent).toEqual(["click 40,60", "type hello", "press Enter"]);
+  });
+
+  it("is not typed, nor sent, where that cannot be: not even a click goes to what is no such field", async () => {
+    const looks = ["looks"], marks = ["looks", "click 40,60", "marks"], took = [...marks, `type ${"a".repeat(80)}`, "took"];
+    for (const [says, why, went] of [
+      [{ looks: { error: "unsupported" } }, /no text field/, looks], [{ looks: { error: "frame" } }, /is a frame/, looks], [{ looks: { error: "nested" } }, /other editors or fields/, looks],
+      [{ looks: { error: "stale" } }, /reference is stale/, looks], [{ looks: { error: "not_found" } }, /reference is stale/, looks], [{ looks: { error: "hidden" } }, /@e1 is not shown/, looks], [{ looks: { error: "covered" } }, /covers @e1/, looks],
+      [{ marks: { error: "elsewhere" } }, /does not have the keyboard/, marks], [{ marks: { error: "unmarked" } }, /did not let all/, marks], [{ marks: { error: "readonly" } }, /only be read/, marks],
+      [{ took: { error: "untaken" } }, /did not take the text/, took], [{ took: { error: "cut" } }, /only the beginning/, took],
+    ] as const) {
+      const { page, sent } = replaces(says), told: unknown[] = [], its = doing(page);
+      await expect(does({ ...named, text: "a".repeat(80) }, { ...its, act: { ...its.act, knows: (facts) => { told.push(facts); } } })).rejects.toThrow(why);
+      expect(sent).toEqual([...went]);
+      if (went.length > 1) expect(told.at(-1)).toMatchObject({ chars: 0 });
+    }
+  });
+
+  it("is not sent where the keyboard is elsewhere by then, and else that is no matter", async () => {
+    const left = { took: { facts: {}, left: true } }, sends = replaces(left), types = replaces(left);
+    await expect(does({ ...named, text: "hello" }, doing(sends.page))).rejects.toThrow("Enter was not pressed");
+    expect(sends.sent.at(-1)).toBe("took");
+    expect(await does({ ...named, text: "hello", submit: false }, doing(types.page))).toMatchObject({ kind: "done" });
+  });
+
+  it("is not sent to another page that has come as the text was taken", async () => {
+    let at = "document-1";
+    const { page, sent } = replaces({}, { document: () => at }), asks = page.evaluateInWorld!;
+    page.evaluateInWorld = async (script) => { const said = await asks(script); if (sent.at(-1) === "took") at = "document-2"; return said; };
+    await expect(does({ ...named, text: "hello" }, doing(page))).rejects.toThrow("Enter was not pressed");
+    expect(sent.at(-1)).toBe("took");
+  });
+
+  it("is told of by how long it is only once it is known what the field is after the click", async () => {
+    const { page } = replaces({ marks: { facts: { secret: true } } }), told: { chars?: number | undefined; secret?: unknown }[] = [], its = doing(page);
+    await does({ ...named, text: "123456" }, { ...its, act: { ...its.act, knows: (facts) => { told.push(facts); } } });
+    expect(told[0]).not.toHaveProperty("chars");
+    expect(told.find(({ chars }) => chars !== undefined)).toMatchObject({ secret: true });
+  });
+
+  it("is not typed in the page that the click has led to, nor sent in one that the text has", async () => {
+    for (const [on, why, went] of [["click", "does not have the keyboard", ["looks"]], ["type", "did not take the text", ["looks", "marks"]]] as const) {
+      let at = "document-1";
+      const { page, sent } = replaces({}, { document: () => at, input: async ([call]) => { if ((call![0] === "Input.insertText") === (on === "type")) at = "document-2"; } });
+      await expect(does({ ...named, text: "hello" }, doing(page))).rejects.toThrow(why);
+      expect(sent).toEqual([...went]);
+    }
+  });
+
+  it("is not typed once a dialog has opened, or the page is a person's", async () => {
+    const dialog = { id: "1", kind: "alert", from: "example.test", says: "Really?" } as const, went = { marks: ["looks", "click 40,60", "marks"], took: ["looks", "click 40,60", "marks", `type ${"a".repeat(80)}`, "took"] };
+    for (const step of ["marks", "took"] as const) {
+      let open = false;
+      const { page, sent } = replaces({}, { dialog: () => open ? dialog : undefined }), asks = page.evaluateInWorld!;
+      page.evaluateInWorld = async (script) => { const said = await asks(script); if (sent.at(-1) === step) { open = true; throw new DialogOpen(); } return said; };
+      expect(await does({ ...named, text: "a".repeat(80) }, doing(page))).toMatchObject({ kind: "done", dialog });
+      expect(sent).toEqual(went[step]);
+      const other = replaces();
+      await expect(does({ ...named, text: "a".repeat(80) }, { ...doing(other.page), turn: () => { if (other.sent.includes(step)) throw new Error("taken over"); return other.page; } })).rejects.toThrow("taken over");
+      expect(other.sent).toEqual(went[step]);
+    }
+  });
+
+  it("asks of the very field that it looked at before the click, and has a person's input wait for what it marks", async () => {
+    const ids: unknown[] = [], waits: Promise<void>[] = [], { page } = replaces(), asks = page.evaluateInWorld!;
+    page.evaluateInWorld = async (script, may) => { may!(); ids.push(script.called.given[4]); return asks(script); };
+    const its = doing(page);
+    for (let time = 0; time < 2; time += 1) await does({ ...named, text: "hello", submit: false }, { ...its, sends: (sent) => { waits.push(sent); } });
+    expect([new Set(ids.slice(0, 3)).size, new Set(ids.slice(3)).size, new Set(ids).size]).toEqual([1, 1, 2]);
+    // each time its three steps, the click and the text
+    expect(waits).toHaveLength(10);
+    await Promise.all(waits);
+  });
+
+  it("goes to the node that a ref of the accessibility tree names, and to no field that this ref named in a read before", async () => {
+    const kept: unknown[] = [], refs: unknown[] = [], { page, sent } = replaces(), asks = page.evaluateInWorld!;
+    let document = "document-1";
+    Object.assign(page, {
+      document: () => document, accessibility: async () => ({ snapshot: "@e1 textbox", cut: false, nodesByRef: [82] }),
+      onNode: async (node, script, may) => { may(); kept.push([node, script.called.script, script.called.given[0]]); return null; },
+    } satisfies Partial<typeof page>);
+    page.evaluateInWorld = async (script, given) => { if (script.called.script === "replace-field") refs.push(script.called.given.slice(0, 2), script.called.given[4]); return asks(script, given); };
+    const read = await does({ kind: "read", accessibility: true }, doing(page));
+    if (read.kind !== "read") throw new Error("no tree");
+    const its = { ...named, snapshot_id: read.page.snapshot_id!, submit: false };
+    await does({ ...its, text: "hello" }, doing(page));
+    expect(sent.splice(0)).toEqual(["looks", "click 40,60", "marks", "type hello", "took"]);
+    expect(refs.slice(0, 2)).toEqual([[null, "@tree"], (kept[0] as unknown[])[2]]);
+    expect(kept).toEqual([[82, "keep-field", expect.any(String)]]);
+    // of another read, of none in it, and of a page that has gone
+    for (const other of [{ ...its, snapshot_id: "snap-1" }, { ...its, ref: "@e2" }]) await expect(does({ ...other, text: "hello" }, doing(page))).rejects.toThrow("stale");
+    document = "document-2";
+    await expect(does({ ...its, text: "hello" }, doing(page))).rejects.toThrow("stale");
+    expect([sent, kept.length]).toEqual([[], 1]);
+  });
+
+  it("is not typed where another page has come as the marks were made", async () => {
+    let at = "document-1";
+    const { page, sent } = replaces({}, { document: () => at }), asks = page.evaluateInWorld!;
+    page.evaluateInWorld = async (script) => { const said = await asks(script); if (sent.at(-1) === "marks") at = "document-2"; return said; };
+    await expect(does({ ...named, text: "hello" }, doing(page))).rejects.toThrow("does not have the keyboard");
+    expect(sent).toEqual(["looks", "click 40,60", "marks"]);
+  });
+
+  it("is not even clicked where another page has come as the first look answered", async () => {
+    let at = "document-1";
+    const { page, sent } = replaces({}, { document: () => at }), asks = page.evaluateInWorld!;
+    page.evaluateInWorld = async (script) => { const said = await asks(script); at = "document-2"; return said; };
+    await expect(does({ ...named, text: "hello" }, doing(page))).rejects.toThrow("stale");
+    expect(sent).toEqual(["looks"]);
+  });
+
+  it("says of a person's own browser whose extension knows nothing of it that this is to be updated, before the click", async () => {
+    const { page, sent } = replaces({ looks: new Error("Runtime.evaluate is not for the person's own Chrome with that") });
+    await expect(does({ ...named, text: "hello" }, { ...doing(page), own: true })).rejects.toThrow("too old for clear");
+    expect(sent).toEqual(["looks"]);
+  });
+});

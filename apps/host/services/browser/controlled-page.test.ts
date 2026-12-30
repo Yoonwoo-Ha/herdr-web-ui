@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
 import { Cdp } from "./chrome-cdp.ts";
+import { nothingScript } from "../../../../packages/browser/page-scripts.ts";
 import { type Browser, comes, openTab } from "./controlled-page.ts";
 
 /** A browser that is no process of this server's, and is reached by no pipe: it answers each call at once, with nothing. */
@@ -50,4 +51,14 @@ it("hears once that its browser is gone", async () => {
   await openTab(browser, { onFrame: () => undefined, onExit: () => ends.push("gone") }, false, () => ends.push("closed"));
   for (const exit of browser.exits) exit();
   expect(ends).toEqual(["gone"]);
+});
+
+it("runs no script in its own world for an agent that has lost the page while that world was made", async () => {
+  const { browser, asked } = browserOf(), page = await openTab(browser, { onFrame: () => undefined, onExit: () => undefined }, false, () => undefined);
+  asked.length = 0;
+  const stop = new AbortController(), said = page.evaluateInWorld!(nothingScript, () => { stop.signal.throwIfAborted(); });
+  stop.abort(new Error("a person has it"));
+  await expect(said).rejects.toThrow("a person has it");
+  expect(asked).toEqual(["Page.createIsolatedWorld on page"]);
+  page.close();
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { toBase64Url } from "../crypto/base64url.ts";
 import { agreed, Answer, codeOf, fromChrome, fromOvis, Hello, type Offer, offered, offerIn, proofOf, proves, written } from "./bridge.ts";
 import type { Message } from "./cdp.ts";
+import { keepFieldScript, replaceFieldScript } from "./field-scripts.ts";
 import { findElementScript, findListScript, isScript, selectScript, whereScript } from "./page-scripts.ts";
 
 const PAGE = "https://ovis.test:7317/settings/browser?at=own-chrome", OFFER: Offer = { v: 1, key: `${"A".repeat(43)}=`, secret: "s".repeat(22), name: "home-pc" };
@@ -103,4 +104,11 @@ test("an address that somebody has made up breaks nothing", () => {
   const says = (what: unknown): string => `https://evil.test/#my-chrome=${Buffer.from(JSON.stringify(what)).toString("base64url")}`;
   expect([{ v: { toString: 0 } }, { v: "2" }, { v: [2] }, null, 7, [], { v: 1 }].map((what) => offerIn(says(what)))).toEqual(Array.from({ length: 7 }, () => undefined));
   expect(offerIn(says({ v: 2 }))).toBe("newer");
+});
+
+test("the scripts that have the text of a field replaced go by their names too", () => {
+  for (const its of [replaceFieldScript("#a", null, "", "doc", "id", "looks"), keepFieldScript("id")]) {
+    const said = fromOvis(written({ cdp: { id: 1, method: "Runtime.evaluate", params: { expression: its } } }));
+    expect(String(said && "cdp" in said && said.cdp.params?.["expression"])).toBe(String(its));
+  }
 });

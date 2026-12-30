@@ -4,10 +4,11 @@
  */
 import { basename } from "node:path";
 import { randomUUID } from "node:crypto";
+import { keepFieldScript, type ReplaceField, replaceFieldScript } from "../../../../packages/browser/field-scripts.ts";
 import { axElementScript, axListScript, findElementScript, findListScript, findRefElementScript, focusedScript, keptScript, readRefsPageScript, type Script, selectScript } from "../../../../packages/browser/page-scripts.ts";
 import { isKept } from "../../../../packages/browser/sites.ts";
 import { type ActionResult, type AgentAction, type ControlAction, type OptionChoice, MAX_READ_ELEMENTS, MAX_READ_TEXT, type PageRead } from "../../../../packages/protocol/browser-control.ts";
-import { ELEMENT_REFUSALS, FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
+import { ELEMENT_REFUSALS, FIELD_NOT_REPLACED, FILE_NOT_GIVEN } from "../../../../packages/protocol/browser-panel.ts";
 import { BrowserPanelRefused } from "./browser-panels.ts";
 import { inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.ts";
@@ -57,6 +58,8 @@ export interface Doing {
   readonly did: (kind: ControlAction["kind"], extra?: Omit<ControlAction, "by" | "kind" | "at">) => void;
 }
 
+/** What the page keeps by its node goes by this in place of a ref. */
+const OF_TREE = "@tree";
 /** An AX ref only addresses a backend node of this page's latest read. DOM reads keep
  * their own map in the isolated world and invalidate this one. */
 const trees = new WeakMap<PageWindow, { snapshot: string; document: string; nodes: readonly number[] }>();
@@ -185,11 +188,57 @@ export async function does(action: AgentAction, its: Doing): Promise<ActionResul
       const ref = "ref" in action ? action.ref : undefined;
       const snapshot = "snapshot_id" in action ? action.snapshot_id : undefined;
       const target = selector !== undefined ? { selector } : ref !== undefined ? { ref, ...snapshot !== undefined && { snapshot_id: snapshot } } : undefined;
-      const name = target ? await pointAt(asks, { ...target, kind: "click" }, send, (facts) => knows(goesTo(facts)), signal) : undefined;
-      if (selector === undefined && ref === undefined) goesThere(goesTo);
+      const document = page.document(), id = randomUUID(), /** a ref of the accessibility tree: the field is kept in the page by its node, and never looked for among refs of a read before */ node = action.clear === true && ref !== undefined ? nodeOf(page, ref, snapshot) : undefined;
+      const verify = (): void => {
+        its.turn();
+        if (page.document() !== document || (node && !node.still())) throw new ActionFailed(ELEMENT_REFUSALS.stale, "missing");
+      };
+      /** One step of what has the text replace all that the field has; undefined where a dialog has opened, which is what this answers with then. */
+      const replaces = async (step: "looks" | "marks" | "took"): Promise<ReplaceField | undefined> => {
+        try {
+          if (page.document() !== document) throw new ActionFailed(FIELD_NOT_REPLACED[step === "took" ? "untaken" : "elsewhere"]);
+          const script = replaceFieldScript(selector ?? null, node ? OF_TREE : ref ?? null, snapshot ?? "", document, id, step);
+          if (step === "looks" && node) {
+            const kept = await asks((page) => onNode(page, node, keepFieldScript(id), verify)) as { error?: "stale" } | null;
+            if (kept?.error) return { error: kept.error };
+          }
+          const said = await asks((page) => {
+            const said = inTime(page.evaluateInWorld?.(script, () => { its.turn(); }) ?? page.evaluate(script), TAKES_MS);
+            // it changes what is marked there: a person who takes the page over comes after that
+            its.sends(said.then(() => undefined, () => undefined));
+            return said;
+          }) as ReplaceField;
+          if ("error" in said && said.error in FIELD_NOT_REPLACED) throw new ActionFailed(FIELD_NOT_REPLACED[said.error as keyof typeof FIELD_NOT_REPLACED]);
+          return said;
+        } catch (error) {
+          if (step !== "looks" && error instanceof DialogOpen && whole.dialog()) return undefined;
+          if (field && its.isIts()) knows({ ...field, chars: 0 });
+          throw its.own && error instanceof Error && NO_SCRIPT.test(error.message) ? new ActionFailed(FIELD_NOT_REPLACED.old) : error;
+        }
+      };
+      let name: string | undefined;
+      if (action.clear === true) {
+        // how much is typed is told once it is known what kind of field it is by then
+        const found = await replaces("looks") as Found | { facts: ActFacts }, tells = (facts: ActFacts): void => { knows(field = facts); };
+        if (target) name = await pointed({ ...target, kind: "click" }, found as Found, send, tells, verify);
+        else tells(found.facts ?? {});
+        // What stands there is marked, and goes as the first of the text comes: a page hears of one change, as when a person types over it. Nothing is lost where that text never comes.
+        const marked = whole.dialog() ? undefined : await replaces("marks");
+        if (marked) {
+          knows(goesTo(marked.facts ?? {}));
+          // another page may have come as that was answered: the text is not for that one
+          if (page.document() !== document) { most = 0; knows(goesTo(field ?? {})); throw new ActionFailed(FIELD_NOT_REPLACED.elsewhere); }
+        }
+      } else if (target) name = await pointAt(asks, { ...target, kind: "click" }, send, (facts) => knows(goesTo(facts)), signal);
+      else goesThere(goesTo);
       // a dialog that it opens is what it answers with, and what it had left to do is not done
       let chars = 0;
-      for (; chars < action.text.length && !whole.dialog(); chars = Math.min(chars + TYPE_CHUNK, action.text.length)) await send(typed(action.text.slice(chars, chars + TYPE_CHUNK)));
+      // what replaces something goes at once: a page may have the keyboard elsewhere after a part of it, or keep the rest out
+      const chunk = action.clear === true ? action.text.length : TYPE_CHUNK;
+      for (; chars < action.text.length && !whole.dialog(); chars = Math.min(chars + chunk, action.text.length)) await send(typed(action.text.slice(chars, chars + chunk)));
+      const took = action.clear === true && chars > 0 && !whole.dialog() ? await replaces("took") : undefined;
+      if (took && field) knows(goesTo({ ...field, ...took.facts }));
+      if (action.submit === true && took && (("left" in took && took.left) || page.document() !== document)) throw new ActionFailed(FIELD_NOT_REPLACED.left);
       if (chars < most) { most = chars; if (field) knows(goesTo(field)); }
       if (action.submit === true && !whole.dialog()) await send(...pressed("Enter"));
       did("type", { chars, ...(name === undefined ? {} : { target: name }) });
@@ -258,7 +307,7 @@ const onNode = (page: PageWindow, { id, still }: Node, script: Script, may: () =
 });
 
 type Target = Extract<AgentAction, { kind: "click" | "hover" } & ({ selector: string } | { ref: string })>;
-type Found = { x: number; y: number; name: string; facts?: ActFacts } | { error: "not_found" | "stale" | "hidden" | "covered"; facts?: ActFacts };
+type Found = { x: number; y: number; name?: string; facts?: ActFacts } | { error: "not_found" | "stale" | "hidden" | "covered"; facts?: ActFacts };
 
 async function pointAt(asks: Asks, target: Target, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void, signal: AbortSignal): Promise<string> {
   const selector = "selector" in target ? target.selector : null, ref = "ref" in target ? target.ref : "", snapshot = "snapshot_id" in target ? target.snapshot_id ?? "" : "";
@@ -273,8 +322,13 @@ async function pointAt(asks: Asks, target: Target, send: (...calls: InputCall[])
     const script = selector === null ? findRefElementScript(ref, snapshot, page.document()) : findElementScript(selector);
     return page.evaluateInWorld?.(script, verify) ?? page.evaluate(script);
   }) as Found;
+  return pointed(target, found, send, knows, verify);
+}
+
+/** Does with what was found of that element what is to be done, and says how the page calls it. */
+async function pointed(target: Target, found: Found, send: (...calls: InputCall[]) => Promise<void>, knows: (facts: ActFacts) => void, verify?: () => void): Promise<string> {
+  const ref = "ref" in target ? target.ref : "", name = "selector" in target ? target.selector : ref;
   if (found.facts) knows(found.facts);
-  const name = selector ?? ref;
   if ("error" in found) {
     const message = found.error === "stale" || (ref && found.error === "not_found") ? ELEMENT_REFUSALS.stale
       : found.error === "covered" ? "Another element covers " + name + "."
@@ -284,5 +338,5 @@ async function pointAt(asks: Asks, target: Target, send: (...calls: InputCall[])
   verify?.();
   if (target.kind === "hover") await send(hovered(found.x, found.y));
   if (target.kind === "click") await send(...clicked(found.x, found.y));
-  return found.facts ? found.facts.name ?? "" : found.name;
+  return found.facts ? found.facts.name ?? "" : found.name ?? "";
 }

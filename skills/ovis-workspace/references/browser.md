@@ -53,6 +53,15 @@ that page.
    takes several, the one you name replaces the others. A list that the page draws
    itself is no `<select>`: click it, read, then click the option.
 
+   `browser.type` adds to what a field has already. To replace that, as in a form with a
+   saved draft, add `"clear":true`. It takes text fields and editors, not lists, dates or
+   fields in a frame. Where it cannot replace the text it fails, and never presses Enter
+   then: read the page before you go on. It works in the person's own browser too.
+
+   ```sh
+   ovis sdk call browser.type --input '{"panelId":"PANEL_ID","controlKey":"KEY","ref":"@e1","snapshotId":"SNAPSHOT_ID","text":"NEW TEXT","clear":true}'
+   ```
+
    A dialog is answered with `browser.answer_dialog`, then the page is read again. A
    window is closed with `browser.close_window`. When an answer has `file`, the
    page asks for one. Give it with that `file.id` and whole paths on this PC:
