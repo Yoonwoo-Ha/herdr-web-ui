@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { codex } from "./agent.ts";
-import { asides, input, isBeside, isUp, leaves, press, question, recap, waiting, written } from "./screen.ts";
+import { asides, input, isBeside, isUp, leaves, press, question, recap, unsaid, waiting, written } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/0.179.0-${name}.ansi`, import.meta.url), "utf8");
 const option = (id: string): Choice => ({ options: [id], text: null });
@@ -178,4 +178,12 @@ it("tells what waits in its queue, and takes nothing that it says for that", () 
   expect(waiting(recorded("input-queued"))).toEqual(["queued words"]);
   const at = (rows: string): string => `› Run it\n\n${rows}\n• Working (2s • esc to interrupt)\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
   for (const none of ["", "  • Queued follow-up inputs\n  ↳ /new\n"]) expect(waiting(at(none))).toEqual([]);
+});
+
+it("takes what stands in its own line for nothing that somebody said, and what was said once for that, whatever stands there", () => {
+  const at = (said: string, line: string): string => `  >_ OpenAI Codex (v0.180.0)\n     ~/shop\n\n${said}› ${line}\n\n  gpt-5.6 high · ~/shop\n  ? for shortcuts\n`;
+  const once = "› Run it\n\n• Working (2s • esc to interrupt)\n\n", menu = "› /new  start a new chat during a conversation\n\n";
+  // a command that was given there says nothing to anybody, as before
+  expect(["", menu, "› /status\n\n"].flatMap((said) => ["Ask Codex to do anything", "/new", "fix it"].map((line) => unsaid(at(said, line)) !== null))).toEqual(Array(9).fill(true));
+  expect(["Ask Codex to do anything", "/new", "fix it"].flatMap((line) => [once, once + menu].map((said) => unsaid(at(said, line)) !== null))).toEqual(Array(6).fill(false));
 });

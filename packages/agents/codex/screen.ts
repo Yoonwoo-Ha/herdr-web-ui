@@ -210,7 +210,11 @@ export function waiting(screen: Screen): string[] {
 }
 
 /** What went wrong at its start is to be read, but not how much of the allowance is left, nor that there is something to look at. */
-export const unsaid = (terminal: string): string | null => written(terminal) === null ? null : unsaidUnder(terminal, /^ *>_ OpenAI Codex \(v\d[^)]*\)$/, /^ *(?:[›»!](?! *\/)(?: |$)|■|⚠(?! \d|.*\b(?:limit|left)\b))/);
+export function unsaid(terminal: string): string | null {
+  const lines = linesOf(withoutDots(terminal)), at = composer(lines)?.[0];
+  // its own line is the one that is let pass there, whatever stands in it: with a command in it what somebody said once was let pass instead
+  return at === undefined ? null : unsaidUnder(lines.with(at, "›").join("\n"), /^ *>_ OpenAI Codex \(v\d[^)]*\)$/, /^ *(?:[›»!](?! *\/)(?: |$)|■|⚠(?! \d|.*\b(?:limit|left)\b))/);
+}
 
 /** "1 background terminal running · /ps to view · /stop to close" stands over the line for messages. */
 export const leaves = (terminal: string): boolean => /^ {2}[1-9]\d* background terminals?\b/m.test(terminal);
