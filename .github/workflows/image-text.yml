@@ -38,7 +38,7 @@ jobs:
       - name: Install tesseract
         run: |
           bash scripts/ci-drop-microsoft-apt.sh
-          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          sudo bash scripts/ci-bounded-retry.sh 120 sh -c 'apt-get update -q && apt-get install -yq --no-install-recommends tesseract-ocr tesseract-ocr-eng'
       - run: bun install --frozen-lockfile
       # with OVIS_REQUIRE_OCR the OCR tests fail rather than skip when tesseract is missing
       - name: Scan tests

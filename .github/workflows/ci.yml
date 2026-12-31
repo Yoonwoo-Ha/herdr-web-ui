@@ -705,7 +705,8 @@ jobs:
         if: needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted'
         run: |
           bash scripts/ci-drop-microsoft-apt.sh
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux
+          # usually ten seconds; a mirror that stopped answering held the merge queue for 26 minutes
+          sudo bash scripts/ci-bounded-retry.sh 120 sh -c 'apt-get update && apt-get install -y --no-install-recommends tmux'
       - name: Integration tests (updater restart and rollback included)
         if: needs.changes.outputs.draft != 'true'
         env:
