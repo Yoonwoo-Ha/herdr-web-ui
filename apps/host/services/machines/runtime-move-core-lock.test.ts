@@ -76,6 +76,7 @@ function setup({ duringBuild, build }: { duringBuild?: () => void; build?: MoveS
         return null;
       },
     },
+    installer: { offer: () => null, install: async () => {}, command: async () => { did.push("command"); } },
     destination: build ?? (async () => { did.push("build"); return destination; }),
   });
   undo.push(() => { service.cancel(); service.stop(); });
@@ -129,6 +130,8 @@ it("keeps the core reserved from go() through the switch: another server that tr
   await closed.promise;
   expect(attempts).toEqual(["refused"]);
   expect(did).toContain("switchRuntime");
+  // the terminals it builds are told of the `ovis` command: it is there before them
+  expect(did.slice(0, 2)).toEqual(["command", "build"]);
   expect((await service.read()).status.state).toBe("done");
   // asked to switch, it holds the core until this process ends, when the server the switch starts takes it
   expect(takeCoreLock(coreEndpoint(socket))).toBeNull();

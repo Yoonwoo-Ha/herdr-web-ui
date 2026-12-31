@@ -1,5 +1,6 @@
 import { ownerAccess } from "../services/access/access.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
+import { requestRuntimeSwitch } from "../herdr-core/runtime-choice.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { handleUpdateRequest, updateRequestAllowed } from "../services/updates/update-api.ts";
 import { handleHerdrUpdateRequest } from "../services/updates/herdr-update.ts";
@@ -38,8 +39,8 @@ export function runtimeRoutes(route: RouteRequest): RouteAnswer | Promise<RouteA
     if (!options.runtimeService) return jsonResponse({ error: { code: "runtime_locked", message: "this server cannot switch its runtime" } }, 409);
     let body: unknown;
     try { body = await request.json(); } catch { return badRequest("invalid_json", "send { \"runtime\": \"herdr\" | \"herdr-core\" }"); }
-    if (ctx.services.runtimeMove?.busy()) return jsonResponse({ error: { code: "runtime_switching", message: "a move to herdr-core is waiting or running" } }, 409);
-    const answer = options.runtimeService.request(body !== null && typeof body === "object" ? (body as Record<string, unknown>)["runtime"] : undefined);
+    const wanted = body !== null && typeof body === "object" ? (body as Record<string, unknown>)["runtime"] : undefined;
+    const answer = await requestRuntimeSwitch(options.runtimeService, wanted, () => ctx.services.runtimeMove?.busy() ?? false, options.herdrCoreInstaller?.command);
     return answer.ok ? jsonResponse({ accepted: true }, 202) : jsonResponse({ error: { code: answer.code, message: answer.message } }, answer.status);
   })();
 

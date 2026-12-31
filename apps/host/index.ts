@@ -65,6 +65,7 @@ import { moveLockPath } from "./services/machines/runtime-move-lock.ts";
 import { bridgePins } from "./herdr-core/pin-label.ts";
 import { herdrCoreFacts, rediscoverHc } from "./herdr-core/discovery.ts";
 import { HC_RELEASE, hcInstallTarget, installHc } from "./herdr-core/install.ts";
+import { giveOvisCommand } from "./services/ovis-command.ts";
 import { userHome } from "../../packages/protocol/user-home.ts";
 import { LOCAL_MACHINE, paneStorageId, type RuntimeFallback } from "../../packages/protocol/machines.ts";
 import { lastPressOf, sharedPreferencesBody } from "../../packages/protocol/preferences.ts";
@@ -165,6 +166,7 @@ const BUN_BODY_CEILING = 64 * 1024 * 1024;
 
 export function herdrCoreInstaller(): HcInstaller {
   return {
+    command: () => giveOvisCommand(),
     offer: () => hcInstallTarget() !== null && herdrCoreFacts()?.version === null ? { version: HC_RELEASE.version } : null,
     install: async () => {
       const installed = await installHc({ home: userHome() });

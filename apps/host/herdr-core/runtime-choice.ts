@@ -194,6 +194,17 @@ export interface RuntimeService {
   up?: () => void;
 }
 
+/** A switch ends the server. Prepare the command while it is still here, then check again in case a move started. */
+export async function requestRuntimeSwitch(service: RuntimeService, target: unknown, moving: () => boolean, giveCommand?: () => Promise<void>): Promise<SwitchAnswer> {
+  const busy = { ok: false, status: 409, code: "runtime_switching", message: "a move to herdr-core is waiting or running" } as const;
+  if (moving()) return busy;
+  if (giveCommand && target === "herdr-core" && !service.switching?.() && service.facts().switch_to === target) {
+    await giveCommand();
+    if (moving()) return busy;
+  }
+  return service.request(target);
+}
+
 export interface RuntimeServiceOptions {
   stateDir: string;
   port: number;

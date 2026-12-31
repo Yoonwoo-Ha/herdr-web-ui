@@ -57,6 +57,24 @@ it("offers to install herdr-core where only it is missing, installs it once aske
   }
 });
 
+it("gives the PC the ovis command as it switches to herdr-core, and only then", async () => {
+  const did: string[] = [];
+  let current = facts({ switch_to: "herdr-core" });
+  const installer: HcInstaller = { offer: () => null, install: async () => {}, command: async () => { did.push("command"); } };
+  const runtimeService: RuntimeService = { facts: () => current, request: (target) => { did.push(`switch ${String(target)}`); return { ok: true }; } };
+  const server = createServer({ port: 0, hostname: "127.0.0.1", token: SECRET, stateDir: join(root, "state-switch"), runtimeService, herdrCoreInstaller: installer });
+  const use = (runtime: string, headers: Record<string, string> = { ...auth, "x-herdr-update": "1" }) => fetch(`http://127.0.0.1:${server.port}/api/runtime`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ runtime }) });
+  try {
+    expect((await use("herdr-core", auth)).status).toBe(403);
+    expect(did).toEqual([]);
+    expect((await use("herdr-core")).status).toBe(202);
+    expect(did).toEqual(["command", "switch herdr-core"]);
+    current = facts({ serving: "herdr-core", switch_to: "herdr" });
+    expect((await use("herdr")).status).toBe(202);
+    expect(did.slice(2)).toEqual(["switch herdr"]);
+  } finally { await server.stop(); }
+});
+
 it("offers no install where the Herdr app may arrange the core, the runtime cannot switch, or no installer is set", async () => {
   const installer: HcInstaller = { offer: () => ({ version: "0.1.23" }), install: async () => { throw new Error("not expected"); } };
   const cases: { facts: HerdrRuntimeFacts; installer?: HcInstaller; reason: string }[] = [

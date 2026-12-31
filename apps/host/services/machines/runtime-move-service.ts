@@ -84,6 +84,8 @@ export interface PaneStopDeps {
 export interface HcInstaller {
   offer: () => { version: string } | null;
   install: () => Promise<void>;
+  /** gives this PC the `ovis` command where Ovis came without it (ovis-command.ts); it never throws */
+  command?: () => Promise<void>;
 }
 
 export interface MoveService {
@@ -497,6 +499,9 @@ export function moveService(options: MoveServiceOptions): MoveService {
       if (abandoned()) return;
       if (refused !== null) { status = { state: "rolled_back", reason: refused, left: [] }; return; }
       status = { state: "moving", step: "ending_agents", done: 0, total: 0 };
+      // before the terminals: they are told where it is as they open
+      await options.installer?.command?.();
+      if (abandoned()) return;
       destination = await build(options.stateDir, id, core);
       if (abandoned()) return;
       if (options.switching()) { status = { state: "rolled_back", reason: "runtime_switching", left: [] }; return; }
