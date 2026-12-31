@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Records, Running } from "../agent.ts";
 import type { Runs } from "../../wire/v1.ts";
 import { homedir } from "../homes.ts";
-import { type Json, jsonlRecords, endedOf, type NoteKind, patched, picturesOf, planOf, shortenedBy, type Told } from "../jsonl.ts";
+import { type Json, jsonlRecords, endedOf, type NoteKind, patched, picturesOf, type Place, planOf, shortenedBy, type Told } from "../jsonl.ts";
 import { modelOf } from "./models.ts";
 import { placeOf } from "./store.ts";
 
@@ -142,8 +142,8 @@ const editedBy = ({ perFileResults, result, operation, ...details }: Json): unkn
     ? files.flatMap(({ isError, op, sourcePath, path, resolvedPath }) => isError ? [] : patched(op, sourcePath ?? resolvedPath ?? path, sourcePath && path)) : undefined;
 };
 
-/** Each line names the one it follows. What works beside the conversation writes lines that nothing follows. */
-const place = (line: Json) => typeof line["id"] !== "string" || line["type"] === "model_usage" ? null : line["type"] === "session" ? { id: "", parent: null, prompt: false } : {
+/** Each line names the one it follows. What omp notes of the tokens stands among them: a message may follow such a note, or the line before it. */
+const place = (line: Json): Place | null => typeof line["id"] !== "string" ? null : line["type"] === "session" ? { id: "", parent: null, prompt: false } : line["type"] === "model_usage" ? { notes: line["id"], parent: line["parentId"] ?? "" } : {
   id: line["id"], parent: line["parentId"] ?? "",
   prompt: ["user", "bashExecution"].includes(line["message"]?.role) || ["branch_summary", "model_change", "thinking_level_change", "session_info", "label"].includes(line["type"]),
 };

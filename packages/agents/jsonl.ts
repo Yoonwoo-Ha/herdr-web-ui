@@ -79,8 +79,9 @@ export type Told =
  * Where a line stands in its conversation, for programs that go back to an earlier message and on from there in the same
  * file; or that the message `without` is out from here on, with all that came after it. `command`: somebody ran it in the
  * agent's line, which may be the first thing after they went back, or stand beside a conversation that goes on without it.
+ * `notes`: the id of a line that is no part of the talk. What follows it goes on from the line that it follows itself.
  */
-export type Place = { id: string; parent: string | null; prompt: boolean; command?: boolean } | { without: string };
+export type Place = { id: string; parent: string | null; prompt: boolean; command?: boolean } | { without: string } | { notes: string; parent: string | null };
 
 /** What a note is beside its words. */
 export type NoteKind = Pick<Extract<Told, { type: "note" }>, "of" | "title" | "ended" | "failed" | "limit" | "tokens">;
@@ -217,10 +218,18 @@ function standing(lines: readonly Line[], place: (line: Json) => Place | null, s
   interface Step { line: Line; before: Step | null }
   const steps = new Map<string, Step>();
   let step: Step | null = null, last: string | undefined;
+  /** By a note, the line of the talk that it follows. */
+  const notes = new Map<string, string | null>();
   /** A command that hangs from an earlier line, by its number, with all that hangs from it, and where the conversation stood before it. */
   let aside: { from: number; ids: Set<string>; step: Step | null; last: string } | null = null;
   for (const [n, line] of lines.entries()) {
-    const here = place(line.value);
+    const at = place(line.value);
+    if (at && "notes" in at) {
+      notes.set(at.notes, at.parent !== null && notes.has(at.parent) ? notes.get(at.parent)! : at.parent);
+      step = { line, before: step };
+      continue;
+    }
+    const here = at && "parent" in at && at.parent !== null && notes.has(at.parent) ? { ...at, parent: notes.get(at.parent)! } : at;
     if (here && "without" in here) {
       const first = steps.get(here.without);
       if (line.at >= since && !(first?.before && first.line.at >= since)) return null;
@@ -404,7 +413,7 @@ export function stretch(lines: readonly Line[], tell: (line: Json) => Told[], be
 interface Followed { work: Work; end: number; size: number; far: boolean; ran: Map<string, Runs | undefined> }
 /** Where somebody goes back to before a message, nothing that was said from there on tells what it runs. */
 function goesBack({ work, ran }: Followed, here: Place | null): void {
-  if (!here) return;
+  if (!here || "notes" in here) return;
   const isOut = "without" in here, id = isOut ? here.without : here.id;
   if (isOut || (here.prompt && ran.has(id))) {
     const ids = [...ran.keys()];
