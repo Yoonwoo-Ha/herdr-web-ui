@@ -176,14 +176,19 @@ const opencode: Drawing = {
   },
 };
 
+/** Its list of commands was never recorded: here it stands in the frame that its list of models has, as its source draws it, xai-grok-pager 1.0.45. */
+function grokList(view: View): string[] {
+  const edge = "─".repeat(view.columns - 4), list = offered(view, 8, (name, what, isAt) => `    ${rowOf(view.columns - 6, [[isAt ? "1;38;2;225;225;225;48;2;54;54;54" : "38;2;225;225;225;48;2;36;36;36", `${isAt ? "❯" : " "} /${name}`], [`38;2;108;108;108;48;2;${isAt ? "54;54;54" : "36;36;36"}`, `  ${what}`]], true)}  `), many = `${list.length}─`;
+  return list.length > 0 ? [`  ${edge.slice(many.length)}${many}  `, ...list, `  ${edge}  `] : [];
+}
 /** A bar stands beside a line that has more rows than room. */
 const grok: Drawing = {
   agent: "grok", of: "1.0.116",
   line: (held, { columns, rows }) => last(wrapped(text(held, "    ", asGrok), columns - 11), Math.max(3, Math.floor(rows * 0.45))),
-  screen({ columns, over }, held, line) {
-    const room = columns - 6, side = sgr("38;2;80;80;88", "│"), rows = line?.rows ?? [""];
+  screen(view, held, line) {
+    const { columns, over } = view, room = columns - 6, side = sgr("38;2;80;80;88", "│"), rows = line?.rows ?? [""], edge = "─".repeat(room);
     const box = rows.map((row, at) => `  ${side}${at === 0 ? " ❯ " : "   "}${tinted(padded(row, room - 5), "38;2;225;225;225", held && asGrok(held.paste) && "38;2;200;200;200;48;2;17;17;17")}${line?.cut && at > 0 ? "█ " : "  "}${side}  `);
-    return [...over.map((row) => `     ${row}`), "", `  ╭${"─".repeat(room)}╮  `, ...box, `  ╰${"─".repeat(room - 8)} Stub ─╯  `, "", line ? "  Enter:send  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+x:shortcuts" : "  Shift+Tab:mode  │  Ctrl+x:shortcuts", ""];
+    return [...over.map((row) => `     ${row}`), "", ...grokList(view), `  ╭${edge}╮  `, ...box, `  ╰${"─".repeat(room - 8)} Stub ─╯  `, "", line ? "  Enter:send  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+x:shortcuts" : "  Shift+Tab:mode  │  Ctrl+x:shortcuts", ""];
   },
 };
 const grokMinimal: Drawing = {

@@ -219,16 +219,21 @@ interface Known {
   /**
    * For one whose list of commands is open while one stands in its line, and whose Enter takes the chosen row then: how many rows are
    * `name` where the chosen one is, or begins so and is not `isWhole`; 0 where that is another command, which any may be where it has
-   * none of that name, and null where no such list is. What is to have words behind it the list only writes down, and closes: one more
-   * Enter carries it out.
+   * none of that name, and null where no such list is.
    */
-  takes?(screen: Screen, name: string, isWhole?: boolean): number | null;
+  takes?(screen: Screen, name: string, isWhole: boolean): number | null;
+  /** A paste opens that list for certain, so it is waited for, and "anywhere" also for a word with a `/` that ends a message, which Enter would make the first one of it. Others may open it for keys alone, or did for a paste in an older version: they are looked at for a moment, and only for a command that nobody here knows. */
+  opensList?: true | "anywhere";
+  /** What is to have words behind it that list only writes down, and closes: one more Enter carries it out. */
+  writesDown?: true;
   /**
    * Whose row that list has for the command of this name: its own, or that of one which somebody added, beside which may be one of its
    * own too. "none" for one that is there all the same: a blank behind it closes the list, and Enter carries it out then, as it does
-   * the added one of two. null where nobody here knows of one: a blank may make words to the model of it. `isElsewhere` as for `queueKey`.
+   * the added one of two. It is "none" as well where Enter would make another command of the name, and takes it as it stands with a blank.
+   * null where nobody here knows of one: a blank may make words to the model of it. For `/deploy` it is `/skill:deploy` where that is
+   * the whole name of it, and Enter may take another for it: that is written in its place. `isElsewhere` as for `queueKey`.
    */
-  hasRow?(name: string, running: Running, isElsewhere: boolean): Promise<"own" | "added" | "none" | null>;
+  hasRow?(name: string, running: Running, isElsewhere: boolean): Promise<"own" | "added" | "none" | `/${string}` | null>;
 
   /** Its own record of what was said. */
   records?: Records;

@@ -1,5 +1,5 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
-import { asProse, type Cell, cells, joined, linesOf, paragraphs, showsText, unsaidUnder } from "../screen.ts";
+import { asProse, type Cell, cells, isNamed, joined, linesOf, paragraphs, showsText, unsaidUnder } from "../screen.ts";
 
 /** The last line of the screen names the keys, and by that who has them: the line to write on, or a card over it. */
 const footOf = (lines: readonly string[]): string => (lines.findLast(Boolean) ?? "").trim();
@@ -144,6 +144,21 @@ export const typed = (screen: Screen): string | null => { const box = boxOn(scre
 export function input(screen: Screen): "empty" | "draft" | null {
   const text = typed(screen);
   return text === null ? null : text ? "draft" : "empty";
+}
+
+/** What a list of its own stands between, right over the box: the upper one says how many rows there are. */
+const RULE = /^ *─{8,}(?:\d+─)?$/;
+/**
+ * `Agent.takes`. By its source (xai-grok-pager 1.0.45, `views/slash_dropdown.rs`) a paste opens the list of its commands at once, with a `/` before each name, and
+ * Enter runs the one at the pointer. Its frame is recorded for the models. Nothing is pressed where no list came up, but for a command that it is known to have.
+ * A path opens none.
+ */
+export function takes(screen: Screen, name: string, isWhole: boolean): number | null {
+  if (name.includes("/")) return null;
+  const lines = linesOf(screen), end = lines.findLastIndex((line) => /^ *╭─+╮$/.test(line)) - 1, from = lines.findLastIndex((line, at) => at < end && RULE.test(line)) + 1;
+  const rows = from > 0 && RULE.test(lines[end]!) ? lines.slice(from, end) : [], shown = /^ *(?:[❯>] )?\/(\S+)/.exec(rows.find((row) => /^ *[❯>] /.test(row)) ?? rows[0] ?? "")?.[1];
+  // of a plugin's `team:deploy` the last part is enough
+  return shown !== undefined ? Number(isNamed(shown, name, isWhole) || shown.endsWith(`:${name}`)) : isWhole ? null : 0;
 }
 
 /** With `--minimal` the last line tells how many messages wait, and nothing else does. */

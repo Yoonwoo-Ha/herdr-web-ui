@@ -431,7 +431,9 @@ export class Talk {
       const skills = await skillsIn(text, before?.agent, this.runtime, pane);
       if (skills.length > 0) before = await this.#look(pane);
       // an agent that draws itself anew has no line for a moment
-      if (before && !before.question && line(before) === null) before = (await this.#see(pane, (now) => !now || now.question !== null || line(now) !== null, 1)).look;
+      const isDrawn = (now: Look | null): boolean => !now || now.question !== null || line(now) !== null;
+      if (!isDrawn(before)) before = (await this.#see(pane, isDrawn, 1)).look;
+      const hasLine = isDrawn(before);
       if (before && !before.question && conversation !== undefined) {
         if (conversation === null && !firstProgram) {
           place = await this.#placeIn(pane).catch(() => undefined);
@@ -450,21 +452,22 @@ export class Talk {
         // herdr-core knows by what the agent itself reports
         const agent = look.agent && /^\s*!/.test(text) && this.runtime.kind === "herdr" ? whoRuns(look.agent, (await this.runtime.running(pane)).processes.map(({ argv }) => argv)) : look.agent;
         if (mayRun(agent, text)) return "command";
-        const told = said(asWords(agent, text.trimEnd())), [, alone] = /^\/(\S+)$/.exec(told) ?? [];
-        // "@src/a" last leaves the agent's list of files open, "$review" that of its skills, and Enter would take one of those; behind "\" it is a new line
-        const isOpen = /(?:^|\s)(?:[@$]\S*|@"[^"\n]*")$|\\$/.test(told), hasRow = alone === undefined ? null : await look.agent?.hasRow?.(alone, await this.runtime.running(pane), this.runtime.elsewhere !== undefined) ?? null;
+        const told = said(asWords(agent, text.trimEnd())), [, alone] = /^\s*\/(\S+)$/.exec(told) ?? [], name = alone ?? (look.agent?.opensList === "anywhere" ? /\s\/([^\s/]+)$/.exec(told)?.[1] : undefined);
+        const hasRow = name === undefined ? null : await look.agent?.hasRow?.(name, await this.runtime.running(pane), this.runtime.elsewhere !== undefined) ?? null;
+        // "@src/a" last leaves the agent's list of files open, "$review" that of its skills, "see /app" that of its commands, and Enter would take one of those; behind "\" it is a new line. Behind one of its own a blank opens the next list
+        const isOpen = /(?:^|\s)(?:[@$]\S*|@"[^"\n]*")$|\\$/.test(told) || (name !== alone && hasRow !== "own");
         // where nothing that can be pressed keeps it for later, Enter would have it read at once
-        const words = isOpen || hasRow === "none" ? `${told} ` : told, command = words.startsWith("/"), key = await this.#sendsBy(pane, look, command);
+        const words = hasRow?.startsWith("/") ? `${hasRow} ` : isOpen || hasRow === "none" ? `${told} ` : told, command = words.startsWith("/"), key = await this.#sendsBy(pane, look, command);
         return key ? { told, words, command, key, hasRow } : "working";
       };
+      if (!before) return { result: "refused", why: "no_agent" };
       // what is there gives way only to what can go
-      if (before && said() && this.#givesWay(pane, before, given)) {
-        const how = await goes(before);
-        if (typeof how === "string") return { result: "refused", why: how };
-        // that takes long enough for somebody to go on with it
-        before = await this.#look(pane);
-        if (before && this.#givesWay(pane, before, given)) before = await this.#clear(pane, before, access, given.run);
-      }
+      const was = before, isGiven = Boolean(said()) && this.#givesWay(pane, was, given), found = await goes(was);
+      if (isGiven && typeof found === "string") return { result: "refused", why: found };
+      // that may take seconds, long enough for somebody to go on with it, or to begin to type
+      if (!was.question) before = await this.#look(pane);
+      if (hasLine && !isDrawn(before)) before = (await this.#see(pane, isDrawn, 1)).look;
+      if (isGiven && before && this.#givesWay(pane, before, given)) before = await this.#clear(pane, before, access, given.run);
       if (!before) return { result: "refused", why: "no_agent" };
       if (atRest && !before.question) {
         before = await this.#still(pane, before);
@@ -479,7 +482,7 @@ export class Talk {
       }
       const written = said();
       if (held === null || !written) return { result: "refused", why: held === null ? "no_input" : "failed" };
-      const how = await goes(before);
+      const how = agent === was.agent && state.status === was.state.status ? found : await goes(before);
       if (typeof how === "string") return { result: "refused", why: how };
       const { told, words, command, key, hasRow } = how;
       if (await hasLeft() || this.#isAnother(given.run)) return { result: "refused", why: "conversation" };
@@ -553,9 +556,9 @@ export class Talk {
         return null;
       };
       // Enter takes the chosen row of an open list, which is another command where it has none of this name. Where none was ever open for it, nobody can tell
-      const [, name = ""] = /^\/(\S+)$/.exec(words) ?? [], own = (now: Look | null): number | null => now && name ? agent?.takes?.(now.screen, name, hasRow !== null) ?? null : null;
+      const [, name = ""] = /^\s*\/(\S+)$/.exec(words) ?? [], own = (now: Look | null): number | null => now && name ? agent?.takes?.(now.screen, name, hasRow !== null) ?? null : null;
       let wasOpen = own(pasted.look) !== null;
-      const list = name && agent?.takes ? await this.#see(pane, (now) => { const rows = own(now); wasOpen ||= rows !== null; return ready(now) && Boolean(rows); }, 1, DRAWN_MS) : undefined;
+      const list = name && agent?.takes && (agent.opensList || hasRow === null) ? await this.#see(pane, (now) => { const rows = own(now); wasOpen ||= rows !== null; return ready(now) && Boolean(rows); }, 1, agent.opensList ? DRAWN_MS : 0) : undefined;
       if (list && !list.seen && wasOpen) return await stopped(list.look);
       const not = await mayNot((now) => ready(now) && (list?.seen ? Boolean(own(now)) : own(now) !== 0));
       if (not) return not;
@@ -566,7 +569,7 @@ export class Talk {
       // a list that has let go of the command and left it in the line has only written it down. The key that keeps one for later does both at once, or nothing.
       // To the sign, as another command may have the same letters
       const isWritten = (now: Look | null): boolean => now !== null && ready(now) && own(now) === null && bare(typedIn(now)) === bare(words);
-      if (list?.seen && (first !== key || key === "enter") && isWritten((await this.#see(pane, (now) => !now || line(now) !== "draft" || isWritten(now), 2, DRAWN_MS)).look)) {
+      if (agent?.writesDown && list?.seen && (first !== key || key === "enter") && isWritten((await this.#see(pane, (now) => !now || line(now) !== "draft" || isWritten(now), 2, DRAWN_MS)).look)) {
         const not = await mayNot(isWritten);
         if (not) return not;
         await this.#press(pane, key, access, given.run);
@@ -609,7 +612,8 @@ export class Talk {
   async #sendsBy(pane: string, { state, agent }: Look, command: boolean): Promise<string | undefined> {
     const queues = state.status === "working" && !(command && agent?.queuesWords) && agent?.queueKey || "enter";
     if (typeof queues === "string") return queues;
-    for (const key of await queues(await this.runtime.running(pane), this.runtime.elsewhere !== undefined)) if (await this.runtime.knows?.(pane, key) ?? true) return key;
+    const knows = async (key: string): Promise<boolean> => await this.runtime.knows?.(pane, key) ?? true;
+    for (const keys of await queues(await this.runtime.running(pane), this.runtime.elsewhere !== undefined)) if ((await Promise.all(keys.split(" ").map(knows))).every(Boolean)) return keys;
     return undefined;
   }
 

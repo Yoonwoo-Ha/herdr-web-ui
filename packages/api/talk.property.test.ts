@@ -26,6 +26,14 @@ const view: fc.Arbitrary<View> = fc.record({ columns: fc.integer({ min: 40, max:
 });
 const nameOf = ({ agent, of }: Drawing): string => `${agent} ${of}`, drawing = fc.constantFrom(...DRAWINGS.map(nameOf)), drawingOf = (name: string): Drawing => DRAWINGS.find((one) => nameOf(one) === name)!;
 
+/** Of the commands here those that Ovis knows these to have. Of all but the first two such a one is taken without a look at their list, and of Gemini also one that is only begun. */
+const KNOWN: Readonly<Record<string, readonly string[]>> = { grok: ["m", "model", "compact"], opencode: ["compact"], omp: ["model", "compact"], muse: ["model", "compact"], gemini: ["model", "compact"] };
+/** Whether Enter gives it to that agent: where it takes the first row of an open list that has to be this command, or one that goes on from it where Ovis knows none of this name. Grok has a row for each that it has, and with `--minimal` none that can be read. */
+function isMeant({ agent, of }: Drawing, text: string, { offers = [] }: Pick<View, "offers">): boolean {
+  const [, name] = /^\/(\S+)$/.exec(text) ?? [], first = of.includes("--minimal") ? undefined : offers[0]?.[0], knows = name !== undefined && KNOWN[agent]?.some((one) => agent === "gemini" ? one.startsWith(name) : one === name) === true;
+  return name === undefined || name.includes("/") || !agentOf(agent)!.takes || (knows && agent !== "grok" && agent !== "opencode") || (first === undefined ? agent !== "grok" || knows : first === name || (!knows && first.startsWith(name)));
+}
+
 /** What Ovis types to send `text` where the terminal shows `empty` first, and this by the time the words are in it. `kept`: what it has stored then, which is no more than that for a program on its alternate screen. */
 const inputsFor = (agent: string, text: string, empty: string, screen: (paste: string) => string, { files = [], kept = screen }: { files?: string[]; kept?: (paste: string) => string } = {}): Promise<Input[]> => inNoTime(async () => {
   // nobody knows what this one makes of a "!", so none goes there
@@ -110,6 +118,8 @@ it("knows from the recordings how each agent draws what was pasted into its line
 const SMALL: View = { columns: 40, rows: 15, over: [] }, HIGH: View = { ...SMALL, rows: 40 }, much = (times: number): string => "Fix the login ".repeat(times).trim();
 /** For each drawing something short, something that is cut, also with no letter in sight and a sign of the shell before each row, and something that is folded, whatever the seed. */
 const each = DRAWINGS.flatMap((one) => ["hi", much(35), `Look\n${"!! ".repeat(200).trim()}`, rowsOf(30, (at) => `Line ${at}`)].map((text) => ({ of: nameOf(one), text, ...SMALL })));
+/** A file that goes along without a word is a path alone, which begins as a command does. */
+const alone = DRAWINGS.map((one) => ({ of: nameOf(one), text: "/home/me/shop/plan.pdf", ...SMALL }));
 /** What went wrong in one of them only. */
 const odd: { of: string; text: string }[] = [
   // the sign for a tab, and a first row in sight that reads like a sign of its own
@@ -133,7 +143,7 @@ it("gives each agent there is its message, and a command as well while its list 
     const readsLine = "input" in agent, drawings = DRAWINGS.filter(({ agent }) => agent === id);
     // whoever tells its line has a drawing: what is said here of those is said of every agent
     expect([id, drawings.length > 0]).toEqual([id, readsLine]);
-    for (const drawing of drawings) for (const text of ["Go on", "/compact", "/com"]) expect([nameOf(drawing), text, await typedFor(id, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }), { kept })]).toEqual([nameOf(drawing), text, ["words", "enter"]]);
+    for (const drawing of drawings) for (const text of ["Go on", "/compact", "/com"]) expect([nameOf(drawing), text, await typedFor(id, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }), { kept })]).toEqual([nameOf(drawing), text, isMeant(drawing, text, view) ? ["words", "enter"] : ["words"]]);
     if (!readsLine) expect([id, await typedFor(id, "Go on", "> ", (paste) => `> ${paste}`)]).toEqual([id, ["words", "enter"]]);
   }
   // nor where the program shows the end of a line alone, under the rule over it
@@ -147,8 +157,8 @@ it("sends whatever words stand in the line of an agent as it draws them: short o
   await fc.assert(fc.asyncProperty(sent, async ({ of, text, ...how }) => {
     const drawing = drawingOf(of), { agent } = drawing, view = "seen" in how ? { columns: 100, rows: 40, over: [] } : how, [idle, pasted, kept = pasted] = "seen" in how ? how.seen : [];
     fc.pre(pasted !== undefined || isKnown(drawing, view, { paste: text }));
-    expect(await typedFor(agent, text, idle ? recording(agent, idle) : drawn(drawing, view), (paste) => pasted ? recording(agent, pasted) : drawn(drawing, view, { paste }), { kept: (paste) => kept ? recording(agent, kept) : stored(drawing, view, { paste }) })).toEqual(["words", "enter"]);
-  }), { numRuns: 340, examples: [...recorded, ...each, ...odd.map((one) => ({ ...one, ...SMALL })), ...["omp 18.14.0", "omp 18.14.0 as claude"].map((of) => ({ of, text: much(60), ...HIGH }))].map((one): [Sent] => [one]) });
+    expect(await typedFor(agent, text, idle ? recording(agent, idle) : drawn(drawing, view), (paste) => pasted ? recording(agent, pasted) : drawn(drawing, view, { paste }), { kept: (paste) => kept ? recording(agent, kept) : stored(drawing, view, { paste }) })).toEqual(isMeant(drawing, text, how as Partial<View>) ? ["words", "enter"] : ["words"]);
+  }), { numRuns: 340, examples: [...recorded, ...each, ...alone, ...["opencode 2.2.2", "grok 1.0.116", "omp 18.14.0", "muse 1.5.5", "gemini 0.74.1"].map((of) => ({ of, text: "/cancel", columns: 100, rows: 40, over: [], offers: [["mo", "Switch model"]] as const })), ...odd.map((one) => ({ ...one, ...SMALL })), ...["omp 18.14.0", "omp 18.14.0 as claude"].map((of) => ({ of, text: much(60), ...HIGH }))].map((one): [Sent] => [one]) });
 });
 
 /** A picture goes along by its path, also with the number by which the words speak of it; or somebody wrote that path, in a row of its own where it has blanks. */

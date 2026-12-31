@@ -1,6 +1,6 @@
 import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import type { Command, Running } from "../agent.ts";
+import type { Agent, Command, Running } from "../agent.ts";
 import { folders, inside, json, listed, own, text, upwards, yaml } from "../commands.ts";
 import { placeOf } from "./store.ts";
 
@@ -187,3 +187,6 @@ export async function commands(folder: string, processes: Running["processes"] =
   const skills = [...found].filter(([name]) => only.length === 0 || only.some((glob) => glob.match(name)));
   return listed(own(OWN), [...written.values()], skills.map(([name, { fields }]) => ({ name: `skill:${name}`, about: String(fields["description"]).replace(/\s+/g, " ").trim().slice(0, 200), inside: true as const })));
 }
+
+/** `Agent.hasRow`. Behind `force:` stands the name of a tool. */
+export const hasRow: NonNullable<Agent["hasRow"]> = async (name) => TAKEN.has(name.toLowerCase().replace(/(?<=:).*/s, "")) ? "own" : null;

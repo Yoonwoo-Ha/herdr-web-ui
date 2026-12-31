@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { agentOf, sameQuestion } from "./index.ts";
-import { asProse, paragraphs } from "./screen.ts";
+import { asProse, isNamed, paragraphs } from "./screen.ts";
 
 /** As a terminal shows `text` at `columns`, with the room its program leaves at the left. */
 const drawn = (text: string, columns: number): string[] => text.split("\n").flatMap((line) => {
@@ -46,4 +46,11 @@ it("leaves out of the line of an agent at work what counts on there, and nothing
     ["claude", "✻ Reading PR #12… (9s · ↓ 9 tokens)", "✻ Reading PR #13… (9s · ↓ 9 tokens)"], ["claude", "✻ Reading (1)… (9s)", "✻ Reading (2)… (9s)"], ["claude", "✻ Baking… (step 1)", "✻ Baking… (step 2)"], ["claude", "✻ Baking… (9s · thinking)", "✻ Baking… (9s · step 2)"],
     ["claude", "● Baking… (9s)", "● Baking… (10s)"], ["claude", "  ✻ Baking… (9s)", "  ✻ Baking… (10s)"], ["claude", "✻ Baked for 9s", "✻ Baked for 10s"], ["claude", "✻ Step… (9s)\n\n✻ Baking… (9s)", "✻ Step… (10s)\n\n✻ Baking… (9s)"], ["codex", "• Ran 9 tests (9s)", "• Ran 9 tests (10s)"], ["codex", "• Reading 1 (9s • esc to interrupt)", "• Reading 2 (9s • esc to interrupt)"],
   ] as const) expect([one, same(agent, one, other)]).toEqual([one, false]);
+});
+
+it("knows a command in a list by its name, whole or begun, and where that is cut by all that is left of it", () => {
+  expect(["deploy", "deploy-now", "dep", "Deploy", "…", "dep…", "de…oy", "de…ay", "deploy-n…", ""].map((shown) => [isNamed(shown, "deploy", true), isNamed(shown, "deploy", false)])).toEqual([[true, true], [false, true], [false, false], [false, false], [false, false], [true, true], [true, true], [false, false], [false, true], [false, false]]);
+  expect([isNamed("정리".normalize("NFD"), "정리", true), isNamed("compact", "Compact", true)]).toEqual([true, true]);
+  // some leave out the sign, but no list has so little room as for four letters
+  expect(["verification-before-comp", "verification-before-commit", "veri"].map((shown) => isNamed(shown, "verification-before-completion", true))).toEqual([true, false, false]);
 });

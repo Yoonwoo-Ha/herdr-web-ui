@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import type { Command, Running } from "../agent.ts";
+import type { Agent, Command, Running } from "../agent.ts";
 import { files, folders, json, listed, own, skillAt, skills, toml, upwards } from "../commands.ts";
 import { homedir, homesFor, settingsOf } from "../homes.ts";
 
@@ -48,4 +48,10 @@ export async function commands(folder: string, processes: Running["processes"] =
     const several = TAKEN.has(name) || [...those.values()].filter(({ plugin }) => !plugin).length > 1;
     return [...those].map(([scope, { command, plugin }]) => several || plugin ? { ...command, name: `${scope}:${name}` } : command);
   }));
+}
+
+/** `Agent.hasRow`. What it does itself it has on any PC. */
+export async function hasRow(name: string, { folder, processes }: Pick<Running, "folder" | "processes">, isElsewhere: boolean): ReturnType<NonNullable<Agent["hasRow"]>> {
+  if (TAKEN.has(name.toLowerCase())) return "own";
+  return !isElsewhere && (await commands(isAbsolute(folder) ? folder : homedir(), processes)).some((one) => one.name === name) ? "added" : null;
 }

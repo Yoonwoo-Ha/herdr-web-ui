@@ -1,8 +1,8 @@
 import { expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { UNREADABLE } from "../screen.ts";
-import { asides, input, isBeside, press, question, queued, runs, turn, unsaid, written } from "./screen.ts";
+import { asides, input, isBeside, press, question, queued, runs, takes, turn, unsaid, written } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/1.5.5-${name}.ansi`, import.meta.url), "utf8");
 const option = (...ids: string[]): Choice => ({ options: ids, text: null });
@@ -126,4 +126,13 @@ it("reads the model by the name that people have for it, and the effort", () => 
 it("knows a conversation in which nobody said anything", () => {
   expect(unsaid(Bun.stripANSI(recorded("first")))).toBeString();
   for (const name of ["quoted", "approve-bash", "ask-single"]) expect(unsaid(Bun.stripANSI(recorded(name)))).toBeNull();
+});
+
+it("tells which command its open list has chosen, and leaves alone what it has itself", () => {
+  for (const file of readdirSync(new URL("recordings", import.meta.url)).filter((name) => name.endsWith(".ansi"))) expect([file, takes(readFileSync(new URL(`recordings/${file}`, import.meta.url), "utf8"), "go", false)]).toEqual([file, file === "1.5.5-menu-slash.ansi" ? 1 : null]);
+  expect(["goal", "model", "goals"].map((name) => takes(recorded("menu-slash"), name, false))).toEqual([1, 0, 0]);
+  // somebody's arrow may have chosen another one
+  const moved = recorded("menu-slash").replace("\x1b[1m\x1b[38;2;90;160;255m/goal", "\x1b[38;2;204;211;219m/goal").replace("\x1b[38;2;204;211;219m/model", "\x1b[1m\x1b[38;2;90;160;255m/model");
+  expect(["goal", "model"].map((name) => takes(moved, name, false))).toEqual([0, 1]);
+  expect(takes(recorded("menu-slash"), "clear", true)).toBeNull();
 });

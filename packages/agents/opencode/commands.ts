@@ -20,21 +20,24 @@ const written = (settings: Record<string, unknown>): Command[] => Object.entries
 /** The folder and all above it. */
 const above = (folder: string): string[] => dirname(folder) === folder ? [folder] : [folder, ...above(dirname(folder))];
 
-/** The version of the one that this `PATH` finds, null while nobody knows. */
 const versions = new Map<string, Promise<string | null>>();
+/** The version of the one that this `PATH` finds, null while nobody knows. */
+export function versionOf(path = process.env["PATH"] ?? ""): Promise<string | null> {
+  const asked = versions.get(path) ?? run(["opencode", "--version"]).then((said) => {
+    const version = /\bv?(\d+\.\d+\.\d+)/.exec(said ?? "")?.[1] ?? null;
+    if (version === null) versions.delete(path);
+    return version;
+  });
+  versions.set(path, asked);
+  return asked;
+}
 const isFrom = (version: string, since: string): boolean => Bun.semver.order(version, since) >= 0;
 /** The commands of the one that works in `folder`, and which of them are its own, and which are skills of its first version. Those of the second go by another sign. */
 async function known(folder: string, processes: Running["processes"]): Promise<{ all: Command[]; its: Command[]; skilled: Command[] }> {
   const itself = processes.filter(({ argv }) => argv.slice(0, 2).some((word) => /(?:^|[\\/])\.?opencode(?:\.exe)?$/i.test(word)));
   // a shell that started it with settings of its own has others. Where nobody may see what it was given, ours count
   const given = (await Promise.all((itself.length > 0 ? itself : processes).map(({ pid, argv }) => settingsOf(pid, argv)))).find((one) => one), told = (name: string): string => (given?.(name) ?? process.env[name]) || "", isOn = (name: string): boolean => /^(?:1|true)$/.test(told(name));
-  const path = process.env["PATH"] ?? "", asked = versions.get(path) ?? run(["opencode", "--version"]).then((said) => {
-    const version = /\bv?(\d+\.\d+\.\d+)/.exec(said ?? "")?.[1] ?? null;
-    if (version === null) versions.delete(path);
-    return version;
-  });
-  versions.set(path, asked);
-  const version = await asked, isSecond = version === null ? null : isFrom(version, "2.0.0");
+  const version = await versionOf(), isSecond = version === null ? null : isFrom(version, "2.0.0");
   // the second one looks all the way up, also out of a repository, and it may have been started to leave all of that alone
   const project = !isSecond ? await upwards(folder) : isOn("OPENCODE_CONFIG_PROJECT_DISABLE") || isOn("OPENCODE_DISABLE_PROJECT_CONFIG") ? [] : above(folder);
   // it may have been started so that it leaves the skills of others alone, or those of Claude
@@ -56,4 +59,10 @@ export async function hasRow(name: string, { folder, processes }: Pick<Running, 
   if (isElsewhere) return null;
   const { all, its, skilled } = await known(isAbsolute(folder) ? folder : homedir(), processes), one = all.find((one) => one.name === name && one.sign === undefined);
   return !one ? null : skilled.includes(one) ? "none" : its.includes(one) ? "own" : "added";
+}
+
+/** `Agent.queueKey`. Its first version has no key for that: there Enter keeps a message until the step is done that it is at. */
+export async function queueKey(_: unknown, isElsewhere: boolean): Promise<string[]> {
+  const version = isElsewhere ? null : await versionOf();
+  return [version === null || isFrom(version, "2.0.0") ? "ctrl+x enter" : "enter"];
 }

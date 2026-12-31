@@ -1,7 +1,7 @@
 import type { Runs } from "../../wire/v1.ts";
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
 import { fullOf } from "../pi/models.ts";
-import { asProse, type Cell, cells, joined, linesOf, paragraphs, SENDS, showsText, UNREADABLE, unwrapped } from "../screen.ts";
+import { asProse, type Cell, cells, isNamed, joined, linesOf, paragraphs, SENDS, showsText, UNREADABLE, unwrapped } from "../screen.ts";
 import { answersIn, type Box, boxOn, END, endsOver, POINTER, type Row } from "./box.ts";
 
 /** A question, and how it stands. */
@@ -224,6 +224,14 @@ function lineOn(lines: readonly string[]): { top: number; from: number; to: numb
  */
 const listAt = (lines: readonly string[]): number => lines.findLastIndex((line, at) => /^[❯\uf054>] /.test(line) && !lines.slice(at).some(isRule)
   && (isRule(lines[at - 1]) ? /^(?:─{4,}.*─|-{4,}.*-)$/.test(lines[at - 3] ?? "") && /^(?:❯ | )\/\S*$/.test(lines[at - 2]!) : /^(?:(?:╰─|[❯▎▐]) \/\S*(?: +(?:─╯|▌))?|\+- \/\S* +-\+)$/.test(lines[at - 1] ?? "")));
+/** `Agent.takes`. A sign without a letter may stand before the name, or `[M]`. One that it has is its own best match, and so is one that is begun. Since 19.3.0 a paste opens that list no more. */
+export function takes(screen: Screen, name: string, isWhole: boolean): number | null {
+  const lines = linesOf(screen), at = isWhole ? -1 : listAt(lines);
+  if (at < 0) return null;
+  const [first = "", next = ""] = lines[at]!.slice(1).trim().split(/ +/), shown = /^(?:[^\p{L}\p{N}]+|\[.*\])$/u.test(first) ? next : first;
+  // of `skill:deploy` the last part is enough
+  return Number(isNamed(shown, name, false) || shown.endsWith(`:${name}`));
+}
 /** Whether the row `at` is of the list that begins at `list`. Such a row begins with the pointer or two blanks, and the status, which may stand under them, with one. */
 const isListed = (line: string, at: number, list: number): boolean => list >= 0 && at >= list && /^(?:[❯\uf054>]| ) /.test(line);
 /** The box that has the keys. */
