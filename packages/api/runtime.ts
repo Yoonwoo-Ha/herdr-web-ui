@@ -1,6 +1,6 @@
-import type { Claim } from "../agents/agent.ts";
+import type { Asked, Claim } from "../agents/agent.ts";
 import type { Find, Found as Place, Lined, Lines } from "../wire/old-lines.ts";
-import type { Change, Pane, Pc, Status, Tab, Workspace, Worktree } from "../wire/v1.ts";
+import type { Answer, Change, Pane, Pc, Status, Tab, Workspace, Worktree } from "../wire/v1.ts";
 import type { Grid, Terminal } from "./terminal.ts";
 
 /**
@@ -69,6 +69,18 @@ export interface AgyDisplay {
   closed: boolean;
 }
 
+/**
+ * What an extension of a pane's agent asks in a form of its own, and takes the answer to itself: no key is meant for that, and
+ * no status tells of it. `mark`: another one for each time that it asks. `since`: when that was.
+ */
+export interface Form {
+  asked: Asked;
+  mark: string;
+  since: number;
+  /** What became of it. "gone": it does not wait for this any more. "unclear": nobody said whether it was taken. */
+  answer(given: Pick<Answer, "options" | "text" | "back">, access?: AbortSignal): Promise<"delivered" | "gone" | "refused" | "unclear">;
+}
+
 export interface Runtime {
   readonly kind: Pc["runtime"];
   /** It hands on what a program says of its work in the background. For one that says nothing its record tells that, and where this does not its screen too. */
@@ -100,6 +112,8 @@ export interface Runtime {
   displayed?(pane: string, agent: string, pid: number): Promise<({ record: string } | { names(record: string): boolean }) & { check(): Promise<boolean> } | null | undefined>;
   /** A display-only AGY record whose old job is suspended. Never a target for input or an approval. */
   agyDisplay?(pane: string): Promise<AgyDisplay | null>;
+  /** The form of an extension that stands in a pane of this agent now, from the host. null where there is none, or nobody vouches for it. */
+  form?(pane: string, agent: string): Promise<Form | null>;
   /** Opens its terminal, in the size wanted or the one it has. `take`: from whoever has it open, where the runtime gives it to one only. */
   open(pane: string, wanted: Grid | null, take: boolean): Promise<Terminal>;
   /** Changes the tabs, and answers the pane it made. When it fails, the error says why, for a person. `access` ends when whoever wants it may not any more. */

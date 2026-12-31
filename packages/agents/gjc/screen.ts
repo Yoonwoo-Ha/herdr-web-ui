@@ -83,7 +83,7 @@ function dialogOn(screen: Screen): Dialog | "unread" | null {
 /** Its ask tool: the question in Markdown, then the answers in a frame, and under that a line for own words once somebody went there. */
 function choices(screen: Screen, lines: readonly string[], [top, from, to, end]: number[], columns: number): Dialog | "unread" | null {
   const colors = screen.split(/\r?\n/).map((row) => cells(row).slice(1).find(({ char }) => char.trim())?.color), isColored = colors.some(Boolean), room = columns - 4;
-  const head = lines.slice(top! + 1, from), isCut = head.some((line) => /^[▲▼] more$/.test(line)), under = paragraphs(lines.slice(to! + 1, end)), calls = callsIn(lines.slice(0, top));
+  const head = lines.slice(top! + 1, from), [above, below] = ["▲ more", "▼ more"].map((more) => head.includes(more)), isCut = above || below, under = paragraphs(lines.slice(to! + 1, end)), calls = callsIn(lines.slice(0, top));
   const inner = lines.slice(from! + 1, to).map((line) => new RegExp(`^${SIDE}(.*)${SIDE}$`).exec(line)?.[1]?.trimEnd()), title = asProse(paragraphs(head.filter((line) => !/^[▲▼] more$/.test(line))), columns - 2);
   if (!inner.every((line) => line !== undefined) || !title) return "unread";
   // it has as many lines as answers: where one of them takes more, others are out of sight, and it says which one of how many the pointer is on
@@ -121,9 +121,9 @@ function choices(screen: Screen, lines: readonly string[], [top, from, to, end]:
   const [{ asks, whole, other, cursor }] = sure as [typeof sure[number]], many = some || asks.some(({ tick }) => tick !== undefined), done = some ? other - 1 : undefined, labels = asks.map(({ label }, at) => whole?.[at] ?? label ?? "…");
   const isPart = isCut || (!whole && labels.some((label) => label.endsWith("…") || OMITTED.test(label)));
   // which one of several it is stands behind the words, also while its keys are those of the line to write on
-  const text = title.replace(LEFT, "").replace(many ? /^\(\d+ selected\) / : "", ""), which = / \((\d+\/\d+)\)$/.exec(text)?.[1], [line] = text.split("\n") as [string];
+  const text = title.replace(LEFT, "").replace(many ? /^\(\d+ selected\) / : "", ""), which = / \((\d+\/\d+)\)$/.exec(text)?.[1];
   return {
-    asked: { ...isCut ? { text: line, about: text } : { text: which ? text.slice(0, -which.length - 3) : text, about: null }, ...leftIn(title), ...which ? { place: which } : {}, ...isPart ? { cut: true } : {}, many, write: true, prose: true, options: optionsOf(labels) },
+    asked: { text: `${above ? "… " : ""}${which ? text.slice(0, -which.length - 3) : text}${below ? " …" : ""}`, about: null, ...leftIn(title), ...which ? { place: which } : {}, ...isPart ? { cut: true } : {}, many, write: true, prose: true, options: optionsOf(labels) },
     rows: asks, cursor, other, done, own: /^enter submit /.test(joined(under.at(-1)!)) ? ownIn(under.slice(0, -1).flat()) : undefined,
   };
 }

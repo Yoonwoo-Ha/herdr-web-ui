@@ -2,8 +2,8 @@ import { ArrowUp, ChevronsRight, File as FileIcon, LoaderCircle, Plus, Square, X
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isCollie, Commands, NamedFiles, type Pane, type Question, type Receipt } from "../../../packages/wire/v1.ts";
 import { nameOf } from "./box/files.ts";
-import { askedIn, useMeant } from "./card.tsx";
-import { cardOf, nameOf as nameOfOption, shownName } from "./chat/card.tsx";
+import { answeredBy, askedIn, useMeant } from "./card.tsx";
+import { cardOf, shownName } from "./chat/card.tsx";
 import { goWith, MOST, useComments, usePassage, went, withComments } from "./chat/comments.ts";
 import { isPicture } from "./chat/rows.ts";
 import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "./coming.ts";
@@ -23,6 +23,7 @@ import { act, isTrouble, PASTED, type Sent, stopsWith, uuid } from "./outbox.ts"
 import { shortOf, TOOL } from "./parts.tsx";
 import { leftIn } from "./remember.ts";
 import { isHeic } from "./photo.ts";
+import { pickedIn } from "./picked.ts";
 import { chatSettings as settings, useOffers } from "./chat/settings.ts";
 import { swipeTakes } from "./swipe-takes.ts";
 import { fitting } from "./upload.ts";
@@ -104,18 +105,6 @@ export type Back = NonNullable<Extract<Receipt, { result: "delivered" }>["back"]
 
 /** The question above the box, which then takes its answer: a number, or words where the question takes some. */
 interface Asked { question: Question; answered: Sent | undefined; answer: (options: string[], text: string | null) => void }
-
-/** As two names are compared. */
-const plainly = (name: string): string => name.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
-/** The options that `text` names, by their numbers or else by the whole name of one as the card shows it, or null when it is something else. A name that several have is none. */
-function numbered(question: Question, text: string): string[] | null {
-  const { options, many } = question, picked = text.trim().split(/[\s,]+/).map((word) => /^\d+$/.test(word) ? options[Number(word) - 1]?.id : undefined);
-  if (picked.length > 0 && picked.every((id) => id !== undefined) && (many || picked.length === 1)) return [...new Set(picked)] as string[];
-  // one may show its "(Recommended)" as a part of its name, and of another it stands beside that
-  const bare = (name: string): string => plainly(nameOfOption(name.trim()).name), like = (as: (name: string) => string): string[] => options.flatMap((option) => as(shownName(question, option)) === as(text) ? [option.id] : []);
-  const whole = like(plainly), named = whole.length > 0 ? whole : like(bare);
-  return named.length === 1 ? named : null;
-}
 
 /** On a phone the end of the chat runs on under the box, `--over` deep, which lets it through like frosted glass; not with anything between them. */
 const OVER = "over max-wide:-mt-(--over,0px) max-wide:bg-[linear-gradient(transparent,var(--panel)_2rem)]";
@@ -297,20 +286,29 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   // as on the card: what was sent just as the question came was not meant for it, nor an answer for what stood here once it went
   const content = asked && askedIn(asked.question), { isMeant, anew } = useMeant(content);
   useLayoutEffect(() => setRefused(null), [content]);
+  // the button that somebody pressed goes with its card, and the keyboard falls to the page. Who answered by a key or the mouse goes on here, and by a finger nobody: the phone's own would come up
+  const asks = asked?.question.id, before = useRef(asks);
+  useLayoutEffect(() => {
+    const by = before.current === asks ? undefined : answeredBy(before.current);
+    before.current = asks;
+    if (front && document.activeElement === document.body && (by === "key" || by === "mouse" || (by === null && typing.matches))) box.current!.focus({ preventScroll: true });
+  }, [asks]);
   const range = asked && (asked.question.options.length > 1 ? `1–${asked.question.options.length}` : "1");
   const hint = !asked ? t.messageTo(pane.agent ? shortOf(pane.agent) : t.terminal) : asked.question.options.length === 0 ? t.typeAnswer
     : !asked.question.prose ? asked.question.write ? t.typeAnswer : t.answerAbove : asked.question.many ? asked.question.write ? t.typeNumbersOrWords : t.typeNumbers
     : asked.question.write ? t.typeNumberOrWords(range!) : t.typeNumber(range!);
 
   const reply = ({ question, answered, answer }: Asked): void => {
-    const field = box.current!, picked = numbered(question, field.value);
+    const field = box.current!, names = question.options.map((option) => ({ id: option.id, name: shownName(question, option) })), picked = pickedIn(names, question.many, field.value);
     if ((answered && !isTrouble(answered)) || !field.value.trim()) return;
     // begun before the question came, or put here to be mended: it is a message, and no answer to it
     if (drafts.of(draftKey).to !== question.id) return setRefused(t.why.question);
     // a stray number lets an agent do nothing: only what somebody presses on the card does
     if (!question.prose && (picked || !question.write)) return setRefused(t.allowsNothing);
-    if (!picked && !question.write) return setRefused(t.chooseFirst(range!));
-    answer(picked ?? [], picked ? null : field.value.trim());
+    // what may be one or another of them is none: the agent gets the words where it takes some
+    const ids = picked === "unclear" ? null : picked;
+    if (!ids && !question.write) return setRefused(t.chooseFirst(range!));
+    answer(ids ?? [], ids ? null : field.value.trim());
     field.value = "";
     write("");
   };

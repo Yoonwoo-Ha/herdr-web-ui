@@ -2,7 +2,7 @@ import { ArrowLeft, Check, ChevronDown, ChevronUp, LoaderCircle } from "lucide-r
 import { type ReactNode, useState } from "react";
 import { grants } from "../../../../packages/wire/plain.ts";
 import { OWN_CHROME, type Question } from "../../../../packages/wire/v1-first.ts";
-import { askedIn, labelOf, saidOf, useRead, wordsOf } from "../card.tsx";
+import { aboutOf, askedIn, detailOf, labelOf, saidOf, useRead, wordsOf } from "../card.tsx";
 import { t } from "../card-words.ts";
 import type { Drafts } from "../drafts.ts";
 import { composes } from "../keys.ts";
@@ -11,8 +11,9 @@ import { later } from "../later.ts";
 import { act, isOpen, isTrouble, type Sent, uuid } from "../outbox.ts";
 import { named } from "../own-named.ts";
 import { TOOL } from "../parts.tsx";
+import { nameOf } from "../picked.ts";
 import { clock } from "../times.ts";
-import { Unfolded } from "./code.tsx";
+import { Undrawn, Unfolded } from "./code.tsx";
 import { Drawing } from "./drawing.tsx";
 import { Markdown, textOf, Words } from "./markdown.tsx";
 import { chatSettings as settings } from "./settings.ts";
@@ -28,9 +29,6 @@ const GIVES = "flex basis-[content] flex-col", ASKED = `${GIVES} shrink-[99999] 
   WARNED = `${GIVES} shrink-[999] supports-[flex-basis:content]:h-13`, ANSWERS = `${GIVES} supports-[flex-basis:content]:h-20`, SCROLLS = "goes-on overflow-y-auto";
 
 const useKeyed = later(() => import("../keyed.tsx"));
-
-/** What an option is called, without the "(Recommended)" that Claude Code writes into its own pick: that is shown beside it. */
-export const nameOf = (label: string): { name: string; pick: boolean } => { const name = label.replace(/^\(recommended\)\s+|\s*\(recommended\)$/i, ""); return { name: name || label, pick: name !== "" && name !== label }; };
 
 const isMarked = (question: Question, text: string): boolean => question.prose === true && /[*`]/.test(text);
 /** What an option is called as the card shows it, without the signs of Markdown. */
@@ -57,7 +55,7 @@ export const cardOf = (chat: string): string => `${chat}|card`;
 export function Card({ address, question, behind, sent, drafts, answer: say, watch, terminal }: {
   address: string; question: Question; /** Something covers it: nobody has read it before that is gone. */ behind: boolean; sent: Sent | undefined; drafts: Drafts; answer: (options: string[], text: string | null) => void; /** Nobody can answer from here. */ watch: boolean; terminal: ReactNode;
 }) {
-  const { text, about, command, plan, topic, tool, place: nth, sends, options, many, write, optional, prose, screen, ends, given: before } = question, keyed = useKeyed(screen !== undefined), place = cardOf(`${address}|${question.pane}`);
+  const { text, command, plan, topic, tool, place: nth, sends, options, many, write, optional, kept, prose, screen, ends, given: before } = question, about = aboutOf(question), keyed = useKeyed(screen !== undefined), place = cardOf(`${address}|${question.pane}`);
   const given = sent?.what.kind === "answer" ? sent.what : undefined;
   /** What is on its way, also from the message box or another tab: it shows instead of what was picked here. A key is that until the screen has changed. */
   const out = sent && !isTrouble(sent) && given?.question.screen?.id === screen?.id ? given : undefined;
@@ -101,7 +99,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
 
   const ticked = out?.options ?? (many ? chosen : before?.options ?? []), /** there a yes is for more than this once */ kinds = tool === OWN_CHROME ? [] : grants(options.map(({ label }) => label));
   const [told, warned] = about && command ? besides(about, command) : [];
-  const panel = "rounded-xl border border-hair bg-frame shadow-edge", aside = "px-2 text-xs break-words whitespace-pre-line text-dim", /** A file's name such as __init__.py stays as it is. */ inWords = (text: string): ReactNode => isMarked(question, text) ? <Words text={text} /> : text;
+  const panel = "rounded-xl border border-hair bg-frame shadow-edge", aside = "px-2 text-xs break-words whitespace-pre-line text-dim", /** A file's name such as __init__.py stays as it is. */ inWords = (text: string): ReactNode => isMarked(question, text) ? <Undrawn.Provider value><Words text={text} /></Undrawn.Provider> : text;
   return (
     <section className="card mx-auto mb-2 flex max-h-[max(60%,min(85%,32rem))] w-[calc(100%-1.5rem)] max-w-(--chat-width) flex-col gap-2 overflow-y-auto overscroll-contain rounded-2xl border border-hair-strong bg-well p-2 shadow-card" aria-label={t.question} {...begins}>
       <div className={folded ? "flex-none" : ASKED}><header className={`flex items-start gap-2 pl-2 [--fades:3rem] ${folded ? "" : SCROLLS}`}>
@@ -109,7 +107,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
         <div className="my-auto min-w-0 flex-1 space-y-1">
           {head && <p className="flex items-baseline gap-2">{dot}<b className="min-w-0 flex-1 text-sm font-semibold break-words text-strong">{head}</b>{count}</p>}
           <div className="flex items-baseline gap-2">{!head && dot}
-            {prose ? <div {...!text.includes("\n") && { role: "heading", "aria-level": 2 }} className={`says min-w-0 flex-1 break-words text-strong ${folded ? "max-h-[1lh] overflow-hidden" : ""}`}><Markdown text={text} /></div>
+            {prose ? <div {...!text.includes("\n") && { role: "heading", "aria-level": 2 }} className={`says min-w-0 flex-1 break-words text-strong ${folded ? "max-h-[1lh] overflow-hidden" : ""}`}><Undrawn.Provider value><Markdown text={text} /></Undrawn.Provider></div>
               : <h2 className={`min-w-0 flex-1 whitespace-pre-wrap text-strong ${head ? "text-chat" : "text-sm font-semibold"} ${folded ? "truncate" : ""}`}>{screen ? t.unreadable : wordsOf(question)}</h2>}
             {!head && count}
           </div>
@@ -127,14 +125,15 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
         {warned && <div className={WARNED}><p className={`${aside} ${SCROLLS}`}>{warned}</p></div>}
         {tool === OWN_CHROME && topic && <p className={`${aside} flex-none`}>{named(question.browser, (keep) => t.ownChrome(keep(topic), question.anew))}</p>}
         {ends !== undefined && <p className={`${aside} flex-none`}>{t.endsAt(clock(ends))}</p>}
+        {kept && <p className={`${aside} flex-none`}>{t.kept}</p>}
         {options.length === 0 && !write && (screen && keyed
           ? <keyed.Keyed {...{ screen, sent, still, terminal }} question={`${address}|${question.id}`} busy={out !== undefined} press={watch ? null : (key, words, free) => { const goes = isMeant() ? !still : free && !out; if (goes) answer(key ? [key] : [], words); return goes; }} />
           : <p className="px-2 pb-1 text-sm text-dim">{watch ? t.unreadable : t.answerInTerminal} {terminal}</p>)}
         {options.length > 0 && !sends && <div className={ANSWERS}><div className={`${panel} ${SCROLLS} divide-y divide-hair`} role={many ? "group" : undefined}>
           {options.map((option, i) => {
-            const { id, detail } = option, label = labelOf(question, option), on = ticked.includes(id), kind = kinds[i], { name, pick } = nameOf(label);
+            const { id } = option, label = labelOf(question, option), detail = detailOf(question, option), on = ticked.includes(id), kind = kinds[i], { name, pick } = nameOf(label);
             return (
-              <button key={id} type="button" aria-pressed={on} aria-disabled={still} disabled={watch} onClick={() => press(id)}
+              <button key={id} type="button" aria-pressed={on} aria-disabled={still || option.away} disabled={watch || option.away} onClick={() => press(id)}
                 className={`option flex min-h-8.5 w-full items-baseline gap-2 px-3 py-2 text-left text-sm text-strong hover:bg-hover aria-disabled:text-dim aria-pressed:bg-accent-soft aria-pressed:text-strong aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)] touch:min-h-11 ${label.length > 40 ? "touch:text-base" : "touch:text-lg"}`}>
                 <i className="grid h-4.5 min-w-5 flex-none place-items-center rounded-xs bg-key px-1 font-mono text-2xs font-medium text-dim not-italic">{i + 1}</i>
                 {many && <i className={`grid size-4.5 flex-none place-items-center self-start rounded-xs border touch:mt-0.75 ${on ? "border-accent text-accent" : "border-line-strong bg-input"}`}>{on && <Check size={12} strokeWidth={3} />}</i>}
@@ -142,7 +141,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
                   <span className="min-w-0">{inWords(name)}</span>
                   {pick && <small className="rounded-full bg-accent-soft px-1.75 text-xs/5 font-normal text-accent">{t.recommended}</small>}
                   {kind && <small className="ml-auto rounded-full bg-raised px-1.75 text-xs/5 font-normal text-dim">{t.grants[kind]}</small>}
-                  {detail && <small className="basis-full text-xs font-normal text-dim touch:text-base">{inWords(detail)}</small>}
+                  {detail && <small className="basis-full text-xs font-normal whitespace-pre-line text-dim touch:text-base">{inWords(detail)}</small>}
                 </span>
                 {out && on && !many && isOpen(sent!) && <LoaderCircle size={16} className="flex-none animate-spin self-center text-accent" />}
               </button>

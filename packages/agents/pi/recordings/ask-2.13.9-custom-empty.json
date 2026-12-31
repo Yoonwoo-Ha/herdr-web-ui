@@ -2,9 +2,17 @@
  "question": {
   "text": "结果使用哪种类型？",
   "about": null,
+  "topic": "输出类型",
+  "place": "2/2",
   "many": false,
   "write": true,
   "prose": true,
+  "given": {
+   "options": [
+    "1"
+   ],
+   "text": null
+  },
   "options": [
    {
     "id": "1",

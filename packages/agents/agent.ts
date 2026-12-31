@@ -1,3 +1,4 @@
+import type { Ours } from "../wire/ours.ts";
 import type { Answer, Commands, Detail, Entry, Limit, Page, Question, Runs, Sides, Task } from "../wire/v1.ts";
 import type { ModelChoice } from "./models.ts";
 import type { Work } from "./work.ts";
@@ -85,6 +86,11 @@ interface Known {
    * press again means that the last one has not arrived yet. null where this dialog does not take that answer.
    */
   press?(screen: Screen, answer: Choice): Press | null;
+  /**
+   * Before it does what the answer called `label` says it may ask for a word more, as why not: the key that goes on without
+   * one. null where somebody writes there, undefined where the screen asks nothing of the kind.
+   */
+  asksMore?(screen: Screen, label: string): string | null | undefined;
   /** The key that keeps it from going on by itself once a limit is over; null where its screen does not say that it will. */
   staysPut?(screen: Screen): string | null;
   /**
@@ -130,7 +136,7 @@ interface Known {
   background?: { told?(words: string): boolean; shown?(screen: Screen): boolean | null };
   /** The runtime can report work across several turns. Consult the prompt only where the record has no answer. */
   activity?(screen: Screen): { working: boolean; count?: number } | null;
-  /** How many questions it says on its screen, while it works, that it goes on without, and that a message answers; null where what covers that, or cuts it off, leaves it open. */
+  /** How many questions it says on its screen that it goes on without, and that a message answers; null where what covers that, or cuts it off, leaves it open. Where they outlast its turn it has `activity` too. */
   asides?(screen: Screen): number | null;
   /** Whether its terminal counts commands that it left running, by its last lines without colours: they end with it, and nobody waits for them. */
   leaves?(terminal: string): boolean;
@@ -228,6 +234,8 @@ interface Known {
   staysAtWork?: true;
   /** What is left of its accounts' allowance. */
   limits?: Limits;
+  /** Its helpers ask nobody before they do something: whatever its terminal asks is of the conversation itself. */
+  quietHelpers?: true;
 }
 
 interface Run { argv: readonly string[]; input: string; folder: string; env?: Readonly<Record<string, string | undefined>>; /** What it keeps all the same, where that is known before. */ left?: string }
@@ -290,20 +298,27 @@ export type Screen = string;
  * what the screen shows drawn, and where none does, that has to do. `called`: its program may leave out some of a call, or put
  * two lines on one row, and says nothing of it. So the card has what the record's call of this `tool` was given, where that is
  * certain. `part`: what the screen has of that call alone, `…` where none of it can be read, and empty where the tool says
- * nothing of its calls. `beside`: what the program says of it by itself, as why it asks. `alone`: the one file of a change
- * that it shows, though there may be others. What stands under the answer that allows it says so, until the record's call tells.
+ * nothing of its calls. `beside`: what the program says of it by itself, as why it asks. Without a `tool` something covers what
+ * it is about, and nothing on the screen tells which call that is. `alone`: the one file of a change that it shows, though there
+ * may be others. What stands under the answer that allows it says so, until the record's call tells. `elsewhere`: another
+ * conversation asks, so its call is in no record of this one.
+ * `under`: what stands under an answer, by that one's id, where the program shows it only while its pointer is there. The
+ * question stays the same one, but only who has seen these words can give that answer, and with `MORE` behind them nobody from a card (`answersOf`).
  * `left`: for so many seconds its program still waits.
  * `writing`: its line for own words is open, and nothing on the screen tells whether it takes several.
  */
-export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen"> & { cut?: true; called?: { tool: string; part: string; beside?: string }; alone?: string; left?: number | undefined; writing?: true };
+export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen" | "ours"> & {
+  ours?: Ours[keyof Ours][] | undefined; cut?: true; called?: { tool?: string; part: string; beside?: string }; alone?: string; elsewhere?: true; under?: Readonly<Record<string, string>> | undefined; left?: number | undefined; writing?: true;
+};
 /** `many`: the card took several. */
 export type Choice = Pick<Answer, "options" | "text" | "over"> & { many?: boolean };
 
 /**
  * One key by its name (`enter`, `down`, `space`, `s`), or text to paste. `at` is how the dialog stands before it, so that
- * two keys down in a row are two presses. `last` hands the answer in.
+ * two keys down in a row are two presses. `last` hands the answer in, or with `shows` only has the program say what that one
+ * means: it stands under it then (`Asked.under`), and is given anew by whoever has seen that.
  */
-export type Press = { at: string } & ({ key: string; last?: true } | { text: string });
+export type Press = { at: string } & ({ key: string; last?: true; shows?: true } | { text: string });
 
 /** A picture as a record keeps it: `data` in base64. */
 export interface Picture { type: string; data: string }
@@ -349,6 +364,11 @@ export interface Records {
   sides?(record: string): Promise<Sides>;
   /** The record of the helper that one of these tasks is: `read`, and all that reads a record, takes it too. null for a task that is none, or has none yet. */
   helper?(record: string, task: string): Promise<string | null>;
+  /**
+   * The records in which a call may wait whose request stands in the same terminal: of all that this conversation has begun, and
+   * of what these have. With this function nobody else asks there but a program. Without it a helper may that nothing names yet.
+   */
+  family?(record: string): Promise<string[]>;
   /** The folder beside the project in which it keeps files for this conversation, and from which it names them; null where there is none. */
   scratch?(record: string): Promise<string | null>;
   /** The model of its last answer and how many tokens that had to read, where `read` tells no `runs`. */

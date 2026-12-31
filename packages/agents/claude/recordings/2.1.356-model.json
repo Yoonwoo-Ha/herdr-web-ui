@@ -1,6 +1,9 @@
 {
  "question": {
   "text": "Select model for this session",
+  "ours": [
+   " for this session"
+  ],
   "about": null,
   "many": false,
   "write": false,

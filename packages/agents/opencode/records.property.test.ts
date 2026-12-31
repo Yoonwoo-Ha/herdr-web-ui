@@ -38,16 +38,18 @@ class Store {
     this.#db.run("CREATE TABLE blob (hash TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes INTEGER NOT NULL, width INTEGER, height INTEGER, data BLOB NOT NULL, time_created INTEGER NOT NULL)");
     this.#db.run("CREATE TABLE blob_ref (session_id TEXT NOT NULL, message_id TEXT NOT NULL, hash TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (session_id, message_id, hash))");
   }
+  /** Another conversation, which that one began, or nobody. */
+  begins(id: string, by: string | null): void { this.#db.run(`INSERT INTO ${this.version === "1" ? "session" : "session_v2"} (id, directory, parent_id) VALUES (?, '/shop', ?)`, [id, by]); }
   /** One message; `parts` as the first version has them, which is the others' `content`. */
-  add(type: string, data: Json, parts: readonly Json[] = []): void {
+  add(type: string, data: Json, parts: readonly Json[] = [], to = "ses_1"): void {
     const seq = ++this.#seq, id = `msg_${String(seq).padStart(4, "0")}`, time = { created: seq * 1_000, ...type === "assistant" && { completed: seq * 1_000 + 500 } };
     if (this.version === "1") {
-      this.#db.run("INSERT INTO message VALUES (?, 'ses_1', ?, ?)", [id, seq * 1_000, JSON.stringify({ role: type, time, ...data })]);
+      this.#db.run("INSERT INTO message VALUES (?, ?, ?, ?)", [id, to, seq * 1_000, JSON.stringify({ role: type, time, ...data })]);
       for (const [n, part] of parts.entries()) this.#db.run("INSERT INTO part VALUES (?, ?, ?, ?)", [`prt_${id}_${n}`, id, seq * 1_000 + n, JSON.stringify(part)]);
       return;
     }
     const apart = this.version === "2.4" && type === "assistant";
-    this.#db.run("INSERT INTO session_message VALUES (?, 'ses_1', ?, ?, ?)", [id, type, seq, JSON.stringify({ time, ...data, ...type === "assistant" && !apart && { content: parts } })]);
+    this.#db.run("INSERT INTO session_message VALUES (?, ?, ?, ?, ?)", [id, to, type, seq, JSON.stringify({ time, ...data, ...type === "assistant" && !apart && { content: parts } })]);
     if (apart) for (const [n, part] of parts.entries()) this.#db.run("INSERT INTO session_part VALUES ('ses_1', ?, ?, ?)", [id, n, JSON.stringify(part)]);
     for (const [, hash] of JSON.stringify([data, parts]).matchAll(/media:([\da-f]{64})/g)) {
       this.#db.run("INSERT OR IGNORE INTO blob VALUES (?, 'image/png', ?, 1, 1, ?, 1)", [hash!, PNG.length, PNG]);
@@ -127,6 +129,25 @@ it("shows all that OpenCode wrote down, by its kind and in its order, with the p
   }), { numRuns: 100, examples: [
     ["2.4", [{ kind: "asks", text: "What is this?", files: [{ name: "cart.png", mime: "image/png", kept: "a" }] }, { kind: "answers", model: { provider: "anthropic", id: "claude-haiku-5-5", variant: "high" }, thinks: undefined, says: "A cart", calls: [], error: undefined }]],
   ] });
+});
+
+it("names each conversation that came of this one, however far down, while the last answer in it is written, whatever stands behind that (#8957)", async () => {
+  // which of those before it began it, if one did, whether each of its answers is over, and how many rows of other kinds came since
+  const one = fc.record({ by: fc.nat({ max: 8 }), answers: fc.array(fc.boolean(), { maxLength: 2 }), since: fc.nat({ max: 5 }) });
+  await fc.assert(fc.asyncProperty(fc.constantFrom<Version>("1", "2", "2.4"), fc.array(one, { minLength: 1, maxLength: 8 }), async (version, all) => {
+    using store = new Store(version);
+    const nameOf = (n: number): string => `ses_${n}`, came = new Set([1]), open: string[] = [], [path] = store.record.split("#");
+    for (const [i, { by, answers, since }] of all.entries()) {
+      const n = i + 2, from = by % n;
+      store.begins(nameOf(n), from === 0 ? null : nameOf(from));
+      for (const isOver of answers) store.add("assistant", isOver ? {} : { time: { created: 1 } }, [], nameOf(n));
+      for (let at = 0; at < since; at++) store.add(version === "1" ? "user" : ["model-switched", "agent-switched", "shell", "user"][at % 4]!, {}, [], nameOf(n));
+      if (came.has(from)) { came.add(n); if (answers.at(-1) === false) open.push(`${path}#${nameOf(n)}`); }
+    }
+    expect((await records.family!(store.record)).sort()).toEqual(open.sort());
+    // one that another began has nobody's requests in its terminal but its own
+    for (const n of came) if (n > 1) expect(await records.family!(`${path}#${nameOf(n)}`)).toEqual([]);
+  }), { numRuns: 100, examples: [["2.4", [{ by: 1, answers: [false], since: 3 }]], ["1", [{ by: 1, answers: [true], since: 0 }, { by: 2, answers: [true, false], since: 0 }]]] });
 });
 
 it("shows a skill that somebody called as they typed it, and not as all that the model was given for it (#8886)", async () => {

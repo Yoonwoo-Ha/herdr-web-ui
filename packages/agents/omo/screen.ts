@@ -95,6 +95,14 @@ export function input(screen: Screen): "empty" | "draft" | null {
   return !(cutOn(screen).top || /^❯(?: |$)/.test(inner[0] ?? "")) || question(screen) ? null : inner.join("").trim() === "❯" ? "empty" : "draft";
 }
 
+/** Over its line stands what it asked and goes on without, or ended its turn without. What was said begins a column in, also where it has these words. */
+const PENDING = /^\? (?:Question pending \((\d+) unanswered\)|(\d+) questions pending)(?: ·|$)/;
+export function asides(screen: Screen): number | null {
+  if (input(screen) === null) return null;
+  const [, unanswered, calls] = PENDING.exec(linesOf(screen).findLast((line) => PENDING.test(line)) ?? "") ?? [];
+  return Number(unanswered ?? calls ?? 0);
+}
+
 /** The interrupt hint belongs to the rule above the prompt. A memory spinner below it is independent. */
 export function activity(screen: Screen): { working: boolean; count: number } | null {
   const lines = linesOf(screen), end = lines.findLastIndex((line) => RULE.test(line));

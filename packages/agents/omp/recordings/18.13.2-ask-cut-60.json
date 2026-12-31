@@ -1,0 +1,29 @@
+{
+ "question": {
+  "text": "Pick the targets:\n\n- Desktop first\n- Phone 390px …",
+  "about": null,
+  "cut": true,
+  "many": true,
+  "write": false,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Desktop",
+    "detail": "Old wide layout."
+   },
+   {
+    "id": "2",
+    "label": "Phone",
+    "detail": "Narrow layout."
+   },
+   {
+    "id": "3",
+    "label": "Other (type your own)",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

@@ -6,7 +6,7 @@ import { placed, withoutPart } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
 import { sessionAt } from "../box/session.ts";
 import { type Site, siteOf } from "../site-hosts.ts";
-import { Code } from "./code.tsx";
+import { Code, Undrawn } from "./code.tsx";
 import { countedIn } from "./counted.ts";
 import { isDrawing } from "./drawing.tsx";
 import { fence } from "./fence.ts";
@@ -32,12 +32,12 @@ const useShots = later(() => import("./shots.tsx"));
 const useSites = later(() => import("../sites.ts"));
 const useMaths = later(() => import("./maths.tsx")), useDiagram = later(() => import("./diagram.tsx"));
 function Formula({ tex, block, written }: { tex: string; block: boolean; written: ReactNode }) {
-  const part = useMaths();
-  return part ? <part.Maths {...{ tex, block, written }} /> : <>{written}</>;
+  const drawn = !useContext(Undrawn), part = useMaths(drawn);
+  return drawn && part ? <part.Maths {...{ tex, block, written }} /> : <>{written}</>;
 }
 function Diagram({ code, children }: { code: string; children: ReactNode }) {
-  const part = useDiagram();
-  return part ? <part.Diagram code={code}>{children}</part.Diagram> : children;
+  const drawn = !useContext(Undrawn), part = useDiagram(drawn);
+  return drawn && part ? <part.Diagram code={code}>{children}</part.Diagram> : children;
 }
 
 export const asWritten = (): undefined => undefined;

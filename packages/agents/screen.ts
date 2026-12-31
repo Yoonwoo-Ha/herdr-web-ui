@@ -171,6 +171,17 @@ export const placed = (at: number, all: number): { place?: string } => all > 1 &
 /** A dialog that nobody can read: the person is told that there is one, and answers it key by key. */
 export const UNREADABLE: Asked = { text: "", about: null, options: [], many: false, write: false };
 
+/** Behind what stands under an answer, where that may go on: nobody can read here all that it allows. */
+export const MORE = " It may allow more than you see here. Answer it in the terminal.";
+/**
+ * Its answers with what stands under each now. One with words that its program shows at the pointer alone has an id of its own while they stand there: only who has seen them can give it,
+ * and nobody from a card that has not all of them.
+ */
+export const answersOf = ({ options, under = {}, ours = [] }: Asked): Asked["options"] => options.map((option) => {
+  const detail = under[option.id];
+  return detail === undefined ? option : { ...option, detail, ...!ours.some((own) => own === detail) && { id: `${option.id} ${Bun.hash(detail).toString(36)}` }, ...detail.endsWith(MORE) && { away: true } };
+});
+
 /** The look at all answers before several of them go. */
 export const SENDS = { text: "Submit these answers?", sends: true, many: false, write: false } as const;
 

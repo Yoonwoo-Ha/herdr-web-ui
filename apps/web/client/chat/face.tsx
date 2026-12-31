@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { answersNow } from "../card.tsx";
 import { t as notices } from "../card-words.ts";
 import { Broken } from "../broken.tsx";
 import { type Back, Composer } from "../composer.tsx";
@@ -187,6 +188,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   const answered = last?.request === came.past ? undefined : last;
   const answer = (options: string[], text: string | null): void => {
     if (!question) return;
+    answersNow(question.id);
     // of the keys pressed into one dialog only the last one is worth a word
     if (question.screen && answered) outbox.forget(answered.request);
     void send({ kind: "answer", question, options, text, conversation: conversation ?? undefined });

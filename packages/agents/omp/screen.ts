@@ -93,9 +93,9 @@ function ask({ parts: [heading = [], body = [], keys = []], columns }: Box): Dia
   // over it stand the names of all its questions, set in, in as many rows as they need, and last where the answers go in. Each has 16 columns at most, and four blanks before the next: a line of the question that is set in may end in that word too
   const from = heading.findIndex((line) => !line.startsWith(" ")), over = heading.slice(0, from < 0 ? undefined : from), isNames = (line: string): boolean => /^(?: | {3})\S/.test(line) && line.trim().split(/ {4}/).every((name) => Bun.stringWidth(name) <= 16);
   const tabs = over.findLastIndex((line, at) => line.trim().split(/ {4}/).at(-1) === "Submit" && over.slice(0, at + 1).every(isNames)) + 1;
-  // at the right edge it says that there is more of the question
-  const words = heading.slice(tabs), cut = words.some((line) => / {2,}…$/.test(line)), text = asProse(paragraphs(words), columns).replace(/ {2,}…/g, " …");
-  if (!/(?:⏎|Enter|\u{f0311}) \w/u.test(joined(keys)) || !text) return null;
+  // four rows of it are there, and dots behind these where it goes on
+  const words = heading.slice(tabs), isPart = words.at(-1)?.endsWith("…"), text = asProse(paragraphs(words), columns).replace(/ {2,}…$/, " …"), hints = joined(keys);
+  if (!/(?:⏎|Enter|\u{f0311}) \w/u.test(hints) || !text) return null;
   const { head, rows, tail } = answersIn(body);
   if (text === "Review answers") {
     const button = body.findLastIndex((line) => POINTED.test(line));
@@ -103,8 +103,12 @@ function ask({ parts: [heading = [], body = [], keys = []], columns }: Box): Dia
   }
   // its last answer opens a box to write in, so without it some are out of sight
   if (head.some(Boolean) || tail.some(Boolean) || !OTHER.test(rows.at(-1)?.label ?? "")) return null;
-  const many = rows[0]!.many;
-  const asked: Asked = { text, about: null, ...cut ? { cut } : {}, many, write: false, prose: true, options: options(rows.map(({ label }) => label), rows.map(({ more }) => more.length > 0 ? joined(more, columns - 4) : null)) };
+  // a name goes on right under its first row. Further in stand two rows of what that answer is: of more only a key tells, where there is room for its name. Then comes what it would look like
+  const many = rows[0]!.many, isAll = !/ expand\b|…$/.test(hints), told = rows.map(({ label, more }) => {
+    const under = more.filter((line) => /^ {5}/.test(line)), looks = under.findIndex((line) => /^ {6}│ /.test(line)), about = looks < 0 ? under : under.slice(0, looks), isCut = about.length > 1 && !isAll, says = joined(about, columns - 6);
+    return { label: joined([label, ...more.filter((line) => !under.includes(line))], columns - 4), detail: isCut ? says.replace(/…?$/, "…") : [says, joined(under.slice(about.length))].filter(Boolean).join(" ") || null, isCut };
+  });
+  const asked: Asked = { text, about: null, ...isPart || told.some(({ isCut }) => isCut) ? { cut: true } : {}, many, write: false, prose: true, options: options(told.map(({ label }) => label), told.map(({ detail }) => detail)) };
   return pointed(asked, rows, many ? rows.map(({ taken }) => taken) : []);
 }
 
@@ -151,7 +155,7 @@ function form({ parts: [rows = []], scrolls, columns }: Box): Dialog | null {
   if (now !== undefined) {
     const list = block.slice(at - start + 1).flatMap((row) => { const [, pointer, label] = new RegExp(`[│|] (${POINTER}| ) (.*?)(?: ✓)? *[│|]`).exec(row) ?? []; return label ? [{ pointer: pointer !== " ", label: label.trim() }] : []; });
     if (list.length > 0) return /[↑↓]/.test(block.join("")) ? null : pointed(asked(label, { many: false, write: false, options: options(list.map(({ label }) => label)) }), list);
-    return { ...one, cursor: 0, keys: ["enter", "space"], asked: asked(label, { many: false, write: false, options: options([now, "Show all choices"]) }) };
+    return { ...one, cursor: 0, keys: ["enter", "space"], asked: asked(label, { many: false, write: false, ours: ["Show all choices"], options: options([now, "Show all choices"]) }) };
   }
   if (pointers.length === 0 || value.length === 0) return null;
   const limits = / {2}(\S.*)$/.exec(line)?.[1], wrong = block.at(-1)!.startsWith("    ") ? block.at(-1)!.trim() : null;

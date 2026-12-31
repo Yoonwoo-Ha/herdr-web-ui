@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, use
 import { flushSync } from "react-dom";
 import { plain } from "../../../packages/wire/plain.ts";
 import { OWN_CHROME } from "../../../packages/wire/v1-first.ts";
-import { askedIn, FRESH_MS, saidOf, useRead, wordsOf } from "./card.tsx";
+import { aboutOf, askedIn, FRESH_MS, saidOf, useRead, wordsOf } from "./card.tsx";
 import { Drawing } from "./chat/drawing.tsx";
 import { Held } from "./held.tsx";
 import { BROWSER } from "./box/open.ts";
@@ -103,7 +103,7 @@ function One({ item, sent, news, outbox, place, pc, many, others }: {
         <div className={`mt-1 max-h-44 overflow-hidden ${whole ? "" : "[mask-image:linear-gradient(#000_70%,transparent)]"}`}><div ref={words} className="flex flex-col gap-2 px-1 pb-1">
           <p className="text-sm whitespace-pre-wrap">{!question ? `“${pane!.handed!.reason}”` : (question.prose ? question.text.replace(/`([^`]*)`|\*\*/g, "$1") : wordsOf(question)) || (pc?.watch || question.screen ? t.unreadable : t.answerInTerminal)}</p>
           {!question && !page && !pc?.watch && <p className="text-xs text-dim">{t.atComputer}</p>}
-          {question?.about && <pre className="rounded-md bg-raised px-2.5 py-2 text-xs/normal break-words whitespace-pre-wrap text-strong"><Drawing text={question.about} /></pre>}
+          {question?.about && <pre className="rounded-md bg-raised px-2.5 py-2 text-xs/normal break-words whitespace-pre-wrap text-strong"><Drawing text={aboutOf(question)!} /></pre>}
           {question?.tool === OWN_CHROME && question.topic && <p className="text-xs text-dim">{named(question.browser, (keep) => t.ownChrome(keep(question.topic!), question.anew))}</p>}
         </div></div>
         <div className="mt-2 flex gap-2">

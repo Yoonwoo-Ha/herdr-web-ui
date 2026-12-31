@@ -211,11 +211,11 @@ The chat view reads the agent's own session files wherever it knows where they a
 | **Claude Code** | Native transcript with a live preview of replies | ✓ approvals, questions, plan and menu picks, the `/model` list, and the `/effort` levels with Ultracode's switch |
 | **Codex** | Native rollout, with live reply previews, tool results and commentary | ✓ approvals and questions, including queued ones, and the `/model` lists |
 | **omp** | Native session file, in the store the pane's omp writes to (`~/.omp/agent`, a profile's, or its `--session-dir`; on Windows only `~/.omp` and its profiles) | ✓ approvals, questions, and the model picker of `/model` and `/switch`; an approval in a pane too narrow for the keys that approve (43 columns, or 55 where omp writes them as words) — use Terminal |
-| **omo** | Native session file | ✓ the `/model` list; other menus — use Terminal |
-| **pi** | Native session file; after `/tree`, the branch in play | ✓ its dialogs: a question, a confirmation, an answer typed in |
-| **OpenCode** | Native session in OpenCode 2's database: `~/.local/share/opencode/opencode.db` (`%USERPROFILE%\.local\share\opencode\opencode.db` on Windows), or where `XDG_DATA_HOME` or `OPENCODE_DB` puts it. Its skills are missing from Chat's `/` list, as OpenCode 2 takes one only from its own `@` list: pick those in Terminal | ✓ on OpenCode 2, its questions and its permission requests (Allow once, Always allow or Deny); other prompts, and OpenCode 1 — use Terminal |
-| **Grok** | Native update log on Linux and macOS. Grok Build 2.0 keeps a database instead, which is read on Linux; of its tools Chat names only the reading of a file. Everything else uses Terminal | — use Terminal |
-| **Hermes** | Native SQLite session store | — use Terminal |
+| **omo** | Native session file | ✓ questions, its permission requests and `/thinking`; other menus, such as `/model` — use Terminal |
+| **pi** | Native session file; after `/tree`, the branch in play | ✓ its dialogs: a question, a confirmation, an answer typed in; the questions of the extensions rpiv-ask-user-question and pi-ask (for this one, see below) |
+| **OpenCode** | Native session in OpenCode 2's database: `~/.local/share/opencode/opencode.db` (`%USERPROFILE%\.local\share\opencode\opencode.db` on Windows), or where `XDG_DATA_HOME` or `OPENCODE_DB` puts it. Its skills are missing from Chat's `/` list, as OpenCode 2 takes one only from its own `@` list: pick those in Terminal | ✓ on OpenCode 2, its questions and its permission requests (Allow once, Always allow or Deny; where OpenCode has no room for all that Always allow stands for, give that answer in Terminal); other prompts, and OpenCode 1 — use Terminal |
+| **Grok** | Native update log on Linux and macOS. Grok Build 2.0 keeps a database instead, which is read on Linux; of its tools Chat names only the reading of a file. Everything else uses Terminal | ✓ approvals and questions |
+| **Hermes** | Native SQLite session store | ✓ approvals and questions |
 | **Antigravity (agy)** | **Experimental; macOS untested.** Native ledger. On Windows, Chat only reads it, while the runtime or `agy --conversation <id>` names the conversation; send from Terminal | ✓ approvals, questions and folder trust |
 | **Devin CLI** | Native session in its own database, found by the lock its process holds | ✓ folder trust, approvals, questions and plans |
 | **Gajae Code** (`gjc`) | Native session file. It needs no extension of Ovis | ✓ questions and hook approvals; a plan in a pane narrower than about 97 columns — use Terminal |
@@ -245,8 +245,9 @@ bun scripts/install-pi-integration.ts
 
 then restart pi's running sessions. Run it again after an update, and with `--remove` to
 take the extension out. It writes only its own file (`~/.pi/agent/extensions/herdr-web-ui.js`, or under
-`PI_CODING_AGENT_DIR`). Without
-the extension a pi-ask form stays in Terminal, and a pi pane on `herdr-core` stays in Terminal. [gentle-shell](https://github.com/Gentleman-Programming/gentle-shell)
+`PI_CODING_AGENT_DIR`). Without the extension you answer a pi-ask form key by key, as its terminal
+shows it, and a pi pane on `herdr-core` stays in Terminal. With it, your answers to a form go in together
+once its last question is answered: until then the terminal does not have them. [gentle-shell](https://github.com/Gentleman-Programming/gentle-shell)
 runs pi under a home of its own: on Linux, install the pi extension there with
 `PI_CODING_AGENT_DIR=~/.gentle-shell/agent bun scripts/install-pi-integration.ts`.
 
@@ -295,7 +296,7 @@ once, when that work's turn ends.
 | **Find a pane on any PC** | **Search Ovis**, atop the sidebar (Mod+Shift+K), narrows the list on all connected PCs at once by PC, workspace, branch, pull request, tab, folder, pane title or agent. **Settings** has a search of its own. |
 | **See each PC's load** | The status bar shows the selected PC's CPU, memory and fullest disk; click it for details. Turn it off in **Settings → PCs & devices → More → PC load in the status bar**. |
 | **Keep the PC awake** | While an agent works, or somebody uses Ovis on a device, the PC does not fall asleep by itself, and for a minute after. Its screen still turns off; closing the lid, or sending it to sleep yourself, still does that. On battery it sleeps as usual unless you turn on **Also on battery**, which holds down to 20%. Turn it off in **Settings → PCs & devices → More → Keep this PC awake while agents work**, which also says how it stands now. Linux needs `systemd-inhibit`, or GNOME's or KDE's own helper; a server that nobody is logged in to may not be allowed it. In WSL it is not offered, as Windows puts the PC to sleep there. |
-| **Answer prompts** | Approval, question and plan menus become cards. Tap an option, or type its number in the composer. The server checks that the menu is still current before answering. |
+| **Answer prompts** | Approval, question and plan menus become cards. Tap an option; for a question you can also type its name or its number in the composer. The server checks that the menu is still current before answering. |
 | **Compose** | `/` commands and `@` file mentions, any file or image up to 32 MB attached by path, and a draft per pane. [Send a follow-up](#send-a-follow-up) while the agent works. `/resume` opens **Earlier sessions…**. |
 | **Follow every agent** | Live Working / Needs you / Done / Ready / Background status for all panes, and alerts when an agent needs input, finishes, stops on an error or its terminal ends. A plain shell that ends alerts nobody. |
 | **Open what agents make** | A file path in an answer opens in a viewer (images, video, audio, PDF, text), or find it under **Files**, which the pane's folder button opens, and download it to your phone. A link with `:line` or `#L12` opens at that line. |

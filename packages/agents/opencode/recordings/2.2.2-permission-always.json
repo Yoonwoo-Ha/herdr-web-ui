@@ -1,7 +1,11 @@
 {
  "question": {
   "text": "Permission required",
-  "about": "This will always allow the following patterns for this project.\n\n- echo *\n\n- ls *",
+  "about": null,
+  "cut": true,
+  "called": {
+   "part": ""
+  },
   "many": false,
   "write": false,
   "options": [
@@ -20,7 +24,10 @@
     "label": "Reject",
     "detail": null
    }
-  ]
+  ],
+  "under": {
+   "2": "This will always allow the following patterns for this project.\n- echo *\n- ls *"
+  }
  },
  "input": null,
  "suggestion": null

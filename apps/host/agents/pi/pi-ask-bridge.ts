@@ -305,25 +305,24 @@ export async function answerPiAskUser(paneId: string, parsed: ParsedPrompt, body
   if (answer === null) delete answers[question.id];
   else answers[question.id] = answer;
   if (JSON.stringify(answers).length > MAX_ANSWERS_JSON) return done(invalid("The form answers are too large."));
-  draft.answers = answers;
-
-  if (form.stepIndex < form.flow.questions.length - 1) {
-    draft.stepIndex = form.stepIndex + 1;
-    draft.revision++;
-    return done(jsonResponse({ ok: true }));
-  }
 
   // the card was read a moment ago: bind it again from the pane, as a read does. The same session
   // herdr reports for the pane, the same pi in its foreground and the very form the card was read
   // from (pi-ask reopens a call's form under the same flowId); a pi pushed into the background
   // still answers on its socket with its own form and session, so the foreground is read again
-  // last, right before the answer leaves
+  // last, right before the answer leaves. What was answered before stays: a read of another form
+  // begins anew by itself, and pi may only be late this once
   const transcript = await piTranscriptPath(paneId).catch(() => null);
   const card = transcript && "path" in transcript && sameFile(transcript.path, form.transcript) ? await bindPiAsk(paneId, transcript, signal) : null;
   if (!card || card.generation !== form.generation || card.socket !== form.socket || card.pid !== form.pid
-    || !sameFlow(card.flow, form.flow) || !(await foregroundPids(paneId, true)).includes(form.pid)) {
-    drafts.delete(paneId);
-    return done(changed());
+    || !sameFlow(card.flow, form.flow) || !(await foregroundPids(paneId, true)).includes(form.pid)
+    // that takes long enough for another device to have answered it
+    || drafts.get(paneId) !== draft || draft.revision !== form.revision) return done(changed());
+  draft.answers = answers;
+  if (form.stepIndex < form.flow.questions.length - 1) {
+    draft.stepIndex = form.stepIndex + 1;
+    draft.revision++;
+    return done(jsonResponse({ ok: true }));
   }
   const reply = await submit(form.socket, {
     flowId: form.flow.flowId, createdAt: form.flow.createdAt, sessionFile: form.sessionFile, generation: form.generation,

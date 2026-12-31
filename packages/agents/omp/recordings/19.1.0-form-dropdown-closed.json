@@ -1,0 +1,26 @@
+{
+ "question": {
+  "text": "Q3 · Region",
+  "about": null,
+  "prose": true,
+  "many": false,
+  "write": false,
+  "ours": [
+   "Show all choices"
+  ],
+  "options": [
+   {
+    "id": "1",
+    "label": "United States",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Show all choices",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

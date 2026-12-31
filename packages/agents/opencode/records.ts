@@ -261,6 +261,17 @@ export const records: Records = {
     const cut = record.lastIndexOf("#"), path = record.slice(0, cut);
     return Promise.resolve(readStore(path, (store) => store.query(`SELECT 1 FROM ${sessionsIn(store)} WHERE id = ? AND parent_id = ?`).get(task, record.slice(cut + 1))) ? `${path}#${task}` : null);
   },
+  family(record) {
+    const cut = record.lastIndexOf("#"), path = record.slice(0, cut);
+    return Promise.resolve(readStore(path, (store) => {
+      const table = sessionsIn(store), answers = isFirst(store) ? "message WHERE json_extract(data, '$.role') = 'assistant' AND session_id = family.id ORDER BY time_created DESC, id DESC" : "session_message WHERE type = 'assistant' AND session_id = family.id ORDER BY seq DESC";
+      // One that was begun by another shows only what it asks itself (`descendantSessionIDs`). Each call is written down before its tool begins, in an answer that is not over before that, and behind which other rows may stand
+      return store.query<{ id: string }, [string]>(`
+        WITH RECURSIVE family(id) AS (SELECT id FROM ${table} WHERE id = ?1 AND parent_id IS NULL UNION SELECT one.id FROM ${table} AS one JOIN family ON one.parent_id = family.id)
+        SELECT id FROM family WHERE id <> ?1 AND (SELECT json_extract(data, '$.time.completed') IS NULL FROM ${answers} LIMIT 1)
+      `).all(record.slice(cut + 1)).map(({ id }) => `${path}#${id}`);
+    }));
+  },
   ran: (record) => Promise.resolve(conversation(record, (rows) => {
     const modelIn = (value: Json | undefined): unknown => value?.["model"]?.id ?? value?.["modelID"], heldBy = ({ tokens }: Json): number => (tokens?.input ?? 0) + (tokens?.cache?.read ?? 0) + (tokens?.cache?.write ?? 0);
     const answers = rows(0, Infinity, 20).flatMap(({ value }) => value["type"] === "assistant" ? [value] : []), model = modelIn(answers.at(-1));

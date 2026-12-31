@@ -313,7 +313,8 @@ export class Talk {
     return result;
   }
 
-  async #answer(pane: string, { conversation, question: id, options, text, over }: Answer, access?: AbortSignal): Promise<Result> {
+  async #answer(pane: string, given: Answer, access?: AbortSignal): Promise<Result> {
+    const { conversation, question: id, options, text, over } = given;
     let last: { press: Press; at: number; ends: boolean } | undefined;
     try {
       for (const end = Date.now() + ANSWER_MS; Date.now() < end; await Bun.sleep(LOOK_MS)) {
@@ -322,6 +323,7 @@ export class Talk {
         const question = look?.question ?? null;
         // a key of ours may have gone to what stands there now
         if (!look || question?.id !== id) return last ? { result: "unclear" } : { result: "gone", now: question };
+        if (look.form) return await this.#hand(pane, look, given, access);
         // what stands there may offer choices that the card does not, as nobody could read the whole of it
         const choice = { options, text, over, many: question.many }, press = question.options.length > 0 || question.write ? look.agent?.press?.(look.screen, choice) : null;
         if (!press) break;
@@ -345,8 +347,12 @@ export class Talk {
         if (!still) continue;
         // it is gone, or its like is asked anew: without our words or ticks. One that only is not drawn over yet stands there while the agent works
         const written = (now: Look): boolean => (Boolean(text) || question.many) && "last" in (now.agent?.press?.(now.screen, { options, text, many: question.many }) ?? {});
-        const { seen } = await this.#see(pane, (now) => !now?.question || (now.question.id !== still && (!alike(now.question, question) || (now.state.status === "blocked" && !written(now)))));
-        return { result: seen ? "delivered" : "unclear" };
+        const { seen, look: next } = await this.#see(pane, (now) => !now?.question || ("shows" in press ? !alike(now.question, question) : now.question.id !== still && (!alike(now.question, question) || (now.state.status === "blocked" && !written(now)))));
+        // who says no may be asked why before that counts. They have not said it, and may see nothing of that any more, as on a locked phone
+        const more = (now: Look | null): string | null | undefined => now?.agent?.asksMore?.(now.screen, question.options.find(({ id }) => id === options[0])?.label ?? ""), key = seen ? more(next) : undefined;
+        if (key === undefined) return { result: seen ? "delivered" : "unclear" };
+        if (key === null || !await this.#begin(pane, { key }, access)) return { result: "unclear" };
+        return { result: (await this.#see(pane, (now) => more(now) === undefined)).seen ? "delivered" : "unclear" };
       }
     } catch {
       return last ? { result: "unclear" } : { result: "refused", why: "failed" };
@@ -354,8 +360,21 @@ export class Talk {
     return last ? { result: "unclear" } : { result: "refused", why: "failed" };
   }
 
+  /** To the extension that asks, which takes it itself and says what became of it. */
+  async #hand(pane: string, { form, question }: Look, given: Answer, access?: AbortSignal): Promise<Result> {
+    if (await this.chats.hasLeft(pane, given.conversation)) return { result: "refused", why: "conversation" };
+    access?.throwIfAborted();
+    const became = await form!.answer(given, access).catch(() => "unclear" as const);
+    if (became === "gone") return { result: "gone", now: (await this.questions.look(pane))?.question ?? null };
+    if (became === "refused") return { result: "refused", why: "failed" };
+    // who comes back to one that was answered answers it anew
+    if (!given.back) this.questions.hand(question!.id);
+    return { result: became };
+  }
+
   /** Into a dialog that nobody can read: the one key, or the words, that somebody chose, while the terminal shows what they saw. Or, in one that can be read, the key that leads back. */
-  async #key(pane: string, { conversation, question: id, options: [key], text, screen, back }: Answer, access?: AbortSignal): Promise<Result> {
+  async #key(pane: string, given: Answer, access?: AbortSignal): Promise<Result> {
+    const { conversation, question: id, options: [key], text, screen, back } = given;
     // one letter is a key too: a program that waits for a `y` takes no paste for it
     const chosen: Input | null = key !== undefined ? KEYS.some((known) => known === key) ? { key } : null : text ? /^[!-~]$/.test(text) ? { key: text } : { text } : null;
     const stands = (now: Look | null): boolean => now?.question?.id === id && now.question.screen?.id === screen;
@@ -363,6 +382,7 @@ export class Talk {
     try {
       const look = await this.questions.look(pane);
       if (!stands(look)) return { result: "gone", now: look?.question ?? null };
+      if (look!.form) return await this.#hand(pane, look!, given, access);
       const input = !back ? chosen : look!.question!.back ? { key: look!.question!.back } : null;
       if (!input) return { result: "refused", why: "failed" };
       if (await this.chats.hasLeft(pane, conversation)) return { result: "refused", why: "conversation" };

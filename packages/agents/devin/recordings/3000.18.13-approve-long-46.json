@@ -1,6 +1,12 @@
 {
  "question": {
   "text": "Running command",
+  "ours": [
+   "Allow once",
+   "Allow for this session",
+   "Allow for this project",
+   "Always allow"
+  ],
   "about": "cat > c.txt <<'EOF'\nrow 1 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 2 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 3 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 4 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 5 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 6 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 7 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 8 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 9 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 10 of the long list that goes on and on until the pane has no more room for it, and then some more of it\nrow 11 of the long list that goes on and",
   "cut": true,
   "many": false,

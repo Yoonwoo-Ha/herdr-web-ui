@@ -6,7 +6,7 @@ import { codex } from "../../../packages/agents/codex/agent.ts";
 import { isReadable as isDshReadable } from "../../../packages/agents/dsh-tui/records.ts";
 import { isReadable } from "../../../packages/agents/grok/store.ts";
 import { selected as opencodeRecord } from "../../../packages/agents/opencode/records.ts";
-import type { Owner, Running, Runtime } from "../../../packages/api/runtime.ts";
+import type { Form, Owner, Running, Runtime } from "../../../packages/api/runtime.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { claudeForegroundSession, claudeMovedSession, claudeProcessRecord, claudeShownJobs, defaultClaudeConfigDir, ownedClaudeFile, processClaudeConfigDir } from "../agents/claude/claude-sessions.ts";
 import { claudeProjectDir, claudeStoreOf, claudeTranscriptFile, hintedClaudeSource, processClaudeProjectName } from "../agents/claude/claude-store.ts";
@@ -29,6 +29,7 @@ import { defaultHermesHome, hermesBreadcrumbSession, hermesDbPath, hermesTermina
 import { omoCrowded, omoHeldRecord, omoProcessIdentity, withOmoDescendants } from "../agents/omo/omo.ts";
 import { ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscript } from "../agents/omp/omp.ts";
 import { opencodeSessionOnScreen } from "../agents/opencode/opencode.ts";
+import { piAskForm } from "../agents/pi/pi-ask-form.ts";
 import { piTranscriptPath } from "../agents/pi/pi.ts";
 import { viewerSelection } from "../approvals/codex-selection.ts";
 import { launchFolder } from "../approvals/codex-server-wire.ts";
@@ -227,6 +228,9 @@ export const omoIn: Owner = async ({ folder, shell, processes }) => {
   return all.some((one) => !POSIX_SHELL_NAME.test(basename(one.argv?.[0] ?? "")) && omoProcessIdentity(one, folder, userHome(), undefined, undefined, true)) ? "omo" : undefined;
 };
 
+/** What an extension of the agent asks in a form of its own. */
+const forms: Readonly<Record<string, (pane: string) => Promise<Form | null>>> = { pi: piAskForm };
+
 /** A missing reader leaves the decision to the program's own integration. */
 export async function heldBy(agent: string, pane: string, running: Running, kind: Runtime["kind"], fresh: boolean): Promise<Claim> {
   if (!Object.hasOwn(readers, agent)) return undefined;
@@ -271,6 +275,7 @@ export const proving = (own: Runtime): Runtime => ({
     return agentOf(agent) === codex ? codexDisplayedThread(own.own?.(pane) ?? pane, pid) : undefined;
   },
   agyDisplay: (pane) => agyDisplay(own, pane),
+  form: async (pane, agent) => Object.hasOwn(forms, agent) ? forms[agent]!(own.own?.(pane) ?? pane) : null,
   async running(pane) {
     const running = await own.running(pane);
     return {

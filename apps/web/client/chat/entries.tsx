@@ -4,7 +4,7 @@ import { asksToAllow } from "../../../../packages/wire/plain.ts";
 import type { Detail, Entry, Receipt } from "../../../../packages/wire/v1.ts";
 import { SIGNS } from "../box/files.ts";
 import { broken } from "../broken-words.ts";
-import { saidOf } from "../card.tsx";
+import { saidOf, wordsOf } from "../card.tsx";
 import { copyTold } from "../copy.ts";
 import { Held } from "../held.tsx";
 import { later } from "../later.ts";
@@ -339,7 +339,7 @@ function AnswerRow({ sent, act }: { sent: Sent; act: Acts }) {
   // the last line of what is to be written into a file says nothing: its name stands before that, or in the question
   const said = about?.trim().split("\n") ?? [], tells = /^(?:[~/]|[A-Z]:\\)/.test(said[0] ?? "") ? said[0] : said.some((line) => /^ *\d+ /.test(line)) ? null : said.at(-1);
   // a yes to something that is over allows nothing any more, and must not be taken for one to something else
-  const bad = isTrouble(sent), Sign = bad ? X : Check, answer = answerOf(sent.what), isSkipped = sent.what.options.length === 0 && !sent.what.text, late = bad && !isSkipped && !screen && (prose || sent.what.text), asks = sends ? "" : prose ? text.split("\n")[0]! : plan ? about!.trim().split("\n")[0]!.replace(/^#+ /, "") : command ?? (tells && (text.includes("?") || asksToAllow(sent.what.question)) ? tells : text);
+  const bad = isTrouble(sent), Sign = bad ? X : Check, answer = answerOf(sent.what), isSkipped = sent.what.options.length === 0 && !sent.what.text, late = bad && !isSkipped && !screen && (prose || sent.what.text), asks = sends ? "" : prose ? text.split("\n")[0]! : plan ? about!.trim().split("\n")[0]!.replace(/^#+ /, "") : command ?? (tells && (text.includes("?") || asksToAllow(sent.what.question)) ? tells : wordsOf(sent.what.question));
   return (
     <div className="answered px-1 text-sm text-dim">
       <p className="flex min-h-8.5 items-center gap-2"><Sign size={13} className={`flex-none ${bad ? "text-blocked" : "text-done"}`} /><span className="line-clamp-2">{answer || (isSkipped && t.skipped)}{(answer || isSkipped) && asks && " · "}{prose || plan ? <Words text={asks} /> : asks}</span></p>

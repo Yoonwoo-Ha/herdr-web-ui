@@ -1,12 +1,13 @@
-import { expect, it, setSystemTime } from "bun:test";
+import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { agentOf } from "../agents/index.ts";
 import { KEYS, type Question } from "../wire/v1.ts";
 import { Chats } from "./chats.ts";
 import { Questions } from "./questions.ts";
 import { Receipts } from "./receipts.ts";
-import type { Input, Runtime, State } from "./runtime.ts";
+import type { Form, Input, Runtime, State } from "./runtime.ts";
 import { Talk } from "./talk.ts";
 import { Turns } from "./turns.ts";
 
@@ -54,6 +55,40 @@ it("shows the whole command of a dialog higher than its pane from the record, of
   } finally { rmSync(home, { recursive: true, force: true }); if (before === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = before; }
 });
 
+it("tells a long question of Gajae Code in all its words, and as the same one wherever somebody has scrolled it to", async () => {
+  const none = (): never => { throw new Error("Only looks"); }, folder = mkdtempSync(join(tmpdir(), "questions-")), record = join(folder, "a.jsonl"), said = "Please ask me whether to go on.";
+  const recorded = readFileSync(join(import.meta.dir, "../agents/gjc/recordings/0.23.4-ask-long.ansi"), "utf8"), rows = recorded.split("\n"), at = (words: string): number => rows.findLastIndex((row) => Bun.stripANSI(row).startsWith(words));
+  const parts = Array.from({ length: 9 }, (_, i) => `Paragraph ${i + 1} of a long question that wants to be read before anybody answers it, line by line and word by word, as it says a lot.`), question = [...parts, "```sh\nbun run qa\n```", "**Go on?**"].join("\n\n");
+  const labels = ["Yes", "Not today, as there is much more to look at before anybody can say so with a good conscience, and it is late", "Never"];
+  // all its rows, and the screen from one of them on
+  const all = [...parts.flatMap((part) => [part.slice(0, 104), part.slice(105), ""]), "```sh", "  bun run qa", "```", "", "Go on?"], top = at(" Paragraph 1"), size = at("▼ more") - top, end = all.length - size;
+  const from = (first: number): string => rows.toSpliced(top, size + 1, ...[...first > 0 ? ["▲ more"] : [], ...all.slice(first, first + size).map((row) => ` ${row}`), ...first < end ? ["▼ more"] : []].map((row) => row.padEnd(110))).join("\n");
+  expect(Bun.stripANSI(from(0))).toBe(Bun.stripANSI(recorded));
+  using _of = spyOn(agentOf("gjc")!.records!, "of").mockResolvedValue([record]);
+  try {
+    const look = async (first: number, ...asks: string[]): Promise<Question> => {
+      const line = (id: string, parentId: string | null, message: object): string => JSON.stringify({ type: "message", id, parentId, timestamp: "2026-12-30T00:00:00.000Z", message }), screen = from(first);
+      writeFileSync(record, `${[
+        JSON.stringify({ type: "session", version: 3, id: "s", cwd: folder }), line("1", null, { role: "user", content: [{ type: "text", text: said }] }),
+        line("2", "1", { role: "assistant", content: [{ type: "toolCall", id: "c", name: "ask", arguments: { questions: asks.map((question) => ({ id: "go", question, recommended: 1, options: labels.map((label) => ({ label })) })) } }] }),
+      ].join("\n")}\n`);
+      const runtime: Runtime = {
+        kind: "herdr", read: none, type: none, open: none, change: none, watched: none, seen: none, state: async () => ({ agent: "gjc", status: "blocked", mark: "1", since: 1 }), screen: async () => screen,
+        // it draws the whole call further up
+        history: async () => `${said}\n\n Ask 1 questions\n  └─ [go] · options:3\n${parts.map((part) => `    ${part}`).join("\n\n")}\n${screen}`,
+        running: async () => ({ folder, processes: [{ pid: 2 ** 30, argv: ["gjc"] }], session: record, held: () => record }),
+      };
+      return (await new Questions(runtime, new Chats(runtime)).look("a"))!.question!;
+    };
+    const whole = await look(0, question);
+    expect(whole).toMatchObject({ text: question, about: null, prose: true, options: [{ label: "Yes" }, { label: `${labels[1]} (Recommended)` }, { label: "Never" }] });
+    for (let first = 1; first <= end; first++) expect(await look(first, question)).toEqual(whole);
+    // another one of the same call goes on where this one ends: until that is in sight nobody can tell which it is, and one of its answers is cut
+    const longer = `${question}\n\nOr stop?`;
+    expect([(await look(0, question, longer)).screen !== undefined, await look(end, question, longer)]).toEqual([true, whole]);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
 it("tells a plan as it was written, and as the terminal draws it until its record has it, also where no key names its file", async () => {
   const before = process.env["CLAUDE_CONFIG_DIR"], home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "questions-"));
   try {
@@ -91,6 +126,43 @@ it("tells a plan as it was written, and as the terminal draws it until its recor
     writeFileSync(join(home, "a.md"), "# Another way\n\nDrop the cache for good.\n");
     expect((await new Questions(runtime, chats).look("a"))!.question!.about).toBe("# Another way\n\nDrop the cache for good.\n");
   } finally { rmSync(home, { recursive: true, force: true }); if (before === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = before; }
+});
+
+it("hands an answer to the extension that asks, in the conversation it was given in alone, and tells what became of it", async () => {
+  const none = (): never => { throw new Error("Nothing is typed"); }, given: Parameters<Form["answer"]>[0][] = [];
+  let mark = "1", became: "delivered" | "gone" | "refused" | "unclear" | "fails" = "delivered";
+  const form = (): Form => ({
+    asked: { text: "Which part first?", about: null, many: false, write: true, options: [{ id: "1", label: "Server", detail: null }], back: "left" }, mark, since: 5,
+    answer: async (answer) => { given.push(answer); if (became === "fails") throw new Error("nobody answers"); return became; },
+  });
+  const runtime: Runtime = {
+    kind: "herdr", read: none, type: none, open: none, change: none, watched: none, seen: none, history: async () => "", running: async () => ({ folder: "/", processes: [], session: null }),
+    state: async () => ({ agent: "pi", status: "idle", mark: "1", since: null }), screen: async () => "", form: async () => form(),
+  };
+  const chats = new Chats(runtime), questions = new Questions(runtime, chats), talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns()), id = async (): Promise<string> => (await questions.look("a"))!.question!.id;
+  const answer = async (more: { back?: true; conversation?: string } = {}, access?: AbortSignal) => {
+    const question = await id(), { request: _, ...receipt } = await talk.answer("a", { request: crypto.randomUUID(), question, options: ["1"], text: null, ...more }, access);
+    return [receipt, await id() === question, given.splice(0).length];
+  };
+  // answered once it is another one when it comes back, and one that somebody only left is the same one
+  expect(await answer()).toEqual([{ result: "delivered" }, false, 1]);
+  expect(await answer({ back: true })).toEqual([{ result: "delivered" }, true, 1]);
+  became = "refused";
+  expect(await answer()).toEqual([{ result: "refused", why: "failed" }, true, 1]);
+  for (became of ["unclear", "fails"] as const) expect(await answer()).toEqual([{ result: "unclear" }, false, 1]);
+  became = "gone";
+  expect(await answer()).toEqual([{ result: "gone", now: expect.objectContaining({ text: "Which part first?" }) }, true, 1]);
+  became = "delivered";
+  expect(await answer({ conversation: "another" })).toEqual([{ result: "refused", why: "conversation" }, true, 0]);
+  expect(await answer({}, AbortSignal.abort())).toEqual([{ result: "refused", why: "failed" }, true, 0]);
+  const before = await id();
+  mark = "2";
+  expect(await id()).not.toBe(before);
+  // what somebody writes meanwhile is no answer, and goes into no form
+  expect(await talk.message("a", { request: "m", text: "Hello", files: [], conversation: null })).toMatchObject({ result: "refused", why: "question" });
+  // where nobody can tell whether there is one, what stands on the screen is asked as ever
+  const dialog = readFileSync(join(import.meta.dir, "../agents/pi/recordings/1.4.0-permission.txt"), "utf8");
+  expect((await new Questions({ ...runtime, screen: async () => dialog, form: async () => { throw new Error("no answer"); } }, chats).look("a"))!.question).toMatchObject({ options: [{ label: "Allow once" }, { label: "Deny" }] });
 });
 
 it("keeps a question the same one while a runtime that does not know the dialog changes its mind about the agent, and only then", async () => {

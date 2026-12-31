@@ -1,6 +1,12 @@
 {
  "question": {
   "text": "Running command",
+  "ours": [
+   "Allow once",
+   "Allow for this session",
+   "Allow for this project",
+   "Always allow"
+  ],
   "about": "sleep 5; echo hi > a.txt",
   "many": false,
   "write": false,

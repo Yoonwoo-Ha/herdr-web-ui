@@ -27,6 +27,8 @@ const isPicture = (code: string, language: string): boolean => code.length <= MO
 
 /** What stands here is still being written, or is to be read to its end: long code is not folded. */
 export const Unfolded = createContext(false);
+/** Nothing is drawn of what stands here: its terminal shows it as it was written, and somebody answers that. */
+export const Undrawn = createContext(false);
 
 /** `title`: the file it is of, where the agent says so. */
 interface Written { code: string; language: string; title?: string | undefined }
@@ -35,7 +37,7 @@ const LONG = 30, HEAD = 20, WHOLE = 60;
 
 /** Code, or the picture that somebody drew as SVG. */
 export const Code = memo(function Code(written: Written) {
-  const drawn = isPicture(written.code, written.language), part = usePicture(drawn), plain = <Listing {...written} />;
+  const drawn = !useContext(Undrawn) && isPicture(written.code, written.language), part = usePicture(drawn), plain = <Listing {...written} />;
   return drawn && part ? <part.Figure code={written.code}>{plain}</part.Figure> : plain;
 });
 

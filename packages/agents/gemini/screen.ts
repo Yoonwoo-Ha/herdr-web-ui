@@ -167,6 +167,7 @@ function plan({ rows, raw, columns }: Box): Dialog | null {
   };
 }
 
+const READS = "It may read them for as long as it runs";
 /** A box with room at its top: about a folder it does not know, and files that a message names outside of it: its yes to these counts until it ends, which it does not say. */
 function access({ rows, columns }: Box): Dialog | null {
   const inner = dedented(rows.filter(Boolean)).split("\n"), body = rows.map((line) => line ? inner.shift()! : ""), foot = body.findLastIndex((line) => line.startsWith("Enter to select")), list = listIn(body, foot < 0 ? body.length : foot);
@@ -174,7 +175,7 @@ function access({ rows, columns }: Box): Dialog | null {
   const [first, ...rest] = paragraphs(body.slice(0, list.from)), title = joined(first ?? [], columns), options = list.rows.map(({ label, more }, at) => ({ id: id(at), label: joined([label, ...more]), detail: null })), on = { ...PLAIN, cursor: list.cursor };
   if (title === "Do you trust the files in this folder?") return { ...on, asked: { text: title, about: prose(rest.flatMap((part) => [...part, ""]), columns) || null, many: false, write: false, options } };
   const asks = joined(rest.at(-1) ?? [], columns);
-  return /^The following files are outside your workspace:$/.test(title) && /^Do you want to allow this read\?$/.test(asks) ? { ...on, asked: { text: asks, about: [title, ...rest.slice(0, -1).map((part) => prose(part, columns))].join("\n\n"), many: false, write: false, options: options.map((one) => one.label === "Yes" ? { ...one, detail: "It may read them for as long as it runs" } : one) } } : null;
+  return /^The following files are outside your workspace:$/.test(title) && /^Do you want to allow this read\?$/.test(asks) ? { ...on, asked: { text: asks, ours: [READS], about: [title, ...rest.slice(0, -1).map((part) => prose(part, columns))].join("\n\n"), many: false, write: false, options: options.map((one) => one.label === "Yes" ? { ...one, detail: READS } : one) } } : null;
 }
 
 function dialogOn(screen: Screen): Dialog | null {

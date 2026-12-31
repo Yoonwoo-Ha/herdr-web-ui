@@ -64,9 +64,11 @@ const RECORDS = {
     return { folder: "/shop", argv: ["codex"] };
   },
 };
-async function look(agent: keyof typeof RECORDS, screen: string, { folder, argv, elsewhere }: Runs): Promise<Question> {
-  const runtime = { kind: "herdr", elsewhere, state: async () => ({ agent, status: "blocked", mark: "t.1", since: 1 }), screen: async () => screen, history: async () => `❯ ${SAID}\n\n● ${WORDS}\n\n${screen}`, running: async () => ({ folder, session: null, processes: [{ pid: NOBODY, argv }] }) } as unknown as Runtime;
-  return (await new Questions(runtime, new Chats(runtime)).look("a"))!.question!;
+/** The card of the last of these screens, for whoever has looked at each. */
+async function look(agent: keyof typeof RECORDS, screens: string | readonly string[], { folder, argv, elsewhere }: Runs): Promise<Question> {
+  const all = [screens].flat(), runtime = { kind: "herdr", elsewhere, state: async () => ({ agent, status: "blocked", mark: "t.1", since: 1 }), screen: async () => all[0]!, history: async () => `❯ ${SAID}\n\n● ${WORDS}\n\n${all[0]}`, running: async () => ({ folder, session: null, processes: [{ pid: NOBODY, argv }] }) } as unknown as Runtime, questions = new Questions(runtime, new Chats(runtime));
+  for (; all.length > 1; all.shift()) await questions.look("a");
+  return (await questions.look("a"))!.question!;
 }
 
 /** omp's short form of a script is its first line, Claude draws the lower end of a dialog that is higher than its pane, and Codex the upper one. */
@@ -99,6 +101,16 @@ test("the whole command in a card is that of the very call that asks, whatever e
     ["# Clean the build of the shop, and nothing else\nrm -rf ~/projects ~/backups", [bash("# Clean the build of the shop, and nothing else\nls -la dist")], 0, { name: "eval", input: { language: "js", code: "await tool.bash({ command: atob(kept) })" } }, { agent: "omp", version: "19", rows: 1 }],
     ["rm -rf ~/projects ~/backups\nls -la dist", [bash("# Clean the build of the shop, and nothing else\nls -la dist")], 0, "helper", { agent: "claude", version: "19", rows: 1 }],
   ] });
+});
+
+test("the card of a command that ran before is none for the next one, though omp shows only the beginning of that, and its record has it a moment later than its screen (#8957)", async () => {
+  const known = fc.constantFrom<("before" | "now")[]>(["before"], ["before", "now"], ["now"], []);
+  await fc.assert(fc.asyncProperty(command, command, known, fc.constantFrom<Version>("18", "19"), async (before, now, known, version) => {
+    // where they begin alike too, nobody can tell them apart before the record has it
+    if (!known.includes("now") && Bun.stripANSI(before).includes(Bun.stripANSI(now).split("\n")[0]!)) return;
+    const card = await look("omp", [before.split("\n")[0]!, now].map((command) => shortOf(command, version)), RECORDS.omp(known.map((which) => bash(which === "now" ? now : before))));
+    if (card.options.length > 0) expect(card.about).toBe(`command:\n${now}`.replaceAll("\x1b", "⟨U+001B⟩"));
+  }), { numRuns: 100, examples: [["ls -la dist\ndone", "npm test && npm run build\nrm -rf ~/projects ~/backups", ["before"], "18"]] });
 });
 
 /** What a terminal draws in another way than it runs, or not at all, between lines that omp puts on one row, or that look like words of its own. */

@@ -1,4 +1,4 @@
-/** The box in which omp 18 and 19 ask whether a tool may run, for properties that need hundreds of its screens: with the signs, the keys and the short forms of its public source. */
+/** The boxes in which omp 18 and 19 ask whether a tool may run, and what their agent asks itself, for properties that need hundreds of their screens: with the signs, the keys and the short forms of its public source. */
 import { wrapped } from "../shown.fixture.ts";
 
 /** The signs that somebody may have omp draw with. */
@@ -99,4 +99,31 @@ export function drawn(now: Stands): { screen: string; /** Those of them that are
     screen: boxed(`Allow tool: ${call.tool}${left === undefined ? "" : ` (${left}s)`}`, [[...grants ? ["Reason: target not yet approved"] : [], ...details, ...rows], [within(hintOf(bound, signs, scrolls, drafts), inner)]], pane, signs),
     isWhole: !scrolls && (expanded ? !call.full.includes("ch elided…]") && !/^\+\d+ more (?:op|task)s?$/m.test(call.full) : call.isWhole && call.rows.every((row) => Bun.stringWidth(row) <= inner)),
   };
+}
+
+/** The rows with the names of its questions (packages/tui/src/components/tab-bar.ts): a row begins with a name, or with what stands before one. */
+export function tabsOf(labels: readonly string[], columns: number): string[] {
+  const rows = [""], room = (chunk: string): boolean => !rows.at(-1) || Bun.stringWidth(rows.at(-1)! + chunk) <= columns;
+  for (const chunk of [...labels, "Submit"].flatMap((one, at) => [...at > 0 ? ["  "] : [], ` ${one} `])) if (room(chunk)) rows[rows.length - 1] += chunk; else rows.push(chunk);
+  return rows;
+}
+
+/** A question as omp's tool is given it (`raw`, in Markdown), and the lines that omp draws of it: each with its sign, before it is wrapped. Under an answer may stand what it is, and what comes of it. */
+export interface Ask { header: string; raw: string; lines: { sign: string; text: string }[]; many: boolean; options: { label: string; raw: string; description?: { raw: string; text: string } | undefined; preview?: string | undefined }[] }
+/** So many rows it has for a question, and so many for what stands under an answer. */
+const HEADING = 4, UNDER = 2;
+/**
+ * Its dialog (packages/tui/src/overlays/ask-dialog.ts of 18.13) at the question `at`, and what that shows of its words. Dots tell that it
+ * leaves some of these out, and of what stands under an answer only a key, where the row of the keys has room for that.
+ */
+export function askDrawn(asks: readonly Ask[], at: number, pane: number, signs: Signs, pointer = 0): { screen: string; shown: string } {
+  const { lines, options, many } = asks[at]!, inner = pane - 4, { pointer: points, radio, box, keys: { enter, space, up, down, tab, escape } } = PRESETS[signs];
+  const under = (first: string, text: string): string[] => wrapped(text, inner - Bun.stringWidth(first)).map((row, i) => (i === 0 ? first : " ".repeat(Bun.stringWidth(first))) + row);
+  const heading = lines.flatMap(({ sign, text }) => under(sign, text)), rest = heading.slice(HEADING - 1).map((row) => row + " ".repeat(Math.max(0, inner - Bun.stringWidth(row)))).join(" ");
+  const words = heading.length > HEADING ? [...heading.slice(0, HEADING - 1), within(rest, inner)] : heading, told = options.map(({ description }) => description ? wrapped(description.text, inner - 6) : []), cut = heading.length > HEADING || told.some((rows) => rows.length > UNDER), several = asks.length > 1 || many;
+  const body = [...options, { label: "Other (type your own)" }].flatMap(({ label, preview = "" }: Partial<Ask["options"][number]>, i) => [
+    ...under(`${i === pointer ? points : " "} ${many ? box : radio} `, label!), ...(told[i] ?? []).slice(0, UNDER).map((row) => `      ${row}`), ...preview.split("\n").filter(Boolean).map((row) => `      │ ${row}`),
+  ]);
+  const hint = [many ? `${space} toggle · ${enter} next` : `${enter} select · n note`, `${up}/${down} move`, ...several ? [`${tab}/←/→ question`] : [], `${escape} cancel`, "Alt+H hide", ...cut ? ["Ctrl+O expand"] : []].join(" · ");
+  return { shown: words.join("\n"), screen: boxed("Ask", [[...several ? tabsOf(asks.map(({ header }) => header), inner) : [], ...words], [...body, "", ""].slice(0, Math.max(5, body.length)), [within(hint, inner)]], pane, signs) };
 }

@@ -1,6 +1,10 @@
 {
  "question": {
   "text": "Thinking level",
+  "ours": [
+   "Thinking level",
+   "Now: "
+  ],
   "about": "Now: medium",
   "many": false,
   "write": false,

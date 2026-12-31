@@ -224,7 +224,7 @@ function columns(on: Omit<Dialog, "asked">, title: string): Dialog | null {
   });
   if (options.length < 2 || options.includes(null)) return null;
   const [name] = title.split(" Your ");
-  return { ...on, take: "s", asked: { text: `${name} for this session`, about: null, many: false, write: false, options: options.flatMap((option) => option ?? []) } };
+  return { ...on, take: "s", asked: { text: `${name} for this session`, ours: [" for this session"], about: null, many: false, write: false, options: options.flatMap((option) => option ?? []) } };
 }
 
 /** Claude asks something, or waits in a dialog that has no room for all of it. herdr sees neither for certain. */

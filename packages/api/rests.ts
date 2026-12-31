@@ -113,7 +113,7 @@ export class Rests {
       // herdr 0.9.3 knows no Codex at rest where that has no title, or without newer rules: as long as it does not, its record is asked
       const agent = agentOf(pane.agent.id), unsure = pane.status === "unknown" && known.between !== undefined && agent?.records?.work !== undefined;
       // A watch can begin the next turn under exactly the same runtime mark. An ordinary idle pane costs nothing.
-      const follows = agent?.activity && pane.status !== "blocked" && (!known.looked || ((now - known.at >= BEGINS_MS || now < known.at) && (!resting || known.activity?.shown.status === "working" || !!known.activity?.shown.backgroundCount)));
+      const follows = agent?.activity && pane.status !== "blocked" && (!known.looked || ((now - known.at >= BEGINS_MS || now < known.at) && (!resting || known.activity?.shown.status === "working" || !!known.activity?.shown.backgroundCount || !!known.more.asks)));
       const works = pane.status === "working" && !pane.background, asks = works && agent?.background && now - known.at >= (known.over ? BEGINS_MS : ENDS_MS);
       const wanted = agent?.activity ? follows : asks || (known.looks < LOOKS ? resting || unsure || (works && !pane.since) : (goesOn(known) || unsure) && now - known.at >= AGAIN_MS);
       // it may ask at any time while it works
@@ -175,6 +175,7 @@ export class Rests {
         known.seen = false;
       }
       known.activity = next;
+      if (follows.asides) await this.#asks(pane, known);
       return;
     }
     const { id, agent, status } = pane, resting = status !== "working", unsure = status === "unknown", program = agentOf(agent!.id), background = resting && this.runtime.tellsBackground && program?.background?.told ? undefined : program?.background;
