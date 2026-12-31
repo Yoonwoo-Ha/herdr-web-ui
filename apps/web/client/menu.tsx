@@ -20,7 +20,7 @@ const Items = ({ choices, row, inside }: Rows) => { const [rows, press] = useRea
     {at > 0 && <Menu.Separator className="-mx-1 my-1 h-px bg-hair" />}
     <Part>
       {name && <Menu.GroupLabel className="px-2 pt-1.5 pb-1 text-xs text-dim">{name}</Menu.GroupLabel>}
-      {those.map((choice) => <Menu.Item key={choice.id} onPointerDown={press} disabled={choice.off} closeOnClick={!choice.into} className={`${row} min-h-8.5 touch:min-h-11 gap-2 text-sm data-highlighted:bg-hover data-disabled:opacity-50`} {...countsAs(choice)} onClick={choice.act} {...choice.href && { nativeButton: false, render: <a href={choice.href} data-replace={choice.replace} /> }}>{inside(choice)}</Menu.Item>)}
+      {those.map((choice) => <Menu.Item key={choice.id} onPointerDown={press} disabled={choice.off} closeOnClick={!choice.into} className={`${row} min-h-8.5 cursor-pointer touch:min-h-11 gap-2 text-sm data-highlighted:bg-hover data-disabled:opacity-50`} {...countsAs(choice)} onClick={choice.act} {...choice.href && { nativeButton: false, render: <a href={choice.href} data-replace={choice.replace} /> }}>{inside(choice)}</Menu.Item>)}
     </Part>
   </Fragment>;
 }); };

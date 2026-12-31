@@ -11694,6 +11694,15 @@ export const WAYS: Ways = {
     await until(async () => (await working()).join() === ["재시도 테스트", "환불 단추 만들기", "--retry 옵션"].join());
   } },
 
+  "enabled menu items and their contents use the pointer cursor (#8990)": { size: { width: 1280, height: 900 }, async walk({ page, open }) {
+    await open("/pane/pay");
+    await page.locator(".agents").getByRole("button", { name: /^Sort agents/ }).click();
+    const entries = page.getByRole("menuitem");
+    await see(entries.first());
+    const cursors = await entries.evaluateAll((all) => all.flatMap((entry) => [entry, ...entry.querySelectorAll("*")]).map((part) => getComputedStyle(part).cursor));
+    deepEqual([...new Set(cursors)], ["pointer"]);
+  } },
+
   "a press on the clock over the agents counts though its orders come later": { size: { width: 1280, height: 900 }, async walk({ page, pc, open }) {
     await page.addInitScript(`localStorage.setItem("ovis:agent-sort", '{"by":"name"}')`);
     await ordersLate(page, pc, () => open("/pane/pay"), "Name", "menu");

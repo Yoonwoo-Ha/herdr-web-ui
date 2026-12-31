@@ -4166,7 +4166,9 @@ export const MENU_WAYS: Ways = {
     await until(async () => { const has = await menuOf(page, flag); if (has.includes("Lock agent")) return true; await page.keyboard.press("Escape"); await gone(menu(page)); return false; });
     // the older one would end it all the same, so that it is not offered, and says why
     await see(menu(page).getByText("Update Ovis on that PC first"));
-    equal(await menu(page).getByRole("menuitem").filter({ hasText: "Lock agent" }).getAttribute("aria-disabled"), "true");
+    const lock = menu(page).getByRole("menuitem").filter({ hasText: "Lock agent" });
+    equal(await lock.getAttribute("aria-disabled"), "true");
+    equal(await lock.evaluate((item) => getComputedStyle(item).cursor), "default");
     equal(mini.lockings.length, 1);
     await page.keyboard.press("Escape");
     await gone(menu(page));
