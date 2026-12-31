@@ -19,7 +19,8 @@ export { pagePolicy };
  * A file is served with Range answered (`byteRange`) and its content-length: a body of at most
  * one read (`STREAM_CHUNK_BYTES`) is read whole before its headers are sent; a larger one is sent
  * directly from its verified handle (on Linux via `/proc/self/fd`, elsewhere streamed from the
- * handle), never re-opened by raw path after checking.
+ * handle), never re-opened by raw path after checking. Past `UNSTOPPED_BYTES` it is streamed on
+ * Linux too for whoever's right to it can end.
  */
 
 export interface FileSafetyScope {
@@ -343,7 +344,7 @@ export const PAGE_MEDIA_PATH = "/api/fs/page-media/";
 export const PAGE_MEDIA_ROUTE = /^\/api\/fs\/page-media\/[A-Za-z0-9_-]{32}$/;
 /** Who rendered a page: the client address its media must come from, and the paired device (if any) whose revocation ends it. */
 export interface PageMediaOwner { client: string | null; device: string | null }
-/** Takes what ends with the right of who had a page drawn, at once where that is over; answers how to stop waiting for it. */
+/** Takes what ends with the right of who asked for a file or had a page drawn, at once where that is over; answers how to stop waiting for it. */
 export type UntilEnds = (end: () => void) => () => void;
 /** What a page may play from here: the policy's media source and who rendered it. */
 export interface PageMedia extends PageMediaOwner { source: string }
@@ -406,15 +407,17 @@ const askCollection = () => {
 };
 
 /**
- * Streams `length` bytes from `start` off a verified Windows `HANDLE` on the file worker pool so
- * `ReadFile` never blocks the server thread; defers closing the handle if cancelled mid-read.
+ * Streams `length` bytes from `start` off a verified Windows `HANDLE`, `until` the right to the file
+ * ends, on the file worker pool so `ReadFile` never blocks the server thread; defers closing the
+ * handle if cancelled mid-read.
  */
-function windowsHandleBody(handle: bigint, start: number, length: number): ReadableStream<Uint8Array> {
+function windowsHandleBody(handle: bigint, start: number, length: number, until?: UntilEnds): ReadableStream<Uint8Array> {
   let position = start;
   let left = length;
   let closed = false;
   let reading = false;
   let closePending = false;
+  let released = (): void => {};
   const finish = () => {
     if (closed) return;
     if (reading) {
@@ -422,9 +425,19 @@ function windowsHandleBody(handle: bigint, start: number, length: number): Reada
       return;
     }
     closed = true;
+    released();
     try { closeWindowsHandle(handle); } catch { }
   };
   return new ReadableStream<Uint8Array>({
+    start(controller) {
+      released = until?.(() => {
+        if (closed || closePending) return;
+        finish();
+        controller.error(new Error("the right to this file ended"));
+      }) ?? released;
+      // it had ended before it was heard of
+      if (closed) released();
+    },
     async pull(controller) {
       if (closed || closePending) {
         finish();
@@ -496,11 +509,18 @@ export type RenderOperation = FileOperation<"render", { readonly path: string; r
 export type FilmsOperation = FileOperation<"films", { readonly page: string; readonly named: Parameters<typeof pageFilms>[1]; readonly media: PageMedia }, ReturnType<typeof pageFilms>>;
 export type OpenOperation = FileOperation<"open", { readonly path: string; readonly get: { range: string | null; ifRange: boolean } | null; readonly opened?: Int32Array<SharedArrayBuffer>; readonly openedWin?: BigInt64Array<SharedArrayBuffer>; readonly fastDiskMs?: number | undefined; readonly within?: string | null | undefined; readonly stateDir?: string | undefined; readonly extraStateDirs?: readonly string[] | undefined }, OpenedFile | null>;
 
+/**
+ * The most that is sent as a file, not as a stream, to whoever can lose the right to it. Bun tells how long a file is, so
+ * a download shows how far it is, but nothing stops one before its end. `/v1/files` keeps to the same (packages/api/files.ts).
+ */
+const UNSTOPPED_BYTES = 4 * 1024 * 1024;
+
 function responseFromOpened(
   info: FileInfo,
   opened: OpenedFile,
   download: boolean,
   head: boolean,
+  until?: UntilEnds,
 ): Response {
   const { headers, type } = fileHeaders(info, download, null);
   headers.set("content-type", type);
@@ -517,16 +537,16 @@ function responseFromOpened(
   if (head) return new Response(null, { status, headers });
   if (opened.bytes !== null) return new Response(opened.bytes, { status, headers });
   if (opened.winHandle != null) {
-    return new Response(windowsHandleBody(opened.winHandle, start, length), { status, headers });
+    return new Response(windowsHandleBody(opened.winHandle, start, length, until), { status, headers });
   }
   // Never re-open `info.path` by raw pathname: every body comes directly from the verified descriptor.
-  if (opened.fast && opened.fd !== null && process.platform === "linux") {
+  if (opened.fast && opened.fd !== null && process.platform === "linux" && (until === undefined || length <= UNSTOPPED_BYTES)) {
     headers.delete("content-length");
     const limits = bodyLimits();
     if (bodiesHeld >= limits.collectPast) askCollection();
     if (bodiesHeld >= limits.most) {
       headers.set("content-length", String(length));
-      return new Response(descriptorBody(opened.fd, start, length, null), { status, headers });
+      return new Response(descriptorBody(opened.fd, start, length, null, until), { status, headers });
     }
     const body = Bun.file(`/proc/self/fd/${opened.fd}`, { type }).slice(start, end + 1, type);
     const response = new Response(body, { status, headers });
@@ -536,10 +556,10 @@ function responseFromOpened(
     bodyDescriptors.register(response, held);
     return response;
   }
-  return new Response(descriptorBody(opened.fd!, start, length, null), { status, headers });
+  return new Response(descriptorBody(opened.fd!, start, length, null, until), { status, headers });
 }
 
-export async function fileResponse(info: FileInfo, download: boolean, render = false, media: PageMedia | null = null, request: Request | null = null, watched?: ReturnType<typeof watchPageMedia>, within: string | null = null, stream = false, scope?: FileSafetyScope): Promise<Response> {
+export async function fileResponse(info: FileInfo, download: boolean, render = false, media: PageMedia | null = null, request: Request | null = null, watched?: ReturnType<typeof watchPageMedia>, within: string | null = null, stream = false, scope?: FileSafetyScope, until?: UntilEnds): Promise<Response> {
   const page = render && !download && isHtmlPage(info);
   const { headers, type } = fileHeaders(info, download, page ? pagePolicy(media?.source ?? null) : null);
   const gone = () => jsonResponse({ error: { code: "not_found", message: "no readable file at that path" } }, 404);
@@ -560,7 +580,7 @@ export async function fileResponse(info: FileInfo, download: boolean, render = f
   const get = head ? null : { range: request?.method === "GET" ? request.headers.get("range") : null, ifRange: request?.headers.has("if-range") ?? false };
   const opened = await fileTask({ op: "open", path: info.path, get, within, fastDiskMs: stream ? 0 : pageFileHooks.fastDiskMs, ...scope }, request?.signal);
   if (opened === null) return gone();
-  return responseFromOpened(info, opened, download, head);
+  return responseFromOpened(info, opened, download, head, until);
 }
 
 function refusalResponse(refused: SerializedFileSafetyRefusal): Response {
@@ -586,8 +606,9 @@ export async function serveVerifiedRoute(options: {
   readonly watch: ReturnType<typeof watchPageMedia>;
   readonly stream: boolean;
   readonly scope: FileSafetyScope;
+  readonly until?: UntilEnds | undefined;
 }): Promise<Response> {
-  const { mode, input, cwd, paneUnread, scratchFolder, mayBeScratch, download, render, media, request, watch, stream, scope } = options;
+  const { mode, input, cwd, paneUnread, scratchFolder, mayBeScratch, download, render, media, request, watch, stream, scope, until } = options;
   const trimmed = input.trim();
   const gone = () => jsonResponse({ error: { code: "not_found", message: "no readable file at that path" } }, 404);
   if (trimmed === "") return gone();
@@ -658,12 +679,12 @@ export async function serveVerifiedRoute(options: {
     const { ok } = opened;
     if (ok.rendered !== null) {
       if (ok.rendered.html === null) return gone();
-      if (media !== null) keepPageMedia(ok.rendered.grants, Date.now(), watch.since);
+      if (media !== null) keepPageMedia(ok.rendered.grants, Date.now(), watch.since, until);
       const { headers, type } = fileHeaders(ok.info, download, pagePolicy(media?.source ?? null));
       headers.set("content-type", type);
       return new Response(ok.rendered.html, { headers });
     }
-    return responseFromOpened(ok.info, ok, download, head);
+    return responseFromOpened(ok.info, ok, download, head, until);
   };
 
   // First try the direct path once (single handle open-check-serve). Never fall back on a security refusal!

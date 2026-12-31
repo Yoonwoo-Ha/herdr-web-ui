@@ -326,7 +326,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       setRequestRoute(`/api/machines/:machine_id/${panels !== null && panels !== "refused" ? panels.route : path}`);
       // Check before borrowing the PC credential even when the machine handler runs on its own.
       if (readOnly && mutatingMethod(request.method)) return fail("read_only", "this device can only watch", 403);
-      return await forwardMachineRequest(manager, { request, url, id, path, kind: forwarding, readOnly, owner, herdrSidebar });
+      return await forwardMachineRequest(manager, { request, url, id, path, kind: forwarding, readOnly, owner, herdrSidebar, until: onRevoke });
     }
     return fail("not_found", "Unknown PC endpoint", 404);
   } catch (e) {

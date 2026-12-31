@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ import { createOvisClient } from "../../../packages/sdk/index.ts";
 import * as herdr from "../herdr/client.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { setFilePoolOptions } from "../platform/file-pool.ts";
+import { pageFileHooks } from "../services/files/file-page.ts";
 import { createServer } from "../index.ts";
 
 describe("file routes", () => {
@@ -285,4 +286,27 @@ describe("SDK files thin client against real host", () => {
       details: { status: 403 },
     });
   });
+});
+
+it("sends no more of a large file once the device that reads it is removed", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-file-ends-"))), film = join(root, "film.mp4"), MIB = 1024 * 1024;
+  const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir: join(root, "state"), token: "fictional-token", tailscaleOwner: null, machines: false, sidecar: false });
+  // it takes no room on the disk, and is far more than what is under way between the two
+  writeFileSync(film, "");
+  truncateSync(film, 200 * MIB);
+  // however busy this machine is, its disk is no slow one
+  pageFileHooks.fastDiskMs = 60_000;
+  try {
+    const { devices } = app.context.services, phone = devices.pair(devices.startPairing().code, "Phone", "drive")!;
+    const answer = await fetch(`http://127.0.0.1:${app.port}/api/fs/file?download=1&path=${encodeURIComponent(film)}`, { headers: { authorization: `Device ${phone.token}` } }), reader = answer.body!.getReader();
+    let came = 0;
+    const read = async () => { const { done, value } = await reader.read(); came += value?.length ?? 0; return !done; };
+    expect([answer.status, await read(), devices.revoke(phone.device.id)]).toEqual([200, true, true]);
+    await expect((async () => { while (await read()); })()).rejects.toThrow();
+    expect(came).toBeLessThan(40 * MIB);
+  } finally {
+    delete pageFileHooks.fastDiskMs;
+    await app.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

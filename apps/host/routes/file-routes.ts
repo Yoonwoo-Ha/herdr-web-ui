@@ -54,7 +54,8 @@ async function claudeTempFolder(paneId: string): Promise<string | null> {
   } catch { return null; }
 }
 
-export async function handleFileRequest(request: Request, url: URL, pathname: string, { requestHost, forwarded, client, access }: FileRequester, scope: FileSafetyScope = {}): Promise<Response | null> {
+/** `until` the right of who asks ends: a file on its way to them stops then, and so do the films of a page drawn for them. */
+export async function handleFileRequest(request: Request, url: URL, pathname: string, { requestHost, forwarded, client, access }: FileRequester, scope: FileSafetyScope = {}, until?: UntilEnds): Promise<Response | null> {
   if (pathname === "/api/fs/stat" || pathname === "/api/fs/file" || pathname === "/api/fs/favicon") {
     setRequestRoute(pathname);
     if (request.method !== "GET" && request.method !== "HEAD") return badRequest("method_not_allowed", "use GET");
@@ -62,7 +63,7 @@ export async function handleFileRequest(request: Request, url: URL, pathname: st
     // a device revoked, or a client signed out, while this request finds and draws a page gets none
     // of its media addresses (file-page.ts)
     const watch = watchPageMedia();
-    try { return await fileRoute(request, url, pathname, { requestHost, forwarded, client, access }, watch, scope); } catch (error) { return errorResponse(error); } finally { watch.done(); }
+    try { return await fileRoute(request, url, pathname, { requestHost, forwarded, client, access }, watch, scope, until); } catch (error) { return errorResponse(error); } finally { watch.done(); }
   }
 
   // a text file read to edit and saved (file-edit.ts); who may is checked by the dispatcher (textEditAllowed)
@@ -116,7 +117,7 @@ function textAnswer(result: TextTaskResult): Response {
 }
 
 /** GET/HEAD /api/fs/stat, /api/fs/file and /api/fs/favicon, past the method and site checks. */
-async function fileRoute(request: Request, url: URL, pathname: string, { requestHost, forwarded, client, access }: FileRequester, watch: ReturnType<typeof watchPageMedia>, scope: FileSafetyScope): Promise<Response> {
+async function fileRoute(request: Request, url: URL, pathname: string, { requestHost, forwarded, client, access }: FileRequester, watch: ReturnType<typeof watchPageMedia>, scope: FileSafetyScope, until: UntilEnds | undefined): Promise<Response> {
   if (pathname === "/api/fs/favicon") {
     const root = url.searchParams.get("root") ?? "";
     if (root.trim() === "") return badRequest("missing_root", "root is required");
@@ -144,5 +145,6 @@ async function fileRoute(request: Request, url: URL, pathname: string, { request
     watch,
     stream: access.level === "full" && access.via === "relay",
     scope,
+    until,
   });
 }

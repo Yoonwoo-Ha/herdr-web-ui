@@ -8,7 +8,7 @@ import type { Host, Until } from "../../../../packages/api/index.ts";
 import type { Wired } from "../../../../packages/api/terminals.ts";
 import { hasScreens } from "../../../../packages/wire/renew.ts";
 import { type OtherPc, OWN_CHROME, ViewerWord } from "../../../../packages/wire/v1.ts";
-import { jsonResponse } from "../../platform/http.ts";
+import { ending, jsonResponse } from "../../platform/http.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
 import { socketHandler } from "../../platform/socket-handler.ts";
 import { FILE_POLICY } from "../files/file-view.ts";
@@ -145,22 +145,6 @@ export async function passOn(machines: Pick<MachineManager, "endpoint" | "kindOf
     return error instanceof DOMException && error.name === "TimeoutError" ? fail(504, "machine_timeout", "The PC did not answer in time")
       : fail(502, "machine_unavailable", "The connection to the PC was interrupted");
   }
-}
-
-/** The same body, and `over` once it came to its end, or `cut` once it broke or is not wanted any more. */
-function ending(body: ReadableStream<Uint8Array>, over: () => void, cut: () => void): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
-  return new ReadableStream({
-    async pull(stream) {
-      try {
-        const { done, value } = await reader.read();
-        if (!done) return stream.enqueue(value);
-        over();
-        stream.close();
-      } catch (error) { cut(); stream.error(error); }
-    },
-    cancel(why) { cut(); return reader.cancel(why); },
-  }, { highWaterMark: 0 });
 }
 
 /** That PC took back what it once gave this one, which is no reason to sign in here. */

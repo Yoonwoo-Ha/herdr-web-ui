@@ -43,6 +43,22 @@ export function badRequest(code: string, message: string): Response {
   return jsonResponse({ error: { code, message } }, 400);
 }
 
+/** The same body, and `over` once it came to its end, or `cut` once it broke or is not wanted any more. */
+export function ending(body: ReadableStream<Uint8Array>, over: () => void, cut: () => void = over): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  return new ReadableStream({
+    async pull(stream) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) return stream.enqueue(value);
+        over();
+        stream.close();
+      } catch (error) { cut(); stream.error(error); }
+    },
+    cancel(why) { cut(); return reader.cancel(why); },
+  }, { highWaterMark: 0 });
+}
+
 /**
  * Strips POSIX absolute paths, Windows drive/UNC/pipe paths from an error string so low-level OS or
  * socket errors answered locally or forwarded between PCs never disclose host filesystem paths.

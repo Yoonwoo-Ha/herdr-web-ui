@@ -43,7 +43,7 @@ function agentModelsHandler(detector: AgentDetector): ReturnType<typeof createAg
 
 /** The handlers asked in turn, each answering only the paths it knows, with the routes between them. */
 export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
-  const { request, url, pathname, ctx, access, forwarded, requestHost, client, readOnly } = route;
+  const { request, url, pathname, ctx, access, forwarded, requestHost, client, readOnly, permissions } = route;
   const { options, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, piReader, orderSequence } = ctx.services;
   const { serialize, settleAfterTyping, personTyped, machines, agents } = ctx.services.core;
   // A PC proxy sends its full token for watchers too, with an opt-out from profile refresh.
@@ -66,7 +66,7 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
 
   const fileScope = serverFileScope(options);
 
-  const filesResponse = await handleFileRequest(request, url, pathname, { requestHost, forwarded, client, access }, fileScope);
+  const filesResponse = await handleFileRequest(request, url, pathname, { requestHost, forwarded, client, access }, fileScope, permissions.streamLifetime(ctx.services.devices));
   if (filesResponse) return filesResponse;
 
   const workspaceResponse = await handleWorkspaceRequest(request, url, pathname, ctx, ctx.services.core, () => {

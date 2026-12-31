@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, expect, it, setSystemTime } from "bun:test";
-import { linkSync, mkdirSync, mkdtempSync, promises, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, it, setSystemTime, spyOn } from "bun:test";
+import { closeSync, linkSync, mkdirSync, mkdtempSync, promises, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { Files } from "../../../packages/api/files.ts";
@@ -7,17 +7,21 @@ import { fc } from "../../../packages/protocol/property.test-helpers.ts";
 import { FILMS } from "../../../packages/wire/page.ts";
 import { createServer } from "../index.ts";
 import { setFilePoolOptions } from "../platform/file-pool.ts";
-import { forgetPageMedia, keepPageMedia } from "../services/files/file-page.ts";
+import * as held from "../platform/held-open.ts";
+import { forgetPageMedia, keepPageMedia, pageFileHooks } from "../services/files/file-page.ts";
 import { type FileTask, runFileTask } from "../services/files/file-tasks.ts";
-import type { UntilEnds } from "../services/files/file-view.ts";
+import type { OpenedVerifiedFile, UntilEnds } from "../services/files/file-view.ts";
+import type { MachineManager } from "../services/machines/machines.ts";
 import { filmsFor, handleFileRequest } from "./file-routes.ts";
+import { handleMachineRequest } from "./machine-api.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "films-"))), folder = join(root, "pages"), MIB = 1024 * 1024, roots = process.env["OVIS_MEDIA_ROOTS"];
 let app: ReturnType<typeof createServer>, origin = "", /** What happens on the disk right before the films of a page get their addresses. */ meanwhile = (): void => {};
+const inline = (task: object) => { if ((task as FileTask).op === "films") meanwhile(); return runFileTask(task as FileTask); };
 beforeAll(() => {
   process.env["OVIS_MEDIA_ROOTS"] = join(root, "shared");
   // a thread of its own knows only what stood there as Ovis was started
-  setFilePoolOptions({ inline: (task) => { if ((task as FileTask).op === "films") meanwhile(); return runFileTask(task as FileTask); } });
+  setFilePoolOptions({ inline });
   // where Ovis has its own records nobody opens a file, and here that is beside the pages
   app = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: join(folder, "records"), machines: false, registerBridge: false, terminalAttach: false, sidecar: false });
   origin = `http://127.0.0.1:${app.port}`;
@@ -99,19 +103,28 @@ it("plays each film and sound of a page, however large it is and from any place 
   });
 }, 60_000);
 
+const PHONE = { requestHost: "pc:7317", forwarded: false, client: "10.0.0.2", access: { level: "full", via: "device", role: "drive", device: { id: "phone", label: "Phone", role: "drive" } } } as const;
+/** What this address answers the phone. */
+const phoneAt = (address: string, headers: Record<string, string> = {}, until?: UntilEnds): Promise<Response | null> => handleFileRequest(new Request(address, { headers }), new URL(address), new URL(address).pathname, PHONE, {}, until);
+
 it("plays no more of a film of a page once the right of who had that drawn has ended, at whatever moment that is, and never again from its address (#7788)", async () => {
-  const folder = join(root, "over"), film = join(folder, "film.mp4"), size = 3 * MIB;
+  const folder = join(root, "over"), page = join(folder, "report.html"), film = join(folder, "film.mp4"), size = 9 * MIB;
   mkdirSync(folder);
+  writeFileSync(page, `<video controls src="film.mp4"></video>`);
   writeFileSync(film, "");
   truncateSync(film, size);
   const { dev, ino } = statSync(film, { bigint: true });
-  const who = { requestHost: "pc:7317", forwarded: false, client: "10.0.0.2", access: { level: "full", via: "device", role: "drive", device: { id: "phone", label: "Phone", role: "drive" } } } as const;
-  await fc.assert(fc.asyncProperty(fc.nat(size - 1), fc.nat(14), fc.boolean(), fc.boolean(), async (from, parts, isAwaited, isDrawn) => {
+  await fc.assert(fc.asyncProperty(fc.nat(size - 1), fc.nat(14), fc.boolean(), fc.boolean(), fc.boolean(), async (from, parts, isAwaited, isDrawn, isOldPage) => {
     const ends = new Set<() => void>(), until: UntilEnds = (end) => { ends.add(end); return () => { ends.delete(end); }; }, over = (): void => { for (const end of ends) end(); };
-    const films = filmsFor(new Request("http://pc:7317/v1/files?page"), who, until)!, { films: [given], keep } = await films.of(join(folder, "report.html"), [{ name: "film.mp4", file: `${dev}:${ino}` }]);
-    const plays = async (): Promise<Response> => (await handleFileRequest(new Request(given!.address, { headers: { range: `bytes=${from}-` } }), new URL(given!.address), new URL(given!.address).pathname, who))!;
-    keep();
-    films.done();
+    /** Has the page drawn, for these screens or for the ones from before /v1, and gives the address of its film. */
+    const drawn = async (): Promise<string> => {
+      if (isOldPage) return / src="(http[^"]+)"/.exec(await (await phoneAt(`http://pc:7317/api/fs/file?${new URLSearchParams({ path: page, render: "1" })}`, {}, until))!.text())![1]!;
+      const films = filmsFor(new Request("http://pc:7317/v1/files?page"), PHONE, until)!, { films: [given], keep } = await films.of(page, [{ name: "film.mp4", file: `${dev}:${ino}` }]);
+      keep();
+      films.done();
+      return given!.address;
+    };
+    const address = await drawn(), plays = async (): Promise<Response> => (await phoneAt(address, { range: `bytes=${from}-` }))!;
     if (!isDrawn) {
       over();
       return expect((await plays()).status).toBe(404);
@@ -128,7 +141,7 @@ it("plays no more of a film of a page once the right of who had that drawn has e
     // and it is closed
     const open = (): string[] => readdirSync("/proc/self/fd").filter((fd) => { try { return readlinkSync(`/proc/self/fd/${fd}`) === film; } catch { return false; } });
     if (process.platform === "linux") for (let tries = 0; open().length > 0; tries++) { expect(tries).toBeLessThan(20_000); await promises.stat(film); }
-  }), { numRuns: 60, examples: [[0, 2, false, true], [0, 2, true, true], [0, 0, false, false]] });
+  }), { numRuns: 60, examples: [[0, 2, false, true, false], [0, 2, true, true, false], [0, 0, false, false, false], [0, 2, false, true, true]] });
 });
 
 /** What happens between two looks at a page, by the one who has it or by others. */
@@ -180,4 +193,87 @@ it("gives somebody a page that they have anew once a film in it plays no more fo
       over();
     }), { numRuns: 100, examples: [[[{ what: "minutes pass", much: 31 }]], [[{ what: "minutes pass", much: 20 }, { what: "nothing", much: 0 }, { what: "minutes pass", much: 9 }]], [[{ what: "others open pages", much: 4_095 }]], [[{ what: "their right ends, and they get it again", much: 0 }]]] });
   } finally { setSystemTime(); }
+});
+
+const BYTES = Buffer.alloc(9 * MIB), MOST = 4 * MIB, SIZES = [1, 256 * 1024, 256 * 1024 + 1, 3 * MIB, MOST, MOST + 1, 9 * MIB];
+for (let at = 0; at < BYTES.length; at += 4) BYTES.writeUInt32LE(Math.imul(at, 2_654_435_761) >>> 0, at);
+/** A file, which bytes of it are asked for, where a null `from` is all of it, and what it is read from: a disk that is fast or slow, or a handle of Windows. One `isFar` is on another PC, and passes through this one. */
+interface Asked { isFar: boolean; source: "fast" | "slow" | "handle"; size: number; from: number | null; to: number }
+const asked: fc.Arbitrary<Asked> = fc.tuple(fc.boolean(), fc.constantFrom("fast", "slow", "handle"), fc.constantFrom(...SIZES), fc.option(fc.tuple(fc.double({ min: 0, max: 0.99, noNaN: true }), fc.nat(9 * MIB)))).map(([isFar, source, size, part]) => {
+  const from = part ? Math.floor(size * part[0]) : null, to = from === null ? size : Math.min(size, from + part![1] + 1);
+  // up to that the system sends it by itself from a fast disk, and closes it with some later collection: see file-view.test.ts
+  return { isFar, source: source === "fast" && to - (from ?? 0) <= MOST ? "slow" : source, size, from, to };
+});
+/** When the right to it ends: `early`, so many turns after it was asked for, or once so many parts of it were read, while the next one `isAwaited` or not. */
+type Moment = { early: number } | { early: null; parts: number; isAwaited: boolean };
+const moment: fc.Arbitrary<Moment> = fc.oneof(fc.record({ early: fc.nat(30) }), fc.record({ early: fc.constant(null), parts: fc.oneof(fc.nat(3), fc.nat(40)), isAwaited: fc.boolean() }));
+const large = (source: Asked["source"], isFar = false): Asked => ({ isFar, source, size: 9 * MIB, from: null, to: 9 * MIB });
+
+it("gives nothing more of a file at its old address, from this PC or through it from another one, once the right to it has ended, at whatever moment that is, but for one piece of 4 MiB at most (#7788)", async () => {
+  const folder = join(root, "old"), pathOf = (size: number): string => join(folder, `${size}.bin`), live = new Set<number>();
+  mkdirSync(folder);
+  for (const size of SIZES) writeFileSync(pathOf(size), BYTES.subarray(0, size));
+  // to the other PC this one is a device, whose right does not end
+  const far = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (request) => (await phoneAt(request.url, Object.fromEntries(request.headers), () => () => {}))! });
+  const machines = { endpoint: () => ({ url: far.url.origin, token: "fictional" }) } as unknown as MachineManager;
+  let isHandle = false;
+  const spies = [
+    // that the other PC did not answer any more
+    spyOn(console, "error").mockImplementation(() => {}),
+    // elsewhere a descriptor stands for the handle that only Windows has
+    ...process.platform === "win32" ? [] : [
+      spyOn(held, "readWindowsRawHandle").mockImplementation((handle, buffer, offset, length, position) => readSync(Number(handle), buffer, offset, length, position)),
+      spyOn(held, "closeWindowsHandle").mockImplementation((handle) => { closeSync(Number(handle)); live.delete(Number(handle)); }),
+    ],
+  ];
+  setFilePoolOptions({ inline: (task) => {
+    const answer = runFileTask(task as FileTask), { ok } = (answer ?? {}) as { ok?: OpenedVerifiedFile };
+    return isHandle && ok && ok.fd !== null ? { ok: { ...ok, fd: null, winHandle: BigInt(ok.fd), fast: false } } : answer;
+  } });
+  pageFileHooks.opened = (fd) => { live.add(fd); };
+  pageFileHooks.closed = (fd) => { live.delete(fd); };
+  try {
+    await fc.assert(fc.asyncProperty(asked, moment, async ({ isFar, source, size, from, to }, moment) => {
+      isHandle = source === "handle";
+      pageFileHooks.fastDiskMs = source === "fast" ? 60_000 : 0;
+      const query = new URLSearchParams({ path: pathOf(size) }), headers: Record<string, string> = from === null ? {} : { range: `bytes=${from}-${to - 1}` };
+      const mine = BYTES.subarray(from ?? 0, to), ends = new Set<() => void>(), isAwaited = moment.early === null && moment.isAwaited;
+      let isOver = false;
+      const until: UntilEnds = (end) => { ends.add(end); if (isOver) end(); return () => { ends.delete(end); }; }, over = (): void => { isOver = true; for (const end of ends) end(); };
+      const answered = isFar ? handleMachineRequest(new Request(`http://pc:7317/api/machines/b/fs/file?${query}`, { headers }), machines, { onRevoke: until }) : phoneAt(`http://pc:7317/api/fs/file?${query}`, headers, until);
+      if (moment.early !== null) {
+        for (let n = 0; n < moment.early; n++) await promises.stat(root);
+        over();
+      }
+      const answer = (await answered)!, reader = answer.body!.getReader(), came: Uint8Array[] = [], read = async (): Promise<boolean> => { const part = (await reader.read()).value; if (part) came.push(part); return part !== undefined; };
+      // it had ended before the other PC answered
+      const isRefused = isFar && moment.early !== null && answer.status === 504;
+      if (!isRefused) expect(answer.status).toBe(from === null ? 200 : 206);
+      let isWhole = isRefused, isCut = isRefused, before = 0;
+      if (moment.early === null) {
+        for (let n = 0; n < moment.parts && !isWhole; n++) isWhole = !await read();
+        before = came.length;
+        const last = isAwaited && !isWhole ? read() : null;
+        over();
+        isWhole ||= await last?.then((more) => !more, () => false) ?? false;
+      }
+      try { while (!isWhole) isWhole = !await read(); } catch { isCut = true; }
+      const bytes = Buffer.concat(came);
+      // whoever has a part of it is told that it is not all
+      expect(bytes.equals(isCut ? mine.subarray(0, bytes.length) : mine)).toBe(true);
+      // of another PC's file the part that was awaited may be here already
+      if (came.length > before + Number(isFar && isAwaited)) expect([isCut, mine.length <= MOST]).toEqual([false, true]);
+      // the file is closed, after a read that was under way, and nobody listens for it any more
+      for (let tries = 0; live.size > 0; tries++) { expect(tries).toBeLessThan(20_000); await promises.stat(root); }
+      expect(ends.size).toBe(0);
+    }), { numRuns: 100, examples: [
+      [large("fast"), { early: null, parts: 1, isAwaited: false }], [large("slow"), { early: null, parts: 1, isAwaited: true }], [large("handle"), { early: null, parts: 2, isAwaited: true }],
+      [large("handle"), { early: 0 }], [large("fast", true), { early: null, parts: 1, isAwaited: false }], [large("slow", true), { early: null, parts: 0, isAwaited: true }],
+    ] });
+  } finally {
+    await far.stop(true);
+    for (const spy of spies) spy.mockRestore();
+    for (const hook of ["opened", "closed", "fastDiskMs"] as const) delete pageFileHooks[hook];
+    setFilePoolOptions({ inline });
+  }
 });

@@ -1564,6 +1564,28 @@ describe("Claude scratch fallback served from what it opened in its folder (#225
     await bodiesCollected();
   });
 
+  it("tells how long a file is, but to whoever can lose the right to it of no more than 4 MiB: that has to stop then", async () => {
+    // only Linux names an open file by its descriptor (`/proc/self/fd`); elsewhere it is streamed without one
+    if (process.platform !== "linux") return;
+    const most = 4 * 1024 * 1024;
+    const { cwd, scratch } = fixture("big.bin", "", "OUTSIDE-SECRET");
+    truncateSync(join(scratch, "big.bin"), most + 1);
+    pageFileHooks.fastDiskMs = 60_000;
+    await (async () => {
+      const found = await fromScratch("big.bin", cwd, scratch);
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => fileResponse(found.info, true, false, null, request, undefined, found.within, false, undefined, request.headers.has("x-device") ? () => () => {} : undefined) });
+      const lengthOf = async (headers: Record<string, string>) => {
+        const answer = await fetch(server.url, { headers });
+        await answer.arrayBuffer();
+        return answer.headers.get("content-length");
+      };
+      try {
+        expect([await lengthOf({}), await lengthOf({ "x-device": "1" }), await lengthOf({ "x-device": "1", range: `bytes=1-${most}` })]).toEqual([String(most + 1), null, String(most)]);
+      } finally { await server.stop(true); }
+    })();
+    await bodiesCollected();
+  });
+
   it("keeps a large file's exact length while many answers let go of wait to be collected (#2286)", async () => {
     // only Linux names an open file by its descriptor (`/proc/self/fd`); elsewhere it is streamed without one
     if (process.platform !== "linux") return;
