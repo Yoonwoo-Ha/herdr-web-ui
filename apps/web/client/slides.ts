@@ -28,7 +28,7 @@ const keepPage = (by: 1 | -1): void => { over += by; document.documentElement.st
  * long as the pointer is over it the browser goes back to no page by a swipe, also where there is no other one.
  *
  * Embla reckons how they move, on a row of its own that nobody sees: what is shown stands where React has it, one of them
- * in the page and the others only on the way. `follow` is to be called once there are others, another one is in sight, or those beside it are drawn.
+ * in the page and the others only on the way. `follow` is to be called once there are others, another one is in sight, or those beside it are drawn or gone.
  */
 export function slides(on: HTMLElement, row: Row): { follow: () => void; stop: () => void } {
   const track = document.createElement("div"), line = track.appendChild(document.createElement("div"));
@@ -48,7 +48,9 @@ export function slides(on: HTMLElement, row: Row): { follow: () => void; stop: (
     const width = track.clientWidth, by = embla.internalEngine().offsetLocation.get();
     for (let at = 0; at < row.all(); at++) { const part = row.part(at); if (part) { moved.add(part); part.style.transform = `translateX(${at * width + by}px)`; } }
   };
-  const end = (): void => { cancelAnimationFrame(frame); frame = 0; for (const part of moved) part.style.transform = ""; moved.clear(); row.moves(false); };
+  // the one in sight stands again at once, and those beside it only when they are not drawn any more: they would lie over it for a picture
+  const stand = (all = true): void => { const own = row.part(row.at()); for (const part of moved) if (all || part === own) { part.style.transform = ""; moved.delete(part); } };
+  const end = (): void => { cancelAnimationFrame(frame); frame = 0; stand(false); row.moves(false); };
   // one that is read only now is drawn anew on the way, and is to stand where the one before it stood
   const go = (): void => {
     const { dragHandler, scrollBody, scrollBounds } = embla.internalEngine();
@@ -90,11 +92,12 @@ export function slides(on: HTMLElement, row: Row): { follow: () => void; stop: (
       if (line.childElementCount !== row.all()) { fill(); embla.reInit({ startIndex: at }); if (frame) end(); }
       else if (embla.selectedScrollSnap() !== at) embla.scrollTo(at, true);
       // one that is drawn from now on is nowhere else first
-      if (frame) put();
+      if (frame) put(); else stand();
     },
     stop: () => {
       leaves();
       if (frame) end();
+      stand();
       on.removeEventListener("pointerover", comes); on.removeEventListener("pointerleave", leaves); on.removeEventListener("wheel", wheel, { capture: true });
       embla.destroy();
       track.remove();
