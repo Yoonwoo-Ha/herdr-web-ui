@@ -6,6 +6,7 @@ import { limits as codex } from "../agents/codex/limits.ts";
 import { placeOf } from "../agents/homes.ts";
 import { createNext } from "./index.ts";
 import { Limits } from "./limits.ts";
+import { List } from "./list.ts";
 import type { Runtime } from "./runtime.ts";
 
 const home = mkdtempSync(join(os.homedir(), ".next-limits-")), state = join(home, "ovis");
@@ -288,6 +289,15 @@ there("leaves a maker alone also after an account was hidden, and gives nobody t
   later = 12 * 60_000;
   expect(await read(limits)).toEqual(["claude|one@example.com|, down"]);
   expect(asked.at(-1)).toStartWith("key-new ");
+  // and one that is known by its key alone
+  answers = () => new Response("", { status: 429, headers: { "retry-after": "3600" } });
+  for (const key of ["key-a", "key-b"]) {
+    await write(".grok/auth.json", { place: { key } });
+    later += 2 * 60_000;
+    await read(limits);
+    expect(asked.at(-1)).toStartWith(`${key} `);
+  }
+  rmSync(join(home, ".grok"), { recursive: true });
 });
 
 there("asks nobody to sign in again where Claude's maker refuses the numbers of a sign-in that holds, as a company's", async () => {
@@ -905,4 +915,124 @@ there("surfaces hub_signed_out even when the hub still carries a fresh quota not
   }];
   expect(await read(limits)).toEqual(["codex|auth@example.com|, session 0.55, week 0.1, hub_signed_out"]);
   expect(apiCalls).toBe(0);
+});
+
+there("tells a page of the accounts here while the hub still takes its time, of the hub's on the same line once it has answered, and keeps what their makers said", async () => {
+  for (const name of [".claude", ".claude.json", ".codex", ".codex-b", ".herdr", "ovis/cliproxy.json", "ovis/cliproxy-hidden.json"]) rmSync(join(home, name), { recursive: true, force: true });
+  await claude(".claude", "one", "one@example.com", "key-one", Date.now() + 48 * HOUR);
+  await write("ovis/cliproxy.json", { url: "http://hub", management_key: "hub-key" });
+  await write("ovis/cliproxy-hidden.json", { hub: null, accounts: {}, keys: [], blind: false });
+  const { promise: listed, resolve: lists } = Promise.withResolvers<void>();
+  maker.mockImplementation((async (url: string, { body }: { body?: string }) => {
+    if (url.endsWith("/credentials")) await listed;
+    return Response.json(url.endsWith("/credentials") ? { files: [{ provider: "codex", auth_index: "1", name: "two.json", email: "two@example.com" }] } : body ? { status_code: 200, body: JSON.stringify(OTHER) } : USAGE);
+  }) as typeof fetch);
+  const none = (): never => { throw new Error("only the list is read"); }, limits = new Limits(state, () => new Set());
+  const runtime: Runtime = { kind: "herdr", read: async () => ({ version: "1", workspaces: [], tabs: [], panes: [], marks: new Map() }), state: none, screen: none, history: none, type: none, running: none, open: none, change: none, watched: none, seen: none };
+  const next = createNext(runtime, null, null, undefined, undefined, new List(runtime, "pc", 10, undefined, undefined, undefined, limits));
+  const reader = (await next.fetch(new Request("http://pc/v1/events?usage")))!.body!.pipeThrough(new TextDecoderStream()).getReader(), again = next.fetch(new Request("http://pc/v1/limits"));
+  let heard = "";
+  const hears = async (name: string): Promise<void> => { while (!heard.includes(name)) heard += (await reader.read()).value!; };
+  try {
+    await hears("one@example.com");
+    expect(heard).not.toContain("two@example.com");
+    // whoever ends Ovis now need not ask that maker again
+    expect(Object.keys(JSON.parse(readFileSync(join(state, "next-limits.json"), "utf8")) as object)).toHaveLength(1);
+    lists();
+    await hears("two@example.com");
+    expect((await again)!.status).toBe(204);
+  } finally { lists(); await reader.cancel(); await next.stop(); }
+});
+
+there("keeps out who is hidden by the row of the hub while that does not answer, says what it waits for of who may be, and goes on resting while it is asked", async () => {
+  for (const name of [".claude", ".claude.json", ".codex", ".codex-b", ".herdr"]) rmSync(join(home, name), { recursive: true, force: true });
+  await claude(".claude", "one", "One@example.com", "key-one", Date.now() + 48 * HOUR);
+  await write("ovis/cliproxy.json", { url: "http://hub", management_key: "hub-key" });
+  const key = "claude:cliproxy:one.json", hides = (marks: string[]): Promise<number> => write("ovis/cliproxy-hidden.json", { hub: null, accounts: marks.length > 0 ? { [key]: marks } : {}, keys: [key], blind: false });
+  const started = async (hidden: string[]): Promise<string[]> => (await new Limits(state, () => new Set(hidden)).whole()).map(({ account, problem }) => `${account} ${problem}`);
+  maker.mockImplementation((async (url: string, { headers }: { headers: Record<string, string> }) => { asked.push(headers["authorization"]!); if (url.startsWith("http://hub")) throw new Error("ECONNREFUSED"); return Response.json(USAGE); }) as typeof fetch);
+  // its address stood there as it was hidden, also in the form of an earlier Ovis
+  for (const mark of ["email:claude:one@example.com", JSON.stringify(["claude", JSON.stringify(["one@example.com", null])])]) {
+    await hides([mark, "index:claude:1"]);
+    expect(await started([key])).toEqual([]);
+  }
+  // nobody knows any more whom that key was of
+  await hides([]);
+  expect(await started([key])).toEqual([" hub_down"]);
+  expect(asked).not.toContain("Bearer key-one");
+  // nor whether that is all that was written of it
+  for (const lost of [key, "*"]) {
+    await write("ovis/cliproxy-hidden.json", { hub: null, accounts: { [key]: ["email:claude:someone@example.com"] }, keys: [key], blind: false, partial: [lost] });
+    expect(await started([key])).toEqual([" hub"]);
+  }
+  expect(asked).not.toContain("Bearer key-one");
+  // another one
+  await hides(["email:claude:someone@example.com"]);
+  expect(await started([key])).toEqual(["One@example.com null"]);
+  // the same address, whose other workspace it may have been
+  await write(".codex/auth.json", { tokens: { access_token: token({ "https://api.openai.com/auth": { chatgpt_account_user_id: "me__shop" }, "https://api.openai.com/profile": { email: "me@example.com" } }), account_id: "shop" } });
+  await write("ovis/cliproxy-hidden.json", { hub: null, accounts: { "codex:cliproxy:me.json": ["email:codex:me@example.com"] }, keys: ["codex:cliproxy:me.json"], blind: false });
+  expect(await started(["codex:cliproxy:me.json"])).toEqual(["One@example.com null", " hub_down"]);
+  rmSync(join(home, ".codex"), { recursive: true });
+
+  // the hub has set it aside, and takes its time at the next look
+  rmSync(join(state, "next-limits.json"), { force: true });
+  let lists: (() => void) | undefined, waits: Promise<void> | undefined;
+  const files = [{ provider: "claude", auth_index: "1", name: "one.json", email: "one@example.com", unavailable: true, cooldowns: [{ reason: "quota", retry_at: new Date(Date.now() + 2 * HOUR).toISOString() }] }];
+  maker.mockImplementation((async (url: string) => { if (url.endsWith("/credentials")) await waits; return Response.json(url.endsWith("/credentials") ? { files } : USAGE); }) as unknown as typeof fetch);
+  const limits = new Limits(state, () => new Set()), now = (): unknown[] => limits.now().map(({ problem }) => problem);
+  await limits.whole();
+  later = 61_000;
+  await limits.whole();
+  expect(now()).toEqual(["resting"]);
+  ({ promise: waits, resolve: lists } = Promise.withResolvers<void>());
+  later = 122_000;
+  const over = limits.whole();
+  await Bun.sleep(50);
+  expect(now()).toEqual(["resting"]);
+  lists();
+  await over;
+  expect(now()).toEqual(["resting"]);
+});
+
+there("knows an account of the hub by the names it has there last, and takes no answer of a hub that another one has replaced", async () => {
+  for (const name of [".claude", ".claude.json", ".codex", ".codex-b", ".herdr"]) rmSync(join(home, name), { recursive: true, force: true });
+  await claude(".claude", "one", "one@example.com", "key-one", Date.now() + 48 * HOUR);
+  await write("ovis/cliproxy.json", { url: "http://hub", management_key: "hub-key" });
+  const hides = (key: string): Promise<number> => write("ovis/cliproxy-hidden.json", { hub: null, accounts: { [key]: ["email:claude:someone@example.com"] }, keys: [key], blind: false });
+  const file = (name: string, email: string): object => ({ provider: "claude", auth_index: name, name, email }), lists = (...files: object[]): void => { maker.mockImplementation((async (url: string, { body }: { body?: string }) => Response.json(url.endsWith("/credentials") ? { files } : body ? { status_code: 200, body: JSON.stringify(USAGE) } : USAGE)) as typeof fetch); };
+  const names = async (limits: Limits): Promise<string[]> => (await limits.whole()).map(({ account }) => account);
+  // it had the file at first in which another one is hidden now
+  for (const name of ["a.json", "b.json"]) { lists(file(name, "one@example.com")); expect(await names(new Limits(state, () => new Set()))).toEqual(["one@example.com"]); later += 6 * 60_000; }
+  await hides("claude:cliproxy:a.json");
+  maker.mockImplementation((async (url: string) => { if (url.startsWith("http://hub")) throw new Error("ECONNREFUSED"); return Response.json(USAGE); }) as unknown as typeof fetch);
+  expect(await names(new Limits(state, () => new Set(["claude:cliproxy:a.json"])))).toEqual(["one@example.com"]);
+  // whoever has that address now, its maker is left alone as it has said, after a start and with a hub that does not answer
+  maker.mockImplementation((async (url: string) => url.endsWith("/credentials") ? Response.json({ files: [file("b.json", "one@example.com")] }) : new Response("", { status: 429, headers: { "retry-after": "3600" } })) as unknown as typeof fetch);
+  later += 6 * 60_000;
+  await names(new Limits(state, () => new Set()));
+  await claude(".claude", "other", "one@example.com", "key-other", Date.now() + 48 * HOUR);
+  maker.mockImplementation((async (url: string, { headers }: { headers: Record<string, string> }) => { asked.push(headers["authorization"]!); if (url.startsWith("http://hub")) throw new Error("ECONNREFUSED"); return Response.json(USAGE); }) as typeof fetch);
+  later += 6 * 60_000;
+  expect((await new Limits(state, () => new Set()).whole()).map(({ account, problem }) => `${account} ${problem}`)).toEqual(["one@example.com slow_down"]);
+  expect(asked).not.toContain("Bearer key-other");
+  later += HOUR;
+  await claude(".claude", "one", "one@example.com", "key-one", Date.now() + 48 * HOUR);
+  // and it has the number that a hidden one had in another hub
+  await write("ovis/cliproxy-hidden.json", { hub: "another", accounts: { "claude:cliproxy:c.json": ["index:claude:b.json"] }, keys: ["claude:cliproxy:c.json"], blind: false });
+  lists(file("b.json", "one@example.com"));
+  expect(await names(new Limits(state, () => new Set(["claude:cliproxy:c.json"])))).toEqual(["one@example.com"]);
+
+  const { promise: waits, resolve: answers } = Promise.withResolvers<void>(), limits = new Limits(state, () => new Set());
+  maker.mockImplementation((async (url: string, { body }: { body?: string }) => {
+    if (url === "http://hub/v8/management/credentials") await waits;
+    return Response.json(url.endsWith("/credentials") ? { files: [file("c.json", url.startsWith("http://hub/") ? "former@example.com" : "new@example.com")] } : body ? { status_code: 200, body: JSON.stringify(USAGE) } : USAGE);
+  }) as typeof fetch);
+  const before = limits.whole();
+  await Bun.sleep(50);
+  await write("ovis/cliproxy.json", { url: "http://other", management_key: "hub-key" });
+  await limits.again();
+  answers();
+  await before;
+  expect(limits.now().map(({ account }) => account)).toEqual(["one@example.com", "new@example.com"]);
 });

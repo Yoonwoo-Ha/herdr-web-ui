@@ -297,7 +297,8 @@ export type Question = z.infer<typeof Question>;
 
 /**
  * What is used of one account's allowance, as its program says it. An account that a hub or another PC has too is known
- * by the same id everywhere. GET /v1/limits has them read again now, and answers when that is done.
+ * by the same id everywhere. GET /v1/limits has them read again now, and answers when that is done. The list does not wait
+ * for that: it tells of each as soon as it is read.
  */
 export const Limit = z.object({
   kind: z.literal("limit"),
