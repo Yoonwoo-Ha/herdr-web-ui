@@ -687,6 +687,17 @@ export class Chats {
     return { text: givenOf(Object.fromEntries(Object.entries(one.given).map(([key, value]) => [key, typeof value === "string" ? legible(value) : value]))), odd: oddIn(one), ...words.length === 1 && typeof only === "string" && { only } };
   }
 
+  /** The whole of a question that stands folded on the screen, or not at all, by the oldest call that waits for an answer to it. */
+  async asked(pane: string, folded: Asked | null): Promise<Asked | null> {
+    const { agent, chat } = await this.find(pane, "", true);
+    if (!chat?.sure) return null;
+    for (const { given, waits } of this.runtime.asks?.(agent!.id, chat.record) ?? []) {
+      const whole = folded || !waits ? agent!.unfolds?.(given, folded) : null;
+      if (whole) return whole;
+    }
+    return null;
+  }
+
   async #linesOf(records: Records, path: string): Promise<string[]> {
     try {
       const mark = await records.mark(path), kept = this.#lines.get(path);

@@ -27,6 +27,7 @@ import { resolveGrokSession } from "../agents/grok/grok-store.ts";
 import { verifiedAgyResume } from "../agents/agy/agy-resume-stream.ts";
 import { defaultHermesHome, hermesBreadcrumbSession, hermesDbPath, hermesTerminal, isHermesProcess, processHermesHome } from "../agents/hermes/hermes.ts";
 import { omoCrowded, omoHeldRecord, omoProcessIdentity, withOmoDescendants } from "../agents/omo/omo.ts";
+import { omoOpenCalls } from "../agents/omo/omo-questions.ts";
 import { ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscript } from "../agents/omp/omp.ts";
 import { opencodeSessionOnScreen } from "../agents/opencode/opencode.ts";
 import { piTranscriptPath } from "../agents/pi/pi.ts";
@@ -270,6 +271,7 @@ export const proving = (own: Runtime): Runtime => ({
   async displayed(pane, agent, pid) {
     return agentOf(agent) === codex ? codexDisplayedThread(own.own?.(pane) ?? pane, pid) : undefined;
   },
+  asks: (agent, record) => agent === "omo" ? omoOpenCalls(record) : [],
   agyDisplay: (pane) => agyDisplay(own, pane),
   async running(pane) {
     const running = await own.running(pane);

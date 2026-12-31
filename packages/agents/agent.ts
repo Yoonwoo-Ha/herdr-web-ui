@@ -81,6 +81,11 @@ interface Known {
    */
   question?(screen: Screen): Asked | null | false;
   /**
+   * The whole of a `folded` question by what a call that waits for an answer was `given`; null where that asked another one.
+   * Without `folded` its program waits for somebody and does not draw for what: the first question of that call.
+   */
+  unfolds?(given: Record<string, unknown>, folded: Asked | null): Asked | null;
+  /**
    * The next key on the way to `answer`, by what the screen shows now: one at a time, and a look after each. The same
    * press again means that the last one has not arrived yet. null where this dialog does not take that answer.
    */
@@ -294,8 +299,9 @@ export type Screen = string;
  * that it shows, though there may be others. What stands under the answer that allows it says so, until the record's call tells.
  * `left`: for so many seconds its program still waits.
  * `writing`: its line for own words is open, and nothing on the screen tells whether it takes several.
+ * `folded`: it stands over the line for messages, by these words alone; what its answers mean, and whether it takes several, has the record (`unfolds`).
  */
-export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen"> & { cut?: true; called?: { tool: string; part: string; beside?: string }; alone?: string; left?: number | undefined; writing?: true };
+export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen"> & { cut?: true; called?: { tool: string; part: string; beside?: string }; alone?: string; left?: number | undefined; writing?: true; folded?: string };
 /** `many`: the card took several. */
 export type Choice = Pick<Answer, "options" | "text" | "over"> & { many?: boolean };
 

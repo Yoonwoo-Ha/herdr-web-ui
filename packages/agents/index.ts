@@ -17,6 +17,7 @@ import { omp } from "./omp/agent.ts";
 import { opencode } from "./opencode/agent.ts";
 import { pi } from "./pi/agent.ts";
 import { commandIn, isFed, isTypedTo } from "./program.ts";
+import { begins, flat } from "./screen.ts";
 
 /** Every agent with a folder here: a new one is its folder and its line. */
 export const AGENTS: readonly Agent[] = [claude, codex, cursor, copilot, grok, agy, opencode, pi, omp, omo, hermes, devin, gjc, kimi, muse, gemini, dsh];
@@ -76,11 +77,14 @@ export function agentNamed(name: string): { id: string; name: string } {
  * another width, and a line of its Markdown reads as one more point of a list, or as none.
  */
 export function sameQuestion(one: Asked, other: Asked): boolean {
-  const same = (a: string | null, b: string | null): boolean => a === b || (a !== null && b !== null && (begins(a, b) || begins(b, a)));
-  const flat = (text: string | null): string | null | undefined => one.prose && other.prose ? text?.replace(/\s+/g, " ") : text;
-  return flat(one.text) === flat(other.text) && flat(one.about) === flat(other.about) && one.command === other.command && (one.place ?? other.place) === (other.place ?? one.place) && (one.many === other.many || (other.writing === true && !one.writing && one.write)) && one.write === other.write && one.options.length === other.options.length
+  const told = (text: string | null): string | null => text !== null && one.prose && other.prose ? flat(text) : text;
+  const same = (one: string | null, other: string | null): boolean => { const a = told(one), b = told(other); return a === b || (a !== null && b !== null && (begins(a, b) || begins(b, a))); };
+  const [folded, whole] = one.folded === undefined ? [other, one] : [one, other];
+  if (folded.folded !== undefined && whole.folded === undefined) {
+    // folded it does not say that it takes several: whoever chose one there has not seen that. Before the question stands its name
+    return !(folded === one && whole.many) && (flat(folded.folded) === flat(whole.text) || flat(folded.folded).endsWith(flat(`- ${whole.text}`)))
+      && folded.options.length === whole.options.length && folded.options.every(({ label }, at) => same(label, whole.options[at]!.label));
+  }
+  return told(one.text) === told(other.text) && told(one.about) === told(other.about) && one.command === other.command && (one.place ?? other.place) === (other.place ?? one.place) && (one.many === other.many || (other.writing === true && !one.writing && one.write)) && one.write === other.write && one.options.length === other.options.length
     && one.options.every(({ label, detail }, at) => same(label, other.options[at]!.label) && same(detail, other.options[at]!.detail));
 }
-
-/** Whether `cut` was cut, and is the beginning of `text`. */
-const begins = (cut: string, text: string): boolean => cut.endsWith("…") && text.startsWith(cut.slice(0, -1).trimEnd());

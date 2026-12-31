@@ -1,0 +1,24 @@
+{
+ "question": {
+  "folded": "Route - Which route should carry the parcels of the shop when the bridge is closed for the winter and nobody can cross?",
+  "text": "Which route should carry the parcels of the shop when the bridge is closed for the winter and nobody can cross?",
+  "about": null,
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Over the mountain pass that is open in the summer only and…",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Boat",
+    "detail": null
+   }
+  ]
+ },
+ "input": "empty",
+ "suggestion": null
+}

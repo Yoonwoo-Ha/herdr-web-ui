@@ -194,6 +194,15 @@ it("takes Codex for at work where herdr calls it blocked for a question that it 
   expect(typed).toEqual([{ key: "esc" }]);
 }, 60_000);
 
+it("answers a question that OmO goes on without in its form, and presses nothing there where that asks another", async () => {
+  const [folded, form, other, works] = await Promise.all(["pending-56", "one-56", "several", "working-56"].map((name) => recorded(`omo/recordings/5.1.188-${name}.ansi`)));
+  const { answer, typed } = pane("omo", (after) => [`${"\n".repeat(40)}${folded}`, form!][after] ?? works!, (after) => after < 2 ? { status: "blocked" } : { status: "working", mark: "2" });
+  expect(await answer(null, { options: ["2"] })).toBe("delivered");
+  expect(typed).toEqual([{ key: "alt+up" }, { key: "2" }]);
+  const changed = pane("omo", (after) => after === 0 ? `${"\n".repeat(40)}${folded}` : other!, () => ({ status: "blocked" }));
+  expect([await changed.answer(null, { options: ["2"] }), changed.typed]).toEqual(["unclear", [{ key: "alt+up" }]]);
+}, 15_000);
+
 it("answers a question whose program cuts an answer short once its pointer has left it", async () => {
   const words = "by sea and then on foot over the hill and through the long tunnel to the shop where the parcels are weighed";
   const [asked, written, first] = await Promise.all(["question", "own-written", "first"].map((name) => recorded(`grok/recordings/1.0.92-${name}.ansi`)));

@@ -54,6 +54,38 @@ it("shows the whole command of a dialog higher than its pane from the record, of
   } finally { rmSync(home, { recursive: true, force: true }); if (before === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = before; }
 });
 
+it("shows a question that OmO goes on without by its open calls where its pane does not draw it, or cuts it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "questions-")), path = join(home, "a.jsonl"), none = (): never => { throw new Error("Only looks"); };
+  try {
+    const rule = "─".repeat(51), line = (over = ""): string => `${over}${rule}\n❯\n${rule}\n~/shop • 30/128K (0.0%) (auto)  stub-small\n(😺 OmO Native by Q Kim) mem:shop 2m a...\n`;
+    writeFileSync(path, `${JSON.stringify({ type: "message", id: "1", timestamp: "2026-12-29T03:30:00.000Z", message: { role: "user", content: [{ type: "text", text: "Ask me" }] } })}\n`);
+    const copies = { header: "시험", question: "어느 시험을 돌릴까요?", multiSelect: true, options: [{ label: "복사", description: "복사 동작" }, { label: "전환" }] }, call = (question: object, waits = false) => ({ given: { questions: [question] }, waits });
+    let open = [call(copies)], screen = line();
+    const runtime: Runtime = {
+      kind: "herdr-core", read: none, type: none, open: none, change: none, watched: none, seen: none, asks: (agent, record) => agent === "omo" && record === path ? open : [],
+      state: async () => ({ agent: "omo", status: "blocked", mark: "1", since: 1 }), screen: async () => screen, history: async () => ` Ask me\n\n${screen}`,
+      running: async () => ({ folder: "/shop", processes: [], session: null, held: async () => path }),
+    };
+    // it is not drawn yet, or has just gone
+    const asked = async (...calls: typeof open): Promise<Question | null> => {
+      open = calls;
+      const questions = new Questions(runtime, new Chats(runtime)), look = async () => (await questions.look("a"))!;
+      expect(await look()).toMatchObject({ early: true, question: null });
+      setSystemTime(Date.now() + 3_500);
+      try { return (await look()).question; } finally { setSystemTime(); }
+    };
+    const whole = { text: "어느 시험을 돌릴까요?", many: true, options: [{ label: "복사", detail: "복사 동작" }, { label: "전환", detail: null }] };
+    expect(await asked(call(copies))).toMatchObject(whole);
+    // nobody knows then what it waits for: the keys are there for that, as its line is empty
+    for (const calls of [[], [call(copies, true)]]) expect(await asked(...calls)).toMatchObject({ options: [], write: false, screen: { text: expect.stringContaining("❯") } });
+    // drawn it is the one that has those words and those answers, whatever was asked since
+    screen = line("? Question pending (2 unanswered) · 30m\n  시험 - 어느 시험을 돌릴까요?\n[ 복사 ]  [ 전환 ]  [ own answer… ]\nenter or alt+up to answer · /answer · or just type your reply\n");
+    const drawn = async (...calls: typeof open) => { open = calls; return (await new Questions(runtime, new Chats(runtime)).look("a"))!.question; };
+    expect(await drawn(call(copies), call({ ...copies, multiSelect: false, options: [{ label: "전체" }, { label: "하나" }] }))).toMatchObject(whole);
+    expect(await drawn(call({ ...copies, options: [{ label: "전체" }, { label: "하나" }] }))).toMatchObject({ many: false, options: [{ label: "복사", detail: null }, { label: "전환" }] });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 it("tells a plan as it was written, and as the terminal draws it until its record has it, also where no key names its file", async () => {
   const before = process.env["CLAUDE_CONFIG_DIR"], home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "questions-"));
   try {

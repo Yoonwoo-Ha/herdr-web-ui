@@ -98,6 +98,8 @@ export interface Runtime {
    * Null says only that it cannot be read now, as below a draft or behind a dialog.
    * Undefined means this program has no display identity provider. */
   displayed?(pane: string, agent: string, pid: number): Promise<({ record: string } | { names(record: string): boolean }) & { check(): Promise<boolean> } | null | undefined>;
+  /** The calls by which this agent asks somebody and that wait for an answer yet, by its record, the oldest first. `waits`: it does not go on without that. */
+  asks?(agent: string, record: string): readonly { given: Record<string, unknown>; waits: boolean }[];
   /** A display-only AGY record whose old job is suspended. Never a target for input or an approval. */
   agyDisplay?(pane: string): Promise<AgyDisplay | null>;
   /** Opens its terminal, in the size wanted or the one it has. `take`: from whoever has it open, where the runtime gives it to one only. */

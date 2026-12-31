@@ -71,6 +71,13 @@ export function joined(lines: readonly string[], columns = Infinity): string {
   return text;
 }
 
+/** Han, kana, Hangul and the signs written with them: a terminal wraps right beside such a one, and no blank tells that. */
+const WIDE = "[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff00-\uffef]", BESIDE = new RegExp(` (?=${WIDE})|(?<=${WIDE}) `, "g");
+/** Words as they are however wide the pane was that wrapped them. */
+export const flat = (text: string): string => text.replace(/\s+/g, " ").trim().replace(BESIDE, "");
+/** Whether `cut` was cut, and is the beginning of `text`. */
+export const begins = (cut: string, text: string): boolean => cut.endsWith("…") && text.startsWith(cut.slice(0, -1).trimEnd());
+
 /** The point of a list, a heading or the row of a table, and what opens and closes code. */
 const POINT = /^\s*(?:[-*+•]|\d{1,3}[.)])\s+(?=\S)/, HEADING = /^\s*#{1,6} /, TABLE = /^\s*\|/, FENCE = /^\s*```/;
 /** What the points of one list have in common. */
