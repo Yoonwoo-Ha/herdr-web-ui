@@ -42,6 +42,19 @@ it("says that an error ended the turn, and with which words", async () => {
   expect(await told([asked, said, { type: "note", id: "3", at: 4_000, text: "Compacted" }], "idle")).not.toHaveProperty("failed");
 });
 
+it("tells that a turn is over by the record alone where the runtime knows nothing of the agent, and nothing of the end of an earlier conversation that is opened there", async () => {
+  let record: { entries: Entry[]; over?: true } = { entries: [asked] };
+  const rests = new Rests({ screen: async () => "" } as unknown as Runtime, { last: async () => record } as unknown as Chats), failed: Entry = { type: "note", id: "3", at: Date.now() + 5_000, text: "The stream broke off", failed: true };
+  const told = async (status: Pane["status"], mark: string): Promise<Pane> => (await rests.of([{ ...pane, agent: { id: "codex", name: "Codex" }, status }], new Map([["p", mark]])))[0]!;
+  await told("working", "1");
+  record = { entries: [asked, failed], over: true };
+  expect(await told("unknown", "2")).toMatchObject({ status: "done", failed: true, said: "The stream broke off" });
+  record = { entries: [asked, { ...failed, at: 4_000 }], over: true };
+  // also once a record would have the turn that came last
+  setSystemTime(Date.now() + 60_000);
+  expect(await told("unknown", "3")).toEqual({ ...pane, agent: { id: "codex", name: "Codex" }, status: "unknown" });
+});
+
 it("tells the new last words of an agent that worked while nobody was there, and keeps those of one that was read", async () => {
   let words = "", looks = 0;
   const rests = new Rests({ screen: async () => "" } as unknown as Runtime, { last: async () => { looks++; return { entries: words ? [asked, { ...said, text: words }] : [asked] }; } } as unknown as Chats);

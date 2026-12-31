@@ -106,6 +106,41 @@ it("goes on whatever cannot be written or sent: each question calls a device onc
   });
 });
 
+it("calls for the end of a turn that took a minute and for none that was shorter, also where for a while before nobody knew what the agent did (#5444)", async () => {
+  /** So long it works, of which it is told so much later when that began, and so long nobody knows whether it still does; `told`: that it is over is told then, or only its next turn. */
+  const turn = fc.record({ works: fc.oneof(fc.integer({ min: 1, max: 10 }), fc.integer({ min: 62, max: 90 })), late: fc.nat({ max: 3 }), unsure: fc.nat({ max: 5 }), told: fc.boolean() });
+  await fc.assert(fc.asyncProperty(fc.array(turn, { minLength: 1, maxLength: 3 }), fc.boolean(), async (turns, isDated) => {
+    jest.clearAllTimers();
+    folder = mkdtempSync(join(tmpdir(), "alerts-"));
+    const now: Agent = { status: "idle", since: Date.now(), asks: null, opens: null }, next = played(folder, now);
+    const does = async (status: Agent["status"], seconds: number, since: Agent["since"]): Promise<void> => { if (seconds > 0) { Object.assign(now, { status, since }); await pass(seconds); } };
+    service.mockImplementation((async () => new Response(null, { status: 201 })) as unknown as typeof fetch);
+    service.mockClear();
+    try {
+      const device = deviceAt(addressOf("phone"));
+      await asks(next, "PUT", "alerts", { ...device, wishes: { ...device.wishes, finished: "long" } });
+      let calls = 0, longest = 0;
+      for (const { works, late, unsure, told } of turns) {
+        const began = Date.now(), before = Math.min(late, works - 1);
+        await does("working", before, undefined);
+        await does("working", works - before, isDated ? began : undefined);
+        // where nobody ever tells when it began, turns without a rest that was told between them are one: three short ones still take less than a minute
+        longest = isDated ? works : Math.max(longest, works);
+        // one that ends and begins under the same word is one long turn to everybody
+        await does("unknown", told ? unsure : unsure + 1, Date.now());
+        if (told) await does("done", 75, Date.now());
+        if (told && longest > 60) calls += 1;
+        if (told) longest = 0;
+      }
+      expect(service).toHaveBeenCalledTimes(calls);
+    } finally { await next.stop(); rmSync(folder, { recursive: true, force: true }); }
+  }), { numRuns: 20, examples: [
+    [[{ works: 70, late: 0, unsure: 1, told: true }], true], [[{ works: 70, late: 0, unsure: 2, told: false }, { works: 5, late: 0, unsure: 0, told: true }], true],
+    // when the short one began is told only after it was seen, or never
+    [[{ works: 70, late: 0, unsure: 2, told: false }, { works: 5, late: 1, unsure: 0, told: true }], true], [[{ works: 70, late: 0, unsure: 2, told: false }, { works: 5, late: 0, unsure: 0, told: true }], false],
+  ] });
+});
+
 /** An address as its push service hears it. */
 interface Address { host: string; path: string[]; query: string }
 const word = fc.stringMatching(/^[a-z][a-z\d]{0,6}$/), address: fc.Arbitrary<Address> = fc.record({ host: fc.tuple(word, fc.constantFrom("example", "push", "com")).map((all) => all.join(".")), path: fc.array(word, { minLength: 1, maxLength: 3 }), query: fc.constantFrom("", "?token=a", "?token=b") });

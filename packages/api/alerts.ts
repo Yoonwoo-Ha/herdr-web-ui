@@ -35,8 +35,8 @@ class Caller {
   readonly #questions = new Map<string, Question>();
   /** By pane, what it calls for now. */
   readonly calls = new Map<string, Call>();
-  /** By pane, since when it works, and which end of work nobody needs to hear of: it was there before. */
-  readonly #working = new Map<string, number>();
+  /** By pane, since when it works, and which end of work nobody needs to hear of: it was there before. `sure`: it told that itself, and nothing else since. */
+  readonly #working = new Map<string, { since: number; sure: boolean }>();
   /** Endpoints that actually received a finish for this request. A short turn may reach only some. */
   readonly #delivered = new Map<string, string[]>();
   /** Endpoints whose previous send is still in flight for this pane. */
@@ -94,7 +94,9 @@ class Caller {
 
   #look(pane: Pane, question: Question | undefined, now: number): void {
     const { id, status, handed } = pane, before = this.calls.get(id), began = this.#working.get(id);
-    if (status === "working") { if (began === undefined) this.#working.set(id, pane.since ?? now); }
+    if (status === "working") { if (!began?.sure) this.#working.set(id, { since: pane.since ?? began?.since ?? now, sure: pane.since !== undefined }); }
+    // nobody knows whether it still works: the end that is told next is that of the same turn
+    else if (status === "unknown") { if (began) began.sure = false; }
     else this.#working.delete(id);
     // while the screen is read the question may be missing for a moment: the pane says that it still waits, and not for a page alone
     if (status === "blocked" && !question && before?.question && !onlyForPage(pane)) return;
@@ -111,7 +113,7 @@ class Caller {
     if (before) this.#end(before);
     if (!kind || !mark) return;
     // a finish that stood there already when Ovis was started is old news; a question is not
-    const worked = kind === "finished" && began !== undefined ? now - began : 0, old = kind !== "question" && now < this.begun;
+    const worked = kind === "finished" && began ? now - began.since : 0, old = kind !== "question" && now < this.begun;
     // nothing was told of what somebody asked for since: its own end may come only out of a watch
     if (kind === "failed" && !pane.continued) for (const all of [this.#delivered, this.#pending]) all.delete(id);
     const has = kind === "finished" && pane.continued ? this.#delivered.get(id) ?? [] : [];

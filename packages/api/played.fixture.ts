@@ -6,7 +6,7 @@ import type { Runtime } from "./runtime.ts";
 import type { Terminal } from "./terminal.ts";
 
 /** What the agent of the pane does now, which the test sets. */
-export interface Agent { status: Status; since: number; /** The question on its screen, by its words. */ asks: string | null; /** Its turn ended on a limit that is over then. */ opens: number | null }
+export interface Agent { status: Status; /** undefined as long as nobody knows. */ since: number | undefined; /** The question on its screen, by its words. */ asks: string | null; /** Its turn ended on a limit that is over then. */ opens: number | null }
 
 const agent = { id: "scripted", name: "Scripted" }, never = (): never => { throw new Error("Nobody asks for this here"); };
 const asked = (text: string): Question => ({ kind: "question", id: Bun.hash(text).toString(36), pane: "p", asked: 1, text, about: null, many: false, write: false, options: ["Yes", "No"].map((label, i) => ({ id: `${i}`, label, detail: null })) });
@@ -19,7 +19,7 @@ export function played(folder: string, now: Agent, more: Partial<Host> = {}): Ne
   const terminal: Terminal = { look(reader) { reader.screen({ columns: 80, rows: 24 }); reader.shown(); return { read() {}, leave() {} }; }, type: async () => {}, size() {}, leave: async () => {} };
   const mark = (): string => `${now.status} ${now.since} ${now.asks}`;
   const runtime: Runtime = {
-    kind: "herdr", state: async () => ({ agent: agent.id, status: now.status, mark: mark(), since: now.since }), screen: async () => "", history: never, type: never, change: never, watched: async () => false, seen: async () => false,
+    kind: "herdr", state: async () => ({ agent: agent.id, status: now.status, mark: mark(), since: now.since ?? null }), screen: async () => "", history: never, type: never, change: never, watched: async () => false, seen: async () => false,
     running: async () => ({ folder: "/shop", processes: [], session: null }), open: async () => terminal,
     read: async () => ({
       version: "1", workspaces: [{ kind: "workspace", id: "w", name: "shop", panes: ["p"], tabs: ["t"] }], tabs: [{ kind: "tab", id: "t", name: null, shape: { pane: "p" }, alone: null }], marks: new Map([["p", mark()]]),
