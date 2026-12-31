@@ -589,9 +589,9 @@ describe("the way to Ovis", () => {
     finds.resolve();
     await finds.promise;
     expect(here.chromes.size).toBe(0);
-    // the offer is there still
-    there.is.finds = Promise.resolve();
-    expect(await there.ovis.begins(secret)).toBe("welcome");
+    // the offer is there still, for the same Chrome with as long to answer as usual: a busy computer needs more than those 40 ms
+    const again = await extension(here, there.own, Promise.resolve(there.pair));
+    expect(await again.ovis.begins(secret)).toBe("welcome");
   });
 
   test("whatever has it tried again while its person connects it does not come between", async () => {

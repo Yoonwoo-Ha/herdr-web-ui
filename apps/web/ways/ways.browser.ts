@@ -1422,8 +1422,10 @@ export const BROWSER_WAYS: Ways = {
     await see(hands);
     const all = (await hands.boundingBox())!;
     ok(all.x >= 0 && all.x + all.width <= 390, JSON.stringify(all));
+    // the last thing done there is a "give" already, by the button before
+    const given = did("give").length;
     await hands.tap();
-    await until(() => browser.did.at(-1)?.type === "give");
+    await until(() => did("give").length > given);
     hasBack(pc, browser);
     // of a terminal without an agent nobody would have it back, and they write there all the same
     browser.put({ taken: true, driven: false });
