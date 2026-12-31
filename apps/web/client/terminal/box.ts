@@ -272,7 +272,7 @@ export class TerminalBox {
     // a phone that is put away needs the size no more that it asked for
     const away = (): void => { if (touch && document.hidden && this.#shown.asked) this.ownSize(); };
     document.addEventListener("visibilitychange", away);
-    // turned, or in a window made narrow, it has other letters where nobody chose them
+    // turned, or in a window made narrow, it has another line height where nobody chose one
     const turned = (): void => { this.#wanted = settings.size; this.view.look({ lineHeight: settings.lineHeight }); this.#fit(); };
     smallScreen.addEventListener("change", turned);
     const again = (): void => {

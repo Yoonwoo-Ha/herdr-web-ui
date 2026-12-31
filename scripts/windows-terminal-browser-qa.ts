@@ -88,9 +88,17 @@ try {
       const before = (await paneRead({ paneId: pane, source: "visible", format: "text" })).text;
       const touch = (type: "touchStart" | "touchMove" | "touchEnd", down?: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: down === undefined ? [] : [{ x: at.x, y: at.y + down }] });
       const newest = page.getByRole("button", { name: "To the newest" });
-      await touch("touchStart", 0);
-      for (let step = 1; step <= 10; step++) await touch("touchMove", step * 25);
-      await touch("touchEnd");
+      // a swipe first moves the part of the screen that does not fit on the phone, and only then the history
+      const hidden = (): Promise<number> => page.locator("section.terminal").first().evaluate((section) => Math.max(0, ...[...section.querySelectorAll("*")].map((element) => element.scrollTop)));
+      const passed = [await hidden()];
+      for (let swipes = 0; swipes < 4 && !await newest.isVisible(); swipes++) {
+        await touch("touchStart", 0);
+        for (let step = 1; step <= 10; step++) await touch("touchMove", step * 25);
+        await touch("touchEnd");
+        await newest.waitFor({ timeout: 2_000 }).catch(() => undefined);
+        passed.push(await hidden());
+      }
+      console.log(`the screen's hidden part above, before and after each swipe: ${passed.join(", ")} px`);
       await newest.waitFor();
       await newest.tap();
       await newest.waitFor({ state: "detached" });

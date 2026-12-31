@@ -21,7 +21,7 @@ import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, no
 import { askAgain, discardFailed, editThemes, retrySave, sharedValue, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
-import { barNow, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
+import { barNow, DEFAULT_SIZE, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
 import { HOME, NARROW, reloadLanguage } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
@@ -135,7 +135,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
       <Row label={a.uiFontSize} help={w.help.uiFontSize} undo={typeof all["uiFontSize"] === "number" && (() => set("uiFontSize", null, own))}>{step(a.uiFontSize, uiSize(), `${uiSize()}px`, 9, 20, (v) => set("uiFontSize", v, own))}</Row>
       <Row label={a.uiFont} help={w.help.uiFont} undo={(uiFontRaw !== "" || customFont) && (() => { setCustomFont(false); set("uiFontFamily", "", own); })}><Choice label={a.uiFont} value={customFont || preset === "custom" ? "custom" : preset} options={[{ value: "default", label: w.default }, { value: "system", label: a.system }, { value: "noto", label: "Noto Sans" }, { value: "custom", label: a.custom }]} onChange={(v) => { setCustomFont(v === "custom"); if (v !== "custom") set("uiFontFamily", v === "system" ? "system-ui" : v === "noto" ? '"Noto Sans"' : "", own); }} /></Row>
       {(customFont || preset === "custom") && <Row label={a.uiFontCustom} help={w.help.uiFontCustom} wide><FontField label={a.uiFontCustom} value={uiFontRaw} placeholder='"Noto Sans JP", "Segoe UI"' onCommit={(v) => set("uiFontFamily", v, own)} /></Row>}
-      {fontRow(a.terminalFont, w.help.terminalFont, "terminalFontFamily", 'D2Coding, "Cascadia Mono"', "terminalFontSize", terminalSettings.size, terminalSettings.size !== (small ? 12 : 13), SIZES.least, SIZES.most)}
+      {fontRow(a.terminalFont, w.help.terminalFont, "terminalFontFamily", 'D2Coding, "Cascadia Mono"', "terminalFontSize", terminalSettings.size, terminalSettings.size !== DEFAULT_SIZE, SIZES.least, SIZES.most)}
       <Row label={a.terminalLineHeight} help={w.help.terminalLineHeight} undo={lh !== (small ? 1 : 1.1) && (() => set("terminalLineHeight", null, own))}>{step(a.terminalLineHeight, lh, `${lh.toFixed(2).replace(/(\.\d)0$/, "$1")}×`, 1, 1.6, (v) => set("terminalLineHeight", Number(v.toFixed(2)), own), .05)}</Row>
       {fontRow(a.chatFont, w.help.chatFont, "chatFontFamily", 'D2Coding, "Cascadia Mono"', "chatFontSize", chatPx, chatSize() !== null, 9, 24)}
     </Card>

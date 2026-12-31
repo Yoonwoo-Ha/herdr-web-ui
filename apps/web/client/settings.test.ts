@@ -774,6 +774,19 @@ it("gives a terminal the usual size again, at once and on the next page, once so
   expect(termMod.terminalSettings.size).toBe(13);
 });
 
+it("gives a terminal on a phone letters of the usual size, unless somebody chose their own", () => {
+  const screen = termMod.smallScreen as { matches: boolean };
+  settingsMod.set("terminalFontSize", null);
+  screen.matches = true;
+  try {
+    expect(termMod.terminalSettings.size).toBe(13);
+    termMod.keepSize(12);
+    expect(termMod.terminalSettings.size).toBe(12);
+    settingsMod.set("terminalFontSize", null);
+    expect(termMod.terminalSettings.size).toBe(13);
+  } finally { screen.matches = false; }
+});
+
 it("asks a PC that cannot answer for its settings once, however often its list changes, and again after it was away", async () => {
   const pc = pcWith({}, (method) => method === "GET" ? new Response(null, { status: 503 }) : null), live = { address: "", watch: false, connection: "live" };
   for (let i = 0; i < 20; i++) { syncMod.syncPc(live); await advance(2); }

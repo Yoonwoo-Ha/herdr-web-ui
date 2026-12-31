@@ -19,6 +19,8 @@ const isKept = (stored: unknown): stored is Record<string, unknown> => typeof st
 
 const SIZE_KEY = "ovis:terminal-font-size";
 export const SIZES = { least: 9, most: 22 };
+/** The size of the letters on every screen, unless somebody chose their own. */
+export const DEFAULT_SIZE = 13;
 const sizeOf = (value: unknown): number | null => { const size = within(value, SIZES.least, SIZES.most); return size && Math.round(size); };
 /** The defaults of old versions, which every save of theirs wrote into the record. */
 const WRITTEN = [11, 12, 13, 14];
@@ -34,7 +36,7 @@ function chosenLineHeight(): number | null {
   // a bare 1.1 was the default of an old version
   return given !== null && (isKept(height) || given !== 1.1) ? Math.round(given * 20) / 20 : null;
 }
-/** A screen so small has smaller letters, unless somebody chose their size. */
+/** A screen so small has its lines closer together, unless somebody chose their height. */
 export const smallScreen = matchMedia("(max-width: 768px), (pointer: coarse) and (max-height: 500px)");
 
 const MODE_KEY = "ovis:terminal-display-mode", SIDEWAYS_KEY = "ovis:mirror-wrap", LINE_KEY = "ovis:next-terminal-input";
@@ -71,7 +73,7 @@ export const terminalSettings = {
     return ['"Ovis Powerline"', '"Symbols Nerd Font Mono"', ...family ? [family] : [],
       '"Ovis Mono"', '"Ovis Korean"', "ui-monospace", "Menlo", "Consolas", '"Noto Sans Mono CJK KR"', '"D2Coding"', "monospace", '"Malgun Gothic"'].join(", ");
   },
-  get size(): number { return chosenSize() ?? (smallScreen.matches ? 12 : 13); },
+  get size(): number { return chosenSize() ?? DEFAULT_SIZE; },
   get lineHeight(): number { return chosenLineHeight() ?? (smallScreen.matches ? 1 : 1.1); },
   get wheelSpeed(): number { return Math.round(within(all["terminalWheelSpeed"], 1, 10) ?? 1); },
   /** null: nobody chose, and only herdr-core brings any. A true in the older key was a choice, a false was none. */

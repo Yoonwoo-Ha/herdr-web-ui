@@ -4284,8 +4284,8 @@ export const TERMINAL_WAYS: Ways = {
       return `\x18\x1b[!p\x1b[H\x1b[2J\x1b[H${[...all.slice(1 - rows), "$ "].join("\r\n")}`;
     };
     const turns = (columns: number, rows: number): void => terminal.turns({ columns, rows }, paint(columns, rows));
-    // on a phone each has room, or its lines are folded for it
-    const sizes = device === "a PC" ? [[90, 30], [45, 30], [30, 12], [120, 40], [60, 20]] as const : [[48, 34], [45, 30], [30, 12], [50, 35], [40, 20]] as const;
+    // on a phone the first has room, as only there the rows scroll by themselves; one that has none has its lines folded for it
+    const sizes = device === "a PC" ? [[90, 30], [45, 30], [30, 12], [120, 40], [60, 20]] as const : [[46, 34], [45, 30], [30, 12], [50, 35], [40, 20]] as const;
     terminal.grid = { columns: 40, rows: 20 };
     // as herdr-core tells who comes: each row by itself, also of a line that takes two
     terminal.print(`${Array.from({ length: 150 }, (_, i) => line(i + 1).trimEnd().match(/.{1,40}/g)!.map((row) => `${row}\r\n`).join("")).join("")}$ `);
