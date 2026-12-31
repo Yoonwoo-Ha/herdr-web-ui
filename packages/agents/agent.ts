@@ -1,3 +1,4 @@
+import type { Ours } from "../wire/ours.ts";
 import type { Answer, Commands, Detail, Entry, Limit, Page, Question, Runs, Sides, Task } from "../wire/v1.ts";
 import type { ModelChoice } from "./models.ts";
 import type { Work } from "./work.ts";
@@ -81,15 +82,15 @@ interface Known {
    */
   question?(screen: Screen): Asked | null | false;
   /**
-   * The whole of a `folded` question by what a call that waits for an answer was `given`; null where that asked another one.
-   * Without `folded` its program waits for somebody and does not draw for what: the first question of that call.
-   */
-  unfolds?(given: Record<string, unknown>, folded: Asked | null): Asked | null;
-  /**
    * The next key on the way to `answer`, by what the screen shows now: one at a time, and a look after each. The same
    * press again means that the last one has not arrived yet. null where this dialog does not take that answer.
    */
   press?(screen: Screen, answer: Choice): Press | null;
+  /**
+   * Before it does what the answer called `label` says it may ask for a word more, as why not: the key that goes on without
+   * one. null where somebody writes there, undefined where the screen asks nothing of the kind.
+   */
+  asksMore?(screen: Screen, label: string): string | null | undefined;
   /** The key that keeps it from going on by itself once a limit is over; null where its screen does not say that it will. */
   staysPut?(screen: Screen): string | null;
   /**
@@ -106,6 +107,13 @@ interface Known {
    * alone has to read it first, and may not. Without this that is all it gets.
    */
   names?(path: string): string;
+  /**
+   * For one that takes a skill along only from a list of its own, which opens while a name stands last in its line behind an `@`: the
+   * key that takes this one there (`last`), or that leads to it, by what the screen shows now; "taken" where the name stands last and
+   * was taken from there; "open" where that list does not have it, or not for certain; null where there is no list. Of its `commands`
+   * these are the ones with that sign, and `others` all but this one: a row without room for a whole name may be that of another.
+   */
+  picks?(screen: Screen, name: string, others: readonly string[]): Extract<Press, { key: string }> | "taken" | "open" | null;
   /** When the new screen alone cannot identify the input, does the change from the empty line prove this exact paste?
    * Return false to withhold Enter, undefined to use the ordinary check for a paste that filled the terminal. */
   pasted?(before: Screen, screen: Screen, words: string): boolean | undefined;
@@ -135,8 +143,10 @@ interface Known {
   background?: { told?(words: string): boolean; shown?(screen: Screen): boolean | null };
   /** The runtime can report work across several turns. Consult the prompt only where the record has no answer. */
   activity?(screen: Screen): { working: boolean; count?: number } | null;
-  /** How many questions it says on its screen, while it works, that it goes on without, and that a message answers; null where what covers that, or cuts it off, leaves it open. */
+  /** How many questions it says on its screen that it goes on without, and that a message answers; null where what covers that, or cuts it off, leaves it open. Where they outlast its turn it has `activity` too. */
   asides?(screen: Screen): number | null;
+  /** The question above the message line that Enter answers directly, so a reply never goes into the follow-up queue. */
+  replyTo?(screen: Screen): string | null;
   /** Whether its terminal counts commands that it left running, by its last lines without colours: they end with it, and nobody waits for them. */
   leaves?(terminal: string): boolean;
   /**
@@ -211,16 +221,21 @@ interface Known {
   /**
    * For one whose list of commands is open while one stands in its line, and whose Enter takes the chosen row then: how many rows are
    * `name` where the chosen one is, or begins so and is not `isWhole`; 0 where that is another command, which any may be where it has
-   * none of that name, and null where no such list is. What is to have words behind it the list only writes down, and closes: one more
-   * Enter carries it out.
+   * none of that name, and null where no such list is.
    */
-  takes?(screen: Screen, name: string, isWhole?: boolean): number | null;
+  takes?(screen: Screen, name: string, isWhole: boolean): number | null;
+  /** A paste opens that list for certain, so it is waited for, and "anywhere" also for a word with a `/` that ends a message, which Enter would make the first one of it. Others may open it for keys alone, or did for a paste in an older version: they are looked at for a moment, and only for a command that nobody here knows. */
+  opensList?: true | "anywhere";
+  /** What is to have words behind it that list only writes down, and closes: one more Enter carries it out. */
+  writesDown?: true;
   /**
    * Whose row that list has for the command of this name: its own, or that of one which somebody added, beside which may be one of its
    * own too. "none" for one that is there all the same: a blank behind it closes the list, and Enter carries it out then, as it does
-   * the added one of two. null where nobody here knows of one: a blank may make words to the model of it. `isElsewhere` as for `queueKey`.
+   * the added one of two. It is "none" as well where Enter would make another command of the name, and takes it as it stands with a blank.
+   * null where nobody here knows of one: a blank may make words to the model of it. For `/deploy` it is `/skill:deploy` where that is
+   * the whole name of it, and Enter may take another for it: that is written in its place. `isElsewhere` as for `queueKey`.
    */
-  hasRow?(name: string, running: Running, isElsewhere: boolean): Promise<"own" | "added" | "none" | null>;
+  hasRow?(name: string, running: Running, isElsewhere: boolean): Promise<"own" | "added" | "none" | `/${string}` | null>;
 
   /** Its own record of what was said. */
   records?: Records;
@@ -233,6 +248,8 @@ interface Known {
   staysAtWork?: true;
   /** What is left of its accounts' allowance. */
   limits?: Limits;
+  /** Its helpers ask nobody before they do something: whatever its terminal asks is of the conversation itself. */
+  quietHelpers?: true;
 }
 
 interface Run { argv: readonly string[]; input: string; folder: string; env?: Readonly<Record<string, string | undefined>>; /** What it keeps all the same, where that is known before. */ left?: string }
@@ -295,21 +312,27 @@ export type Screen = string;
  * what the screen shows drawn, and where none does, that has to do. `called`: its program may leave out some of a call, or put
  * two lines on one row, and says nothing of it. So the card has what the record's call of this `tool` was given, where that is
  * certain. `part`: what the screen has of that call alone, `…` where none of it can be read, and empty where the tool says
- * nothing of its calls. `beside`: what the program says of it by itself, as why it asks. `alone`: the one file of a change
- * that it shows, though there may be others. What stands under the answer that allows it says so, until the record's call tells.
+ * nothing of its calls. `beside`: what the program says of it by itself, as why it asks. Without a `tool` something covers what
+ * it is about, and nothing on the screen tells which call that is. `alone`: the one file of a change that it shows, though there
+ * may be others. What stands under the answer that allows it says so, until the record's call tells. `elsewhere`: another
+ * conversation asks, so its call is in no record of this one.
+ * `under`: what stands under an answer, by that one's id, where the program shows it only while its pointer is there. The
+ * question stays the same one, but only who has seen these words can give that answer, and with `MORE` behind them nobody from a card (`answersOf`).
  * `left`: for so many seconds its program still waits.
  * `writing`: its line for own words is open, and nothing on the screen tells whether it takes several.
- * `folded`: it stands over the line for messages, by these words alone; what its answers mean, and whether it takes several, has the record (`unfolds`).
  */
-export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen"> & { cut?: true; called?: { tool: string; part: string; beside?: string }; alone?: string; left?: number | undefined; writing?: true; folded?: string };
+export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen" | "ours"> & {
+  ours?: Ours[keyof Ours][] | undefined; cut?: true; called?: { tool?: string; part: string; beside?: string }; alone?: string; elsewhere?: true; under?: Readonly<Record<string, string>> | undefined; left?: number | undefined; writing?: true;
+};
 /** `many`: the card took several. */
 export type Choice = Pick<Answer, "options" | "text" | "over"> & { many?: boolean };
 
 /**
  * One key by its name (`enter`, `down`, `space`, `s`), or text to paste. `at` is how the dialog stands before it, so that
- * two keys down in a row are two presses. `last` hands the answer in.
+ * two keys down in a row are two presses. `last` hands the answer in, or with `shows` only has the program say what that one
+ * means: it stands under it then (`Asked.under`), and is given anew by whoever has seen that.
  */
-export type Press = { at: string } & ({ key: string; last?: true } | { text: string });
+export type Press = { at: string } & ({ key: string; last?: true; shows?: true } | { text: string });
 
 /** A picture as a record keeps it: `data` in base64. */
 export interface Picture { type: string; data: string }
@@ -355,6 +378,11 @@ export interface Records {
   sides?(record: string): Promise<Sides>;
   /** The record of the helper that one of these tasks is: `read`, and all that reads a record, takes it too. null for a task that is none, or has none yet. */
   helper?(record: string, task: string): Promise<string | null>;
+  /**
+   * The records in which a call may wait whose request stands in the same terminal: of all that this conversation has begun, and
+   * of what these have. With this function nobody else asks there but a program. Without it a helper may that nothing names yet.
+   */
+  family?(record: string): Promise<string[]>;
   /** The folder beside the project in which it keeps files for this conversation, and from which it names them; null where there is none. */
   scratch?(record: string): Promise<string | null>;
   /** The model of its last answer and how many tokens that had to read, where `read` tells no `runs`. */

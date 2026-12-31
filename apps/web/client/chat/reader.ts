@@ -42,6 +42,8 @@ export interface ChatView {
   gone?: ReadonlyMap<string, string | null> | undefined;
   /** By so much the clock of this device is ahead of the PC's, or by a little less: the answer that told it was on its way for a while. */
   ahead?: number | undefined;
+  /** From when on this page knows of all that went on there, and would know of another conversation. */
+  since?: number | undefined;
 }
 
 /** A part further up, where somebody went to what they had found. What is between it and the rest is not here. */
@@ -107,6 +109,8 @@ export class ChatReader {
   #at = 0;
   /** It tells nothing any more, for longer than a moment. */
   #isCut = false;
+  #since = Date.now();
+  #idle: number | undefined;
   /** How often in a row it did not give another page, and until when it is not asked for one that nobody pressed for. */
   #misses = 0;
   #rests = 0;
@@ -202,8 +206,11 @@ export class ChatReader {
   readonly troubled = (): boolean => this.#failed && !this.#isBack;
   /** For how long yet the PC is left alone after it could not give another page: by itself the chat would ask for that at each piece of news. */
   readonly rests = (): number => Math.max(0, this.#rests - Date.now());
-  /** The PC is there over another line, and nobody answers what went over the one before. */
+  /** Since when its agent rests, by the clock of its PC, or undefined: from then on it has done nothing, whether anybody looked or not. */
+  readonly idle = (since: number | undefined): void => { this.#idle = since; };
+  /** The PC is there over another line, and nobody answers what went over the one before, or tells what went on in between. */
   readonly back = (): void => {
+    this.#since = Date.now();
     this.#line.abort();
     this.#line = new AbortController();
     this.#misses = this.#rests = 0;
@@ -414,6 +421,8 @@ export class ChatReader {
 
   #show(view: ChatView): void {
     const same = this.#view?.conversation === view.conversation;
+    // one without a name gets that with its first words, and is another one once there is nothing where the terminal has shown something
+    if (same ? view.conversation === null && this.#view!.from !== "record" && view.from === "record" && view.entries.length === 0 : this.#view && this.#view.conversation !== null) this.#since = Date.now();
     // the ids of another one may be the same
     if (this.#view && !same) {
       this.names.clear();
@@ -427,7 +436,9 @@ export class ChatReader {
       this.#savedSeq = ++this.#saveSeq;
     }
     const writing = this.#writing(view, same ? this.#view?.writing : undefined), unsure = this.#unsure, compacts = this.#compacts;
-    this.#view = writing === view.writing && unsure === view.unsure && compacts === view.compacts ? view : { ...view, writing, unsure, compacts };
+    // of an agent without a record nobody may know that it works
+    const since = view.from === "record" ? Math.min(this.#since, (this.#idle ?? Infinity) + (view.ahead ?? 0)) : this.#since;
+    this.#view = writing === view.writing && unsure === view.unsure && compacts === view.compacts && since === view.since ? view : { ...view, writing, unsure, compacts, since };
     if (this.helper === undefined) remember(this.#key, { view: this.#view, names: this.names, words: this.#placed, cuts: this.#cuts, keptFrom: this.#keptFrom, isLeft: this.isLeft, at: this.#at });
     this.#tell();
   }

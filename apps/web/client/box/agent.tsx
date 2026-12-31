@@ -4,6 +4,7 @@ import type { Pane } from "../../../../packages/wire/v1.ts";
 import { enter } from "../go.ts";
 import { useKey, written } from "../keys.ts";
 import { Mark, SMALL } from "../parts.tsx";
+import { use } from "../used.ts";
 import { type Ends, Frame } from "./frame.tsx";
 import { t } from "./words.ts";
 
@@ -21,7 +22,7 @@ export function AgentBox({ beside: { key, pane, on, where, shell, face, turns, d
   useLayoutEffect(() => { turnsOf.set(key, turn); return () => { turnsOf.delete(key); }; });
   useKey("face", on && !shell ? () => turn(other) : undefined);
   return <Frame icon={Icon} name={pane.title} on={on} place={<span className="font-sans">{where}</span>} {...ends} before={ends.before || <span className="mr-1 flex-none"><Mark agent={pane.agent} size={14} /></span>}
-    tools={!shell && <button type="button" className={SMALL} aria-label={label} title={on ? written("face", label) : label} onClick={({ detail }) => turn(other, detail === 0)}><Icon size={14} /></button>}>
+    tools={!shell && <button type="button" {...use("box_agent_face")} className={SMALL} aria-label={label} title={on ? written("face", label) : label} onClick={({ detail }) => turn(other, detail === 0)}><Icon size={14} /></button>}>
     <div data-agent-box={key} className="flex min-h-0 flex-1 flex-col">{draw(face)}</div>
   </Frame>;
 }

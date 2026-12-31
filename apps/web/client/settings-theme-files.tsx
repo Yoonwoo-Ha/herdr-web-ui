@@ -6,7 +6,7 @@ import type { PcView } from "./pc.ts";
 import { BTN, Found, Row } from "./settings-parts.tsx";
 import { settingsVersion, subscribeSettings } from "./settings.ts";
 import { editThemes, themesNow } from "./settings-sync.ts";
-import { used } from "./used.ts";
+import { use, used } from "./used.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
 const useRules = later(() => import("./own-themes.ts"), "first");
@@ -40,7 +40,7 @@ export function ThemeFile({ w, own, watchOnly, onBrought }: { w: SettingsWords; 
   return <>
     <Row label={label} help={help} keywords={`${w.old.import} Base16`} state={said && <span role={said.failed ? "alert" : "status"} className={said.failed ? "" : "text-dim"}>{said.text}</span>}>
       <span className="flex items-center gap-3">
-        <a className="inline-flex min-h-6 items-center text-xs text-accent underline touch:min-h-11" href="https://github.com/ovis-sh/ovis/blob/main/docs/themes.md" target="_blank" rel="noreferrer">{w.old.fileFormat}</a>
+        <a {...use("settings_theme_docs")} className="inline-flex min-h-6 items-center text-xs text-accent underline touch:min-h-11" href="https://github.com/ovis-sh/ovis/blob/main/docs/themes.md" target="_blank" rel="noreferrer">{w.old.fileFormat}</a>
         <button type="button" className={BTN} disabled={watchOnly} aria-label={`${w.old.import}: ${label}`} onClick={() => picker.current?.click()}>{w.old.import}</button>
       </span>
       {/* no `accept`: a phone greys out a .yaml it has no type for, and what is no theme is refused with a reason anyway */}

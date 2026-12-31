@@ -7,6 +7,7 @@ import { copyTold } from "../copy.ts";
 import { Counts } from "../line-counts.tsx";
 import { TOOL, useNarrow } from "../parts.tsx";
 import { change, settings } from "../settings.ts";
+import { use } from "../used.ts";
 import { t } from "./words.ts";
 import { besides, type Find, findsOf, folded, patchOfNew } from "./diff.ts";
 import { Faces } from "./faces.tsx";
@@ -60,20 +61,20 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
   const row = (one: Changed, depth: number): ReactNode => {
     const [letter, tint] = SIGNS[one.what] ?? ["M", "text-accent"], on = one === file;
     return <li key={one.path} className={`flex items-center rounded-md ${on ? "bg-row" : "hover:bg-row-hover"}`}>
-      <button type="button" className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pr-2 text-left text-sm touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-label={one.path} aria-current={on || undefined} title={one.was ? `${one.was} → ${one.path}` : one.path} onClick={() => choose({ chosen: one.path })}>
+      <button type="button" {...use("changes_file")} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pr-2 text-left text-sm touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-label={one.path} aria-current={on || undefined} title={one.was ? `${one.was} → ${one.path}` : one.path} onClick={() => choose({ chosen: one.path })}>
         <b className={`w-3.5 flex-none text-center font-mono text-xs font-semibold ${tint}`} title={t.what[one.what as keyof typeof t.what]}>{letter}</b>
         <span className={`min-w-0 flex-1 truncate font-medium text-strong ${viewed.is(one) ? "opacity-60" : ""}`}>{one.was && <span className="font-normal text-dim">{nameOf(one.was)} → </span>}{nameOf(one.path)}</span>
         {one.added !== null && one.removed !== null && <Counts added={one.added} removed={one.removed} />}
       </button>
-      {on && one.what !== "deleted" && <a className={`${TOOL} size-8 text-dim`} href={linkToFile(pc, pane.id, `${changes!.root}/${one.path}`)} aria-label={t.openFile(nameOf(one.path))} title={t.openFile(nameOf(one.path))}><ExternalLink size={14} /></a>}
-      {viewed.can(one) && <button type="button" role="checkbox" className={`${TOOL} size-8 ${viewed.is(one) ? "text-done" : "text-dim"}`} aria-checked={viewed.is(one)} aria-label={t.viewedFile(one.path)} title={t.viewed} onClick={() => view(one)}>{viewed.is(one) ? <SquareCheck size={15} /> : <Square size={15} />}</button>}
+      {on && one.what !== "deleted" && <a {...use("changes_open_file")} className={`${TOOL} size-8 text-dim`} href={linkToFile(pc, pane.id, `${changes!.root}/${one.path}`)} aria-label={t.openFile(nameOf(one.path))} title={t.openFile(nameOf(one.path))}><ExternalLink size={14} /></a>}
+      {viewed.can(one) && <button type="button" {...use("changes_viewed")} role="checkbox" className={`${TOOL} size-8 ${viewed.is(one) ? "text-done" : "text-dim"}`} aria-checked={viewed.is(one)} aria-label={t.viewedFile(one.path)} title={t.viewed} onClick={() => view(one)}>{viewed.is(one) ? <SquareCheck size={15} /> : <Square size={15} />}</button>}
     </li>;
   };
   const rows = (twigs: readonly Twig[], depth = 0): ReactNode => twigs.map((twig) => {
     if (typeof twig === "number") return row(files![twig]!, depth);
     const on = !folded.has(twig.path), Turn = on ? ChevronDown : ChevronRight, Icon = on ? FolderOpen : Folder;
     return <li key={`${twig.path}/`}>
-      <button type="button" className="flex min-h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-sm hover:bg-row-hover touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-expanded={on} onClick={() => choose({ folded: new Set(on ? [...folded, twig.path] : [...folded].filter((path) => path !== twig.path)) })}>
+      <button type="button" {...use("changes_fold")} className="flex min-h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-sm hover:bg-row-hover touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-expanded={on} onClick={() => choose({ folded: new Set(on ? [...folded, twig.path] : [...folded].filter((path) => path !== twig.path)) })}>
         <Turn size={14} className="flex-none text-dim" /><Icon size={16} className="flex-none text-dim" /><span className="min-w-0 flex-1 truncate">{twig.name}</span><small className="flex-none text-xs text-dim">{twig.files}</small></button>
       {on && <ul>{rows(twig.entries, depth + 1)}</ul>}
     </li>;
@@ -86,17 +87,17 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
       <Patch key={JSON.stringify([changes.from, changes.to, file.was, file.path])} pc={pc} pane={pane} changes={changes} file={file} />
   </>;
   const tests = hides ? t.showTests : t.hideTests, folds = open ? t.foldAll : t.unfoldAll;
-  return <Frame icon={GitCompare} name={files?.length ? t.changedFiles(files.length) : t.changes} place={files?.length ? <Counts added={count("added")} removed={count("removed")} /> : undefined} {...ends} tools={<BoxMenu more={ends.more} />}
+  return <Frame icon={GitCompare} is="changes" name={files?.length ? t.changedFiles(files.length) : t.changes} place={files?.length ? <Counts added={count("added")} removed={count("removed")} /> : undefined} {...ends} tools={<BoxMenu more={ends.more} />}
     said={[main !== null && t.comparedWith(main), seen > 0 && t.seenOf(seen, files!.length), hidden > 0 && t.testsHidden(hidden)].filter(Boolean).join(" · ")}>
     <div className="flex flex-none flex-wrap items-center gap-x-1 gap-y-1.5 px-safe-2 py-2">
       <Faces pc={pc} pane={pane} on="changes" />
       {/* they stay together where they go to a line of their own */}
       <span className="ml-auto flex items-center gap-x-1">
-        <button type="button" className={`${TOOL} text-dim aria-pressed:text-accent`} aria-pressed={hides} aria-label={tests} title={!hides && !all?.some(({ path }) => isTest(path)) ? t.noTests : tests} disabled={!hides && !all?.some(({ path }) => isTest(path))} onClick={() => hide(!hides)}>{hides ? <FlaskConicalOff size={16} /> : <FlaskConical size={16} />}</button>
-        <button type="button" className={`${TOOL} text-dim`} aria-label={folds} title={folds} disabled={folders.length === 0} onClick={() => choose({ folded: new Set(open ? folders : []) })}>{open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}</button>
-        <button type="button" className={`${TOOL} text-dim`} aria-label={t.readAgain} title={t.readAgain} disabled={waits} onClick={() => setReads(reads + 1)}><RefreshCw size={16} /></button>
+        <button type="button" {...use("changes_tests")} className={`${TOOL} text-dim aria-pressed:text-accent`} aria-pressed={hides} aria-label={tests} title={!hides && !all?.some(({ path }) => isTest(path)) ? t.noTests : tests} disabled={!hides && !all?.some(({ path }) => isTest(path))} onClick={() => hide(!hides)}>{hides ? <FlaskConicalOff size={16} /> : <FlaskConical size={16} />}</button>
+        <button type="button" {...use("changes_fold")} className={`${TOOL} text-dim`} aria-label={folds} title={folds} disabled={folders.length === 0} onClick={() => choose({ folded: new Set(open ? folders : []) })}>{open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}</button>
+        <button type="button" {...use("changes_reload")} className={`${TOOL} text-dim`} aria-label={t.readAgain} title={t.readAgain} disabled={waits} onClick={() => setReads(reads + 1)}><RefreshCw size={16} /></button>
       </span>
-      <Switch label={t.compare}>{SCOPES.map(([of, label]) => <button key={of} type="button" className={PART_OF_SWITCH} aria-pressed={scope === of} onClick={() => choose({ scope: of })}>{label}</button>)}</Switch>
+      <Switch label={t.compare}>{SCOPES.map(([of, label]) => <button key={of} type="button" {...use("changes_scope")} className={PART_OF_SWITCH} aria-pressed={scope === of} onClick={() => choose({ scope: of })}>{label}</button>)}</Switch>
     </div>
     {scope === "commits" && <Commits asked={commits} onAsk={(commits) => choose({ commits })} />}
     {scope === "branch" && <Base pc={pc} pane={pane} asked={base} onAsk={(base) => choose({ base })} />}
@@ -114,7 +115,7 @@ function Commits({ asked, onAsk }: { asked: { base: string; head: string } | nul
   return <form className="flex flex-none items-end gap-2 px-safe-2 pb-2" onSubmit={ask}>
     {([[t.fromCommit, base, setBase, "HEAD~1"], [t.toCommit, head, setHead, "HEAD"]] as const).map(([label, value, set, usual]) => <label key={label} className="min-w-0 flex-1 text-xs text-dim">{label}
       <input value={value} placeholder={usual} maxLength={200} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className={FIELD} onChange={({ target }) => set(target.value)} /></label>)}
-    <button type="submit" className={ASK} disabled={!base.trim()}>{t.compare}</button>
+    <button type="submit" {...use("commit_compare")} className={ASK} disabled={!base.trim()}>{t.compare}</button>
   </form>;
 }
 
@@ -129,9 +130,9 @@ function Base({ pc, pane, asked, onAsk }: Pick<BoxProps, "pc" | "pane"> & { aske
   if (!branches) return null;
   return <form className="flex flex-none items-end gap-2 px-safe-2 pb-2" onSubmit={(event) => { event.preventDefault(); onAsk(base.trim()); }}>
     <label className="min-w-0 flex-1 text-xs text-dim">{t.baseBranch}
-      <input value={base} list={list} placeholder={t.mainBranch} maxLength={200} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className={FIELD} onChange={({ target }) => { setBase(target.value); if (branches.includes(target.value) || !target.value) onAsk(target.value); }} /></label>
+      <input {...use("changes_base")} value={base} list={list} placeholder={t.mainBranch} maxLength={200} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className={FIELD} onChange={({ target }) => { setBase(target.value); if (branches.includes(target.value) || !target.value) onAsk(target.value); }} /></label>
     <datalist id={list}>{branches.map((name) => <option key={name} value={name} />)}</datalist>
-    <button type="submit" className={ASK}>{t.compare}</button>
+    <button type="submit" {...use("changes_base")} className={ASK}>{t.compare}</button>
   </form>;
 }
 
@@ -174,11 +175,11 @@ function Hunks({ path, patch, whole }: { path: string; patch: string; whole: (()
   }}>
     {/* on a phone a name that has no room beside the signs stands above them */}
     <div className={`flex flex-none items-center border-b border-hair bg-chrome px-safe-3 text-dim ${narrow ? "flex-wrap" : ""}`}><span className={`min-w-0 truncate font-mono text-xs ${narrow ? "flex-auto pt-1" : "flex-1"}`} title={path}>{path}</span><div className="ml-auto flex flex-none items-center gap-0.5">
-      {!narrow && <button type="button" className={TOOL} aria-label={layout} title={room ? layout : t.noRoom} disabled={!room} onClick={() => { setTwo(!beside); change({ diffStyle: beside ? "unified" : "split" }); }}>{beside ? <Rows2 size={15} /> : <Columns2 size={15} />}</button>}
-      <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={t.foldAround} title={t.foldAround} aria-pressed={folds} disabled={all.length === 0} onClick={() => setFolds(!folds)}><FoldVertical size={15} /></button>
-      <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={t.findInLines} title={t.findInLines} aria-pressed={words !== null} disabled={hunks.length === 0} onClick={() => { if (words === null) setWords(""); else ends(); }}><Search size={15} /></button>
-      <button type="button" className={TOOL} aria-label={t.copyPath} title={t.copyPath} onClick={() => void copyTold(path, "path")}><Link size={15} /></button>
-      <button type="button" className={TOOL} aria-label={t.copyPatch} title={t.copyPatch} onClick={() => void copyTold(patch, "text")}><Copy size={15} /></button>
+      {!narrow && <button type="button" {...use("changes_layout")} className={TOOL} aria-label={layout} title={room ? layout : t.noRoom} disabled={!room} onClick={() => { setTwo(!beside); change({ diffStyle: beside ? "unified" : "split" }); }}>{beside ? <Rows2 size={15} /> : <Columns2 size={15} />}</button>}
+      <button type="button" {...use("changes_fold_around")} className={`${TOOL} aria-pressed:text-accent`} aria-label={t.foldAround} title={t.foldAround} aria-pressed={folds} disabled={all.length === 0} onClick={() => setFolds(!folds)}><FoldVertical size={15} /></button>
+      <button type="button" {...use("changes_find")} className={`${TOOL} aria-pressed:text-accent`} aria-label={t.findInLines} title={t.findInLines} aria-pressed={words !== null} disabled={hunks.length === 0} onClick={() => { if (words === null) setWords(""); else ends(); }}><Search size={15} /></button>
+      <button type="button" {...use("changes_copy_path")} className={TOOL} aria-label={t.copyPath} title={t.copyPath} onClick={() => void copyTold(path, "path")}><Link size={15} /></button>
+      <button type="button" {...use("changes_copy_patch")} className={TOOL} aria-label={t.copyPatch} title={t.copyPatch} onClick={() => void copyTold(patch, "text")}><Copy size={15} /></button>
     </div></div>
     {isLong && <TooLong />}
     {words !== null && <FindBar words={words} at={found ? finds.indexOf(found) : -1} all={finds.length} onWords={(words) => { setWords(words); setNth(0); }} onStep={(by) => { if (found) setNth((finds.indexOf(found) + by + finds.length) % finds.length); }} onEnd={ends} />}
@@ -210,7 +211,7 @@ function OneHunk({ hunk: { from, was, lines }, before, now, old, whole, beside, 
   const mark = !found ? null : pairs ? pairs.findIndex((pair) => pair.includes(found.line)) + 1 : found.line + 1;
   const above = useCallback((at: number) => { const line: Line = { n: before + at, text: between?.[at] ?? "" }; return beside ? [{ ...line, n: line.n - from + was, old: true }, line] as const : line; }, [between, before, beside, from, was]);
   return <>
-    {between ? <Parts count={between.length} line={above} /> : whole && from > before && <button type="button" className="my-1 flex h-7 w-full items-center gap-2 bg-chrome px-3 font-sans text-xs text-dim hover:text-text touch:h-11" onClick={() => { whole().then((text) => {
+    {between ? <Parts count={between.length} line={above} /> : whole && from > before && <button type="button" {...use("changes_between")} className="my-1 flex h-7 w-full items-center gap-2 bg-chrome px-3 font-sans text-xs text-dim hover:text-text touch:h-11" onClick={() => { whole().then((text) => {
       const all = text?.split("\n"), now = lines.flatMap(({ sign, text }) => sign === "-" ? [] : [text]);
       // written again since: its lines stand elsewhere now, and the list is about to tell
       if (all && now.every((line, i) => all[from - 1 + i] === line)) setBetween(all.slice(before - 1, from - 1));

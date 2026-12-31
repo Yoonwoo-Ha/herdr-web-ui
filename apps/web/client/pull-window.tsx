@@ -16,6 +16,7 @@ import { Merge, type Stands } from "./pull-merge.tsx";
 import { countOf } from "./run.ts";
 import { checkText, placeOf, type Thread, threadText } from "./pull-text.ts";
 import { pw } from "./pull-words.ts";
+import { use } from "./used.ts";
 import { fetch, HOME, SERVED } from "./way.ts";
 import { Window } from "./window.tsx";
 import { language, t } from "./words.ts";
@@ -96,7 +97,7 @@ function Starts({ pc, url, className }: { pc: PcView; url: string; className: st
     const here = location.href, then = (fill?: () => void): void => { if (location.href === here) { fill?.(); go(`${HOME}${pc.address}/new`); } };
     import("./new.tsx").then(({ beginNextAt }) => then(() => beginNextAt(pc, url)), () => then());
   };
-  return <Drawer.Close className={className} onClick={start}>{w.starts}</Drawer.Close>;
+  return <Drawer.Close {...use("pull_start")} className={className} onClick={start}>{w.starts}</Drawer.Close>;
 }
 /** Why there is nothing to be seen, and where somebody can change that. */
 const Trouble = ({ why: { code, message } }: { why: Why }) => <Line alert>{w.why[code ?? ""] ?? (message ? `${w.failed} (${message})` : w.failed)}
@@ -110,7 +111,7 @@ const BESIDE = "flex min-w-11 flex-none items-end px-3 py-2.5 text-xs font-mediu
 const Rows = ({ all, pc, onShow }: { all: readonly One[]; pc: PcView; onShow: (one: One) => void }) => <ul className={LIST}>{all.map((one) => {
   const { number, url, title, state, author, pane, starts, more } = one, Icon = ICONS[state];
   return <li key={url} className="flex items-stretch">
-    <button type="button" className="flex min-h-11 min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5 text-left hover:bg-hover" onClick={() => onShow(one)}>
+    <button type="button" {...use("pull_choose")} className="flex min-h-11 min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5 text-left hover:bg-hover" onClick={() => onShow(one)}>
       <Icon size={16} aria-hidden className={`mt-0.5 flex-none ${TINTS[state]}`} />
       <span className="min-w-0 flex-1"><span className="line-clamp-2 font-medium text-strong wrap-anywhere">{title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim"><Badge state={state} /><span className="tabular-nums">#{number}</span>{more && <span>{more}</span>}{author && <span>@{author}</span>}</span></span>
@@ -140,7 +141,7 @@ function useSend(to: To | null): { send: (what: string, words: () => Promise<{ t
     setSent({ said: why ?? (lacks ? pw.noLog(to.name) : pw.added(to.name)), added: why === null });
   };
   return {
-    send: (what, words) => to && <button type="button" className={`${BTN} min-h-7.5 flex-none px-2.5 text-xs touch:min-h-11 disabled:opacity-50`} disabled={sent === "reads"} aria-label={pw.sendTo(to.name, what)} title={to.name} onClick={() => void press(words)}>{pw.send}</button>,
+    send: (what, words) => to && <button type="button" {...use("pull_send")} className={`${BTN} min-h-7.5 flex-none px-2.5 text-xs touch:min-h-11 disabled:opacity-50`} disabled={sent === "reads"} aria-label={pw.sendTo(to.name, what)} title={to.name} onClick={() => void press(words)}>{pw.send}</button>,
     note: sent && <p role="status" className={`px-3 pb-2 text-xs wrap-anywhere ${sent === "reads" || sent.added ? "text-dim" : "text-blocked"}`}>{sent === "reads" ? pw.reading : sent.said}{to && sent !== "reads" && <> <Leads to={to.link} className="font-medium whitespace-nowrap text-accent">{pw.shows}</Leads></>}</p>,
   };
 }
@@ -163,7 +164,7 @@ function ThreadRow({ thread, number, to }: { thread: Thread; number: number; to:
   return <li><div className="flex min-h-9 items-center gap-2 pr-2 pl-3 text-sm touch:min-h-11">
     <MessageSquare size={16} aria-hidden className="flex-none text-dim" /><span className="min-w-0 flex-1 font-mono text-xs text-strong wrap-anywhere" dir="ltr">{place}</span>
     {outdated && <span className="flex-none rounded-sm bg-raised px-1.5 py-0.5 text-xs text-dim">{pw.outdated}</span>}
-    {url && <a href={url} target="_blank" rel="noreferrer" className={`${TOOL} text-dim`} aria-label={`${pw.thread}: ${place}`} title={pw.thread}><ExternalLink size={14} /></a>}
+    {url && <a {...use("pull_on_github")} href={url} target="_blank" rel="noreferrer" className={`${TOOL} text-dim`} aria-label={`${pw.thread}: ${place}`} title={pw.thread}><ExternalLink size={14} /></a>}
   </div><p className="line-clamp-6 px-3 pb-2 pl-9 text-sm whitespace-pre-wrap wrap-anywhere">{author !== null && <b className="mr-1 font-semibold text-dim">@{author}</b>}{body}</p>
     <div className="flex items-center gap-2 pr-2 pb-2 pl-9"><p className="min-w-0 flex-1 text-xs text-dim">{comments > 1 && pw.more(comments - 1)}</p>{send(place, () => Promise.resolve({ text: threadText(number, thread) }))}</div><div className="pl-6">{note}</div></li>;
 }
@@ -171,8 +172,8 @@ function CheckRow({ pc, check, number, to, log, first, times }: { pc: PcView; ch
   const { name, workflow, state, url, job_id } = check, { send, note } = useSend(to), has = state === "fail" && job_id !== null, [open, setOpen] = useState(first), [Icon, tint] = SIGNS[state], Turn = open ? ChevronDown : ChevronRight;
   const inside = <><Icon size={16} role="img" aria-label={w.check[state]} className={`flex-none ${tint}`} /><span className="min-w-0 flex-1 truncate text-left" title={name}>{workflow !== null && <span className="text-dim">{workflow} / </span>}{name}</span></>;
   return <li><div className="flex items-center text-sm">
-    {has ? <button type="button" aria-expanded={open} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 hover:bg-hover touch:min-h-11" onClick={() => setOpen(!open)}>{inside}<Turn size={14} aria-hidden className="flex-none text-dim" /></button> : <span className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3">{inside}</span>}
-    {url && <a href={url} target="_blank" rel="noreferrer" className={`${TOOL} text-dim`} aria-label={`${w.onGitHub}: ${name}`} title={w.onGitHub}><ExternalLink size={14} /></a>}
+    {has ? <button type="button" {...use("pull_unfold")} aria-expanded={open} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 hover:bg-hover touch:min-h-11" onClick={() => setOpen(!open)}>{inside}<Turn size={14} aria-hidden className="flex-none text-dim" /></button> : <span className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3">{inside}</span>}
+    {url && <a {...use("pull_on_github")} href={url} target="_blank" rel="noreferrer" className={`${TOOL} text-dim`} aria-label={`${w.onGitHub}: ${name}`} title={w.onGitHub}><ExternalLink size={14} /></a>}
     {state === "fail" && <span className="flex-none py-1 pr-2">{send(name, async () => { const text = job_id === null ? null : await readLog(pc, log(job_id)); return { text: checkText(number, check, text), lacks: job_id !== null && text === null }; })}</span>}
   </div><div className="pl-6">{note}</div>{has && open && <Log pc={pc} sub={log(job_id)} name={name} times={times} />}</li>;
 }
@@ -247,8 +248,8 @@ export function PullWindow({ pcs, drafts, asked: { of, url }, onClose }: { pcs: 
   const show = (next: One | null): void => { setTimes(0); setStands("open"); choose(next); };
   return <Window wide title={one ? w.one(one.number) : [t.pullRequests, workspace ? workspace.name : pcs.length > 1 && pc.name].filter(Boolean).join(" · ")} onClose={onClose}
     before={chosen && <Within onBack={() => show(null)} />}
-    tools={(one || !all) && <button type="button" className={`${TOOL} text-dim`} aria-label={w.again} title={w.again} onClick={() => setTimes(times + 1)}><RefreshCw size={16} /></button>}
-    foot={one && <>{/^https?:\/\//.test(one.url) && <a className={BTN} href={one.url} target="_blank" rel="noreferrer">{w.onGitHub}<ExternalLink size={14} aria-hidden /></a>}{one.pane !== undefined && <Leads to={linkTo(pc, one.pane)} className={BTN_PRIMARY}>{w.worktree}</Leads>}{one.starts && stands === "open" && canBegin(pcs, pc) && <Starts pc={pc} url={one.url} className={BTN_PRIMARY} />}</>}>
+    tools={(one || !all) && <button type="button" {...use("pull_reload")} className={`${TOOL} text-dim`} aria-label={w.again} title={w.again} onClick={() => setTimes(times + 1)}><RefreshCw size={16} /></button>}
+    foot={one && <>{/^https?:\/\//.test(one.url) && <a {...use("pull_on_github")} className={BTN} href={one.url} target="_blank" rel="noreferrer">{w.onGitHub}<ExternalLink size={14} aria-hidden /></a>}{one.pane !== undefined && <Leads to={linkTo(pc, one.pane)} className={BTN_PRIMARY}>{w.worktree}</Leads>}{one.starts && stands === "open" && canBegin(pcs, pc) && <Starts pc={pc} url={one.url} className={BTN_PRIMARY} />}</>}>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
       {one ? folder !== undefined ? <Detail key={one.url} {...{ pc, one, times, to }} again={() => setTimes((times) => times + 1)} onState={setStands} asks={{ ...from && { pane_id: todays(from) }, directory: folder }} /> : <Trouble why={{ code: null, message: "" }} /> : all ? <Rows all={all} pc={pc} onShow={show} /> : <All {...{ pc, times }} begins={canBegin(pcs, pc)} onShow={show} />}
     </div>

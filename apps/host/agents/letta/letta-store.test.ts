@@ -8,6 +8,7 @@ import { join } from "node:path";
 import * as herdr from "../../herdr/client.ts";
 import * as lettaStore from "./letta-store.ts";
 import { isLettaProcess, type LettaProcess, lettaBinding, paneLettaProcess, lettaInStartFolder, lettaLocalOwner, lettaRecordOwned, lettaOpenedSessions, lettaSessionOf, lettaTranscriptFor, lettaTranscriptHeld, lettaTranscriptPath, parseEnviron, resolveLettaTranscript } from "./letta-store.ts";
+import { itself } from "../../../../packages/agents/homes.fixture.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 
 // Recorded from letta-code 0.34.27 in an isolated herdr session (local backend, herdr's Letta
@@ -905,12 +906,7 @@ describe("Letta conversation binding", () => {
     const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async () => ({}) as never);
     const resolve = (target: HerdrPane) => resolveLettaTranscript(target, [target]);
     try {
-      // for a moment after a spawn /proc gives an empty command line and environment of the child, and it is then bound to nothing
-      const until = Date.now() + 4_000;
-      while (fs.existsSync("/proc/self/environ") && [child, movedIn].some(({ pid }) => ["cmdline", "environ"].some((file) => fs.readFileSync(`/proc/${pid}/${file}`).length === 0))) {
-        if (Date.now() > until) throw new Error("the spawned letta never showed its command line and environment");
-        await Bun.sleep(1);
-      }
+      for (const one of [child, movedIn]) itself(one);
       const bound = pane("w1:p1", "local-conv-1", project);
       const path = lettaTranscriptPath(join(config, "transcripts"), AGENT, "local-conv-1");
       expect(await resolve(bound)).toBeNull();

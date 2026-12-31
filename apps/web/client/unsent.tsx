@@ -11,6 +11,7 @@ import { uuid } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { linkTo, paneOf, questionIn } from "./pcs.ts";
 import { isTaken, leased, oldName, oldPane, recall, remember, SENDING, unsentIn } from "./remember.ts";
+import { use } from "./used.ts";
 import { screenAt } from "./way.ts";
 import { runOf } from "./run.ts";
 import { soon } from "./soon.ts";
@@ -159,11 +160,11 @@ export function Unsent({ pcs, here, drafts, onClose }: { pcs: readonly PcView[];
     <pre tabIndex={0} className={`max-h-60 overflow-auto rounded-md bg-well px-3 py-2 text-sm whitespace-pre-wrap text-text wrap-anywhere ${text.kind === "line" || text.kind === "held" ? "font-mono" : "font-sans"} ${back ? "opacity-50" : ""}`}>{text.text}</pre>
     {full === text.id && <p role="alert" className="text-blocked">{WORDS.full}</p>}
     <div className="flex flex-wrap gap-2">
-      {!back && text.gone && !isHere && its && takes(its) && <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={() => void put(text, its)}>{WORDS.there}</button>}
-      {!back && text.gone && here && takes(here) && <button type="button" className={isHere && at === 0 ? BTN_PRIMARY : BTN} disabled={busy} onClick={() => void put(text, here)}>{isHere ? WORDS.put : WORDS.here}</button>}
-      <button type="button" className={BTN} onClick={() => void copy(text.text).then((done) => { if (done) setCopied(text.id); })}>{copied === text.id ? t.copied : t.copy}</button>
+      {!back && text.gone && !isHere && its && takes(its) && <button type="button" {...use("unsent_send")} className={BTN_PRIMARY} disabled={busy} onClick={() => void put(text, its)}>{WORDS.there}</button>}
+      {!back && text.gone && here && takes(here) && <button type="button" {...use("unsent_send")} className={isHere && at === 0 ? BTN_PRIMARY : BTN} disabled={busy} onClick={() => void put(text, here)}>{isHere ? WORDS.put : WORDS.here}</button>}
+      <button type="button" {...use("unsent_copy")} className={BTN} onClick={() => void copy(text.text).then((done) => { if (done) setCopied(text.id); })}>{copied === text.id ? t.copied : t.copy}</button>
       {back ? <button type="button" className={BTN} onClick={() => { const kept = back(); setFull(kept ? undefined : text.id); if (kept) setOut((all) => all.filter((one) => one.text.id !== text.id)); }}>{WORDS.undo}</button>
-        : text.gone && <button type="button" className={BTN_GHOST} disabled={busy} onClick={() => void discard(text, at)}>{WORDS.discard}</button>}
+        : text.gone && <button type="button" {...use("unsent_discard")} className={BTN_GHOST} disabled={busy} onClick={() => void discard(text, at)}>{WORDS.discard}</button>}
     </div>
   </li>;
   const known = rows.map((one, at) => {

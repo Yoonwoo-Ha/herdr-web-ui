@@ -49,6 +49,8 @@ export interface Sent {
   draft?: string | undefined;
   /** Of a message: its conversation and the entry it was there, once the record had it. Somebody may take it back there later. */
   entry?: string;
+  /** Its terminal has shown it, or it was over as far as that told, when there was no record yet: only where that goes on without it is it missing then. */
+  shown?: true;
   /** A command: it opened a view of its own in the terminal. */
   opened?: true | undefined;
   /** Written where unsent texts are recovered, after its PC left the list. */
@@ -90,11 +92,11 @@ export const isOpen = ({ state }: Pick<Sent, "state">): boolean => state === "se
 export const isTrouble = ({ state, waits }: Sent): boolean => (state === "expired" && !waits) || state === "missing" || state === "gone" || state === "refused" || state === "unclear";
 /**
  * How much is known of a message, from nothing on: it is on its way, or the store has not said yet that it ended. It ran out of time.
- * Its words were kept for recovery, too. Its PC answered. It was delivered. The record goes on without it. This is its entry there.
+ * Its words were kept for recovery, too. Its PC answered. It was delivered. No record has it. Its terminal has shown it. The record goes on without it all the same. This is its entry there.
  * Only what says more is written over what stands, whatever a tab read before, and what is gone stays gone.
  */
-const says = ({ state, settled, left, entry }: Sent): number =>
-  settled === undefined ? 0 : entry !== undefined ? 6 : state === "missing" ? 5 : state === "delivered" ? 4 : state !== "expired" ? 3 : left ? 2 : 1;
+const says = ({ state, settled, left, entry, shown }: Sent): number =>
+  settled === undefined ? 0 : entry !== undefined ? 8 : state === "missing" ? (shown ? 7 : 5) : state === "delivered" ? (shown ? 6 : 4) : state !== "expired" ? 3 : left ? 2 : 1;
 /** The last answer given to `question` from this device. */
 export const answerTo = (sent: readonly Sent[], address: string, question: Question): Sent | undefined =>
   sent.filter((sent) => sent.address === address && sent.what.kind === "answer" && sent.what.question.id === question.id).pop();
@@ -238,8 +240,11 @@ export class Outbox {
     else if (taken()) await this.#erase(request);
   }
 
-  /** The record has it, as this `entry`; without one it goes on without the message. */
-  recorded({ request, settled }: Sent, entry?: string): void { void this.#settle(request, entry === undefined ? { state: "missing" } : { state: "delivered", entry, settled: settled! }); }
+  /** The record has it, as this `entry`; without one it goes on without the message, wherever that was said. */
+  recorded({ request, settled, what }: Sent, entry?: string): void { void this.#settle(request, entry === undefined ? { state: "missing", what } : { state: "delivered", entry, settled: settled! }); }
+
+  /** It is over as far as its terminal tells, also where it was called missing before. */
+  showed({ request, settled }: Sent): void { void this.#settle(request, { state: "delivered", shown: true, settled: settled! }); }
 
   /** For when a connection is there again: whatever waits tries at once. */
   wake(): void { for (const go of [...this.#wake]) go(); }

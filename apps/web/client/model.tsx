@@ -6,7 +6,7 @@ import { later } from "./later.ts";
 import { act, stopOf, uuid } from "./outbox.ts";
 import { Mark } from "./parts.tsx";
 import { settingsVersion } from "./settings.ts";
-import { shows } from "./used.ts";
+import { shows, use } from "./used.ts";
 import { t } from "./chat/words.ts";
 
 const usePicker = later(() => import("./picker.tsx")), useRing = later(() => import("./ring.tsx"));
@@ -134,7 +134,7 @@ export function ModelPill({ control, pane }: { control: ModelControl; pane: Pane
     </span>{sign}</>;
   if (!program) return <span className={pill}><span className={`min-w-3.5 ${WORDS}`} role="group" aria-label={t.modelAndEffort}>{inside}</span>{stands}</span>;
   return <span className={pill}>
-    <button ref={button} type="button" {...shows("model_picker")} className={`group relative -ml-3 min-w-6.5 rounded-full pl-3 @max-[24rem]:-ml-2.5 @max-[24rem]:pl-2.5 ${stands ? "" : "-mr-3 pr-3 @max-[24rem]:-mr-2.5 @max-[24rem]:pr-2.5"} ${WORDS} touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.25 aria-disabled:cursor-progress`} aria-haspopup="dialog" aria-expanded={open !== null} aria-disabled={changing !== null} title={says ?? t.changeModel} onClick={() => { if (!changing) look(open ? null : "model"); }}>
+    <button ref={button} type="button" {...use("model_open")} {...shows("model_picker")} className={`group relative -ml-3 min-w-6.5 rounded-full pl-3 @max-[24rem]:-ml-2.5 @max-[24rem]:pl-2.5 ${stands ? "" : "-mr-3 pr-3 @max-[24rem]:-mr-2.5 @max-[24rem]:pr-2.5"} ${WORDS} touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.25 aria-disabled:cursor-progress`} aria-haspopup="dialog" aria-expanded={open !== null} aria-disabled={changing !== null} title={says ?? t.changeModel} onClick={() => { if (!changing) look(open ? null : "model"); }}>
       {inside}
       <span className="sr-only" role="status">{changing && says}</span>
     </button>

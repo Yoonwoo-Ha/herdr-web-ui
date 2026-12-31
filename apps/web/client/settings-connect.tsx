@@ -5,6 +5,7 @@ import { SMALL } from "./parts.tsx";
 import { recall, remember } from "./remember.ts";
 import { dw } from "./settings-devices-words.ts";
 import { BTN, BTN_PRIMARY, readError } from "./settings-parts.tsx";
+import { use } from "./used.ts";
 import { ACCOUNT, fetch, SERVED } from "./way.ts";
 import { language, t } from "./words.ts";
 
@@ -87,7 +88,7 @@ export function useAccess(at: string, watched: boolean, isLive = true): [Access 
 
 export function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false), label = copied ? dw.devices.copied : t.copy;
-  return <p className="flex max-w-full items-center gap-1 self-stretch rounded-md border border-hair bg-well py-0.5 pr-0.5 pl-3"><code className="min-w-0 flex-1 font-mono text-xs text-strong wrap-anywhere">{text}</code><button type="button" className={SMALL} aria-label={label} title={label} onClick={() => void copy(text).then(setCopied)}><Copy size={14} aria-hidden="true" /></button></p>;
+  return <p className="flex max-w-full items-center gap-1 self-stretch rounded-md border border-hair bg-well py-0.5 pr-0.5 pl-3"><code className="min-w-0 flex-1 font-mono text-xs text-strong wrap-anywhere">{text}</code><button type="button" {...use("connect_copy_link")} className={SMALL} aria-label={label} title={label} onClick={() => void copy(text).then(setCopied)}><Copy size={14} aria-hidden="true" /></button></p>;
 }
 
 /** The step that Tailscale still needs, each a press: to get it, to turn it on, and to have it open this PC to the devices of its login. The command shows only where it refused that. */
@@ -104,12 +105,12 @@ export function TailscaleStep({ at, access, onAccess }: { at: string; access: Ac
     } catch { failed(); } finally { setBusy(false); }
   };
   const line = (text: string): ReactNode => <p className="text-xs text-dim">{text}</p>;
-  if (state === "missing") return <>{line(dw.devices.noTailscale)}<a className={BTN} href={`https://tailscale.com/download${({ darwin: "/mac", win32: "/windows", linux: "/linux" } as Record<string, string>)[platform] ?? ""}`} target="_blank" rel="noreferrer">{dw.devices.getTailscale}</a></>;
-  if (state === "stopped") return noApp || (platform !== "darwin" && platform !== "win32") ? line(dw.devices.tailscaleOff) : <>{line(dw.devices.tailscaleStopped)}<button type="button" className={BTN} disabled={busy} onClick={() => void press("open")}>{dw.devices.openTailscale}</button></>;
+  if (state === "missing") return <>{line(dw.devices.noTailscale)}<a {...use("connect_tailscale")} className={BTN} href={`https://tailscale.com/download${({ darwin: "/mac", win32: "/windows", linux: "/linux" } as Record<string, string>)[platform] ?? ""}`} target="_blank" rel="noreferrer">{dw.devices.getTailscale}</a></>;
+  if (state === "stopped") return noApp || (platform !== "darwin" && platform !== "win32") ? line(dw.devices.tailscaleOff) : <>{line(dw.devices.tailscaleStopped)}<button type="button" {...use("connect_tailscale")} className={BTN} disabled={busy} onClick={() => void press("open")}>{dw.devices.openTailscale}</button></>;
   if (!command) return line(dw.devices.tailscaleUnknown);
   return <>
     {line(dw.devices.tailscaleUnserved)}
-    <button type="button" className={BTN} disabled={busy} onClick={() => void press("serve")}>{busy ? dw.devices.serving : dw.devices.serve}</button>
+    <button type="button" {...use("connect_tailscale")} className={BTN} disabled={busy} onClick={() => void press("serve")}>{busy ? dw.devices.serving : dw.devices.serve}</button>
     {refused?.unknown && <p role="alert" className="text-xs text-blocked">{dw.devices.tailscaleOwner}</p>}
     {refused && !refused.unknown && <>
       <p role="alert" className="text-xs text-blocked">{dw.devices.serveRefused}</p><Command text={command} />
@@ -137,13 +138,13 @@ export function passProblem({ phase, pass }: Pick<RelayStatus, "phase" | "pass">
 /** The relay for a phone, in the words of today's guide: what it is for and what it closes stand here before anything is turned on. `children`: its QR code, once it is on. */
 export function RelayWay({ relay, first, closesGate, only, busy, failed, turnOn, children }: { relay: RelayStatus; /** Nothing else leads here: it is what to press. */ first: boolean; closesGate: boolean; only: boolean; busy: boolean; failed: string | null; turnOn: () => void; children: ReactNode }) {
   const isOff = relay.phase === "off" && relay.blocked === null, pass = passProblem(relay);
-  const press = (Icon: typeof Smartphone, text: string): ReactNode => <button type="button" className={first ? BTN_PRIMARY : BTN} disabled={busy} onClick={turnOn}><Icon size={15} aria-hidden="true" />{text}</button>;
+  const press = (Icon: typeof Smartphone, text: string): ReactNode => <button type="button" {...use("connect_relay")} className={first ? BTN_PRIMARY : BTN} disabled={busy} onClick={turnOn}><Icon size={15} aria-hidden="true" />{text}</button>;
   return <>
     {isOff && relay.error === null && <><p className="text-sm text-strong">{dw.devices.reach}</p>{closesGate && <p className="text-xs text-dim">{dw.devices.gateNote}</p>}{press(Smartphone, dw.devices.turnOn)}</>}
     {isOff && relay.error !== null && <><p role="alert" className="text-xs text-blocked">{dw.devices.notOn(relay.error)}</p>{press(RotateCw, dw.github.retry)}</>}
     {isOff && failed !== null && failed !== relay.error && <p role="alert" className="text-xs text-blocked">{failed}</p>}
     {relay.phase === "online" && relay.blocked === null ? <>{pass === "not_listed" && <p role="alert" className="text-xs text-blocked">{dw.devices.relayPass.not_listed}</p>}{children}</> : !isOff && <p role="status" className="flex items-center gap-2 text-xs text-dim">{relay.phase === "connecting" && <LoaderCircle size={14} className="flex-none animate-spin text-accent" aria-hidden="true" />}<span className="min-w-0 wrap-anywhere">{relayText(relay)}</span></p>}
-    {pass !== null && pass !== "ok" && pass !== "unavailable" && <a className={BTN} href={ACCOUNT}>{pass === "limit" ? dw.account.manage : dw.account.signIn}</a>}
+    {pass !== null && pass !== "ok" && pass !== "unavailable" && <a {...use("connect_account")} className={BTN} href={ACCOUNT}>{pass === "limit" ? dw.account.manage : dw.account.signIn}</a>}
     {only && relay.blocked === null && <OnlyRelay />}
   </>;
 }

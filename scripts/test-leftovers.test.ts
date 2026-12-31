@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { itself } from "../packages/agents/homes.fixture.ts";
 import { collectOutput, endLeftovers, fileExit, findLeftovers, findLeftoversIn, leftoverReport, parseStat, RUN_TOKEN, type Leftover } from "./test-leftovers.ts";
 
 // no process group has this number: Linux pids stop at 2^22
@@ -11,24 +12,14 @@ afterEach(() => {
   for (const child of started.splice(0)) child.kill("SIGKILL");
 });
 
-/**
- * A detached `sleep 30`, once it is one: until its exec, the forked child still shows this process's command and
- * environment, so a look before then would not find the token it is given.
- */
-async function detachedSleep(token: string | null): Promise<Bun.Subprocess> {
+/** A detached `sleep 30`, once it is one: a look before then would not find the token it is given. */
+function detachedSleep(token: string | null): Bun.Subprocess {
   const env: Record<string, string | undefined> = { ...process.env };
   delete env[RUN_TOKEN];
   if (token !== null) env[RUN_TOKEN] = token;
   const child = Bun.spawn(["sleep", "30"], { env, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   started.push(child);
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    let command = "";
-    try { command = readFileSync(`/proc/${child.pid}/cmdline`, "utf8"); } catch {}
-    if (command === "sleep\u000030\u0000") return child;
-    await Bun.sleep(10);
-  }
-  throw new Error(`pid ${child.pid} did not become sleep 30 within 5 s`);
+  return itself(child);
 }
 
 const pids = (list: readonly { pid: number }[] | null | undefined) => (list ?? []).map(({ pid }) => pid);
@@ -44,7 +35,7 @@ describe("parseStat", () => {
 describe.skipIf(process.platform !== "linux")("on Linux", () => {
   it("finds a detached child, which left the group, by the run's token and names its pid and command", async () => {
     const token = `leftovers-test-${crypto.randomUUID()}`;
-    const child = await detachedSleep(token);
+    const child = detachedSleep(token);
     expect((await findLeftovers(NO_GROUP, token))?.found).toEqual([{ pid: child.pid, command: "sleep 30", started: expect.any(String), inGroup: false }]);
   });
 
@@ -63,25 +54,25 @@ describe.skipIf(process.platform !== "linux")("on Linux", () => {
   });
 
   it("passes over a process that neither is in the group nor carries the token", async () => {
-    const child = await detachedSleep(null);
+    const child = detachedSleep(null);
     expect(pids((await findLeftovers(NO_GROUP, `leftovers-test-${crypto.randomUUID()}`))?.found)).not.toContain(child.pid);
   });
 
   it("passes over the processes it is told to, such as the group's anchor", async () => {
-    const child = await detachedSleep(null);
+    const child = detachedSleep(null);
     const token = `leftovers-test-${crypto.randomUUID()}`;
     expect(pids((await findLeftovers(child.pid, token, [process.pid, child.pid]))?.found)).toEqual([]);
     expect(pids((await findLeftovers(child.pid, token))?.found)).toEqual([child.pid]);
   });
 
   it("finds a process of the group with no token", async () => {
-    const child = await detachedSleep(null);
+    const child = detachedSleep(null);
     expect((await findLeftovers(child.pid, `leftovers-test-${crypto.randomUUID()}`))?.found).toEqual([{ pid: child.pid, command: "sleep 30", started: expect.any(String), inGroup: true }]);
   });
 
   it("ends what is still running after the grace and reports it", async () => {
     const token = `leftovers-test-${crypto.randomUUID()}`;
-    const child = await detachedSleep(token);
+    const child = detachedSleep(token);
     const { left, unknown } = await endLeftovers(NO_GROUP, token, 0);
     expect([pids(left), unknown]).toEqual([[child.pid], false]);
     await child.exited;
@@ -93,7 +84,7 @@ describe.skipIf(process.platform !== "linux")("on Linux", () => {
   // child is alive when the grace starts and ends while it runs: a grace that did not look again would report it
   it("does not report a process that ends by itself within the grace", async () => {
     const token = `leftovers-test-${crypto.randomUUID()}`;
-    const child = await detachedSleep(token);
+    const child = detachedSleep(token);
     const ending = endLeftovers(NO_GROUP, token, 30_000);
     child.kill("SIGTERM");
     expect(await ending).toEqual({ left: [], unknown: false });

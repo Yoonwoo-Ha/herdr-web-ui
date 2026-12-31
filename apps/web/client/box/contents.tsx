@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { use } from "../used.ts";
 import type { Heading } from "./reading.ts";
 import { t } from "./words.ts";
 
@@ -30,6 +31,6 @@ export function Contents({ headings, scroller, drawn, goTo }: { headings: readon
     if (row) list.current!.scrollTop = row.offsetTop - (list.current!.clientHeight - row.offsetHeight) / 2;
   }, [now]);
   return <nav ref={list} aria-label={t.contents} className="relative w-56 flex-none overflow-y-auto overscroll-contain border-l border-hair px-2 py-3 text-sm"><ol>{headings.map(({ at, depth, text }) => <li key={at}>
-    <button type="button" className="min-h-7 w-full rounded-md py-1 pr-2 text-left leading-snug text-dim wrap-anywhere hover:bg-hover aria-[current]:bg-row aria-[current]:text-strong touch:min-h-11" style={{ paddingLeft: `${.5 + depth * .75}rem` }} aria-current={at === now ? "location" : undefined}
+    <button type="button" {...use("file_contents")} className="min-h-7 w-full rounded-md py-1 pr-2 text-left leading-snug text-dim wrap-anywhere hover:bg-hover aria-[current]:bg-row aria-[current]:text-strong touch:min-h-11" style={{ paddingLeft: `${.5 + depth * .75}rem` }} aria-current={at === now ? "location" : undefined}
       onClick={() => { goTo(at); pressed.current = { at, top: scroller.current!.scrollTop, of: headings }; setNow(at); }}>{text}</button></li>)}</ol></nav>;
 }

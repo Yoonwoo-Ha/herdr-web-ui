@@ -21,6 +21,12 @@
     "label": "Reject",
     "detail": null
    }
+  ],
+  "under": {
+   "2": "Shows first what that allows"
+  },
+  "ours": [
+   "Shows first what that allows"
   ]
  },
  "input": null,

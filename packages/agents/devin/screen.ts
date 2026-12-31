@@ -153,7 +153,7 @@ function allows(block: readonly string[], head: readonly string[], columns: numb
   if (!/^Allow\b/.test(rows[0]!) || !others.every(({ label }) => /^(?:Accept edits mode|Bypass mode|Deny)$/.test(label))) return null;
   const [label, note] = scope ? [`Allow: ${scope[2]}`, scope[3]] : apart(rows[0]!), first = isScoped ? SCOPES.map(([, label], at) => ({ label, more: at > 0 && scope[3] ? [scope[3]] : [] })) : [{ label, more: note ? [note] : [] }];
   return {
-    ...on, asked: { text, about: commandIn(told, columns) ?? (dedented(told.filter((line) => line.trim()).length > 0 ? told : [""]).trimEnd() || null), ...cut && { cut }, many: false, write: false, options: optionsOf([...first, ...others]) },
+    ...on, asked: { text, ...isScoped && { ours: SCOPES.map(([, label]) => label) }, about: commandIn(told, columns) ?? (dedented(told.filter((line) => line.trim()).length > 0 ? told : [""]).trimEnd() || null), ...cut && { cut }, many: false, write: false, options: optionsOf([...first, ...others]) },
     // the rows under the first are reached by the pointer alone
     keys: [...first.map((_, at) => isScoped ? String(at + 1) : null), ...others.map(() => null)], cursor: isScoped && cursor > 0 ? cursor + SCOPES.length - 1 : cursor,
   };

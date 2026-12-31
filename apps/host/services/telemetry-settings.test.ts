@@ -2,11 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
-import { NOTICE_VERSION, SETTINGS_LIST } from "../../../packages/protocol/telemetry-notice.ts";
-import type { TelemetrySettingsReading, TelemetrySettingsUse } from "../../../packages/protocol/telemetry-settings.ts";
+import { NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
+import { LIST, SETTINGS } from "../../../packages/wire/counted.ts";
+import { MAX_SETTINGS_BYTES, telemetrySettingsSide, type TelemetrySettingsReading, type TelemetrySettingsSide, type TelemetrySettingsUse } from "../../../packages/protocol/telemetry-settings.ts";
 import { COUNTS_LATE_DAYS } from "../../../packages/protocol/telemetry.ts";
-import { emptyLedger, readSettings, savedLedger, settingsMessage, type SettingsLedger } from "./telemetry-settings.ts";
-import { handleTelemetryRequest, Telemetry } from "./telemetry.ts";
+import { changedOnDevice, changedShared, COUNTED_SETTINGS, emptyLedger, isSharedSetting, readSettings, savedLedger, SETTING_NAMES, settingsMessage, settingsOfList, type SettingsLedger } from "./telemetry-settings.ts";
+import { Telemetry } from "./telemetry.ts";
 
 const newDir = tempFolders("telemetry-settings-");
 afterEach(newDir.removeAll);
@@ -18,10 +19,26 @@ const A = "a".repeat(32);
 const B = "b".repeat(32);
 type Changed = TelemetrySettingsReading["changed"];
 const reading = (changed: Changed, more: Partial<TelemetrySettingsReading> = {}): TelemetrySettingsReading =>
-  ({ list: SETTINGS_LIST, device: A, kind: "computer", opened: true, changed, generation: 0, ...more });
+  ({ list: LIST, device: A, kind: "computer", changed, generation: 0, ...more });
+
+describe("the settings that are counted", () => {
+  test("are a device's or this PC's, and never both", () => {
+    expect(Object.keys(SETTINGS).filter(isSharedSetting)).toEqual([]);
+    expect([settingsOfList(0), settingsOfList(LIST)]).toEqual([[], SETTING_NAMES]);
+  });
+
+  test("the receiver takes each with each of its words, and all of them on both kinds of device in one message", () => {
+    const longest = (words: readonly string[]) => [...words].sort((a, b) => b.length - a.length)[0];
+    for (const name of SETTING_NAMES) for (const word of COUNTED_SETTINGS[name]) expect(telemetrySettingsSide({ list: LIST, opened: "under_3", states: { [name]: "new" }, values: { [name]: word }, before: [name] })).toMatchObject({ values: { [name]: word } });
+    const full: TelemetrySettingsSide = { list: 9999, opened: "7_or_more", states: Object.fromEntries(SETTING_NAMES.map((name) => [name, "gave_up"])), values: Object.fromEntries(SETTING_NAMES.flatMap((name) => { const word = longest(COUNTED_SETTINGS[name]); return word === undefined ? [] : [[name, word]]; })), before: [...SETTING_NAMES] };
+    expect(telemetrySettingsSide(full)).toEqual(full);
+    // past this the limit has to grow, and the Worker with it, before a setting is added
+    expect(JSON.stringify({ event: "settings", day: "2026-10-07", install_id: crypto.randomUUID(), version: "1000.1000.1000-rc.123456789012345678", phone: full, computer: full }).length).toBeLessThan(MAX_SETTINGS_BYTES * 0.9);
+  });
+});
 
 describe("where a setting stands", () => {
-  /** opens the app with `changed` on each day from `from` up to `to` */
+  /** looks at Ovis with `changed` on each day from `from` up to `to` */
   function live(ledger: SettingsLedger, changed: Changed, from: number, to: number, more: Partial<TelemetrySettingsReading> = {}): void {
     for (let index = from; index <= to; index++) readSettings(ledger, reading(changed, more), dayOf(index), "0.6.0");
   }
@@ -30,10 +47,10 @@ describe("where a setting stands", () => {
   test("a setting never changed is not in the message, and a kind of device never opened is null", () => {
     const ledger = emptyLedger();
     live(ledger, {}, 0, 9);
-    expect(stands(ledger, 9)).toEqual({ event: "settings", day: dayOf(9), install_id: "id", version: "0.6.0", phone: null, computer: { list: SETTINGS_LIST, opened: "7_or_more", states: {}, values: {}, before: [] } });
+    expect(stands(ledger, 9)).toEqual({ event: "settings", day: dayOf(9), install_id: "id", version: "0.6.0", phone: null, computer: { list: LIST, opened: "7_or_more", states: {}, values: {}, before: [] } });
   });
 
-  test("is new until the app was opened with it on 7 days, and kept from then on", () => {
+  test("is new until Ovis was looked at with it on 7 days, and kept from then on", () => {
     const ledger = emptyLedger();
     live(ledger, {}, 0, 0);
     live(ledger, { chatWidth: "wide" }, 1, 6);
@@ -57,15 +74,13 @@ describe("where a setting stands", () => {
     expect(stands(gone, 4).computer?.states).toEqual({ wrapCode: "gave_up" });
   });
 
-  test("counts a day once, and only when the app was opened with the value", () => {
+  test("counts a day once, however often it is told, and the one it was changed on with the others", () => {
     const ledger = emptyLedger();
     live(ledger, {}, 0, 0);
-    // changed in an open app, day after day, and never opened with it
-    for (let index = 1; index <= 9; index++) readSettings(ledger, reading({ wrapCode: null }, { opened: false }), dayOf(index), "0.6.0");
-    // opened with it many times on one day
-    for (let times = 0; times < 9; times++) live(ledger, { diffStyle: "split" }, 10, 10);
-    expect(stands(ledger, 10).computer?.states).toEqual({ wrapCode: "tried", diffStyle: "new" });
-    expect(ledger.devices[0]?.entries).toMatchObject({ wrapCode: { days: 0 }, diffStyle: { days: 1 } });
+    for (let times = 0; times < 9; times++) live(ledger, { diffStyle: null }, 0, 0);
+    expect(ledger.devices[0]?.entries).toMatchObject({ diffStyle: { days: 1, before: false } });
+    live(ledger, { diffStyle: null }, 1, 6);
+    expect(stands(ledger, 6).computer).toMatchObject({ opened: "7_or_more", states: { diffStyle: "kept" }, before: [] });
   });
 
   test("a value that became another away from the default goes on, with the last word", () => {
@@ -114,13 +129,12 @@ describe("where a setting stands", () => {
     expect(stands(ledger, 7).computer?.states).toEqual({ theme: "kept", chatWidth: "new" });
   });
 
-  test("a setting that a new list counts anew starts over, and one the page's list does not have stays out", () => {
+  test("a setting that a new list counts for the first time was changed before, as far as anybody knows", () => {
     const ledger = emptyLedger();
-    live(ledger, { fileOpen: null, wrapCode: null }, 0, 7, { list: 1 });
-    expect(stands(ledger, 7).computer).toMatchObject({ list: 1, states: { wrapCode: "kept" } });
-    expect(stands(ledger, 7).computer?.states).not.toHaveProperty("fileOpen");
-    live(ledger, { fileOpen: null, wrapCode: null }, 8, 8, { list: 2 });
-    expect(stands(ledger, 8).computer).toMatchObject({ list: 2, states: { wrapCode: "kept", fileOpen: "new" }, before: ["fileOpen", "wrapCode"] });
+    live(ledger, { wrapCode: null }, 0, 7, { list: 0 });
+    expect(stands(ledger, 7).computer).toMatchObject({ list: 0, states: {} });
+    live(ledger, { wrapCode: null }, 8, 8);
+    expect(stands(ledger, 8).computer).toMatchObject({ list: LIST, states: { wrapCode: "new" }, before: ["wrapCode"] });
   });
 
   test("a device not seen for 30 days is forgotten, and private windows do not pile up", () => {
@@ -133,17 +147,12 @@ describe("where a setting stands", () => {
     expect(ledger.devices).toHaveLength(32);
   });
 
-  test("a device that only tells its settings, as a tab that reloads by itself does, was not opened", () => {
+  test("a kind of device that nobody looked at for 30 days says nothing any more", () => {
     const ledger = emptyLedger();
     live(ledger, { wrapCode: null }, 0, 7);
-    live(ledger, { wrapCode: null }, 8, 40, { opened: false });
-    expect(stands(ledger, 37).computer?.states).toEqual({ wrapCode: "kept" });
-    expect(stands(ledger, 40)).toMatchObject({ phone: null, computer: null });
-    // and one that was never opened is not there, though what it had already is remembered for when it is
-    live(ledger, { diffStyle: null }, 40, 40, { opened: false, device: B, kind: "phone" });
-    expect(stands(ledger, 40).phone).toBeNull();
-    live(ledger, { diffStyle: null }, 41, 41, { device: B, kind: "phone" });
-    expect(stands(ledger, 41).phone).toMatchObject({ opened: "under_3", states: { diffStyle: "new" }, before: ["diffStyle"] });
+    live(ledger, { diffStyle: null }, 8, 37, { device: B, kind: "phone" });
+    expect(stands(ledger, 37)).toMatchObject({ computer: { states: { wrapCode: "kept" } }, phone: { states: { diffStyle: "kept" }, before: ["diffStyle"] } });
+    expect(stands(ledger, 38).computer).toBeNull();
   });
 
   test("the file gives back what was kept, without what is not one of its fields", () => {
@@ -176,7 +185,7 @@ function pc(options: { status?: (path: string) => number; env?: Record<string, s
     }) as unknown as typeof fetch,
   });
   if (options.seen !== false) telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION });
-  const tell = (changed: Changed, more: Partial<TelemetrySettingsReading> = {}) => telemetry.change({ settings_reading: reading(changed, { generation: telemetry.status().counts_generation!, ...more }) });
+  const tell = (changed: Changed, more: Partial<TelemetrySettingsReading> = {}) => telemetry.tallySettings(reading(changed, { generation: telemetry.status().counts_generation!, ...more }));
   /** a visit, which is what a finished day waits for */
   const visit = async () => { await telemetry.active([]); await telemetry["countsSending"]; await telemetry["settingsSending"]; };
   const settings = () => sent.filter(({ path }) => path === "/v1/settings").map(({ body }) => body as TelemetrySettingsUse);
@@ -200,13 +209,13 @@ describe("the settings message", () => {
     await visit();
     expect(settings()).toEqual([{
       event: "settings", day: dayOf(0), install_id: telemetry.status().active.install_id, version: "0.6.0", phone: null,
-      computer: { list: SETTINGS_LIST, opened: "under_3", states: { theme: "new" }, values: { theme: "light" }, before: ["theme"] },
+      computer: { list: LIST, opened: "under_3", states: { theme: "new" }, values: { theme: "light" }, before: ["theme"] },
     }]);
   });
 
   test("What is sent shows it before it goes, with today's settings", () => {
     const { telemetry, tell } = pc();
-    expect(telemetry.status()).toMatchObject({ settings_list: SETTINGS_LIST, settings_use: { event: "settings", phone: null, computer: null } });
+    expect(telemetry.status()).toMatchObject({ settings_use: { event: "settings", phone: null, computer: null } });
     tell({ chatWidth: "wide" }, { kind: "phone" });
     expect(telemetry.status().settings_use).toMatchObject({ day: dayOf(0), phone: { states: { chatWidth: "new" }, values: { chatWidth: "wide" } }, computer: null });
   });
@@ -231,21 +240,6 @@ describe("the settings message", () => {
     clock.now += DAY_MS;
     await visit();
     expect(settings().map(({ day, computer }) => [day, computer?.states])).toEqual([[dayOf(1), { wrapCode: "new" }]]);
-  });
-
-  test("a day on which the app was opened nowhere sends nothing, and leaves what is owed", async () => {
-    let known = false;
-    const { clock, tell, visit, settings } = pc({ status: (path) => path === "/v1/settings" && !known ? 404 : 204 });
-    tell({ wrapCode: null }, { opened: false });
-    clock.now += DAY_MS;
-    await visit();
-    expect(settings()).toEqual([]);
-    tell({ wrapCode: null });
-    clock.now += DAY_MS;
-    await visit();
-    known = true;
-    await visit();
-    expect(settings().map(({ day }) => day)).toEqual([dayOf(1), dayOf(1)]);
   });
 
   test("a receiver that does not know it keeps the counts coming, and it is tried again until it is too old", async () => {
@@ -279,7 +273,7 @@ describe("the settings message", () => {
     blocked.tell({ theme: "light" });
     expect(blocked.saved()["settings_use"]).toBeNull();
     const { telemetry, tell, saved } = pc();
-    tell({ theme: "light" }, { list: SETTINGS_LIST + 1 });
+    tell({ theme: "light" }, { list: LIST + 1 });
     expect(saved()["settings_use"]).toBeNull();
     const generation = telemetry.status().counts_generation!;
     tell({ theme: "light" });
@@ -306,19 +300,26 @@ describe("the settings message", () => {
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...kept, notice_version: NOTICE_VERSION - 1 }));
     expect(pc({ stateDir, seen: false }).saved()["settings_use"] ?? null).toBeNull();
   });
+});
 
-  test("the request takes a reading and refuses what is not one", async () => {
-    const { telemetry, saved } = pc();
-    const post = (body: unknown) => handleTelemetryRequest(new Request("http://localhost/api/telemetry", {
-      method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify(body),
-    }), telemetry);
-    const good = reading({ theme: "light" }, { generation: telemetry.status().counts_generation! });
-    for (const bad of [{ ...good, device: "my phone" }, { ...good, kind: "watch" }, { ...good, changed: [] }, { ...good, when: "10:00" }, { ...good, generation: -1 }]) {
-      expect((await post({ settings_reading: bad }))?.status).toBe(400);
-    }
-    expect(saved()["settings_use"]).toBeNull();
-    expect((await post({ settings_reading: { ...good, changed: { theme: "light", chatWidth: "typed by me", secret: "x" } } }))?.status).toBe(200);
-    expect(JSON.stringify(saved())).not.toMatch(/typed by me|secret/);
-    expect(telemetry.status().settings_use?.computer?.states).toEqual({ theme: "new", chatWidth: "new" });
+describe("what is told of a setting", () => {
+  const secret = "Kim-secret-9000";
+  test("one that all devices share only where it is not as it came, with a word where that is one of the fixed ones", () => {
+    expect(changedShared({})).toEqual({});
+    // what an Ovis writes down for whoever chose nothing
+    expect(changedShared({
+      theme: "system", palette: "amber", darkTheme: "codex", lightTheme: "codex", language: "system", customThemes: { themes: [], dark: null, light: null }, quickReplies: ["continue", "yes", "no", "commit and push", "retry"], showThinking: false,
+      agentPermissions: { gemini: "" }, agentModels: { pi: { model: "", effort: "" } }, usageSource: "*", usageOrder: [], claudeLaunchModel: "", claudeLaunchMode: "default", piApprovals: true, keepAwake: true, autoWorktreeNames: true,
+    })).toEqual({});
+    expect(changedShared({ theme: "light", darkTheme: "tokyo-night", language: "ko", usageSort: "used", claudeLaunchEffort: "max", showUsage: true, keepAwake: false, usageSource: "" }))
+      .toEqual({ theme: "light", darkTheme: "tokyo-night", language: "ko", usageSort: "used", claudeLaunchEffort: "max", showUsage: null, keepAwake: null, usageSource: "this_pc" });
+  });
+
+  test("nothing somebody typed, no name and no PC leaves as a word", () => {
+    const told = { ...changedShared({ theme: secret, customThemes: { themes: [{ id: secret }], dark: secret, light: null }, quickReplies: [secret], claudeLaunchModel: secret, agentModels: { pi: { model: secret } }, usageSource: secret, usageOrder: [secret], usageHidden: [secret], agentGroupNames: [secret], pinnedTabs: [secret] }),
+      ...changedOnDevice("a".repeat(32), { chatWidth: secret, uiFontFamily: secret, [secret]: "x", theme: "dark" }) };
+    expect(JSON.stringify(told)).not.toContain(secret);
+    expect(told).toEqual({ agentGroupNames: null, agentModels: null, chatWidth: null, claudeLaunchModel: null, customThemes: null, quickReplies: null, theme: null, uiFontFamily: null, usageHidden: null, usageOrder: null, usageSource: "one_pc" });
+    expect(changedOnDevice("my phone", { chatWidth: "wide" })).toBeNull();
   });
 });

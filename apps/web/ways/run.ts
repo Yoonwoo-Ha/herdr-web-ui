@@ -100,7 +100,8 @@ async function walk(browser: Browser, way: Ways[string]): Promise<void> {
 let failed = 0, walked = 0;
 const began = performance.now();
 await Promise.all(browsers.map(async ({ engine, type, queue }) => {
-  const browser = await type.launch(engine === "chromium" && process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
+  // WebKit on Linux paints with the graphics card. Where there is none it makes each shader first, and the first pages of a new browser drew nothing for ten seconds
+  const browser = await type.launch(engine === "webkit" ? { env: { ...process.env, WEBKIT_SKIA_ENABLE_CPU_RENDERING: "1" } } : process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { name, way } = next, start = performance.now();

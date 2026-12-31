@@ -7,6 +7,7 @@ import { copy } from "./copy.ts";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isOn, shownOf } from "./pcs.ts";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { language } from "./words.ts";
 
@@ -160,15 +161,15 @@ function UpdateRow({ address, row }: { address: string; row: AgentUpdate }) {
         {row.state === "running" ? <span className="flex flex-none items-center gap-1.5 text-2xs text-dim"><Loader2 size={13} className="animate-spin" />{WORDS.updating}</span>
           : row.state === "waiting" ? <span className="flex flex-none items-center text-2xs text-dim">{WORDS.waiting}</span>
           : row.state === "done" ? <span className="flex flex-none items-center text-done" aria-label={row.installed}><Check size={15} strokeWidth={2.5} /></span>
-          : row.state === "failed" ? <button type="button" className={BTN} onClick={() => void runUpdate(address, row.id)}>{WORDS.again}</button>
-          : row.command || row.why ? null : <button type="button" className={BTN} onClick={() => void runUpdate(address, row.id)}>{WORDS.update}</button>}
+          : row.state === "failed" ? <button type="button" {...use("updates_run")} className={BTN} onClick={() => void runUpdate(address, row.id)}>{WORDS.again}</button>
+          : row.command || row.why ? null : <button type="button" {...use("updates_run")} className={BTN} onClick={() => void runUpdate(address, row.id)}>{WORDS.update}</button>}
       </div>
       {(row.command || row.why) && !isBusy(row.state) && row.state !== "done" && (
         <div className="mt-1.5 pl-7">
           {row.command ? (
             <div className="flex items-center gap-1.5 rounded-sm bg-key px-2 py-1">
               <code className="min-w-0 flex-1 truncate font-mono text-2xs text-text select-all" title={row.command}>{row.command}</code>
-              <button type="button" className="inline-flex h-5 flex-none items-center gap-1 rounded-xs px-1.5 text-2xs font-medium text-dim hover:bg-hover hover:text-strong touch:h-7" onClick={onCopy}>
+              <button type="button" {...use("updates_copy")} className="inline-flex h-5 flex-none items-center gap-1 rounded-xs px-1.5 text-2xs font-medium text-dim hover:bg-hover hover:text-strong touch:h-7" onClick={onCopy}>
                 {copied ? <Check size={11} className="text-done" /> : <Copy size={11} />}{copied ? WORDS.copied : WORDS.copy}
               </button>
             </div>
@@ -179,7 +180,7 @@ function UpdateRow({ address, row }: { address: string; row: AgentUpdate }) {
         <div className="mt-1.5 pl-7">
           <p className="text-2xs text-blocked">{localizeError(row.error)}</p>
           {row.tail && <>
-            <button type="button" aria-expanded={tailOpen} className="mt-1 inline-flex items-center gap-0.5 text-2xs font-medium text-dim hover:text-strong" onClick={() => setTailOpen((was) => !was)}>
+            <button type="button" {...use("updates_log")} aria-expanded={tailOpen} className="mt-1 inline-flex items-center gap-0.5 text-2xs font-medium text-dim hover:text-strong" onClick={() => setTailOpen((was) => !was)}>
               {tailOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}{tailOpen ? WORDS.hideLog : WORDS.showLog}
             </button>
             {tailOpen && <pre className="mt-1 max-h-28 overflow-auto rounded-sm bg-key p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-dim">{row.tail}</pre>}
@@ -194,7 +195,7 @@ function UpdatesBody({ groups, runnable, showHost }: { groups: readonly Group[];
   return <>
     <header className="flex flex-none items-center gap-2 border-b border-hair px-3 py-2.5">
       <Popover.Title className="min-w-0 flex-1 truncate text-sm/tight font-semibold tracking-tight text-strong">{WORDS.title}</Popover.Title>
-      {runnable.length >= 2 && <button type="button" className="inline-flex h-6 flex-none items-center rounded-sm bg-key px-2 text-xs font-medium text-strong hover:bg-hover touch:h-9 touch:px-3" onClick={() => runAll(runnable)}>{WORDS.updateAll}</button>}
+      {runnable.length >= 2 && <button type="button" {...use("updates_all")} className="inline-flex h-6 flex-none items-center rounded-sm bg-key px-2 text-xs font-medium text-strong hover:bg-hover touch:h-9 touch:px-3" onClick={() => runAll(runnable)}>{WORDS.updateAll}</button>}
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain bg-well p-2.5">
       {groups.map(({ pc, rows }) => (

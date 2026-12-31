@@ -1,6 +1,6 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
-import type { Change, Pane, Pc, Workspace } from "../../../packages/wire/v1.ts";
+import type { Change, Pane, Pc, Tab, Workspace } from "../../../packages/wire/v1.ts";
 import { projectNextSettings } from "../../../packages/wire/preferences.ts";
 import type { ScriptedPc } from "./server.ts";
 import { acts, enters, gone, openList, picks, see, tap, until, type Ways } from "./ways.ts";
@@ -1620,6 +1620,57 @@ export const MENU_WAYS: Ways = {
     ok(await menu(page).evaluate((menu) => menu.contains(document.activeElement)), "the message box has taken the keyboard");
   } },
 
+  "a row of an open menu that gets other words meanwhile, or is gone, keeps the keyboard, and a press that has begun on it does what was read (#8555, #8956)": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const changes = menu(page).getByRole("menuitem", { name: /^Changed files/ }), has = (): Promise<boolean> => changes.evaluate((row) => row === document.activeElement);
+    for (const by of ["keys", "mouse"]) {
+      // how many there are the PC says only later
+      const comes = pc.hold(/\/changes$/);
+      await open("/pane/pay/chat");
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await see(entry(page, "Changed files"));
+      await until(() => menu(page).evaluate((menu) => menu.getAnimations({ subtree: true }).length === 0 && menu.contains(document.activeElement)));
+      const { x, y, width, height } = (await changes.boundingBox())!;
+      if (by === "mouse") { await page.mouse.move(x + width / 2, y + height / 2); await page.mouse.down(); }
+      else await until(async () => { if (!await has()) await page.keyboard.press("ArrowDown"); return has(); });
+      const told = page.waitForResponse(/\/changes$/);
+      comes();
+      if (by === "mouse") {
+        // under a press all rows stand as they were read
+        await told;
+        await Bun.sleep(300);
+        equal(await entry(page, "Changed files").count(), 1);
+        await page.mouse.up();
+      } else {
+        await see(entry(page, "Changed files 3"));
+        ok(await has(), "the row has lost the keyboard");
+        await page.keyboard.press("Enter");
+      }
+      await see(page.locator("[data-box]").getByRole("heading", { name: /^Changed files 3/ }));
+      await page.locator("[data-box]").getByRole("button", { name: "Close", exact: true }).click();
+      await gone(page.locator("[data-box]"));
+    }
+    // and one that turns round does what was read as the press began, though its agent is muted elsewhere meanwhile
+    await menuOf(page, row(page, "agent", "|export"));
+    const mute = (await entry(page, "Mute alerts").boundingBox())!, asked = page.waitForRequest(/\/v1\/mute$/);
+    await page.mouse.move(mute.x + mute.width / 2, mute.y + mute.height / 2);
+    await page.mouse.down();
+    pc.change("export", { quiet: true });
+    await Bun.sleep(300);
+    await page.mouse.up();
+    equal(((await asked).postDataJSON() as { on: boolean }).on, true);
+    // once the other pane of its split is in a tab of its own there is nothing left to zoom
+    const alone = pc.entities.get("tab:pay-tab") as Tab;
+    pc.put({ ...alone, shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "retry" } } });
+    await open("/pane/pay/terminal");
+    await menuOf(page, row(page, "pane", "pay"));
+    const zoom = entry(page, "Zoom pane"), stays = (): Promise<boolean> => zoom.evaluate((zoom) => zoom === document.activeElement);
+    await until(async () => { if (!await stays()) await page.keyboard.press("ArrowDown"); return stays(); });
+    pc.put(alone);
+    await until(async () => await zoom.getAttribute("aria-disabled") === "true");
+    ok(await stays(), "the row that is gone has lost the keyboard");
+  } },
+
   "the message box takes no keyboard as a button was pressed before it came, and has it at once in the next chat": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const letGo = await held(page), box = page.locator(".composer textarea"), has = (): Promise<boolean> => box.evaluate((box) => box === document.activeElement);
@@ -2375,6 +2426,8 @@ export const MENU_WAYS: Ways = {
     const hatch = row(page, "pc", "/pc/hatch|"), went: string[] = [];
     await open("/pane/count/terminal");
     await see(hatch);
+    // the page notes what is looked at a moment after it stands there, and that is where it goes later
+    await until(() => page.evaluate<boolean>(`(localStorage.getItem("ovis:next-viewed") ?? "").includes("|count")`));
     await open("/pc/hatch/pane/copy/terminal");
     page.on("framenavigated", (frame) => { went.push(new URL(frame.url()).pathname); });
     await removes(page, hatch);
@@ -2763,6 +2816,23 @@ export const MENU_WAYS: Ways = {
     await row(page, "workspace", "|checkout").evaluate((gone) => gone.remove());
     await again;
     equal(await marks(), usual);
+  } },
+
+  "Escape in the field for a name leaves the old one at once, also while the pointer rests on the pull requests of another row (#8960)": { ...PC, async walk({ page, pc, open }) {
+    const written = page.locator(".list").getByRole("textbox", { name: "Workspace name" }), card = page.getByRole("link", { name: /^#471 / });
+    await open("/pane/pay/terminal");
+    await menuOf(page, row(page, "workspace", "|checkout"));
+    await entry(page, "Rename workspace").click();
+    await until(() => written.evaluate((field) => field === document.activeElement));
+    await written.fill("till");
+    await row(page, "workspace", "|stock").locator("small").hover();
+    await see(card);
+    await page.keyboard.press("Escape");
+    await gone(written);
+    await gone(card);
+    // the name is as it was, and the PC was asked for no other one
+    await see(row(page, "workspace", "|checkout").getByText("checkout-api"));
+    deepEqual(pc.layouts, []);
   } },
 
   "a pointer that rests on the mark of the pull requests sees each of them, and a press on it lists them": { ...PC, async walk({ page, open }) {

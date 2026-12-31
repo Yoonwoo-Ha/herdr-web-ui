@@ -7,6 +7,7 @@ import { change, saved, subscribeSettings } from "./settings.ts";
 import { dw } from "./settings-devices-words.ts";
 import { onlyWatches } from "./settings-sync.ts";
 import { AlertBox, Badge, BTN, Card, pcApi, readError, Row, Toggle, Unreached } from "./settings-parts.tsx";
+import { use } from "./used.ts";
 import { fetch, HOME } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -117,9 +118,9 @@ function GitHubPcRow({ pc, many }: { pc: PcView; many: boolean }) {
   const line = startError ?? (read.kind === "loading" ? dw.github.checking : read.kind === "failed" ? read.message : status?.gh === "missing" ? dw.github.missing : accounts.length === 0 ? dw.github.notSignedIn : accounts.map((a) => a.host === "github.com" ? `@${a.login}` : `@${a.login} (${a.host})`).join(", "));
   return (
     <Row label={label} help={dw.github.cliDesc} state={<span role={startError || read.kind === "failed" ? "alert" : "status"} className={startError || read.kind === "failed" ? "text-blocked" : "text-text"}>{line}</span>}>
-      {read.kind === "failed" ? <button type="button" className={BTN} onClick={() => void loadStatus()}>{dw.github.retry}</button>
-        : status?.gh === "missing" ? <a className={BTN} href={GH_INSTALL_URL} target="_blank" rel="noreferrer">{dw.github.installGh}<ExternalLink size={13} aria-hidden="true" /></a>
-        : status?.gh === "found" && <button type="button" className={BTN} disabled={starting} aria-busy={starting} onClick={() => void signIn()}>{accounts.length === 0 ? dw.github.signIn : dw.github.signInAgain}</button>}
+      {read.kind === "failed" ? <button type="button" {...use("trouble_again")} className={BTN} onClick={() => void loadStatus()}>{dw.github.retry}</button>
+        : status?.gh === "missing" ? <a {...use("settings_github")} className={BTN} href={GH_INSTALL_URL} target="_blank" rel="noreferrer">{dw.github.installGh}<ExternalLink size={13} aria-hidden="true" /></a>
+        : status?.gh === "found" && <button type="button" {...use("settings_github")} className={BTN} disabled={starting} aria-busy={starting} onClick={() => void signIn()}>{accounts.length === 0 ? dw.github.signIn : dw.github.signInAgain}</button>}
     </Row>
   );
 }

@@ -1,6 +1,6 @@
 import type { Runs } from "../../wire/v1.ts";
 import type { Agent, Asked, Choice, Press, Screen } from "../agent.ts";
-import { asProse, type Cell, cells, joined, linesOf, paragraphs, placed, SENDS, showsText, UNREADABLE, unsaidUnder, unwrapped } from "../screen.ts";
+import { asProse, type Cell, cells, isNamed, joined, linesOf, paragraphs, placed, SENDS, showsText, UNREADABLE, unsaidUnder, unwrapped } from "../screen.ts";
 
 /** The lowest rules of the screen, as wide as the pane: between them stands its line for messages, or a dialog in the place of that. The upper one may say a word. */
 interface Frame { lines: string[]; raw: string[]; pane: number; top: number; end: number }
@@ -16,7 +16,7 @@ function frameOn(screen: Screen): Frame | null {
 }
 
 /** The sign before its line, and the rows that somebody wrote there: under them may stand what `/` or `@` offers, the row at the pointer bold. */
-function composerOn(screen: Screen): Frame & { sign: Cell; rows: string[]; away: boolean } | null {
+function composerOn(screen: Screen): Frame & { sign: Cell; rows: string[]; away: boolean; chosen: string | undefined } | null {
   const frame = frameOn(screen);
   if (!frame || !/^[❯!](?: |$)/.test(frame.lines[frame.top + 1] ?? "") || / · read-only ─+$/.test(frame.lines[frame.top]!)) return null;
   const { lines, raw, top, end } = frame, rows = lines.slice(top + 1, end), [sign] = cells(raw[top + 1]!), [rule] = cells(raw[end]!);
@@ -25,7 +25,7 @@ function composerOn(screen: Screen): Frame & { sign: Cell; rows: string[]; away:
   const isGrey = ({ color }: Cell): boolean => color !== "" && color === rule?.color, typed = rows.slice(0, offers < 0 ? undefined : offers);
   // at rest it tells there of something that it can do, as grey as the rules. So is its sign while a question over it has the keys
   const isTip = typed.some((row) => row.slice(2).trim()) && typed.every((_, at) => cells(raw[top + 1 + at]!).slice(2).every((cell) => !cell.char.trim() || isGrey(cell)));
-  return { ...frame, sign: sign!, rows: isTip ? [""] : typed.map((row) => row.slice(2)), away: isGrey(sign!) };
+  return { ...frame, sign: sign!, rows: isTip ? [""] : typed.map((row) => row.slice(2)), away: isGrey(sign!), chosen: offers < 0 ? undefined : rows.find((_, at) => at >= offers && isAt(at)) };
 }
 
 /** null in a side chat too: what somebody has for the conversation is not for that. */
@@ -38,6 +38,11 @@ export function input(screen: Screen): "empty" | "draft" | null {
 export function typed(screen: Screen): string | null {
   const on = composerOn(screen);
   return on && !on.away ? `${on.sign.char === "!" ? "!" : ""}${on.rows.join("\n").trim()}` : null;
+}
+/** `Agent.takes`. Nobody has recorded whether a paste opens that list, nor how it shows another name of one that it has. */
+export function takes(screen: Screen, name: string, isWhole: boolean): number | null {
+  const [, chosen] = /^ {2}\/(\S+)/.exec(composerOn(screen)?.chosen ?? "") ?? [];
+  return isWhole || chosen === undefined ? null : Number(isNamed(chosen, name, false));
 }
 /** Null also for several lines: Ctrl+U takes out one, and stays at its beginning. */
 export function written(screen: Screen): string | null {

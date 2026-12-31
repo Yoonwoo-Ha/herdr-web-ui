@@ -25,6 +25,31 @@ const kept = (page: Page): Promise<Record<string, unknown>> => page.evaluate(() 
 const radio = (page: Page, group: string, name: string): Locator => sheet(page).getByRole("radiogroup", { name: group, exact: true }).getByRole("radio", { name, exact: true });
 /** No window of this browser hears what another one keeps, as while it is busy. */
 const deaf = async (page: Page): Promise<void> => { await page.context().addInitScript(() => { addEventListener("storage", (event) => { event.stopImmediatePropagation(); }, true); }); };
+/** Runs in a page before its own scripts: how much of what it tells for the counts is on its way, and how often it has told as one whose PC counts. */
+function telling(): void {
+  const ask = globalThis.fetch, on = Object.assign(globalThis, { telling: 0, told: 0 });
+  globalThis.fetch = Object.assign(async (...to: Parameters<typeof ask>) => {
+    if (to[0] !== "/v1/counts") return await ask(...to);
+    on.telling++;
+    try {
+      const answer = await ask(...to);
+      if ((JSON.parse(to[1]!.body as string) as { since?: number }).since !== undefined) on.told++;
+      return answer;
+    } finally { on.telling--; }
+  }, ask);
+}
+const usedAt = (pc: ScriptedPc): string[] => pc.told.flatMap(({ used }) => used ?? []);
+/** What a page tells of as somebody leaves it, once it has heard that its PC counts. All that it told has arrived by then, however slowly. */
+async function leaves(page: Page, pc: ScriptedPc): Promise<string[]> {
+  const had = usedAt(pc).length;
+  await until(() => page.evaluate(async () => {
+    const on = globalThis as unknown as { telling: number; told: number }, before = on.told;
+    document.dispatchEvent(new Event("visibilitychange"));
+    while (on.telling > 0) await new Promise((done) => { setTimeout(done, 20); });
+    return on.told > before;
+  }));
+  return usedAt(pc).slice(had);
+}
 /** A PC whose settings are told to every page, as a host does it after each change. */
 const tells = (pc: ScriptedPc, settings: Record<string, unknown>): void => { pc.gone("question:q1"); pc.preferences = settings; pc.put({ ...pc.entities.get("pc") as Pc, settings }); };
 
@@ -173,7 +198,104 @@ export const SETTINGS_WAYS: Ways = {
     await goesOn();
     const after = pc.told.slice(from);
     ok(after.length > 3);
-    deepEqual([told(from), after.filter(({ since }) => since !== undefined)], [[], []]);
+    deepEqual([told(from), after.filter(({ since, settings }) => since !== undefined || settings !== undefined)], [[], []]);
+    // nor does this device keep what told it from another one
+    equal(await page.evaluate(() => localStorage.getItem("ovis:count-device")), null);
+  } },
+
+  "each button, menu, shortcut, field and page is told by its name, and of the settings which ones were changed, but nothing that somebody wrote": { ...DESKTOP, async walk({ page, pc, open }) {
+    const shown = (): Set<string> => new Set(pc.told.flatMap(({ shown }) => shown ?? [])), settingsTold = () => pc.told.flatMap(({ settings }) => settings ?? []);
+    pc.gone("question:q1");
+    await page.addInitScript(telling);
+    // a choice of its own words, one that is none of them, and one that is as it came; the ones that all devices share this PC knows itself
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ chatWidth: "wide", wrapCode: true, terminalFontFamily: "Comic Secret", density: "comfortable", quickReplies: ["a secret reply"] })); });
+    await open("/pane/pay");
+    deepEqual(await leaves(page, pc), []);
+    const [{ list, device, changed }] = settingsTold() as [{ list: number; device: string; changed: Record<string, string | null> }];
+    deepEqual([list, changed], [1, { chatWidth: "wide", terminalFontFamily: null, wrapCode: null }]);
+    match(device, /^[0-9a-f]{32}$/);
+    // once a day and not with every word of the PC, unless a setting is another by then, also one that all devices share
+    pc.put({ ...pc.entities.get("pc") as Pc });
+    await leaves(page, pc);
+    equal(settingsTold().length, 1);
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: { theme: "light" } });
+    await see(page.locator("html[data-theme=light]"));
+    await leaves(page, pc);
+    equal(settingsTold().length, 2);
+    // a shortcut, a field however much is written in it, a menu of a row and what is chosen there
+    await page.keyboard.press("Control+Shift+K");
+    await page.keyboard.type("a secret word");
+    deepEqual(await leaves(page, pc), ["key_search", "sidebar_filter"]);
+    await page.keyboard.press("Escape");
+    await page.locator(".pane > header").click({ button: "right" });
+    await page.keyboard.press("Escape");
+    // what was done before the PC had said that it counts goes too
+    await open("/settings/chat");
+    await see(sheet(page));
+    await sheet(page).getByRole("searchbox").pressSequentially("a secret wish");
+    deepEqual(await leaves(page, pc), ["page_chat", "settings_search"]);
+    ok(shown().has("settings_search") && shown().has("tab_new"), "what stood there was not told");
+    equal(new Set(settingsTold().map(({ device }) => device)).size, 1);
+    ok(!/secret/i.test(JSON.stringify(pc.told)), "what somebody wrote was told");
+  } },
+  "nothing that is done on another PC is counted, neither in its pane nor in its menus nor by a key, and what a key does here is counted as the button for it": { ...DESKTOP, async walk({ page, pc, open }) {
+    const shown = (): Set<string> => new Set(pc.told.flatMap(({ shown }) => shown ?? []));
+    pc.gone("question:q1");
+    await page.addInitScript(telling);
+    await open("/pc/mini/pane/flag");
+    await see(page.locator(".composer"));
+    // its other face by the key, its menu by the button, the mouse and what is chosen there
+    await page.keyboard.press("Control+Shift+J");
+    await see(page.locator(".terminal"));
+    await page.locator("main > header").getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Copy link" }).click();
+    await page.locator(".list a[href*='/pc/mini/pane/']").first().click({ button: "right" });
+    await page.keyboard.press("Escape");
+    deepEqual(await leaves(page, pc), []);
+    ok(![...shown()].some((name) => /^(?:pane|terminal|chat|composer|bar)(?:_|$)/.test(name)), [...shown()].join(" "));
+    // the search is this page's own
+    await page.keyboard.press("Control+Shift+K");
+    await page.keyboard.type("pay");
+    deepEqual(await leaves(page, pc), ["key_search", "sidebar_filter"]);
+    await page.keyboard.press("Escape");
+    // a command taken from the list with Enter is taken as by a press
+    await open("/pane/pay");
+    await page.locator(".composer textarea").fill("/");
+    await see(page.locator(".composer").getByRole("option").first());
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    ok((await leaves(page, pc)).includes("composer_pick"));
+  } },
+  "the small window of the desktop app tells what is done in it as done on a computer, and nothing before somebody has it before them": { ...DESKTOP, size: { width: 360, height: 480 }, async walk({ page, pc, open }) {
+    // as the app hands itself to that page (apps/desktop/src/preload.ts), which it keeps out of sight
+    await page.addInitScript(() => {
+      const does = (): void => {}, no = async (): Promise<boolean> => false;
+      Object.assign(globalThis, { isUp: false, ovisApp: { version: "0.6.0", window: "tray", alert: no, takeBack: does, isSeen: no, tell: does, show: does, onOpen: does, tray: { fits: does, hide: does, quit: does, onUpdate: does, update: does } } });
+      Object.defineProperty(document, "hidden", { get: () => !(globalThis as unknown as { isUp: boolean }).isUp });
+    });
+    const turns = (isUp: boolean): Promise<void> => page.evaluate((isUp) => { Object.assign(globalThis, { isUp }); document.dispatchEvent(new Event("visibilitychange")); }, isUp);
+    pc.counting = { untold: true, since: null };
+    await open("/tray");
+    const opens = page.getByRole("button", { name: "Open Ovis" });
+    await see(opens);
+    await page.waitForLoadState("networkidle");
+    equal(pc.told.length, 0);
+    await turns(true);
+    await until(() => pc.told.length > 0);
+    deepEqual([...pc.told], [{ opened: "desktop-app", width: "wide" }]);
+    // what is counted is said in the large window, where there is room for it
+    await Bun.sleep(1_500);
+    equal(await page.getByRole("status", { name: "Anonymous usage counts" }).count(), 0);
+    equal(pc.told.length, 1);
+    pc.counting = { untold: false, since: 1 };
+    await turns(false);
+    await turns(true);
+    await until(() => pc.told.length > 2);
+    await opens.click();
+    await turns(false);
+    await until(() => pc.told.some(({ used }) => used?.length));
+    deepEqual([pc.told.flatMap(({ used }) => used ?? []), new Set(pc.told.map(({ width }) => width))], [["tray_open"], new Set(["wide"])]);
+    ok(pc.told.some(({ shown }) => shown?.includes("tray_quit")), "what stood there was not told");
   } },
   "what somebody types stays in its field though the page is drawn anew in that very moment": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");

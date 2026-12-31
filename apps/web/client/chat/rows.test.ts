@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import type { Entry } from "../../../../packages/wire/v1.ts";
 import type { Sent } from "../outbox.ts";
 import type { ChatView } from "./reader.ts";
-import { aboveOf, begunAt, found, hasEnded, isAbove, isBack, isJoined, isMissing, MANY, printedBy, type Row, rowsOf, shown, spent, steady } from "./rows.ts";
+import { aboveOf, begunAt, found, hasEnded, isAbove, isBack, isDoneThere, isJoined, isMissing, MANY, printedBy, type Row, rowsOf, saidIn, shown, spent, steady } from "./rows.ts";
 
 const entry = (id: string, at: number, more: object): Entry => ({ id, at, files: [], name: "Bash", summary: "", ok: true, detail: true, text: id, ...more }) as unknown as Entry;
 type Time = number | null | [number | null, number];
@@ -222,8 +222,8 @@ it("keeps a message in sight until the record has it, and never brings one back 
   expect([left([{ ...above, made: 80 }], [one], more), isAbove({ ...above, made: 80 }, viewOf([one], more), 101)]).toEqual([[], true]);
   expect([left([above], [one], more, 30_000), isAbove(above, viewOf([one], more)), isAbove(above, viewOf([one])), isAbove({ ...above, made: 3_600_000 }, viewOf([one], more))]).toEqual([[], true, false, false]);
   expect(left([{ ...above, state: "unclear" }], [one, said("two", "Fix it")], more)).toEqual(["1"]);
-  // the first of all goes by its time
-  expect(left([sent("1", "Fix it", null, { made: 80 }), sent("2", "Fix it", null), sent("3", "Fix it", "terminal")], [one])).toEqual(["2", "3"]);
+  // the first of all goes by its time, where nobody knows in which conversation it was said
+  expect(left([sent("1", "Fix it", null, { made: 80 }, null), sent("2", "Fix it", null, {}, null), sent("3", "Fix it", "terminal", {}, null)], [one])).toEqual(["2", "3"]);
   // a program whose record is not found shows itself what was said to it
   const screen = [entry("terminal", 0, { type: "text", at: null })];
   expect([101, 30_000].map((now) => left([sent("1", "Fix it", "zero"), sent("2", "And this", "zero", { state: "unclear" })], screen, { from: "screen", conversation: null }, now))).toEqual([["1", "2"], ["2"]]);
@@ -283,8 +283,10 @@ it("calls a message missing only where the record goes on without it, and keeps 
   expect([missing(gone, [three]), missing(sent("3", "Fix it", null), [one], { before: "9" }), missing(gone, [one], { conversation: "b" }), missing(gone, [one], { from: "screen" })]).toEqual([false, false, false, false]);
   // it waits by the record, or was read already
   expect([missing(gone, [one], { queue: ["Fix it"] }), missing(gone, [one], { queue: ["And that"] })]).toEqual([false, true]);
-  // the first one of all: a conversation without a word may be the next one
-  expect([missing(sent("3", "Fix it", null, {}, null), [], { conversation: null }), missing(sent("3", "Fix it", null), [])]).toEqual([false, false]);
+  // the first one of all: a conversation without a word may be the next one, but not under the same name, nor for a page that has looked on since
+  expect([missing(sent("3", "Fix it", null, {}, null), [], { conversation: null }), missing(sent("3", "Fix it", null), []), missing(sent("3", "Fix it", null, {}, null), [], { conversation: null, since: 99 }), missing(sent("3", "Fix it", null, {}, null), [], { conversation: null, since: 100 })]).toEqual([false, true, true, false]);
+  // what is left of one that was made shorter may not have its beginning
+  expect(missing(sent("3", "Fix it", null), [entry("s", 95, { type: "note", of: "summary" })])).toBe(false);
   // what the other one has in it is that one's
   expect([missing(sent("3", "And", "one"), [one, said("two", "And this")]), missing(file(sent("3", "", "one")), [one, said("two", "And this")])]).toEqual([true, true]);
   // of two alike only the first one came; and one that was told missing may come after all
@@ -301,6 +303,42 @@ it("calls a message missing only where the record goes on without it, and keeps 
   expect([above("Fix it"), above("/compact"), above("Fix it", Array.from({ length: MANY }, (_, i) => entry(`e${i}`, 90, { type: "text" })))]).toEqual([0, 1, 1]);
   expect(isAbove({ ...gone, state: "missing" }, viewOf([three], { before: "9" }))).toBe(true);
   expect(shown([gone, { ...gone, request: "3", state: "missing" }], viewOf([one]), true, later).map(({ request }) => request)).toEqual(["1", "3"]);
+});
+
+it("tells of the first message of a conversation where the terminal's text stands for a record only what that surely shows, in whatever frame", () => {
+  const words = "Look into the refunds of last week", said = "Agent 1.0\n│ > Look into the    │\n│   refunds of last  │\n│   week             │\nError: limit", first = sent("1", words, null, {}, null), long = `Fix these\n${"one more\n".repeat(11)}and tell me`;
+  const at = (text: string, more: Partial<ChatView> = {}): ChatView => viewOf([entry("terminal", 0, { type: "text", at: null, text })], { from: "screen", why: "none", conversation: null, since: 0, ...more });
+  const past = (item: Sent, now: number, view = at(said)): boolean => isDoneThere(item, view, spent([item], view, true, now), now), ids = (items: Sent[], view: ChatView): string[] => shown(items, view, true, 60_000).map(({ request }) => request);
+  /** It is there, nobody has it, or nobody can tell: then it stays, and nothing is said of it. */
+  const told = (text: string, screen: string, more: Partial<ChatView> = {}, item = sent("1", text, null, {}, null)): string => isMissing(item, at(screen, more), [item], new Map()) ? "missing" : past(item, 60_000, at(screen, more)) ? "there" : ids([item], at(screen, more)).length > 0 ? "stays" : "gone";
+  expect([told(words, "Agent 1.0\nError: limit"), told(words, said), told(words, `❯ ${words}      2:39 AM\n\n  Understood`), told(words, "┃ Look into the refunds of last 12:45\n┃ week"), told(words, "> Look into the refunds of last month"), told(words, `You: ${words}`)]).toEqual(["missing", "there", "there", "there", "stays", "stays"]);
+  expect([told("Hi\nplease look into it", "● Hi (+1 lines)"), told("Fix this:\n```ts\nlet a\n```\nand b", "❯ Fix this:\n\n  let a\n\n  and b"), told("Fix this:\n```ts\nlet a\n```\nand b", "❯ Fix this:\n  ```ts\n  let a\n  ```\n  and b")]).toEqual(["stays", "there", "there"]);
+  // a few letters may be those of other words, and signs without a letter those of anything
+  expect(["Cargo on its way", "Press Enter to go on", "> go on", "┃ go on     12:45", "❯ go\n❯ on"].map((screen) => told("go on", screen))).toEqual(["missing", "stays", "there", "there", "stays"]);
+  expect([told("?", "Agent 1.0\nError: limit"), told("?", "? for shortcuts"), told("?", "❯ ?\n\n? for shortcuts"), told("???", "● ?\n● ??"), told("👍", "Agent 1.0"), told("👍", "┃  👍   ┃")]).toEqual(["stays", "stays", "there", "stays", "stays", "there"]);
+  expect([told("ls  a | wc\n\n| b |", "❯ ls  a | wc\n\n  | b |"), told("", "Agent 1.0", {}, { ...sent("1", "", null, {}, null), what: { kind: "message", text: "", files: [{ name: "a.png" }], conversation: null, after: null } } as unknown as Sent)]).toEqual(["there", "stays"]);
+  // a mark for something pasted is one for what is as long
+  expect(["Agent 1.0", "> [Pasted text #1 +12 lines]", "> [Pasted Text: 13 lines]", "> [Pasted text #1 +31 lines]", `> [Pasted Content ${long.length} chars]`].map((screen) => told(long, screen))).toEqual(["missing", "there", "there", "stays", "there"]);
+  expect([told(words, "> [Pasted text #1 +12 lines]"), told(words, "> [Pasted text #1 +1 lines]")]).toEqual(["missing", "missing"]);
+  // a program may show only how it begins. And a command leaves nothing
+  const whole = `${words} and tell me of each of them, by the day on which it came`;
+  expect([told(whole, `❯ ${words} and\n  tell me of each of them …\n\nI look.`), told("/model", "Agent 1.0")]).toEqual(["there", "there"]);
+  // a page that came later knows nothing of what was there, but whose conversation it is if that has a name. A program that keeps no record, or one of another PC, has none that goes on without it
+  const named = sent("1", words, null);
+  expect([told(words, "Agent 1.0", { since: 60_000 }), told(words, "Agent 1.0", { since: 60_000, conversation: "a" }, named), told(words, "Agent 1.0", { conversation: "a" }, named), told(words, "Agent 1.0", { why: "agent" }), told(words, "Agent 1.0", { why: "elsewhere" })]).toEqual(["there", "stays", "missing", "there", "there"]);
+  // it was there, and an answer took its place. Then an empty record is that of the next one, unless it has the same name; and one with words goes on without it
+  for (const [item, conversation] of [[{ ...first, shown: true }, null], [{ ...named, shown: true }, "a"]] as [Sent, string | null][]) {
+    expect([ids([item], at("Agent 1.0", { conversation })), isMissing(item, at("Agent 1.0", { conversation }), [item], new Map())]).toEqual([[], false]);
+    const view = viewOf([], { conversation, since: conversation === null ? 60_000 : 0 });
+    expect([ids([item], view).length, isMissing(item, view, [item], new Map()), spent([item], view, true, 60_000).size]).toEqual(conversation === null ? [0, false, 1] : [1, false, 0]);
+    expect(isMissing(item, viewOf([one], { since: 0, after: "1" }), [item], new Map())).toBe(true);
+  }
+  // not right after it went: that is the line in which it was written
+  expect([past(first, 1_000), past(first, 5_000), isDoneThere(first, viewOf([entry("a", 0, { type: "text", text: said })]), new Set(), 5_000)]).toEqual([false, true, false]);
+  // one that was called missing before that, but not one of a conversation whose record is only out of reach for a moment, nor one that is held here
+  const lost = { ...first, state: "missing" as const };
+  expect([past(lost, 1_000), ids([lost], at(said)), ids([lost], at("Agent 1.0")), past(saidIn(lost, viewOf([one])), 60_000), past(saidIn(lost, viewOf([])), 60_000)]).toEqual([true, [], ["1"], false, true]);
+  expect([past(sent("1", words, "one"), 60_000), past({ ...first, state: "expired", waits: "now" }, 60_000)]).toEqual([false, false]);
 });
 
 it("knows what waited by the record and was taken back, and forgets that only once all its lines were said with something else", () => {
@@ -334,6 +372,10 @@ it("keeps what an agent was started with until its record has it, and calls it m
   expect([what([]), what([entry("s", 90, { type: "text", text: "Do you trust this folder?" })], { from: "screen" })]).toEqual([[false, 0], [false, 0]]);
   // its text in the terminal has it, broken wherever the line ended
   expect(what([entry("s", 90, { type: "text", text: "> Fix the lo\n  gin\n\nI look." })], { from: "screen" })).toEqual([false, 1]);
+  // the shell that started it has the words as well, but a program without records may have them in a way that nobody knows
+  expect((["none", "agent"] as const).map((why) => what([entry("s", 90, { type: "text", text: "$ agent 'Fix the login'\nagent: command not found" })], { from: "screen", why }))).toEqual([[false, 0], [false, 1]]);
+  // nothing older is read for it
+  expect(isAbove(first, viewOf([one], { before: "9", since: 0 }), later)).toBe(false);
   expect([what([said("a", "Fix the login", 110)]), what([said("a", "What is this?", 110)]), what([said("a", "Much later", 110 + 3_600_000)]), what([said("a", "Last week", 110 - 604_800_000)])]).toEqual([[false, 0], [true, 0], [false, 1], [false, 1]]);
   // a command leaves nothing there, but waits as well while the agent asks something first
   expect(what([entry("s", 90, { type: "text", text: "Do you trust this folder?" })], { from: "screen" }, { ...first, what: { ...first.what, text: "/review it" } } as Sent)).toEqual([false, 0]);
@@ -348,7 +390,7 @@ it("knows from the record that a turn is over which the PC still tells as going 
   expect([hasEnded(null, []), over([go, end]), over([go, end], { runs: { over: false } }), over([go, stop, more])]).toEqual([false, false, false, false]);
   // something waits that it goes on with, or is being written; what a terminal shows says nothing of it
   expect([over([go, end], said, [sent("1", "And this", "go")]), over([go, end], { ...said, waits: true }), over([go, end], { ...said, queue: ["And that"] }), over([go, end], { ...said, writing: entry("new", Infinity, { type: "text" }) as never }), over([go, end], { ...said, from: "screen" })]).toEqual([false, false, false, false, false]);
-  expect(over([go, end], said, [sent("1", "And this", "go", { state: "refused" }), sent("2", "And that", "go", { entry: "a that" })])).toBe(true);
+  expect(over([go, end], said, [sent("1", "And this", "go", { state: "refused" }), sent("2", "And that", "go", { entry: "a that" }), sent("3", "And more", null, { shown: true }, null)])).toBe(true);
 });
 
 it("puts a command above what it printed, says where its answer is while the record has none, and lets go of one the record goes on after", () => {

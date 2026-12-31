@@ -4,6 +4,7 @@ import { MOST_GIVEN } from "../../../../packages/wire/v1.ts";
 import { composes } from "../keys.ts";
 import type { Attached } from "../outbox.ts";
 import { carry, fitting } from "../upload.ts";
+import { use } from "../used.ts";
 import { Asks, FIRST, PLAIN, type Takes } from "./browser-asks.tsx";
 import type { Page } from "./browser-line.ts";
 import { t } from "./browser-words.ts";
@@ -55,7 +56,7 @@ export function PageFile({ file: { from, takes: kinds, many, folder }, pc, pane,
   return <Asks role="dialog" site={from || t.thisPage} no={none} takes={takes} back={back} hidden={hidden}>
     <p className="font-semibold text-strong">{folder ? t.chooseFolder : many ? t.chooseFiles : t.chooseFile}</p>
     {folder ? <p>{t.noFolder}</p> : part !== null ? <p role="status">{t.uploading} {Math.floor(part * 100)} %</p> : <>
-      <button data-first type="button" disabled={lost} className={FIRST} onClick={() => picker.current!.click()}>{t.fromDevice}</button>
+      <button data-first type="button" {...use("browser_file_from_device")} disabled={lost} className={FIRST} onClick={() => picker.current!.click()}>{t.fromDevice}</button>
       <input ref={picker} type="file" hidden accept={kinds} multiple={many} onChange={({ target }) => { void upload([...target.files ?? []]); target.value = ""; }} />
       {!isLeft && <OfPc pc={pc} pane={pane} gives={(path) => { if (lost) return; setWhy(""); gives([path]); }} />}
     </>}
@@ -87,7 +88,7 @@ function OfPc({ pc, pane, gives }: Of & { gives: (path: string) => void }) {
         onChange={({ target }) => { setTyped(target.value); setAt(0); }} onKeyDown={onKeyDown} />
     </label>
     {name && isKnown && all.length === 0 && <p className="text-dim">{typeof found.files === "string" ? t.noFile[found.files as keyof typeof t.noFile] ?? t.noFile.failed : t.noneNamed}</p>}
-    <ul ref={list} id={id} role="listbox" aria-label={t.onPc(pc.name)} className="-mx-2 min-h-0 overflow-y-auto overscroll-contain empty:hidden">{all.map((path, i) => <li key={path} id={`${id}${i}`} role="option" aria-selected={i === at} data-at={i === at ? "" : undefined} title={path} className="flex min-h-7.5 cursor-default items-center gap-2 rounded-md px-2 data-at:bg-hover" onPointerMove={() => { if (i !== at) setAt(i); }} onClick={() => gives(path)}>
+    <ul ref={list} id={id} role="listbox" aria-label={t.onPc(pc.name)} className="-mx-2 min-h-0 overflow-y-auto overscroll-contain empty:hidden">{all.map((path, i) => <li key={path} {...use("browser_file_from_pc")} id={`${id}${i}`} role="option" aria-selected={i === at} data-at={i === at ? "" : undefined} title={path} className="flex min-h-7.5 cursor-default items-center gap-2 rounded-md px-2 data-at:bg-hover" onPointerMove={() => { if (i !== at) setAt(i); }} onClick={() => gives(path)}>
       <FileText size={15} className="flex-none text-dim" /><span className="max-w-full flex-none truncate">{nameOf(path)}</span><small className="min-w-0 truncate text-xs text-dim">{placeIn(pane, path)}</small></li>)}</ul>
   </>;
 }

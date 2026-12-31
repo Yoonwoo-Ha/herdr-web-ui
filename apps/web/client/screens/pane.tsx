@@ -33,8 +33,8 @@ import { Restarted } from "../restarted.tsx";
 import { settings, settingsVersion, subscribeSettings, touch } from "../settings.ts";
 import { countOf, isAnother } from "../run.ts";
 import { around } from "../tiles/around.ts";
-import { shows, use, used, viewed } from "../used.ts";
-import { HOME, isOwn, screenAt, today } from "../way.ts";
+import { awayAt, shows, use, usedAt, viewed, Whose } from "../used.ts";
+import { HOME, screenAt, today } from "../way.ts";
 import { None, useAway } from "../why.tsx";
 import { t } from "../words.ts";
 import { nameOf as spaceOf, onOf } from "../workspaces.ts";
@@ -182,12 +182,12 @@ export function PaneScreen(props: ScreenProps) {
   const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
   const hasBoxes = !narrow && (loaded !== null || !noBoxes.current), from = [...open.map(({ pane }) => pane), ...workspace?.panes.filter((id) => id === asked) ?? []], boxed = hasBoxes && from.length > 0;
-  const showPulls = useOpens(), openPulls = (asked: Asked): void => { showPulls(asked); if (isOwn(address)) used("pull_requests_open"); };
+  const showPulls = useOpens(), openPulls = (asked: Asked): void => { showPulls(asked); usedAt(address, "pull_requests_open"); };
   const layout = useLayout(ownOf(pcs), pc, workspace, pane, drafts);
   const isLone = useLow() && tab !== undefined && tabsOf(pc!, workspace!).length === 1 && layout.naming !== `tab:${tab.id}`;
   const steps = useSteps(), strip = pc && pane && workspace && <Strip pcs={pcs} pc={pc} away={away} workspace={workspace} pane={pane} read={read} layout={layout} asks={menu !== null} />;
   const toOther = pc && pane && !collie && !isShell(address, pane) && linkTo(pc, pane.id, other.face), kind = (face: string) => face === "terminal" ? "terminal" as const : "chat" as const;
-  useKey("face", toOther && !covered && !there ? () => { go(toOther, true); if (isOwn(address)) used(...viewed(kind(other.face), "shortcut", pane.agent)); } : undefined);
+  useKey("face", toOther && !covered && !there ? () => { go(toOther, true); usedAt(address, ...viewed(kind(other.face), "shortcut", pane.agent)); } : undefined);
   /** For what opens another face: which one, and whose. */
   const views = (face: string, of = pane) => of && use(...viewed(kind(face), "header", of.agent));
   const faceShown = (one: Pane): string => one === pane ? shown : faceIn(pc!, one);
@@ -223,40 +223,40 @@ export function PaneScreen(props: ScreenProps) {
     return <a href={href} onClick={press} data-replace {...shows("view_switch_header")} {...views(face, one)} className={look} aria-label={label} title={look === SMALL ? label : written("face", label)}><Icon size={size} /></a>;
   };
   // a device that may only watch is given no files
-  const files = pc && pane && !collie && !pc.watch ? { icon: FolderOpen, label: t.files, href: linkToFile(pc, pane.id, pane.folder || "."), uses: isOwn(address) && use(narrow ? "files_by_menu" : "files_by_button") } : null;
+  const files = pc && pane && !collie && !pc.watch ? { icon: FolderOpen, label: t.files, href: linkToFile(pc, pane.id, pane.folder || "."), uses: narrow ? "files_by_menu" as const : "files_by_button" as const } : null;
   // with nothing uncommitted as well: from there the whole branch is compared
-  const changesOf: Choice[] = pc && pane && !pc.watch && !collie ? [{ id: "changes", icon: GitCompare, label: changed > 0 ? t.changedFiles(changed) : t.changes, href: linkTo(pc, pane.id, "changes") }] : [];
+  const changesOf: Choice[] = pc && pane && !pc.watch && !collie ? [{ id: "changes", icon: GitCompare, label: changed > 0 ? t.changedFiles(changed) : t.changes, uses: "pane_changes", href: linkTo(pc, pane.id, "changes") }] : [];
   /** What somebody does with a Collie, and with which: its window goes over to no other one. */
   const [does, setDoes] = useState<{ of: string; what: Does } | null>(null);
   const more = pc && pane && <More label={t.more} head={collie ? undefined : pane.folder} trigger={<><Ellipsis size={18} />{count > 0 && <b className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-blocked px-1 text-center text-xs/4 font-semibold text-bg">{count}</b>}</>}
     choices={[
-      ...elsewhere[0] ? [{ icon: CircleHelp, label: t.nextWaiting, hint: String(elsewhere.length), keys: written("waiting"), href: elsewhere[0] }] : [],
+      ...elsewhere[0] ? [{ icon: CircleHelp, label: t.nextWaiting, uses: "pane_next_waiting" as const, hint: String(elsewhere.length), keys: written("waiting"), href: elsewhere[0] }] : [],
       // the list's search field is out of sight
-      ...narrow || folded ? [{ icon: Search, label: t.search, keys: written("search"), act: () => { /* the list of a phone may still be on its way */ if (!press("search", narrow ? () => true : undefined) && narrow) go(`${HOME}/`); } }] : [],
+      ...narrow || folded ? [{ icon: Search, label: t.search, uses: "pane_search" as const, keys: written("search"), act: () => { /* the list of a phone may still be on its way */ if (!press("search", narrow ? () => true : undefined) && narrow) go(`${HOME}/`); } }] : [],
       ...offered.filter(({ id }) => id === "find"),
       ...narrow && files ? [files] : [],
       ...narrow ? [] : changesOf,
-      ...!collie && settings.pulls && isOn(pc) && !pc.watch ? [{ icon: GitPullRequest, label: t.pullRequests, act: () => openPulls({ of: `${pc.address}|` }) }] : [],
-      { icon: Link, label: t.copyLink, act: () => void copyTold(location.href, "link") },
+      ...!collie && settings.pulls && isOn(pc) && !pc.watch ? [{ icon: GitPullRequest, label: t.pullRequests, uses: null, act: () => openPulls({ of: `${pc.address}|` }) }] : [],
+      { icon: Link, label: t.copyLink, uses: "pane_copy_link" as const, act: () => void copyTold(location.href, "link") },
       ...collie && talks && isOn(pc) && !pc.watch ? talks.choicesFor(pane, (what) => setDoes({ of: `${address}|${pane.id}`, what })) : [],
-      ...!roomy && alerts.can ? [{ icon: alerts.icon, label: t.alerts, hint: t.alertsNow(alerts.is), act: alerts.turn }] : [],
+      ...!roomy && alerts.can ? [{ icon: alerts.icon, label: t.alerts, uses: "pane_alerts" as const, hint: t.alertsNow(alerts.is), act: alerts.turn }] : [],
       // up to here as in the earlier screens, and then what is new
       ...narrow ? changesOf : [],
       ...offered.filter(({ id }) => id !== "find"),
-      ...holdsUnsent ? [{ icon: ArchiveRestore, label: t.recoverUnsent, act: () => askUnsent(`${address}|${pane.id}`) }] : [],
-      ...collie ? [] : [{ icon: Globe, label: t.webPage, href: linkTo(pc, pane.id, BROWSER) }],
-      ...workspace && !pc.watch ? [{ icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) }] : [],
-      ...isLone && layout.may && plusMakes() === "agent" ? [{ icon: Bot, label: t.lastAgentTab, off: layout.begins, act: () => layout.begin() }] : [],
-      ...isLone && layout.may ? [{ icon: Plus, label: t.newTab, act: () => void layout.change({ do: "new_tab", workspace: workspace!.id }) }] : [],
-      ...isLone && (layout.may || own.length > 1) ? [{ icon: SquareTerminal, label: `${t.tab(1)}…`, act: () => asksMenu(document.querySelector("[data-title]")!) }] : [],
+      ...holdsUnsent ? [{ icon: ArchiveRestore, label: t.recoverUnsent, uses: "unsent_look" as const, act: () => askUnsent(`${address}|${pane.id}`) }] : [],
+      ...collie ? [] : [{ icon: Globe, label: t.webPage, uses: "pane_web_page" as const, href: linkTo(pc, pane.id, BROWSER) }],
+      ...workspace && !pc.watch ? [{ icon: Bot, label: t.newAgentTab, uses: "tab_new_agent" as const, href: linkToNew(pc, workspace.id) }] : [],
+      ...isLone && layout.may && plusMakes() === "agent" ? [{ icon: Bot, label: t.lastAgentTab, uses: "tab_new" as const, off: layout.begins, act: () => layout.begin() }] : [],
+      ...isLone && layout.may ? [{ icon: Plus, label: t.newTab, uses: "tab_new" as const, act: () => void layout.change({ do: "new_tab", workspace: workspace!.id }) }] : [],
+      ...isLone && (layout.may || own.length > 1) ? [{ icon: SquareTerminal, label: `${t.tab(1)}…`, uses: "tab_menu" as const, act: () => asksMenu(document.querySelector("[data-title]")!) }] : [],
       ...narrow && pulls ? pullChoices(pulls, pc.watch ? undefined : (url) => openPulls({ of: home, url })) : [],
     ]} />;
   return (
-    <main data-away={isOwn(address) ? undefined : ""} className="pane flex h-full min-w-0 flex-col bg-panel max-wide:has-[.composer.over]:not-has-[.opened]:[--over:2rem]" onClick={openBeside}>
+    <Whose address={address}><main {...awayAt(address)} className="pane flex h-full min-w-0 flex-col bg-panel max-wide:has-[.composer.over]:not-has-[.opened]:[--over:2rem]" onClick={openBeside}>
       <header ref={stands} className="group/head relative flex-none border-hair bg-chrome pt-safe max-wide:border-b">
         <p role="status" className="pointer-events-none absolute top-full right-2 z-10 mt-1.5 max-w-85 rounded-md border border-hair-strong bg-pop px-3 py-2 text-xs text-text shadow-menu empty:hidden">{alerts.said}</p>
         <div className="@container flex h-12.75 items-center gap-2 pr-[calc(.75rem+env(safe-area-inset-right,0px))] pl-[calc(.75rem+var(--beside,env(safe-area-inset-left,0px)))] wide:h-10.25">
-          {narrow && !covered && <a className={`back ${TOOL}`} href={`${HOME}/`} aria-label={elsewhere.length ? t.backWaiting(elsewhere.length) : t.back}><Menu size={18} /></a>}
+          {narrow && !covered && <a {...use("pane_back")} className={`back ${TOOL}`} href={`${HOME}/`} aria-label={elsewhere.length ? t.backWaiting(elsewhere.length) : t.back}><Menu size={18} /></a>}
           {narrow && covered && <><span className="grid size-11 flex-none place-items-center"><img className="rounded-sm" width={22} height={22} src={icon} alt="Ovis" /></span>{pc && <span className="min-w-0 flex-1 truncate font-semibold tracking-tight text-strong">{pc.name}{workspace && <small className="ml-2 text-xs font-normal text-dim">{workspace.name}</small>}</span>}</>}
           {narrow && !covered && pane && <span className={`contents ${TO_NOTE}`}><Mark agent={pane.agent} /></span>}
           <div data-title={narrow && !covered ? "" : undefined} data-menu={isLone ? `tab:${tab.id}` : undefined} className={narrow && !covered ? `min-w-0 flex-1 ${TO_NOTE}` : "sr-only"}>
@@ -267,7 +267,7 @@ export function PaneScreen(props: ScreenProps) {
           {!narrow && <div className={`min-w-0 flex-1 ${TO_ACTS}`}>{collie ? <span aria-hidden className="flex items-center gap-2 px-1.5 text-sm font-semibold text-strong"><Mark agent={pane.agent} size={16} />{pane.title}</span> : strip}</div>}
           <span className={`contents ${narrow ? TO_TWO : ""} wide:*:order-2`}>{pc && pane && !collie && (narrow
             ? !isShell(address, pane) && FACES.map(({ face, icon: Icon, label }) => face !== shown && <a key={face} className={TOOL} href={linkTo(pc, pane.id, face)} data-replace {...shows("view_switch_header")} {...views(face)} aria-label={label} title={label}><Icon size={18} /></a>)
-            : <>{switchOf(itsPc!, its!)}{!there && turnOf(pane, `${TOOL} @min-[38rem]:hidden`, 16)}{files && <a {...files.uses} className={TOOL} href={files.href} aria-label={files.label} title={files.label} data-toggle-folder><FolderOpen size={16} /></a>}</>)}
+            : <>{switchOf(itsPc!, its!)}{!there && turnOf(pane, `${TOOL} @min-[38rem]:hidden`, 16)}{files && <a {...use(files.uses)} className={TOOL} href={files.href} aria-label={files.label} title={files.label} data-toggle-folder><FolderOpen size={16} /></a>}</>)}
           {talks && collie && pc && pane.earlier && !pc.watch && <talks.Talks key={`${address}|${pane.id}`} address={address} pane={pane} />}
           {roomy && <AlertButton {...alerts} />}</span>
           <span className={`contents ${narrow ? TO_ACTS : ""} wide:*:order-2`}>{more}</span>
@@ -286,11 +286,11 @@ export function PaneScreen(props: ScreenProps) {
       {pc && pane ? <div className="flex min-h-0 flex-1 wide:bg-chrome">
         <div className="flex min-w-0 flex-1 flex-col wide:bg-chrome wide:px-0.75"><Panes pc={pc} tab={tab} shown={pane} inTab={!there} layout={layout}
           beside={boxed ? { from, draw: (size, resize) => loaded && <loaded.Boxes pc={pc} pane={pane} workspace={home} boxes={open} busy={busy} size={size} resize={resize} /> } : null}
-          around={{ home: hasBoxes && home || undefined, shape: whole, share: (between, share) => void /* the lines may be here before it is */ useBoxes.get().then((boxes) => boxes.share(between, share), () => {}), draw: (key) => { const { box, it } = beside.get(key)!; return loaded && <loaded.Shown box={box} beside={it} stays={(was) => agentIn(was) !== undefined} />; } }}
+          around={{ home: hasBoxes && home || undefined, shape: whole, share: (between, share) => void /* the lines may be here before it is */ useBoxes.get().then((boxes) => boxes.share(between, share), () => {}), draw: (key) => { const { box, it } = beside.get(key)!; return loaded && <Whose address={key.slice(0, key.indexOf("|"))}><loaded.Shown box={box} beside={it} stays={(was) => agentIn(was) !== undefined} /></Whose>; } }}
           head={headed ? (one) => <Head tell={touch ? tellPlace : undefined} pc={pc} workspace={workspace!} tab={tab!} pane={one} on={one === its} layout={layout} asks={menu !== null} turn={turnOf(one)}
             status={!one.agent || away ? null : standOf(seen, `${address}|${one.id}`, one)} /> : undefined}
           face={(one) => <><Restarted key={`stopped ${address}|${one.id}`} pcs={[pc]} pane={one.id} />{drawn(pc, one, faceShown(one), one === its && !covered, touch ? places[headed ? one.id : one === pane ? "" : "none"] ?? null : undefined)}</>} /></div>
-      </div> : <p className="m-auto p-8 text-center text-dim"><None pcs={pcs} pc={pc} />{pc?.connection === "update" && why && <> <why.Older pc={pc} earlier={today(address, at["pane"], shown || "chat")} /></>}{last && <> <a className="text-accent" href={last} data-replace>{t.toLast}</a></>}</p>}
+      </div> : <p className="m-auto p-8 text-center text-dim"><None pcs={pcs} pc={pc} />{pc?.connection === "update" && why && <> <why.Older pc={pc} earlier={today(address, at["pane"], shown || "chat")} /></>}{last && <> <a {...use("pane_last")} className="text-accent" href={last} data-replace>{t.toLast}</a></>}</p>}
       {!narrow && pc && <footer ref={stands} {...shows("status_bar")} className="flex h-7 flex-none items-center gap-3 bg-chrome px-3 text-xs text-text">
         <span className="flex min-w-0 items-center gap-1"><Monitor size={14} className="flex-none text-dim" /><b className="truncate font-medium">{pc.name}</b>{workspace && <span className="truncate">› {workspace.name}</span>}</span>
         {workspace && onOf(workspace) && <span className="flex min-w-0 items-center gap-1"><GitBranch size={12} className="flex-none text-dim" /><span className="truncate" title={onOf(workspace)}>{onOf(workspace)}</span></span>}
@@ -304,7 +304,7 @@ export function PaneScreen(props: ScreenProps) {
           <span className={`flex min-w-0 items-center gap-1 text-dim ${stuck ? "" : "flex-none"} ${waiting ? "before:mr-1.5 before:h-3 before:w-px before:bg-hair" : ""}`}><i className={`size-1.5 flex-none rounded-full ${isOn(pc) && !stuck ? "bg-done" : "bg-notice"}`} />{stuck ? <span className="truncate text-notice" title={stuck}>{stuck}</span> : t.connection[isOn(pc) ? "live" : pc.connection]}</span>
         </div>
       </footer>}
-    </main>
+    </main></Whose>
   );
 }
 

@@ -141,8 +141,8 @@ it("has OpenCode carry out what is sent as a command wherever it has that, also 
   const none = listed.split("\n").flatMap((row) => row.includes("/effort") ? [row.replace(" /effort      ", " No matching c").replace(" Switch model variant", "ommands".padEnd(21))] : / \/[a-z]{3,} +/.test(row) ? [] : [row]).join("\n");
   /** `row`: what is chosen in its list, null where that has nothing, undefined where none is open; `isTwo`: the next one is called so too. */
   const shows = (line: string, row?: string | null, isTwo = false): string => !line ? idle : (row === undefined ? pasted.replace(/(?<=m {0,2})hi(?![a-z])/, () => line) : (row === null ? none : (isTwo ? listed.replace(" /effort      ", () => ` /${row}`.padEnd(14)) : listed).replace(" /models       Switch model", (all) => ` /${row}${" ".repeat(Math.max(0, all.length - 2 - Bun.stringWidth(row)))}`)).replace(/\/mo(?![a-z])/g, () => line));
-  expect([shows("/hello", "hello"), shows("/hello", "clear"), shows("/hello", null), shows("/hello")].map((screen) => [screen.includes("/hello"), opencode.input!(screen), opencode.takes!(screen, "hello")])).toEqual([[true, "draft", 1], [true, "draft", 0], [true, "draft", 0], [true, "draft", null]]);
-  expect(opencode.takes!(shows("/status", "status", true), "status")).toBe(2);
+  expect([shows("/hello", "hello"), shows("/hello", "clear"), shows("/hello", null), shows("/hello")].map((screen) => [screen.includes("/hello"), opencode.input!(screen), opencode.takes!(screen, "hello", false)])).toEqual([[true, "draft", 1], [true, "draft", 0], [true, "draft", 0], [true, "draft", null]]);
+  expect(opencode.takes!(shows("/status", "status", true), "status", true)).toBe(2);
   // a program that is a script says no version on Windows
   const saysVersion = process.platform !== "win32", every = [...new Set([...Object.values(VERSIONS).flatMap(({ atOnce, takes }) => [...atOnce, ...takes]), ...SERVED, SKILL, ...LACKS])], TOLD = ["init", "hello", "shop:deploy", "rename", "btw", "side", "cd", "models", SKILL, ...BOTH, UNREAD, ...LACKS];
   try {
@@ -194,8 +194,8 @@ it("has OpenCode carry out what is sent as a command wherever it has that, also 
       // whoever names no conversation has nobody look whether that was left, nor right before the key
       if (happens && conversation === undefined) return;
       if (happens) return expect([version, name, did === undefined || did === "done" || did === "goes on", did !== undefined || result !== "delivered"]).toEqual([version, name, true, true]);
-      // at work it takes only those of its server, all at once. What it does not have or cannot do stays in the line as it was sent, for whoever did that to see
-      const isQueued = status === "working", isShut = !isFirst && name.includes("/"), isWritten = hasRow && !doesAtOnce && name !== "cd" && (isShut || late < Infinity);
+      // at work its second version takes only those of its server, all at once, and its first one all by Enter, where Ovis knows that it is that. What it does not have or cannot do stays in the line as it was sent, for whoever did that to see
+      const isQueued = status === "working" && !(isFirst && saysVersion && !isElsewhere), isShut = !isFirst && name.includes("/"), isWritten = hasRow && !doesAtOnce && name !== "cd" && (isShut || late < Infinity);
       const can = isQueued ? isServed && !isFirst && (more !== "" || !isOwnMeant) : more !== "" || (name === SKILL && isFirst ? saysVersion && !isElsewhere : doesAtOnce || isWritten || goesOn);
       expect([version, name, result, did, line.trim()]).toEqual([version, name, ...can ? ["delivered", goesOn ? "goes on" : "done", ""] : ["unclear", undefined, `/${name}${more && ` ${more}`}`]]);
     }), { numRuns: 120, examples: [...["1.2.27", "2.4.5"].flatMap((version) => TOLD.map((name, at): [string, string, string, string, string, boolean, Drawing, Happens | null, string | null, null | undefined] => [version, name, " ", "", "idle", false, { late: at % 3, all: at % 2, lag: at % 4, blinks: at % 2 === 1 }, null, "clear", at % 2 ? null : undefined])), ["2.4.5", "models", "", "", "idle", false, { late: Infinity, all: 0, lag: 2, blinks: false }, null, null, null], ["2.4.5", "init", "", "", "working", true, { late: 0, all: 0, lag: 1, blinks: true }, null, null, null],
@@ -205,3 +205,55 @@ it("has OpenCode carry out what is sent as a command wherever it has that, also 
       ...([["init", "leaves", 0], ["status", "leaves", 1], ["status", "asks", 6], ["status", "edits", 2], ["init", "leaves", 1], ["models", "asks", 3], ["models", "asks", 5], ["init", "asks", 9], ["init", "asks", 11], ["models", "closes", 0], ["models", "closes", 3], ["models", "closes", 5], ["agents", "closes", 6, "working"], ["review", "edits", 0], ["shop:deploy", "edits", 4]] as const).map(([name, what, after, status = "idle"]): [string, string, string, string, string, boolean, Drawing, Happens, null, null] => ["2.4.5", name, "", "", status, false, { late: 0, all: 0, lag: 0, blinks: false }, { what, after }, null, null])] });
   } finally { for (const name of names) if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name]; }
 }, 60_000);
+
+it.skipIf(process.platform === "win32")("keeps a message for later in an OpenCode at work by the key that its version has: Enter in the first one, which has no other for that (#8962)", async () => {
+  const bin = join(root, "versions"), path = process.env["PATH"], [ENTER, SECOND] = [["enter"], ["ctrl+x", "enter"]], KEYS: Readonly<Record<string, string[]>> = { "0.15.31": ENTER, "1.2.27": ENTER, "1.19.6": ENTER, "2.0.0": SECOND, "2.7.0": SECOND, unknown: SECOND };
+  for (const version of Object.keys(KEYS)) { mkdirSync(join(bin, version), { recursive: true }); writeFileSync(join(bin, version, "opencode"), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 }); }
+  const drawing = DRAWINGS.find(({ agent }) => agent === "opencode")!, view = { columns: 100, rows: 40, over: ["Fix the login"] };
+  try {
+    await fc.assert(fc.asyncProperty(fc.constantFrom(...Object.keys(KEYS)), fc.constantFrom("And this too", "Look at src/a.ts\nand at src/b.ts", "나중에 이것도"), fc.constantFrom("idle", "working"), fc.boolean(), async (version, text, status, isElsewhere) => {
+      process.env["PATH"] = `${join(bin, version)}${delimiter}${path}`;
+      const went = (): boolean => typed.some((input) => "key" in input && input.key === "enter");
+      const { talk, typed } = pane("opencode", () => { const [words] = typed; return went() ? drawn(drawing, { ...view, over: [...view.over, ...text.split("\n")] }) : drawn(drawing, view, words && "text" in words ? { paste: words.text } : undefined); }, () => ({ status: went() ? "working" : status as "idle", mark: went() && status === "idle" ? "2" : "1" }), undefined, { key: 0, look: 0, /* a runtime knows each key by itself */ knows: (key) => /^(?:ctrl\+x|enter)$/.test(key), ...isElsewhere && { there: "/srv/shop" } });
+      const { result } = await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation: null }));
+      expect([version, result, typed.map((input) => "key" in input ? input.key : "words")]).toEqual([version, "delivered", ["words", ...status === "idle" ? ENTER : isElsewhere ? SECOND : KEYS[version]!]]);
+    }), { numRuns: 60, examples: [["1.2.27", "And this too", "working", false], ["1.2.27", "And this too", "working", true], ["2.7.0", "And this too", "working", false], ["unknown", "And this too", "working", false]] });
+  } finally { process.env["PATH"] = path; }
+}, 30_000);
+
+it("types nothing into a line in which somebody begins to write while Ovis finds out which key keeps a message for later, and presses Enter where the agent rests by then (#8962)", async () => {
+  const names = DRAWINGS.filter(({ agent }) => typeof AGENTS.find(({ id }) => id === agent)!.queueKey === "function").map(({ agent, of }) => `${agent} ${of}`), view = { columns: 100, rows: 40, over: ["Fix the login"] };
+  expect(names.length).toBeGreaterThan(2);
+  // a message that names a skill goes in by parts, the first of them after that look too
+  const SKILLED = "And use @effect for it";
+  using _ = spyOn(opencode, "commands").mockImplementation(async () => [{ name: "effect", about: "", sign: "@", inside: true }]);
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...names), fc.constantFrom("half a thought", "first\nsecond", ""), fc.constantFrom("And this too", "/compact", SKILLED), fc.boolean(), async (name, meanwhile, text, rests) => {
+    fc.pre(meanwhile !== "" || text !== SKILLED);
+    const drawing = DRAWINGS.find(({ agent, of }) => `${agent} ${of}` === name)!;
+    let theirs = "", isAsked = false;
+    const { talk, typed } = pane(drawing.agent, () => { const line = theirs + typed.flatMap((input) => "text" in input ? input.text : []).join(""), went = typed.some((input) => "key" in input); return drawn(drawing, went ? { ...view, over: [...view.over, text] } : view, line && !went ? { paste: line } : undefined); },
+      () => ({ status: isAsked && rests && !typed.some((input) => "key" in input) ? "idle" : "working", mark: typed.some((input) => "key" in input) ? "2" : "1" }), undefined, { key: 0, look: 0, knows: () => { [theirs, isAsked] = [meanwhile, true]; return true; } });
+    const receipt = await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation: null }));
+    if (meanwhile) expect([name, receipt, typed]).toMatchObject([name, { result: "refused", why: "draft" }, []]); else expect([name, receipt.result, typed.some((input) => "key" in input && !/^(?:enter|space)$/.test(input.key))]).toEqual([name, "delivered", !rests]);
+  }), { numRuns: 60, examples: names.flatMap((name): [string, string, string, boolean][] => [[name, "half a thought", "And this too", false], [name, "half a thought", SKILLED, false], [name, "", "And this too", true], [name, "", "And this too", false]]) });
+}, 30_000);
+
+it("sends a message to each agent also where that draws itself anew just before, for however many looks (#8962)", async () => {
+  const names = DRAWINGS.map(({ agent, of }) => `${agent} ${of}`), view = { columns: 100, rows: 40, over: ["Fix the login"] };
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...names), fc.integer({ min: 1, max: 4 }), fc.integer({ min: 1, max: 6 }), fc.constantFrom("And this too", "/compact"), fc.constantFrom(null, undefined), async (name, at, lasts, text, conversation) => {
+    const drawing = DRAWINGS.find(({ agent, of }) => `${agent} ${of}` === name)!, went = (): boolean => typed.some((input) => "key" in input);
+    let looks = 0;
+    const { talk, typed } = pane(drawing.agent, () => typed.length === 0 && ++looks >= at && looks < at + lasts ? "" : drawn(drawing, went() ? { ...view, over: [...view.over, text] } : view, typed.length > 0 && !went() ? { paste: text } : undefined), () => went() ? { status: "working", mark: "2" } : {});
+    expect([name, (await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation }))).result]).toEqual([name, "delivered"]);
+  }), { numRuns: 200, examples: names.flatMap((name) => ([[1, 6], [2, 4], [3, 1]] as const).map(([at, lasts]): [string, number, number, "And this too", null] => [name, at, lasts, "And this too", null])) });
+}, 30_000);
+
+it("types nothing where a question stood, though somebody has answered that once Ovis knows how the message goes (#8962)", async () => {
+  const asked = recording("opencode/recordings/2.2.2-question-long.ansi"), drawing = DRAWINGS.find(({ agent }) => agent === "opencode")!, view = { columns: 100, rows: 40, over: ["Fix the login"] };
+  await fc.assert(fc.asyncProperty(fc.integer({ min: 1, max: 4 }), fc.constantFrom("And this too", "/compact"), fc.constantFrom(null, undefined), async (stands, text, conversation) => {
+    let looks = 0;
+    const { talk, typed } = pane("opencode", () => looks++ < stands ? asked : drawn(drawing, view, typed.length > 0 ? { paste: text } : undefined), () => ({ status: looks < stands ? "blocked" : "working" }));
+    const receipt = await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation }));
+    expect({ ...receipt, typed }).toMatchObject({ result: "refused", why: "question", typed: [] });
+  }), { numRuns: 16 });
+});

@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { addressIn } from "../address.ts";
 import { isLocalPage } from "../box/pages.ts";
 import { sessionAt } from "../box/session.ts";
+import { use } from "../used.ts";
 import type { Token } from "./colours.ts";
 import { Drawn, useGaps } from "./drawing.tsx";
 import "./code.css";
@@ -66,7 +67,7 @@ export function Linked({ text, tokens = [{ text, type: undefined }], cut = false
       rest = rest.slice(part.length);
       if (!link || at < end || end === link.at) continue;
       const href = link.address.replace(/^www\./i, "https://$&"), here = isLocalPage(href) ? box(href) : sessionAt(href);
-      all.push(<a key={`a${link.at}`} className="linked" href={here ?? href} {...here ? {} : { target: "_blank", rel: "noreferrer" }}>{inside}</a>);
+      all.push(<a key={`a${link.at}`} {...use("chat_link")} className="linked" href={here ?? href} {...here ? {} : { target: "_blank", rel: "noreferrer" }}>{inside}</a>);
       inside = [];
       links.shift();
     }

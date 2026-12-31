@@ -90,6 +90,28 @@ export function holds(line: string, words: string, paths: readonly string[] = []
   return isAll(typed, words) || (folds(typed, words) ?? (pictured(typed, words, paths) || !isWhole && of(words).endsWith(of(typed)) && begins(typed, words) && (typed.split("\n").length >= ENDS || letters(typed).length >= MANY)));
 }
 
+/** The signs behind the last letter; looked for from where some begin only, as a long row of them would take seconds. */
+const closing = (text: string): string => bare(/(?<![^\p{L}\p{N}])[^\p{L}\p{N}]*$/u.exec(plain(text))![0]);
+/** Whether these signs stand behind the last letter, and no other ones that a keyboard has; without a letter in sight some of them may be out of sight too. */
+function endsIn(typed: string, words: string): boolean {
+  const all = signed(closing(words)), here = signed(closing(typed));
+  return letters(typed) ? here === all : all.endsWith(here);
+}
+/** The line of an agent that takes a skill from a list has room for so many rows at least, the empty ones around its words among them: with fewer all of it is in sight. */
+const ROOM = 8;
+/** Whether its end alone is in sight, and as much of that as anywhere else: empty rows do not tell what stands over them. */
+const isEnd = (line: string): boolean => line.split("\n").length >= ROOM && (line.trimStart().split("\n").length > ENDS || letters(line).length >= MANY);
+/** What `holds` tells, of words that went in one after the other, as these pastes. */
+export function holdsAll(line: string, pastes: readonly string[]): boolean {
+  // where the last one has no letter only its signs tell that nobody else typed one there
+  const typed = line.trim(), signs = typed.match(/\[[^[\]]+\]/g) ?? [], isCut = isEnd(line), isIn = letters(pastes.at(-1) ?? "") !== "" || endsIn(typed, pastes.join(" "));
+  // from the end, as the last ones are those in sight. `behind`: what stands there of the pastes behind these, as it is drawn. Behind the sign of the last one nothing may stand
+  const ends = (seen: string, here: string, left: readonly string[], behind: string): boolean => left.length === 0 ? isAll(seen, behind)
+    : [...new Map([...isIn || behind ? [left.at(-1)!] : [], ...signs.filter((sign) => (behind || typed.endsWith(sign)) && folds(sign, left.at(-1)!))].map((one) => [letters(one), one]))].some(([own, one]) => (here.endsWith(own) && ends(seen, here.slice(0, here.length - own.length), left.slice(0, -1), `${one} ${behind}`)) || (isCut && own.endsWith(here) && begins(seen, `${one} ${behind}`)));
+  // the first row in sight may begin within a sign
+  return [typed, ...isCut ? [typed.replace(/^[^[\]]*\]/, "")] : []].some((seen) => ends(seen, letters(seen), pastes, ""));
+}
+
 /** The letters of these rows, each with how it looks: "" for the terminal's own look. */
 const drawnIn = (rows: readonly string[], of: (text: string) => string): { sign: string; look: string }[] => rows.flatMap(cells).flatMap(({ char, dim, italic, inverse, color }) =>
   of(char).split("").map((sign) => ({ sign, look: dim || italic || inverse || color ? `${dim} ${italic} ${inverse} ${color}` : "" })));
@@ -100,9 +122,9 @@ export function proposes(screen: string, line: string, words: string): boolean {
   if (at < 0 || !own || looks.every((look) => look === own)) return false;
   const typed = Array.from(line.trimEnd());
   for (let left = looks.length - 1 - looks.findLastIndex((look) => look !== own); left > 0 && typed.length > 0;) left -= of(typed.pop()!).length;
-  const rest = typed.join("");
-  // it goes on with a word: what stands behind a blank in the same row, or behind the sign of a paste, somebody typed
-  return !/(?:\S[^\S\n]+|\]\s*)[!-/:-@[-`{-~]*$/.test(rest) && holds(rest, words);
+  const rest = typed.join(""), more = line.trimEnd().slice(rest.length);
+  // the rest of a word has nothing but letters, and goes on right behind it or in the next row. A name, a link, and what stands behind a blank or the sign of a paste somebody typed
+  return /^[\p{L}\p{M}'’-]+(?:\n\s*[\p{L}\p{M}'’-]+)*$/u.test(more) && !/(?:\S[^\S\n]+|\s[!-/:-@[-`{-~]+|\][^\p{L}\p{N}]*)$/u.test(rest) && holds(rest, words);
 }
 
 const rulesIn = (rows: readonly string[]): number[] => rows.flatMap((row, at) => /^─{8,}/.test(Bun.stripANSI(row)) ? [at] : []);

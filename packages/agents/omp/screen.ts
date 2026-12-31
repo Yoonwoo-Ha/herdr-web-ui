@@ -1,7 +1,7 @@
 import type { Runs } from "../../wire/v1.ts";
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
 import { fullOf } from "../pi/models.ts";
-import { asProse, type Cell, cells, joined, linesOf, paragraphs, SENDS, showsText, UNREADABLE, unwrapped } from "../screen.ts";
+import { asProse, type Cell, cells, isNamed, joined, linesOf, paragraphs, SENDS, showsText, UNREADABLE, unwrapped } from "../screen.ts";
 import { answersIn, type Box, boxOn, END, endsOver, POINTER, type Row } from "./box.ts";
 
 /** A question, and how it stands. */
@@ -93,9 +93,9 @@ function ask({ parts: [heading = [], body = [], keys = []], columns }: Box): Dia
   // over it stand the names of all its questions, set in, in as many rows as they need, and last where the answers go in. Each has 16 columns at most, and four blanks before the next: a line of the question that is set in may end in that word too
   const from = heading.findIndex((line) => !line.startsWith(" ")), over = heading.slice(0, from < 0 ? undefined : from), isNames = (line: string): boolean => /^(?: | {3})\S/.test(line) && line.trim().split(/ {4}/).every((name) => Bun.stringWidth(name) <= 16);
   const tabs = over.findLastIndex((line, at) => line.trim().split(/ {4}/).at(-1) === "Submit" && over.slice(0, at + 1).every(isNames)) + 1;
-  // at the right edge it says that there is more of the question
-  const words = heading.slice(tabs), cut = words.some((line) => / {2,}…$/.test(line)), text = asProse(paragraphs(words), columns).replace(/ {2,}…/g, " …");
-  if (!/(?:⏎|Enter|\u{f0311}) \w/u.test(joined(keys)) || !text) return null;
+  // four rows of it are there, and dots behind these where it goes on
+  const words = heading.slice(tabs), isPart = words.at(-1)?.endsWith("…"), text = asProse(paragraphs(words), columns).replace(/ {2,}…$/, " …"), hints = joined(keys);
+  if (!/(?:⏎|Enter|\u{f0311}) \w/u.test(hints) || !text) return null;
   const { head, rows, tail } = answersIn(body);
   if (text === "Review answers") {
     const button = body.findLastIndex((line) => POINTED.test(line));
@@ -103,8 +103,12 @@ function ask({ parts: [heading = [], body = [], keys = []], columns }: Box): Dia
   }
   // its last answer opens a box to write in, so without it some are out of sight
   if (head.some(Boolean) || tail.some(Boolean) || !OTHER.test(rows.at(-1)?.label ?? "")) return null;
-  const many = rows[0]!.many;
-  const asked: Asked = { text, about: null, ...cut ? { cut } : {}, many, write: false, prose: true, options: options(rows.map(({ label }) => label), rows.map(({ more }) => more.length > 0 ? joined(more, columns - 4) : null)) };
+  // a name goes on right under its first row. Further in stand two rows of what that answer is: of more only a key tells, where there is room for its name. Then comes what it would look like
+  const many = rows[0]!.many, isAll = !/ expand\b|…$/.test(hints), told = rows.map(({ label, more }) => {
+    const under = more.filter((line) => /^ {5}/.test(line)), looks = under.findIndex((line) => /^ {6}│ /.test(line)), about = looks < 0 ? under : under.slice(0, looks), isCut = about.length > 1 && !isAll, says = joined(about, columns - 6);
+    return { label: joined([label, ...more.filter((line) => !under.includes(line))], columns - 4), detail: isCut ? says.replace(/…?$/, "…") : [says, joined(under.slice(about.length))].filter(Boolean).join(" ") || null, isCut };
+  });
+  const asked: Asked = { text, about: null, ...isPart || told.some(({ isCut }) => isCut) ? { cut: true } : {}, many, write: false, prose: true, options: options(told.map(({ label }) => label), told.map(({ detail }) => detail)) };
   return pointed(asked, rows, many ? rows.map(({ taken }) => taken) : []);
 }
 
@@ -151,7 +155,7 @@ function form({ parts: [rows = []], scrolls, columns }: Box): Dialog | null {
   if (now !== undefined) {
     const list = block.slice(at - start + 1).flatMap((row) => { const [, pointer, label] = new RegExp(`[│|] (${POINTER}| ) (.*?)(?: ✓)? *[│|]`).exec(row) ?? []; return label ? [{ pointer: pointer !== " ", label: label.trim() }] : []; });
     if (list.length > 0) return /[↑↓]/.test(block.join("")) ? null : pointed(asked(label, { many: false, write: false, options: options(list.map(({ label }) => label)) }), list);
-    return { ...one, cursor: 0, keys: ["enter", "space"], asked: asked(label, { many: false, write: false, options: options([now, "Show all choices"]) }) };
+    return { ...one, cursor: 0, keys: ["enter", "space"], asked: asked(label, { many: false, write: false, ours: ["Show all choices"], options: options([now, "Show all choices"]) }) };
   }
   if (pointers.length === 0 || value.length === 0) return null;
   const limits = / {2}(\S.*)$/.exec(line)?.[1], wrong = block.at(-1)!.startsWith("    ") ? block.at(-1)!.trim() : null;
@@ -220,6 +224,14 @@ function lineOn(lines: readonly string[]): { top: number; from: number; to: numb
  */
 const listAt = (lines: readonly string[]): number => lines.findLastIndex((line, at) => /^[❯\uf054>] /.test(line) && !lines.slice(at).some(isRule)
   && (isRule(lines[at - 1]) ? /^(?:─{4,}.*─|-{4,}.*-)$/.test(lines[at - 3] ?? "") && /^(?:❯ | )\/\S*$/.test(lines[at - 2]!) : /^(?:(?:╰─|[❯▎▐]) \/\S*(?: +(?:─╯|▌))?|\+- \/\S* +-\+)$/.test(lines[at - 1] ?? "")));
+/** `Agent.takes`. A sign without a letter may stand before the name, or `[M]`. One that it has is its own best match, and so is one that is begun. Since 19.3.0 a paste opens that list no more. */
+export function takes(screen: Screen, name: string, isWhole: boolean): number | null {
+  const lines = linesOf(screen), at = isWhole ? -1 : listAt(lines);
+  if (at < 0) return null;
+  const [first = "", next = ""] = lines[at]!.slice(1).trim().split(/ +/), shown = /^(?:[^\p{L}\p{N}]+|\[.*\])$/u.test(first) ? next : first;
+  // of `skill:deploy` the last part is enough
+  return Number(isNamed(shown, name, false) || shown.endsWith(`:${name}`));
+}
 /** Whether the row `at` is of the list that begins at `list`. Such a row begins with the pointer or two blanks, and the status, which may stand under them, with one. */
 const isListed = (line: string, at: number, list: number): boolean => list >= 0 && at >= list && /^(?:[❯\uf054>]| ) /.test(line);
 /** The box that has the keys. */

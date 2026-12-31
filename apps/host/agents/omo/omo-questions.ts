@@ -51,9 +51,6 @@ export function pendingOmoAsk(jsonl: string): OmoAsk | null {
 export const OMO_FORM_RE = /\b1-9\s+select\b|enter\s+save\s+and\s+next|\btab\s+next\s+question\b|\bor\s+just\s+type\s+your\s+reply\b/;
 const omoAskReader = new OmoAskReader();
 
-/** What this record's calls that have no answer yet were given, the oldest first: none that was answered, cancelled or refused. */
-export const omoOpenCalls = (path: string): { given: Record<string, unknown>; waits: boolean }[] => omoAskReader.read(path).map(({ args, wait }) => ({ given: (args ?? {}) as Record<string, unknown>, waits: wait }));
-
 /** Resolve the live process tree every time: a cached session can outlive its agent. */
 export async function omoAsksFor(paneId: string, cwd: string, panes: HerdrPane[]): Promise<OmoAsk[]> {
   const path = await omoTranscriptForPane(paneId, cwd, panes).catch(() => null);

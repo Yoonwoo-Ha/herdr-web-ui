@@ -2,13 +2,14 @@ import { Check } from "lucide-react";
 import { type ComponentType, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { later } from "./later.ts";
 import { TOOL, useNarrow } from "./parts.tsx";
+import { type Use, use } from "./used.ts";
 import { t } from "./words.ts";
 
 export const useSheet = later(() => import("./sheet.tsx"));
 export const useMenu = later(() => import("./menu.tsx"));
 
 /** One thing a menu does: go somewhere, with `replace` as to another face of the same place, or `act`. */
-export interface Choice { /** What it stands for, where its words are somebody's own or change: two agents may have one name. */ id?: string; icon: ComponentType<{ size?: number; className?: string }>; label: string; hint?: string; /** How it stands, as one small sign. */ sign?: ReactNode; /** Whether it is the one of several that holds now. */ on?: boolean; /** Another part of the menu begins with it, under this name if it has one. */ part?: string; /** It cannot be done now; the hint says why. */ off?: boolean; /** The key that does it too. */ keys?: string | undefined; href?: string; replace?: boolean; act?: () => void; /** What there is to choose from then, in place of these. */ into?: { title: string; choices: readonly Choice[] }; /** It ends something. */ ends?: true; /** What it is counted as. */ uses?: { "data-use": string } | false }
+export interface Choice { /** What it stands for, where its words are somebody's own or change: two agents may have one name. */ id?: string; icon: ComponentType<{ size?: number; className?: string }>; label: string; hint?: string; /** How it stands, as one small sign. */ sign?: ReactNode; /** Whether it is the one of several that holds now. */ on?: boolean; /** Another part of the menu begins with it, under this name if it has one. */ part?: string; /** It cannot be done now; the hint says why. */ off?: boolean; /** The key that does it too. */ keys?: string | undefined; href?: string; replace?: boolean; act?: () => void; /** What there is to choose from then, in place of these. */ into?: { title: string; choices: readonly Choice[] }; /** It ends something. */ ends?: true; /** What it is counted as; null where that is done elsewhere, or there is nothing to do. */ uses: Use | null }
 
 /** The entries of each part of a menu; its first one has the name. */
 export const partsOf = (choices: readonly Choice[]): (readonly [Choice, ...Choice[]])[] => choices.reduce<[Choice, ...Choice[]][]>((parts, choice) => {
@@ -16,6 +17,8 @@ export const partsOf = (choices: readonly Choice[]): (readonly [Choice, ...Choic
   if (!last || choice.part !== undefined) parts.push([choice]); else last.push(choice);
   return parts;
 }, []);
+
+export const countsAs = ({ uses }: Choice) => uses === null ? {} : use(uses);
 
 /** What closes or deletes gets a part of its own among the others, in the order they have. */
 export const apart = (choices: readonly Choice[]): Choice[] => choices.map((choice, at) => at > 0 && choice.part === undefined && choice.ends !== choices[at - 1]!.ends ? { ...choice, part: "" } : choice);

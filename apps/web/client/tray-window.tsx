@@ -18,6 +18,7 @@ import { groupIn } from "./screens/agent-row.tsx";
 import { keyOf, type Place } from "./screens/rows.tsx";
 import { followPc, settings } from "./settings.ts";
 import { taking } from "./taking.ts";
+import { use } from "./used.ts";
 import { isOutdated, language, t } from "./words.ts";
 
 /**
@@ -65,6 +66,10 @@ export async function begin(root: Root, app: OvisApp, tray: Tray): Promise<void>
   alertTrouble().catch(warn);
   useCard.get().catch(warn);
   letters().catch(warn);
+  // it is there from the app's start: only once somebody has it before them is it used
+  const seen = (): void => { if (document.hidden) return; document.removeEventListener("visibilitychange", seen); later(() => import("./count.tsx")).want(); };
+  document.addEventListener("visibilitychange", seen);
+  seen();
   root.render(<StrictMode><Held as="page"><Window {...{ all, outbox, drafts, read, app, tray }} /></Held></StrictMode>);
 }
 
@@ -106,17 +111,17 @@ function Window({ all, outbox, drafts, read, app, tray }: Given) {
       {waiting.map((place) => <Waits key={keyOf(place)} place={place} many={many} open={place === open} choose={() => choose(keyOf(place))} outbox={outbox} drafts={drafts} />)}
     </section> : <p className="px-4 pt-2 pb-2 text-sm text-dim" role="status">{own.connection === "lost" && !own.brief ? WORDS.away : own.connection === "connecting" ? t.connection.connecting : WORDS.nobody}</p>}
     {others.length > 0 && <ul className="mt-1 px-1.5">
-      {others.slice(0, MOST_OTHERS).map((place) => <li key={keyOf(place)}><a href={linkTo(place.pc, place.pane.id)} className={row}>
+      {others.slice(0, MOST_OTHERS).map((place) => <li key={keyOf(place)}><a {...use("tray_agent")} href={linkTo(place.pc, place.pane.id)} className={row}>
         <span className="grid w-4 flex-none place-items-center"><StatusSign {...place.pane} status={groupOf(place)} /></span>
         <span className="min-w-0 flex-1 truncate">{place.pane.title}</span><small className="flex-none text-xs text-dim">{t.groups[groupOf(place)]}</small></a></li>)}
-      {others.length > MOST_OTHERS && <li><a href="/" className={`${row} pl-9 text-dim`}>{WORDS.more(others.length - MOST_OTHERS)}</a></li>}
+      {others.length > MOST_OTHERS && <li><a {...use("tray_more")} href="/" className={`${row} pl-9 text-dim`}>{WORDS.more(others.length - MOST_OTHERS)}</a></li>}
     </ul>}
   </div></div><div ref={foot} className="flex-none pt-1.5 pb-2">
     <div className="mx-3 border-t border-hair empty:hidden">{awake && <awake.AwakeSwitch own={own} watchOnly={own.watch} />}</div>
     <footer className="mx-1.5 mt-1.5 border-t border-hair pt-1.5">
-      {version !== null && <button type="button" className={`${row} font-semibold`} onClick={() => tray.update()}>{WORDS.update(version)}</button>}
-      <button type="button" className={row} onClick={() => app.show()}>{WORDS.open}</button>
-      <button type="button" className={row} onClick={() => tray.quit()}>{WORDS.quit}<small className="ml-auto min-w-0 truncate text-xs text-dim">{WORDS.goesOn}</small></button>
+      {version !== null && <button type="button" {...use("tray_update")} className={`${row} font-semibold`} onClick={() => tray.update()}>{WORDS.update(version)}</button>}
+      <button type="button" {...use("tray_open")} className={row} onClick={() => app.show()}>{WORDS.open}</button>
+      <button type="button" {...use("tray_quit")} className={row} onClick={() => tray.quit()}>{WORDS.quit}<small className="ml-auto min-w-0 truncate text-xs text-dim">{WORDS.goesOn}</small></button>
     </footer>
   </div></div>;
 }
@@ -129,11 +134,11 @@ function Waits({ place, many, open, choose, outbox, drafts }: Pick<Given, "outbo
   useEffect(() => { since.current = performance.now(); }, [open]);
   const head = <><Mark agent={pane.agent} size={16} tint="text-text" /><b className="min-w-0 truncate text-sm font-semibold text-strong">{pane.title}</b><small className="min-w-0 flex-1 truncate text-xs text-dim">{[workspace.name, many && pc.name].filter(Boolean).join(" · ")}</small></>;
   const look = "flex min-h-8.5 w-[calc(100%-.75rem)] items-center gap-2 rounded-md px-2.5 text-left hover:bg-hover mx-1.5";
-  if (!open) return <button type="button" className={look} aria-expanded={false} onClick={() => { if (performance.now() - since.current > FRESH_MS) choose(); }}>{head}<StatusSign {...pane} status={pane.failed ? pane.status : "blocked"} /></button>;
+  if (!open) return <button type="button" {...use("tray_card")} className={look} aria-expanded={false} onClick={() => { if (performance.now() - since.current > FRESH_MS) choose(); }}>{head}<StatusSign {...pane} status={pane.failed ? pane.status : "blocked"} /></button>;
   return <article>
-    <a href={linkToAsked(pc, pane.id)} className={look}>{head}</a>
+    <a {...use("tray_agent")} href={linkToAsked(pc, pane.id)} className={look}>{head}</a>
     {question && card ? <card.Card key={question.id} address={pc.address} question={question} behind={false} sent={answerTo(sent, pc.address, question)} drafts={drafts} watch={pc.watch}
-      terminal={<a className="text-accent" href={linkTo(pc, pane.id, "terminal")}>{t.terminal}</a>} answer={(options, text) => void outbox.send(pc.address, pane.id, { kind: "answer", question, options, text })} />
-      : !question && <a href={linkToAsked(pc, pane.id)} className="mx-3 mb-2 block rounded-md border border-hair-strong bg-well px-3 py-2 text-sm wrap-anywhere text-strong">{pane.failed ? t.stopped : pane.handed ? `“${pane.handed.reason}”` : t.needsYou}</a>}
+      terminal={<a {...use("tray_terminal")} className="text-accent" href={linkTo(pc, pane.id, "terminal")}>{t.terminal}</a>} answer={(options, text) => void outbox.send(pc.address, pane.id, { kind: "answer", question, options, text })} />
+      : !question && <a {...use("tray_agent")} href={linkToAsked(pc, pane.id)} className="mx-3 mb-2 block rounded-md border border-hair-strong bg-well px-3 py-2 text-sm wrap-anywhere text-strong">{pane.failed ? t.stopped : pane.handed ? `“${pane.handed.reason}”` : t.needsYou}</a>}
   </article>;
 }

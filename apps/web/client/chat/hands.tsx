@@ -7,6 +7,7 @@ import { answerTo, type Outbox } from "../outbox.ts";
 import { Mark, StatusSign } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkTo, paneOf, questionIn } from "../pcs.ts";
+import { use } from "../used.ts";
 import { language } from "../words.ts";
 import { Card } from "./card.tsx";
 import { t } from "./words.ts";
@@ -29,7 +30,7 @@ export function Hands({ pc, hands, asks, behind, outbox, drafts }: { pc: PcView;
         <span className="min-w-0 flex-1 truncate text-strong">{name}</span>
         <span className={`flex flex-none items-center gap-1.5 text-xs ${isAsking ? "font-medium text-blocked" : "text-dim"}`}>{at ? <StatusSign status={isAsking ? "blocked" : "working"} /> : <LoaderCircle size={12} className="animate-spin" aria-hidden />}{at ? isAsking ? WORDS.asks : WORDS.works : WORDS.opens}</span>
       </>, look = "flex min-h-9 items-center gap-2 px-3 touch:min-h-11";
-      return <li key={id} className="not-first:border-t not-first:border-hair">{at ? <a className={`${look} hover:bg-row-hover`} href={linkTo(pc, at.id)}>{line}<ChevronRight size={13} className="flex-none text-dim" aria-hidden /></a> : <p className={look}>{line}</p>}</li>;
+      return <li key={id} className="not-first:border-t not-first:border-hair">{at ? <a {...use("chat_open_handed")} className={`${look} hover:bg-row-hover`} href={linkTo(pc, at.id)}>{line}<ChevronRight size={13} className="flex-none text-dim" aria-hidden /></a> : <p className={look}>{line}</p>}</li>;
     })}</ul></section>
     {asking && question && <>
       <p className="mx-auto w-full max-w-[calc(var(--chat-width)+1.5rem)] flex-none px-safe-3 pb-1 text-xs text-dim">{WORDS.asksThis(asking.name)}</p>

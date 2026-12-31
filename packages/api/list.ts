@@ -243,8 +243,10 @@ export class List {
     const resting = new Map(panes.flatMap(({ id, agent, status }) => agent && (status === "idle" || status === "done") ? [[id, agent.id] as const] : [])), were = this.#resting;
     for (const { id, status } of panes) if ((status === "working" && this.#expected.has(id)) || (were && resting.has(id) && were.get(id) !== resting.get(id))) this.expect(id);
     const failed = new Set<string>(), instead = new Map<string, Status>(), key = (id: string): string => `${id} ${marks.get(id)}`;
+    // one that asks in the form of an extension may be called at work all the while
+    const forms = new Set((await Promise.all(panes.map(async ({ id, agent, status }) => agent && status === "working" && !this.#asking.has(id) && await this.runtime.form?.(id, agent.id).catch(() => null) ? [id] : []))).flat());
     // one that was stopped while it asked may go on at any moment, and the runtime says nothing of that where it called it at rest
-    const { stopped } = this.questions, looks = panes.filter(({ id, agent, status }) => agent && (status === "blocked" || status === "unknown" || this.#asking.has(id) || this.#expected.has(id) || stopped.has(id))).map(async ({ id, status }) => {
+    const { stopped } = this.questions, looks = panes.filter(({ id, agent, status }) => agent && (status === "blocked" || status === "unknown" || forms.has(id) || this.#asking.has(id) || this.#expected.has(id) || stopped.has(id))).map(async ({ id, status }) => {
       const before = this.#asking.get(id);
       // of a pane that ends just now nothing can be read
       const look = await ((before ? !before.options.length : status !== "blocked") ? this.questions.look(id) : this.questions.settled(id, this.#instead.has(key(id)))).catch(() => void failed.add(id));

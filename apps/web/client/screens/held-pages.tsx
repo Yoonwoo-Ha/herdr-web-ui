@@ -4,6 +4,7 @@ import { HeldPages as Told, type HeldPages as Pages } from "../../../../packages
 import { BROWSER } from "../box/open.ts";
 import type { PcView } from "../pc.ts";
 import { linkTo, pcOf } from "../pcs.ts";
+import { use } from "../used.ts";
 import { fetch } from "../way.ts";
 import { t } from "../words.ts";
 import { Behind, ROW, SIGN } from "./rows.tsx";
@@ -20,7 +21,7 @@ export function HeldPages({ pc, chosen, look }: { pc: PcView; chosen: string | u
   }, [pc.address, live, ids.join(" "), chosen]);
   return <ul>{ids.map((id) => {
     const page = known.find((one) => one.id === id), site = page?.url.replace(/^https?:\/\//i, "").replace(/\/.*$/s, ""), lit = chosen === `${pc.address}|${id}`;
-    return <li key={id}><a href={linkTo(pc, id, BROWSER)} title={page?.url} aria-current={lit ? "page" : undefined} className={`${ROW} ${look} min-h-7 text-text`}>
+    return <li key={id}><a {...use("list_page")} href={linkTo(pc, id, BROWSER)} title={page?.url} aria-current={lit ? "page" : undefined} className={`${ROW} ${look} min-h-7 text-text`}>
       <span className={SIGN}><Globe size={15} className="flex-none text-dim" /></span><span className="min-w-0 truncate leading-5">{page?.title || site || t.webPage}</span><Behind lit={lit}>{page?.title && site}</Behind>
     </a></li>;
   })}</ul>;

@@ -74,13 +74,21 @@ function refuseUnlessIsolated(env: Record<string, string>, root?: string): void 
   if (problem) throw new Error(`not an isolated core, so no hc command runs there: ${problem}`);
 }
 
+/** where it tells the state of a process */
+const PROC = existsSync("/proc/self/stat");
+
+/**
+ * Whether `pid` still runs. One that has ended answers a signal until somebody has collected it, and an orphan, as a core
+ * and its holder are, waits for the first process of the machine or the container to do that. It can start nothing any
+ * more, so it counts as gone wherever /proc tells it from a running one.
+ */
 export const pidAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
   }
+  return !PROC || !/^[ZX]?$/.test(statFields(pid)?.[0] ?? "");
 };
 
 /** The fields of /proc/<pid>/stat from the third (state) on, or null when the process is gone or there is no /proc. */
@@ -247,6 +255,9 @@ export async function settle(done: () => boolean, waitMs: number): Promise<void>
   while (!done() && Date.now() < deadline) await Bun.sleep(25);
 }
 
+/** until what was killed has ended: nothing outlives that signal, but on a busy machine it takes a while, which has nothing to do with how long a stop may take */
+const settleKilled = (gone: () => boolean): Promise<void> => settle(gone, STOP_WAIT_MS);
+
 /**
  * Stops a test's own cores in the order given, each in its own environment: a core that dials
  * another goes first, as while it runs it starts that one again. Before each stop the core's holder
@@ -299,10 +310,10 @@ export async function stopTestCores(bin: string, cores: TestCore[], waitMs = STO
       }
     }
     killed.push(...ended);
-    await settle(() => !ended.some(pidAlive), waitMs);
+    await settleKilled(() => !ended.some(pidAlive));
     if (unproven.length > unprovenBefore) break;
   }
-  for (const [at, core] of cores.slice(0, stopped.length).entries()) if (core.root !== undefined) await stopCodexDaemon(envs[at]!, core.root, waitMs);
+  for (const [at, core] of cores.slice(0, stopped.length).entries()) if (core.root !== undefined) await stopCodexDaemon(envs[at]!, core.root);
   return { stopped, killed, unproven, socketsLeft: envs.map((env) => env["HC_SOCKET"]!).filter((socket) => existsSync(socket)) };
 }
 
@@ -317,7 +328,7 @@ export async function stopTestCores(bin: string, cores: TestCore[], waitMs = STO
  * names a process's program in /proc, by its real path (a TMPDIR reached through a link would match none of it);
  * elsewhere the stop alone runs.
  */
-async function stopCodexDaemon(env: Record<string, string>, root: string, waitMs: number): Promise<void> {
+async function stopCodexDaemon(env: Record<string, string>, root: string): Promise<void> {
   const packages = join(env["CODEX_HOME"] || join(env["HOME"]!, ".codex"), "packages", "app-server-daemon");
   if (!within(root, packages) || !existsSync(packages)) return;
   const codex = join(packages, "current", "bin", "codex");
@@ -337,7 +348,7 @@ async function stopCodexDaemon(env: Record<string, string>, root: string, waitMs
       // it ended after the listing
     }
   }
-  await settle(() => running().length === 0, waitMs);
+  await settleKilled(() => running().length === 0);
 }
 
 /** What an IsolatedCore's stop found: whether anything had to be killed, and what is left. */

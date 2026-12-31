@@ -8,6 +8,7 @@ import type { ScreenProps } from "../main.tsx";
 import { TOOL, useNarrow } from "../parts.tsx";
 import { goneOf, linkTo, paneOf, showsPages, workspacesOf } from "../pcs.ts";
 import { settings } from "../settings.ts";
+import { awayAt, Whose } from "../used.ts";
 import { HOME } from "../way.ts";
 import { None } from "../why.tsx";
 import { t } from "../words.ts";
@@ -36,7 +37,7 @@ export function BoxScreen({ pcs, at, path, covered }: ScreenProps) {
   if (!place || !pc || !pane || !boxes || beside) return <main className="grid h-full place-items-center bg-panel p-8 text-center text-dim">{!place ? t.gone : pc && pane ? <Awaited part={useBoxes} /> : <span><None pcs={pcs} pc={pc} /></span>}</main>;
   // back to what was there before: the chat, or the folder it was opened from
   const before = cameFrom() ?? (isGone ? `${HOME}/` : linkTo(pc, pane.id));
-  return <main className="h-full min-w-0 bg-panel wide:pt-safe"><boxes.Box pc={pc} pane={pane} at={whole ?? place.at} covered={covered} ends={{
+  return <Whose address={pc.address}><main {...awayAt(pc.address)} className="h-full min-w-0 bg-panel wide:pt-safe"><boxes.Box pc={pc} pane={pane} at={whole ?? place.at} covered={covered} ends={{
     before: <a className={`back ${TOOL}`} href={before} aria-label={t.back} title={t.back}><ChevronLeft size={20} /></a>, back: () => go(before), show: (at) => { if (!covered) go(linkTo(pc, pane.id, at), true); },
-  }} /></main>;
+  }} /></main></Whose>;
 }

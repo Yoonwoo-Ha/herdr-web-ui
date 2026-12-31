@@ -7,7 +7,7 @@ import { words } from "./screens/menu-words.ts";
 
 /** What a menu asked for over a link does: with that link, and with nothing around it. */
 export const ofLink = (link: HTMLAnchorElement): Subject => ({ title: link.textContent.trim() || link.href, choices: [
-  { icon: ExternalLink, label: words.openLink, act: () => link.click() }, { icon: Copy, label: words.copyLink, act: () => void copyTold(link.href, "link") },
+  { icon: ExternalLink, label: words.openLink, uses: "link_open", act: () => link.click() }, { icon: Copy, label: words.copyLink, uses: "link_copy", act: () => void copyTold(link.href, "link") },
 ] });
 
 /** The link in what was written that lies there. */
@@ -67,6 +67,6 @@ export function LinkMenu() {
     // under a finger to copy it comes first, as a tap opens it already
     ...[...choices].reverse(),
     // it is refused where somebody closes what it opened: there is nothing to say of that
-    ...typeof navigator.share === "function" ? [{ icon: Share2, label: words.shareLink, act: () => void navigator.share({ url: link.href }).catch(() => {}) }] : [],
+    ...typeof navigator.share === "function" ? [{ icon: Share2, label: words.shareLink, uses: "link_share" as const, act: () => void navigator.share({ url: link.href }).catch(() => {}) }] : [],
   ] }} />;
 }

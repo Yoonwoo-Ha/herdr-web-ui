@@ -1,8 +1,8 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
-import { asProse, beginsText, type Cell, cells, joined, linesOf, numbered, paragraphs, parted, placed, SENDS, showsText, tabsIn, unwrapped } from "../screen.ts";
+import { answersOf, asProse, beginsText, type Cell, cells, joined, linesOf, MORE, numbered, paragraphs, parted, placed, SENDS, showsText, tabsIn, unwrapped } from "../screen.ts";
 
 /** A question, and how it stands. `null` in the place of a key: this answer cannot be given with keys. `had`: own words that it was answered with before, and whether they still count. */
-interface Dialog { asked: Asked; ticks: boolean[]; own: string[] | null; had?: { words: string; taken: boolean } | null; /** The words there have several lines, of which no key takes out more than one. */ lines?: boolean; page: string; keys: (string | null)[] }
+interface Dialog { asked: Asked; ticks: boolean[]; own: string[] | null; had?: { words: string; taken: boolean } | null; /** The words there have several lines, of which no key takes out more than one. */ lines?: boolean; page: string; keys: (string | null)[]; /** The answer whose key only has it say what that means. */ shows?: number }
 
 const options = (labels: readonly string[], details: readonly (string | null)[] = []): Asked["options"] =>
   labels.map((label, at) => ({ id: String(at + 1), label, detail: details[at] ?? null }));
@@ -26,11 +26,14 @@ function boxOn(screen: Screen): Cell[][] {
 
 function dialogOn(screen: Screen): Dialog | null {
   const box = boxOn(screen), rows = box.map((row) => words(row).replace(/^ {1,2}/, "")), parts = paragraphs(rows);
-  if (parts[0]?.[0] === "△ Permission required") return permission(box, rows);
+  if (ASKS.test(parts[0]?.[0] ?? "")) return permission(box, rows);
   if (parts[0]?.[0] === "△ Reject permission") return reason(parts);
   return form(box, parts);
 }
 
+/** Behind it stands which other conversation asks, `· from Fix the login`. Where that has no room its two ends are left. */
+const ASKS = /^△ Permission required( \S.*)?$/;
+const SHOWS = "Shows first what that allows";
 /** Whether a tool may run. Which of its buttons the keys are on, only the colours tell. */
 function permission(box: readonly Cell[][], rows: readonly string[]): Dialog | null {
   // a line of the command may read like that of the buttons, which stands under all of it
@@ -41,26 +44,38 @@ function permission(box: readonly Cell[][], rows: readonly string[]): Dialog | n
   // in a low pane they may be out of sight, and what reads like them is a line of the command
   if (on < 0 && line.some(({ back }) => back)) return null;
   // its rows stay as they are: a path is broken too where a row is full, and nothing tells that from a new line, or from a blank there
-  const from = rows.findIndex(Boolean) + 1, end = rows.indexOf("", from), title = rows.slice(from, end).map((row) => row.trim()).join("\n"), about = rows.slice(end, at).join("\n").replace(/^\n+|\n+$/g, "");
+  const head = rows.findIndex(Boolean), [, from = ""] = ASKS.exec(rows[head]!)!, end = rows.indexOf("", head), title = rows.slice(head + 1, end).map((row) => row.trim()).join("\n"), body = rows.slice(end, at).join("\n").replace(/^\n+|\n+$/g, "");
   // It goes no higher than this, and says nothing of what is left out: an empty row there may be one of the command's own. Whether it has room to grow is seen where its keys and all of
   // its foot are in sight, which are below the end of a low pane, and where nobody has it fill the screen: its key says `minimize` then
   const foot = box.slice(at), cut = box.length >= 15 || foot.length < (/ enter /.test(text) ? 2 : 4) || !foot.some((row) => /\bfullscreen\b/.test(words(row)));
   // of a patch it shows the first file alone (`permissionPresentation`)
   const file = /^→ Edit ([^]+)$/.exec(title)?.[1]?.replaceAll("\n", "");
+  // what an answer for from now on allows stands in place of the call, and only while the pointer is on it. Of a tool that is not its own it tells the name alone
+  const always = labels.indexOf("Always allow"), isCovered = on < 0 ? body.startsWith("This will always allow ") : on === always, tool = /^⚙Calltool(\S+)$/.exec(title.replace(/\s/g, ""))?.[1], isUntold = isCovered || tool !== undefined;
+  // That list is cut in the same way. More rows left empty under it than stand between two of its lines, as where the box fills the screen, say that it is whole, unless a text in it may have such
+  // rows itself: a word of a command has line breaks only with one of these signs, and the name of a folder has them as they are
+  const isAll = !cut || (!title.startsWith("←") && box.slice(0, at).findLastIndex((row) => words(row).trim()) < at - 4 && !/["'`({\\]/.test(body));
+  // the one thing that some tools are given stands there by its name, as `URL: https://…`, which the call has in other letters
+  const label = /^(?:→ (?:Read|List) |[✱◈] |% WebFetch )/.test(title) ? /^(?:URL|Path|Pattern|Query): / : /^\$(?: |\n+)/;
   return {
-    asked: { text: title.replace(/^\S+ /, "") || "Permission required", about: about.replace(/^\$ /, "") || null, ...cut ? { cut } : {}, ...file ? { alone: file } : {}, many: false, write: false, options: options(labels, file ? [`${file}, …`] : []) },
-    ticks: [], own: null, page: String(on),
-    keys: labels.map((label, to) => to === on ? "enter" : on < 0 ? label === "Reject" && /fullscreen/.test(words(box.at(-2) ?? []) + text) ? "escape" : null : (to - on + labels.length) % labels.length === 1 ? "right" : "left"),
+    asked: {
+      text: (tool ? `Call tool ${tool}` : title.replace(/^\S+ /, "") || "Permission required") + from, about: isUntold ? null : body.replace(label, "") || null, ...cut || isUntold ? { cut: true } : {}, ...isUntold ? { called: { ...tool && { tool }, part: "" } } : {},
+      ...file ? { alone: file } : {}, ...from ? { elsewhere: true } : {}, many: false, write: false, options: options(labels, file ? [`${file}, …`] : []),
+      ...always < 0 ? {} : { under: { [always + 1]: !isCovered ? SHOWS : body.replace(/\n+/g, "\n") + (isAll ? "" : `\n…${MORE}`) }, ...isCovered && isAll ? {} : { ours: [isCovered ? MORE : SHOWS] } },
+    },
+    ticks: [], own: null, page: String(on), ...isCovered ? {} : { shows: always },
+    keys: labels.map((label, to) => to === on ? isCovered && !isAll ? null : "enter" : on < 0 ? label === "Reject" && /fullscreen/.test(words(box.at(-2) ?? []) + text) ? "escape" : null : (to - on + labels.length) % labels.length === 1 ? "right" : "left"),
   };
 }
 
-/** Why a subagent may not: words for it, or none. */
+/** Why a subagent may not: words for it, or none. In a wide terminal they stand on the row of the keys too. */
 function reason([, [text = ""] = [], ...parts]: string[][]): Dialog | null {
-  const keys = parts.pop();
-  if (!/^enter confirm +esc cancel$/.test(keys?.join(" ").trim() ?? "")) return null;
-  const own = parts.flat().map((line) => line.trim());
+  const keys = /(?:^| )enter confirm +esc cancel *$/, rows = parts.flat(), own = rows.map((row) => row.replace(keys, "").trim()).filter(Boolean);
+  if (!rows.some((row) => keys.test(row))) return null;
   return { asked: { text, about: null, many: false, write: true, options: options(["Reject"]) }, ticks: [], own, page: "why", keys: [own.length > 0 ? null : "enter"] };
 }
+/** It asks that after its Reject, and does nothing before somebody has said why, or that they do not. */
+export const asksMore = (screen: Screen, label: string): string | null | undefined => { const dialog = label === "Reject" ? dialogOn(screen) : null; return dialog?.page === "why" ? dialog.keys[0] : undefined; };
 
 /** The questions of its question tool. A number takes an answer, but where the pointer is on the line for own words: there it is one of them. */
 function form(box: readonly Cell[][], parts: string[][]): Dialog | null {
@@ -115,7 +130,7 @@ export function press(screen: Screen, { options: ids, text, over: was }: Choice)
   const dialog = dialogOn(screen);
   if (!dialog) return null;
   const { asked, ticks, own, had, lines, page, keys } = dialog, at = JSON.stringify([page, ticks, own, had, keys]), over = was?.text;
-  const chosen = ids.map((id) => asked.options.findIndex((option) => option.id === id)), isEmpty = chosen.length === 0 && !text;
+  const answers = answersOf(asked), chosen = ids.map((id) => answers.findIndex((option) => option.id === id)), isEmpty = chosen.length === 0 && !text;
   if (chosen.includes(-1) || (text && !asked.write) || (isEmpty ? !asked.optional || (!asked.many && (ticks.includes(true) || had)) : !asked.many && chosen.length !== (text ? 0 : 1))) return null;
   const to = (key: string | null | undefined, last: boolean): Press | null => key ? { at, key, ...last ? { last: true } : {} } : null;
   // of several answers own words are one: the first press on them lets them go, the next one opens their line. Those that somebody else left there stay
@@ -132,17 +147,19 @@ export function press(screen: Screen, { options: ids, text, over: was }: Choice)
     return over && own.length === 0 ? to("enter", false) : over && !lines && beginsText(own, over) ? to("ctrl+u", false) : null;
   }
   if (lets || (text && !(asked.many && had?.taken))) return to(line, false);
-  return asked.many || isEmpty ? to("tab", true) : to(keys[chosen[0]!], !/^(?:left|right|up)$/.test(keys[chosen[0]!] ?? ""));
+  if (asked.many || isEmpty) return to("tab", true);
+  const key = keys[chosen[0]!];
+  return key && chosen[0] === dialog.shows ? { at, key, last: true, shows: true } : to(key, !/^(?:left|right|up)$/.test(key ?? ""));
 }
 
 /** A list that is laid over it closes with Escape, and says so in its corner. */
 const isLaidOver = (lines: readonly string[]): boolean => lines.some((line) => /\S {3,}esc(?: {3}|$)/.test(line));
 
-/** Where the box of the line to write on ends, and `from`, where it begins under what is listed for that: in the same box with a line at its right too, where no word of a text comes. 0 where nothing is. */
-function edgesOf(lines: readonly string[]): { end: number; from: number; isListed: (line: string) => boolean } {
+/** Where the box of the line to write on ends, in which row and column, and `from`, where it begins under what is listed for that: in the same box with a line at its right too, where no word of a text comes. 0 where nothing is. `top`: where that list begins. */
+function edgesOf(lines: readonly string[]): { end: number; edge: number; top: number; from: number; isListed: (line: string) => boolean } {
   const end = lines.findLastIndex((line) => /^ *╹▀{8,}/.test(line)), edge = Bun.stringWidth(/^ *╹▀+/.exec(lines[end] ?? "")?.[0] ?? "") - 1;
-  const isListed = (line: string): boolean => parted(line, edge)[1].startsWith("┃");
-  return { end, from: end < 0 ? 0 : lines.findLastIndex((line, at) => at < end && isListed(line)) + 1, isListed };
+  const isListed = (line: string): boolean => parted(line, edge)[1].startsWith("┃"), from = end < 0 ? 0 : lines.findLastIndex((line, at) => at < end && isListed(line)) + 1;
+  return { end, edge, top: lines.findLastIndex((line, at) => at < from && !isListed(line)) + 1, from, isListed };
 }
 
 /** Its first version has one row for all the names of a command. */
@@ -152,24 +169,29 @@ const ROWS: ReadonlyMap<string, string> = new Map(Object.entries({ sessions: ["r
  * whenever the list is made anew. A name without room is cut in its midst.
  */
 export function takes(screen: Screen, name: string, isWhole = false): number | null {
-  const lines = linesOf(screen), { from, isListed } = edgesOf(lines), inside = (row = ""): Cell[] => { const all = cells(row); return all.slice(all.findIndex(({ char }) => char === "┃") + 1); };
+  const lines = linesOf(screen), { top, from } = edgesOf(lines), inside = (row = ""): Cell[] => { const all = cells(row); return all.slice(all.findIndex(({ char }) => char === "┃") + 1); };
   if (from === 0) return null;
-  const all = screen.split(/\r?\n/), rows = all.slice(lines.findLastIndex((line, at) => at < from && !isListed(line)) + 1, from).map(inside), ground = inside(all[from])[0]?.back;
+  const all = screen.split(/\r?\n/), rows = all.slice(top, from).map(inside), ground = inside(all[from])[0]?.back;
   const others = rows.filter(([first]) => first?.back !== ground), named = (row: readonly Cell[]): string[] => (/^ *\/(\S*)/.exec(words(row).normalize("NFC").toLowerCase())?.[1] ?? "").split("…"), called = name.normalize("NFC").toLowerCase();
   const isIt = ([head = "", tail]: string[]): boolean => tail === undefined && [called, ROWS.get(called)].includes(head), chosen = named(others.length === 1 ? others[0]! : rows[0]!), [head = "", tail] = chosen;
   if (isIt(chosen)) return rows.map(named).filter(isIt).length;
   return Number(tail !== undefined ? head !== "" && called.startsWith(head) && called.endsWith(tail) : !isWhole && head.startsWith(called));
 }
 
-/** The line to write on: a box closed by `╹▀▀▀`, its last line saying who works with which model. */
-function lineOn(screen: Screen): { box: Cell[][]; who: Cell[] } | null {
-  const lines = linesOf(screen), { end, from, isListed } = edgesOf(lines);
-  const box = end < 0 ? [] : boxOn([...from > 0 ? [""] : [], ...screen.split(/\r?\n/).slice(from, end)].join("\n"));
+/** What stands in a row between the line at its left and the one in column `edge`. */
+function between(row: readonly Cell[], edge: number): Cell[] {
+  let width = 0;
+  return row.slice(row.findIndex(({ char }) => char === "┃") + 1, row.findIndex(({ char }) => (width += Bun.stringWidth(char)) > edge));
+}
+/** The line to write on: a box closed by `╹▀▀▀`, its last line saying who works with which model. `list`: the rows of what may be written there, right over it. */
+function lineOn(screen: Screen): { box: Cell[][]; who: Cell[]; list: Cell[][] } | null {
+  const lines = linesOf(screen), { end, edge, top, from, isListed } = edgesOf(lines);
+  const all = screen.split(/\r?\n/), box = end < 0 ? [] : boxOn([...from > 0 ? [""] : [], ...all.slice(from, end)].join("\n")), list = box.length === end - from ? all.slice(top, from).map((row) => between(cells(row), edge)) : [];
   // what somebody writes there may read as the corner of a list
   if (box.length < 2 || isLaidOver(lines.toSpliced(end - box.length, box.length).filter((line) => !isListed(line)))) return null;
   const who = box.pop()!;
   // behind `!` a message would be a command for the shell
-  return /^ *(?:Shell)?$/.test(words(who)) ? null : { box, who };
+  return /^ *(?:Shell)?$/.test(words(who)) ? null : { box, who, list };
 }
 export function input(screen: Screen): "empty" | "draft" | null {
   const line = lineOn(screen), typed = line?.box.flat().filter(({ char }) => char !== " "), dot = line?.who.find(({ char }) => char === "·");
@@ -180,6 +202,31 @@ export function input(screen: Screen): "empty" | "draft" | null {
   return /^Ask anything…/.test(line.box.map(words).join("").trim()) ? null : "draft";
 }
 export const typed = (screen: Screen): string | null => lineOn(screen)?.box.map(words).join("\n") ?? null;
+
+/**
+ * Where a skill stands in the list behind an `@`, which has files, subagents and references too: what a row is of stands at its right.
+ * Only the colours tell the row that a key would take. Its ground is no other one's, and its name has the colour of all else in it. A
+ * name without room is cut in its midst, and where another skill reads the same nobody can tell which one is meant, also if only one is there.
+ */
+export function picks(screen: Screen, name: string, others: readonly string[]): Extract<Press, { key: string }> | "taken" | "open" | null {
+  const { box = [], list = [] } = lineOn(screen) ?? {}, called = `@${name}`.normalize("NFC"), inks = (row: readonly Cell[]): Cell[] => row.filter(({ char }) => char !== " ");
+  if (list.length === 0) {
+    const typed = inks(box.flat()), last = typed.slice(typed.findLastIndex(({ char }) => char === "@"));
+    // what it has taken from there is bold in every version and theme, and nothing is that somebody writes
+    return words(last).normalize("NFC") === called && last.every(({ bold }) => bold) ? "taken" : null;
+  }
+  const rows = list.map((row) => {
+    const text = words(row).trim().normalize("NFC"), kind = / {2}(skill|agent|reference)$/.exec(text)?.[1], [first = ""] = text.split(" "), [head = "", tail] = first.split("…"), drawn = inks(row);
+    const isCut = (whole: string): boolean => tail !== undefined && first.length < whole.length && whole.startsWith(head) && whole.endsWith(tail);
+    return { text, ground: row[0]?.back, isIt: kind === "skill" && (first === called || (isCut(called) && !others.some((other) => isCut(`@${other}`.normalize("NFC"))))), isAt: kind !== undefined && drawn[0]!.color === drawn.at(-1)!.color };
+  });
+  const [it, ...same] = rows.filter(({ isIt }) => isIt), rest = rows.filter((row) => row !== it);
+  if (!it || same.length > 0) return "open";
+  // until that key has come the same row is chosen at the same place, though more of them may come under it
+  const at = it.isAt ? rows.indexOf(it) : rows.findIndex(({ ground }) => ground !== it.ground);
+  if (!it.isAt) return { at: `${at} ${rows[at]?.text}`, key: "down" };
+  return rest.some(({ ground, isAt }) => isAt || ground === it.ground) ? "open" : { at: `${at} ${it.text}`, key: "tab", last: true };
+}
 
 /** "2 queued · Fix the login": of several it shows the first one only. The lowest, as a message further up may say the same. */
 export const queued = (screen: Screen): number => Number([...Bun.stripANSI(screen).matchAll(/^\s*┃\s+(\d+) queued · /gm)].at(-1)?.[1] ?? 0);

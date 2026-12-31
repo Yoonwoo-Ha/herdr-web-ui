@@ -35,7 +35,8 @@ if (SERVED) {
     // nor is a code or a token to stay in it: it is taken as one that is put behind the address of a page that stands (Inside, main.tsx)
     dispatchEvent(new Event("hashchange"));
   }, true);
-  // the earlier page was opened from one of these screens for a moment, and loaded again there: that ends the visit
+  // the earlier page was opened from one of these screens for a moment, and loaded again there: that ends the visit, as does any other page
   const from = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload" && location.pathname === "/" ? kept(VISIT) : null;
+  try { sessionStorage.removeItem(VISIT); } catch { /* the browser keeps nothing */ }
   history.replaceState(stateNow(), "", from !== null && leadsIn(from) ? from : arrivalOf(location.href));
 }

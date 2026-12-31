@@ -1,5 +1,6 @@
 import { Globe } from "lucide-react";
 import { type ComponentProps, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { use } from "../used.ts";
 import type { Page } from "./browser-line.ts";
 import { t } from "./browser-words.ts";
 
@@ -45,7 +46,7 @@ export function PageDialog({ dialog: { kind, from, says, value = "" }, answers, 
       {asks && <input data-first className="h-8 flex-none rounded-md border border-hair-strong bg-input px-2.5 text-strong outline-none focus:border-accent touch:h-11 touch:text-field" aria-label={t.yourAnswer} autoComplete="off" readOnly={!answers} value={text} onChange={({ target }) => setText(target.value)} onFocus={({ target }) => target.select()} />}
       {answers && <div className="flex flex-none justify-end gap-2">
         {kind !== "alert" && <button type="button" disabled={lost} className={PLAIN} onClick={() => answers(false)}>{leaves ? t.stay : t.cancel}</button>}
-        <button data-first type="submit" disabled={lost} className={FIRST}>{leaves ? t.leave : t.ok}</button>
+        <button data-first type="submit" {...use("browser_dialog")} disabled={lost} className={FIRST}>{leaves ? t.leave : t.ok}</button>
       </div>}
     </form>
   </Asks>;

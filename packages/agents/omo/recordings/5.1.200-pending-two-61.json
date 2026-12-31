@@ -1,24 +1,5 @@
 {
- "question": {
-  "folded": "Fold 8 확인 - 글이 다시 붙었나요?",
-  "text": "글이 다시 붙었나요?",
-  "about": null,
-  "many": false,
-  "write": true,
-  "prose": true,
-  "options": [
-   {
-    "id": "1",
-    "label": "안 붙음 (정상)",
-    "detail": null
-   },
-   {
-    "id": "2",
-    "label": "다시 붙음",
-    "detail": null
-   }
-  ]
- },
+ "question": null,
  "input": "empty",
  "suggestion": null
 }

@@ -242,6 +242,7 @@ export const ACCESS_WAYS: Ways = {
     pc.signInRefusal = { code: "cli_unavailable", message: "Claude Code is not installed on this PC" };
     const again = page.getByRole("button", { name: "Sign in again to Claude · work@example.com" }), dialog = page.getByRole("dialog", { name: "Sign in to Claude Code" });
     await open("/settings/usage");
+    await see(again);
     await again.click();
     await see(dialog.getByText("Claude Code is not installed on this PC"));
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -388,12 +389,13 @@ export const ACCESS_WAYS: Ways = {
     const lost = Date.now();
     await see(page.getByText("No connection").first());
     equal(pc.losses.length, 0);
+    const back = Date.now();
     pc.off = false;
     await until(() => pc.losses.length > 0);
     const { events } = pc.losses[0]!, [close, open_] = events;
     deepEqual(events.map(({ kind, visibility, online }) => [kind, visibility, online]), [["close", "visible", true], ["open", "visible", true]]);
-    // it is lost as the PC is heard last, which may be some seconds before
-    ok(close!.at <= lost && open_!.elapsed_ms >= lost - close!.at + 4_000);
+    // what was under way comes a moment after the cut still, and of a quiet PC the last word may be some seconds old. It is back no sooner than it can be
+    ok(close!.at <= lost + 1_000 && open_!.at >= back && open_!.elapsed_ms === open_!.at - close!.at, JSON.stringify({ lost, back, events }));
   } },
 
   "a PC that is reached by Tailscale Serve alone offers no relay, and says why": { ...DESKTOP, async walk({ page, pc, open }) {

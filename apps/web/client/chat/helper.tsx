@@ -14,7 +14,7 @@ import { goesOn, Stands, useShown } from "./task.tsx";
 /** So long until its next words are looked for while it works: nothing says that they are there. */
 const PAUSE_MS = 2_000;
 /** Nobody writes to it here. */
-const NOTHING: readonly Sent[] = [], NONE: Acts = { forget: () => {}, recorded: () => {}, again: null, edit: () => {}, now: null, terminal: null };
+const NOTHING: readonly Sent[] = [], NONE: Acts = { forget: () => {}, recorded: () => {}, showed: () => {}, again: null, edit: () => {}, now: null, terminal: null };
 
 /** What a helper of the pane's agent was told and what it says and does, as in a chat. */
 export function HelperBox({ pc, pane, at, covered, ends }: BoxProps & { at: string }) {

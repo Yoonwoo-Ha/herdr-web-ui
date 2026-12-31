@@ -25,8 +25,7 @@ CREATE INDEX IF NOT EXISTS events_day ON events (day);
 -- agents seen, a sorted JSON array from packages/protocol/telemetry.ts TELEMETRY_HARNESSES) and usage (the
 -- day's TelemetryUsage as JSON: kinds of screen, ways in, and counts, and from newer senders the panes per kind of
 -- agent by who started them, their major.minor versions and the answers per way; NULL from senders before it).
--- In usage, surfaces are the kinds of screen today's client was opened on and next_surfaces those of the new one (next/);
--- an app that has no next_surfaces had only today's, or did not count the new one.
+-- In usage, next_surfaces are the kinds of screen on which the screens of 0.6 were opened, and surfaces those of the screens before them.
 CREATE TABLE IF NOT EXISTS active (
   day TEXT NOT NULL,
   install_id TEXT NOT NULL,
@@ -44,12 +43,12 @@ CREATE INDEX IF NOT EXISTS active_day ON active (day);
 
 -- One row per install and finished UTC day whose counts were sent (POST /v1/counts), kept as first
 -- received. version is the app's that day. narrow and wide are each that width's counts as JSON
--- ({"counts": {name: bucket 1-4}, "shown": [name]}, names from packages/protocol/telemetry.ts TELEMETRY_COUNTERS and
--- TELEMETRY_SHOWN), or NULL when the app was not used at that width. host is the same of what ran without a page (SDK,
--- MCP, tasks between agents, the queue), empty when nothing did, or NULL from an app older than the feature counts. A row
+-- ({"counts": {name: bucket 1-4}, "shown": [name]}, names from packages/wire/counted.ts and
+-- packages/protocol/telemetry.ts), or NULL when the app was not used at that width. host is the same of what ran without a page (SDK,
+-- MCP, tasks between agents, the queue), empty when nothing did, or NULL from an app older than its count. A row
 -- with only host is a day no page was open. No row: the day's counts are unknown. A table made before host gets it from README.md's ALTER.
--- narrow and wide are today's client; next_narrow and next_wide are the same of the new one (next/), NULL where it was not
--- opened, and in every row of an app older than its count. A table made before them gets them from README.md's ALTERs.
+-- next_narrow and next_wide are of the screens of 0.6, narrow and wide of the ones before them, each NULL where those were not
+-- opened. A table made before next_narrow and next_wide gets them from README.md's ALTERs.
 -- Join active on (day, install_id) for the day's agent kinds, screens and country.
 CREATE TABLE IF NOT EXISTS counts (
   day TEXT NOT NULL,
@@ -67,7 +66,7 @@ CREATE INDEX IF NOT EXISTS counts_day ON counts (day);
 -- One row per install (POST /v1/settings), replaced by each later day's: where every changed setting stood as day ended.
 -- phone and computer are each that kind of device as JSON ({"list": n, "opened": "under_3" | "3_to_6" | "7_or_more",
 -- "states": {setting: "kept" | "new" | "gave_up" | "tried"}, "values": {setting: word}, "before": [setting]}, names and words
--- from packages/protocol/telemetry-settings.ts), or NULL when the app was not opened on one in the last 30 days. A setting
+-- from packages/wire/counted.ts and apps/host/services/telemetry-settings.ts), or NULL when the app was not opened on one in the last 30 days. A setting
 -- not in states was never changed, if list knows it. No row: nothing is known of the install's settings.
 CREATE TABLE IF NOT EXISTS setting_states (
   install_id TEXT NOT NULL PRIMARY KEY,

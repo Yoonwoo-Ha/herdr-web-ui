@@ -8,6 +8,7 @@ import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { linkTo, paneOf } from "./pcs.ts";
 import { pcApi, readError } from "./settings-parts.tsx";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { t } from "./words.ts";
 import type { AgentsSettingsWords } from "./words/settings/agents-en.ts";
@@ -102,7 +103,7 @@ type Given = { pc: PcView; w: AgentsSettingsWords };
 export function InstallButton({ pc, agent, is: on, onInstall, w }: Given & { agent: AgentCatalogRow; is: Install | undefined; onInstall: () => void }) {
   const asks = on?.is === "asks", pane = on?.is === "runs" ? on.pane : null, turns = asks || pane !== null, tried = on !== undefined || agent.state.installed === true;
   const label = (asks ? w.agents.installing : turns ? w.agents.installingOpen : tried ? w.agents.installAgain : w.agents.installOne)(agent.name);
-  return <button type="button" className="inline-flex min-h-8.5 flex-none items-center justify-center gap-1 rounded-md border border-line bg-box px-2 text-xs font-medium text-strong shadow-control hover:bg-hover disabled:opacity-50 touch:min-h-11 touch:min-w-11" data-agent={agent.id} aria-busy={turns || undefined} aria-disabled={asks || undefined} disabled={!turns && pc.connection !== "live"} aria-label={label} title={turns ? label : undefined} onClick={() => { if (pane !== null) go(linkTo(pc, pane, "terminal")); else if (!asks) onInstall(); }}>
+  return <button type="button" {...use("agent_install")} className="inline-flex min-h-8.5 flex-none items-center justify-center gap-1 rounded-md border border-line bg-box px-2 text-xs font-medium text-strong shadow-control hover:bg-hover disabled:opacity-50 touch:min-h-11 touch:min-w-11" data-agent={agent.id} aria-busy={turns || undefined} aria-disabled={asks || undefined} disabled={!turns && pc.connection !== "live"} aria-label={label} title={turns ? label : undefined} onClick={() => { if (pane !== null) go(linkTo(pc, pane, "terminal")); else if (!asks) onInstall(); }}>
     {turns ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <>{tried ? <RotateCw size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}<span className="sr-only wide:not-sr-only">{tried ? w.tryAgain : w.agents.install}</span></>}
   </button>;
 }
@@ -119,5 +120,5 @@ export const NotInstalled = ({ pc, agents, of, w }: Given & { agents: readonly A
   const on = of(agent.id);
   if (on?.is !== "failed" && on?.is !== "unsure") return null;
   const pane = on.pane !== null && paneOf(pc, on.pane) ? on.pane : on.is === "unsure" ? terminalOf(pc, agent) : undefined;
-  return <p key={agent.id} className="mt-2 text-xs text-blocked" role="alert">{(on.is === "failed" ? w.agents.notCome : w.agents.unsure)(agent.name, on.why(w))}{pane !== undefined && <>{" "}<button type="button" className="inline-flex min-h-6 items-center text-accent underline touch:min-h-11" onClick={() => go(linkTo(pc, pane, "terminal"))}>{w.agents.openTerminal}</button></>}</p>;
+  return <p key={agent.id} className="mt-2 text-xs text-blocked" role="alert">{(on.is === "failed" ? w.agents.notCome : w.agents.unsure)(agent.name, on.why(w))}{pane !== undefined && <>{" "}<button type="button" {...use("agent_install")} className="inline-flex min-h-6 items-center text-accent underline touch:min-h-11" onClick={() => go(linkTo(pc, pane, "terminal"))}>{w.agents.openTerminal}</button></>}</p>;
 });

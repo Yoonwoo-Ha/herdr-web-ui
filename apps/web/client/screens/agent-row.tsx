@@ -8,6 +8,7 @@ import type { Sent } from "../outbox.ts";
 import { Mark, useNow } from "../parts.tsx";
 import { linkToAsked, questionIn } from "../pcs.ts";
 import { saved, subscribeSettings } from "../settings.ts";
+import { awayAt, use, Whose } from "../used.ts";
 import { age, t } from "../words.ts";
 import type { AskedRow } from "./list-menu.tsx";
 import { usePicks } from "./picks.ts";
@@ -55,15 +56,15 @@ export function AgentRow({ rows, place, of = "agent", step = 0, helps = false, f
   const { pane, pc } = place, { now, shares, told, sent } = rows, status = rows.statusOf(place), picked = rows.picks.has(keyOf(place)), onMenu = menu !== undefined && rows.asked?.key === menu && rows.asked.agent === pane.id, own = rows.menuOf(place), id = `${of}-${encodeURIComponent(keyOf(place))}`;
   const about = behind.filter((text) => text && text !== pane.title).join(" · "), time = pane.since !== undefined && status !== "unknown" && age(now - pane.since), context = shares ? pane.context : undefined, left = context && leftOf(context), notes = helps ? undefined : pane.notes?.join(" · ");
   // the link lies over all of the row, and under the button in it
-  return <div data-menu={menu ?? own} data-agent={menu && pane.id} data-asked={onMenu ? "" : undefined} data-row={keyOf(place)} className={`group/row ${ROW} relative data-drawn:opacity-55 touch:min-h-11 ${picked || onMenu ? `bg-accent-soft text-strong shadow-[inset_0_0_0_1px_var(--accent)] ${lit ? "font-semibold" : ""}` : lit ? "bg-row font-semibold text-strong" : "hover:bg-row-hover"} ${STEPS[step]} ${notes ? "flex-wrap gap-y-0 py-1" : ""}`}>
-    <a id={id} href={linkToAsked(pc, pane.id)} aria-labelledby={`${id} ${id}-now`} aria-current={lit ? "page" : undefined} title={[[pane.title, about, time].filter(Boolean).join(" · "), pane.plan && [t.planOf(pane.plan.done, pane.plan.total), pane.plan.current].filter(Boolean).join(" · "), context && told?.says(context), notes, asksOf(place)].filter(Boolean).join("\n")} className={`flex min-w-0 flex-1 items-center gap-2 rounded-md after:absolute after:inset-0 after:rounded-md [&>small]:relative [&>small]:z-1 ${lit || picked || onMenu ? "" : faint ? "text-name" : "text-text"}`}>
+  return <Whose address={pc.address}><div {...awayAt(pc.address)} data-menu={menu ?? own} data-agent={menu && pane.id} data-asked={onMenu ? "" : undefined} data-row={keyOf(place)} className={`group/row ${ROW} relative data-drawn:opacity-55 touch:min-h-11 ${picked || onMenu ? `bg-accent-soft text-strong shadow-[inset_0_0_0_1px_var(--accent)] ${lit ? "font-semibold" : ""}` : lit ? "bg-row font-semibold text-strong" : "hover:bg-row-hover"} ${STEPS[step]} ${notes ? "flex-wrap gap-y-0 py-1" : ""}`}>
+    <a {...use("list_agent")} id={id} href={linkToAsked(pc, pane.id)} aria-labelledby={`${id} ${id}-now`} aria-current={lit ? "page" : undefined} title={[[pane.title, about, time].filter(Boolean).join(" · "), pane.plan && [t.planOf(pane.plan.done, pane.plan.total), pane.plan.current].filter(Boolean).join(" · "), context && told?.says(context), notes, asksOf(place)].filter(Boolean).join("\n")} className={`flex min-w-0 flex-1 items-center gap-2 rounded-md after:absolute after:inset-0 after:rounded-md [&>small]:relative [&>small]:z-1 ${lit || picked || onMenu ? "" : faint ? "text-name" : "text-text"}`}>
       {picked && <span className="sr-only">{t.picked} · </span>}<Mark agent={pane.agent} size={step > 0 ? 14 : 16} tint="text-text" /><span className="title min-w-0 truncate leading-5">{pane.title}</span><Behind lit={lit || onMenu} time={shares && !helps && time}>{!helps && about}</Behind>{children}
     </a>
     {rows.asks && own && <Asks name={pane.title} />}
-    {folds && <button type="button" className="relative -mx-1 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover touch:size-11" aria-label={t.helpersOf(pane.title)} aria-expanded={folds.open} onClick={folds.turn}>{folds.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>}
+    {folds && <button type="button" {...use("list_helpers")} className="relative -mx-1 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover touch:size-11" aria-label={t.helpersOf(pane.title)} aria-expanded={folds.open} onClick={folds.turn}>{folds.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>}
     <span id={`${id}-now`} className="contents">{pane.quiet && <BellOff size={12} className="flex-none text-faint" role="img" aria-label={t.muted} />}{pane.plan && <Plan {...pane.plan} />}{!shares && !helps && time && <Time lit={lit || onMenu}>{time}</Time>}
       {/* behind a time its place is kept where nobody knows it, so that those stand in one line */}
       {shares && (left !== undefined || (!helps && time)) && <small className={`flex-none text-right tabular-nums ${SMALL} ${!helps && time ? "min-w-[2.85em]" : ""} ${left !== undefined && left <= 20 ? "text-blocked" : "text-dim"}`} {...context && { role: "img", "aria-label": told?.says(context) }}>{left !== undefined && `${left}%`}</small>}<State place={place} status={status} sent={sent} said={said} /></span>
     {notes && <small className={`order-3 w-full truncate pl-6 text-dim ${SMALL}`}>{notes}</small>}
-  </div>;
+  </div></Whose>;
 }

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { broken } from "./broken-words.ts";
 import { copy } from "./copy.ts";
 import { TOOL } from "./parts.tsx";
+import { use } from "./used.ts";
 import { HOME } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -25,8 +26,8 @@ export function Broken({ as, again, error }: BrokenProps) {
   const body = <div className="m-auto min-h-0 max-w-full overflow-y-auto p-8 text-center text-sm text-dim">
     <p role="alert" className={page ? "font-semibold text-strong" : ""}>{page ? `${broken.page} ${broken.runs}` : broken.part}</p>
     <p className="mt-1 font-mono text-xs break-words">{String(error)}</p>
-    <button type="button" className="mt-2 min-h-11 px-3 font-medium text-accent" onClick={page ? () => location.reload() : again}>{page ? broken.reload : t.tryAgain}</button>
-    {page && <button type="button" className="mt-2 min-h-11 px-3 font-medium text-accent" onClick={() => void copy(detailsOf(error)).catch(() => false).then(setCopied)}>{copied === null ? broken.details : copied ? broken.copied : broken.not}</button>}
+    <button type="button" {...use("trouble_again")} className="mt-2 min-h-11 px-3 font-medium text-accent" onClick={page ? () => location.reload() : again}>{page ? broken.reload : t.tryAgain}</button>
+    {page && <button type="button" {...use("trouble_details")} className="mt-2 min-h-11 px-3 font-medium text-accent" onClick={() => void copy(detailsOf(error)).catch(() => false).then(setCopied)}>{copied === null ? broken.details : copied ? broken.copied : broken.not}</button>}
   </div>;
   if (as === "list") return <div className="flex h-full bg-chrome">{body}</div>;
   // on a phone the way back went with it

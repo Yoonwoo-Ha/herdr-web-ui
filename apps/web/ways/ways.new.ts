@@ -913,6 +913,8 @@ export const NEW_WAYS: Ways = {
     pc.noClone = "clone_denied";
     await begin.click();
     await see(popup.getByText(/^Cloning acme\/web/));
+    // that stands there at once, and the PC hears of it a moment later
+    await until(() => pc.cloned.length > 0);
     deepEqual(pc.cloned, [{ clone_url: found.clone_url, ssh_url: null, target_dir: dir }]);
     // it is looked up once more after a failure: some of it may be done
     pc.gits.set(url, { ...found, existing: { workspace_id: "checkout", label: "checkout-api", cwd: "~/shop" } });

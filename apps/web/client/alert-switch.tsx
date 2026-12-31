@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { alertsNow as pushed, canAlert, TURNED, turnOff, turnOn, turnsHere } from "./alerts.ts";
 import { TOOL } from "./parts.tsx";
 import { alertsOff, setAlerts } from "./settings.ts";
+import { use } from "./used.ts";
 import { t } from "./words.ts";
 
 /** `here`: none reaches this device, but the open page tells of them all the same. */
@@ -40,4 +41,4 @@ export function useAlerts() {
   return { can: turnsHere, icon: is === "off" ? BellOff : is === "on" ? BellRing : Bell, is, turn: () => void turn(), said };
 }
 
-export const AlertButton = ({ can, icon: Icon, is, turn }: ReturnType<typeof useAlerts>) => can && <button type="button" className={TOOL} aria-label={t.alerts} title={`${t.alerts} · ${t.alertsNow(is)}`} aria-pressed={is === "page" || is === "here" ? "mixed" : is === "on"} onClick={turn}><Icon size={16} /></button>;
+export const AlertButton = ({ can, icon: Icon, is, turn }: ReturnType<typeof useAlerts>) => can && <button type="button" {...use("pane_alerts")} className={TOOL} aria-label={t.alerts} title={`${t.alerts} · ${t.alertsNow(is)}`} aria-pressed={is === "page" || is === "here" ? "mixed" : is === "on"} onClick={turn}><Icon size={16} /></button>;

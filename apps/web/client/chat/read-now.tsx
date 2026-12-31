@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { use } from "../used.ts";
 import { language } from "../words.ts";
 import type { Acts } from "./entries.tsx";
 import { LOST, undone } from "./undone.ts";
@@ -20,7 +21,7 @@ export function ReadNow({ can, act, terminal }: { can: boolean; act: NonNullable
     setBusy(false);
   };
   return <>
-    {(can || busy) && <>&nbsp;·<button type="button" className="min-h-8.5 px-2 font-medium text-accent aria-disabled:opacity-50 touch:min-h-11" aria-disabled={busy} onClick={() => void press()}>{LABEL}</button></>}
+    {(can || busy) && <>&nbsp;·<button type="button" {...use("chat_read_now")} className="min-h-8.5 px-2 font-medium text-accent aria-disabled:opacity-50 touch:min-h-11" aria-disabled={busy} onClick={() => void press()}>{LABEL}</button></>}
     {trouble && <p className="w-full text-right text-blocked" role="alert">{trouble} <span className="[&>a]:inline-flex [&>a]:min-h-8.5 [&>a]:items-center [&>a]:px-2 [&>a]:font-medium touch:[&>a]:min-h-11">{terminal}</span></p>}
   </>;
 }

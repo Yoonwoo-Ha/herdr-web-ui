@@ -6,7 +6,7 @@ import { agentOf } from "../agents/index.ts";
 import { fc } from "../protocol/property.test-helpers.ts";
 import type { Pane, Task } from "../wire/v1.ts";
 import { Chats } from "./chats.ts";
-import { Rests } from "./rests.ts";
+import { looked } from "./rests.fixture.ts";
 import type { Runtime } from "./runtime.ts";
 
 const root = mkdtempSync(join(tmpdir(), "rests-"));
@@ -16,8 +16,8 @@ afterAll(() => rmSync(root, { recursive: true }));
 async function atRest(id: string, record: string): Promise<{ row: Pane; tasks: Task[]; closes: boolean | "unknown" }> {
   const agent = agentOf(id)!, runtime = { kind: "herdr", tellsBackground: true, running: async () => ({ folder: root, processes: [], session: null }), screen: async () => "" } as unknown as Runtime, chats = new Chats(runtime);
   chats.find = async () => ({ terminal: "", folder: root, processes: [], agent, program: undefined, chat: { record, conversation: "one", records: agent.records!, agrees: true, sure: true } });
-  const [row] = await new Rests(runtime, chats).of([{ kind: "pane", id: "p", title: "Shop", folder: root, agent: { id, name: agent.name }, status: "done" }], new Map([["p", "1"]]));
-  return { row: row!, tasks: (await chats.work("p")).tasks, closes: (await chats.closes("p")).goesOn };
+  const row = await looked(runtime, chats, { kind: "pane", id: "p", title: "Shop", folder: root, agent: { id, name: agent.name }, status: "done" });
+  return { row, tasks: (await chats.work("p")).tasks, closes: (await chats.closes("p")).goesOn };
 }
 
 const TAG = "<system-reminder>", END = "</system-reminder>";

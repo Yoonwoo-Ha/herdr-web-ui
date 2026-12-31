@@ -7,13 +7,13 @@
  * and nothing finer. It keeps the day rather than the time, and stores each
  * (install, event, version) once, so a replayed event counts once. It stores only the app's
  * validated, allowlisted settings snapshot. /v1/counts fills `counts`, one row per install and
- * finished UTC day, kept as first received: the bucket of each fixed counter used that day, per
- * width of today's client and of the new one and for what ran without a page, with the names it does not know dropped. /v1/settings fills `setting_states`, one row per install, replaced
- * by each later day's: which settings were changed and whether they stayed so, from a fixed list of names and
- * words with any other dropped. Deploy: telemetry/README.md.
+ * finished UTC day, kept as first received: the bucket of each thing used that day and what was shown, per
+ * width of the screens of 0.6 and of the ones before and for what ran without a page. /v1/settings fills `setting_states`, one row per install, replaced
+ * by each later day's: which settings were changed and whether they stayed so. Which names there are the app says, and it sends only those of its
+ * own lists: what is not written as a name or a word is dropped here. Deploy: telemetry/README.md.
  */
 
-import { ACTIVE_LATE_DAYS, COUNTS_LATE_DAYS, telemetryHarnesses, telemetrySettings, telemetryUsage, telemetryWidthCounts, type TelemetryHarness, type TelemetryRuntime, type TelemetrySettings, type TelemetryUsage, type TelemetryWidthCounts } from "../../packages/protocol/telemetry.ts";
+import { ACTIVE_LATE_DAYS, COUNTS_LATE_DAYS, MAX_COUNTS_BYTES, telemetryHarnesses, telemetrySettings, telemetryUsage, telemetryWidthCounts, type TelemetryHarness, type TelemetryRuntime, type TelemetrySettings, type TelemetryUsage, type TelemetryWidthCounts } from "../../packages/protocol/telemetry.ts";
 import { MAX_SETTINGS_BYTES, telemetrySettingsSide, type TelemetrySettingsSide } from "../../packages/protocol/telemetry-settings.ts";
 
 /** the part of Cloudflare's D1 binding this Worker uses */
@@ -148,17 +148,15 @@ export interface StoredCounts {
   wide: TelemetryWidthCounts | null;
   /** what ran without a page, from senders since it was added; null from older ones, which counted fewer features too */
   host: TelemetryWidthCounts | null;
-  /** the new client's, null where it was not opened; from older senders always, as they did not count it */
+  /** of the screens of 0.6, null where they were not opened and from older senders */
   next_narrow: TelemetryWidthCounts | null;
   next_wide: TelemetryWidthCounts | null;
 }
 
 const COUNTS_KEYS = ["event", "day", "install_id", "version", "narrow", "wide"];
 const NEXT_KEYS = ["next_narrow", "next_wide"];
-/** a newer sender adds `host` and the new client's sides; an older one keeps sending the keys above alone, and of the day an install was updated only what is known goes */
+/** a sender of 0.6 on adds `host` and the sides of its screens; an older one keeps sending the keys above alone, and of the day an install was updated only what is known goes */
 const COUNTS_KEY_SETS = [COUNTS_KEYS, [...COUNTS_KEYS, "host"], [...COUNTS_KEYS, "host", ...NEXT_KEYS], [...COUNTS_KEYS, ...NEXT_KEYS]];
-/** the names in all five sides, with room for more of them */
-const MAX_COUNTS_BYTES = 32 * 1024;
 
 /**
  * A valid UTC date YYYY-MM-DD within [today - `late` days, today] at `now`, else null; with `ended`, today
@@ -177,8 +175,7 @@ function recentDay(value: unknown, now: Date, late: number, ended = false): stri
  * The counts message as it is stored, or null when the body is not one or names a day outside
  * [today - COUNTS_LATE_DAYS, today). The receiver's own today is refused: the first message for a day stands,
  * so one sent before the day ended (a sender's clock ahead) would keep a part of it; refused, the sender keeps
- * the day and sends it again later. Within a width, a counter or shown control it does not know (a
- * newer app's) is dropped and the rest kept, so a new name never costs the day's row.
+ * the day and sends it again later. Within a side, what is no name and no bucket is dropped and the rest kept.
  */
 export function readCounts(body: unknown, now: Date): StoredCounts | null {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
@@ -214,7 +211,7 @@ const SETTINGS_KEYS = ["event", "day", "install_id", "version", "phone", "comput
 
 /**
  * The settings message as it is stored, or null when the body is not one or names a day outside [today - COUNTS_LATE_DAYS,
- * today), as for the counts. Within a kind of device, a setting, state or word it does not know is dropped and the rest kept.
+ * today), as for the counts. Within a kind of device, what is no setting, no state and no word is dropped and the rest kept.
  */
 export function readSettingsUse(body: unknown, now: Date): StoredSettings | null {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null;

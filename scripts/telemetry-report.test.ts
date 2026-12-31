@@ -4,10 +4,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TELEMETRY_HARNESSES } from "../packages/protocol/telemetry.ts";
-import { FEATURE_USE, FEATURES_COLUMN_QUERY } from "./telemetry-features-report.ts";
 import { atDay, COUNTER_SHARES, COUNTS_BUCKETS, COUNTS_INSTALLS, COUNTS_PER_INSTALL, COUNTS_SHOWN, RUNTIME_SHARE, RUNTIME_ACTIVITY, RUNTIME_CHANGES, SWITCH_DAYS_BY_VERSION, SWITCHES_BY_AGENT, counterShares, html, QUERIES, table } from "./telemetry-report.ts";
-import { SCREENS_COLUMN_QUERY } from "./telemetry-screens-report.ts";
 import { SETTING_CHOICES, SETTING_OUTCOMES, SETTING_SIDES, SETTING_USES, SETTINGS_QUERIES, SETTINGS_TABLE_QUERY } from "./telemetry-settings-report.ts";
+import { USE_COLUMNS_QUERY, USE_CONTROLS, USE_HOST, USE_PARTS, USE_QUERY } from "./telemetry-use-report.ts";
 
 /** scripts/telemetry-report.ts with a stand-in bunx on a private PATH: no wrangler, no D1. */
 const SCRIPT = join(import.meta.dir, "telemetry-report.ts");
@@ -54,7 +53,7 @@ describe("telemetry report queries", () => {
     insert.run(day(0), "c", null);
     insert.run(day(40), "d", usage(["mac-app"], ["funnel"], 7, 7, 7));
     const rows = (title: string) => db.query(QUERIES.find((query) => query.title === title)!.sql).all();
-    expect(rows("Installs per kind of screen, the last 30 days")).toEqual([{ surface: "ios-app", installs: 2, new_screens: 1, todays_screens: 2 }, { surface: "browser", installs: 1, new_screens: 0, todays_screens: 1 }]);
+    expect(rows("Installs per kind of screen, the last 30 days")).toEqual([{ surface: "ios-app", installs: 2, new_screens: 1, earlier_screens: 2 }, { surface: "browser", installs: 1, new_screens: 0, earlier_screens: 1 }]);
     expect(rows("Installs per way in, the last 30 days")).toEqual([{ ingress: "lan", installs: 1 }, { ingress: "local", installs: 1 }, { ingress: "tailscale", installs: 1 }]);
     expect(rows("Prompt answers and pane alerts per day")).toEqual([
       { day: day(40), installs: 1, prompt_answers: 7, alerts_delivered: 7, alerts_opened: 7 },
@@ -110,7 +109,17 @@ describe("telemetry report queries", () => {
 describe("telemetry report: button counts", () => {
   it("includes every telemetry harness in the agent switch report", () => {
     const query = QUERIES.find((entry) => entry.title === SWITCHES_BY_AGENT)!.sql;
-    for (const harness of TELEMETRY_HARNESSES) expect(query).toContain(`SELECT '${harness}' AS agent`);
+    for (const harness of TELEMETRY_HARNESSES) expect(query).toContain(`"${harness}"`);
+  });
+
+  it("asks nothing that D1 refuses: it takes five terms at most in one compound SELECT", () => {
+    for (const { title, sql } of [...QUERIES, SETTINGS_TABLE_QUERY, ...SETTINGS_QUERIES, USE_COLUMNS_QUERY, USE_QUERY]) {
+      let open = [1], most = 1;
+      for (const [part] of sql.matchAll(/[()]|UNION/g)) {
+        if (part === "(") open.push(1); else if (part === ")") open.pop(); else most = Math.max(most, ++open[open.length - 1]!);
+      }
+      expect([title, most <= 5]).toEqual([title, true]);
+    }
   });
 
   it("count per width over the last 7 finished days, by kind of agent and by version, from stored rows", () => {
@@ -221,8 +230,7 @@ describe.skipIf(process.platform === "win32")("telemetry report", () => {
       ...[RUNTIME_SHARE, RUNTIME_ACTIVITY, RUNTIME_CHANGES].map((title) => QUERIES.find((query) => query.title === title)!.sql),
       ...[COUNTS_INSTALLS, COUNTS_BUCKETS, COUNTS_SHOWN, COUNTS_PER_INSTALL, SWITCHES_BY_AGENT, SWITCH_DAYS_BY_VERSION].map((title) => QUERIES.find((query) => query.title === title)!.sql),
       SETTINGS_TABLE_QUERY.sql,
-      FEATURES_COLUMN_QUERY.sql,
-      SCREENS_COLUMN_QUERY.sql,
+      USE_COLUMNS_QUERY.sql,
     ]);
     expect(QUERIES).toHaveLength(19);
     // from apps/telemetry/, where wrangler finds wrangler.toml and the database's id
@@ -246,22 +254,23 @@ describe.skipIf(process.platform === "win32")("telemetry report", () => {
       RUNTIME_SHARE, RUNTIME_ACTIVITY, RUNTIME_CHANGES,
       ...[COUNTS_INSTALLS, COUNTS_BUCKETS, COUNTS_SHOWN, SWITCHES_BY_AGENT, SWITCH_DAYS_BY_VERSION],
       COUNTER_SHARES,
-      FEATURE_USE,
+      USE_PARTS, USE_CONTROLS, USE_HOST,
       SETTING_SIDES, SETTING_OUTCOMES, SETTING_CHOICES, SETTING_USES,
     ]);
     expect(result.report).toContain("| 2026-10-18 | 5 |");
     expect(result.report).toContain("no setting_states table yet: nothing is known of any setting");
     expect(result.report).toContain("| theme | system | yes | 0 | not known |");
-    expect(result.report).toContain("no host column yet: nothing is known of any feature");
+    expect(result.report).toContain("no columns for the screens of 0.6 yet: nothing is known of their use");
+    expect(result.report).toContain("| collie | 0 | not known |");
   });
 
-  it("reads the settings, the features and the new screens too where the receiver keeps them", async () => {
+  it("reads the settings and the use of the screens too where the receiver keeps them", async () => {
     const result = await run(false, '[{"results":[{"tables":1}],"success":true}]');
     expect(result.exitCode).toBe(0);
-    expect(result.calls).toHaveLength(QUERIES.length + 1 + SETTINGS_QUERIES.length + 2 + 2);
+    expect(result.calls).toHaveLength(QUERIES.length + 1 + SETTINGS_QUERIES.length + 2);
     expect(result.calls.some((call) => /\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b/i.test(call))).toBe(false);
     expect(result.report).not.toContain("no setting_states table yet");
-    expect(result.report).not.toContain("no host column yet");
+    expect(result.report).not.toContain("no columns for the screens of 0.6 yet");
   });
 
   it("also writes the page with --html", async () => {
@@ -270,7 +279,7 @@ describe.skipIf(process.platform === "win32")("telemetry report", () => {
     const result = await run(false, undefined, ["--html", scratchPage]);
     expect(result.exitCode).toBe(0);
     const page = readFileSync(scratchPage, "utf8");
-    expect([...page.matchAll(/<h2>/g)]).toHaveLength(24);
+    expect([...page.matchAll(/<h2>/g)]).toHaveLength(26);
     expect(page).toContain(`<h2>${COUNTER_SHARES}</h2>`);
   });
 

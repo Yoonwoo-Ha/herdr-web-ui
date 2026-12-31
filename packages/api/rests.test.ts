@@ -275,6 +275,29 @@ it("keeps what somebody looked at, also after a restart, until the agent worked 
   } finally { rmSync(folder, { recursive: true }); }
 });
 
+it("tells of a question that OmO goes on without also once its turn is over, as it stands there still, and looks no more once it is gone", async () => {
+  const [pending, plain] = await Promise.all(["pending-56", "working-56"].map((name) => Bun.file(join(import.meta.dir, `../agents/omo/recordings/5.1.188-${name}.ansi`)).text())), start = Date.now();
+  let screen = plain!, reads = 0, status: Pane["status"] = "working";
+  const rests = new Rests({ kind: "herdr", screen: async () => { reads++; return screen; } } as unknown as Runtime, { sent: new Map(), activity: async () => ({ conversation: "c", state: { working: status === "working", at: start, prompt: start } }) } as unknown as Chats);
+  const at = async (seconds: number, now: Pane["status"]): Promise<[Pane["status"], number | undefined]> => {
+    setSystemTime(start + seconds * 1_000);
+    status = now;
+    const told = async (): Promise<Pane> => (await rests.of([{ ...pane, agent: { id: "omo", name: "OmO" }, status }], new Map([["p", status]])))[0]!;
+    await told();
+    await Bun.sleep(1);
+    const given = await told();
+    return [given.status, given.asks];
+  };
+  expect(await at(0, "working")).toEqual(["working", undefined]);
+  screen = pending!;
+  expect([await at(3, "working"), await at(6, "done"), await at(60, "done")]).toEqual([["working", 1], ["done", 1], ["done", 1]]);
+  screen = plain!;
+  expect(await at(63, "done")).toEqual(["done", undefined]);
+  reads = 0;
+  for (const later of [70, 80, 90]) await at(later, "done");
+  expect(reads).toBe(0);
+});
+
 it("tells how many questions an agent asks and goes on without, for as long as its screen shows them", async () => {
   const [asking, open, none] = await Promise.all(["aside", "aside-open", "input-idle"].map((name) => Bun.file(join(import.meta.dir, `../agents/codex/recordings/0.179.0-${name}.ansi`)).text()));
   const start = Date.now(), codex = { ...pane, agent: { id: "codex", name: "Codex" }, since: 5 };

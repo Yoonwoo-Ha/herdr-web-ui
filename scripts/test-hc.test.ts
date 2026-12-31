@@ -1,8 +1,8 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll, expect, it, spyOn } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { coreFolder, corePids, IsolatedCore, isolatedHcEnv, isolationProblem, recordStaleStartForTest, settle, signalChildGroup, stopTestCores, stoppedCleanly } from "./test-hc.ts";
+import { coreFolder, corePids, IsolatedCore, isolatedHcEnv, isolationProblem, pidAlive as alive, recordStaleStartForTest, settle, signalChildGroup, stopTestCores, stoppedCleanly } from "./test-hc.ts";
 
 // A stand-in hc that writes down how it was run: no real core is started or stopped.
 const root = mkdtempSync(join(tmpdir(), "ovis-test-hc-"));
@@ -12,7 +12,6 @@ const bin = join(root, "hc");
 writeFileSync(bin, `#!/bin/sh\nprintf '%s|%s|%s\\n' "$*" "$HC_SOCKET" "$OVIS_CANARY" >> ${JSON.stringify(record)}\n`);
 chmodSync(bin, 0o755);
 const ran = () => (existsSync(record) ? readFileSync(record, "utf8") : "");
-const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** a detached sleeper that stands in for a core or a holder of the core `env` names: its environment names that core's socket, as theirs does */
 const sleeper = async (env: Record<string, string>) => Number((await new Response(Bun.spawn(["/bin/sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], { env: { PATH: "/usr/bin:/bin", HC_SOCKET: env["HC_SOCKET"]! }, stdout: "pipe" }).stdout).text()).trim());
 /** a stand-in hc whose status names `pids` as the core and its holders, and whose stop does nothing */
@@ -44,17 +43,35 @@ it.skipIf(!proc)("reads the holder again before a stop, and kills and names what
   expect([core, holder].filter(alive)).toEqual([]);
 });
 
-it.skipIf(!proc)("ends what one core left before the next core is stopped, as a running first core would start the next again", async () => {
-  const [first, next] = [withSocket("first"), withSocket("next")];
-  const left = await sleeper(first);
-  const seen = join(root, "seen-at-next-stop");
+it.skipIf(!proc).each([["at once", 0], ["only after a while, as on a busy machine", 400]] as const)("ends what one core left before the next core is stopped, as a running first core would start the next again: it goes %s", async (_, after) => {
+  const [first, next] = [withSocket(`first-${after}`), withSocket(`next-${after}`)];
+  const left = await sleeper(first), kill = process.kill.bind(process);
+  using _kill = spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (after === 0 || signal !== "SIGKILL") return kill(pid, signal);
+    setTimeout(() => kill(pid, signal), after);
+    return true;
+  });
+  const seen = join(root, `seen-at-next-stop-${after}`);
   // its status names the first core's leftover; its stop removes the socket, as hc's does, and at the next core's
-  // stop writes down whether that leftover still runs
-  const two = join(root, "hc-two");
-  writeFileSync(two, `#!/bin/sh\n[ "$1 $2" = "server status" ] && echo '{"pid":${left},"holder":null}'\nif [ "$1 $2" = "server stop" ]; then\n  rm -f "$HC_SOCKET"\n  if [ "$HC_SOCKET" = "${next["HC_SOCKET"]}" ]; then if kill -0 ${left} 2>/dev/null; then echo running > ${JSON.stringify(seen)}; else echo gone > ${JSON.stringify(seen)}; fi; fi\nfi\nexit 0\n`);
+  // stop writes down whether that leftover still runs: one that has ended answers `kill -0` until somebody has collected it
+  const two = join(root, `hc-two-${after}`);
+  writeFileSync(two, `#!/bin/sh\n[ "$1 $2" = "server status" ] && echo '{"pid":${left},"holder":null}'\nif [ "$1 $2" = "server stop" ]; then\n  rm -f "$HC_SOCKET"\n  if [ "$HC_SOCKET" = "${next["HC_SOCKET"]}" ]; then state=$(cat /proc/${left}/stat 2>/dev/null); case "\${state##*) }" in ""|[ZX]*) echo gone;; *) echo running;; esac > ${JSON.stringify(seen)}; fi\nfi\nexit 0\n`);
   chmodSync(two, 0o755);
   expect(await stopTestCores(two, [{ env: first, pids: [left] }, { env: next, pids: [] }], 200)).toEqual({ stopped: [0, 0], killed: [left], unproven: [], socketsLeft: [] });
   expect(readFileSync(seen, "utf8")).toBe("gone\n");
+});
+
+it.skipIf(!proc)("takes a core that has ended for gone before anybody has collected it, and stops the next one", async () => {
+  const [first, next] = [withSocket("ended"), withSocket("after")];
+  // what started this one becomes a program that never asks after it, as a container's first process may be slow to
+  const parent = Bun.spawn(["/bin/sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!; exec sleep 60 >/dev/null 2>&1"], { env: { PATH: "/usr/bin:/bin", HC_SOCKET: first["HC_SOCKET"] }, stdout: "pipe" });
+  try {
+    const core = Number((await new Response(parent.stdout).text()).trim()), stops = join(root, "hc-stops");
+    writeFileSync(stops, `#!/bin/sh\n[ "$1 $2" = "server status" ] && echo '{"pid":${core},"holder":null}'\n[ "$1 $2" = "server stop" ] && { rm -f "$HC_SOCKET"; kill ${core} 2>/dev/null; }\nexit 0\n`);
+    chmodSync(stops, 0o755);
+    expect(await stopTestCores(stops, [{ env: first, pids: [core] }, { env: next, pids: [] }], 200)).toEqual({ stopped: [0, 0], killed: [], unproven: [], socketsLeft: [] });
+    expect(readFileSync(`/proc/${core}/stat`, "utf8")).toContain(") Z ");
+  } finally { parent.kill(); await parent.exited; }
 });
 
 it("kills no recorded pid that is now a process of another core, and names it unproven", async () => {
@@ -296,7 +313,8 @@ it("waits for the core's pids after its socket went, and kills nothing that ends
   chmodSync(early, 0o755);
   try {
     expect(await stopTestCores(early, [{ env, pids: [core.pid] }])).toEqual({ stopped: [0], killed: [], unproven: [], socketsLeft: [] });
-    expect({ exitCode: core.exitCode, signalCode: core.signalCode }).toEqual({ exitCode: 0, signalCode: null });
+    // it has ended by then, and by itself, though this process may not have heard of that yet
+    expect({ runs: alive(core.pid), exitCode: await core.exited, signalCode: core.signalCode }).toEqual({ runs: false, exitCode: 0, signalCode: null });
   } finally {
     core.kill();
     await core.exited;
@@ -372,8 +390,6 @@ it.skipIf(process.platform !== "linux")("ends the Codex app-server daemon a Code
     expect(ready()).toBe(true);
     expect(await stopTestCores(silent, [{ env: own.env, pids: [], root: own.root }, { env: unowned, pids: [] }, { env: pointed.env, pids: [], root: pointed.root }], 200))
       .toEqual({ stopped: [null, null, null], killed: [], unproven: [], socketsLeft: [] });
-    // Linux removes /proc/<pid>/exe before the orphan is reaped and kill(pid, 0) stops finding it.
-    await settle(() => !alive(daemon.pid), 1000);
     expect(pids.map(alive)).toEqual([false, true, true, true]);
   } finally {
     for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch {}

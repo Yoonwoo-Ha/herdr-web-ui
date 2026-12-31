@@ -1,3 +1,3 @@
 ### Fixed
-- A question that OmO goes on without can be answered on its card, and the box for messages stays. Ovis
-  said that it cannot read it, and to answer it in the terminal.
+- Chat keeps the message box open for a question that OmO asks while it works. Type a reply there
+  even when herdr-core says that OmO is waiting.

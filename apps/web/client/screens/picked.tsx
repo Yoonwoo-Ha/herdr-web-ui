@@ -152,7 +152,7 @@ export function usePicked(pcs: readonly PcView[], list: RefObject<HTMLElement | 
     go(next === undefined ? `${HOME}/` : linkTo(here.pc, next), true);
   };
   /** First in the menu of one that is picked. */
-  const choices = (key: string): Choice[] => any && picks.has(key) ? [{ id: "close picked", icon: X, label: words.closeAgents(inSight().length), ends: true, act: () => void ask() }] : [];
+  const choices = (key: string): Choice[] => any && picks.has(key) ? [{ id: "close picked", icon: X, label: words.closeAgents(inSight().length), uses: "agent_close_picked", ends: true, act: () => void ask() }] : [];
   return { choices, said: <>
     {said !== null && <Failed why={said} onClose={() => setSaid(null)} />}
     <p className="sr-only" role="status">{any && words.pickedNow(all.length)}</p>

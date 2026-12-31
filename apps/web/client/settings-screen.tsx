@@ -17,11 +17,12 @@ import { ownOf, pcOf } from "./pcs.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, SwitchRow, Toggle, useSought, Words } from "./settings-parts.tsx";
 import { HerdrRow } from "./settings-herdr.tsx";
 import { landAt } from "./settings-landing.ts";
-import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
+import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, type SettingName, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, retrySave, sharedValue, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
 import { barNow, DEFAULT_SIZE, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
+import { use, used } from "./used.ts";
 import { HOME, NARROW, reloadLanguage } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
@@ -118,7 +119,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
   const here = settings.language ?? "system";
   const lh = terminalSettings.lineHeight, chatPx = chatSize() ?? uiSize(), filePx = fileSize() ?? chatPx, family = (key: string) => typeof all[key] === "string" ? all[key] : "";
   const step = (label: string, value: number, text: string, min: number, max: number, onChange: (v: number) => void, by = 1, typed?: string) => <Stepper label={label} value={value} text={text} min={min} max={max} step={by} typed={typed} dec={a.dec(label)} inc={a.inc(label)} onChange={onChange} />;
-  const fontRow = (label: string, help: string, famKey: string, placeholder: string, sizeKey: "terminalFontSize" | "chatFontSize", val: number, isOwn: boolean, min: number, max: number) => (
+  const fontRow = (label: string, help: string, famKey: "terminalFontFamily" | "chatFontFamily", placeholder: string, sizeKey: "terminalFontSize" | "chatFontSize", val: number, isOwn: boolean, min: number, max: number) => (
     <Row label={label} help={help} wide undo={(isOwn || family(famKey) !== "") && (() => { set(famKey, "", own); set(sizeKey, null, own); })}>
       <FontField label={label} value={family(famKey)} placeholder={placeholder} onCommit={(v) => set(famKey, v, own)} />{step(a[sizeKey], val, `${val}px`, min, max, (v) => set(sizeKey, v, own), 1, a.between(min, max))}
     </Row>
@@ -141,7 +142,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
     </Card>
     <Card group="interface">
       <Row label={a.density} help={w.help.density} wide undo={all["density"] === "compact" && (() => set("density", "comfortable", own))}><Segmented label={a.density} value={all["density"] === "compact" ? "compact" : "comfortable"} onChange={(v) => set("density", v, own)} options={[{ value: "comfortable", label: a.comfortable }, { value: "compact", label: a.compact }]} /></Row>
-      <Row label={a.language} help={w.help.language} undo={!watchOnly && !!settings.language && (() => set("language", "system", own))} state={isOutdated() && <span className="inline-flex items-center gap-2 text-accent">{w.reloadLanguage}<button type="button" className="underline" onClick={() => reloadLanguage(speaks())}>{w.reload}</button></span>}><Choice label={a.language} value={here} disabled={watchOnly} onChange={(v) => set("language", v, own)} options={[{ value: "system", label: a.system }, { value: "en", label: "English" }, { value: "ko", label: "한국어" }, { value: "ja", label: "日本語" }, { value: "zh", label: "简体中文" }]} /></Row>
+      <Row label={a.language} help={w.help.language} undo={!watchOnly && !!settings.language && (() => set("language", "system", own))} state={isOutdated() && <span className="inline-flex items-center gap-2 text-accent">{w.reloadLanguage}<button type="button" {...use("settings_reload")} className="underline" onClick={() => reloadLanguage(speaks())}>{w.reload}</button></span>}><Choice label={a.language} value={here} disabled={watchOnly} onChange={(v) => set("language", v, own)} options={[{ value: "system", label: a.system }, { value: "en", label: "English" }, { value: "ko", label: "한국어" }, { value: "ja", label: "日本語" }, { value: "zh", label: "简体中文" }]} /></Row>
     </Card>
     <SidebarCard w={w} own={own} watchOnly={watchOnly} order={orderNow()} />
     <Fold title={w.more}><Card group="sidebar-more" title={o.sidebar}>
@@ -157,7 +158,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
 }
 
 function ChatPage({ w, own, watchOnly, phone }: { w: SettingsWords; own: PcView; watchOnly: boolean; phone: boolean }) {
-  const thinking = !chatSettings.thinking ? "hidden" : chatSettings.thoughtsOpen ? "expanded" : "folded", back = (name: string, usual: unknown, isOther: boolean) => isOther && (() => set(name, usual, own));
+  const thinking = !chatSettings.thinking ? "hidden" : chatSettings.thoughtsOpen ? "expanded" : "folded", back = (name: SettingName, usual: unknown, isOther: boolean) => isOther && (() => set(name, usual, own));
   /** Those the chat sends: ours, until somebody writes another one. */
   const replies = chatSettings.quickReplies && Array.isArray(all["quickReplies"]) ? all["quickReplies"].filter((x): x is string => typeof x === "string") : [...t.quickReplies];
   return <>
@@ -220,7 +221,7 @@ function BarSwitches({ w, own }: { w: SettingsWords; own: PcView }) {
 function TerminalPage({ w, own, pcs, phone, found }: { w: SettingsWords; own: PcView; pcs: readonly PcView[]; phone: boolean; /** Ends the search that led here. */ found: () => void }) {
   const hasCore = pcs.some((p) => pcOf(p)?.runtime === "herdr-core"), r = w.terminal, h = w.help, mode = touch ? "wrap" : "fit";
   const hasHerdr = pcs.some((p) => { const runs = pcOf(p)?.runtime; return runs !== undefined && runs !== "herdr-core"; }) || (!hasCore && pcOf(own)?.runtime !== "herdr-core");
-  const { herdrWindow, inputMode, displayMode } = w.rows, bar = keyBarLayoutOf(terminalSettings.bar), looksFor = useSought(), [refused, setRefused] = useState<KeyBarEdit | null>(null), turned = Object.entries(isOn()).filter(([, on]) => on);
+  const { herdrWindow, inputMode, displayMode } = w.rows, bar = keyBarLayoutOf(terminalSettings.bar), looksFor = useSought(), [refused, setRefused] = useState<KeyBarEdit | null>(null), turned = (Object.entries(isOn()) as [SettingName, boolean][]).filter(([, on]) => on);
   const choose = (layout: KeyBarLayout): void => {
     const now = barNow(), change: KeyBarEdit = { type: "layout", layout };
     // nobody made a bar yet
@@ -229,7 +230,7 @@ function TerminalPage({ w, own, pcs, phone, found }: { w: SettingsWords; own: Pc
     const then = editKeyBar(now, change);
     if (then !== now) keepBar(then);
   };
-  const flip = (label: string, help: string, key: string, checked: boolean, usual = false) => <SwitchRow label={label} help={help} usual={usual} checked={checked} onChange={(v) => set(key, v, own)} />;
+  const flip = (label: string, help: string, key: SettingName, checked: boolean, usual = false) => <SwitchRow label={label} help={help} usual={usual} checked={checked} onChange={(v) => set(key, v, own)} />;
   return <>
     <Card>
       <Row label={inputMode.label} help={inputMode.help} keywords={hinted(inputMode)} undo={terminalSettings.line && (() => set("terminalInputMode", "direct", own))}><Choice label={inputMode.label} value={terminalSettings.line ? "line" : "direct"} onChange={(v) => set("terminalInputMode", v, own)} options={listed(inputMode)} /></Row>
@@ -245,7 +246,7 @@ function TerminalPage({ w, own, pcs, phone, found }: { w: SettingsWords; own: Pc
         <Row label={w.rows.barLayout.label} help={w.rows.barLayout.help} state={refused && keyBarEditRefusal(barNow(), refused) && <span role="status">{w.keyBar.fullMine}</span>} wide undo={bar !== DEFAULT_KEY_BAR_LAYOUT && (() => choose(DEFAULT_KEY_BAR_LAYOUT))}><Segmented label={w.rows.barLayout.label} value={bar} options={(["lean", "full", "custom"] as const).map((value) => ({ value, label: w.rows.barLayout.options[value] }))} onChange={choose} /></Row>
         <Found text={[w.rows.keyBar.label, w.rows.keyBar.help]}><BarPicture /></Found>
       </div>
-      <Row label={w.rows.keyBar.keys} keywords={`${w.rows.keyBar.label} ${w.rows.keyBar.help}`} undo={turned.length > 0 && (() => { for (const [key] of turned) set(key, false, own); })}><a href={KEY_BAR} onClick={found} className={`${BTN} flex-none whitespace-nowrap`}>{w.old.editKeyBar}</a></Row>
+      <Row label={w.rows.keyBar.keys} keywords={`${w.rows.keyBar.label} ${w.rows.keyBar.help}`} undo={turned.length > 0 && (() => { for (const [key] of turned) set(key, false, own); })}><a {...use("keybar_open")} href={KEY_BAR} onClick={found} className={`${BTN} flex-none whitespace-nowrap`}>{w.old.editKeyBar}</a></Row>
       {looksFor && touch && <BarSwitches w={w} own={own} />}
     </Card>
   </>;
@@ -282,7 +283,7 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
     <Card>
       <Row label={w.alerts.device} keywords={w.alerts.turnOn} state={state && <span role="status">{state}</span>}><Toggle label={w.alerts.device} checked={now !== "off"} disabled={busy || (now === "off" && (!supported || denied))} onChange={() => void togglePush()} /></Row>
       {/* where they are off there is nothing to try */}
-      {now !== "off" && <Row label={w.rows.testAlert.label} help={w.rows.testAlert.help} state={came && <span className="flex flex-wrap items-center gap-x-3 gap-y-2"><span role="status">{came}</span>{lost && <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={() => void anew()}>{w.old.onAgain}</button>}</span>}><button type="button" className={BTN} disabled={busy || tried === "watch"} onClick={() => void sendOne()}>{tried === "tries" ? w.old.sending : w.old.sendTest}</button></Row>}
+      {now !== "off" && <Row label={w.rows.testAlert.label} help={w.rows.testAlert.help} state={came && <span className="flex flex-wrap items-center gap-x-3 gap-y-2"><span role="status">{came}</span>{lost && <button type="button" {...use("settings_alerts_anew")} className={BTN_PRIMARY} disabled={busy} onClick={() => void anew()}>{w.old.onAgain}</button>}</span>}><button type="button" {...use("settings_alerts_test")} className={BTN} disabled={busy || tried === "watch"} onClick={() => void sendOne()}>{tried === "tries" ? w.old.sending : w.old.sendTest}</button></Row>}
       <SwitchRow label={w.alerts.sound} help={w.help.alertSound} usual={false} checked={settings.sound} onChange={(v) => set("alertSound", v, own)} />
     </Card>
     <Card group="alert-when" title={w.alerts.when} help={w.help.alertWhen}>
@@ -298,13 +299,13 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
 
 function InstallRow({ w }: { w: SettingsWords }) {
   const offer = useSyncExternalStore(onOffer, offerNow);
-  return offer && <Row label={w.old.installApp} help={w.old.installHelp}><button type="button" className={BTN} aria-label={w.old.installApp} onClick={() => void install()}>{w.old.install}</button></Row>;
+  return offer && <Row label={w.old.installApp} help={w.old.installHelp}><button type="button" {...use("notice_install")} className={BTN} aria-label={w.old.installApp} onClick={() => void install()}>{w.old.install}</button></Row>;
 }
 
 function AboutPage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; watchOnly: boolean }) {
   return <>
     <Card><VersionRow own={own} watchOnly={watchOnly} /><HerdrRow own={own} watchOnly={watchOnly} /><CountsRow own={own} watchOnly={watchOnly} /></Card>
-    <Card>{([[w.about.website, "https://ovis.sh/", w.about.openSite], [w.about.source, "https://github.com/ovis-sh/ovis", w.about.starGithub], [w.about.community, "https://ovis.sh/discord", w.about.joinDiscord]] as const).map(([label, href, text]) => <Row key={href} label={label}><a className={`${BTN_GHOST} -mr-3`} href={href} target="_blank" rel="noreferrer">{text}<ExternalLink size={14} className="text-dim" aria-hidden="true" /></a></Row>)}</Card>
+    <Card>{([[w.about.website, "https://ovis.sh/", w.about.openSite], [w.about.source, "https://github.com/ovis-sh/ovis", w.about.starGithub], [w.about.community, "https://ovis.sh/discord", w.about.joinDiscord]] as const).map(([label, href, text]) => <Row key={href} label={label}><a {...use("settings_links")} className={`${BTN_GHOST} -mr-3`} href={href} target="_blank" rel="noreferrer">{text}<ExternalLink size={14} className="text-dim" aria-hidden="true" /></a></Row>)}</Card>
   </>;
 }
 
@@ -328,6 +329,9 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
   // a page that is a part of its own tells it by itself
   useStands(!edits && (page === null || !(AGENT_PAGES.has(page) || LATER_PAGES.has(page))));
   useEffect(() => { void askAgain(); }, [page, save.blocked]);
+  // the page that is there without a choice was opened by nobody
+  const opened = at["page"] === undefined || searching ? null : edits ? "key-bar" : ofAccount ? "account" : page;
+  useEffect(() => { if (opened) used(`page_${opened}`); }, [opened]);
   // what was found stands under its heading
   useEffect(() => {
     const to = goal.current, box = body.current;
@@ -355,9 +359,9 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
     if (from < 0 || to === undefined) return;
     e.preventDefault(); links[(to + links.length) % links.length]?.focus();
   };
-  const banners = <>{watchOnly && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">{w.watchOnly}</p>}{save.failed && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blocked bg-blocked-soft px-4 py-2.5 text-xs"><p className="min-w-0 flex-1 text-strong">{save.retrying ? w.saving : w.saveFailed}</p><div className="flex items-center gap-2"><button type="button" className={BTN} disabled={save.retrying} onClick={discardFailed}>{w.discard}</button><button type="button" className={BTN} disabled={save.retrying} onClick={() => void retrySave(own)}>{w.retry}</button></div></div>}</>;
+  const banners = <>{watchOnly && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">{w.watchOnly}</p>}{save.failed && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blocked bg-blocked-soft px-4 py-2.5 text-xs"><p className="min-w-0 flex-1 text-strong">{save.retrying ? w.saving : w.saveFailed}</p><div className="flex items-center gap-2"><button type="button" className={BTN} disabled={save.retrying} onClick={discardFailed}>{w.discard}</button><button type="button" {...use("trouble_again")} className={BTN} disabled={save.retrying} onClick={() => void retrySave(own)}>{w.retry}</button></div></div>}</>;
   const found = <Sought.Provider value={words}><div className="finds flex flex-col gap-5">{groups.map(([id]) => <div key={id} data-page={id} className="flex flex-col gap-5">
-    <a href={`${HOME}/settings/${id}`} data-replace={narrow ? undefined : ""} aria-label={w.openPage(w.groups[id])} className="-mb-3 inline-flex min-h-6 items-center gap-1 self-start text-base font-semibold text-strong hover:underline touch:min-h-11" onClick={({ currentTarget }) => { goal.current = { page: id, at: [...currentTarget.parentElement!.querySelectorAll("section")].findIndex(seen) }; setQuery(""); }}>{w.groups[id]}<ChevronRight size={16} className="text-dim" aria-hidden="true" /></a>
+    <a {...use("settings_found")} href={`${HOME}/settings/${id}`} data-replace={narrow ? undefined : ""} aria-label={w.openPage(w.groups[id])} className="-mb-3 inline-flex min-h-6 items-center gap-1 self-start text-base font-semibold text-strong hover:underline touch:min-h-11" onClick={({ currentTarget }) => { goal.current = { page: id, at: [...currentTarget.parentElement!.querySelectorAll("section")].findIndex(seen) }; setQuery(""); }}>{w.groups[id]}<ChevronRight size={16} className="text-dim" aria-hidden="true" /></a>
     {pageOf(id, true)}
   </div>)}</div><p role="status" className="hidden text-sm text-dim">{w.noneFound}</p></Sought.Provider>;
   const room = `scrolls min-h-0 min-w-0 scroll-py-4 touch:[&::-webkit-scrollbar]:w-0 ${narrow ? "" : "col-start-2"}`, rows = `${COLUMN} flex min-w-0 flex-col gap-6`, around = `pr-3 pb-8 pl-5 ${narrow ? "pt-1" : "pt-2"}`;
@@ -376,7 +380,7 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
       </header>
       {!(narrow && page) && <nav aria-label={t.settings} className={`flex min-h-0 min-w-0 flex-col gap-3 overscroll-contain ${narrow ? `px-safe-4 pt-1 ${searching ? "pb-3" : "overflow-y-auto pb-6"}` : "col-start-1 row-span-2 row-start-1 overflow-y-auto border-r border-hair bg-chrome px-2.5 pt-4 pb-2 [scrollbar-width:none]"}`}>
         {!narrow && <span className="flex min-h-8.5 flex-none items-center px-3 text-title font-semibold text-strong">{t.settings}</span>}
-        <span className="relative flex flex-none items-center text-dim"><Search size={16} className="pointer-events-none absolute left-3" aria-hidden="true" /><input ref={field} type="search" className={`h-8.5 w-full min-w-0 rounded-md border border-transparent bg-key pr-3 pl-9 text-sm text-strong touch:h-11 touch:text-field ${SEARCH}`} value={query} placeholder={w.search} aria-label={w.search} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setQuery(e.target.value)} />{query !== "" && <span className="absolute right-2.5"><Clear act={() => { setQuery(""); field.current?.focus(); }} /></span>}</span>
+        <span className="relative flex flex-none items-center text-dim"><Search size={16} className="pointer-events-none absolute left-3" aria-hidden="true" /><input ref={field} type="search" {...use("settings_search")} className={`h-8.5 w-full min-w-0 rounded-md border border-transparent bg-key pr-3 pl-9 text-sm text-strong touch:h-11 touch:text-field ${SEARCH}`} value={query} placeholder={w.search} aria-label={w.search} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setQuery(e.target.value)} />{query !== "" && <span className="absolute right-2.5"><Clear act={() => { setQuery(""); field.current?.focus(); }} /></span>}</span>
         {!(narrow && searching) && <div className={`flex flex-none flex-col ${narrow ? "gap-5" : "gap-3"}`} onKeyDown={walk}>
           {narrow && banners}
           {PAGES.map(([heading, pages], i) => group(i, heading && w.sections[heading], pages.filter(([id]) => groups.some(([one]) => one === id)).map(navLink)))}

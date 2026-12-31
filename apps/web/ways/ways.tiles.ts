@@ -1,9 +1,9 @@
 import { deepEqual, equal } from "node:assert/strict";
 import type { FrameLocator, Locator, Page } from "playwright-core";
 import { OWN_CHROME, type Pane, type Workspace } from "../../../packages/wire/v1.ts";
-import { come, entry, held, menuOf, movable, peeking, settles } from "./ways.menus.ts";
+import { come, entry, held, menuOf, movable, peeking, row, settles } from "./ways.menus.ts";
 import type { ScriptedPc } from "./server.ts";
-import { push } from "./shop.ts";
+import { push, talk } from "./shop.ts";
 import { boundTo, fingers, middle } from "./ways.terminal.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
@@ -384,6 +384,31 @@ export const TILES_WAYS: Ways = {
     await page.keyboard.type("on");
     await until(async () => await field.inputValue() === "on");
     equal(pc.terminal("refund").typed, "");
+  } },
+
+  "Escape is the terminal's, or leaves the field for a name, at once also while the pointer rests on a link in the chat beside it (#8964)": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("count", { status: "working" });
+    pc.another("pay", talk({ type: "text", text: "See [the guide](https://shop.example/guide?a=1)." }));
+    await open("/pane/pay/chat");
+    await come(page);
+    const tip = page.getByRole("tooltip"), name = page.locator(".list").getByRole("textbox", { name: "Workspace name" });
+    const rests = (): Promise<void> => until(async () => { await page.mouse.move(5, 5); await page.getByRole("link", { name: "the guide", exact: true }).hover(); await tip.waitFor({ timeout: 1_000 }).catch(() => {}); return await tip.count() === 1; });
+    await drops(page, agent(page, "|count"), .97, .5);
+    await head(shown(page, "|count")).click();
+    await isIn(page, "|count");
+    await rests();
+    await page.keyboard.press("Escape");
+    await until(() => pc.terminal("count").typed === "\x1b");
+    await gone(tip);
+    await menuOf(page, row(page, "workspace", "|checkout"));
+    await entry(page, "Rename workspace").click();
+    await until(() => name.evaluate((field) => field === document.activeElement));
+    await rests();
+    await page.keyboard.press("Escape");
+    await gone(name);
+    await gone(tip);
+    deepEqual([pc.terminal("count").typed, pc.layouts], ["\x1b", []]);
   } },
 
   "what is only shown turns to its other face where it stands: by the key, by a command that opens a view, and by what leads there and back": { ...PC, async walk({ page, pc, open }) {

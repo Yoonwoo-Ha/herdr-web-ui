@@ -8,7 +8,7 @@ import { createNext, type Host } from "./index.ts";
 import { List } from "./list.ts";
 import { Pulls } from "./pulls.ts";
 import { Rests } from "./rests.ts";
-import { type Found, Homes, type Reading, type Runtime, type State } from "./runtime.ts";
+import { type Form, type Found, Homes, type Reading, type Runtime, type State } from "./runtime.ts";
 
 const reading: Reading = {
   version: "1", workspaces: [{ kind: "workspace", id: "w", name: "shop", panes: ["p"], tabs: ["t"] }], tabs: [{ kind: "tab", id: "t", name: null, shape: { pane: "p" }, alone: null }],
@@ -323,6 +323,23 @@ it("shows a dialog in which an agent waits that the runtime calls at rest, also 
   up = true;
   expect(await asks(early)).toBe(true);
   over();
+});
+
+it("shows what an extension of an agent asks in a form of its own, whatever the runtime calls that agent from then on, until it has its answer", async () => {
+  const none = (): never => { throw new Error("The list only reads"); };
+  for (const called of ["working", "blocked", "idle", "done", "unknown"] as const) {
+    let form: Form | null = null, status: Pane["status"] = "working";
+    const list = new List({
+      ...fake({ reading }), read: async () => ({ ...reading, panes: [{ ...reading.panes[0]!, agent: { id: "pi", name: "Pi" }, status }] }), form: async () => form,
+      state: async () => ({ agent: "pi", status, mark: status, since: null }), screen: async () => "", running: async () => ({ folder: "/", session: null, processes: [] }), history: async () => "",
+    }, "desk", 1_000, undefined, undefined, { of: async (panes: Pane[]) => panes } as unknown as Rests);
+    const told = async (): Promise<unknown> => { await list.refresh(); return [list.pane("p")?.status, ...(list.all() as Extract<Event, { type: "all" }>).entities.flatMap((entity) => entity.kind === "question" ? [entity.text, entity.asked] : [])]; };
+    expect(await told()).toEqual(["working"]);
+    [form, status] = [{ asked: { text: "Which part first?", about: null, many: false, write: true, options: [] }, mark: "1", since: 5, answer: none }, called];
+    expect([called, await told(), await told()]).toEqual([called, ["blocked", "Which part first?", 5], ["blocked", "Which part first?", 5]]);
+    [form, status] = [null, "working"];
+    expect(await told()).toEqual(["working"]);
+  }
 });
 
 it("ends the stream with the right to read it", async () => {

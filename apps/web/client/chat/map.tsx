@@ -1,5 +1,5 @@
 import { type KeyboardEvent, memo, type RefObject, useEffect, useMemo, useState } from "react";
-import { shows, used } from "../used.ts";
+import { shows, use } from "../used.ts";
 import { language } from "../words.ts";
 import type { Row } from "./rows.ts";
 import { GAP, highOf, ticksIn, tickOf } from "./ticks.ts";
@@ -50,10 +50,10 @@ export const ChatMap = memo(function ChatMap({ messages, words: wordsOf, first, 
     (event.currentTarget.children[Math.max(0, Math.min(to, last))] as HTMLElement).focus();
   };
   return <nav {...shows("minimap")} aria-label={WORDS.map} className="absolute top-1/2 left-2 z-10 w-4 -translate-y-1/2" style={{ height: high }} onKeyDown={step} onPointerLeave={() => setOver(null)} onBlur={() => setFocus(null)} onWheel={({ deltaY }) => scroller.current!.scrollBy({ top: deltaY })}>
-    {ticks.map((one, tick) => <button key={messages[one]!.id} type="button" tabIndex={tick === stop ? 0 : -1} aria-label={WORDS.to(one + 1)} aria-description={words[tick]} aria-current={tick === now || undefined} style={{ top: at(tick), height: Math.min(GAP, high / last) }}
+    {ticks.map((one, tick) => <button key={messages[one]!.id} type="button" {...use("minimap_jump")} tabIndex={tick === stop ? 0 : -1} aria-label={WORDS.to(one + 1)} aria-description={words[tick]} aria-current={tick === now || undefined} style={{ top: at(tick), height: Math.min(GAP, high / last) }}
       className={`absolute left-0 w-full -translate-y-1/2 before:absolute before:top-1/2 before:left-0 before:border-t hover:before:w-3 hover:before:border-text ${tick === now ? "before:w-3 before:border-strong" : "before:w-2 before:border-faint"}`}
       // after a press of the mouse its words would lie over what it led to
-      onPointerEnter={() => setOver(tick)} onFocus={({ currentTarget }) => { if (currentTarget.matches(":focus-visible")) setFocus(tick); }} onClick={() => { used("minimap_jump"); go(messages[one]!.id); }} />)}
+      onPointerEnter={() => setOver(tick)} onFocus={({ currentTarget }) => { if (currentTarget.matches(":focus-visible")) setFocus(tick); }} onClick={() => go(messages[one]!.id)} />)}
     {says && <p aria-hidden className="pointer-events-none absolute left-6 w-60 max-w-[32vw] -translate-y-1/2 rounded-lg border border-hair-strong bg-pop px-3 py-2 text-xs text-strong shadow-card" style={{ top: at(told) }}><span className="line-clamp-2 wrap-anywhere">{says}</span></p>}
   </nav>;
 }, (a, b) => a.first === b.first && a.atEnd === b.atEnd && a.go === b.go && a.messages.length === b.messages.length && a.messages.every(({ id }, i) => id === b.messages[i]!.id));

@@ -13,6 +13,7 @@ import { t } from "../words.ts";
 import { fileIn } from "./file.tsx";
 import { useBoxes } from "./pane.tsx";
 import type { Pane } from "../../../../packages/wire/v1.ts";
+import { awayAt, Whose } from "../used.ts";
 
 /**
  * The pane that the file at `path` belongs to: the one whose folder it is in, the nearest, and of several there or where none
@@ -37,9 +38,9 @@ function Page({ pcs, at, path: own, covered }: ScreenProps) {
   const address = at["pc"]!, linkFor = useCallback((at: string): string => `${HOME}${address}/${at}`, [address]);
   const read = new URLSearchParams({ read: fileIn(file) });
   if (!pc || !pane || !boxes) return <main className="grid h-full place-items-center bg-panel p-8 text-center text-dim">{pane ? <Awaited part={useBoxes} /> : <span><None pcs={pcs} pc={pc} />{/* its Ovis is from before these screens, and shows the file in its own */ pc?.connection === "update" && why && <> <why.Older pc={pc} earlier={`${today(pc.address)}&${read}`} opens={read} /></>}</span>}</main>;
-  return <main className="h-full min-w-0 bg-panel wide:pt-safe"><boxes.Box pc={pc} pane={pane} at={file} covered={covered} ends={{
+  return <Whose address={pc.address}><main {...awayAt(pc.address)} className="h-full min-w-0 bg-panel wide:pt-safe"><boxes.Box pc={pc} pane={pane} at={file} covered={covered} ends={{
     before: <a className={`back ${TOOL}`} href={cameFrom() ?? (pane.id ? linkTo(pc, pane.id) : `${HOME}/`)} aria-label={t.back} title={t.back}><ChevronLeft size={20} /></a>,
     after: !narrow && workspace && <boxes.ToSide pc={pc} pane={pane} workspace={workspace.id} at={file} covered={covered} />,
     linkFor, show: (at) => { if (!covered) go(linkFor(at), true); },
-  }} /></main>;
+  }} /></main></Whose>;
 }

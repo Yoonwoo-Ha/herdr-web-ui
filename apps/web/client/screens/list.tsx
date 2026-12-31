@@ -18,8 +18,8 @@ import { oldName, recall, remember } from "../remember.ts";
 import { Restarted } from "../restarted.tsx";
 import { saved, subscribeSettings, touch } from "../settings.ts";
 import sheep from "../sheep.svg?no-inline";
-import { use, used } from "../used.ts";
-import { allPcs, choosePc, devicesAt, DOOR, elsewhere, type Elsewhere, HOME, isOwn, PAGE, whyAt } from "../way.ts";
+import { awayAt, use, usedAt, Whose } from "../used.ts";
+import { allPcs, choosePc, devicesAt, DOOR, elsewhere, type Elsewhere, HOME, PAGE, whyAt } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf, onOf, pinnedFirst, tagOf, viewed } from "../workspaces.ts";
@@ -130,7 +130,7 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
     /** Words at its end, or nothing, in place of the small sign that "…" stands before. */
     const words = silent && !first || first !== undefined && (troubleIn(sent, first) || openIn(sent, first) || herdr && !first.pane.failed && statusOf(first) === "blocked");
     if (writes?.at === `${pc.address}|${workspace.id}`) return <div className={`${ROW} ${place === "under" ? "min-h-6.5 pl-8" : "min-h-7"}`}><span className={place === "under" ? "w-3.5 flex-none" : SIGN} /><Naming {...writes} /></div>;
-    return <><a href={linkTo(pc, opens.pane.id)} data-menu={ofRow} data-asked={onMenu ? "" : undefined} title={[nameOf(workspace), workspace.folder, onOf(workspace)].filter(Boolean).join(" · ") || undefined} aria-current={lit ? "page" : undefined}
+    return <><a {...use("list_workspace")} href={linkTo(pc, opens.pane.id)} data-menu={ofRow} data-asked={onMenu ? "" : undefined} title={[nameOf(workspace), workspace.folder, onOf(workspace)].filter(Boolean).join(" · ") || undefined} aria-current={lit ? "page" : undefined}
       className={`peer ${ROW} ${onMenu ? "bg-accent-soft text-strong shadow-[inset_0_0_0_1px_var(--accent)] aria-[current]:font-semibold" : `${OPENS} group-hover/row:bg-row-hover ${place === "under" ? "text-name" : "text-text"}`} touch:min-h-11 ${asks ? "touch:pr-11" : ""} ${ofRow === undefined || !words ? "" : workspace.pulls ? "pr-9" : asks ? "group-hover/row:pr-9 group-has-focus-visible/row:pr-9" : ""} ${place === "under" ? "min-h-6.5 pl-8" : "min-h-7"}`}>
       {/* where others are under it, its sign is the button that folds them */}
       {/* of a worktree: the agent a press on it opens, as today's list has it */}
@@ -147,7 +147,7 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
     </a>{asks && <Asks name={nameOf(workspace)} of={ofRow} at={`size-6 touch:right-0 touch:size-11 ${words ? "right-2" : "right-5.5"}`} />}</>;
   };
   /** Its sign, which folds away what stands under a workspace: an arrow under the pointer or where that is folded; as wide as a finger needs, over the edge of the list. */
-  const folds = (pc: PcView, workspace: Workspace, open: boolean, label: string, step: 0 | 1): ReactNode => <button type="button" data-menu={menuOf("workspace", pc, workspace.id)} className={`group/sign absolute inset-y-0 grid place-items-center rounded-md hover:bg-hover touch:w-11 ${step ? "left-6.5 w-6.5 touch:left-4.25" : "left-0 w-8 touch:-left-2 touch:pl-1"}`} aria-label={label} aria-expanded={open} onClick={() => fold(`${pc.address}|${workspace.id}`, !open)}>
+  const folds = (pc: PcView, workspace: Workspace, open: boolean, label: string, step: 0 | 1): ReactNode => <button type="button" {...use("list_fold")} data-menu={menuOf("workspace", pc, workspace.id)} className={`group/sign absolute inset-y-0 grid place-items-center rounded-md hover:bg-hover touch:w-11 ${step ? "left-6.5 w-6.5 touch:left-4.25" : "left-0 w-8 touch:-left-2 touch:pl-1"}`} aria-label={label} aria-expanded={open} onClick={() => fold(`${pc.address}|${workspace.id}`, !open)}>
     {open ? <><span className="group-hover/sign:hidden group-focus-visible/sign:hidden">{workspace.repo?.linked ? <GitBranch size={step ? 14 : 15} className="text-dim" /> : <Tag id={workspace.id} />}</span><ChevronDown size={14} strokeWidth={2.5} className="hidden group-hover/sign:block group-focus-visible/sign:block" style={{ color: tagOf(workspace.id) }} /></> : <ChevronRight size={14} strokeWidth={2.5} style={{ color: tagOf(workspace.id) }} />}</button>;
   /** What there is to show of a workspace: all of it, or what fits what is looked for, below it. */
   const fitsOf = (pc: PcView, { workspace, under }: Branch): Branch[] => {
@@ -181,7 +181,7 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
   useLayoutEffect(() => { free(); }, [pinnedNow, word === "", tree, answer]);
 
   const on = pcAt(all, chosen) ?? own, keys = written("search")?.replaceAll("+", " ").replace("Shift", "⇧");
-  const plus = isOn(on) && canBegin(all, on) && <button type="button" className={`${BUTTON} text-dim disabled:opacity-50`} disabled={newSpace.busy(on)} aria-label={t.newSpace} title={t.newSpace} onClick={() => newSpace.start(on)}><Plus size={16} /></button>;
+  const plus = isOn(on) && canBegin(all, on) && <button type="button" {...use("list_new")} className={`${BUTTON} text-dim disabled:opacity-50`} disabled={newSpace.busy(on)} aria-label={t.newSpace} title={t.newSpace} onClick={() => newSpace.start(on)}><Plus size={16} /></button>;
   const hides = hide && <button type="button" {...use("sidebar_by_button")} className={`${BUTTON} text-dim`} aria-label={t.hideList} title={written("list", t.hideList)} onClick={hide}><PanelLeft size={16} /></button>;
   if (own.connection === "signed_out") return <section className="list h-full bg-chrome p-2">{hides && <div className="flex justify-end">{hides}</div>}<p className="p-6">{t.signIn} <a className="text-accent" href={whyAt("")}>{t.openOvis}</a></p></section>;
   return (
@@ -192,12 +192,12 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
       <div className="flex flex-none items-center gap-1 px-2 py-2 touch:pt-2.5">
         <label className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-2 rounded-md bg-row-hover px-2 text-faint outline-accent has-[input:focus]:outline-1 touch:h-11">
           <img src={sheep} alt="" width={16} height={16} className="flex-none" />
-          <input ref={field} type="search" data-sought={wanted === null ? undefined : ""} className={`h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint touch:text-field ${SEARCH}`} value={wanted ?? ""} placeholder={t.searchOvis} aria-label={t.search} title={written("search", t.search)}
-            onFocus={({ relatedTarget }) => { if (relatedTarget) before.current = relatedTarget as HTMLElement; setWanted(wanted ?? ""); }} onBlur={() => { if (wanted === "") setWanted(null); }} onChange={({ target: { value } }) => { if (!wanted && value !== "") used("sidebar_filter"); setWanted(value); }}
+          <input ref={field} type="search" {...use("sidebar_filter")} data-sought={wanted === null ? undefined : ""} className={`h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint touch:text-field ${SEARCH}`} value={wanted ?? ""} placeholder={t.searchOvis} aria-label={t.search} title={written("search", t.search)}
+            onFocus={({ relatedTarget }) => { if (relatedTarget) before.current = relatedTarget as HTMLElement; setWanted(wanted ?? ""); }} onBlur={() => { if (wanted === "") setWanted(null); }} onChange={({ target: { value } }) => setWanted(value)}
             onKeyDown={({ key, nativeEvent, currentTarget }) => {
               if (composes(nativeEvent)) return;
               const opens = key === "Enter" && word !== "" && first();
-              if (opens) lead(linkTo(opens.pc, opens.pane.id));
+              if (opens) { usedAt(opens.pc.address, "list_agent"); lead(linkTo(opens.pc, opens.pane.id)); }
               if (opens || key === "Escape") setWanted(null);
               if (opens || (key === "Escape" && narrow)) currentTarget.blur();
             }}
@@ -220,13 +220,13 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
             const as = tree && heldIn(pc, there), branches = standing(pc, there, as);
             // as it was folded in the old client, until somebody turns it here
             const shut = many && !word && !isOpen(`pc:${pc.address}`, recall(`ovis:pc-collapsed:${PAGE === null ? "" : `${PAGE}:`}${pc.id ?? "local"}`) !== "1"), way = pc.id === null ? t.host : t.ways[pc.way ?? ""], Arrow = shut ? ChevronRight : ChevronDown, ofPc = menuOf("pc", pc);
-            return (branches.length > 0 || (many && !word) || holds(pc)) && <section key={pc.address} data-away={isOwn(pc.address) ? undefined : ""} className="pc not-first:pt-1" aria-label={many ? pc.name : undefined}>
-              {many && (writes?.at === `${pc.address}|` ? <div className={`${ROW} min-h-6.5`}><span className={SIGN}><Monitor size={14} className="text-dim" /></span><Naming {...writes} /></div> : <h3 className={`group/row relative ${isAway(all, pc) ? "opacity-70" : ""}`} data-menu={ofPc}><button type="button" className={`${ROW} ${SMALL} min-h-6.5 hover:bg-row-hover touch:min-h-11 ${pc === on && chosen !== undefined ? "text-text" : "text-dim"}`} aria-expanded={!shut} onClick={() => fold(`pc:${pc.address}`, shut)}>
+            return (branches.length > 0 || (many && !word) || holds(pc)) && <Whose key={pc.address} address={pc.address}><section {...awayAt(pc.address)} className="pc not-first:pt-1" aria-label={many ? pc.name : undefined}>
+              {many && (writes?.at === `${pc.address}|` ? <div className={`${ROW} min-h-6.5`}><span className={SIGN}><Monitor size={14} className="text-dim" /></span><Naming {...writes} /></div> : <h3 className={`group/row relative ${isAway(all, pc) ? "opacity-70" : ""}`} data-menu={ofPc}><button type="button" {...use("list_fold")} className={`${ROW} ${SMALL} min-h-6.5 hover:bg-row-hover touch:min-h-11 ${pc === on && chosen !== undefined ? "text-text" : "text-dim"}`} aria-expanded={!shut} onClick={() => fold(`pc:${pc.address}`, shut)}>
                 <span className={SIGN}><Monitor size={14} className="text-dim" /></span><span className="min-w-0 truncate">{pc.name}</span>
                 {way && <small className="flex-none text-[1em] text-faint">{way}</small>}
                 {pc.connection === "connecting" && isOn(own) && <small className="min-w-0 truncate text-[1em]">{t.connection.connecting}</small>}
                 <span className={`ml-auto flex flex-none items-center gap-2 pl-7 text-dim touch:pl-11 ${menu && ofPc ? "group-hover/row:pl-14 group-has-focus-visible/row:pl-14" : ""}`}><i role="img" aria-label={t.connection[isOn(pc) ? "live" : pc.connection]} className={`size-1.75 rounded-full ${isOn(pc) ? "bg-done" : pc.connection === "connecting" ? "bg-notice" : "bg-line-strong"}`} /><Arrow size={14} className="-mx-px" /></span></button>
-                {isOn(pc) && canBegin(all, pc) && <button type="button" className={`${BUTTON} absolute inset-y-0 right-8.5 my-auto text-dim opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 disabled:opacity-50 touch:opacity-100`} disabled={newSpace.busy(pc)} aria-label={`${t.newSpace} · ${pc.name}`} title={t.newSpace} onClick={() => newSpace.start(pc)}><Plus size={14} /></button>}
+                {isOn(pc) && canBegin(all, pc) && <button type="button" {...use("list_new")} className={`${BUTTON} absolute inset-y-0 right-8.5 my-auto text-dim opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 disabled:opacity-50 touch:opacity-100`} disabled={newSpace.busy(pc)} aria-label={`${t.newSpace} · ${pc.name}`} title={t.newSpace} onClick={() => newSpace.start(pc)}><Plus size={14} /></button>}
                 {menu && ofPc && <Asks name={pc.name} of={ofPc} at={`size-7 touch:hidden ${isOn(pc) && canBegin(all, pc) ? "right-15.5" : "right-8.5"}`} />}</h3>)}
               {pc.id !== null && why && <why.Whereabouts pc={pc} away={isAway(all, pc)} watch={own.watch} />}
               {!shut && branches.length === 0 && !holds(pc) && isOn(pc) && !pcOf(pc)?.problem && <p className={`pb-1 pl-8 text-faint ${SMALL}`}>{t.nothingOpen}</p>}
@@ -246,11 +246,11 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
                 </li>;
               })}</ul>}
               {!shut && pages && holds(pc) && <pages.HeldPages {...{ pc, chosen }} look={OPENS} />}
-            </section>;
+            </section></Whose>;
           })}
         </div>
       </div>
-      {!isCollies && everyone.length > 0 && tree !== "alone" && <Edge way="down" label={t.agentsHeight} size={height} least={90} most={(room) => room - 90} resize={resize} onMove={() => { if (!isOpen(room)) fold(room, true); }} past={() => { if (isOpen(room)) fold(room, false); }}
+      {!isCollies && everyone.length > 0 && tree !== "alone" && <Edge uses="list_resize_agents" way="down" label={t.agentsHeight} size={height} least={90} most={(room) => room - 90} resize={resize} onMove={() => { if (!isOpen(room)) fold(room, true); }} past={() => { if (isOpen(room)) fold(room, false); }}
         className="relative z-10 h-px flex-none cursor-row-resize bg-line outline-none before:absolute before:inset-x-0 before:-top-1 before:h-2 hover:bg-line-strong focus-visible:bg-accent active:bg-accent touch:before:inset-x-[calc(50%-3rem)] touch:before:-top-6 touch:before:h-8 touch:after:absolute touch:after:top-1/2 touch:after:left-1/2 touch:after:h-1 touch:after:w-8 touch:after:-translate-1/2 touch:after:rounded-full touch:after:bg-line-strong" />}
       {!isCollies && everyone.length > 0 && tree !== "alone" && <Agents places={everyone} searching={word !== ""} open={agents} turn={() => fold(room, !isOpen(room))} {...{ ...given, pinned, isOpen, fold }} />}
       {notice && !away && <notice.Notice pc={own} pcs={all} />}
@@ -291,12 +291,12 @@ function PcButton({ all, pcs, on, own, backAt }: { all: readonly PcView[]; pcs: 
     trigger={<><Monitor size={16} className="flex-none" />{on !== own && <span className={`min-w-0 truncate ${SMALL}`}>{on.name}</span>}</>} choices={[
       ...pcs.map((pc, index): Choice => {
         const place = backAt(pc), leads = place ? { href: linkTo(pc, place.pane.id) } : isOn(pc) && canBegin(all, pc) ? { href: `${HOME}${pc.address}/new` } : { off: true };
-        return { id: `pc:${pc.address}`, icon: Monitor, label: pc.name, hint: hint(pc), on: pc === on, ...leads, ...index === 0 ? { part: t.pcs } : {} };
+        return { id: `pc:${pc.address}`, icon: Monitor, label: pc.name, uses: "list_pc", hint: hint(pc), on: pc === on, ...leads, ...index === 0 ? { part: t.pcs } : {} };
       }),
-      ...others.filter(({ server }) => !server || !known.has(server)).map(({ id, name, hint, open }): Choice => ({ id: `elsewhere:${id}`, icon: Monitor, label: name, hint, on: false, act: () => { open().catch((error: unknown) => { console.warn("Ovis: that PC was not opened", error); }); } })),
-      ...isOn(on) && canBegin(all, on) ? [{ icon: Plus, label: t.newWork, part: "", href: `${HOME}${on.address}/new` }] : [],
-      ...choosePc ?? allPcs ? [{ icon: Undo2, label: t.yourPcs, part: "", act: choosePc ?? (() => { void allPcs!().then((at) => { location.assign(at); }); }) }] : [],
-      ...own.watch ? [] : [{ icon: Plus, label: t.addPc, part: "", href: DOOR ?? devicesAt() }, { icon: Settings, label: t.managePcs, href: devicesAt() }],
+      ...others.filter(({ server }) => !server || !known.has(server)).map(({ id, name, hint, open }): Choice => ({ id: `elsewhere:${id}`, icon: Monitor, label: name, uses: "list_pc", hint, on: false, act: () => { open().catch((error: unknown) => { console.warn("Ovis: that PC was not opened", error); }); } })),
+      ...isOn(on) && canBegin(all, on) ? [{ icon: Plus, label: t.newWork, uses: "list_new" as const, part: "", href: `${HOME}${on.address}/new` }] : [],
+      ...choosePc ?? allPcs ? [{ icon: Undo2, label: t.yourPcs, uses: "list_all_pcs" as const, part: "", act: choosePc ?? (() => { void allPcs!().then((at) => { location.assign(at); }); }) }] : [],
+      ...own.watch ? [] : [{ icon: Plus, label: t.addPc, uses: "devices_add_pc" as const, part: "", href: DOOR ?? devicesAt() }, { icon: Settings, label: t.managePcs, uses: "list_manage_pcs" as const, href: devicesAt() }],
     ]} />;
 }
 

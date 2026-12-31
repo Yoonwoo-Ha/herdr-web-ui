@@ -782,7 +782,7 @@ export function createServer(
       awake: awake?.status,
       lost: core.lostAt,
       onEnded: core.onEnded,
-      ...options.telemetry ? { counts: nextCounts(options.telemetry, (visit) => core.countVisit(undefined, visit)) } : {},
+      ...options.telemetry ? { counts: nextCounts(options.telemetry, (visit) => core.countVisit(undefined, visit), () => preferences.get().settings) } : {},
       finish: (pane) => core.workers.alertOf(pane),
       starter: (pane) => core.started.starterOf(pane),
       tasks: nextTasks(core.delegations),

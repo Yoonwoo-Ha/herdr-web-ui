@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { Command, Running } from "../agent.ts";
+import type { Agent, Command, Running } from "../agent.ts";
 import { folders, inside, json, listed, own, skills, toml } from "../commands.ts";
 import { homedir } from "../homes.ts";
 import { geminiHomes } from "./files.ts";
@@ -12,6 +12,10 @@ const OWN = {
 };
 /** All that Gemini CLI 0.74 does itself by a name: another one of that name is called otherwise. */
 const TAKEN = [...Object.keys(OWN), ..."auth bug bug-memory chat commands corgi docs editor extensions footer gemma help hooks ide oncall permissions policies privacy profile quit restore settings setup-github shortcuts tasks terminal-setup theme upgrade vim voice".split(" ")];
+/** By these names it has some of them as well. */
+const ALSO = "background bg compact dir exit new statusline summarize usage".split(" ");
+/** `Agent.hasRow`. Of one that is only begun its list has one first that begins so, by whichever of its names. */
+export const hasRow: NonNullable<Agent["hasRow"]> = async (name) => [...TAKEN, ...ALSO].some((one) => one.startsWith(name.toLowerCase())) ? "own" : null;
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((one) => typeof one === "string") : [];
 const part = (settings: Record<string, unknown>, name: string): Record<string, unknown> => Object(settings[name]) as Record<string, unknown>;

@@ -1,0 +1,17 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Release plan
+
+ ←  ☐ Scope   ☐ Checks   ☐ Tone   ☰ Review  →
+
+ Which part should ship first?
+
+❯ 1. Server
+     (recommended) | Bridge and prompt route
+  2. Client
+     Card polish only
+  3. Type your own
+
+ t question type · Enter confirm · N/Shift+N note · Esc dismiss · ? settings
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+~/.cache/feat-1202-tmp/proj
+0.0%/0 (auto)                                                                                                    unknown

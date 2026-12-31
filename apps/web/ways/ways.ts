@@ -1076,15 +1076,17 @@ export const WAYS: Ways = {
 
   "an answer can also be typed by its name, and a name that two have is one's own words": { async walk({ page, pc, open }) {
     const asks = (id: string, labels: string[]): Question => inWords({ id, write: true, options: labels.map((label, i) => ({ id: String(i + 1), label, detail: null })) });
+    let gave: unknown;
+    pc.onAnswer = ({ id }, { options, text }) => { gave = [options, text]; pc.gone(`question:${id}`); };
     pc.put(asks("q1", ["Postgres (Recommended)", "SQLite"]));
     await open();
-    for (const [id, words, answer, labels] of [["q1", "sqlite", "2", []], ["q2", " postgres ", "1", ["**Postgres** (Recommended)", "SQLite"]], ["q3", "Plain", "Plain", ["**[Plain](https://example.com)**", "plain"]], ["q4", "Plain", "Plain", ["***Plain***", "plain"]], ["q5", "2", "2", ["2", "4"]], ["q6", "4", "2", ["2", "4"]], ["q7", "Plain", "Plain", ["Plain", "**[plain](https://example.com \"Docs\")**"]], ["q8", "init.py", "init.py", ["__init__.py", "main.py"]], ["q9", "__init__.py", "1", ["__init__.py", "main.py"]], ["q10", "A & B", "A & B", ["A & B", "**A &amp; B**"]], ["q11", "user_id", "1", ["user_id", "userid"]], ["q12", "SQLite", "SQLite", ["[SQLite](https://example.com)", "Postgres"]], ["q13", "Postgres (Recommended)", "2", ["Postgres", "**Postgres (Recommended)**"]], ["q14", "logo.png", "logo.png", ["logo.png", "**![](logo.png)**"]]] as const) {
+    for (const [id, words, answer, labels] of [["q1", "sqlite", "2", []], ["q2", " postgres ", "1", ["**Postgres** (Recommended)", "SQLite"]], ["q3", "Plain", "Plain", ["**[Plain](https://example.com)**", "plain"]], ["q4", "Plain", "Plain", ["***Plain***", "plain"]], ["q5", "2", "1", ["2", "4"]], ["q6", "4", "2", ["2", "4"]], ["q7", "Plain", "Plain", ["Plain", "**[plain](https://example.com \"Docs\")**"]], ["q8", "init.py", "init.py", ["__init__.py", "main.py"]], ["q9", "__init__.py", "1", ["__init__.py", "main.py"]], ["q10", "A & B", "A & B", ["A & B", "**A &amp; B**"]], ["q11", "user_id", "1", ["user_id", "userid"]], ["q12", "SQLite", "SQLite", ["[SQLite](https://example.com)", "Postgres"]], ["q13", "Postgres (Recommended)", "2", ["Postgres", "**Postgres (Recommended)**"]], ["q14", "logo.png", "logo.png", ["logo.png", "**![](logo.png)**"]], ["q15", "Keep production", "Keep production", ["Keep pr\u043eduction", "Keep production"]], ["q16", "8", "3", ["2", "4", "8"]], ["q17", "3", "3", ["2", "4", "8"]]] as const) {
       if (id !== "q1") pc.put(asks(id, [...labels]));
       await see(card(page));
       await ready(option(page, 1));
       await write(page, words);
       await gone(card(page));
-      equal(pc.typed.at(-1), `pay answers ${id}: ${answer}`);
+      deepEqual([id, gave], [id, /^\d+$/.test(answer) ? [[answer], null] : [[], answer]]);
     }
   } },
 
@@ -2851,13 +2853,15 @@ export const WAYS: Ways = {
     await yes.dispatchEvent("mouseup");
     await Bun.sleep(150);
     equal(pc.typed.length, 5);
-    // once the card has stood past its fresh window after the refusal, a lost press answers it
+    // once the card has stood past its fresh window after the refusal, a lost press answers it, and whoever pressed goes on in the message box, as after any press of the mouse (#475)
     await Bun.sleep(650);
     await yes.hover();
     await box(page).dispatchEvent("compositionend");
+    await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
     await yes.dispatchEvent("mouseup");
     await until(() => pc.typed.length === 6);
     equal(pc.typed.at(-1), "pay answers q2: 1");
+    await until(() => box(page).evaluate((field) => document.activeElement === field));
   } },
 
   "a press that ends a Korean syllable does nothing in Chromium": { on: "chromium", size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
@@ -3790,6 +3794,8 @@ export const WAYS: Ways = {
     // one that it comes to while nobody looks stands further up than what is read then: the record is read back to there, and tells it from the one that waits
     await write(page, "Nor to this");
     await until(async () => await waits.count() === 2);
+    // it goes once the device has written it down, which may take a while, and no page after this one would know of it before
+    await until(() => pc.typed.at(-1) === "pay gets Nor to this");
     // the device keeps one page of a chat, and what goes on after that only while no more of it was read
     pc.say("pay", { type: "text", id: "more", at: Date.now(), text: "Still at it." });
     await see(page.getByText("Still at it."));
@@ -4785,6 +4791,58 @@ export const WAYS: Ways = {
     await gone(row);
   } },
 
+  "the first message of a conversation that its agent never writes down stays where it was written, says so and gives its words back, also where the terminal stands for a record (#3738)": { async walk({ page, pc, open }) {
+    pc.change("count", { agent: { id: "pi", name: "Pi" }, status: "idle", folder: "/home/me/stock" });
+    await page.clock.install();
+    const row = (words: string) => page.locator(".mine", { hasText: words }), missing = (words: string) => row(words).getByText("Not in the conversation. If the agent showed an error, it is in the terminal.");
+    const says = async (words: string): Promise<void> => {
+      const before = pc.typed.length;
+      await write(page, words);
+      await until(() => pc.typed.length === before + 1);
+      await see(row(words));
+    };
+    // a line that is silent for 8 seconds is taken anew, and then the page has not looked on: its PC says something in each step
+    let steps = 0;
+    const rests = async (): Promise<void> => { for (let i = 0; i < 6; i++) { await page.clock.fastForward("00:04"); pc.change("count", { title: `Step ${++steps}` }); await see(page.getByRole("heading", { name: `Step ${steps}`, exact: true })); } };
+    // its model refuses, or its account is at its limit: it stands there all the time until that is told
+    const isTold = async (words: string): Promise<void> => until(async () => { await rests(); equal(await row(words).count(), 1); return missing(words).isVisible(); });
+    pc.another("count", []);
+    await open("/pane/count");
+    await says("Count the bolts");
+    await isTold("Count the bolts");
+    await page.reload();
+    await see(missing("Count the bolts"));
+    await row("Count the bolts").getByRole("button", { name: "Edit" }).tap();
+    equal(await box(page).inputValue(), "Count the bolts");
+    await gone(row("Count the bolts"));
+    // no record is found, and the terminal does not show it
+    pc.unread.add("count");
+    pc.another("count", []);
+    await see(page.locator("pre", { hasText: "Only the terminal" }));
+    await says("Count the nuts");
+    await isTold("Count the nuts");
+    await row("Count the nuts").getByRole("button", { name: "Dismiss" }).tap();
+    // what that shows after all is not said to be lost any more, nor once it has gone out of sight there, until there is a record without it
+    const has = async (rows: number): Promise<void> => { pc.rows = rows; pc.change("count", { chat: `${rows} rows` }); await until(async () => await page.locator("pre", { hasText: "row 1" }).count() === (rows > 1 ? 1 : 0)); };
+    await says("row 1");
+    await isTold("row 1");
+    await has(2);
+    await gone(row("row 1"));
+    await has(0);
+    await rests();
+    equal(await row("row 1").count(), 0);
+    // of signs alone nobody can tell whether they are there
+    await says("?");
+    await rests();
+    deepEqual([await row("?").count(), await missing("?").count()], [1, 0]);
+    await says("Count the screws");
+    pc.unread.delete("count");
+    pc.say("count", { type: "user", id: "screws", at: Date.now(), text: "Count the screws", files: [] }, { type: "text", id: "forty", at: Date.now(), text: "There are 40.", ends: true });
+    await see(page.getByText("There are 40."));
+    await gone(row("Count the screws"));
+    await until(async () => { await rests(); return await missing("row 1").isVisible() && missing("?").isVisible(); });
+  } },
+
   "a message that was in the conversation once is not called missing again, also after somebody took it back": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "done" });
@@ -4866,6 +4924,32 @@ export const WAYS: Ways = {
     await box(page).fill("see /compa");
     await Bun.sleep(200);
     equal(await rows.count(), 0);
+    deepEqual(pc.typed, []);
+  } },
+
+  "behind an @ stand the skills of an agent that has them there, before the files, and are put in as they are written (#1489)": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.commands = [{ name: "compact", about: "Summarize" }, { name: "effect", about: "Applies it", sign: "@", inside: true }, { name: "readme-writer", about: "Writes a README", sign: "@", inside: true }];
+    await open();
+    const rows = page.getByRole("option"), names = async (): Promise<string[]> => (await rows.allInnerTexts()).map((row) => row.trim().split(/\s/)[0]!), lists = (...wanted: string[]): Promise<void> => until(async () => JSON.stringify(await names()) === JSON.stringify(wanted));
+    // all of them before a letter is there, and no file
+    await box(page).fill("@");
+    await lists("@effect", "@readme-writer");
+    await see(page.getByRole("listbox", { name: "Commands", exact: true }));
+    await box(page).fill("look at it by @READ");
+    await lists("@readme-writer", "README.md");
+    await see(page.getByRole("listbox", { name: "Commands · Files" }));
+    await page.keyboard.press("Enter");
+    await until(async () => await box(page).inputValue() === "look at it by @readme-writer ");
+    equal(await rows.count(), 0);
+    // what only contains the letters is a file here, and where no word begins there is no skill
+    await box(page).fill("@ead");
+    await lists("README.md");
+    await box(page).fill("(@READ");
+    await lists("README.md");
+    await see(page.getByRole("listbox", { name: "Files", exact: true }));
+    await box(page).fill("/");
+    await lists("/compact");
     deepEqual(pc.typed, []);
   } },
 
@@ -5487,7 +5571,7 @@ export const WAYS: Ways = {
     await notice.getByRole("button", { name: "Turn off" }).tap();
     await gone(notice);
     equal(pc.told.at(-1)!.off, true);
-    deepEqual(pc.told.flatMap(({ used }) => used ?? []), []);
+    deepEqual(pc.told.flatMap(({ used, shown }) => [...used ?? [], ...shown ?? []]), []);
   } },
 
   "the models that somebody searches for on a phone stand over its keyboard, and one is taken there by a tap": { async walk({ page, pc, open }) {
@@ -11966,7 +12050,8 @@ export const WAYS: Ways = {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await Bun.sleep(500);
     equal(pc.sent.get(log), times);
-    await page.getByText("Load again", { exact: true }).tap();
+    // the page has much to draw, and a sheet takes no tap in the first half second after it is seen
+    await tap(page.getByText("Load again", { exact: true }));
     await until(() => pc.sent.get(log) === times + 1);
     // nobody knows how many lines it has
     await open(`/pane/pay/file/${encodeURIComponent(`${log}#L199999`)}`);
@@ -14445,6 +14530,29 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(line);
     await line.getByRole("button", { name: "Dismiss" }).tap();
     await gone(line);
+  } },
+
+  "what an agent was started with is not given back in its terminal once it ended where that had shown it before": { async walk({ page, pc, open }) {
+    const [claude, ...others] = pc.agents;
+    pc.agents = [{ ...claude!, first: true }, ...others];
+    await page.clock.install();
+    await open("/new");
+    await picks(page, "Claude Code");
+    await page.getByRole("textbox", { name: "First message (optional)" }).fill("row 1");
+    await page.getByRole("button", { name: "Start", exact: true }).tap();
+    await see(page.getByRole("heading", { name: "Claude Code" }));
+    const pane = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!), row = page.locator(".mine", { hasText: "row 1" });
+    await see(row);
+    pc.rows = 2;
+    pc.unread.add(pane);
+    pc.change(pane, { chat: "unread" });
+    await see(page.locator("pre", { hasText: "Only the terminal" }));
+    await until(async () => { await page.clock.fastForward("00:21"); await Bun.sleep(300); return await row.count() === 0; });
+    pc.change(pane, { agent: null, title: "sh" });
+    await open(`/pane/${encodeURIComponent(pane)}/terminal`);
+    await page.clock.fastForward("01:00");
+    await Bun.sleep(600);
+    equal(await page.getByRole("status").filter({ hasText: "It was started with" }).count(), 0);
   } },
 
   "what an agent was started with is there in its terminal at once also where the PC was slow to say that it has it": { async walk({ page, pc, open }) {
@@ -21224,12 +21332,15 @@ async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; anew
     const add = at.addEventListener;
     at.addEventListener = function (kind, does, ...rest) { return add.call(this, kind, kind === type && typeof does === "function" ? (event) => { if (globalThis.deaf !== true && globalThis.deaf !== type && !(globalThis.deaf && /draft-words/.test(event.key))) does(event); } : does, ...rest); };
   }`);
+  let times = 0;
+  // its box may stand there from what this device has kept: with the first word of its PC it looks at all drafts again, and one that was sent meanwhile is gone by then
+  const hears = async (): Promise<void> => { const title = `Beside it ${times += 1}`; pc.change("pay", { title }); await see(other.getByRole("heading", { level: 1, name: title })); await see(box(other)); };
   await other.goto(page.url());
-  await see(box(other));
+  await hears();
   return {
     other,
     // until its box is there it hears nothing of a file that is chosen in the first one
-    anew: async () => { await other.reload(); await see(box(other)); },
+    anew: async () => { await other.reload(); await hears(); },
     sends: (on) => on.getByRole("button", { name: "Send", exact: true }).tap(),
     both: async (text, files = 0, deaf = true) => {
       await box(page).fill(text);

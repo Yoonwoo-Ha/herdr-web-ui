@@ -5,6 +5,7 @@ import { within } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { workspacesOf } from "./pcs.ts";
 import { pcApi, readError } from "./settings-parts.tsx";
+import { use } from "./used.ts";
 import { fetch, HOME, SERVED } from "./way.ts";
 import { language, t } from "./words.ts";
 
@@ -171,8 +172,8 @@ export function AddressFields({ pc, value, onChange, field, choice, refused, sta
   const { found, why, busy, dir, setDir, only, setOnly, branch, there } = sent.current, warning = found?.cli_warning?.code;
   return <section className="flex min-w-0 flex-col gap-1">
     <h2 className={LABEL}>{w.address}</h2>
-    <input autoFocus className={`${field} font-mono`} value={value} placeholder={w.example} aria-label={w.address} aria-invalid={refused || why !== null || undefined} aria-describedby="git-address" required maxLength={2000} inputMode="url" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} onChange={({ target }) => onChange(target.value)} />
-    <p id="git-address" role="status" className={refused || why || warning ? "text-xs text-blocked wrap-anywhere" : NOTE}>{refused ? w.secret : warning ? <>{w.why[warning] ?? w.why["gh_failed"]} {w.onlyRepo}{SERVED && /^gh_(?:missing|signed_out)$/.test(warning) && <> <a className="font-medium text-accent" href={`${HOME}/settings/github`}>{w.settings}</a></>}</> : why ?? (busy ? w.reading(pc.name || "PC") : w.hint(pc.name || "PC"))}</p>
+    <input {...use("new_git_address")} autoFocus className={`${field} font-mono`} value={value} placeholder={w.example} aria-label={w.address} aria-invalid={refused || why !== null || undefined} aria-describedby="git-address" required maxLength={2000} inputMode="url" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} onChange={({ target }) => onChange(target.value)} />
+    <p id="git-address" role="status" className={refused || why || warning ? "text-xs text-blocked wrap-anywhere" : NOTE}>{refused ? w.secret : warning ? <>{w.why[warning] ?? w.why["gh_failed"]} {w.onlyRepo}{SERVED && /^gh_(?:missing|signed_out)$/.test(warning) && <> <a {...use("new_git_settings")} className="font-medium text-accent" href={`${HOME}/settings/github`}>{w.settings}</a></>}</> : why ?? (busy ? w.reading(pc.name || "PC") : w.hint(pc.name || "PC"))}</p>
     {found && <div className="mt-1 flex min-w-0 flex-col gap-2 rounded-md border border-line bg-box p-3">
       <div className="min-w-0">
         <p className={NOTE}>{found.host_name} · {found.repo}{found.number !== undefined && ` · ${w.kind[found.kind]} #${found.number}`}</p>
@@ -180,10 +181,10 @@ export function AddressFields({ pc, value, onChange, field, choice, refused, sta
         {found.kind === "pr" && !warning && found.branch && <p className={NOTE}><span className="font-mono">{found.branch}{found.base_branch && ` → ${found.base_branch}`}</span>{found.author && ` · ${w.by(`@${found.author}`)}`}{(found.checks_state === "fail" || found.checks_state === "pending") && ` · ${t.pullState[found.checks_state === "fail" ? "failing" : "pending"]}`}</p>}
       </div>
       {found.existing ? <>
-        {found.kind === "pr" && branchOf(found) && <div className="flex flex-wrap gap-2" role="group" aria-label={w.how}>{([[false, w.tree], [true, w.ask]] as const).map(([is, label]) => <button key={label} type="button" aria-pressed={only === is} className={choice} onClick={() => setOnly(is)}>{label}</button>)}</div>}
+        {found.kind === "pr" && branchOf(found) && <div className="flex flex-wrap gap-2" role="group" aria-label={w.how}>{([[false, w.tree], [true, w.ask]] as const).map(([is, label]) => <button key={label} type="button" {...use("new_git_only")} aria-pressed={only === is} className={choice} onClick={() => setOnly(is)}>{label}</button>)}</div>}
         <p className={NOTE}>{branch ? there ? w.joins(branch, there.name) : w.makes(branch, found.existing.label) : w.opens(found.existing.cwd)}</p>
       </> : <label className="flex flex-col gap-1"><span className={LABEL}>{w.into}</span>
-        <input className={`${field} font-mono`} value={dir} aria-label={w.into} aria-describedby="git-into" required autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} onChange={({ target }) => setDir(target.value)} />
+        <input {...use("new_git_into")} className={`${field} font-mono`} value={dir} aria-label={w.into} aria-describedby="git-into" required autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} onChange={({ target }) => setDir(target.value)} />
         <span id="git-into" className={NOTE}>{w.clones} {branch && w.makesAfter(branch)}</span></label>}
     </div>}
   </section>;

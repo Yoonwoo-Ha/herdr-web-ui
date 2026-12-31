@@ -12,6 +12,7 @@ import { sharedValue } from "./settings-sync.ts";
 import { SignIn, type Whose } from "./signin.tsx";
 import { Sure } from "./sure.tsx";
 import { useTold } from "./told.ts";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { Window as Dialog } from "./window.tsx";
 import { t as words } from "./words.ts";
@@ -88,21 +89,21 @@ export function Accounts({ own: { address, connection }, watchOnly, lists }: { o
       {lists && !report && !unlisted && !off && <p className="px-4 py-3 text-xs text-dim" role="status">{cw.loading}</p>}
       {shown.map((one, i) => <Row key={one.key} {...face(one)} wide={!watchOnly && shown.filter(({ id }) => id === one.id).length > 1} note={[serviceNow(one), one.plan, away.includes(one.key) && cw.hidden, isOfHub(one) && cw.ofHub, one.problem === "expired" ? cw.expired : one.problem ? cw.failed : one.recorded?.signed_in !== false && cw.signedIn].filter(Boolean).join(" · ")}>
         {!watchOnly && <>
-          {([[-1, ArrowUp, cw.upOf], [1, ArrowDown, cw.downOf]] as const).map(([by, Icon, says]) => shown.filter(({ id }) => id === one.id).length > 1 && <button key={by} type="button" className={`${TOOL} text-dim disabled:opacity-50`} aria-label={says(nameOf(one))} title={says(nameOf(one))} disabled={idle || shown[i + by]?.id !== one.id} onClick={() => move(one, by)}><Icon size={16} aria-hidden="true" /></button>)}
-          <button type="button" className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.showOf(nameOf(one))} title={cw.showOf(nameOf(one))} aria-pressed={!away.includes(one.key)} disabled={idle} onClick={() => set("usageHidden", away.includes(one.key) ? away.filter((key) => key !== one.key) : [...away, one.key], pc)}>{away.includes(one.key) ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
+          {([[-1, ArrowUp, cw.upOf], [1, ArrowDown, cw.downOf]] as const).map(([by, Icon, says]) => shown.filter(({ id }) => id === one.id).length > 1 && <button key={by} type="button" {...use("accounts_move")} className={`${TOOL} text-dim disabled:opacity-50`} aria-label={says(nameOf(one))} title={says(nameOf(one))} disabled={idle || shown[i + by]?.id !== one.id} onClick={() => move(one, by)}><Icon size={16} aria-hidden="true" /></button>)}
+          <button type="button" {...use("accounts_hide")} className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.showOf(nameOf(one))} title={cw.showOf(nameOf(one))} aria-pressed={!away.includes(one.key)} disabled={idle} onClick={() => set("usageHidden", away.includes(one.key) ? away.filter((key) => key !== one.key) : [...away, one.key], pc)}>{away.includes(one.key) ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
         </>}
         {!watchOnly && !isOfHub(one) && <>
-          {one.problem === "expired" && SEVERAL.some((id) => id === one.id) && <button type="button" className={BTN} aria-label={t.signInAgainTo(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "sign", agent: one.id, whose: { account: one.key } })}>{t.signInAgain}</button>}
-          <button type="button" className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.removeOf(nameOf(one))} title={cw.removeOf(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "remove", one })}><Trash2 size={16} aria-hidden="true" /></button>
+          {one.problem === "expired" && SEVERAL.some((id) => id === one.id) && <button type="button" {...use("accounts_sign_in")} className={BTN} aria-label={t.signInAgainTo(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "sign", agent: one.id, whose: { account: one.key } })}>{t.signInAgain}</button>}
+          <button type="button" {...use("accounts_remove")} className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.removeOf(nameOf(one))} title={cw.removeOf(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "remove", one })}><Trash2 size={16} aria-hidden="true" /></button>
         </>}
       </Row>)}
-      {!watchOnly && report?.removed?.map((one) => <Row key={one.key} {...face(one)} note={`${serviceNow(one)} · ${cw.removed}`}><button type="button" className={BTN_GHOST} aria-label={cw.restoreOf(nameOf(one))} disabled={idle} onClick={() => void list(one, "POST")}>{cw.restore}</button></Row>)}
+      {!watchOnly && report?.removed?.map((one) => <Row key={one.key} {...face(one)} note={`${serviceNow(one)} · ${cw.removed}`}><button type="button" {...use("accounts_restore")} className={BTN_GHOST} aria-label={cw.restoreOf(nameOf(one))} disabled={idle} onClick={() => void list(one, "POST")}>{cw.restore}</button></Row>)}
       {(failed || unsure) && <div key={failed} ref={failed ? intoSight : undefined} className="px-4 py-3"><AlertBox message={failed ?? cw.keyUnsure} /></div>}
-      {(unlisted || unread) && !off && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{unlisted ? cw.unlisted : cw.hubUnread}</span><button type="button" className={`${BTN} aria-disabled:opacity-50`} aria-disabled={busy || undefined} onClick={() => { if (!busy) void run(); }}>{cw.tryAgain}</button></div>}
-      {!watchOnly && <Row label={cw.others} help={cw.addHelp} note={!lists && cw.limitsOff}><button type="button" className={BTN} disabled={idle} onClick={() => setDoing({ at: "add" })}><Plus size={16} aria-hidden="true" />{cw.add}</button></Row>}
+      {(unlisted || unread) && !off && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{unlisted ? cw.unlisted : cw.hubUnread}</span><button type="button" {...use("trouble_again")} className={`${BTN} aria-disabled:opacity-50`} aria-disabled={busy || undefined} onClick={() => { if (!busy) void run(); }}>{cw.tryAgain}</button></div>}
+      {!watchOnly && <Row label={cw.others} help={cw.addHelp} note={!lists && cw.limitsOff}><button type="button" {...use("accounts_add")} className={BTN} disabled={idle} onClick={() => setDoing({ at: "add" })}><Plus size={16} aria-hidden="true" />{cw.add}</button></Row>}
       {hub && (hub.configured || !watchOnly) && <Row label={cw.hub} help={cw.hubHelp} note={hub.configured && `${hub.url} · ${hub.ok ? cw.connected : hub.problem ?? cw.check}`}>{!watchOnly && <>
-        {hub.configured && <button type="button" className={BTN_GHOST} aria-label={cw.hubRemove} disabled={idle} onClick={() => setDoing({ at: "unhub", url: hub.url })}>{cw.remove}</button>}
-        <button type="button" className={BTN} aria-label={`${cw.hub}: ${hub.configured ? cw.edit : cw.connect}`} disabled={idle} onClick={() => setDoing({ at: "hub" })}>{hub.configured ? cw.edit : cw.connect}</button>
+        {hub.configured && <button type="button" {...use("accounts_hub")} className={BTN_GHOST} aria-label={cw.hubRemove} disabled={idle} onClick={() => setDoing({ at: "unhub", url: hub.url })}>{cw.remove}</button>}
+        <button type="button" {...use("accounts_hub")} className={BTN} aria-label={`${cw.hub}: ${hub.configured ? cw.edit : cw.connect}`} disabled={idle} onClick={() => setDoing({ at: "hub" })}>{hub.configured ? cw.edit : cw.connect}</button>
       </>}</Row>}
     </Card>
     {doing?.at === "add" && <Add from={doing} hub={hub?.ok === true} begin={(agent, name) => setDoing({ at: "sign", agent, whose: { name } })} beginThere={(agent, tab) => setDoing({ at: "through", agent, tab })} connect={(agent) => setDoing({ at: "hub", then: agent })} close={close} />}
@@ -117,7 +118,7 @@ export function Accounts({ own: { address, connection }, watchOnly, lists }: { o
 /** Whose account comes, and what its place on the PC is called. The program's own sign-in goes on in its own window. One in the hub is made there, and needs no place here. */
 function Add({ from, hub, begin, beginThere, connect, close }: { from: { agent?: Several; through?: boolean }; hub: boolean; begin: (agent: Several, name: string) => void; beginThere: (agent: Several, tab: Window | null) => void; connect: (agent: Several) => void; close: () => void }) {
   const [agent, choose] = useState<Several>(from.agent ?? "claude"), [through, setThrough] = useState(from.through ?? false), hw = cw.hubSign;
-  return <Dialog title={cw.add} onClose={close} foot={through && !hub ? <button type="button" className={BTN_PRIMARY} onClick={() => connect(agent)}>{hw.hubFirst}</button> : <button form="add-account" className={BTN_PRIMARY}>{cw.start}</button>}>
+  return <Dialog title={cw.add} onClose={close} foot={through && !hub ? <button type="button" {...use("accounts_hub")} className={BTN_PRIMARY} onClick={() => connect(agent)}>{hw.hubFirst}</button> : <button {...use("accounts_sign_in")} form="add-account" className={BTN_PRIMARY}>{cw.start}</button>}>
     <form id="add-account" className={LINE} onSubmit={(event) => {
       event.preventDefault();
       if (!through) return begin(agent, (event.currentTarget.elements.namedItem("name") as HTMLInputElement).value);
@@ -182,11 +183,11 @@ function ThroughHub({ address, agent, tab, done, close }: { address: string; age
     <div className={LINE}>
       {failed ? <p className="text-blocked wrap-anywhere" role="alert">{failed}</p> : <p role="status">{login ? hw.waits : t.signInStarts}</p>}
       {login && <>
-        <a className={tab ? "self-start text-accent hover:underline" : `${BTN_PRIMARY} self-start`} href={login.url} target="_blank" rel="noreferrer">{tab ? hw.again : t.openSignInPage}</a>
+        <a {...use("accounts_sign_in")} className={tab ? "self-start text-accent hover:underline" : `${BTN_PRIMARY} self-start`} href={login.url} target="_blank" rel="noreferrer">{tab ? hw.again : t.openSignInPage}</a>
         <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void send(event.currentTarget.elements.namedItem("landed") as HTMLInputElement); }}>
           <Field label={hw.elsewhere} name="landed" type="url" required readOnly={busy} />
           {wrong && <p className="text-blocked wrap-anywhere" role="alert">{wrong}</p>}
-          <button className={`${BTN} self-start`} disabled={busy}>{hw.submit}</button>
+          <button {...use("accounts_sign_in")} className={`${BTN} self-start`} disabled={busy}>{hw.submit}</button>
         </form></>}
     </div>
   </Dialog>;
@@ -212,7 +213,7 @@ function Connect({ address, hub, unsure, change, readHub, read, close }: { addre
     }
     setBusy(false);
   };
-  return <Dialog title={cw.hubTitle} busy={busy} onClose={close} foot={<button form="connect-hub" className={BTN_PRIMARY} disabled={busy}>{busy ? cw.connecting : cw.connect}</button>}>
+  return <Dialog title={cw.hubTitle} busy={busy} onClose={close} foot={<button {...use("accounts_hub")} form="connect-hub" className={BTN_PRIMARY} disabled={busy}>{busy ? cw.connecting : cw.connect}</button>}>
     <form id="connect-hub" className={LINE} onSubmit={(event) => { event.preventDefault(); const { elements } = event.currentTarget; void connect((elements.namedItem("url") as HTMLInputElement).value, elements.namedItem("key") as HTMLInputElement); }}>
       <Field label={cw.url} name="url" type="url" required readOnly={busy} defaultValue={hub.url} placeholder="http://localhost:8317" />
       <Field label={cw.key} hint={cw.keyStays} name="key" type="password" required={unsure} readOnly={busy} placeholder={hub.configured && !unsure ? cw.keepsKey : undefined} />

@@ -15,7 +15,8 @@ the Release run succeeds or the release is postponed.
 
 1. Open a release PR. Bump `package.json` and `herdr-plugin.toml`, run
    `bun scripts/changelog-fold.ts X.Y.Z [YYYY-MM-DD]`, check credits and late fragments,
-   and fill in [release summaries](../release-summaries.json).
+   and fill in [release summaries](../release-summaries.json). As many of their first lines as fit 500 characters
+   are also what the App Store and Google Play say is new (`bun scripts/release-notes.ts X.Y.Z --stores` prints them).
    Follow the [release checks](../scripts/release-guards.ts) for telemetry deployment and
    [client compatibility](#the-phone-apps-client).
 

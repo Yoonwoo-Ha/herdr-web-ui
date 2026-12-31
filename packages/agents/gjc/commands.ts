@@ -1,5 +1,5 @@
 import { isAbsolute, join, resolve } from "node:path";
-import type { Command, Running } from "../agent.ts";
+import type { Agent, Command, Running } from "../agent.ts";
 import { files, listed, own, skills, upwards, yaml } from "../commands.ts";
 import { homedir } from "../homes.ts";
 import { homeOf } from "./records.ts";
@@ -12,6 +12,8 @@ const OWN = {
   model: "Choose the model", move: "Go on in another folder", new: "Start a new conversation", progress: "Show how far the goal, the list and the helpers are", rename: "Name the conversation", resume: "Go on with an earlier conversation", retry: "Try the last turn again",
   routing: "Choose the models of helpers by what they do", session: "Show or delete this conversation", ssh: "Manage SSH hosts", star: "Mark the conversation with a star", tools: "Show the tools it has", unstar: "Take the star off the conversation", usage: "Show what is left of the allowance",
 };
+/** All that Gajae Code 0.24.2 does itself by a name. */
+const TAKEN = "account agents aside background bg btw btw-handoff changelog clear compact context contribute-pr contribution-prep copy credential debug drop dump effort exit export extensions fast fork fresh-audit goal handoff help hotkeys hub import-session jobs language login logout mcp memory model models monitors move new notify pet progress provider quit rename resume retry routing session settings ssh star theme tools transcript tree tutorial unstar usage".split(" ");
 const FLOWS = {
   autoresearch: "Research a question on the web and in data up to a verdict", "deep-interview": "Have it ask until it is clear what is wanted", ralplan: "Have a plan made, looked over and agreed on", ultragoal: "Work through a plan of several goals",
 };
@@ -30,4 +32,15 @@ export async function commands(folder: string, processes: Running["processes"] =
   const found = (await Promise.all(places.map((place) => skills(place, { named: true })))).flat().filter(({ name }) => !off.has(name) && !off.has(`skill:${name}`) && !ignored.some((glob) => glob.match(name)) && (only.length === 0 || only.some((glob) => glob.match(name))));
   // those it brings along are there also where all others are turned off
   return listed(own(OWN), await files(join(folder, ".gjc", "commands")), await files(join(agent, "commands")), [...isShown ? own(FLOWS) : [], ...found].map((skill) => ({ ...skill, name: `skill:${skill.name}`, inside: true as const })));
+}
+
+/**
+ * `Agent.hasRow`. A paste opens no list there, but Enter makes one that stands alone the best match of its search, which looks into what they do as well: of
+ * `/start` it makes `/new`, and of `/audit` `/fresh-audit`, also beside a `skill:audit`. With a blank behind it a name is taken as it stands, so a skill gets its
+ * whole one. What is only begun, or in capitals, goes without: its best match begins so.
+ */
+export async function hasRow(name: string, { folder, processes }: Pick<Running, "folder" | "processes">, isElsewhere: boolean): ReturnType<NonNullable<Agent["hasRow"]>> {
+  const names = [...TAKEN, ...isElsewhere ? Object.keys(FLOWS).map((one) => `skill:${one}`) : (await commands(isAbsolute(folder) ? folder : homedir(), processes)).map((one) => one.name)];
+  const low = name.toLowerCase(), skill = names.find((one) => one.toLowerCase() === `skill:${low}`);
+  return names.includes(name) ? "none" : skill !== undefined ? `/${skill}` : names.some((one) => one.toLowerCase().startsWith(low)) ? null : "none";
 }

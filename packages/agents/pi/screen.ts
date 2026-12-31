@@ -1,5 +1,5 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
-import { type Cell, cells, joined, linesOf, paragraphs, unwrapped } from "../screen.ts";
+import { type Cell, cells, joined, linesOf, paragraphs, UNREADABLE, unwrapped } from "../screen.ts";
 import { type Dialog, dialogOn as asksOn } from "./ask.ts";
 import { dialogOn as questionsOn } from "./questionnaire.ts";
 
@@ -51,7 +51,8 @@ function dialogOn(screen: Screen): Dialog | null {
     const rows = (parts[at + 1] ?? []).map((line) => /^([→ ]) ([✓ ]) (\S.*)$/.exec(line));
     if (at < 0 || !rows.every((row) => row !== null)) return null;
     const now = rows.find(([, , tick]) => tick === "✓")?.[3]!.split(/ {2,}/)[0];
-    return dialog({ text: parts[0]?.[0] === "Thinking Level" ? "Thinking level" : "Model", about: now ? `Now: ${now}` : null }, rows.map(([, pointer, , label]) => ({ pointer: pointer!, label: label! })));
+    const text = parts[0]?.[0] === "Thinking Level" ? "Thinking level" : "Model";
+    return dialog({ text, about: now ? `Now: ${now}` : null, ours: [text, "Now: "] }, rows.map(([, pointer, , label]) => ({ pointer: pointer!, label: label! })));
   }
   if (!PICK.test(keys) && !WRITE.test(keys)) return null;
   const answers = parts.pop() ?? [];
@@ -75,7 +76,7 @@ function dialogOn(screen: Screen): Dialog | null {
   return dialog({ text, about }, rows);
 }
 
-function dialog(words: Pick<Asked, "text" | "about">, rows: readonly { pointer: string; label: string }[]): Dialog | null {
+function dialog(words: Pick<Asked, "text" | "about" | "ours">, rows: readonly { pointer: string; label: string }[]): Dialog | null {
   if (rows.filter(({ pointer }) => pointer === "→").length !== 1) return null;
   const options = rows.map(({ label }, at) => {
     const [name, detail] = label.split(/ {2,}/);
@@ -86,7 +87,17 @@ function dialog(words: Pick<Asked, "text" | "about">, rows: readonly { pointer: 
 
 const on = (screen: Screen): Dialog | null => (isWritten(screen) ? null : dialogOn(screen)) ?? asksOn(screen) ?? questionsOn(screen);
 
-export const question = (screen: Screen): Asked | null => on(screen)?.asked ?? null;
+/**
+ * At the head of a form of pi-ask's stand the names of all its questions, under its title where it has one. Which keys it
+ * takes somebody may have chosen, and it wants to be answered through pi, as Ovis's extension does: from here it only waits.
+ */
+const NAMES = /^ ← +(?:[☐☒] |☰ Review)/;
+function isForm(screen: Screen): boolean {
+  const [first = "", under, third = ""] = slot(screen, true)?.inner ?? [];
+  return !isWritten(screen) && (NAMES.test(first) || (under === "" && NAMES.test(third)));
+}
+
+export const question = (screen: Screen): Asked | null => on(screen)?.asked ?? (isForm(screen) ? UNREADABLE : null);
 
 export function press(screen: Screen, answer: Choice): Press | null {
   const dialog = on(screen);
@@ -123,7 +134,7 @@ export function written(screen: Screen): string | null {
 /** Nothing of pi's own stands in the line. */
 export function input(screen: Screen): "empty" | "draft" | null {
   const lines = linesOf(screen), found = slot(screen);
-  if (!found || on(screen)) return null;
+  if (!found || on(screen) || isForm(screen)) return null;
   // the keys of a dialog stand at its end or under it. Commands that are listed there while one is written may say the same of themselves
   const lists = /^\/\S*$/.test(typedIn(screen)) && lines[found.end + 1]?.startsWith("→ ");
   if (lines.some((line, at) => at > found.end && !(lists && /^(?:→| ) /.test(line)) && /^ ?Enter to |\besc to /i.test(line))) return null;

@@ -5,14 +5,14 @@
  * kinds of screen and ways in of its visits, and its prompt answers and pane alerts counted by
  * `tally`, both only once the current notice was shown); a later visit that day resends it when a
  * new kind of agent appeared, or the usage changed and USAGE_RESEND_MS passed since it last went
- * (an earlier resend carries the usage already sent). Once a day has ended, its counts message (the fixed
- * controls a browser said it used that day, `tallyCounts`) goes once, as buckets; a day's exact numbers stay
+ * (an earlier resend carries the usage already sent). Once a day has ended, its counts message (what
+ * a browser said it used that day, `tallyCounts`) goes once, as buckets; a day's exact numbers stay
  * here, and they are dropped when the switch is turned off. With them goes one settings message, naming which settings
  * the browsers changed and whether they stayed so (`tallySettings`, telemetry-settings.ts): where each stands, never when
  * it changed. No event or message goes out before the app has
  * shown its notice once, while the switch is off, or where the environment says not to.
- * Events include the latest browser's schema-validated settings snapshot; free-form strings and
- * account identifiers are summarized or omitted by the browser's projection.
+ * Events include the schema-validated settings snapshot that the screens before 0.6 told last; free-form strings and
+ * account identifiers are summarized or omitted in it.
  * Only the real entrypoint (index.ts) makes one of these, so tests and a remote PC's bridge
  * send nothing.
  */
@@ -20,9 +20,10 @@ import { localQuality } from "../runtime/quality.ts";
 import { randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { ACTIVE_LATE_DAYS, countBucket, COUNTS_LATE_DAYS, emptyUsage, harnessOf, sameUsage, type TelemetryAnswerWay, TELEMETRY_COUNT_MAX, telemetrySettings, type TelemetryActive, type TelemetryBucket, type TelemetryChange, type TelemetryCounter, type TelemetryCounts, type TelemetryCountsChange, type TelemetryCountSide, type TelemetryEvent, type TelemetryHarness, type TelemetryRuntime, type TelemetryStatus, type TelemetryUsage, type TelemetryUsageCount } from "../../../packages/protocol/telemetry.ts";
-import { COUNTS_ON, NOTICE_VERSION, SETTINGS_LIST } from "../../../packages/protocol/telemetry-notice.ts";
+import { ACTIVE_LATE_DAYS, countBucket, COUNTS_LATE_DAYS, emptyUsage, harnessOf, sameUsage, type TelemetryAnswerWay, TELEMETRY_COUNT_MAX, telemetrySettings, type TelemetryActive, type TelemetryBucket, type TelemetryChange, type TelemetryCounts, type TelemetryCountsChange, type TelemetryCountSide, type TelemetryEvent, type TelemetryHarness, type TelemetryRuntime, type TelemetryStatus, type TelemetryUsage, type TelemetryUsageCount } from "../../../packages/protocol/telemetry.ts";
+import { COUNTS_ON, NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
 import type { TelemetrySettingsReading } from "../../../packages/protocol/telemetry-settings.ts";
+import { LIST } from "../../../packages/wire/counted.ts";
 import { closeSettingsDay, emptyLedger, readSettings, settingsMessage } from "./telemetry-settings.ts";
 import { HostUse, Uses } from "./telemetry-host-use.ts";
 import { badRequest, isJsonObject, jsonResponse } from "../platform/http.ts";
@@ -60,7 +61,7 @@ export class Telemetry {
   private writable = true;
   /** what agents, scripts and the server itself did, on its way into today's counts */
   readonly host = new HostUse(this.into("host"));
-  /** what is used in the new client (next/), by the width of its window, on its way there too */
+  /** what is used on the screens, by the width of their window, on its way there too */
   readonly next = { narrow: new Uses(this.into("next_narrow")), wide: new Uses(this.into("next_wide")) };
   /** each pane whose agent waits for its user (`paneStatus`), in memory only */
   private readonly waits = new Map<string, PaneWait>();
@@ -298,7 +299,7 @@ export class Telemetry {
       notice_seen: this.saved.notice_seen_at !== null,
       next: this.pending(),
       active: this.activeMessage(this.saved.active.find((entry) => entry.day === utcDay(this.now()))),
-      ...(this.countsOn() ? { counts: this.countsMessage(utcDay(this.now())), counts_generation: pageGeneration(this.saved.forgotten, mark), settings_list: SETTINGS_LIST, settings_use: settingsMessage(this.saved.settings_use, this.saved.install_id, { day: utcDay(this.now()), version: this.options.version }) } : {}),
+      ...(this.countsOn() ? { counts: this.countsMessage(utcDay(this.now())), counts_generation: pageGeneration(this.saved.forgotten, mark), settings_use: settingsMessage(this.saved.settings_use, this.saved.install_id, { day: utcDay(this.now()), version: this.options.version }) } : {}),
     };
   }
 
@@ -380,11 +381,6 @@ export class Telemetry {
     if (clean.counts) {
       if (this.tallyCounts(clean.counts) === false) throw new FileBusyError(CHANGE_BUSY);
       // a browser's counts alone send nothing: a finished day goes at a start or a visit, so no message tells when a button was pressed
-      if (Object.keys(clean).length === 1) return this.status();
-    }
-    if (clean.settings_reading) {
-      if (this.tallySettings(clean.settings_reading) === false) throw new FileBusyError(CHANGE_BUSY);
-      // nor does a reading: a message at a change would tell when it was made
       if (Object.keys(clean).length === 1) return this.status();
     }
     void this.report();
@@ -514,7 +510,7 @@ export class Telemetry {
   }
 
   /**
-   * Adds what a browser used in one width of either client, or what ran without one (`host`), to today's counts (each to TELEMETRY_COUNT_MAX) under the running
+   * Adds what a browser used in one width, or what ran without one (`host`), to today's counts (each to TELEMETRY_COUNT_MAX) under the running
    * version; never while usage is not counted (off, blocked, or the current notice not shown), so nothing
    * pressed before the notice is kept. It sends nothing by itself.
    */
@@ -534,8 +530,9 @@ export class Telemetry {
       }
       entry.version = this.options.version;
       const tally = entry[change.width] ?? { counts: {}, shown: [] };
-      for (const [name, add] of Object.entries(change.add) as [TelemetryCounter, number][]) {
-        tally.counts[name] = Math.min((tally.counts[name] ?? 0) + add, TELEMETRY_COUNT_MAX);
+      for (const [name, add] of Object.entries(change.add)) {
+        // a name may be one that every object has
+        tally.counts[name] = Math.min((Object.hasOwn(tally.counts, name) ? tally.counts[name]! : 0) + add, TELEMETRY_COUNT_MAX);
       }
       tally.shown = [...new Set([...tally.shown, ...change.shown])].sort();
       entry[change.width] = tally;
@@ -553,7 +550,7 @@ export class Telemetry {
   tallySettings(reading: TelemetrySettingsReading): false | undefined { return this.locked(() => {
       // what another server on this folder recorded since stays: the record is written back whole
       this.refresh();
-      if (!this.countsOn() || !this.countingUsage() || reading.list !== SETTINGS_LIST) return;
+      if (!this.countsOn() || !this.countingUsage() || reading.list !== LIST) return;
       if (reading.generation !== pageGeneration(this.saved.forgotten, offMark(this.offFile))) return;
       this.prune();
       this.saved.settings_use ??= emptyLedger();
@@ -1060,7 +1057,7 @@ export async function handleTelemetryRequest(request: Request, telemetry?: Telem
   if (!isJsonObject(body)) return badRequest("invalid_body", "Send an object");
   const change = telemetryChange(body);
   // counts and a settings reading are refused as any unknown key was before, while this build counts nothing
-  if (!change || ((change.counts !== undefined || change.settings_reading !== undefined) && !telemetry.takesCounts())) return badRequest("invalid_body", "Send enabled, settings, or the current notice acknowledgement");
+  if (!change || (change.counts !== undefined && !telemetry.takesCounts())) return badRequest("invalid_body", "Send enabled, settings, or the current notice acknowledgement");
   try { return reply(telemetry.change(change)); }
   catch (error) { return errorResponse(error); }
 }

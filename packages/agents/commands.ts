@@ -38,11 +38,14 @@ export async function inside(folder: string, room: { left: number } = { left: NA
 }
 
 const said = (top: Record<string, unknown>, name: string): string => JSON.stringify(top[name] ?? "").replaceAll('"', "").toLowerCase();
+/** What the head of such a file says, of which this is the top: its lines between two rules. */
+export const headOf = (top: string): string => /^---\r?\n([^]*?)\r?\n---/.exec(top)?.[1] ?? "";
+/** Its values; none where it is no YAML, as such a file still has its name. */
+const valuesOf = (top: string): Record<string, unknown> | null => { try { return Object(Bun.YAML.parse(headOf(top))) as Record<string, unknown>; } catch { return {}; } };
 /** What stands at the top of a skill or a command file; `named`: by the name in it; `told`: one that has no word about itself is none. */
-function read(top: string, name: string, named = false, told = named, strict = false): Command[] {
-  let of: Record<string, unknown> = {};
-  try { of = Object(Bun.YAML.parse(/^---\r?\n([^]*?)\r?\n---/.exec(top)?.[1] ?? "")) as typeof of; } catch { /* it has its name */ }
-  if (/^(?:false|no|off|0)$/.test(said(of, "user-invocable")) || said(of, "disable-slash-command") === "true") return [];
+function read(top: string, name: string, named = false, told = named, strict = false, reads = valuesOf): Command[] {
+  const of = reads(top);
+  if (of === null || /^(?:false|no|off|0)$/.test(said(of, "user-invocable")) || said(of, "disable-slash-command") === "true") return [];
   const own = of["name"], about = typeof of["description"] === "string" ? of["description"].replace(/\s+/g, " ").trim().slice(0, 200) : "";
   if (told && !about) return [];
   if (strict && (own !== name || name.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !/^(?:undefined|string)$/.test(typeof of["description"]) || String(of["description"]).length > 1024)) return [];
@@ -57,13 +60,17 @@ export interface Looks {
   told?: boolean;
   /** As OpenCode takes them: only one whose name stands there too, in small letters and digits, and with no long word about itself. */
   strict?: boolean;
+  /** What that program reads at the top of one; null where it leaves that out. */
+  reads?: (top: string) => Record<string, unknown> | null;
+  /** Folders of these names it does not go into. */
+  skips?: ReadonlySet<string>;
   /** The real folders of those that are turned off. */
   off?: ReadonlySet<string> | ((folder: string) => boolean);
   /** As Codex looks: also in the folders of a skill, and at no `SKILL.md` that is a link. What it gives for a real folder stands before the name. */
   space?: (folder: string) => Promise<string | null>;
 }
 /** The skills in the folders of `root`, and in the folders of those down to `deep`. */
-export async function skills(root: string, { deep = 1, named = false, told = named, strict = false, off, space }: Looks = {}): Promise<Command[]> {
+export async function skills(root: string, { deep = 1, named = false, told = named, strict = false, reads, skips, off, space }: Looks = {}): Promise<Command[]> {
   const found: Command[] = [], seen = new Set<string>(), room = { left: NAMES };
   let folders = [root];
   for (let depth = 0; depth <= deep; depth++) {
@@ -76,9 +83,9 @@ export async function skills(root: string, { deep = 1, named = false, told = nam
       const top = depth > 0 ? await text(join(folder, "SKILL.md"), false, space && constants.O_NOFOLLOW) : null;
       if (top !== null && !(typeof off === "function" ? off(folder) : off?.has(place))) {
         const before = await space?.(place);
-        found.push(...read(top, basename(folder), named, told, strict).map((skill) => before ? { ...skill, name: `${before}:${skill.name}` } : skill));
+        found.push(...read(top, basename(folder), named, told, strict, reads).map((skill) => before ? { ...skill, name: `${before}:${skill.name}` } : skill));
       }
-      if ((top === null || space) && depth < deep) next.push(...(await inside(folder, room)).folders);
+      if ((top === null || space) && depth < deep) next.push(...(await inside(folder, room)).folders.filter((one) => !skips?.has(basename(one))));
     }
     folders = next;
   }
@@ -110,13 +117,13 @@ export async function matching(pattern: string): Promise<string[]> {
 }
 
 /** The skill that lies in this very folder, none where it is turned off or says nothing of itself; null where there is no file of one. */
-export async function skillAt(folder: string, { named, told, off }: Pick<Looks, "named" | "told"> & { off?: (folder: string) => boolean } = {}): Promise<Command[] | null> {
+export async function skillAt(folder: string, { named, told, reads, off }: Pick<Looks, "named" | "told" | "reads"> & { off?: (folder: string) => boolean } = {}): Promise<Command[] | null> {
   const top = await text(join(folder, "SKILL.md"));
-  return top === null ? null : off?.(folder) ? [] : read(top, basename(folder), named, told);
+  return top === null ? null : off?.(folder) ? [] : read(top, basename(folder), named, told, false, reads);
 }
 
 /** The command files in `root`, and in its folders down to `deep`: `git/commit.md` is `git:commit`. `named`, `told`, `off`: as with skills, of which some programs take such files too. */
-export async function files(root: string, { between = ":", deep = 4, named = false, told = named, off }: { between?: string; deep?: number } & Pick<Looks, "named" | "told" | "off"> = {}): Promise<Command[]> {
+export async function files(root: string, { between = ":", deep = 4, named = false, told = named, reads, off }: { between?: string; deep?: number } & Pick<Looks, "named" | "told" | "reads" | "off"> = {}): Promise<Command[]> {
   const found: Command[] = [], seen = new Set<string>(), room = { left: NAMES };
   let folders = [{ at: root, before: "" }];
   for (let depth = 0; depth < deep; depth++) {
@@ -126,7 +133,7 @@ export async function files(root: string, { between = ":", deep = 4, named = fal
       if (place === null || seen.has(place)) continue;
       seen.add(place);
       const { folders: inner, files } = await inside(at, room);
-      for (const file of files) if (file.endsWith(".md") && !(typeof off === "function" ? off(file) : off?.has(file))) { const top = await text(file); if (top !== null) found.push(...read(top, before + basename(file, ".md"), named, told)); }
+      for (const file of files) if (file.endsWith(".md") && !(typeof off === "function" ? off(file) : off?.has(file))) { const top = await text(file); if (top !== null) found.push(...read(top, before + basename(file, ".md"), named, told, false, reads)); }
       next.push(...inner.map((folder) => ({ at: folder, before: `${before}${basename(folder)}${between}` })));
     }
     folders = next;

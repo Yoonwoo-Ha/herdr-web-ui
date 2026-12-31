@@ -7,6 +7,7 @@ import { TOOL } from "../parts.tsx";
 import { slides } from "../slides.ts";
 import { downloadTold } from "../box/downloads.ts";
 import { t as files } from "../box/words.ts";
+import { shows, use, useWhose } from "../used.ts";
 import { download } from "../way.ts";
 import { t } from "../words.ts";
 import { COPIES, copyPictureTold } from "./copy-picture.ts";
@@ -55,9 +56,9 @@ export function Picture({ src, label, children }: { src: string; label: string |
   };
   if (broken === src) return children;
   return (
-    <div className="group relative">
-      <img src={src} alt={name} draggable={false} className="mx-auto h-auto max-h-96! cursor-zoom-in" onClick={press} onError={() => setBroken(src)} />
-      <button type="button" className={`${TOOL} absolute! top-0 right-0 bg-panel/80 text-dim`} aria-label={more.enlarge} title={more.enlarge} onClick={() => setAt({ x: .5, y: 0 })}><Maximize2 size={14} /></button>
+    <div {...shows("diagram")} className="group relative">
+      <img {...use("picture_open")} src={src} alt={name} draggable={false} className="mx-auto h-auto max-h-96! cursor-zoom-in" onClick={press} onError={() => setBroken(src)} />
+      <button type="button" {...use("picture_open")} className={`${TOOL} absolute! top-0 right-0 bg-panel/80 text-dim`} aria-label={more.enlarge} title={more.enlarge} onClick={() => setAt({ x: .5, y: 0 })}><Maximize2 size={14} /></button>
       {at && <Viewer src={src} name={name} at={at} close={setAt} />}
     </div>
   );
@@ -83,14 +84,14 @@ function Slide({ src, name, at, by, tell, lost, beside }: Omit<Beside, "key"> & 
  */
 export function Viewer({ id = "", src, name, at, file, nearby, lost, close }: { /** Tells it from those beside it, also once none is left of them. */ id?: string | number; src: string; name: string; at?: Point; file?: string; /** Those that stand beside it, of which this is the `n`th. */ nearby?: Nearby; /** The browser cannot draw it, or the one so many places on. */ lost?: (by: number) => void; close: (at: null) => void }) {
   const [staged, setStaged] = useState<Staged | null>(null);
-  const [popup, setPopup] = useState<HTMLDivElement | null>(null), turn = useRef(nearby);
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null), turn = useRef(nearby), whose = useWhose();
   turn.current = nearby;
   const row = useRef<ReturnType<typeof slides>>(null), [moves, setMoves] = useState(false);
   // two fingers to the side lead to the next one, as long as this one is not to be moved by them
   useEffect(() => {
     if (!popup) return;
     const at = (): number => (turn.current?.n ?? 1) - 1;
-    row.current = slides(popup, { all: () => turn.current?.all ?? 1, at, go: (to) => turn.current?.go(to - at()), may: () => true, part: (to) => popup.querySelector(`[data-slide="${to - at()}"]`), moves: setMoves });
+    row.current = slides(popup, { uses: "picture_step", all: () => turn.current?.all ?? 1, at, go: (to) => turn.current?.go(to - at()), may: () => true, part: (to) => popup.querySelector(`[data-slide="${to - at()}"]`), moves: setMoves });
     return () => { row.current!.stop(); row.current = null; };
   }, [popup]);
   useLayoutEffect(() => row.current?.follow(), [nearby?.n, nearby?.all, moves]);
@@ -117,20 +118,20 @@ export function Viewer({ id = "", src, name, at, file, nearby, lost, close }: { 
   };
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) close(null); }}>
-      <Dialog.Portal>
+      <Dialog.Portal {...whose}>
         <Dialog.Popup ref={setPopup} data-moves={moves ? "" : undefined} className="still fixed inset-0 z-30 overflow-hidden bg-bg text-text outline-none" onKeyDown={onKeyDown}>
           <Dialog.Title className="sr-only">{name}</Dialog.Title>
           {shown.map(({ key, by, ...one }) => <Slide key={key} {...one} by={by} at={at} tell={setStaged} lost={lost && (() => lost(by))} beside={() => close(null)} />)}
           {staged && <StageTools of={staged} look="absolute top-[calc(.75rem+var(--top))] right-[calc(.75rem+env(safe-area-inset-right,0px))]">
-            {COPIES && <button type="button" className={TOOL} aria-label={more.copyPicture} title={more.copyPicture} onClick={() => void copyPictureTold(staged.image.current!)}><Copy size={16} /></button>}
-            {file && (download ? <button type="button" className={TOOL} aria-label={files.download} title={files.download} onClick={() => void downloadTold(file)}><Download size={16} /></button> : <a className={TOOL} aria-label={files.download} title={files.download} href={file} download={/\.\w+$/.test(name) ? name.replace(/^.*?: /, "") : ""}><Download size={16} /></a>)}
+            {COPIES && <button type="button" {...use("picture_copy")} className={TOOL} aria-label={more.copyPicture} title={more.copyPicture} onClick={() => void copyPictureTold(staged.image.current!)}><Copy size={16} /></button>}
+            {file && (download ? <button type="button" {...use("picture_download")} className={TOOL} aria-label={files.download} title={files.download} onClick={() => void downloadTold(file)}><Download size={16} /></button> : <a {...use("picture_download")} className={TOOL} aria-label={files.download} title={files.download} href={file} download={/\.\w+$/.test(name) ? name.replace(/^.*?: /, "") : ""}><Download size={16} /></a>)}
             <Dialog.Close className={TOOL} aria-label={t.close}><X size={16} /></Dialog.Close>
           </StageTools>}
           {nearby && <div className="pointer-events-none absolute inset-x-0 bottom-[calc(.75rem+env(safe-area-inset-bottom,0px))] flex justify-center">
             <div className="pointer-events-auto flex items-center rounded-lg border border-hair-strong bg-pop p-1 shadow-menu">
-              <button type="button" className={TOOL} aria-label={more.previousPicture} title={more.previousPicture} onClick={() => nearby.go(-1)}><ChevronLeft size={16} /></button>
+              <button type="button" {...use("picture_step")} className={TOOL} aria-label={more.previousPicture} title={more.previousPicture} onClick={() => nearby.go(-1)}><ChevronLeft size={16} /></button>
               <span role="status" className="min-w-12 text-center font-mono text-xs text-dim">{nearby.n} / {nearby.all}</span>
-              <button type="button" className={TOOL} aria-label={more.nextPicture} title={more.nextPicture} onClick={() => nearby.go(1)}><ChevronRight size={16} /></button>
+              <button type="button" {...use("picture_step")} className={TOOL} aria-label={more.nextPicture} title={more.nextPicture} onClick={() => nearby.go(1)}><ChevronRight size={16} /></button>
             </div>
           </div>}
         </Dialog.Popup>

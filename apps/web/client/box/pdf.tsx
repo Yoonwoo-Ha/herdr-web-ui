@@ -1,3 +1,4 @@
+import { use } from "../used.ts";
 import "./pdf-old.ts";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy, PDFWorker, TextLayer, version } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { TextContent } from "pdfjs-dist/types/src/display/api";
@@ -202,7 +203,7 @@ function Sheet({ of, n, width, onPage, otherwise }: { of: Document; n: number; w
     <canvas ref={paper} width={0} height={0} aria-hidden className="absolute inset-0 size-full" />
     <div ref={words} />
     {lack && <div className="absolute inset-x-0 top-0 bg-raised p-3 text-center text-sm text-text">{lack}<br />{otherwise}</div>}
-    {links.map(({ to, ...style }, i) => typeof to === "string" ? <a key={i} href={to} target="_blank" rel="noreferrer" aria-label={to} title={to} className={look} style={style} /> : <button key={i} type="button" aria-label={t.goToPage(to + 1)} className={look} style={style} onClick={() => onPage(to)} />)}
+    {links.map(({ to, ...style }, i) => typeof to === "string" ? <a key={i} {...use("file_pdf_link")} href={to} target="_blank" rel="noreferrer" aria-label={to} title={to} className={look} style={style} /> : <button key={i} type="button" {...use("file_pdf_link")} aria-label={t.goToPage(to + 1)} className={look} style={style} onClick={() => onPage(to)} />)}
   </>;
 }
 

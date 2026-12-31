@@ -71,13 +71,6 @@ export function joined(lines: readonly string[], columns = Infinity): string {
   return text;
 }
 
-/** Han, kana, Hangul and the signs written with them: a terminal wraps right beside such a one, and no blank tells that. */
-const WIDE = "[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff00-\uffef]", BESIDE = new RegExp(` (?=${WIDE})|(?<=${WIDE}) `, "g");
-/** Words as they are however wide the pane was that wrapped them. */
-export const flat = (text: string): string => text.replace(/\s+/g, " ").trim().replace(BESIDE, "");
-/** Whether `cut` was cut, and is the beginning of `text`. */
-export const begins = (cut: string, text: string): boolean => cut.endsWith("…") && text.startsWith(cut.slice(0, -1).trimEnd());
-
 /** The point of a list, a heading or the row of a table, and what opens and closes code. */
 const POINT = /^\s*(?:[-*+•]|\d{1,3}[.)])\s+(?=\S)/, HEADING = /^\s*#{1,6} /, TABLE = /^\s*\|/, FENCE = /^\s*```/;
 /** What the points of one list have in common. */
@@ -178,6 +171,17 @@ export const placed = (at: number, all: number): { place?: string } => all > 1 &
 /** A dialog that nobody can read: the person is told that there is one, and answers it key by key. */
 export const UNREADABLE: Asked = { text: "", about: null, options: [], many: false, write: false };
 
+/** Behind what stands under an answer, where that may go on: nobody can read here all that it allows. */
+export const MORE = " It may allow more than you see here. Answer it in the terminal.";
+/**
+ * Its answers with what stands under each now. One with words that its program shows at the pointer alone has an id of its own while they stand there: only who has seen them can give it,
+ * and nobody from a card that has not all of them.
+ */
+export const answersOf = ({ options, under = {}, ours = [] }: Asked): Asked["options"] => options.map((option) => {
+  const detail = under[option.id];
+  return detail === undefined ? option : { ...option, detail, ...!ours.some((own) => own === detail) && { id: `${option.id} ${Bun.hash(detail).toString(36)}` }, ...detail.endsWith(MORE) && { away: true } };
+});
+
 /** The look at all answers before several of them go. */
 export const SENDS = { text: "Submit these answers?", sends: true, many: false, write: false } as const;
 
@@ -209,6 +213,17 @@ export function cells(line: string): Cell[] {
     }
     return characters(part.slice(end)).map((char) => ({ char, bold, dim, italic, inverse, color, back }));
   });
+}
+
+/** No list has less room than this for a name. */
+const CUT = 16;
+/**
+ * Whether a list means the command `name` where it shows this, or one that goes on from it and is not `isWhole`. A name without room is cut, at its end or in its
+ * midst, and by some without a sign: as no search by letters finds a shorter one than was asked for, a long beginning is that one too.
+ */
+export function isNamed(shown: string, name: string, isWhole: boolean): boolean {
+  const [head = "", tail] = shown.normalize("NFC").split("…");
+  return [name, name.toLowerCase()].map((one) => one.normalize("NFC")).some((one) => tail === undefined ? one === head || (!isWhole && head.startsWith(one)) || (head.length >= CUT && one.startsWith(head)) : (!isWhole && head.startsWith(one)) || (head !== "" && one.startsWith(head) && one.endsWith(tail)));
 }
 
 /** The colours under the last rule across the screen, where a program that takes messages between two of them says what its keys do. `part`: what of a line is the program's, where something may stand beside that. */

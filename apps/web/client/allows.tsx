@@ -23,5 +23,5 @@ export function AllowsPill({ address, pane, allows: { now, turn } }: { address: 
   };
   return <More label={`${t.allowsWhat}: ${says}`} head={<span className="block font-sans whitespace-normal">{t.allowsAbout}</span>} look="flex h-8.5 flex-none items-center gap-1.5 rounded-full bg-pill px-3 text-xs text-dim hover:text-strong touch:h-11"
     trigger={<><Icon size={14} className={`flex-none ${failed || now === "all" ? "text-blocked" : ""}`} /><span className="whitespace-nowrap">{says}</span></>}
-    choices={(["ask", "small", "all"] as const).map((one) => ({ id: one, icon: ICONS[one], label: t.allows[one].label, on: one === now, off: sent === turn, act: () => void choose(one) }))} />;
+    choices={(["ask", "small", "all"] as const).map((one) => ({ id: one, icon: ICONS[one], label: t.allows[one].label, uses: "composer_allows" as const, on: one === now, off: sent === turn, act: () => void choose(one) }))} />;
 }

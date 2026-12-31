@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
 import type { PcView } from "../pc.ts";
+import { use } from "../used.ts";
 import { APP, drawsIn, fetch } from "../way.ts";
 import { say } from "../spoken.tsx";
 import { nameOf, urlOf } from "./files.ts";
@@ -76,7 +77,7 @@ export function Page({ pc, pane, path, text, cut }: { pc: PcView; pane: Pane; pa
   return <>
     {runs && !on && <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-hair px-safe-3 py-1 text-sm text-dim">
       <p className="min-w-[min(100%,11rem)] flex-1">{scripts === "took" ? t.tookKeyboard : t.scriptsOff}{SENDS && ` ${t.scriptsSend}`}</p>
-      <button type="button" className="ml-auto min-h-8.5 flex-none rounded-md px-2 font-semibold text-accent hover:bg-hover touch:min-h-11" onClick={() => setScripts("on")}>{t.runScripts}</button>
+      <button type="button" {...use("file_run_scripts")} className="ml-auto min-h-8.5 flex-none rounded-md px-2 font-semibold text-accent hover:bg-hover touch:min-h-11" onClick={() => setScripts("on")}>{t.runScripts}</button>
     </div>}
     {whole ? <iframe key={key} ref={frame} className="min-h-0 w-full flex-1 bg-[#fff]" src={drawsIn} sandbox="allow-scripts" referrerPolicy="no-referrer" title={nameOf(path)}
       onLoad={({ currentTarget }) => { if (sent.current !== key) currentTarget.contentWindow!.postMessage({ type: "ovis-page", html: whole.html, scripts: on }, "*"); sent.current = key; }} /> : <Note>{t.opening}</Note>}

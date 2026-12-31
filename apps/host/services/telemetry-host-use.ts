@@ -13,7 +13,7 @@ import { DELEGATE_PATH, SDK_CLIENT_HEADER } from "../../../packages/protocol/del
 import { JOB_PATH } from "../../../packages/protocol/machine-jobs.ts";
 import { TASK_PATH } from "../../../packages/protocol/native-task.ts";
 import type { PendingMessage, PendingRemoval } from "../../../packages/protocol/socket-frames.ts";
-import type { TelemetryCounter, TelemetryCountsChange, TelemetryShown } from "../../../packages/protocol/telemetry.ts";
+import type { TelemetryCountsChange, TelemetryHostCounter } from "../../../packages/protocol/telemetry.ts";
 import type { Timer } from "./telemetry-records.ts";
 
 const FLUSH_MS = 60_000;
@@ -21,7 +21,7 @@ const FLUSH_MS = 60_000;
 const MAX_WAITING = 256;
 
 /** What an agent asks this server to do, by the route that answers it (setRequestRoute). A page's own request is none of these. */
-export const HOST_USE_ROUTES: Readonly<Record<string, TelemetryCounter>> = {
+export const HOST_USE_ROUTES: Readonly<Record<string, TelemetryHostCounter>> = {
   [`${TASK_PATH}/start`]: "task_start",
   [`${TASK_PATH}/assign`]: "task_start",
   [`${TASK_PATH}/report`]: "task_report",
@@ -32,10 +32,10 @@ export const HOST_USE_ROUTES: Readonly<Record<string, TelemetryCounter>> = {
   [`${BROWSER_PANELS_PATH}/:id/control/act`]: "browser_agent_act",
 };
 
-interface Batch { generation: number | null; day: string; add: Partial<Record<TelemetryCounter, number>>; shown: Set<TelemetryShown>; timer: Timer }
+interface Batch { generation: number | null; day: string; add: Record<string, number>; shown: Set<string>; timer: Timer }
 
-/** What is used on one side of a day, a minute's worth at a time. */
-export class Uses {
+/** What is used on one side of a day, a minute's worth at a time. `Name` is what is counted there. */
+export class Uses<Name extends string = string> {
   private batch: Batch | null = null;
 
   constructor(protected readonly options: {
@@ -53,7 +53,7 @@ export class Uses {
     return this.batch ??= { generation: this.options.generation(), day, add: {}, shown: new Set(), timer: this.options.arm(() => this.flush(), FLUSH_MS) };
   }
 
-  count(name: TelemetryCounter): void {
+  count(name: Name): void {
     const { add } = this.open();
     add[name] = (add[name] ?? 0) + 1;
   }
@@ -67,7 +67,7 @@ export class Uses {
   }
 }
 
-export class HostUse extends Uses {
+export class HostUse extends Uses<TelemetryHostCounter> {
   /** the queued messages seen: the counting generation each began in (null: nothing was counted), and whether it was told as stuck.
    * Of one from before the notice or an off nothing is told after it. */
   private readonly waiting = new Map<string, { of: number | null; stuck: boolean }>();
@@ -77,7 +77,7 @@ export class HostUse extends Uses {
     if (status >= 400) return;
     const client = (request.headers.get(SDK_CLIENT_HEADER) ?? "").trim();
     if (client === "") {
-      // a page's connection, that of the new client is a stream: its files and reads would say how often it loads, not that it was used
+      // a page's connection, that of the screens is a stream: its files and reads would say how often it loads, not that it was used
       const { pathname } = new URL(request.url);
       if (lanHttps && (status === 101 || pathname === "/v1/events")) this.count("lan_https");
       if (watches && (pathname === "/ws" || pathname === "/v1/events")) this.count("watching_open");

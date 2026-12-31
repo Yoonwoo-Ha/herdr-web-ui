@@ -7,8 +7,7 @@ import { later } from "./later.ts";
 import { type Choice, useEarly, usePressed } from "./more.tsx";
 import { matching } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
-import { shows, used } from "./used.ts";
-import { isOwn } from "./way.ts";
+import { shows, usedAt, Whose } from "./used.ts";
 import { t } from "./words.ts";
 
 export type Pulls = NonNullable<Workspace["pulls"]>;
@@ -24,7 +23,7 @@ const Opens = createContext<(asked: Asked) => void>(() => {}), useWindow = later
 export const useOpens = (): (asked: Asked) => void => useContext(Opens);
 export function PullsHere({ pcs, drafts, children }: { pcs: readonly PcView[]; drafts: Drafts; children: ReactNode }) {
   const [asked, ask] = useState<Asked | null>(null), part = useWindow(asked !== null);
-  return <Opens.Provider value={ask}>{children}{asked && part && <part.PullWindow key={`${asked.of} ${asked.url}`} {...{ pcs, drafts, asked }} onClose={() => ask(null)} />}</Opens.Provider>;
+  return <Opens.Provider value={ask}>{children}{asked && part && <Whose address={asked.of.split("|")[0]!}><part.PullWindow key={`${asked.of} ${asked.url}`} {...{ pcs, drafts, asked }} onClose={() => ask(null)} /></Whose>}</Opens.Provider>;
 }
 /** What a press on a mark or a link to GitHub does instead of what it would. Nothing where this device may only watch, which is told none of it (`of` is not given), nor where somebody wants another tab. */
 export function usePress(of: string | undefined, then?: () => void): (url?: string) => (event: MouseEvent) => void {
@@ -33,7 +32,7 @@ export function usePress(of: string | undefined, then?: () => void): (url?: stri
     if (of === undefined || !isPlain(event)) return;
     event.preventDefault();
     then?.();
-    if (isOwn(of.split("|")[0]!)) used("pull_requests_open");
+    usedAt(of.split("|")[0]!, "pull_requests_open");
     opens({ of, url });
   };
 }
@@ -80,5 +79,5 @@ export function reposOf(pulls: Pulls): (url: string) => string {
 /** Each of them in a menu, which opens it here or, without `opens`, on GitHub. */
 export function pullChoices(pulls: Pulls, opens?: (url: string) => void): Choice[] {
   const repo = reposOf(pulls);
-  return pulls.map(({ number, title, state, url }) => ({ id: url, icon: ICONS[state], label: `${repo(url)}#${number} ${title}`, hint: t.pullState[state], act: () => { if (opens) opens(url); else window.open(url, "_blank", "noopener"); } }));
+  return pulls.map(({ number, title, state, url }) => ({ id: url, icon: ICONS[state], label: `${repo(url)}#${number} ${title}`, hint: t.pullState[state], uses: opens ? null : "pull_on_github", act: () => { if (opens) opens(url); else window.open(url, "_blank", "noopener"); } }));
 }

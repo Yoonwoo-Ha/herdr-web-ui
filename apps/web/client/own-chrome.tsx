@@ -6,6 +6,7 @@ import type { PcView } from "./pc.ts";
 import { paneOf, pcOf } from "./pcs.ts";
 import { AlertBox, Badge, BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Fold, folded, Found, INPUT, Row, says, Segmented, Sought, Toggle, useSought } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
+import { use } from "./used.ts";
 import { fetch, SERVED } from "./way.ts";
 import { Window } from "./window.tsx";
 import { named } from "./own-named.ts";
@@ -103,7 +104,7 @@ function Offered({ offer: { hash, code }, until, onLate }: { offer: ChromeOffer;
     return () => { clearTimeout(ends); offered = ""; clears(); };
   }, [hash, until]);
   return <ol className="flex flex-col gap-2.5">
-    <Step n={1} is={0} title={t.adds}><a href="https://github.com/ovis-sh/ovis/tree/main/apps/browser-extension#try-it" target="_blank" rel="noreferrer" className="text-accent underline">{t.addsHow}</a></Step>
+    <Step n={1} is={0} title={t.adds}><a {...use("chrome_how")} href="https://github.com/ovis-sh/ovis/tree/main/apps/browser-extension#try-it" target="_blank" rel="noreferrer" className="text-accent underline">{t.addsHow}</a></Step>
     <Step n={2} is={0} title={t.presses}>{t.pressesHow}</Step>
     <Step n={3} is={0} title={t.compares}><span className="flex flex-col items-start gap-2">{t.comparesHow}<output className="rounded-md border border-hair bg-well px-3.5 py-1.5 font-mono text-xl font-semibold tracking-widest text-strong shadow-sunk">{code}</output></span></Step>
   </ol>;
@@ -152,7 +153,7 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
   </div>;
   // what is looked for in the settings behind this is not looked for here
   return <Sought.Provider value={[]}><Window title={!mine ? t.heading : stopped ? t.stopped : at === STEPS.length ? its((keep) => t.done(keep(one?.name ?? mine.name))) : mine.offer ? t.headingThis : t.heading} wide onClose={() => { closed.current = true; leave(); onClose(); }}
-    foot={stopped ? <><button type="button" className={BTN} disabled={busy !== null} onClick={() => { leave(); setLate(false); setMine(null); }}>{t.other}</button><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void (one ? act({ do: "again", chrome: one.id }, one.id) : offers())}>{t.again}</button></> : at === STEPS.length && <button type="button" className={BTN_PRIMARY} onClick={onClose}>{t.close}</button>}>
+    foot={stopped ? <><button type="button" {...use("chrome_other")} className={BTN} disabled={busy !== null} onClick={() => { leave(); setLate(false); setMine(null); }}>{t.other}</button><button type="button" {...use("trouble_again")} className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void (one ? act({ do: "again", chrome: one.id }, one.id) : offers())}>{t.again}</button></> : at === STEPS.length && <button type="button" className={BTN_PRIMARY} onClick={onClose}>{t.close}</button>}>
     <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
       {!mine ? <>
         {browsers.length > 1 && <div className="flex flex-wrap items-center justify-between gap-2">
@@ -168,14 +169,14 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
                 <span className="text-xs text-dim">{t.thisNote}</span>
               </span>
             </div>
-            <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void offers()}>{busy === "" && <Spins />}{t.connectThis}</button>
+            <button type="button" {...use("chrome_connect_this")} className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void offers()}>{busy === "" && <Spins />}{t.connectThis}</button>
           </div>
           {!extensionOnly && <div className="flex items-center justify-between gap-3 rounded-lg border border-hair bg-frame px-3.5 py-2.5 shadow-edge">
             <span className="flex min-w-0 items-center gap-3">
               <span className="grid size-8 flex-none place-items-center rounded-md bg-key text-dim" aria-hidden="true"><Monitor size={15} /></span>
               <span className="flex min-w-0 flex-col"><b className="text-sm font-medium text-strong">{t.elsewhere}</b><span className="text-xs text-dim">{t.overSsh}</span></span>
             </span>
-            <button type="button" className={`${BTN} aria-expanded:border-accent aria-expanded:bg-accent-soft aria-expanded:text-accent`} aria-expanded={elsewhere} onClick={() => setElsewhere(!elsewhere)}>{t.choose}<ChevronDown size={14} className={`transition-transform ${elsewhere ? "rotate-180" : ""}`} aria-hidden="true" /></button>
+            <button type="button" {...use("chrome_choose")} className={`${BTN} aria-expanded:border-accent aria-expanded:bg-accent-soft aria-expanded:text-accent`} aria-expanded={elsewhere} onClick={() => setElsewhere(!elsewhere)}>{t.choose}<ChevronDown size={14} className={`transition-transform ${elsewhere ? "rotate-180" : ""}`} aria-hidden="true" /></button>
           </div>}
         </div>}
         {extensionOnly && <>
@@ -196,7 +197,7 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
           </div>}
           {comes && ELSEWHERE && <p className="px-1 text-xs text-dim">{t.itself(ELSEWHERE)}</p>}
           {!found ? <div className="flex justify-center py-4"><Spins size={18} /></div> : found === "failed" ? <div className={CARD}><AlertBox message={t.unlooked} retryLabel={t.again} onRetry={() => { setFound(null); setLooks((n) => n + 1); }} /></div>
-            : found.computers.length === 0 ? <p className="rounded-lg border border-hair bg-frame px-3.5 py-3 text-sm text-dim">{its((keep) => t.none(keep(host)))}</p> : <Computers all={found.computers} press={({ at: way, name }) => <button type="button" className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way, ...wanted !== "chrome" && { browser: wanted } }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name, browser: wanted === "chrome" ? undefined : picked?.name }); })}>{busy === way && <Spins />}{t.connect}</button>} />}
+            : found.computers.length === 0 ? <p className="rounded-lg border border-hair bg-frame px-3.5 py-3 text-sm text-dim">{its((keep) => t.none(keep(host)))}</p> : <Computers all={found.computers} press={({ at: way, name }) => <button type="button" {...use("chrome_begin")} className={BTN} aria-label={`${t.connect}: ${name}`} disabled={busy !== null} onClick={() => void act({ do: "begin", at: way, ...wanted !== "chrome" && { browser: wanted } }, way, async (answer) => { const { chrome: id } = ChromeBegun.parse(await answer.json()); if (closed.current) leave(id); else setMine({ id, name, browser: wanted === "chrome" ? undefined : picked?.name }); })}>{busy === way && <Spins />}{t.connect}</button>} />}
           {found && found !== "failed" && <Fold key={String(found.computers.length === 0)} title={t.missing} open={found.computers.length === 0}><p className="px-4.25 text-xs leading-relaxed text-dim">{t.others(host)}</p></Fold>}
         </>}
         {alert}
@@ -305,9 +306,9 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
   };
   /** Asks before the end of that one, or no more. What came to nothing before that is not said of it. */
   const asksEnd = (one: OwnChrome | null): void => { setFailed(false); setEnds(one); };
-  const addButton = !watchOnly && all.length > 0 && <button type="button" className={`${BTN_GHOST} text-xs`} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}><Plus size={14} aria-hidden="true" />{t.connect}</button>;
+  const addButton = !watchOnly && all.length > 0 && <button type="button" {...use("chrome_connect")} className={`${BTN_GHOST} text-xs`} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}><Plus size={14} aria-hidden="true" />{t.connect}</button>;
   return <Card group="own-chrome" title={t.title} count={all.length > 0 ? all.length : undefined} tools={addButton}>
-    {all.length === 0 && <Row label={t.start} note={t.what}>{!watchOnly && <button type="button" className={BTN_PRIMARY} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button>}</Row>}
+    {all.length === 0 && <Row label={t.start} note={t.what}>{!watchOnly && <button type="button" {...use("chrome_connect")} className={BTN_PRIMARY} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button>}</Row>}
     {all.map((one) => {
       const pendingStep = !isConnected(one) && one.is !== "stopped";
       return <Row key={one.id} keywords={pendingStep ? named(one.browser, () => t.waits[one.is as keyof typeof t.waits]) : undefined}
@@ -324,18 +325,18 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
           {/* an older PC asks each time */}
           {one.always !== undefined && <span className="flex items-center gap-2 text-sm text-strong"><span className="min-w-0 flex-1">{t.asksFirst}</span><Toggle label={named(one.browser, (keep) => `${t.asksFirst}: ${t.on(keep(one.name))}`)} checked={!one.always} disabled={busy || watchOnly} onChange={(on) => void act({ do: on ? "asks" : "always", chrome: one.id })} /></span>}
           {one.panes.length > 0 && <span className="text-2xs font-semibold tracking-[.05em] text-dim">{t.may}</span>}
-          {one.panes.map((id) => { const pane = paneOf(pc, id); return pane && <span key={id} className="flex items-center gap-2 text-sm text-strong"><Mark agent={pane.agent} size={16} /><span className="min-w-0 flex-1 truncate">{pane.title}</span>{/* it would come in again at once */ !one.always && !watchOnly && <button type="button" className={`${BTN_GHOST} -my-1 px-2 text-xs text-dim hover:text-strong`} disabled={busy} aria-label={t.forbidOf(pane.title)} onClick={() => void act({ do: "forbid", chrome: one.id, pane: id })}>{t.forbid}</button>}</span>; })}
+          {one.panes.map((id) => { const pane = paneOf(pc, id); return pane && <span key={id} className="flex items-center gap-2 text-sm text-strong"><Mark agent={pane.agent} size={16} /><span className="min-w-0 flex-1 truncate">{pane.title}</span>{/* it would come in again at once */ !one.always && !watchOnly && <button type="button" {...use("chrome_forbid")} className={`${BTN_GHOST} -my-1 px-2 text-xs text-dim hover:text-strong`} disabled={busy} aria-label={t.forbidOf(pane.title)} onClick={() => void act({ do: "forbid", chrome: one.id, pane: id })}>{t.forbid}</button>}</span>; })}
         </div>}>
-        {!watchOnly && one.is === "away" && !one.comes && <button type="button" className={BTN} disabled={busy} onClick={() => void act({ do: "again", chrome: one.id })}>{t.again}</button>}
+        {!watchOnly && one.is === "away" && !one.comes && <button type="button" {...use("trouble_again")} className={BTN} disabled={busy} onClick={() => void act({ do: "again", chrome: one.id })}>{t.again}</button>}
         {!watchOnly && (isConnected(one) ? <>
-          <button type="button" className={`${BTN_GHOST} text-dim hover:text-strong`} disabled={busy} onClick={() => asksEnd(one)}><Unplug size={14} aria-hidden="true" />{t.end}</button>
+          <button type="button" {...use("chrome_end")} className={`${BTN_GHOST} text-dim hover:text-strong`} disabled={busy} onClick={() => asksEnd(one)}><Unplug size={14} aria-hidden="true" />{t.end}</button>
           {/* an older PC cannot pause one */}
           {one.paused !== undefined && <Toggle label={named(one.browser, (keep) => t.agents(keep(one.name)))} checked={!one.paused} disabled={busy} onChange={(on) => void act({ do: on ? "resume" : "pause", chrome: one.id })} />}
-        </> : <button type="button" className={BTN_PRIMARY} onClick={() => setConnects({ begun: one })}>{t.goOn}</button>)}
+        </> : <button type="button" {...use("chrome_go_on")} className={BTN_PRIMARY} onClick={() => setConnects({ begun: one })}>{t.goOn}</button>)}
       </Row>;
     })}
     {/* a card shows no tools while something is looked for */}
-    {sought && all.length > 0 && !watchOnly && <Row label={t.start}><button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button></Row>}
+    {sought && all.length > 0 && !watchOnly && <Row label={t.start}><button type="button" {...use("chrome_connect")} className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button></Row>}
     {failed && !ends && <AlertBox message={t.notDone} />}
     {connects && <ConnectChrome pc={pc} begun={connects.begun} onClose={() => setConnects(null)} />}
     {/* nothing closes there while nobody reaches it */}

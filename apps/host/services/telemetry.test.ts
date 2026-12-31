@@ -2142,12 +2142,12 @@ describe("telemetry counts", () => {
     expect(again.telemetry.status().notice_seen).toBe(false);
   });
 
-  test("POST counts: known names are added, a newer page's unknown names are dropped, and a bad shape is refused", async () => {
+  test("POST counts: names are added, what is written as none is dropped, and a bad shape is refused", async () => {
     const { telemetry } = setupAfterNotice({ countsOn: true });
     const post = (body: unknown) => handleTelemetryRequest(new Request("http://localhost/api/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify(body) }), telemetry);
-    const ok = await post({ counts: { width: "wide", add: { chat_send: 2, composer_rewind: 1 }, shown: ["composer", "future_panel"], generation: 0 } });
+    const ok = await post({ counts: { width: "wide", add: { chat_send: 2, constructor: 1, "fix the bug": 1 }, shown: ["composer", "/home/me/work"], generation: 0 } });
     expect(ok.status).toBe(200);
-    expect((await ok.json()).counts.wide).toEqual({ counts: { chat_send: 1 }, shown: ["composer"] });
+    expect((await ok.json()).counts.wide).toEqual({ counts: { chat_send: 1, constructor: 1 }, shown: ["composer"] });
     for (const bad of [
       { counts: { width: "tablet", add: {}, shown: [] } },
       { counts: { width: "wide", add: { chat_send: 0 }, shown: [], generation: 0 } },
@@ -2157,7 +2157,7 @@ describe("telemetry counts", () => {
       { counts: { width: "wide", add: {}, shown: "composer" } },
       { counts: { width: "wide", add: {}, shown: [], pane: "w1:p1" } },
     ]) expect((await post(bad)).status).toBe(400);
-    expect(telemetry.status().counts?.wide).toEqual({ counts: { chat_send: 1 }, shown: ["composer"] });
+    expect(JSON.stringify(telemetry.status().counts?.wide)).toBe('{"counts":{"chat_send":1,"constructor":1},"shown":["composer"]}');
   });
 });
 

@@ -1,6 +1,9 @@
 {
  "question": {
   "text": "Do you want to allow this read?",
+  "ours": [
+   "It may read them for as long as it runs"
+  ],
   "about": "The following files are outside your workspace:\n\n- /home/sam/up load/c d.txt",
   "many": false,
   "write": false,

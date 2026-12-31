@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import type { BrowserContext, Page } from "playwright-core";
 
-interface Told { tellsWay: (what: string) => Promise<void>; standsNow: () => string[] }
+interface Told { tellsWay: (what: string) => Promise<void>; standsNow: () => Promise<string[]> }
 /** So many of the last things that happened on a page are told, and so long a page may take to tell how it stands. */
 const MOST = 24, TELLS_MS = 2_000;
 /** Kept here and not on the page: one that is loaded again, or answers no more, has told all until then. */
@@ -23,7 +23,7 @@ export async function records(context: BrowserContext): Promise<void> {
 /** On the page itself. */
 function watches(): void {
   if (window !== top) return;
-  const SHOWS_MS = 300, own = globalThis as unknown as Told, tells = own.tellsWay;
+  const SHOWS_MS = 300, /** One that is drawn at all has had its next picture by then. */ DRAWS_MS = 500, own = globalThis as unknown as Told, tells = own.tellsWay;
   const nameOf = (one: EventTarget | null): string => {
     if (!(one instanceof Element)) return one === document ? "the page" : "nothing";
     const on = one.closest("a, button, input, textarea, select, summary, [role], [data-menu]") ?? one, words = on.getAttribute("aria-label") ?? on.textContent;
@@ -41,7 +41,9 @@ function watches(): void {
     drawn.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   }, true);
   addEventListener("focusin", ({ target }) => { says(`the keyboard to ${nameOf(target)}`); }, true);
-  own.standsNow = () => [`at ${location.pathname}, ${document.hidden ? "hidden" : "seen"}, the keyboard is with ${nameOf(document.activeElement)}`,
+  // Playwright presses nothing that has not stood still for two pictures, and says no more than that it waits
+  const draws = (): Promise<boolean> => new Promise((done) => { requestAnimationFrame(() => { done(true); }); setTimeout(() => { done(false); }, DRAWS_MS); });
+  own.standsNow = async () => [...document.hidden || await draws() ? [] : [`no picture was drawn in ${DRAWS_MS} ms`], `at ${location.pathname}, ${document.hidden ? "hidden" : "seen"}, the keyboard is with ${nameOf(document.activeElement)}`,
     ...[...document.querySelectorAll<HTMLElement>("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")].map((one) => `open: ${nameOf(one)}, ${one.getClientRects().length > 0 && getComputedStyle(one).visibility === "visible" ? "seen" : "not seen"}: ${one.innerText.replace(/\s+/g, " ").slice(0, 160)}`)];
 }
 

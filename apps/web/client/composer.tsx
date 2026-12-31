@@ -2,8 +2,8 @@ import { ArrowUp, ChevronsRight, File as FileIcon, LoaderCircle, Plus, Square, X
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isCollie, Commands, NamedFiles, type Pane, type Question, type Receipt } from "../../../packages/wire/v1.ts";
 import { nameOf } from "./box/files.ts";
-import { askedIn, useMeant } from "./card.tsx";
-import { cardOf, nameOf as nameOfOption, shownName } from "./chat/card.tsx";
+import { answeredBy, askedIn, useMeant } from "./card.tsx";
+import { cardOf, shownName } from "./chat/card.tsx";
 import { goWith, MOST, useComments, usePassage, went, withComments } from "./chat/comments.ts";
 import { isPicture } from "./chat/rows.ts";
 import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "./coming.ts";
@@ -23,11 +23,12 @@ import { act, isTrouble, PASTED, type Sent, stopsWith, uuid } from "./outbox.ts"
 import { shortOf, TOOL } from "./parts.tsx";
 import { leftIn } from "./remember.ts";
 import { isHeic } from "./photo.ts";
+import { pickedIn } from "./picked.ts";
 import { chatSettings as settings, useOffers } from "./chat/settings.ts";
 import { swipeTakes } from "./swipe-takes.ts";
 import { fitting } from "./upload.ts";
-import { shows, use, used } from "./used.ts";
-import { fetch, isOwn } from "./way.ts";
+import { shows, use, usedAt } from "./used.ts";
+import { fetch } from "./way.ts";
 import { t } from "./chat/words.ts";
 import "./written.css";
 
@@ -51,9 +52,9 @@ const ROUND = "grid size-8.5 flex-none place-items-center touch:size-11 [&>i]:gr
 type Command = Commands["commands"][number];
 
 const written = ({ name, sign }: Command): string => (sign ?? "/") + name;
-/** The word the caret stands in, as far as it is typed, with where it begins and ends, if it may be a command or, behind `@`, a file: no price is, no path one goes back into and no address of a mail. */
+/** The word the caret stands in, as far as it is typed, with where it begins and ends, if it may be a command or, behind `@`, a file or a skill: no price is, no path one goes back into and no address of a mail. */
 function begun(text: string, caret: number): { typed: string; from: number; to: number } | null {
-  const typed = /(?:^|\s)([/$](?!\d)\S*)$|(?:^|[^\w.%+-])(@[^\s@]+)$/.exec(text.slice(0, caret))?.slice(1).find(Boolean), rest = /^(?:(?!\[Image #\d+\])\S)*/.exec(text.slice(caret))![0];
+  const typed = /(?:^|\s)([/$](?!\d)\S*)$|(?:^|[^\w.%+-])(@[^\s@]*)$/.exec(text.slice(0, caret))?.slice(1).find(Boolean), rest = /^(?:(?!\[Image #\d+\])\S)*/.exec(text.slice(caret))![0];
   return typed === undefined || (typed[0] !== "@" && rest.includes("/")) || (typed === "$" && /^\d/.test(rest)) ? null : { typed, from: caret - typed.length, to: caret + rest.length };
 }
 /** Whether a path has these letters in this order. */
@@ -64,13 +65,13 @@ function fits(path: string, letters: string): boolean {
 }
 /** One row of the menu, and the words it puts into the box. */
 interface Offer { words: string; name: string; about: string; /** Only a guess: what was typed is no part of its name. */ guess?: true; /** Its path, where it is a file. */ file?: string }
-/** The commands that begin with that word, and after them, where it begins the message, those that contain it, that have its letters in this order, or whose description has a word that begins so. */
+/** The commands that begin with that word, and after them, where it begins the message, those that contain it, that have its letters in this order, or whose description has a word that begins so: behind an `@` that may be a file. */
 function matching(commands: readonly Command[], { typed, from }: { typed: string; from: number }): (readonly [Command, rank: number])[] {
-  const sign = typed[0], name = typed.slice(1).toLowerCase(), few = name.length < 2;
+  const sign = typed[0], name = typed.slice(1).normalize("NFC").toLowerCase(), few = name.length < 2;
   const rank = (command: Command): number => {
-    const own = command.name.toLowerCase(), at = (command.sign ?? "/") === sign ? own.indexOf(name) : -2;
+    const own = command.name.normalize("NFC").toLowerCase(), at = (command.sign ?? "/") === sign ? own.indexOf(name) : -2;
     if (at === 0) return from === 0 || command.inside ? 0 : 4;
-    if (at === -2 || from !== 0) return 4;
+    if (at === -2 || from !== 0 || sign === "@") return 4;
     return at > 0 ? 1 : few ? 4 : fits(own, name) ? own[0] === name[0] ? 2 : 2.5 : command.about.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(name)) ? 3 : 4;
   };
   const ranks = commands.map((command) => [command, rank(command)] as const);
@@ -105,18 +106,6 @@ export type Back = NonNullable<Extract<Receipt, { result: "delivered" }>["back"]
 /** The question above the box, which then takes its answer: a number, or words where the question takes some. */
 interface Asked { question: Question; answered: Sent | undefined; answer: (options: string[], text: string | null) => void }
 
-/** As two names are compared. */
-const plainly = (name: string): string => name.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
-/** The options that `text` names, by their numbers or else by the whole name of one as the card shows it, or null when it is something else. A name that several have is none. */
-function numbered(question: Question, text: string): string[] | null {
-  const { options, many } = question, picked = text.trim().split(/[\s,]+/).map((word) => /^\d+$/.test(word) ? options[Number(word) - 1]?.id : undefined);
-  if (picked.length > 0 && picked.every((id) => id !== undefined) && (many || picked.length === 1)) return [...new Set(picked)] as string[];
-  // one may show its "(Recommended)" as a part of its name, and of another it stands beside that
-  const bare = (name: string): string => plainly(nameOfOption(name.trim()).name), like = (as: (name: string) => string): string[] => options.flatMap((option) => as(shownName(question, option)) === as(text) ? [option.id] : []);
-  const whole = like(plainly), named = whole.length > 0 ? whole : like(bare);
-  return named.length === 1 ? named : null;
-}
-
 /** On a phone the end of the chat runs on under the box, `--over` deep, which lets it through like frosted glass; not with anything between them. */
 const OVER = "over max-wide:-mt-(--over,0px) max-wide:bg-[linear-gradient(transparent,var(--panel)_2rem)]";
 const GLASS = "max-wide:bg-raised/80 max-wide:backdrop-blur-[20px] max-wide:backdrop-saturate-180 max-wide:contrast-more:bg-raised max-wide:contrast-more:backdrop-filter-none";
@@ -143,7 +132,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
 
   useEffect(() => { if (front && typing.matches && isFree()) box.current!.focus(); }, [front]);
   const [commands, setCommands] = useState<readonly Command[]>([]);
-  const [caret, setCaret] = useState(0), signs = !asked && /(?:^|\s)[/$](?!\d)/.test(draft.text);
+  const [caret, setCaret] = useState(0), signs = !asked && /(?:^|\s)(?:[/$](?!\d)|@)/.test(draft.text);
   const aside = useAside(!asked && draft.text.trimStart().startsWith("/"));
   useEffect(() => {
     if (!signs) return;
@@ -155,16 +144,17 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const word = !asked && closed !== draft.text ? begun(draft.text, caret) : null, meant = word?.typed[0] === "@" ? word.typed.slice(1) : null;
   const [found, setFound] = useState<readonly string[]>([]);
   // until the PC has answered, those of its last answer that the letters still fit
-  const files = meant === null ? [] : found.filter((path) => fits(path.normalize("NFC").toLowerCase(), meant.normalize("NFC").toLowerCase()));
+  const files = !meant ? [] : found.filter((path) => fits(path.normalize("NFC").toLowerCase(), meant.normalize("NFC").toLowerCase()));
   useEffect(() => {
-    if (meant === null) return setFound([]);
+    if (!meant) return setFound([]);
     const over = new AbortController(), wait = setTimeout(() => {
       fetch(`${at}/files?${new URLSearchParams({ named: meant })}`, { signal: over.signal }).then(async (answer) => { setFound(answer.ok ? NamedFiles.parse(await answer.json()).files : []); }).catch(() => {});
     }, 80);
     return () => { clearTimeout(wait); over.abort(); };
   }, [at, meant]);
-  const menu: readonly Offer[] = !word ? [] : meant !== null ? files.map((path) => ({ words: `@${path}`, name: nameOf(path), about: path.slice(0, -nameOf(path).length), file: path }))
-    : matching(commands, word).map(([command, rank]) => ({ words: written(command), name: written(command), about: command.about, ...rank > 1 && { guess: true as const } }));
+  const named: readonly Offer[] = !word || /\S$/.test(draft.text.slice(0, word.from)) ? [] : matching(commands, word).map(([command, rank]) => ({ words: written(command), name: written(command), about: command.about, ...rank > 1 && { guess: true as const } }));
+  // a skill goes before a file of the same name, as its agent has it
+  const menu = [...named, ...files.map((path): Offer => ({ words: `@${path}`, name: nameOf(path), about: path.slice(0, -nameOf(path).length), file: path })).filter(({ words }) => named.every((other) => other.words !== words))];
   // of mere guesses none is chosen until somebody moves to it, for Enter sends what was typed
   const own = menu.findIndex(({ words }) => words === marked), chosen = own >= 0 ? own : menu.length === 0 || menu[0]!.guess ? -1 : 0;
   // a path is no command, and `/btw` is Ovis's own
@@ -288,7 +278,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   };
   const put = (text: string, caret = text.length): void => { byHand(); box.current!.value = text; write(text); box.current!.focus(); box.current!.setSelectionRange(caret, caret); setCaret(caret); };
   const choose = ({ words }: Offer): void => {
-    if (isOwn(address) && meant === null) used("composer_slash");
+    if (meant === null) usedAt(address, "composer_slash");
     const text = box.current!.value, { from, to } = word!, before = text.slice(0, from) + words, rest = text.slice(to), whole = `${before}${rest.startsWith(" ") ? "" : " "}${rest}`;
     if (whole.length > MOST) return setRefused(t.tooMuch(MOST));
     put(whole, before.length + 1);
@@ -297,20 +287,29 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   // as on the card: what was sent just as the question came was not meant for it, nor an answer for what stood here once it went
   const content = asked && askedIn(asked.question), { isMeant, anew } = useMeant(content);
   useLayoutEffect(() => setRefused(null), [content]);
+  // the button that somebody pressed goes with its card, and the keyboard falls to the page. Who answered by a key or the mouse goes on here, and by a finger nobody: the phone's own would come up
+  const asks = asked?.question.id, before = useRef(asks);
+  useLayoutEffect(() => {
+    const by = before.current === asks ? undefined : answeredBy(before.current);
+    before.current = asks;
+    if (front && document.activeElement === document.body && (by === "key" || by === "mouse" || (by === null && typing.matches))) box.current!.focus({ preventScroll: true });
+  }, [asks]);
   const range = asked && (asked.question.options.length > 1 ? `1–${asked.question.options.length}` : "1");
   const hint = !asked ? t.messageTo(pane.agent ? shortOf(pane.agent) : t.terminal) : asked.question.options.length === 0 ? t.typeAnswer
     : !asked.question.prose ? asked.question.write ? t.typeAnswer : t.answerAbove : asked.question.many ? asked.question.write ? t.typeNumbersOrWords : t.typeNumbers
     : asked.question.write ? t.typeNumberOrWords(range!) : t.typeNumber(range!);
 
   const reply = ({ question, answered, answer }: Asked): void => {
-    const field = box.current!, picked = numbered(question, field.value);
+    const field = box.current!, names = question.options.map((option) => ({ id: option.id, name: shownName(question, option) })), picked = pickedIn(names, question.many, field.value);
     if ((answered && !isTrouble(answered)) || !field.value.trim()) return;
     // begun before the question came, or put here to be mended: it is a message, and no answer to it
     if (drafts.of(draftKey).to !== question.id) return setRefused(t.why.question);
     // a stray number lets an agent do nothing: only what somebody presses on the card does
     if (!question.prose && (picked || !question.write)) return setRefused(t.allowsNothing);
-    if (!picked && !question.write) return setRefused(t.chooseFirst(range!));
-    answer(picked ?? [], picked ? null : field.value.trim());
+    // what may be one or another of them is none: the agent gets the words where it takes some
+    const ids = picked === "unclear" ? null : picked;
+    if (!ids && !question.write) return setRefused(t.chooseFirst(range!));
+    answer(ids ?? [], ids ? null : field.value.trim());
     field.value = "";
     write("");
   };
@@ -520,7 +519,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       const picks = (event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !event.shiftKey && chosen >= 0 && menu[chosen]!.words !== draft.text.slice(word!.from, word!.to));
       const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
       if (step) setMarked(menu[(Math.max(chosen, step < 0 ? 0 : -1) + step + menu.length) % menu.length]!.words);
-      else if (picks) choose(menu[Math.max(chosen, 0)]!);
+      else if (picks) { usedAt(address, "composer_pick"); choose(menu[Math.max(chosen, 0)]!); }
       else if (event.key === "Tab") setClosed(draft.text);
       if (step || picks) return event.preventDefault();
     }
@@ -552,6 +551,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     // what is marked goes only for something that comes in its place
     if (to > from && !large) { const [first, end] = wholly(from, to); put(value.slice(0, first) + value.slice(end), first); }
     attach([file], true);
+    usedAt(address, "composer_long_paste");
     if (hasAndroidKeys() && !large) composed(stir);
     return true;
   };
@@ -587,7 +587,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   /** Whether the pane is still in the conversation `of`, in which somebody pressed Send. One that nobody knew then may be known by now. */
   const stays = (of: string | null): boolean => of === null || conversation() === of;
   /** What the agent suggests to say next goes into the box, where that has nothing of its own. False where there is none to take. */
-  const suggest = (): boolean => { if (!suggestion || !empty || asked || box.current!.value !== "") return false; put(suggestion); return true; };
+  const suggest = (): boolean => { if (!suggestion || !empty || asked || box.current!.value !== "") return false; put(suggestion); usedAt(address, "composer_take_suggestion"); return true; };
   /** As they are now, for what comes later. */
   const now = useRef({ bring, suggest });
   useLayoutEffect(() => { now.current = { bring, suggest }; });
@@ -623,6 +623,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     // text that also comes as a picture of itself, as from a spreadsheet, is text
     if (files.length === 0 || text) return;
     event.preventDefault();
+    usedAt(address, "composer_paste_file");
     attach(files);
   };
   const onCopy = (event: ClipboardEvent): void => {
@@ -674,6 +675,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     }
     if (event.dataTransfer.files.length === 0) return;
     event.preventDefault();
+    usedAt(address, "composer_drop_file");
     attach(event.dataTransfer.files);
   };
 
@@ -701,19 +703,19 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       <form className={`relative mb-4 ${menu.length > 0 || unknown ? "z-20" : ""} ${attached > 0 ? "flex min-h-0 flex-col" : ""} rounded-2xl border ${dragged ? "border-accent [box-shadow:0_0_0_2px_var(--accent)]" : "border-line-strong shadow-card focus-within:border-accent focus-within:[box-shadow:var(--shadow-card),0_0_0_3px_var(--accent-soft)]"} bg-box ${asked ? "" : GLASS}`} onSubmit={(event) => { event.preventDefault(); submit(); }} onClick={(event) => { if (event.target === event.currentTarget) box.current!.focus(); }}>
         {/* over the quick replies, which stay */}
         {menu.length > 0 && <div className="absolute inset-x-0 bottom-full z-20 mb-1 overflow-hidden rounded-xl border border-hair-strong bg-pop shadow-menu">
-          <div className="flex items-center justify-between pt-1 pr-1 pl-4 text-xs text-dim"><span id="commands-are">{meant === null ? t.commandList : t.fileList}</span><button type="button" className={TOOL} aria-label={t.closeList} title={t.closeList} onMouseDown={(event) => event.preventDefault()} onClick={() => setClosed(draft.text)}><X size={14} /></button></div>
+          <div className="flex items-center justify-between pt-1 pr-1 pl-4 text-xs text-dim"><span id="commands-are">{[named.length > 0 && t.commandList, menu.length > named.length && t.fileList].filter(Boolean).join(" · ")}</span><button type="button" className={TOOL} aria-label={t.closeList} title={t.closeList} onMouseDown={(event) => event.preventDefault()} onClick={() => setClosed(draft.text)}><X size={14} /></button></div>
           <ul className="max-h-[40vh] overflow-y-auto overscroll-contain p-1 pt-0" role="listbox" id="commands" aria-labelledby="commands-are">{menu.map((offer, i) => (
-            <li key={offer.words} role="option" aria-selected={i === chosen} ref={i === Math.max(chosen, 0) ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}
+            <li key={offer.words} role="option" aria-selected={i === chosen} ref={i === Math.max(chosen, 0) ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined} {...use("composer_pick")}
               className="flex min-h-8.5 cursor-pointer items-center gap-x-3 rounded-lg px-3 aria-selected:bg-hover touch:min-h-11 max-wide:flex-wrap max-wide:content-center max-wide:py-1.5"
               onMouseDown={(event) => event.preventDefault()} onClick={() => choose(offer)}><b className="max-w-full flex-none truncate text-sm font-medium text-strong touch:text-lg wide:min-w-[min(12em,38%)]">{offer.file && <><Kind of={offer.file} /> </>}{offer.name}</b><span className="truncate text-xs text-dim max-wide:basis-full touch:text-base">{offer.about}</span></li>
           ))}</ul></div>}
         {/* it is there before its words are, or nobody hears them */}
         <p className={unknown ? "absolute inset-x-0 bottom-full z-20 mb-1 rounded-xl border border-hair-strong bg-pop px-3 py-2 text-xs text-dim shadow-menu" : "sr-only"} role="status">{unknown && t.noCommand}</p>
         {attached > 0 && <ul ref={fileRow} className="flex max-h-[30vh] min-h-13 flex-wrap gap-1.5 overflow-y-auto px-3 pt-3 pb-1 [scrollbar-width:thin] touch:max-h-none touch:flex-none touch:flex-nowrap touch:overflow-x-auto touch:overscroll-x-contain touch:[scrollbar-width:none]">{[...Array.from(pictures, ([n, file]) => ({ n, file })), ...draft.files.map((file) => ({ n: null, file }))].map(({ n, file }, i) => <li key={n === null ? `file ${i - pictures.size}` : n} className="flex max-w-full items-center gap-1.5 rounded-md bg-hover pl-2 text-xs touch:max-w-[75%] touch:flex-none touch:only:max-w-full">{!isPicture(file) ? <FileIcon size={14} className="flex-none text-dim" /> : shots ? <shots.Thumb file={file} /> : /* as wide as it will be */ <i className="-ml-1 size-8 flex-none" />}{n !== null && <b className="flex-none font-medium text-strong">{labelOf(n)}</b>}<span className="truncate">{file.name}</span>
-          {PASTED.test(file.name) && <button type="button" className="min-h-8 flex-none rounded-sm px-1 text-accent touch:min-h-10" aria-label={`${t.asText}: ${file.name}`} onClick={() => void unfold(file)}>{t.asText}</button>}
-          <button type="button" className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); if (n === null) write(box.current!.value, draft.files.filter((other) => other !== file)); else composed(() => takeOut(n)); }}><X size={14} /></button></li>)}
+          {PASTED.test(file.name) && <button type="button" {...use("composer_unfold_file")} className="min-h-8 flex-none rounded-sm px-1 text-accent touch:min-h-10" aria-label={`${t.asText}: ${file.name}`} onClick={() => void unfold(file)}>{t.asText}</button>}
+          <button type="button" {...use("composer_remove_file")} className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); if (n === null) write(box.current!.value, draft.files.filter((other) => other !== file)); else composed(() => takeOut(n)); }}><X size={14} /></button></li>)}
           {coming.map(({ file, read, failed }, i) => <li key={`coming ${i}`} className="flex max-w-full items-center gap-1.5 rounded-md bg-hover pl-2 text-xs touch:max-w-[75%] touch:flex-none touch:only:max-w-full">{read || failed ? <FileIcon size={14} className={`flex-none ${failed ? "text-blocked" : "text-dim"}`} /> : <LoaderCircle size={14} className="flex-none animate-spin text-dim" />}<span className="truncate">{file.name}</span>
-            <button type="button" className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); drop(draftKey, file); }}><X size={14} /></button></li>)}</ul>}
+            <button type="button" {...use("composer_remove_file")} className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); drop(draftKey, file); }}><X size={14} /></button></li>)}</ul>}
         <p className="px-3 text-xs text-dim not-empty:pt-2" role="status">{waits ? waits === "held" ? t.heldOnceRead : t.goesOnceRead : unread.length > 0 && t.unread(unread.map(({ file }) => file.name).join(", "))}</p>
         {shots && <shots.Unchanged files={all} />}
         <textarea ref={box} rows={1} maxLength={MOST} placeholder={suggestion && empty && !asked ? suggestion : hint} aria-label={hint} className="block max-h-[40vh] min-h-11 w-full resize-none overflow-x-hidden bg-transparent px-4 pt-4 pb-1 text-[length:max(11px,var(--chat-size))]/normal text-strong outline-none [field-sizing:content] touch:px-3 touch:pt-3 touch:pb-0 touch:text-[length:max(16px,var(--chat-size))]"

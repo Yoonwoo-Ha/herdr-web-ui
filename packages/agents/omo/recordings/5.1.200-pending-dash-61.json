@@ -1,34 +1,5 @@
 {
- "question": {
-  "folded": "A - B - Now - or later? 이 질문은 줄이 바뀌는 자리와 줄표가 섞여 있을 때 화면에서 어떻게 나뉘는지 보려고 길게 적은 시험용 문장이며 다른 뜻은 없습니다.",
-  "text": "B - Now - or later? 이 질문은 줄이 바뀌는 자리와 줄표가 섞여 있을 때 화면에서 어떻게 나뉘는지 보려고 길게 적은 시험용 문장이며 다른 뜻은 없습니다.",
-  "about": null,
-  "many": false,
-  "write": true,
-  "prose": true,
-  "options": [
-   {
-    "id": "1",
-    "label": "Yes [now]",
-    "detail": null
-   },
-   {
-    "id": "2",
-    "label": "No",
-    "detail": null
-   },
-   {
-    "id": "3",
-    "label": "나중에",
-    "detail": null
-   },
-   {
-    "id": "4",
-    "label": "모름",
-    "detail": null
-   }
-  ]
- },
+ "question": null,
  "input": "empty",
  "suggestion": null
 }

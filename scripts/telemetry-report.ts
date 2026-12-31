@@ -1,11 +1,10 @@
 /**
  * The telemetry counts (apps/telemetry/README.md, "Reading the counts", says how to run it) as one markdown report, plus
- * daily active installs per country and per terminal runtime (herdr, herdr-core) for the last 28 days, and the last 7 finished days' button counts
- * (the counts table): for each counter and width, the share of installs that used it and the median
+ * daily active installs per country and per terminal runtime (herdr, herdr-core) for the last 28 days.
+ * What of the screens of 0.6 on is used is in scripts/telemetry-use-report.ts, and what became of every setting in
+ * scripts/telemetry-settings-report.ts. The tables here that name a width are of the screens before those, for as long as
+ * somebody has them: of the last 7 finished days, for each counter and width, the share of installs that used it and the median
  * range of the middle install among those that did, never a mean, beside the share that were shown the control at all.
- * What became of every setting is in scripts/telemetry-settings-report.ts, how each feature is used in
- * scripts/telemetry-features-report.ts, and the new screens beside today's in scripts/telemetry-screens-report.ts; every
- * other table of button counts is of today's screens.
  *
  *   bun scripts/telemetry-report.ts --out <file.md> [--html <file.html>]
  *
@@ -15,18 +14,17 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TELEMETRY_HARNESSES } from "../packages/protocol/telemetry.ts";
-import { FEATURE_ROWS, FEATURE_USE, FEATURES_COLUMN_QUERY, FEATURES_QUERY, featureUse } from "./telemetry-features-report.ts";
-import { screens, SCREENS_COLUMN_QUERY, SCREENS_QUERY } from "./telemetry-screens-report.ts";
 import {
   SETTING_CHOICES, SETTING_OUTCOMES, SETTING_SIDES, SETTING_STATES, SETTING_USE, SETTING_USES, settingChoices, settingOutcomes, settingSides, SETTINGS_QUERIES, SETTINGS_TABLE_QUERY, settingUses,
 } from "./telemetry-settings-report.ts";
+import { use, USE_COLUMNS_QUERY, USE_QUERY } from "./telemetry-use-report.ts";
 
-export const COUNTS_INSTALLS = "Installs that sent button counts, per width, the last 7 finished days";
-export const COUNTS_BUCKETS = "Button counts per width: installs that used each, and days per range, the last 7 finished days";
-export const COUNTS_SHOWN = "Controls shown, per width: installs that saw each at least once, the last 7 finished days";
-export const SWITCHES_BY_AGENT = "Chat/terminal switches by kind of agent and width: installs running it that switched on its panes, the last 7 finished days";
-export const SWITCH_DAYS_BY_VERSION = "Install-days with a chat/terminal switch, per version, the last 7 finished days";
-export const COUNTER_SHARES = "Button counts per width: share of installs that used each (of: the installs it is a share of), and the middle install's day, each install counted by the lower middle of the days it used it";
+export const COUNTS_INSTALLS = "Screens up to 0.5.19: installs that sent button counts, per width, the last 7 finished days";
+export const COUNTS_BUCKETS = "Screens up to 0.5.19: button counts per width: installs that used each, and days per range, the last 7 finished days";
+export const COUNTS_SHOWN = "Screens up to 0.5.19: controls shown, per width: installs that saw each at least once, the last 7 finished days";
+export const SWITCHES_BY_AGENT = "Screens up to 0.5.19: chat/terminal switches by kind of agent and width: installs running it that switched on its panes, the last 7 finished days";
+export const SWITCH_DAYS_BY_VERSION = "Screens up to 0.5.19: install-days with a chat/terminal switch, per version, the last 7 finished days";
+export const COUNTER_SHARES = "Screens up to 0.5.19: button counts per width: share of installs that used each (of: the installs it is a share of), and the middle install's day, each install counted by the lower middle of the days it used it";
 
 export const RUNTIME_SHARE = "Daily active installs per terminal runtime and each one's share of the day, the last 28 days (not told: a sender older than the runtime field)";
 
@@ -41,8 +39,8 @@ export const QUERIES: ReadonlyArray<{ title: string; sql: string; hidden?: boole
   { title: "Weekly active installs (WAU), the last 7 days", sql: "SELECT COUNT(DISTINCT install_id) FROM active WHERE day >= date('now', '-6 days');" },
   { title: "Monthly active installs (MAU), the last 30 days", sql: "SELECT COUNT(DISTINCT install_id) FROM active WHERE day >= date('now', '-29 days');" },
   { title: "Installs running each kind of agent, the last 30 days", sql: "SELECT harness.value AS harness, COUNT(DISTINCT active.install_id) AS installs FROM active CROSS JOIN json_each(active.harnesses) AS harness WHERE active.day >= date('now', '-29 days') GROUP BY harness.value ORDER BY installs DESC, harness;" },
-  { title: "Installs per kind of screen, the last 30 days", sql: `SELECT surface, COUNT(DISTINCT install_id) AS installs, COUNT(DISTINCT CASE WHEN client = 'new' THEN install_id END) AS new_screens, COUNT(DISTINCT CASE WHEN client = 'today' THEN install_id END) AS todays_screens
-    FROM (${[["today", "surfaces"], ["new", "next_surfaces"]].map(([client, key]) => `SELECT '${client}' AS client, surface.value AS surface, active.install_id FROM active CROSS JOIN json_each(active.usage, '$.${key}') AS surface WHERE active.day >= date('now', '-29 days') AND active.usage IS NOT NULL`).join(" UNION ALL ")})
+  { title: "Installs per kind of screen, the last 30 days", sql: `SELECT surface, COUNT(DISTINCT install_id) AS installs, COUNT(DISTINCT CASE WHEN client = 'new' THEN install_id END) AS new_screens, COUNT(DISTINCT CASE WHEN client = 'earlier' THEN install_id END) AS earlier_screens
+    FROM (${[["earlier", "surfaces"], ["new", "next_surfaces"]].map(([client, key]) => `SELECT '${client}' AS client, surface.value AS surface, active.install_id FROM active CROSS JOIN json_each(active.usage, '$.${key}') AS surface WHERE active.day >= date('now', '-29 days') AND active.usage IS NOT NULL`).join(" UNION ALL ")})
     GROUP BY surface ORDER BY installs DESC, surface;`.replace(/\s+/g, " ") },
   { title: "Installs per way in, the last 30 days", sql: "SELECT way.value AS ingress, COUNT(DISTINCT active.install_id) AS installs FROM active CROSS JOIN json_each(active.usage, '$.ingress') AS way WHERE active.day >= date('now', '-29 days') AND active.usage IS NOT NULL GROUP BY way.value ORDER BY installs DESC, ingress;" },
   { title: "Prompt answers and pane alerts per day", sql: "SELECT day, COUNT(*) AS installs, SUM(json_extract(usage, '$.prompt_answers')) AS prompt_answers, SUM(json_extract(usage, '$.alerts_delivered')) AS alerts_delivered, SUM(json_extract(usage, '$.alerts_opened')) AS alerts_opened FROM active WHERE usage IS NOT NULL GROUP BY day ORDER BY day;" },
@@ -66,7 +64,7 @@ export const QUERIES: ReadonlyArray<{ title: string; sql: string; hidden?: boole
   { title: COUNTS_BUCKETS, sql: "SELECT w.width, item.key AS counter, COUNT(DISTINCT c.install_id) AS installs, (SELECT COUNT(DISTINCT c2.install_id) FROM counts c2 WHERE c2.day >= date('now', '-7 days') AND c2.day < date('now') AND (CASE w.width WHEN 'narrow' THEN c2.narrow ELSE c2.wide END) IS NOT NULL) AS of, SUM(item.value = 1) AS days_1_2, SUM(item.value = 2) AS days_3_9, SUM(item.value = 3) AS days_10_29, SUM(item.value = 4) AS days_30_up FROM (SELECT 'narrow' AS width UNION ALL SELECT 'wide') AS w JOIN counts c ON (CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END) IS NOT NULL CROSS JOIN json_each(CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END, '$.counts') AS item WHERE c.day >= date('now', '-7 days') AND c.day < date('now') GROUP BY w.width, item.key ORDER BY w.width, installs DESC, item.key;" },
   { title: COUNTS_SHOWN, sql: "SELECT w.width, item.value AS control, COUNT(DISTINCT c.install_id) AS installs FROM (SELECT 'narrow' AS width UNION ALL SELECT 'wide') AS w JOIN counts c ON (CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END) IS NOT NULL CROSS JOIN json_each(CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END, '$.shown') AS item WHERE c.day >= date('now', '-7 days') AND c.day < date('now') GROUP BY w.width, item.value ORDER BY w.width, installs DESC, item.value;" },
   { title: COUNTS_PER_INSTALL, hidden: true, sql: "SELECT w.width, item.key AS counter, c.install_id AS install, group_concat(item.value) AS buckets FROM (SELECT 'narrow' AS width UNION ALL SELECT 'wide') AS w JOIN counts c ON (CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END) IS NOT NULL CROSS JOIN json_each(CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END, '$.counts') AS item WHERE c.day >= date('now', '-7 days') AND c.day < date('now') GROUP BY w.width, item.key, c.install_id;" },
-  { title: SWITCHES_BY_AGENT, sql: `SELECT width, agent, running, switched FROM (SELECT w.width AS width, ag.agent AS agent, CASE WHEN ag.agent = 'shell' THEN '-' ELSE (SELECT COUNT(*) FROM (SELECT c.install_id FROM counts c JOIN active a ON a.day = c.day AND a.install_id = c.install_id CROSS JOIN json_each(a.harnesses) AS h WHERE c.day >= date('now', '-7 days') AND c.day < date('now') AND h.value = ag.agent AND CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END IS NOT NULL UNION SELECT c.install_id FROM counts c CROSS JOIN json_each(CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END, '$.counts') AS y WHERE c.day >= date('now', '-7 days') AND c.day < date('now') AND CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END IS NOT NULL AND y.key IN ('view_chat_' || ag.agent, 'view_terminal_' || ag.agent))) END AS running, (SELECT COUNT(DISTINCT c.install_id) FROM counts c CROSS JOIN json_each(CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END, '$.counts') AS x WHERE c.day >= date('now', '-7 days') AND c.day < date('now') AND CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END IS NOT NULL AND x.key IN ('view_chat_' || ag.agent, 'view_terminal_' || ag.agent)) AS switched FROM (SELECT 'narrow' AS width UNION ALL SELECT 'wide') AS w CROSS JOIN (${[...TELEMETRY_HARNESSES, "shell"].map((agent) => `SELECT '${agent}' AS agent`).join(" UNION ALL ")}) AS ag) WHERE switched > 0 OR (agent <> 'shell' AND running > 0) ORDER BY width, agent = 'shell', running DESC, agent;` },
+  { title: SWITCHES_BY_AGENT, sql: `SELECT width, agent, running, switched FROM (SELECT w.width AS width, ag.agent AS agent, CASE WHEN ag.agent = 'shell' THEN '-' ELSE (SELECT COUNT(*) FROM (SELECT c.install_id FROM counts c JOIN active a ON a.day = c.day AND a.install_id = c.install_id CROSS JOIN json_each(a.harnesses) AS h WHERE c.day >= date('now', '-7 days') AND c.day < date('now') AND h.value = ag.agent AND CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END IS NOT NULL UNION SELECT c.install_id FROM counts c CROSS JOIN json_each(CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END, '$.counts') AS y WHERE c.day >= date('now', '-7 days') AND c.day < date('now') AND CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END IS NOT NULL AND y.key IN ('view_chat_' || ag.agent, 'view_terminal_' || ag.agent))) END AS running, (SELECT COUNT(DISTINCT c.install_id) FROM counts c CROSS JOIN json_each(CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END, '$.counts') AS x WHERE c.day >= date('now', '-7 days') AND c.day < date('now') AND CASE w.width WHEN 'narrow' THEN c.narrow ELSE c.wide END IS NOT NULL AND x.key IN ('view_chat_' || ag.agent, 'view_terminal_' || ag.agent)) AS switched FROM (SELECT 'narrow' AS width UNION ALL SELECT 'wide') AS w CROSS JOIN (SELECT value AS agent FROM json_each('${JSON.stringify([...TELEMETRY_HARNESSES, "shell"])}')) AS ag) WHERE switched > 0 OR (agent <> 'shell' AND running > 0) ORDER BY width, agent = 'shell', running DESC, agent;` },
   { title: SWITCH_DAYS_BY_VERSION, sql: "SELECT c.version, COUNT(*) AS days, SUM(EXISTS (SELECT 1 FROM json_each(c.narrow, '$.counts') AS x WHERE x.key GLOB 'view_*_by_*') OR EXISTS (SELECT 1 FROM json_each(c.wide, '$.counts') AS x WHERE x.key GLOB 'view_*_by_*')) AS days_switched FROM counts c WHERE COALESCE(c.narrow, c.wide) IS NOT NULL AND c.day >= date('now', '-7 days') AND c.day < date('now') GROUP BY c.version ORDER BY c.version;" },
 ];
 
@@ -115,16 +113,18 @@ export function table(rows: ReadonlyArray<Record<string, unknown>>): string {
   return [`| ${columns.join(" | ")} |`, `| ${columns.map(() => "---").join(" | ")} |`, ...rows.map((row) => `| ${columns.map((column) => cell(row[column])).join(" | ")} |`)].join("\n");
 }
 
-async function d1(sql: string): Promise<Array<Record<string, unknown>> | null> {
+/** What the database answers, or why it does not: D1 itself says it in words, as of a query that is too much for it. */
+async function d1(sql: string): Promise<Array<Record<string, unknown>> | string> {
   const child = Bun.spawn(["bunx", "wrangler", "d1", "execute", "herdr-web-ui-telemetry", "--remote", "--json", "--command", sql], { cwd: join(import.meta.dir, "../apps/telemetry"), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
   const [out, , code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-  if (code !== 0) return null;
+  const said = /"notes":\s*\[\s*\{\s*"text":\s*"([^"]+)"/.exec(out)?.[1] ?? "run bunx wrangler login first (in apps/telemetry/), with the account that owns herdr-web-ui-telemetry";
+  if (code !== 0) return said;
   try {
     const parsed = JSON.parse(out) as Array<{ success?: boolean; results?: Array<Record<string, unknown>> }>;
     const result = parsed[0];
-    return result?.success === true ? result.results ?? null : null;
+    return result?.success === true ? result.results ?? said : said;
   } catch {
-    return null;
+    return said;
   }
 }
 
@@ -146,8 +146,8 @@ if (import.meta.main) {
   const today = new Date().toISOString().slice(0, 10);
   const ask = async (query: typeof QUERIES[number]): Promise<Array<Record<string, unknown>>> => {
     const rows = await d1(atDay(query.sql, today));
-    if (rows === null) {
-      console.error(`telemetry report: "${query.title}" failed: run bunx wrangler login first (in apps/telemetry/), with the account that owns herdr-web-ui-telemetry`);
+    if (typeof rows === "string") {
+      console.error(`telemetry report: "${query.title}" failed: ${rows}`);
       process.exit(1);
     }
     results.push({ title: query.title, rows });
@@ -156,21 +156,17 @@ if (import.meta.main) {
   for (const query of QUERIES) await ask(query);
   const keepsSettings = Number((await ask(SETTINGS_TABLE_QUERY))[0]?.["tables"]) > 0;
   if (keepsSettings) for (const query of SETTINGS_QUERIES) await ask(query);
-  const keepsFeatures = Number((await ask(FEATURES_COLUMN_QUERY))[0]?.["tables"]) > 0;
-  if (keepsFeatures) await ask(FEATURES_QUERY);
-  const keepsScreens = Number((await ask(SCREENS_COLUMN_QUERY))[0]?.["tables"]) > 0;
-  const asked = keepsScreens ? await ask(SCREENS_QUERY) : null;
+  const keepsUse = Number((await ask(USE_COLUMNS_QUERY))[0]?.["tables"]) > 0;
+  const used = use(keepsUse ? await ask(USE_QUERY) : []);
   const rowsOf = (title: string) => results.find((result) => result.title === title)?.rows ?? [];
-  if (asked) results.push(...screens(asked));
-  results.push({ title: COUNTER_SHARES, rows: counterShares(rowsOf(COUNTS_INSTALLS), rowsOf(COUNTS_BUCKETS), rowsOf(COUNTS_PER_INSTALL)) });
-  results.push({ title: FEATURE_USE, rows: featureUse(rowsOf(FEATURE_ROWS)) });
+  results.push({ title: COUNTER_SHARES, rows: counterShares(rowsOf(COUNTS_INSTALLS), rowsOf(COUNTS_BUCKETS), rowsOf(COUNTS_PER_INSTALL)) }, ...used);
   results.push({ title: SETTING_SIDES, rows: settingSides(rowsOf(SETTING_STATES)) });
   results.push({ title: SETTING_OUTCOMES, rows: settingOutcomes(rowsOf(SETTING_STATES)) });
   results.push({ title: SETTING_CHOICES, rows: settingChoices(rowsOf(SETTING_STATES)) });
   results.push({ title: SETTING_USES, rows: settingUses(rowsOf(SETTING_USE)) });
-  const shown = results.filter(({ title }) => ![...QUERIES, SETTINGS_TABLE_QUERY, ...SETTINGS_QUERIES, FEATURES_COLUMN_QUERY, FEATURES_QUERY, SCREENS_COLUMN_QUERY, SCREENS_QUERY].find((query) => query.title === title)?.hidden);
+  const shown = results.filter(({ title }) => ![...QUERIES, SETTINGS_TABLE_QUERY, ...SETTINGS_QUERIES, USE_COLUMNS_QUERY, USE_QUERY].find((query) => query.title === title)?.hidden);
   const heading = "Telemetry report";
-  const note = `Run at ${new Date().toISOString()}. Counts are a trend, not an audit (apps/telemetry/README.md).${keepsSettings ? "" : " This database has no setting_states table yet: nothing is known of any setting."}${keepsFeatures ? "" : " Its counts have no host column yet: nothing is known of any feature."}${keepsScreens ? " Every table of buttons and features that does not name the new screens is of today's alone, except for host, which is the PC's own whatever was open." : " Nor a column for the new screens."}`;
+  const note = `Run at ${new Date().toISOString()}. Counts are a trend, not an audit (apps/telemetry/README.md).${keepsSettings ? "" : " This database has no setting_states table yet: nothing is known of any setting."}${keepsUse ? "" : " Its counts have no columns for the screens of 0.6 yet: nothing is known of their use."}`;
   writeFileSync(out, [`# ${heading}\n\n${note}`, ...shown.map(({ title, rows }) => `## ${title}\n\n${table(rows)}`)].join("\n\n") + "\n");
   if (page) writeFileSync(page, html(`${heading} · ${note}`, shown));
   console.log(`telemetry report: ${shown.length} tables written to ${out}${page ? ` and ${page}` : ""}`);

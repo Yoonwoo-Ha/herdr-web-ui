@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { answersNow } from "../card.tsx";
 import { t as notices } from "../card-words.ts";
 import { Broken } from "../broken.tsx";
 import { type Back, Composer } from "../composer.tsx";
@@ -99,6 +100,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
     },
     forget: ({ request, waits }) => { if (waits) void discard(request); else outbox.forget(request); },
     recorded: (sent, entry) => outbox.recorded(sent, entry),
+    showed: (sent) => outbox.showed(sent),
     again: pc.watch ? null : ({ request, what, draft, state, waits }) => {
       const goes = (to: Sent["what"]): void => {
         if (waits) {
@@ -132,7 +134,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
     },
   }), [terminal, outbox, send, answers, ofRun, drafts, reader, address, pane.id, draftKey, pc.watch, connected]);
   // of a press and what comes of it nothing may be told twice
-  const busy = question !== undefined || (now.status === "working" && !now.background) || sent.some((one) => one.what.kind === "message" && (isOpen(one) || (one.state === "delivered" && one.entry === undefined && !one.opened && !isUnwritten(one))));
+  const busy = question !== undefined || (now.status === "working" && !now.background) || sent.some((one) => one.what.kind === "message" && (isOpen(one) || (one.state === "delivered" && one.entry === undefined && !one.opened && !one.shown && !isUnwritten(one))));
   const { program, look: lookAt } = model, limits = useMemo(() => ({ reader, live: connected, ways: pc.watch ? null : {
     at: `${address}/v1/panes/${encodeURIComponent(pane.id)}/later`, word: t.quickReplies[0]!, say: () => send({ kind: "message", text: t.quickReplies[0]!, files: [], ...reader.end() }), models: program ? () => lookAt("model") : null, busy,
   } }), [reader, connected, address, pane.id, pc.watch, send, program, lookAt, busy]);
@@ -186,6 +188,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   const answered = last?.request === came.past ? undefined : last;
   const answer = (options: string[], text: string | null): void => {
     if (!question) return;
+    answersNow(question.id);
     // of the keys pressed into one dialog only the last one is worth a word
     if (question.screen && answered) outbox.forget(answered.request);
     void send({ kind: "answer", question, options, text, conversation: conversation ?? undefined });

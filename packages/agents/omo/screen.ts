@@ -1,6 +1,6 @@
-import type { Agent, Asked, Choice, Press, Screen } from "../agent.ts";
+import type { Asked, Choice, Press, Screen } from "../agent.ts";
 import * as pi from "../pi/screen.ts";
-import { asProse, begins, flat, joined, linesOf, paragraphs, placed, SENDS } from "../screen.ts";
+import { asProse, joined, linesOf, paragraphs, placed, SENDS } from "../screen.ts";
 
 /** OmO is pi with a form of its own for what it asks: a page for each question, and one to hand all answers in. */
 interface Form { asked: Asked; ticks: boolean[]; cursor: number; /** The words in its open line, and those it was answered with before. */ own: string | null; left: string; page: string; columns: number }
@@ -55,53 +55,10 @@ function formOn(screen: Screen): Form | null {
   };
 }
 
-/** Over its line, of one or of several calls that it goes on without: `? Question pending (2 unanswered) · 30m`, the first question without an answer, and how one comes to its form. */
-const PENDING = /^\? (?:Question pending \(\d+ unanswered\)|\d+ questions pending)(?: · |$)/, TO_ANSWER = /(?:^| )enter(?: or \S+)? to answer · \/answer · or just type your reply$/;
-const OWN_FOLDED = "own answer…";
-
-/** What stands right over its line for messages, down to that. */
-function over(screen: Screen): string[] {
-  const lines = linesOf(screen), end = lines.findLastIndex((line) => RULE.test(line)), start = lines.findLastIndex((line, at) => at < end && RULE.test(line));
-  return cutOn(screen).top || /^❯(?: |$)/.test(lines[start + 1] ?? "") ? lines.slice(0, Math.max(start, 0)) : [];
-}
-/** `low`: its form would have no room in this pane. */
-function foldedOn(screen: Screen): { asked: Asked & { folded: string }; low: boolean } | null {
-  const above = over(screen), from = above.findLastIndex((line) => PENDING.test(line));
-  if (from < 0 || !TO_ANSWER.test(joined(above.slice(from)))) return null;
-  const rows = above.slice(from + 1), last = rows.findLastIndex((line) => line.startsWith("[ ")), first = rows.findLastIndex((line, at) => at < last && !line.startsWith("[ ")) + 1;
-  const labels = rows.slice(first, last + 1).flatMap((row) => row.split(/(?<= \])  (?=\[ )/)).map((label) => label.slice(2, -2));
-  if (first < 1 || labels.pop() !== OWN_FOLDED) return null;
-  const lines = linesOf(screen), folded = joined(rows.slice(0, first), Math.max(...lines.map((line) => Bun.stringWidth(line)))), name = folded.indexOf(" - ");
-  // beside the words: two rows for each answer, its rules, tabs, keys and what stands under it
-  return { low: lines.length < first + 2 * labels.length + 13, asked: { folded, text: name < 0 ? folded : folded.slice(name + 3), about: null, many: false, write: true, prose: true, options: labels.map((label, at) => ({ id: String(at + 1), label, detail: null })) } };
-}
-
-export const unfolds: NonNullable<Agent["unfolds"]> = ({ questions }, folded) => {
-  if (!Array.isArray(questions)) return null;
-  const isIt = (one: Record<string, any>): boolean => {
-    const options: { label: string }[] = one["options"] ?? [];
-    return flat(`${one["header"]} - ${one["question"]}`) === flat(folded!.folded ?? "") && options.length === folded!.options.length
-      // the one that is on the screen is the one that a number there answers
-      && folded!.options.every(({ label }, at) => { const drawn = flat(label), whole = flat(options[at]!.label); return drawn === whole || begins(drawn, whole); });
-  };
-  const at = folded ? questions.findIndex(isIt) : 0, asked = questions[at];
-  if (!asked) return null;
-  // without any it is for own words alone
-  const { question: text, multiSelect, options = [] } = asked;
-  return { text, about: null, ...placed(at + 1, questions.length), many: multiSelect === true && options.length > 0, write: true, prose: true, options: options.map(({ label, description }: { label: string; description?: string }, at: number) => ({ id: String(at + 1), label, detail: description || null })) };
-};
-
-export const question = (screen: Screen): Asked | null => formOn(screen)?.asked ?? foldedOn(screen)?.asked ?? pi.question(screen);
+export const question = (screen: Screen): Asked | null => formOn(screen)?.asked ?? pi.question(screen);
 
 export function press(screen: Screen, answer: Choice): Press | null {
   const form = formOn(screen);
-  // also where it is not drawn: what comes up is looked at before anything is chosen there
-  if (!form && input(screen) !== null) {
-    const folded = foldedOn(screen), one = Number(answer.options[0]) - 1;
-    if (answer.options.length === 0 ? !answer.text?.trim() : (answer.text && !answer.many) || (folded && answer.options.some((id) => !folded.asked.options.some((option) => option.id === id)))) return null;
-    // a number answers it where it stands, but tells nothing of an answer that is more than that: its form does
-    return folded?.low && !answer.many && one >= 0 && one < 9 && input(screen) === "empty" ? { at: "folded", key: String(one + 1), last: true } : { at: "folded", key: "alt+up" };
-  }
   if (!form) return pi.press(screen, answer);
   const { asked, ticks, cursor, own, left, page, columns } = form, { options } = answer, text = answer.text?.replace(/\s+/g, " ").trim();
   // its open line does not tell that it takes several
@@ -127,15 +84,38 @@ function cutOn(screen: Screen): { top: boolean; end: boolean } {
   const [end, top] = linesOf(screen).filter((line) => RULE.test(line)).reverse().map((line) => MORE.test(line));
   return { top: top === true, end: end === true };
 }
-/** What stands in its line, as far as it is in sight; null where that is not on the screen, or answers a question that waits above it. */
-export const typed = (screen: Screen): string | null => over(screen).some((line) => PENDING.test(line)) ? null : input(screen) && slot(screen).join("\n").slice(1).trim();
-/** The same, where that is all of it. */
-export const written = (screen: Screen): string | null => Object.values(cutOn(screen)).includes(true) ? null : typed(screen);
+/** Read a pasted reply back too, but never offer to replace an answer somebody has begun at the terminal. */
+export const typed = (screen: Screen): string | null => input(screen) && slot(screen).join("\n").slice(1).trim();
+export const written = (screen: Screen): string | null => Object.values(cutOn(screen)).includes(true) || asides(screen) ? null : typed(screen);
 
 /** OmO's line begins with `❯`. */
 export function input(screen: Screen): "empty" | "draft" | null {
   const inner = slot(screen);
-  return !(cutOn(screen).top || /^❯(?: |$)/.test(inner[0] ?? "")) || formOn(screen) || pi.question(screen) ? null : inner.join("").trim() === "❯" ? "empty" : "draft";
+  return !(cutOn(screen).top || /^❯(?: |$)/.test(inner[0] ?? "")) || question(screen) ? null : inner.join("").trim() === "❯" ? "empty" : "draft";
+}
+
+/** Over its line stands what it asked and goes on without, or ended its turn without. What was said begins a column in, also where it has these words. */
+const PENDING = /^\? (?:Question pending \((\d+) unanswered\)|(\d+) questions pending)(?: ·|$)/;
+/** What is above the box, excluding any lines of the draft itself. */
+function above(screen: Screen): string[] {
+  const lines = linesOf(screen), end = lines.findLastIndex((line) => RULE.test(line));
+  const start = lines.findLastIndex((line, at) => at < end && RULE.test(line));
+  return lines.slice(0, Math.max(start, 0));
+}
+export function asides(screen: Screen): number | null {
+  if (input(screen) === null) return null;
+  const [, unanswered, calls] = PENDING.exec(above(screen).findLast((line) => PENDING.test(line)) ?? "") ?? [];
+  return Number(unanswered ?? calls ?? 0);
+}
+
+/** Only the native invitation to type a reply frees a blocked pane. Its countdown can change during a paste. */
+export function replyTo(screen: Screen): string | null {
+  if (input(screen) === null) return null;
+  const lines = above(screen), at = lines.findLastIndex((line) => PENDING.test(line));
+  if (at < 0) return null;
+  const rows = lines.slice(at + 1), hint = rows.findLastIndex((line) => /^enter(?: or | to |$)/.test(line));
+  if (hint < 1 || !/^enter(?: or \S+)? to answer · \/answer · or just type your reply$/.test(joined(rows.slice(hint)))) return null;
+  return [lines[at]!.split(" ·")[0], ...rows.slice(0, hint)].join("\n");
 }
 
 /** The interrupt hint belongs to the rule above the prompt. A memory spinner below it is independent. */

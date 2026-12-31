@@ -20,6 +20,8 @@ export type Key = keyof typeof KEYS;
 const OVER_ALL: ReadonlySet<Key> = new Set(["waiting", "search", "face", "quote", "find"]);
 /** The list over the screen of a small window is no question: from there they lead on too. */
 const OVER_LIST: ReadonlySet<Key> = new Set(["begin", "settings", "list"]);
+/** They do something to the pane that is open, or to its tab: where that is of another PC they are not counted. */
+const OF_PANE: ReadonlySet<Key> = new Set(["face", "quote", "find", "mine", "write", "up", "down", "tabBefore", "tabAfter", "paneBefore", "paneAfter", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "reopen"]);
 /** They go on for as long as they are held. */
 const HELD: ReadonlySet<Key> = new Set(["up", "down", "tabBefore", "tabAfter", "paneBefore", "paneAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter"]);
 
@@ -132,9 +134,10 @@ export function onKey(event: KeyboardEvent): void {
   const at = location.pathname, run = (): void => {
     // what was meant for one pane is not done to the next, which the page may show since
     if (location.pathname !== at) return;
+    const isAway = OF_PANE.has(key) && document.querySelector("main[data-away], [data-away] [data-on]") !== null;
     acts.get(key)?.();
-    // one somebody chose for themselves
-    if (isOwn(key)) used("own_shortcut");
+    // held it is one press. And one somebody chose for themselves
+    if (!event.repeat && !isAway) used(`key_${key}`, ...isOwn(key) ? ["own_shortcut"] as const : []);
   };
   // in Chrome an input method may commit its open syllable right behind a 229 shortcut: moving focus first would double it into the new field
   if (waiting.length) waiting.push(run);

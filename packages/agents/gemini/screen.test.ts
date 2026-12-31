@@ -1,9 +1,10 @@
 import { expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { UNREADABLE } from "../screen.ts";
+import { hasRow } from "./commands.ts";
 import { runs } from "./models.ts";
-import { covers, input, leaves, press, question, queued, steady, stop, unsaid, WORKS, written } from "./screen.ts";
+import { covers, input, leaves, press, question, queued, steady, stop, takes, unsaid, WORKS, written } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/0.74.1-${name}.ansi`, import.meta.url), "utf8");
 const option = (...ids: string[]): Choice => ({ options: ids, text: null });
@@ -123,4 +124,15 @@ it("tells its model by the last word under its line", () => {
   expect(runs(recorded("first"), { model: { id: "gemini-3.8-flash", name: "gemini-3.8-flash" }, context: { used: 9, window: 10 } })).toEqual({ model: { id: "auto", name: "Auto" }, context: { used: 9, window: 10 } });
   expect(runs(recorded("minimal-draft"), null)).toEqual({});
   expect(runs(recorded("first").replaceAll("Auto", "gemini-2.5-pro"), null)).toEqual({ model: { id: "gemini-2.5-pro", name: "gemini-2.5-pro" } });
+});
+
+it("tells which command its open list has chosen, by the ground of that row, and leaves alone what it has by any name", async () => {
+  for (const file of readdirSync(new URL("recordings", import.meta.url)).filter((name) => name.endsWith(".ansi"))) expect([file, takes(readFileSync(new URL(`recordings/${file}`, import.meta.url), "utf8"), "cl", false)]).toEqual([file, file === "0.74.1-slash.ansi" ? 1 : null]);
+  const open = recorded("slash"), ground = "\x1b[48;2;62;74;66m", other = "\x1b[38;2;92;99;112mcompress";
+  // somebody's arrow may have chosen another one; without colours it is the first
+  const moved = open.replaceAll(ground, "").replace(other, () => ground + other);
+  expect([open, Bun.stripANSI(open), moved].map((screen) => ["clear", "compress", "clean"].map((name) => takes(screen, name, false)))).toEqual([[1, 0, 0], [1, 0, 0], [0, 1, 0]]);
+  const running = { folder: "/none", processes: [], session: null };
+  expect(await Promise.all(["compact", "exit", "Model", "summ", "nobodys"].map((name) => hasRow(name, running, true)))).toEqual(["own", "own", "own", "own", null]);
+  expect([takes(open, "exit", true), takes(open, "home/me/plan.pdf", false)]).toEqual([null, null]);
 });

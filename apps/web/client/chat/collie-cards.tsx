@@ -1,6 +1,7 @@
 import { Bookmark, ChevronDown, SquareCheck } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Detail, Entry } from "../../../../packages/wire/v1.ts";
+import { use } from "../used.ts";
 import { language } from "../words.ts";
 import type { ChatReader } from "./reader.ts";
 
@@ -27,7 +28,7 @@ export function notedBy({ given, answer }: Pick<Detail, "given" | "answer">): { 
 const SIGN = "grid size-8.5 flex-none place-items-center rounded-md bg-key";
 /** On a phone it has the room of two lines below its title from the beginning, as they may come late. */
 function Card({ sign, title, under, word, open, onOpen }: { sign: ReactNode; title: string; /** Null for no such line; one that is still to come has its room. */ under: string | null; word: string; open: boolean; onOpen: () => void }) {
-  return <button type="button" aria-expanded={open} onClick={onOpen} className={`my-1.5 flex w-full items-center gap-3 rounded-lg bg-raised px-3 py-2.5 text-left hover:bg-row-hover ${under === null ? "" : "max-wide:min-h-19"}`}>
+  return <button type="button" {...use("chat_unfold_work")} aria-expanded={open} onClick={onOpen} className={`my-1.5 flex w-full items-center gap-3 rounded-lg bg-raised px-3 py-2.5 text-left hover:bg-row-hover ${under === null ? "" : "max-wide:min-h-19"}`}>
     {sign}
     <span className="min-w-0 flex-1"><b className="line-clamp-2 text-sm font-semibold wrap-anywhere text-strong">{title}</b>{under !== null && <small className="line-clamp-1 text-xs wrap-anywhere text-dim max-wide:line-clamp-2">{under}</small>}</span>
     <span className="flex flex-none items-center gap-1 text-xs text-dim">{word}<ChevronDown size={14} className={open ? "rotate-180" : ""} /></span>

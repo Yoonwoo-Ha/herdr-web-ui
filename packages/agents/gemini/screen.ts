@@ -1,5 +1,5 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
-import { asProse, type Cell, cells, dedented, joined, linesOf, numbered, paragraphs, placed, type Row, SENDS, showsText, UNREADABLE, unsaidUnder } from "../screen.ts";
+import { asProse, type Cell, cells, dedented, isNamed, joined, linesOf, numbered, paragraphs, placed, type Row, SENDS, showsText, UNREADABLE, unsaidUnder } from "../screen.ts";
 
 const TOP = /^ ?╭─+╮$/, END = /^ ?╰─+╯$/;
 /** What may stand under a dialog. */
@@ -167,6 +167,7 @@ function plan({ rows, raw, columns }: Box): Dialog | null {
   };
 }
 
+const READS = "It may read them for as long as it runs";
 /** A box with room at its top: about a folder it does not know, and files that a message names outside of it: its yes to these counts until it ends, which it does not say. */
 function access({ rows, columns }: Box): Dialog | null {
   const inner = dedented(rows.filter(Boolean)).split("\n"), body = rows.map((line) => line ? inner.shift()! : ""), foot = body.findLastIndex((line) => line.startsWith("Enter to select")), list = listIn(body, foot < 0 ? body.length : foot);
@@ -174,7 +175,7 @@ function access({ rows, columns }: Box): Dialog | null {
   const [first, ...rest] = paragraphs(body.slice(0, list.from)), title = joined(first ?? [], columns), options = list.rows.map(({ label, more }, at) => ({ id: id(at), label: joined([label, ...more]), detail: null })), on = { ...PLAIN, cursor: list.cursor };
   if (title === "Do you trust the files in this folder?") return { ...on, asked: { text: title, about: prose(rest.flatMap((part) => [...part, ""]), columns) || null, many: false, write: false, options } };
   const asks = joined(rest.at(-1) ?? [], columns);
-  return /^The following files are outside your workspace:$/.test(title) && /^Do you want to allow this read\?$/.test(asks) ? { ...on, asked: { text: asks, about: [title, ...rest.slice(0, -1).map((part) => prose(part, columns))].join("\n\n"), many: false, write: false, options: options.map((one) => one.label === "Yes" ? { ...one, detail: "It may read them for as long as it runs" } : one) } } : null;
+  return /^The following files are outside your workspace:$/.test(title) && /^Do you want to allow this read\?$/.test(asks) ? { ...on, asked: { text: asks, ours: [READS], about: [title, ...rest.slice(0, -1).map((part) => prose(part, columns))].join("\n\n"), many: false, write: false, options: options.map((one) => one.label === "Yes" ? { ...one, detail: READS } : one) } } : null;
 }
 
 function dialogOn(screen: Screen): Dialog | null {
@@ -279,6 +280,12 @@ export function queued(screen: Screen): number {
   return from < 0 ? 0 : those.reduce((sum, line) => sum + Number(/^ {4}\.\.\. \(\+(\d+) more\)$/.exec(line)?.[1] ?? 1), 0);
 }
 
+/** `Agent.takes`. The chosen row alone has a ground. One that it has by any name runs by that, whatever row is chosen: the list shows its first name only. A path opens none, but a foot of somebody's own may look like one. */
+export function takes(screen: Screen, name: string, isWhole: boolean): number | null {
+  if (isWhole || name.includes("/") || !covers(screen)) return null;
+  const rows = screen.split(/\r?\n/).slice(linesOf(screen).findLastIndex((line) => /^▀{8,}$/.test(line)) + 1).map(cells), chosen = rows.find((row) => row.some(({ char, back }) => char.trim() && back)) ?? rows[0]!;
+  return Number(isNamed(/^ *(\S*)/.exec(chosen.map(({ char }) => char).join(""))![1]!, name, false));
+}
 /** Whether a list stands under its line, which takes the key that stops it first. */
 export const covers = (screen: Screen): boolean => { const lines = linesOf(screen), end = lines.findLastIndex((line) => /^▀{8,}$/.test(line)); return end >= 0 && /^ \S.* {2,}\S/.test(lines[end + 1] ?? "") && !/^ workspace /.test(lines[end + 1]!); };
 

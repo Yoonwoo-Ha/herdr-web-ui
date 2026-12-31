@@ -1,3 +1,5 @@
+import type { Setting } from "../../../packages/wire/counted.ts";
+import type { SharedPreferenceKey } from "../../../packages/wire/preferences.ts";
 import { ONE_SIDED } from "./one-sided.ts";
 import palettesAt from "./palettes.css?url";
 import { recall, remember } from "./remember.ts";
@@ -153,8 +155,10 @@ let writer: ((name: string, value: unknown, pc?: { address: string; watch: boole
 export function onSet(fn: typeof writer, pc?: typeof pcHook): void { writer = fn; pcHook = pc; }
 export const followPc = (pc: { address: string; watch: boolean; connection: string }): void => pcHook?.(pc);
 
+/** What becomes of each is counted: one that a device has for itself and that stands in no list of counted.ts does not compile. `alertFilters` is several. */
+export type SettingName = Setting | SharedPreferenceKey | "alertFilters";
 /** Keeps one setting where both clients read it, applies it at once, and tells the PC where it is shared. */
-export function set(name: string, value: unknown, pc?: { address: string; watch: boolean }): void {
+export function set(name: SettingName, value: unknown, pc?: { address: string; watch: boolean }): void {
   if (writer) writer(name, value, pc);
   else void import("./settings-sync.ts").then(({ write }) => write(name, value, pc));
 }

@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import type { Token, Tokens } from "marked";
 import { type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { use } from "../used.ts";
 import { language, t } from "../words.ts";
 import { copy } from "../copy.ts";
 import { Rests } from "../parts.tsx";
@@ -43,7 +44,7 @@ function Take({ label, words, done, sign = true, children }: { label: string; wo
     const timer = setTimeout(() => setCopied(false), 1_500);
     return () => clearTimeout(timer);
   }, [copied]);
-  return <button type="button" className="flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 hover:bg-hover hover:text-strong touch:min-h-11 touch:min-w-11" aria-label={copied ? t.copied : label} title={label}
+  return <button type="button" {...use("chat_copy_message")} className="flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 hover:bg-hover hover:text-strong touch:min-h-11 touch:min-w-11" aria-label={copied ? t.copied : label} title={label}
     onClick={() => { void copy(words()).then((ok) => { setCopied(ok); done(ok); }); }}><Sign size={13} className={`${copied ? "text-done" : ""} ${sign || copied ? "" : "touch:block hidden"}`} />{children}</button>;
 }
 

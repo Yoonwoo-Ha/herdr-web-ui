@@ -283,7 +283,7 @@ export const Viewing = z.object({ view: z.boolean(), draft: z.optional(z.literal
 export type Viewing = z.infer<typeof Viewing>;
 
 /** GET /v1/panes/:pane/commands: what the agent does for a message that starts with `/`, or this `sign`, and one of these names; or has it anywhere, where it counts `inside`. */
-const Command = z.object({ name: z.string(), about: z.string(), sign: z.optional(z.literal("$")), inside: z.optional(z.literal(true)) });
+const Command = z.object({ name: z.string(), about: z.string(), sign: z.optional(z.enum(["$", "@"])), inside: z.optional(z.literal(true)) });
 export const Commands = z.object({ commands: z.pipe(z.array(z.unknown()), z.transform((commands) => known(Command, commands))) });
 export type Commands = z.infer<typeof Commands>;
 
@@ -959,7 +959,8 @@ export type Alert = z.infer<typeof Alert>;
  *
  * POST /v1/alerts/opened: somebody tapped an alert that was sent under this `since`. One without it is not told.
  */
-export const Told = z.object({ opened: z.optional(z.string()), used: z.optional(z.array(z.string()).check(z.maxLength(100))), shown: z.optional(z.array(z.string()).check(z.maxLength(100))), since: z.optional(z.number()), seen: z.optional(z.number()), off: z.optional(z.literal(true)) });
+export const Told = z.object({ opened: z.optional(z.string()), used: z.optional(z.array(z.string()).check(z.maxLength(100))), shown: z.optional(z.array(z.string()).check(z.maxLength(100))), since: z.optional(z.number()), seen: z.optional(z.number()), off: z.optional(z.literal(true)),
+  /** The settings of this device that are not as they came, by a key of its own, and by which list of them (counted.ts). */ settings: z.optional(z.object({ list: z.number(), device: z.string().check(z.maxLength(64)), changed: z.record(z.string(), z.nullable(z.string())) })) });
 export type Told = z.infer<typeof Told>;
 export const Tapped = z.object({ since: z.number() });
 export const Counting = z.object({ untold: z.boolean(), since: z.nullable(z.number()) });

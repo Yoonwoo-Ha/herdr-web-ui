@@ -1,5 +1,5 @@
 import { dirname, isAbsolute, join } from "node:path";
-import type { Command, Running } from "../agent.ts";
+import type { Agent, Command, Running } from "../agent.ts";
 import { inside, listed, own, skillAt } from "../commands.ts";
 import { configs, homedir, run } from "../homes.ts";
 import { homes } from "./records.ts";
@@ -37,3 +37,5 @@ async function skills(folder: string, running: Pick<Running, "processes">): Prom
 }
 
 export const commands = async (folder: string, processes: Running["processes"] = []): Promise<Command[]> => listed(own(OWN), await skills(folder, { processes }));
+/** `Agent.hasRow`. For its skills it would have to be asked each time. */
+export const hasRow: NonNullable<Agent["hasRow"]> = async (name) => Object.hasOwn(OWN, name.toLowerCase()) ? "own" : null;

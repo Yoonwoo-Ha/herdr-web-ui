@@ -220,20 +220,6 @@ it("types neither a message nor a change of the model where it goes to another c
   } finally { list.mockRestore(); }
 }));
 
-it("tells the questions of an OmO that wait for an answer, however long ago they were asked, and none that ended in another way", () => withTempDir("next-asks-", async (folder) => {
-  const path = join(folder, "a.jsonl"), entry = (type: string, more: object): object => ({ type, id: crypto.randomUUID(), ...more }), message = (message: object): object => entry("message", { message });
-  const asks = (id: string, waitForAnswer = false, isError = false): object[] => [
-    message({ role: "assistant", content: [{ type: "toolCall", id, name: "ask_user_question", arguments: { questions: [{ header: id, question: "Which one?" }], waitForAnswer } }] }),
-    ...waitForAnswer ? [] : [message({ role: "toolResult", toolCallId: id, isError, ...!isError && { details: { accepted: true, status: "pending" } } })],
-  ];
-  const open = (...entries: object[]) => { writeFileSync(path, entries.map((one) => `${JSON.stringify(one)}\n`).join("")); return proving({} as Runtime).asks!("omo", path).map(({ given, waits }) => [(given as { questions: { header: string }[] }).questions[0]!.header, waits]); };
-  const says = Array.from({ length: 200 }, () => message({ role: "assistant", content: [{ type: "text", text: "x".repeat(9_000) }] }));
-  expect(open(...asks("first"), ...says, ...asks("second"), ...asks("third", true))).toEqual([["first", false], ["second", false], ["third", true]]);
-  const cancelled = entry("custom", { customType: "ask-user:settlement", data: { requestId: "cancelled", status: "cancelled" } }), answer = message({ role: "user", content: [{ type: "text", text: "[Answer to question answered]\nanswered: Yes" }] });
-  expect(open(...asks("first"), ...asks("cancelled"), cancelled, ...asks("refused", false, true), ...asks("answered"), answer)).toEqual([["first", false]]);
-  expect(proving({} as Runtime).asks!("pi", path)).toEqual([]);
-}));
-
 it("knows two conversations apart in which nobody has said anything yet, and keeps their names once somebody has", inHome(async (home) => {
   let looks = 0, leaves = Infinity, wrong = "";
   const to = (id: string): void => { rmSync(join(dir, "session-holders"), { recursive: true }); holdSession(dir, id, process.pid, process.cwd()); };

@@ -102,5 +102,8 @@ the top of [scripts/send-conformance.ts](scripts/send-conformance.ts). Native Wi
   Use [contract tests](apps/host/api.contract.test.ts) for live endpoints.
 - Plan [stored-format changes](docs/development.md#stored-format-changes) so a rollback works.
 - Check [theme contrast](apps/web/client/themes.test.ts) before adding a built-in palette.
+- Give a new button, menu entry, field or shortcut a name in [counted.ts](packages/wire/counted.ts), and a new setting
+  its line there: by them the anonymous counts say whether anybody needs it.
+  [This check](scripts/counted-controls.test.ts) refuses one without.
 - For a change users will notice, add a [changelog fragment](changelog.d/README.md). Leave
   version bumps and changelog assembly for [release](docs/development.md#releasing).

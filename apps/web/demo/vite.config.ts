@@ -18,7 +18,7 @@ export default mergeConfig(client, defineConfig({
     name: "demo", enforce: "pre",
     // Nothing observes or counts a press. Even the early script that chooses the theme sees only this visit.
     load: { filter: { id: /\/apps\/web\/client\/(?:used\.ts|count\.tsx)$/ }, handler: () =>
-      "export const used = () => {}, wasShown = used, use = () => ({}), shows = use, viewed = () => [];" },
+      "export const used = () => {}, usedAt = used, usedIn = used, pressed = used, wasShown = used, use = () => ({}), shows = use, awayAt = use, useWhose = use, viewed = () => [], isAwayIn = () => false, Whose = ({ children }) => children;" },
     transform: { filter: { id: /\/apps\/web\/client\/main\.tsx$/ }, handler: (code) => `import "../demo/visit.ts";\n${code}` },
   }, {
     name: "demo-page",

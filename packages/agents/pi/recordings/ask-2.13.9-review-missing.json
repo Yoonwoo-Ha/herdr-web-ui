@@ -1,0 +1,19 @@
+{
+ "question": {
+  "text": "Submit these answers?",
+  "sends": true,
+  "many": false,
+  "write": false,
+  "about": "⚠ Answer remaining questions before submitting: 单元格内容, 输出类型",
+  "back": "left",
+  "options": [
+   {
+    "id": "1",
+    "label": "Submit answers",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

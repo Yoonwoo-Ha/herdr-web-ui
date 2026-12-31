@@ -47,8 +47,9 @@ export function LinkTip() {
     changes.observe(document.body, { childList: true, characterData: true, attributes: true, attributeFilter: ["data-to"], subtree: true });
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
-      // it closes this and stops no agent
+      // it closes this and stops no agent; in a terminal, and in a field of one line as for a name, it is that one's as well
       tell(null);
+      if ((event.target as Element).closest(".terminal, input")) return;
       event.preventDefault();
       event.stopPropagation();
     }, { capture: true, signal: over.signal });

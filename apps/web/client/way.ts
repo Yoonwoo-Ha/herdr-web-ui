@@ -1,5 +1,6 @@
 import { TODAY } from "../../../packages/wire/first.ts";
 import type { Entity } from "../../../packages/wire/v1.ts";
+import { inTray } from "./desktop.ts";
 import { inItsPlace, overSocket, withRoom } from "./over-socket.ts";
 
 /**
@@ -198,9 +199,9 @@ export async function styleIn(file: string): Promise<string> {
   if (!answer.ok || !answer.headers.get("content-type")?.includes("text/css")) throw new Error(`${file}: ${answer.status}`);
   return answer.text();
 }
-/** What is done is counted by how wide the window is (`Told` in packages/wire/v1.ts), and as today's client measures it. */
+/** What is done is counted by how wide the window is (`Told` in packages/wire/v1.ts), and as today's client measures it. The small window of the desktop app goes with the large one. */
 export const NARROW = "(max-width: 640px)";
-export const width = (): "narrow" | "wide" => matchMedia(NARROW).matches ? "narrow" : "wide";
+export const width = (): "narrow" | "wide" => !inTray && matchMedia(NARROW).matches ? "narrow" : "wide";
 
 export const reloadLanguage = way.reloadLanguage ?? (() => location.reload());
 

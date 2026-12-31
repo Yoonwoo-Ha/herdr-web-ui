@@ -23,6 +23,7 @@ import { SshTrouble } from "./settings-ssh.tsx";
 import { ssh } from "./ssh-words.ts";
 import { Sure } from "./sure.tsx";
 import { letOut } from "./let-out.ts";
+import { use } from "./used.ts";
 import { ACCOUNT, fetch, HOME, isReached, isRelayed } from "./way.ts";
 import { lasted, since } from "./times.ts";
 import { language, t } from "./words.ts";
@@ -74,10 +75,10 @@ const LINK = "inline-flex min-h-6.5 flex-none items-center gap-0.5 text-xs font-
 function accountLook({ kind, data, error }: AccountOf, anew: () => void): ReactNode {
   const by = data?.account ? data.account_provider : undefined, needs = data?.account && (data.pc_add_required || data.account_gone || data.waiting_for_add);
   const cell = (value: string, more?: ReactNode, title?: string): ReactNode => <Cell icon={<ProviderIcon of={by} size={13} />} label={dw.account.title} value={needs ? <span className="text-notice">{value}</span> : value} title={title}>{more}</Cell>;
-  const leads = (name: string, text: string): ReactNode => <a className={LINK} href={ACCOUNT} aria-label={name}>{text}<ChevronRight size={13} aria-hidden="true" /></a>;
+  const leads = (name: string, text: string): ReactNode => <a {...use("devices_account")} className={LINK} href={ACCOUNT} aria-label={name}>{text}<ChevronRight size={13} aria-hidden="true" /></a>;
   if (kind === "loading") return cell("…");
   if (kind === "watches") return cell(dw.account.viewOnly, undefined, dw.account.watchNote);
-  if (kind === "error") return <div role="alert" className="flex min-w-0 items-center gap-2 px-3 py-2"><p className="min-w-0 flex-1 text-xs text-blocked wrap-anywhere">{error ?? dw.account.loadFailed}</p><button type="button" className={SMALL} aria-label={dw.github.retry} title={dw.github.retry} onClick={anew}><RotateCw size={14} aria-hidden="true" /></button></div>;
+  if (kind === "error") return <div role="alert" className="flex min-w-0 items-center gap-2 px-3 py-2"><p className="min-w-0 flex-1 text-xs text-blocked wrap-anywhere">{error ?? dw.account.loadFailed}</p><button type="button" {...use("trouble_again")} className={SMALL} aria-label={dw.github.retry} title={dw.github.retry} onClick={anew}><RotateCw size={14} aria-hidden="true" /></button></div>;
   if (!data?.account) return cell(dw.account.signedOut, leads(dw.account.signIn, dw.account.short));
   return cell(needs ? dw.account.attention : by ? dw.account.providers[by] ?? by : dw.account.signedIn, leads(dw.account.manage, dw.account.manageShort));
 }
@@ -414,7 +415,7 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
             <span className="grid size-10 flex-none place-items-center rounded-md bg-accent-soft text-accent" aria-hidden="true"><Server size={20} /></span>
             <div className="min-w-0"><p className="flex flex-wrap items-center gap-x-2 text-base font-semibold text-strong"><span className="min-w-0 wrap-anywhere">{own.name || t.host}</span><Badge tone="accent">{dw.devices.thisPc}</Badge></p>{ownRuntime && <p className="font-mono text-xs text-dim">{ownRuntime}</p>}</div>
           </div>
-          {!watchOnly && <button type="button" className={BTN_PRIMARY} disabled={!ownLive} onClick={() => connect("device")}><Plus size={15} aria-hidden="true" />{dw.devices.addConnection}</button>}
+          {!watchOnly && <button type="button" {...use("devices_connect")} className={BTN_PRIMARY} disabled={!ownLive} onClick={() => connect("device")}><Plus size={15} aria-hidden="true" />{dw.devices.addConnection}</button>}
         </div>
         {watchOnly && <p className="px-4 pb-3 text-xs text-dim">{dw.devices.onPc}</p>}
       </Found>
@@ -425,8 +426,8 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
           </Cell></div>
           <div className={`${CELL} flex-[1.5] basis-48`}><Cell look="h-full" icon={<Dot look={address ? "bg-done" : "border border-dim"} />} label={address && !/\.ts\.net$/.test(hostOf(address)) ? dw.devices.address : "Tailscale"} title={address ?? undefined}
             value={address ? <span className="font-mono text-xs font-normal">{hostOf(address)}</span> : access === undefined && ownLive ? "…" : dw.devices.notSetUp}>
-            {address ? <button type="button" className={SMALL} aria-label={copied ? dw.devices.copied : dw.devices.copyAddress} title={copied ? dw.devices.copied : dw.devices.copyAddress} onClick={() => void copy(address).then(setCopied)}>{copied ? <Check size={14} className="text-done" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
-              : !watchOnly && ownLive && relayDirect && isStep(access) && <button type="button" className={LINK} onClick={() => connect("tailscale")}>{dw.devices.setUp}<ChevronRight size={13} aria-hidden="true" /></button>}
+            {address ? <button type="button" {...use("devices_copy_address")} className={SMALL} aria-label={copied ? dw.devices.copied : dw.devices.copyAddress} title={copied ? dw.devices.copied : dw.devices.copyAddress} onClick={() => void copy(address).then(setCopied)}>{copied ? <Check size={14} className="text-done" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
+              : !watchOnly && ownLive && relayDirect && isStep(access) && <button type="button" {...use("devices_tailscale")} className={LINK} onClick={() => connect("tailscale")}>{dw.devices.setUp}<ChevronRight size={13} aria-hidden="true" /></button>}
           </Cell></div>
           <div className={`${CELL} flex-1 basis-40`}><AccountCell account={watchOnly ? { kind: "watches" } : account} anew={() => void loadAccount()} /></div>
         </div></div>
@@ -435,10 +436,10 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
       </Found>
     </Card>
 
-    <Card title={dw.devices.devicesTitle} count={devices?.length} tools={canCheck && <button type="button" className={TOOL} disabled={checking} aria-busy={checking} aria-label={dw.devices.checkNow} title={checking ? dw.devices.checking : dw.devices.checkNow} onClick={() => void loadDevices(true)}><RefreshCw size={15} className={`text-dim ${checking ? "animate-spin" : ""}`} aria-hidden="true" /></button>}>
+    <Card title={dw.devices.devicesTitle} count={devices?.length} tools={canCheck && <button type="button" {...use("devices_check")} className={TOOL} disabled={checking} aria-busy={checking} aria-label={dw.devices.checkNow} title={checking ? dw.devices.checking : dw.devices.checkNow} onClick={() => void loadDevices(true)}><RefreshCw size={15} className={`text-dim ${checking ? "animate-spin" : ""}`} aria-hidden="true" /></button>}>
       {devError && <AlertBox message={devError} retryLabel={dw.github.retry} onRetry={() => void loadDevices()} />}
       {pairedNote && !connectOpen && <p role="status" className="px-4 py-2.5 text-xs text-done">{pairedNote}</p>}
-      {openGate && !watchOnly && ownLive && <Row label={dw.devices.thisDeviceUnpaired} note={dw.devices.openGateNote}><button type="button" className={BTN} disabled={pairingSelf} onClick={() => void pairThisBrowser()}>{pairingSelf ? dw.devices.pairingSelf : dw.devices.pairSelf}</button></Row>}
+      {openGate && !watchOnly && ownLive && <Row label={dw.devices.thisDeviceUnpaired} note={dw.devices.openGateNote}><button type="button" {...use("connect_pair_self")} className={BTN} disabled={pairingSelf} onClick={() => void pairThisBrowser()}>{pairingSelf ? dw.devices.pairingSelf : dw.devices.pairSelf}</button></Row>}
       {devices === null ? <p role="status" className="px-4 py-3 text-xs text-dim">{dw.devices.loading}</p>
         : devices.length === 0 ? (!openGate && <p className="px-4 py-3 text-xs text-dim">{dw.devices.none}</p>)
         : [...devices].sort((a, b) => Number(b.current) - Number(a.current)).map((d) => {
@@ -447,7 +448,7 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
             <form key={d.id} className="flex flex-col gap-1.5 px-4 py-2.5" onSubmit={(e) => { e.preventDefault(); void saveDeviceName(); }}>
               <div className="flex items-center gap-1.5">
                 <input className={`${INPUT} flex-1`} value={renamingDev.label} maxLength={48} autoFocus disabled={renamingDev.busy} aria-label={dw.devices.deviceName} onChange={(e) => setRenamingDev({ ...renamingDev, label: e.target.value, error: null })} />
-                <button type="submit" className={TOOL} disabled={renamingDev.busy || !renamingDev.label.trim()} aria-label={dw.devices.saveName}><Check size={16} aria-hidden="true" /></button>
+                <button type="submit" {...use("devices_rename")} className={TOOL} disabled={renamingDev.busy || !renamingDev.label.trim()} aria-label={dw.devices.saveName}><Check size={16} aria-hidden="true" /></button>
                 <button type="button" className={TOOL} disabled={renamingDev.busy} aria-label={t.cancel} onClick={() => setRenamingDev(null)}><X size={16} aria-hidden="true" /></button>
               </div>
               {renamingDev.error && <p role="alert" className="text-xs text-blocked">{renamingDev.error}</p>}
@@ -456,15 +457,15 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
             <Item key={d.id} icon={icon} name={name} badges={<>{d.current && <Badge tone="accent">{dw.devices.current}</Badge>}{d.through_account && <Badge>{dw.devices.throughAccount}</Badge>}</>}
               note={<><p className="flex items-center gap-1.5">{(d.current || d.connection) && !watchOnly && <Dot look="bg-done" />}<span className="min-w-0">{deviceLine(d, watchOnly, now)}</span></p>{d.not_me_waiting && <p className="text-blocked">{dw.devices.notMe}</p>}</>}>
               {!watchOnly && ownLive && <Acts name={name} choices={[
-                { icon: Pencil, label: dw.devices.renamePc, act: () => setRenamingDev({ id: d.id, label: d.label, busy: false, error: null }) },
-                { icon: Trash2, label: dw.devices.removeDeviceConfirm, ends: true, part: "", act: () => askRemoval(d) },
+                { icon: Pencil, label: dw.devices.renamePc, uses: "devices_rename", act: () => setRenamingDev({ id: d.id, label: d.label, busy: false, error: null }) },
+                { icon: Trash2, label: dw.devices.removeDeviceConfirm, uses: "devices_remove", ends: true, part: "", act: () => askRemoval(d) },
               ]} />}
             </Item>
           );
         })}
     </Card>
 
-    {(others.length > 0 || !watchOnly) && <Card title={dw.devices.othersTitle} count={others.length} tools={!watchOnly && <button type="button" className="inline-flex min-h-8.5 items-center gap-1 rounded-md px-2 text-sm font-medium text-accent hover:bg-hover disabled:opacity-50 touch:min-h-11" disabled={!ownLive} onClick={() => connect("pc")}><Plus size={15} aria-hidden="true" />{dw.devices.add}</button>}>
+    {(others.length > 0 || !watchOnly) && <Card title={dw.devices.othersTitle} count={others.length} tools={!watchOnly && <button type="button" {...use("devices_add_pc")} className="inline-flex min-h-8.5 items-center gap-1 rounded-md px-2 text-sm font-medium text-accent hover:bg-hover disabled:opacity-50 touch:min-h-11" disabled={!ownLive} onClick={() => connect("pc")}><Plus size={15} aria-hidden="true" />{dw.devices.add}</button>}>
       {pcError && <AlertBox message={pcError.message} retryLabel={dw.github.retry} disabled={pcBusy !== null} onRetry={pcError.retry} />}
       {damaged && !watchOnly && <p role="status" className="px-4 py-2.5 text-xs text-notice wrap-anywhere">{damaged}</p>}
       {others.length === 0 && <p className="px-4 py-3 text-xs text-dim">{dw.devices.noOthers}</p>}
@@ -474,14 +475,14 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
         return (
           <Item key={pc.address} icon={pc.way === "ssh" ? SquareTerminal : Laptop} name={pc.name} quiet={away} badges={way && <Badge>{way}</Badge>}
             note={<><p className="flex items-center gap-1.5">{tried ? <LoaderCircle size={11} className="flex-none animate-spin text-accent" aria-hidden="true" /> : <Dot look={live ? "bg-done" : "border border-dim"} />}<span className="min-w-0">{[pc.cut ? dw.devices.disconnected : tried && pc.connection !== "connecting" ? dw.devices.reconnecting : t.connection[live ? "live" : pc.connection], rt].filter(Boolean).join(" · ")}</span></p>
-              {!live && !pc.cut && pc.way === "ssh" && pc.why && <div className="flex flex-col items-start gap-2 pt-1.5"><SshTrouble why={pc.why} command={pc.command} />{kept && <button type="button" className={BTN} disabled={busy} onClick={() => void mutatePc(pc, "PATCH", { enabled: true }, true)}><RefreshCw size={14} aria-hidden="true" />{ssh.again}</button>}</div>}</>}>
-            {pc.cut && kept ? <button type="button" className={BTN} disabled={busy} aria-label={`${dw.devices.reconnect} ${pc.name}`} onClick={() => void mutatePc(pc, "PATCH", { enabled: true }, true)}>{dw.devices.reconnect}</button>
-              : <button type="button" aria-pressed={shown} aria-label={dw.devices.showPcInSidebar(pc.name)} title={dw.devices.showPcInSidebar(pc.name)} disabled={last} onClick={() => toggleSidebarPc(pc, !shown)} className="inline-flex min-h-6.5 items-center justify-center gap-1 rounded-full bg-key px-2.5 sheet:bg-transparent touch:min-w-11 text-xs text-dim hover:text-strong disabled:opacity-60 touch:min-h-11">{shown ? <Eye size={13} className="flex-none text-accent" aria-hidden="true" /> : <EyeOff size={13} className="flex-none" aria-hidden="true" />}<span className={`sheet:hidden ${shown ? "" : "line-through"}`}>{dw.devices.sidebar}</span></button>}
+              {!live && !pc.cut && pc.way === "ssh" && pc.why && <div className="flex flex-col items-start gap-2 pt-1.5"><SshTrouble why={pc.why} command={pc.command} />{kept && <button type="button" {...use("devices_reconnect")} className={BTN} disabled={busy} onClick={() => void mutatePc(pc, "PATCH", { enabled: true }, true)}><RefreshCw size={14} aria-hidden="true" />{ssh.again}</button>}</div>}</>}>
+            {pc.cut && kept ? <button type="button" {...use("devices_reconnect")} className={BTN} disabled={busy} aria-label={`${dw.devices.reconnect} ${pc.name}`} onClick={() => void mutatePc(pc, "PATCH", { enabled: true }, true)}>{dw.devices.reconnect}</button>
+              : <button type="button" {...use("devices_show_pc")} aria-pressed={shown} aria-label={dw.devices.showPcInSidebar(pc.name)} title={dw.devices.showPcInSidebar(pc.name)} disabled={last} onClick={() => toggleSidebarPc(pc, !shown)} className="inline-flex min-h-6.5 items-center justify-center gap-1 rounded-full bg-key px-2.5 sheet:bg-transparent touch:min-w-11 text-xs text-dim hover:text-strong disabled:opacity-60 touch:min-h-11">{shown ? <Eye size={13} className="flex-none text-accent" aria-hidden="true" /> : <EyeOff size={13} className="flex-none" aria-hidden="true" />}<span className={`sheet:hidden ${shown ? "" : "line-through"}`}>{dw.devices.sidebar}</span></button>}
             {kept ? <Acts name={pc.name} choices={[
-              { icon: Pencil, label: dw.devices.renamePc, off: busy, act: () => setRenamingPc(pc) },
-              ...pc.cut ? [] : [{ icon: Unplug, label: dw.devices.disconnect, off: busy, act: () => void mutatePc(pc, "PATCH", { enabled: false }, true) }],
-              { icon: Trash2, label: dw.devices.removePc, off: busy, ends: true, part: "", act: () => setConfirm({ kind: "pc", pc, busy: false, error: null }) },
-            ]} /> : pc.way === "hc" && !watchOnly && <Acts name={pc.name} head={dw.devices.hcNote} choices={[{ icon: Pencil, label: dw.devices.renamePc, off: true }, { icon: Trash2, label: dw.devices.removePc, off: true }]} />}
+              { icon: Pencil, label: dw.devices.renamePc, uses: "pc_rename", off: busy, act: () => setRenamingPc(pc) },
+              ...pc.cut ? [] : [{ icon: Unplug, label: dw.devices.disconnect, uses: "pc_disconnect" as const, off: busy, act: () => void mutatePc(pc, "PATCH", { enabled: false }, true) }],
+              { icon: Trash2, label: dw.devices.removePc, uses: "pc_remove", off: busy, ends: true, part: "", act: () => setConfirm({ kind: "pc", pc, busy: false, error: null }) },
+            ]} /> : pc.way === "hc" && !watchOnly && <Acts name={pc.name} head={dw.devices.hcNote} choices={[{ icon: Pencil, label: dw.devices.renamePc, uses: null, off: true }, { icon: Trash2, label: dw.devices.removePc, uses: null, off: true }]} />}
           </Item>
         );
       })}
@@ -502,9 +503,9 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
       <Card group="devices-more" title={dw.devices.devicesAndAccess}>
         {relay?.direct !== undefined && relay.phase !== "off" && <Row label={dw.devices.directConnection} note={relay.direct.on ? dw.devices.directOn : dw.devices.directOff}>{!watchOnly && relayDirect && ownLive && <Toggle label={dw.devices.directConnection} checked={relay.direct.on} disabled={relayBusy} onChange={(v) => void relayAction("direct", { on: v })} />}</Row>}
         {revokedAllNote && <p role="status" className="px-4 py-2 text-xs text-done">{dw.devices.revokeAllDone}</p>}
-        {devices !== null && devices.some((d) => !d.through_account) && <Row label={dw.devices.revokeAll} note={revokeAllLocal ? dw.devices.revokeAllLocalOnly : dw.devices.revokeAllDesc}>{!watchOnly && !revokeAllLocal && ownLive && <button type="button" className={BTN} onClick={() => setConfirm({ kind: "revokeAll", busy: false, error: null })}>{dw.devices.revokeAllBtn}</button>}</Row>}
+        {devices !== null && devices.some((d) => !d.through_account) && <Row label={dw.devices.revokeAll} note={revokeAllLocal ? dw.devices.revokeAllLocalOnly : dw.devices.revokeAllDesc}>{!watchOnly && !revokeAllLocal && ownLive && <button type="button" {...use("devices_revoke_all")} className={BTN} onClick={() => setConfirm({ kind: "revokeAll", busy: false, error: null })}>{dw.devices.revokeAllBtn}</button>}</Row>}
         {signedOutNote && <p role="status" className="px-4 py-2 text-xs text-done">{dw.devices.signOutDone}</p>}
-        {canSignOut(auth) && !signedOutNote && ownLive && <Row label={dw.devices.signOutPc} note={dw.devices.signOutDesc}><button type="button" className={BTN} onClick={() => setConfirm({ kind: "signOut", busy: false, error: null })}>{dw.devices.signOutPc}</button></Row>}
+        {canSignOut(auth) && !signedOutNote && ownLive && <Row label={dw.devices.signOutPc} note={dw.devices.signOutDesc}><button type="button" {...use("devices_sign_out")} className={BTN} onClick={() => setConfirm({ kind: "signOut", busy: false, error: null })}>{dw.devices.signOutPc}</button></Row>}
         <Row label={dw.devices.auditLabel} note={<>{dw.devices.auditDesc}{audit !== undefined && <span className="mt-1 block">{audit === null ? dw.devices.auditCli : <code className="font-mono wrap-anywhere">{audit.path}</code>}{audit?.last_error?.code ? ` ${dw.devices.auditFailed(audit.last_error.code)}` : ""}</span>}</>}><span className="text-xs text-dim">{audit?.last_error?.code ? dw.devices.auditNotWriting : dw.devices.auditAlwaysOn}</span></Row>
       </Card>
 
@@ -513,7 +514,7 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
       {relay && !watchOnly && relayDirect && ownLive && (
         <Card group="relay" title={dw.devices.relayTitle}>
           <Row label={dw.devices.relaySwitch} note={<>{relayText(relay)}{closesGate && relay.phase === "off" && relay.blocked === null && <span className="mt-1 block">{dw.devices.relayClosesGate}</span>}</>}></Row>
-          {relay.blocked !== "serve_only" && <Row label={dw.devices.relayReset} note={dw.devices.relayResetDesc}><button type="button" className={BTN} disabled={relayBusy} onClick={() => setConfirm({ kind: "resetRelay", busy: false, error: null })}>{dw.devices.relayResetBtn}</button></Row>}
+          {relay.blocked !== "serve_only" && <Row label={dw.devices.relayReset} note={dw.devices.relayResetDesc}><button type="button" {...use("devices_reset_relay")} className={BTN} disabled={relayBusy} onClick={() => setConfirm({ kind: "resetRelay", busy: false, error: null })}>{dw.devices.relayResetBtn}</button></Row>}
         </Card>
       )}
 

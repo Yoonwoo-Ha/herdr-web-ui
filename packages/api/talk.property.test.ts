@@ -1,4 +1,4 @@
-import { expect, it, setSystemTime, spyOn } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { AGENTS, agentOf, mayRun } from "../agents/index.ts";
@@ -6,6 +6,7 @@ import { called, drawn as approval, USUAL } from "../agents/omp/drawn.fixture.ts
 import { type Drawing, DRAWINGS, drawn, type Held, isKnown, stored, type View } from "../agents/pastes.fixture.ts";
 import { recordings } from "../agents/recordings.ts";
 import { fc } from "../protocol/property.test-helpers.ts";
+import type { Input } from "./runtime.ts";
 import { inNoTime, pane } from "./talk.fixture.ts";
 
 /** Words as people send them, and as the screens of agents have them too. */
@@ -25,8 +26,16 @@ const view: fc.Arbitrary<View> = fc.record({ columns: fc.integer({ min: 40, max:
 });
 const nameOf = ({ agent, of }: Drawing): string => `${agent} ${of}`, drawing = fc.constantFrom(...DRAWINGS.map(nameOf)), drawingOf = (name: string): Drawing => DRAWINGS.find((one) => nameOf(one) === name)!;
 
+/** Of the commands here those that Ovis knows these to have. Of all but the first two such a one is taken without a look at their list, and of Gemini also one that is only begun. */
+const KNOWN: Readonly<Record<string, readonly string[]>> = { grok: ["m", "model", "compact"], opencode: ["compact"], omp: ["model", "compact"], muse: ["model", "compact"], gemini: ["model", "compact"] };
+/** Whether Enter gives it to that agent: where it takes the first row of an open list that has to be this command, or one that goes on from it where Ovis knows none of this name. Grok has a row for each that it has, and with `--minimal` none that can be read. */
+function isMeant({ agent, of }: Drawing, text: string, { offers = [] }: Pick<View, "offers">): boolean {
+  const [, name] = /^\/(\S+)$/.exec(text) ?? [], first = of.includes("--minimal") ? undefined : offers[0]?.[0], knows = name !== undefined && KNOWN[agent]?.some((one) => agent === "gemini" ? one.startsWith(name) : one === name) === true;
+  return name === undefined || name.includes("/") || !agentOf(agent)!.takes || (knows && agent !== "grok" && agent !== "opencode") || (first === undefined ? agent !== "grok" || knows : first === name || (!knows && first.startsWith(name)));
+}
+
 /** What Ovis types to send `text` where the terminal shows `empty` first, and this by the time the words are in it. `kept`: what it has stored then, which is no more than that for a program on its alternate screen. */
-const typedFor = (agent: string, text: string, empty: string, screen: (paste: string) => string, { files = [], kept = screen }: { files?: string[]; kept?: (paste: string) => string } = {}): Promise<string[]> => inNoTime(async () => {
+const inputsFor = (agent: string, text: string, empty: string, screen: (paste: string) => string, { files = [], kept = screen }: { files?: string[]; kept?: (paste: string) => string } = {}): Promise<Input[]> => inNoTime(async () => {
   // nobody knows what this one makes of a "!", so none goes there
   fc.pre(!mayRun(agentOf(agent), text));
   // drawn once, as it is looked at again and again
@@ -36,8 +45,9 @@ const typedFor = (agent: string, text: string, empty: string, screen: (paste: st
   const { talk, typed } = pane(agent, shown(screen), (after) => ({ mark: after > 1 ? "3" : "1" }), (after) => { if (after !== 1) throw new Error("Only a line with words in it is looked for there"); try { return Bun.stripANSI(shown(kept)(after)); } catch (error) { throw wrong = error as Error; } });
   await talk.message("p", { request: crypto.randomUUID(), text, files, conversation: null });
   if (wrong) throw wrong;
-  return typed.map((input) => "key" in input ? input.key : "words");
+  return typed;
 });
+const typedFor = async (...given: Parameters<typeof inputsFor>): Promise<string[]> => (await inputsFor(...given)).map((input) => "key" in input ? input.key : "words");
 
 const recording = (agent: string, name: string): string => readFileSync(new Bun.Glob(`${name}.{ansi,txt}`).scanSync({ cwd: join(import.meta.dir, "../agents", agent, "recordings"), absolute: true }).next().value!, "utf8");
 const rowsOf = (many: number, row: (at: number) => string): string => Array.from({ length: many }, (_, at) => row(at + 1)).join("\n");
@@ -108,6 +118,8 @@ it("knows from the recordings how each agent draws what was pasted into its line
 const SMALL: View = { columns: 40, rows: 15, over: [] }, HIGH: View = { ...SMALL, rows: 40 }, much = (times: number): string => "Fix the login ".repeat(times).trim();
 /** For each drawing something short, something that is cut, also with no letter in sight and a sign of the shell before each row, and something that is folded, whatever the seed. */
 const each = DRAWINGS.flatMap((one) => ["hi", much(35), `Look\n${"!! ".repeat(200).trim()}`, rowsOf(30, (at) => `Line ${at}`)].map((text) => ({ of: nameOf(one), text, ...SMALL })));
+/** A file that goes along without a word is a path alone, which begins as a command does. */
+const alone = DRAWINGS.map((one) => ({ of: nameOf(one), text: "/home/me/shop/plan.pdf", ...SMALL }));
 /** What went wrong in one of them only. */
 const odd: { of: string; text: string }[] = [
   // the sign for a tab, and a first row in sight that reads like a sign of its own
@@ -119,7 +131,8 @@ const odd: { of: string; text: string }[] = [
   { of: "claude 2.1.358", text: "\x1b[31mred\x1b[0m" },
   // somebody's words that read like the sign of a paste
   { of: "claude 2.1.358", text: "[Pasted text #1 +3 lines]" },
-  // all of it is in sight, but not the rule over its line
+  // all of it is in sight, but not the rule over its line, also where it reads like such a sign to begin with
+  { of: "muse 1.5.5", text: `[Pasted text #1 +3 lines] ${much(29)}` },
   ...["claude 2.1.358", "agy 1.6.3", "muse 1.5.5"].map((of) => ({ of, text: much(31) })),
 ];
 it("gives each agent there is its message, and a command as well while its list of those is open (#8910)", async () => {
@@ -130,7 +143,7 @@ it("gives each agent there is its message, and a command as well while its list 
     const readsLine = "input" in agent, drawings = DRAWINGS.filter(({ agent }) => agent === id);
     // whoever tells its line has a drawing: what is said here of those is said of every agent
     expect([id, drawings.length > 0]).toEqual([id, readsLine]);
-    for (const drawing of drawings) for (const text of ["Go on", "/compact", "/com"]) expect([nameOf(drawing), text, await typedFor(id, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }), { kept })]).toEqual([nameOf(drawing), text, ["words", "enter"]]);
+    for (const drawing of drawings) for (const text of ["Go on", "/compact", "/com"]) expect([nameOf(drawing), text, await typedFor(id, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }), { kept })]).toEqual([nameOf(drawing), text, isMeant(drawing, text, view) ? ["words", "enter"] : ["words"]]);
     if (!readsLine) expect([id, await typedFor(id, "Go on", "> ", (paste) => `> ${paste}`)]).toEqual([id, ["words", "enter"]]);
   }
   // nor where the program shows the end of a line alone, under the rule over it
@@ -144,8 +157,8 @@ it("sends whatever words stand in the line of an agent as it draws them: short o
   await fc.assert(fc.asyncProperty(sent, async ({ of, text, ...how }) => {
     const drawing = drawingOf(of), { agent } = drawing, view = "seen" in how ? { columns: 100, rows: 40, over: [] } : how, [idle, pasted, kept = pasted] = "seen" in how ? how.seen : [];
     fc.pre(pasted !== undefined || isKnown(drawing, view, { paste: text }));
-    expect(await typedFor(agent, text, idle ? recording(agent, idle) : drawn(drawing, view), (paste) => pasted ? recording(agent, pasted) : drawn(drawing, view, { paste }), { kept: (paste) => kept ? recording(agent, kept) : stored(drawing, view, { paste }) })).toEqual(["words", "enter"]);
-  }), { numRuns: 340, examples: [...recorded, ...each, ...odd.map((one) => ({ ...one, ...SMALL })), ...["omp 18.14.0", "omp 18.14.0 as claude"].map((of) => ({ of, text: much(60), ...HIGH }))].map((one): [Sent] => [one]) });
+    expect(await typedFor(agent, text, idle ? recording(agent, idle) : drawn(drawing, view), (paste) => pasted ? recording(agent, pasted) : drawn(drawing, view, { paste }), { kept: (paste) => kept ? recording(agent, kept) : stored(drawing, view, { paste }) })).toEqual(isMeant(drawing, text, how as Partial<View>) ? ["words", "enter"] : ["words"]);
+  }), { numRuns: 340, examples: [...recorded, ...each, ...alone, ...["opencode 2.2.2", "grok 1.0.116", "omp 18.14.0", "muse 1.5.5", "gemini 0.74.1"].map((of) => ({ of, text: "/cancel", columns: 100, rows: 40, over: [], offers: [["mo", "Switch model"]] as const })), ...odd.map((one) => ({ ...one, ...SMALL })), ...["omp 18.14.0", "omp 18.14.0 as claude"].map((of) => ({ of, text: much(60), ...HIGH }))].map((one): [Sent] => [one]) });
 });
 
 /** A picture goes along by its path, also with the number by which the words speak of it; or somebody wrote that path, in a row of its own where it has blanks. */
@@ -179,10 +192,24 @@ it("sends a picture whose path the agent has taken for a sign, beside a long tex
     fc.pre(isSeen);
     expect(typed).toEqual(WRONG.includes(what) ? ["words"] : ["words", "enter"]);
   }), { examples: (["beside", "numbered", "below", "within"] as const).flatMap((how): [string, How, string, string, Shown][] => [
-    ["codex 0.180.0", how, "", "/home/me/My Shop/the shot.heic", "in its place"], ["claude 2.1.358", how, "Fix the login", "/home/me/shop/a-tour.mp4", "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "not"],
+    ["codex 0.180.0", how, "", "/home/me/My Shop/the shot.heic", "in its place"], ["claude 2.1.358", how, "", PICTURE, "in its place"], ["claude 2.1.358", how, "Fix the login", "/home/me/shop/a-tour.mp4", "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "not"],
     ["claude 2.1.358", how, "!important", PICTURE, "in its place"], ["claude 2.1.358", how, "!important", PICTURE, "behind the shell's sign"], ["gemini 0.74.1", how, "", "/home/me/My Shop/the shot.heic", "mentioned"], ["omp 19.4.5 at work", how, "안녕하세요", PICTURE, "in its place"],
     ...["claude 2.1.358", "pi 1.4.0", "codex 0.180.0", "opencode 2.2.2"].flatMap((of) => lengthy.flatMap((words) => (["before", "before, without its row", "with another paste", "with words between", "with words behind"] as const).map((what): [string, How, string, string, Shown] => [of, how, words, what === "before" && how === "beside" ? "/home/me/shop/a-tour.mp4" : PICTURE, what]))),
   ]) });
+});
+
+it("types a message that names no skill as one paste, which has its words to the letter, and then one Enter, for each agent and whatever it begins or ends with (#8959)", async () => {
+  const pictures = [PICTURE, "/home/me/shop/.ovis/1b2c3d4e-two.png"], view: View = { columns: 100, rows: 40, over: ["Fix the login"] };
+  const texts = ["", "Look at this", "Look at shot.png", "Look at shot.png now", PICTURE, pictures.join(" "), pictures.join("\n"), "mockup.png", "@src/a", "@nobody", "Ask @nobody about a.pdf", "Run `npx skills add @effect -y`", "```java\n@effect\n```", "me@effect.dev", "  Fix the login", "\n\nFix the login", "Fix the login  ", "Fix the login\n\n", "@nobody\n\n\n\n\nFix it\nand test it"];
+  // of its skills one is called as a word in some of these is, which stands in code there
+  using _ = spyOn(agentOf("opencode")!, "commands").mockImplementation(async () => [{ name: "effect", about: "", sign: "@", inside: true }]);
+  await fc.assert(fc.asyncProperty(drawing, fc.constantFrom(...texts), fc.subarray(pictures), async (of, text, files) => {
+    fc.pre(text !== "" || files.length > 0);
+    const drawing = drawingOf(of), typed = await inputsFor(drawing.agent, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }), { files }), agent = agentOf(drawing.agent)!;
+    const words = [text.trimEnd(), ...files.map((path) => agent.names?.(path) ?? path)].filter(Boolean).join("\n");
+    // a blank behind the last word closes a list that this has opened
+    expect(typed.map((input) => "text" in input ? { text: input.text.replace(/ $/, "") } : input)).toEqual([{ text: words }, { key: "enter" }]);
+  }), { numRuns: 200, examples: DRAWINGS.flatMap((one): [string, string, string[]][] => [[nameOf(one), "Look at shot.png", []], [nameOf(one), "", [PICTURE]]]) });
 });
 
 const read = (text: string): string => text.normalize("NFC").replaceAll("^I", " ").replace(/[^\p{L}\p{N}]+/gu, "");
@@ -195,10 +222,12 @@ const SIGNS = ["!", "&", "/", "$", "#"] as const, signed = Object.fromEntries(SI
 /** What else a line may hold in that moment: such a sign, or words that somebody typed there too, other ones, a part of ours, or none. */
 const others = {
   ...signed, "a sign within": (paste: string): Held => ({ paste: `${paste.slice(0, paste.length / 2)}!${paste.slice(paste.length / 2)}` }), "a picture": (paste: string): Held => ({ paste, behind: " [Image #1]" }),
-  before: (paste: string): Held => ({ paste, before: "half a thought " }), behind: (paste: string): Held => ({ paste, behind: " and one more" }), "right behind": (paste: string): Held => ({ paste, behind: "x" }), "a file behind": (paste: string): Held => ({ paste, behind: " @a/file" }), another: (): Held => ({ paste: "Something else that nobody here sent" }),
+  before: (paste: string): Held => ({ paste, before: "half a thought " }), behind: (paste: string): Held => ({ paste, behind: " and one more" }), "right behind": (paste: string): Held => ({ paste, behind: "x" }), "a name behind": (paste: string): Held => ({ paste, behind: " @file" }), "a link behind": (paste: string): Held => ({ paste, behind: " https://a.b/c" }), "a word behind": (paste: string): Held => ({ paste, behind: " now" }), "two words behind": (paste: string): Held => ({ paste, behind: " and now" }), another: (): Held => ({ paste: "Something else that nobody here sent" }),
   longer: (paste: string): Held => ({ paste: `${paste}\nand\nthree\nmore rows` }), "a part": (paste: string): Held => ({ paste: paste.slice(0, paste.length / 2) }), "its end": (paste: string): Held => ({ paste: paste.slice(paste.length / 2) }), "without its first rows": (paste: string): Held => ({ paste: paste.split("\n").slice(2).join("\n") }), nothing: (): undefined => undefined,
 };
 const lengthy = rowsOf(30, (at) => `Line ${at} of a text that is long enough to be folded`);
+/** It fills one row of its line, so that whatever stands behind it does so in the next one. */
+const rowful = (drawing: Drawing): string => "x".repeat(drawing.line({ paste: "x".repeat(100) }, HIGH).rows[0]!.replace(/[^x]/g, "").length);
 /** Its end may read like the sign of a paste, and have the size of ours by chance. */
 const SIGN = /^\[paste[^\]]*\]$/i;
 it("sends nothing where the line of an agent holds anything but those words, as far as that is in sight or the terminal has it stored (#8910)", async () => {
@@ -206,21 +235,24 @@ it("sends nothing where the line of an agent holds anything but those words, as 
     const drawing = drawingOf(of), kept = (paste: string): string => stored(drawing, view, others[other](paste));
     let isSeen = true;
     const typed = await typedFor(drawing.agent, text, drawn(drawing, view), (paste) => {
-      // a program may give a file that it knows a look of its own. In Kimi's line only what it proposes has one
-      const held = others[other](paste), screen = drawn(drawing, view, held).replace(drawing.agent === "kimi" ? "" : " @a/file", (file) => file && `\x1b[0;38;2;1;2;3m${file}\x1b[0m`), line = held && drawing.line(held, view), rows = line?.all ?? line?.rows ?? [], text = read(rows.join(""));
+      // a program may give any of these four a look of its own. In Kimi's line only what it proposes has one
+      const held = others[other](paste), screen = drawn(drawing, view, held).replace(drawing.agent === "kimi" ? "" : / (?:@file|https:\/\/a\.b\/c|(?:and )?now)/, (named) => named && `\x1b[0;38;2;1;2;3m${named}\x1b[0m`), line = held && drawing.line(held, view), rows = line?.all ?? line?.rows ?? [], text = read(rows.join(""));
       // so much of the same end is all that is known of words without room, but not where the program tells that no row is out of sight. Of their signs only the first ones count, or all where they have few letters
-      const agent = agentOf(drawing.agent)!, isWhole = !agent.mayHide && (agent.written?.(screen) ?? null) !== null, isEnd = SIGN.test(rows.join(" ").trim()) || (read(paste).endsWith(text) && (text === read(paste) || (!isWhole && (text.length >= 40 || rows.length >= 3)))), isSame = other in signed ? line?.cut && !line.all : other === "a sign within" ? read(paste).length >= 6 : isEnd || (COUNTED.test(paste) && /\d chars/.test(screen));
+      const agent = agentOf(drawing.agent)!, isWhole = !agent.mayHide && (agent.written?.(screen) ?? null) !== null, isEnd = SIGN.test(rows.join(" ").trim()) || (read(paste).endsWith(text) && (text === read(paste) || (!isWhole && (text.length >= 40 || rows.length >= 3)))), isSame = other in signed ? line?.cut && !line.all : other === "a sign within" ? read(paste).length >= 6 : isEnd || (COUNTED.test(paste) && /\d chars/.test(screen))
+        // alone in the next row a word reads as the rest of ours, which omp may propose there
+        || (other === "a word behind" && rows.at(-1)?.trim() === "now");
       isSeen = sized(screen + kept(paste)) !== sized(drawn(drawing, view, { paste }) + stored(drawing, view, { paste })) && !(line && isSame);
       return screen;
     }, { kept });
     fc.pre(isSeen);
     expect(typed).toEqual(["words"]);
     // the first ones just fill the terminal, with the rule over the line out of sight, or are higher
-  }), { numRuns: 230, examples: [["claude 2.1.358", SMALL, much(30), "before"], ...["claude 2.1.358", "agy 1.6.3", "devin 3000.18.13", "muse 1.5.5"].flatMap((of) => [[of, SMALL, much(60), "before"] as [string, View, string, "before"], ...(["!", "&"] as const).flatMap((sign): [string, View, string, typeof sign][] => [[of, SMALL, much(31), sign], [of, SMALL, `${sign}${much(31)}`, sign], [of, SMALL, much(60), sign]])]), ["claude 2.1.358", SMALL, asked, "behind"], ["opencode 2.2.2", SMALL, asked, "longer"],
+  }), { numRuns: 280, examples: [["claude 2.1.358", SMALL, much(30), "before"], ...["claude 2.1.358", "agy 1.6.3", "devin 3000.18.13", "muse 1.5.5"].flatMap((of) => [[of, SMALL, much(60), "before"] as [string, View, string, "before"], ...(["!", "&"] as const).flatMap((sign): [string, View, string, typeof sign][] => [[of, SMALL, much(31), sign], [of, SMALL, `${sign}${much(31)}`, sign], [of, SMALL, much(60), sign]])]), ["claude 2.1.358", SMALL, asked, "behind"], ["opencode 2.2.2", SMALL, asked, "longer"],
+    ["gjc 0.23.4", { ...SMALL, rows: 14 }, "Fix the login\nFix the login\nFix the login\n\nFix the login\na\tb\tc › 2. No, and say why", "a name behind"],
     // two rows of its end, or few letters
     ["omp 18.14.0", HIGH, "one\ntwo\nthree\nfour", "its end"], ["omp 18.14.0", HIGH, "Look at the page where somebody logs in, and say what is wrong with it there", "its end"],
     // of each agent, also with a text that all of them fold who fold any
-    ...AGENTS.flatMap(({ id }) => DRAWINGS.find(({ agent }) => agent === id) ?? []).flatMap((one) => ([["Fix the login", "before"], ["Fix the login", "its end"], ["Do not delete anything.\nOnly tell me what this does:\nLine 1 of it\nLine 2 of it\nLine 3 of it", "without its first rows"], ["!important in the style sheet, please look", "!"], ["a = b", "a sign within"], ["Fix the login", "a file behind"], [lengthy, "before"], [lengthy, "behind"], [lengthy, "right behind"]] as const).map(([text, other]): [string, View, string, typeof other] => [nameOf(one), HIGH, text, other]))] });
+    ...AGENTS.flatMap(({ id }) => DRAWINGS.find(({ agent }) => agent === id) ?? []).flatMap((one) => ([["Fix the login", "before"], ["Fix the login", "its end"], ["Do not delete anything.\nOnly tell me what this does:\nLine 1 of it\nLine 2 of it\nLine 3 of it", "without its first rows"], ["!important in the style sheet, please look", "!"], ["a = b", "a sign within"], [rowful(one), "a name behind"], [rowful(one), "a link behind"], [rowful(one), "two words behind"], ["Fix the login", "a word behind"], [lengthy, "before"], [lengthy, "behind"], [lengthy, "right behind"]] as const).map(([text, other]): [string, View, string, typeof other] => [nameOf(one), HIGH, text, other]))] });
 });
 
 /** Those that draw every row of their line: in a low terminal the first ones leave it at the top. */
@@ -269,8 +301,11 @@ it("sends a message where a program may show it in a way that nobody has seen: i
   for (const [of, ...typed] of [["agy 1.6.3", "words", "enter"], ["devin 3000.18.13", "words", "enter"], ["pi 1.4.0", "words"]] as const) expect([of, ...await shows(of, text, end)]).toEqual([of, ...typed]);
   for (const sign of "%'+<^_~|") expect([sign, await shows("pi 1.4.0", `${sign} at the front of a message`, "at the front of a message")]).toEqual([sign, ["words", "enter"]]);
   // the rest of our last word, which omp proposes while it works
-  const works = drawingOf("omp 19.4.5 at work"), next = (paste: string): string => drawn(works, view, { paste }).replace("\x1b[0;38;2;141;148;163ming", "\n   $&");
-  expect([next("Fix the login").includes("\n   \x1b"), await typedFor("omp", "Fix the login", drawn(works, view), next)]).toEqual([true, ["words", "enter"]]);
+  const works = drawingOf("omp 19.4.5 at work"), faint = "\x1b[0;38;2;141;148;163m";
+  for (const as of [`\n   ${faint}ing`, `${faint}i\n   ${faint}ng`]) {
+    const next = (paste: string): string => drawn(works, view, { paste }).replace(`${faint}ing`, as);
+    expect([next("Fix the login").includes(as), await typedFor("omp", "Fix the login", drawn(works, view), next)]).toEqual([true, ["words", "enter"]]);
+  }
 });
 
 /** The line that somebody has given to the shell, or to Devin's cloud, as it was recorded: what stands there gives way to our words. For gjc the name of a mode is put into a recorded line, with and without the letter that it stands for. */
@@ -361,22 +396,20 @@ it("gives Codex on Windows one Enter, once all words are there and it takes an E
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   try {
     await fc.assert(fc.asyncProperty(fc.constantFrom(...codex.map(nameOf)), message.map((text) => text.slice(0, 900)).filter((text) => text.trim() !== ""), fc.integer({ min: 1, max: 9 }), async (of, text, each) => {
-      let now = 1_790_000_000_000, begun = 0, all = 0;
-      using _ = spyOn(Bun, "sleep").mockImplementation(async (ms) => { setSystemTime(now += Number(ms)); });
-      setSystemTime(now);
-      try {
+      let begun = 0, all = 0;
+      await inNoTime(async () => {
         const entered: number[] = [], { talk, typed } = pane("codex", (after) => {
           const [first] = typed;
           if (after === 0 || !first || !("text" in first)) return drawn(drawingOf(of), size);
-          begun ||= now;
+          begun ||= Date.now();
           all = begun + each * first.text.length;
-          if (after > 1 && entered.push(now) && now >= all + LAST_MS) return drawn(drawingOf(of), size);
-          return drawn(drawingOf(of), size, { paste: first.text.slice(0, Math.floor((now - begun) / each)) });
+          if (after > 1 && entered.push(Date.now()) && Date.now() >= all + LAST_MS) return drawn(drawingOf(of), size);
+          return drawn(drawingOf(of), size, { paste: first.text.slice(0, Math.floor((Date.now() - begun) / each)) });
         }, (after) => ({ mark: after > 1 ? "3" : "1" }));
         expect((await talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation: null })).result).toBe("delivered");
         expect(typed.map((input) => "key" in input ? input.key : "words")).toEqual(["words", "enter"]);
         expect(entered[0]! - all).toBeGreaterThanOrEqual(LAST_MS);
-      } finally { setSystemTime(); }
+      }, 1);
     }), { numRuns: 25, examples: [["codex 0.180.0", "word ".repeat(170), 4], ["codex 0.179.0 on a ground of its own", "hi", 4]] });
   } finally { Object.defineProperty(process, "platform", platform); }
 });

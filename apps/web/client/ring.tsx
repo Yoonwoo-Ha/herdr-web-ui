@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { type Context, leftOf } from "../../../packages/wire/context.ts";
 import type { Runs } from "../../../packages/wire/v1.ts";
 import { handy, useBack } from "./back.ts";
+import { useWhose } from "./used.ts";
 import { language } from "./words.ts";
 
 const WORDS = {
@@ -28,7 +29,7 @@ export const Standing = ({ plans, context }: Pick<Runs, "plans" | "context">) =>
 /** Drawn without its number, which a press tells. */
 function Ring(context: Context) {
   const left = leftOf(context), told = says(context);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), whose = useWhose();
   // the box keeps the keyboard: what is typed there is not covered, and Escape closes this and stops no agent
   useEffect(() => {
     if (!open) return;
@@ -47,7 +48,7 @@ function Ring(context: Context) {
         <circle cx={8} cy={8} r={RADIUS} stroke="currentColor" strokeLinecap="round" strokeDasharray={`${ROUND * (100 - left) / 100} ${ROUND}`} transform="rotate(-90 8 8)" />
       </svg>
     </Popover.Trigger>
-    <Popover.Portal><Popover.Positioner side="top" align="end" sideOffset={10}>
+    <Popover.Portal {...whose}><Popover.Positioner side="top" align="end" sideOffset={10}>
       <Popover.Popup initialFocus={false} className="max-w-[calc(100vw-1rem)] rounded-md border border-hair-strong bg-pop px-2.5 py-1.5 text-xs text-text tabular-nums shadow-menu outline-none">{told}</Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;
