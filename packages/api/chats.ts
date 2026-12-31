@@ -343,7 +343,7 @@ export class Chats {
     if (unsaid) return { from: "record", conversation: begun ?? null, fresh: true, entries: [], before: null, after: null, ...ran(agent, terminal), ...beside };
     const saved = chat && await page(chat.records, chat.record, chat.conversation, { conversation, before, after }).catch((error) => { if (chat.check) return null; throw error; });
     // a page that is there and yet not given out: the pane went on to another conversation while it was read
-    const why = this.runtime.elsewhere ? "elsewhere" : !agent?.records ? "agent" : found.disputed || saved ? "unsure" : chat ? "unreadable" : "none";
+    const why = this.runtime.elsewhere ? "elsewhere" : !agent?.records ? "agent" : agent.isRemote?.(found.processes[0]?.argv ?? []) ? "cloud" : found.disputed || saved ? "unsure" : chat ? "unreadable" : "none";
     // what its record says of a queue or a limit goes with the page
     if (!chat || !saved || !await current(chat)) return { from: "screen", why, conversation: begun ?? null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: words(terminal) }], before: null, after: null, ...ran(agent, terminal), ...shown };
     const { runs, ...told } = saved;

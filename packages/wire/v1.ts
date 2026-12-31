@@ -189,8 +189,8 @@ export type Task = z.infer<typeof Task>;
 export const Chat = z.object({
   /** Whether the entries are the agent's own record or, where none agrees with the screen, the terminal's text. */
   from: word(["record", "screen", "other"], "other"),
-  /** For the terminal's text, why it stands there: the agent runs on another machine, Ovis reads no record of that agent, nobody can tell for certain just now which conversation it is in, its record could not be read, or none agrees with the screen, as before the first message. */
-  why: z.optional(word(["elsewhere", "agent", "unsure", "unreadable", "none"], undefined)),
+  /** For the terminal's text, why it stands there: the agent runs on another machine, Ovis reads no record of that agent, its conversation runs in its provider's cloud and has no record on this PC, nobody can tell for certain just now which conversation it is in, its record could not be read, or none agrees with the screen, as before the first message. */
+  why: z.optional(word(["elsewhere", "agent", "cloud", "unsure", "unreadable", "none"], undefined)),
   /** Another one when the pane goes on with another conversation; null for a record without entries where nobody has said anything yet, and for the terminal's text, but where the program proves which one it has begun. */
   conversation: z.nullable(id),
   /** These are the newest and take the place of all that was read before. So it is also where the pane has moved on to another conversation, or somebody went back to an earlier message. */

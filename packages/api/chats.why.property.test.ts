@@ -21,3 +21,22 @@ it("says why a chat is only the text of its terminal, whatever its agent is, and
     expect([chat.from, chat.why]).toEqual(why === "found" ? ["record", undefined] : ["screen", why]);
   }), { examples: [["claude", "letta", "unsure"], ["opencode", "letta", "none"], ["claude", "droid", "agent"]] });
 });
+
+it("explains missing local records for Antigravity cloud sessions only (#8992)", async () => {
+  const agent = readers.find(({ agent }) => agent.id === "agy")!.agent;
+  Object.assign(agent, { records: fake });
+  const cases = [
+    [["agy", "--remote-agent"], "cloud"], [["agy", "--remote-agent=a1"], "cloud"],
+    [["agy", "--model", "m", "--remote-agent"], "cloud"], [["agy"], "none"],
+    [["agy", "--conversation", "c1"], "none"], [["agy", "--remote-control"], "none"],
+    [["agy", "--remote-agent=false"], "none"], [["agy", "--", "--remote-agent"], "none"],
+    [["agy", "--prompt-interactive", "--remote-agent"], "none"], [["agy", "--remote-agent-extra"], "none"],
+  ] as const;
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...cases), fc.constantFrom("local", "elsewhere", "record"), async ([argv, why], where) => {
+    const chats = new Chats({
+      kind: "herdr", ...where === "elsewhere" && { elsewhere: "mini" }, state: async () => ({ agent: "agy", status: "idle", mark: "1", since: 1 }),
+      history: async () => "● It is done.\n", screen: async () => "", running: async () => ({ folder: "/shop", processes: [{ pid: 7, argv: [...argv] }], session: null, held: () => where === "record" ? "/shop/a.jsonl" : undefined }),
+    } as Partial<Runtime> as Runtime), chat = await chats.read("p");
+    expect([chat.from, chat.why]).toEqual(where === "record" ? ["record", undefined] : ["screen", where === "elsewhere" ? "elsewhere" : why]);
+  }), { examples: cases.map((one): [typeof cases[number], "local"] => [one, "local"]) });
+});

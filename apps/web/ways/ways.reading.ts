@@ -309,12 +309,17 @@ export const READING_WAYS: Ways = {
     pc.why = "none";
     await open();
     await see(line);
-    for (const why of ["none", "elsewhere", "agent", "unsure", "unreadable"] as const) {
+    for (const why of ["none", "elsewhere", "agent", "cloud", "unsure", "unreadable"] as const) {
       pc.why = why;
       pc.change("pay", { chat: `why.${why}` });
       // each has a sentence of its own
       await until(async () => !said.has(await line.innerText()));
-      said.add(await line.innerText());
+      const explanation = await line.innerText();
+      if (why === "cloud") {
+        const cloud: Record<string, string> = { en: "in the cloud", ko: "클라우드", ja: "クラウド", zh: "云端" };
+        ok(explanation.includes(cloud[language]!), explanation);
+      }
+      said.add(explanation);
       ok(await line.evaluate((one) => one.scrollWidth <= one.clientWidth), `${why}: it is wider than the chat`);
     }
     await line.locator("a").click();

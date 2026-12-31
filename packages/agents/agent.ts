@@ -239,6 +239,8 @@ interface Known {
 
   /** Its own record of what was said. */
   records?: Records;
+  /** Whether the program started with these arguments holds its conversation in its provider's cloud, of which no record on this PC can be read. */
+  isRemote?(argv: readonly string[]): boolean;
   /** What its screen shows without what counts on by itself while it works, so that two that say the same are the same. */
   steady?(screen: Screen): Screen;
   /**
