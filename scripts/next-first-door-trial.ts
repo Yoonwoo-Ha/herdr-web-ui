@@ -398,6 +398,26 @@ try {
   assert.equal(await app.page.getByRole("alert").count(), 0, "whoever calls it off themselves is told of no failure");
   note("a sign-in that somebody calls off in the app is no failure");
 
+  const handset = await device(), overSsh = (of: Page) => of.getByRole("dialog").getByRole("button", { name: "Add a PC over SSH", exact: true });
+  await handset.context.addInitScript(() => {
+    const targets: unknown[] = [];
+    Object.assign(window, { targets, Capacitor: {
+      isNativePlatform: () => true, getPlatform: () => "android", PluginHeaders: [{ name: "OvisSsh", methods: [{ name: "add" }] }, { name: "HerdrShell", methods: [{ name: "open" }, { name: "openSshSetup" }] }],
+      nativePromise: async (_plugin: string, method: string, given?: { target?: string }) => { if (method === "openSshSetup") targets.push(given?.target); return {}; },
+    } });
+  });
+  await handset.page.goto(`${APP}/`);
+  await opensField(handset.page);
+  await stands(overSsh(handset.page));
+  await overSsh(handset.page).tap();
+  await overSsh(handset.page).waitFor({ state: "hidden" });
+  await types(handset.page, "me@box.local:2222");
+  await handset.page.waitForFunction(() => (window as { targets?: unknown[] }).targets?.length === 2);
+  assert.deepEqual(await handset.page.evaluate(() => (window as { targets?: unknown[] }).targets), ["", "me@box.local:2222"]);
+  await opensField(leaves.page);
+  assert.equal(await overSsh(leaves.page).count(), 0, "a browser has no SSH");
+  note("a PC over SSH is added in the app's own screen, by a button or by a login that is typed, and never in a browser");
+
   // the relay goes away, and the account's service does not
   const listed = fake.pcs("acct_mine")[0]!, fiveAgo = new Date(Date.now() - 300_000).toISOString();
   listed.last_seen_at = fiveAgo;

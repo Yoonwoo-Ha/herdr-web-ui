@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Ellipsis, Laptop, Link2, LoaderCircle, Plus, QrCode, UserRound, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, Ellipsis, Laptop, Link2, LoaderCircle, Plus, QrCode, SquareTerminal, UserRound, X } from "lucide-react";
 import { type FormEvent, type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useAsks, wantSignIn } from "./asks.ts";
@@ -49,6 +49,7 @@ export interface Entrance {
   /** Each leads on, or says why not. `as` is the sign-in that the card named, or null for none. `waits` hears that the PC cannot tell yet whether it lets this device in, and is asked again and again for some minutes. */
   readonly visit: (id: string, signal: AbortSignal, waits: () => void) => Promise<Ended>; readonly pair: (as: string | null, signal: AbortSignal) => Promise<Ended>; readonly open: (text: string, signal: AbortSignal, waits: () => void) => Promise<Ended>;
   /** The page of this app in the store of its phone. */ readonly store?: string;
+  /** Leads to the app's own screen that adds a PC over SSH. */ readonly ssh?: () => Promise<Ended>;
   /** Reads a QR code by the app's own camera. */ readonly scan?: (says: string) => Promise<string | null>;
 }
 
@@ -195,6 +196,7 @@ function First({ to }: { to: Entrance }) {
         {why && said}
         <button type="submit" className={`${BTN_PRIMARY} min-h-11!`} disabled={busy !== null}>{busy === "open" && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}{w.open}</button>
         <p className={NOTE}>{w.where}</p>
+        {to.ssh && <button type="button" className={`${BTN} min-h-11!`} disabled={busy !== null} onClick={() => void run("ssh", () => to.ssh!())}><SquareTerminal size={16} className="text-dim" aria-hidden="true" />{w.ssh}</button>}
       </form>
     </Window>}
     {sheet === "signIn" && !who && <Window title={accountWords.signIn} onClose={() => setSheet(null)}><div className="px-5 pt-1 pb-5">{signIn}</div></Window>}

@@ -4,7 +4,7 @@ import "./first-way.ts";
 import { indexedAccountService } from "../../../packages/account/service.ts";
 import { redeemSignIn, signInReturn, takePendingSignIn } from "../../../packages/account/signin.ts";
 import { type AccountSession, indexedAccountStore, type PendingPairing } from "../../../packages/account/store.ts";
-import { addressLabel } from "../../../packages/protocol/pc-address.ts";
+import { addressLabel, sshLogin } from "../../../packages/protocol/pc-address.ts";
 import { type Blocked, type Entrance, FAILURES, type Refused, showFirst } from "../client/first.tsx";
 import { nextAddress, nextHome, setReady, takeBlocked } from "./lib/nextShell.ts";
 import { account, refusal } from "./account.ts";
@@ -155,8 +155,15 @@ async function pair(as: string | null, signal: AbortSignal): Promise<Refused | B
   return visit(to.server_id, signal);
 }
 
+/** The phone app's own screen for a PC over SSH, with a login filled in or none: the page itself never has one. A browser has no SSH. */
+const ssh = hasNativePlugin("OvisSsh") && hasNativeMethod(SHELL, "openSshSetup") ? async (target = ""): Promise<Refused | null> => {
+  try { await callNative(SHELL, "openSshSetup", { target }); return null; } catch (error) { warn("the app did not open its screen for SSH", error); return "failed"; }
+} : undefined;
+
 /** What somebody typed, pasted or scanned. Null: it is under way, or stands in `asked`. */
 async function open(text: string, signal: AbortSignal, waits: () => void): Promise<Refused | Blocked | null> {
+  const login = ssh && sshLogin(text);
+  if (login) return ssh(`${login.user}@${login.host}${login.port === 22 ? "" : `:${login.port}`}`);
   const link = linkOf(text, location.origin);
   if (typeof link === "string") return link;
   if ("offer" in link) { asked = { offer: link.offer, at: Date.now() }; return null; }
@@ -226,6 +233,7 @@ async function start(): Promise<void> {
     },
     isOn, visit, pair, open,
     ...platform && { store: STORE_PAGES[platform] },
+    ...ssh && { ssh: () => ssh() },
     ...hasNativePlugin(SCANNER) && { scan },
   });
 }

@@ -19,7 +19,7 @@ const UNNAMED: Readonly<Record<string, number>> = {
   "asks-card.tsx": 1, "box/boxes.tsx": 2, "box/browser-asks.tsx": 2, "box/browser-file.tsx": 3, "box/browser-pick.tsx": 1, "box/browser.tsx": 3, "box/changes.tsx": 1, "box/file.tsx": 3,
   "box/find-bar.tsx": 1, "box/folder.tsx": 3, "box/line-notes.tsx": 3, "box/rail.tsx": 1, "box/typed.tsx": 1, "box/web.tsx": 1, "broken.tsx": 1, "chat/aside.tsx": 3, "chat/chat.tsx": 1,
   "chat/entries.tsx": 2, "chat/hands.tsx": 1, "chat/markdown.tsx": 2, "chat/notes.tsx": 1, "chat/opened.tsx": 1, "chat/passage.tsx": 2, "chat/stage.tsx": 1, "composer.tsx": 6, "count.tsx": 3,
-  "door.tsx": 8, "first.tsx": 19, "key-bar-editor.tsx": 1, "key-bar-new.tsx": 4, "keyed.tsx": 1, "left.tsx": 1, "main.tsx": 2, "menu.tsx": 1, "more.tsx": 2, "move.tsx": 5, "new.tsx": 4,
+  "door.tsx": 8, "first.tsx": 20, "key-bar-editor.tsx": 1, "key-bar-new.tsx": 4, "keyed.tsx": 1, "left.tsx": 1, "main.tsx": 2, "menu.tsx": 1, "more.tsx": 2, "move.tsx": 5, "new.tsx": 4,
   "note.tsx": 2, "notice.tsx": 1, "own-chrome.tsx": 2, "parts.tsx": 1, "picker.tsx": 1, "pull-card.tsx": 1, "pull-window.tsx": 2, "pull.tsx": 2, "rename.tsx": 2, "screens/box.tsx": 1,
   "screens/collie-window.tsx": 5, "screens/file-page.tsx": 1, "screens/head.tsx": 1, "screens/list.tsx": 1, "screens/over.tsx": 1, "screens/pane.tsx": 1, "screens/split.tsx": 1,
   "screens/tabs.tsx": 2, "screens/talks.tsx": 1, "settings-account.tsx": 1, "settings-accounts.tsx": 2, "settings-agents.tsx": 4, "settings-connect-dialog.tsx": 4, "settings-connect.tsx": 1,
