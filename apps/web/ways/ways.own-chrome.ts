@@ -165,6 +165,9 @@ export const OWN_CHROME_WAYS: Ways = {
     chrome(pc, "stopped", { why: "key" });
     const failed = window(page, "Not connected");
     await see(failed.getByRole("alert").getByText(/^It does not take the SSH key of /));
+    // a server has no screen to sign in at: they are told of the browser that works there
+    chrome(pc, "stopped", { why: "screen" });
+    await see(failed.getByRole("alert").getByText(/^Nobody is signed in at its screen\..* If it has no screen, use Ovis's browser: /));
     await button(failed, "Try again").click();
     await until(() => pc.chromed.length === 2);
     chrome(pc, "ready");
