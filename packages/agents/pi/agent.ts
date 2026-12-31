@@ -12,7 +12,8 @@ export function topic(title: string): string | null | undefined {
 }
 
 export const pi: Agent = {
-  id: "pi", name: "Pi",
+  // gentle-shell runs it in a home of its own, and tells herdr of it by its own name
+  id: "pi", name: "Pi", reportedAs: ["gentle-shell"], program: /\/@earendil-works\/pi(?:-coding-agent)?\//,
   start: ({ model, resume }) => ["pi", ...model ? ["--model", model] : [], ...resume ? ["--session", resume] : []],
   first: [],
   asks, shell: UNSEEN, question, press, input, unsaid, namesAtOnce: true, written, queued, commands, queueKey: "alt+enter", topic, records, models, runs,

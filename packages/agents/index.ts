@@ -16,40 +16,47 @@ import { omo } from "./omo/agent.ts";
 import { omp } from "./omp/agent.ts";
 import { opencode } from "./opencode/agent.ts";
 import { pi } from "./pi/agent.ts";
+import { commandIn, isFed, isTypedTo } from "./program.ts";
 
 /** Every agent with a folder here: a new one is its folder and its line. */
 export const AGENTS: readonly Agent[] = [claude, codex, cursor, copilot, grok, agy, opencode, pi, omp, omo, hermes, devin, gjc, kimi, muse, gemini, dsh];
 
 const byName = new Map(AGENTS.flatMap((agent) => [agent.id, ...agent.reportedAs ?? []].map((name) => [name, agent] as const)));
 
-/** The word by which the agent goes whose program is in front, before that says anything of itself. */
-export function inFront({ name, argv }: { name?: string | null | undefined; argv?: readonly string[] | null | undefined }): string | null {
-  if (name && byName.has(name)) return name;
-  const file = argv?.[0]?.split(/[\\/]/).at(-1);
-  return file ? AGENTS.find(({ program }) => program?.test(file))?.id ?? null : null;
-}
-
 /** The folder of the agent a runtime calls `name`, where there is one. */
 export const agentOf = (name: string): Agent | undefined => byName.get(name);
 
-/**
- * Which agent takes what is typed into a pane that herdr calls `agent`, by the programs in front there, the one that has the
- * terminal first: another one may be called so, as OmO is "claude" while it asks that. null where that may be, and no program tells.
- */
-export function whoRuns(agent: Agent, programs: readonly (readonly string[])[]): Agent | null {
-  const other = AGENTS.find(({ alsoCalled }) => alsoCalled?.id === agent.id);
-  if (!other) return agent;
-  for (const argv of programs) {
-    if (other.builtOn!.runs(argv)) return other;
-    if (other.alsoCalled!.owns(argv)) return agent;
-  }
-  return null;
+/** The agent that this command is, whoever installed it. npm gives its scripts an ending; any other file with one is somebody's own. */
+function runBy(argv: readonly string[]): Agent | undefined {
+  const { path } = commandIn(argv), file = path.slice(path.lastIndexOf("/") + 1).replace(/\.(?:exe|cmd)$/i, "").replace(path.includes("/node_modules/") ? /\.[cm]?js$/ : "", "");
+  return byName.get(file.toLowerCase()) ?? AGENTS.find((agent) => agent.program?.test(path) || agent.isIt?.(argv));
 }
 
-/** The agent that these words of a terminal's title are of, where its program tells no runtime of itself: only what runs there proves it. */
-export const titledAs = (title: string): Agent | undefined => AGENTS.find(({ unreported }) => unreported?.says(title) !== undefined);
-/** The agent that runs by this command, where its program tells no runtime of itself. */
-export const unreportedIn = (argv: readonly string[]): Agent | undefined => AGENTS.find(({ unreported }) => unreported?.runs(argv));
+/** What is seen of a pane: the runtime's word for who is there, the commands in front, the one of the pane itself first, and the title of its terminal. */
+interface Seen { told: string | null; commands: readonly (readonly string[])[]; title?: string | null }
+/**
+ * Who has the terminal of a pane, null where nobody knows. This alone says so, for the list, the chat, the cards and what is
+ * typed: a runtime's word may be that of a program which only works there for the one that has it. `by`: the command that proves it.
+ */
+export function whoIsIn({ told, commands, title }: Seen): { agent: string | null; by?: number } {
+  const all = commands.map(runBy), by = all[0] ? 0 : all.findIndex((agent, at) => agent && isTypedTo(commands[at]!));
+  if (by >= 0) return { agent: all[by]!.id, by };
+  const known = told === null ? undefined : byName.get(told), its = commands.filter((_, at) => known && all[at] === known);
+  const other = known && AGENTS.find(({ builtOn, alsoCalled, ownTitle }) => [builtOn, alsoCalled].includes(known.id) && ownTitle?.test(title ?? ""));
+  if (other) return { agent: other.id };
+  if (told !== null && !(its.length > 0 && its.every(isFed))) return { agent: known?.id ?? told };
+  // where the runtime knows of nobody, one that prints an answer there, as in a script
+  return { agent: all.find((agent, at) => agent && !isFed(commands[at]!))?.id ?? null };
+}
+
+/** Whether what a runtime says of the one that it calls `told` is of `agent`. */
+export const isOf = (told: string, agent: string): boolean => { const known = byName.get(told); return !known || known.id === agent || byName.get(agent)?.builtOn === known.id; };
+
+/** Which agent takes what is typed into a pane that herdr calls `agent`, by the commands in front there. null where another one may be called so, and none of them tells. */
+export function whoRuns(agent: Agent, commands: readonly (readonly string[])[]): Agent | null {
+  const { agent: id, by } = whoIsIn({ told: agent.id, commands });
+  return by !== undefined ? byName.get(id!)! : AGENTS.some(({ alsoCalled }) => alsoCalled === agent.id) ? null : agent;
+}
 
 const isRun = (agent: Agent | null | undefined, text: string): boolean => (agent?.signs ?? /^\s*!/).test(text);
 /** Whether that agent might run it itself, whatever is put before it. */

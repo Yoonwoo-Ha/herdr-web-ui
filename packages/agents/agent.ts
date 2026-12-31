@@ -18,20 +18,24 @@ export interface Agent {
   id: string;
   /** What a person reads. */
   name: string;
-  /** The names herdr, herdr-core and the Herdr app have for it, where they differ from `id`. */
+  /** The names herdr, herdr-core and the Herdr app have for it, and it for itself, where they differ from `id`. */
   reportedAs?: readonly string[];
-  /** The name of its program's file, where that is none of these: by it alone it is known until it says something of itself. */
+  /** The path of its program or script (`commandIn`), where an install gives that file none of these names. */
   program?: RegExp;
-  /** The agent it is built on, where a runtime takes it for that one, and how its own command is told from that one's. */
-  builtOn?: { id: string; runs(argv: readonly string[]): boolean };
-  /** herdr calls a pane by this other one as well, while that works for it there. `owns`: whether such a program has the terminal itself. */
-  alsoCalled?: { id: string; owns(argv: readonly string[]): boolean };
+  /** Whether this command is it, where only more of that tells. */
+  isIt?(argv: readonly string[]): boolean;
+  /** The agent it is built on, by whose name it tells herdr what it does. */
+  builtOn?: string;
+  /** herdr calls a pane by this other one as well, while that works for it there: what it says then is of that one. */
+  alsoCalled?: string;
+  /** The title of its terminal, as neither of those two has one: it tells them apart where herdr names no command. */
+  ownTitle?: RegExp;
 
   /**
-   * For a program that tells no runtime of itself: whether `argv` is it, and what the title of its terminal says that it
-   * does: "unknown" where the title is its own and does not tell, undefined where it is no title of its own.
+   * For a program that tells no runtime of itself: what the title of its terminal says that it does, "unknown" where the
+   * title is its own and does not tell, undefined where it is no title of its own.
    */
-  unreported?: { runs(argv: readonly string[]): boolean; says(title: string): "working" | "blocked" | "idle" | "unknown" | undefined };
+  says?(title: string): "working" | "blocked" | "idle" | "unknown" | undefined;
 
   /** The command that starts it, or goes on with the conversation `resume` names. */
   start?(how: { model?: string; resume?: string }): string[];

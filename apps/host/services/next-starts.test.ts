@@ -2,13 +2,15 @@ import { expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENTS } from "../../../packages/agents/index.ts";
+import { AGENTS, whoIsIn } from "../../../packages/agents/index.ts";
 import { argvOf, asking } from "../../../packages/api/work.ts";
 import { AGENT_PERMISSIONS, CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, launchModeArgs, PERMISSION_ON } from "../../../packages/protocol/launch-rules.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { isGeminiProcess } from "../agents/gemini-process.ts";
+import { isHermesForeground } from "../agents/hermes/hermes-process.ts";
 import { ALLOW_LABEL, DENY_LABEL } from "../approvals/extension.ts";
 import { ALLOW_SESSION_LABEL } from "../approvals/pi.ts";
+import { earlierHermesLauncher, hermesLauncherArgv, hermesRelaunchedArgv } from "../fixtures/hermes-installed-launcher.ts";
 
 const agent = (id: string) => AGENTS.find((one) => one.id === id)!;
 
@@ -53,8 +55,11 @@ it("has Pi ask before each command as today's does, unless the setting says not 
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
-it("knows a Gemini, and what an agent runs itself, as the new screens do", () => {
-  const own = agent("gemini").unreported!;
-  for (const [argv, is] of [[["node", "/usr/bin/gemini", "--model", "m"], true], [["bun", "--smol", "/x/@google/gemini-cli/bundle/gemini.js"], true], [["C:\\npm\\gemini.cmd"], true], [["vim", "gemini"], false], [["node", "/srv/server.js", "gemini"], false], [[], false]] as const) expect([argv, isGeminiProcess(argv), own.runs(argv)]).toEqual([argv, is, is]);
+it("knows a Gemini and a Hermes, and what an agent runs itself, as the new screens do", () => {
+  const isOne = (id: string, argv: readonly string[]): boolean => whoIsIn({ told: null, commands: [argv] }).agent === id;
+  for (const [argv, is] of [[["node", "/usr/bin/gemini", "--model", "m"], true], [["bun", "--smol", "/x/@google/gemini-cli/bundle/gemini.js"], true], [["C:\\npm\\gemini.cmd"], true], [["vim", "gemini"], false], [["node", "/srv/server.js", "gemini"], false], [[], false]] as const) expect([argv, isGeminiProcess(argv), isOne("gemini", argv)]).toEqual([argv, is, is]);
+  const [python, ...inline] = hermesLauncherArgv, script = "/home/u/v/bin/hermes";
+  for (const [argv, is] of [[[python, ...inline, "chat"], true], [[python, "-I", "-c", earlierHermesLauncher], true], [hermesRelaunchedArgv(["-q", "it's"]), true], [hermesRelaunchedArgv(["chat"], { script, marked: false }), true], [["python3.12", "-uX", "dev", script], true],
+    [[python, ...inline, "--run-module", "http.server"], false], [hermesRelaunchedArgv(["--run-module", "http.server"]), false], [hermesRelaunchedArgv([], { script: "/home/u/bin/forge" }), false], [["python3", "-c", "print(1)", script], false], [["python3", "-m", "http.server", script], false], [["node", ...inline], false]] as [string[], boolean][]) expect([argv.at(-1), isHermesForeground({ argv }), isOne("hermes", argv)]).toEqual([argv.at(-1), is, is]);
   for (const { id, signs } of AGENTS) expect([id, agentDriver(id).signs]).toEqual([id, signs]);
 });

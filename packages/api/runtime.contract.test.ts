@@ -116,21 +116,41 @@ describe("the list of a real runtime", () => {
   }, 60_000);
 
   const [herdr] = LIVE;
-  it.skipIf(!herdr!.here)("herdr: knows OmO, which it calls pi, by its process", async () => {
+  it.skipIf(!herdr!.here)("herdr: knows an agent by what runs in its pane, and not by herdr's word for that", async () => {
     await using live = await herdr!.start();
-    const { root, runtime, socket } = live;
-    // one that is OmO, and one that only runs it
-    const omo = await live.open(root, ["bash", "-c", "exec -a omo sleep 60"]), pi = await live.open(root, ["bash", "-c", "(exec -a omo sleep 60); true"]);
-    for (const pane_id of [omo, pi]) await ask(socket, "pane.report_agent", { pane_id, source: "test", agent: "pi", state: "idle" });
-    const agents = async (): Promise<unknown> => Object.fromEntries((await runtime.read()).panes.map(({ id, agent }) => [id, agent?.name]));
-    expect(await until(agents, (found) => JSON.stringify(found).includes("OmO"))).toMatchObject({ [omo]: "OmO", [pi]: "Pi" });
-    expect([(await runtime.state(omo))?.agent, (await runtime.state(pi))?.agent]).toEqual(["omo", "pi"]);
+    const { root, runtime, socket } = live, as = (name: string, more = "sleep 60"): string => `exec -a ${name} ${more}`, claude = 'exec -a claude bash -c "sleep 60; true" --input-format stream-json';
+    const panes: Record<string, readonly [command: string, called: string | null, agent: string | null]> = {
+      own: [as("omo"), "pi", "OmO"], works: [as("omo", `bash -c '(${claude}); true'`), "claude", "OmO"], behind: [`(${as("omo")}); true`, "pi", "OmO"], untold: [as("omo"), null, "OmO"],
+      // one that only runs it, one that works for a launcher of somebody's own, and one that is Claude
+      runs: [as("pi", "bash -c '(exec -a omo sleep 60); true'"), "pi", "Pi"], fed: [as("team-runner", `bash -c '(${claude}); true'`), "claude", null], itself: [as("claude"), "claude", "Claude Code"], gentle: [as("team-runner"), "gentle-shell", "Pi"],
+    };
+    const ids = new Map<string, string>();
+    for (const [name, [command, agent]] of Object.entries(panes)) {
+      const pane_id = await live.open(root, ["bash", "-c", command]);
+      ids.set(pane_id, name);
+      if (agent) await ask(socket, "pane.report_agent", { pane_id, source: "test", agent, state: "idle" });
+    }
+    const wanted = Object.fromEntries(Object.entries(panes).map(([name, [, , agent]]) => [name, agent]));
+    const agents = async (): Promise<unknown> => Object.fromEntries((await runtime.read()).panes.map(({ id, agent }) => [ids.get(id), agent?.name ?? null]));
+    await until(agents, (found) => Bun.deepEquals(found, wanted));
+    expect(await Promise.all([...ids].map(async ([id, name]) => [name, (await runtime.state(id))?.agent ?? null]))).toEqual(Object.entries({ own: "omo", works: "omo", behind: "omo", untold: "omo", runs: "pi", fed: null, itself: "claude", gentle: "pi" }));
+  }, 60_000);
+
+  it.skipIf(!own.here)("herdr-core: knows an agent that npm, bun or pip put there before it says anything of itself", async () => {
+    await using live = await own.start();
+    const { root, runtime } = live, ids = new Map<string, string>();
+    for (const [name, runs, code] of [["codex", "node", "setInterval(() => {}, 1000)"], ["omp", "bun", "setInterval(() => {}, 1000)"], ["hermes", "python3", "import time; time.sleep(60)"], ["shop", "node", "setInterval(() => {}, 1000)"]] as const) {
+      await Bun.write(join(root, name), code);
+      ids.set(await live.open(root, [runs, join(root, name)]), name);
+    }
+    const agents = async (): Promise<unknown> => Object.fromEntries((await runtime.read()).panes.map(({ id, agent }) => [ids.get(id), agent?.id ?? null]));
+    await until(agents, (found) => Bun.deepEquals(found, { codex: "codex", omp: "omp", hermes: "hermes", shop: null }));
   }, 60_000);
 
   it.skipIf(!herdr!.here)("herdr: tells what its plugins attach to a pane, as they change it and take it back", async () => {
     await using live = await herdr!.start();
     await furnish(live);
-    const runtime = connect(live.socket, undefined, undefined, null, null, (_agent, tokens) => Object.values(tokens).map(String));
+    const runtime = connect(live.socket, undefined, undefined, null, null, undefined, (_agent, tokens) => Object.values(tokens).map(String));
     const notes = async (): Promise<unknown> => (await runtime.read()).panes.map(({ notes }) => notes ?? null), pane_id = (await runtime.read()).panes.find(({ agent }) => agent)!.id;
     const comes = (wanted: string[] | null): Promise<unknown> => until(notes, (all) => JSON.stringify(all) === JSON.stringify([wanted, null]));
     const attach = (what: object): Promise<unknown> => ask(live.socket, "pane.report_metadata", { pane_id, source: "plugin:quota", ...what });
@@ -159,7 +179,8 @@ describe("the list of a real runtime", () => {
     await runtime.read();
     asked.length = 0;
     expect((await runtime.state(of(true)))?.status).toBe("blocked");
-    expect(asked).toEqual(["agent.get"]);
+    // only a shell is there, so that its programs are looked at each time
+    expect(asked).toEqual(["agent.get", "pane.process_info"]);
     expect(await runtime.state(of(false))).toBeNull();
     await ask(live.socket, "pane.move", { pane_id: of(true), destination: { type: "new_workspace" } });
     expect((await runtime.state(of(true)))?.status).toBe("blocked");

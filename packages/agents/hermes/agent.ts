@@ -1,11 +1,12 @@
 import { type Agent, option } from "../agent.ts";
 import { commands } from "./commands.ts";
 import { UNSEEN } from "../pi/records.ts";
+import { isIt } from "./program.ts";
 import { records } from "./records.ts";
 import { input, press, question, stop, unsaid } from "./screen.ts";
 
 export const hermes: Agent = {
-  id: "hermes", name: "Hermes",
+  id: "hermes", name: "Hermes", isIt,
   start: ({ model, resume }) => ["hermes", ...model ? ["--model", model] : [], ...resume ? ["--resume", resume] : []],
   efforts: option("--reasoning", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"),
   shell: UNSEEN, question, press, input, unsaid, commands, stop, entersAfter: 100,

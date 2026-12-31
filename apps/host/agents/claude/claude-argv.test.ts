@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { ownsTerminal } from "../../../../packages/agents/claude/program.ts";
+import { agentOf, whoRuns } from "../../../../packages/agents/index.ts";
 import { claudeFedByProgram, claudeOwnsTerminal, claudePrints, claudeServesMcp } from "./claude-argv.ts";
 
 it.each<[boolean, string[] | null]>([
@@ -34,5 +34,6 @@ it.each<[string[], boolean]>([
   [["node", "--no-warnings", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"], true], [["bun", "/x/node_modules/@anthropic-ai/claude-code/cli.js"], true],
   [["claude", "-p", "hi"], false], [["claude", "--output-format", "stream-json", "--input-format", "stream-json"], false], [["omo"], false], [["bash", "claude"], false], [[], false],
 ])("reads whether somebody types to %j, as the new screens do", (argv, expected) => {
-  expect([claudeOwnsTerminal(argv), ownsTerminal(argv)]).toEqual([expected, expected]);
+  const claude = agentOf("claude")!;
+  expect([claudeOwnsTerminal(argv), whoRuns(claude, [["sh", "start.sh"], argv]) === claude]).toEqual([expected, expected]);
 });

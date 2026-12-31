@@ -5,7 +5,7 @@ import { records } from "./records.ts";
 import { input, press, question, stop, suggestion, unsaid } from "./screen.ts";
 
 export const grok: Agent = {
-  id: "grok", name: "Grok",
+  id: "grok", name: "Grok", reportedAs: ["grok-build"],
   start: ({ model, resume }) => ["grok", ...model ? ["--model", model] : [], ...resume ? ["--resume", resume] : []],
   first: [],
   permissions: option("--permission-mode", "default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan"),

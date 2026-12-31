@@ -5,7 +5,7 @@ import { records } from "./records.ts";
 import { input, press, question, queued, suggestion, unsaid } from "./screen.ts";
 
 export const omp: Agent = {
-  id: "omp", name: "omp", reportedAs: ["oh-my-pi"],
+  id: "omp", name: "omp", reportedAs: ["oh-my-pi"], program: /\/@oh-my-pi\/pi-coding-agent\//,
   start: ({ model, resume }) => ["omp", ...model ? ["--model", model] : [], ...resume ? ["--resume", resume] : []],
   first: [],
   permissions: option("--approval-mode", "always-ask", "always-ask-cached", "write", "yolo"),

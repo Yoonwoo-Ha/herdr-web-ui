@@ -11,7 +11,7 @@ import { readConfigText } from "../../skills/walk.ts";
 import { fileAt, whileItStands } from "../../platform/file-stands.ts";
 import { processAlive, processStartedAt, processStartedAtAsync } from "../../platform/process-start.ts";
 import { processParent } from "../../platform/process-parent.ts";
-import { descendantProcesses, freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsTableWatermark, type ProcessRow } from "../../platform/windows-processes.ts";
+import { descendantProcesses, freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsProcessStarted, windowsTableWatermark, type ProcessRow } from "../../platform/windows-processes.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 
 const OMO_PROCESS = /(^|\/)omo(\.js)?$|\/omo-ai\//;
@@ -474,11 +474,11 @@ export function withOmoDescendants(info: ProcessInfo, rows: readonly ProcessRow[
   const parentOf = new Map(rows.map((row) => [row.pid, row.parent]));
   // A process started in a console of its own (`Start-Process omo`) has its own console host as a
   // child; one in the pane shares the pane's, which herdr hosts (live-verified, Windows 11).
-  const startedOf = new Map(rows.map((row) => [row.pid, row.started]));
+  const rowOf = new Map(rows.map((row) => [row.pid, row]));
   const ownConsole = new Set(rows.filter((row) => {
     if (!CONSOLE_HOST.test(windowsPath(row.path ?? row.commandLine ?? ""))) return false;
     // a host older than the process now holding its parent's number was that number's earlier owner's
-    const parentStarted = startedOf.get(row.parent);
+    const parentStarted = rowOf.get(row.parent)?.started;
     return row.started === undefined || parentStarted === undefined || row.started >= parentStarted;
   }).map((row) => row.parent));
   // An OmO that another program started (a Claude running `omo` as a tool) is that program's, not
@@ -494,9 +494,18 @@ export function withOmoDescendants(info: ProcessInfo, rows: readonly ProcessRow[
     }
     return true;
   };
-  // the table is a few seconds old (recentProcessTable): an OmO that exited since is not added
+  // the table is a few seconds old (recentProcessTable): an OmO that exited since is not added, nor is the process that
+  // got its number. Only two starts read through a process's handle can tell that: any other says nothing against it
+  const replaced = (pid: number): boolean => {
+    const { started, startedFromCim } = rowOf.get(pid)!;
+    if (started === undefined || startedFromCim) return false;
+    try {
+      const now = windowsProcessStarted(pid);
+      return now !== undefined && now !== started;
+    } catch { return false; } // Windows does not tell it
+  };
   const omo = below.filter((entry) =>
-    isOmoProcess(entry.argv) && !named.has(entry.pid) && reached(entry.pid) && alive(entry.pid));
+    isOmoProcess(entry.argv) && !named.has(entry.pid) && reached(entry.pid) && alive(entry.pid) && !replaced(entry.pid));
   return omo.length === 0 ? info : { ...info, process_info: { ...info?.process_info, foreground_processes: [...foreground, ...omo] } };
 }
 

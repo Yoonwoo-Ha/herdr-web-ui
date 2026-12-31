@@ -6,7 +6,7 @@ import { records } from "./records.ts";
 import { asides, input, isBeside, press, question, queued, runs, turn, unsaid, written } from "./screen.ts";
 
 export const muse: Agent = {
-  id: "muse", name: "Muse Code", reportedAs: ["muse-code"], program: /^muse-bin-\d/,
+  id: "muse", name: "Muse Code", reportedAs: ["muse-code"], program: /(?:^|\/)muse-bin-\d[^/]*$/,
   start: ({ model, resume }) => ["muse", ...model ? ["--model", model] : [], ...resume ? ["resume", resume] : []],
   first: [],
   permissions: option("--approval-mode", "untrusted", "on-request", "never"),

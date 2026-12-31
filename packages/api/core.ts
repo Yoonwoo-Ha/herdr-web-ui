@@ -1,6 +1,6 @@
 import { readFile, readlink } from "node:fs/promises";
 import * as z from "zod/mini";
-import { agentNamed, agentOf, inFront, unreportedIn } from "../agents/index.ts";
+import { agentNamed, agentOf, whoIsIn } from "../agents/index.ts";
 import { panesIn } from "../wire/shape.ts";
 import type { Status, Workspace } from "../wire/v1.ts";
 import { attach } from "./core-attach.ts";
@@ -34,10 +34,12 @@ const Ended = z.object({ terminals: z.array(z.object({ address: z.string(), reas
 const Document = z.object({ value: z.optional(z.unknown()), version: z.number() });
 
 const markOf = ({ address, turn, status_ms }: Terminal): string => `${address}.${turn ?? 0}.${status_ms ?? 0}`;
-/** What is known of an agent whose program says nothing of itself: by what runs there, as many are called `node`, and by its title. */
-function untoldIn({ address, status, records, foreground, title }: Terminal, untolds: Untolds): { agent: string; untold: Untold } | null {
-  const agent = status || Object.keys(records).length > 0 ? undefined : unreportedIn(foreground?.argv ?? []);
-  return agent ? { agent: agent.id, untold: untolds.of(address, agent, `${address}.${foreground!.pid}`, title ?? null) } : null;
+/** Who is in front, before that says anything of itself: herdr-core tells one command, and the name of its file, which may be a script's. */
+const inFront = ({ foreground }: Terminal): string | null => foreground ? whoIsIn({ told: null, commands: [foreground.argv ?? [], [foreground.name ?? ""]] }).agent : null;
+/** What is known of an agent whose program says nothing of itself: what its title says. */
+function untoldIn(terminal: Terminal, untolds: Untolds): Untold | null {
+  const { address, status, records, foreground, title } = terminal, agent = status || Object.keys(records).length > 0 ? undefined : agentOf(inFront(terminal) ?? "");
+  return agent?.says ? untolds.of(address, agent, `${address}.${foreground!.pid}`, title ?? null) : null;
 }
 
 const sinceOf = ({ status, status_ms }: Terminal): number | null => status ? status_ms ?? null : null;
@@ -72,17 +74,17 @@ function paneOf(terminal: Terminal, first: FirstTurns, untolds: Untolds): Found 
   const folder = foreground?.cwd || terminal.cwd;
   // a program that waits before its first report, for a trust dialog say, says so in a record of its own
   const report = status ?? Object.values(records).find((record) => record.state === "blocked");
-  const own = untoldIn(terminal, untolds), program = report?.app ?? own?.agent ?? inFront(foreground ?? {});
-  const agent = program ? agentNamed(program) : null, since = own ? own.untold.since : agent && sinceOf(terminal);
+  const own = untoldIn(terminal, untolds), program = report?.app ?? inFront(terminal);
+  const agent = program ? agentNamed(program) : null, since = own ? own.since : agent && sinceOf(terminal);
   const background = agent && report?.state === "working" && agentOf(agent.id)?.background?.told?.(report.msg ?? "");
   // Antigravity leaves its terminal the shell's title and names its conversation in its reports. Where it is known what an agent's title says, that counts
   const known = agent && agentOf(agent.id), named = agent && report?.title?.trim(), titled = !known?.topic && named || title;
-  return { kind: "pane", id, term: id, agent, status: own ? own.untold.status : statusOf(terminal, report?.state, first), folder, given: labels["ovis.pane"] || name || null, ...labels["ovis.pane"] ? { named: true as const } : {}, titled: titled || null, ...known?.reportsTopic && named ? { reported: named } : {}, terminal: `${id}.${foreground?.pid}`, shellIn: terminal.cwd, made: terminal.created_ms ?? undefined, ...background ? { background } : since ? { since } : {}, ...agent && report?.state === "error" ? { failed: true as const } : {} };
+  return { kind: "pane", id, term: id, agent, status: own ? own.status : statusOf(terminal, report?.state, first), folder, given: labels["ovis.pane"] || name || null, ...labels["ovis.pane"] ? { named: true as const } : {}, titled: titled || null, ...known?.reportsTopic && named ? { reported: named } : {}, terminal: `${id}.${foreground?.pid}`, shellIn: terminal.cwd, made: terminal.created_ms ?? undefined, ...background ? { background } : since ? { since } : {}, ...agent && report?.state === "error" ? { failed: true as const } : {} };
 }
 
 /** null for a terminal without an agent. */
 export function stateOf(terminal: Terminal, first: FirstTurns, untolds = new Untolds()): State | null {
-  const { agent, status, background } = paneOf(terminal, first, untolds), untold = untoldIn(terminal, untolds)?.untold;
+  const { agent, status, background } = paneOf(terminal, first, untolds), untold = untoldIn(terminal, untolds);
   if (!agent || terminal.state !== "live") return null;
   return { agent: agent.id, status, background, mark: untold?.mark ?? markOf(terminal), since: untold?.since ?? sinceOf(terminal), ...terminal.status && takesWords(terminal.status) ? { otherwise: statusOf(terminal, "idle", first) } : {} };
 }
@@ -164,7 +166,7 @@ export function arrange(terminals: readonly Terminal[], app: Kept[] | null, own:
     }),
     tabs: tabs.map(({ tab }) => tab),
     panes: [...panes.values()],
-    marks: new Map([...live].map(([address, terminal]) => [address, untoldIn(terminal, untolds)?.untold.mark ?? markOf(terminal)])),
+    marks: new Map([...live].map(([address, terminal]) => [address, untoldIn(terminal, untolds)?.mark ?? markOf(terminal)])),
   };
 }
 

@@ -15,7 +15,7 @@ export class Untolds {
 
   /** Of the agent in `pane`, whose `program` is another one each time it is started. */
   of(pane: string, agent: Agent, program: string, title: string | null): Untold {
-    const says = agent.unreported?.says(title ?? "") ?? "unknown", last = this.#known.get(pane);
+    const says = agent.says?.(title ?? "") ?? "unknown", last = this.#known.get(pane);
     const was = last?.agent === agent.id && last.program === program ? last : undefined;
     if (was?.says === says) return told(was);
     // its title is gone for a moment while it draws anew: what it did counts until it says something else

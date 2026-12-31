@@ -9,7 +9,7 @@ import { background, covers, input, press, question, readsNow, staysPut, suggest
 import { WORKS, writes } from "./writes.ts";
 
 export const claude: Agent = {
-  id: "claude", name: "Claude Code", reportedAs: ["claude-code"],
+  id: "claude", name: "Claude Code", reportedAs: ["claude-code"], program: /\/claude\/versions\/[^/]+$|\/@anthropic-ai\/claude-code\//,
   start: ({ model, resume }) => ["claude", ...model ? ["--model", model] : [], ...resume ? ["--resume", resume] : []],
   first: [],
   permissions: option("--permission-mode", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"),

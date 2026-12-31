@@ -68,7 +68,8 @@ export async function activity(runtime: Runtime, chats: Chats, pane: Pane, agent
   const unnoted = last?.step !== undefined && last.step === state?.at;
   const since = (reported ? undefined : pane.since) ?? (unnoted ? now : state?.at) ?? (reported ? pause : end?.at) ?? undefined;
   return { ...current, finished: prompt, shown: {
-    status: reported || was?.status === "working" ? "done" : status,
+    // its own word that it rests counts where the runtime has none
+    status: reported || was?.status === "working" ? "done" : status === "unknown" && (state ?? screen) ? "idle" : status,
     since, ...behind, ...failed && { failed: true }, ...said && { said }, ...continued && { continued: true },
   } };
 }

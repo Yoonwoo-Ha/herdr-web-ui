@@ -2,7 +2,6 @@ import { type Agent, option } from "../agent.ts";
 import { turnOn } from "../screen.ts";
 import { commands } from "./commands.ts";
 import { models, runs as runsNow } from "./models.ts";
-import { runs } from "./program.ts";
 import { records } from "./records.ts";
 import { covers, input, leaves, press, question, queued, steady, stop, unsaid, WORKS, written } from "./screen.ts";
 
@@ -15,7 +14,7 @@ export const says = (title: string): "working" | "blocked" | "idle" | "unknown" 
 const names = (path: string): string => process.platform === "win32" ? `@${/[\s&()[\]{}^=;!'+,`~%$@#]/.test(path) ? `"${path}"` : path}` : `@${path.replace(/[\s()[\]{};|*?$`'"#&<>!~\\]/g, "\\$&")}`;
 
 export const gemini: Agent = {
-  id: "gemini", name: "Gemini CLI", unreported: { runs, says },
+  id: "gemini", name: "Gemini CLI", program: /\/@google\/gemini-cli\//, says,
   start: ({ model, resume }) => ["gemini", ...model ? ["--model", model] : [], ...resume ? ["--resume", resume] : []],
   // no `first`: what stands behind `--prompt-interactive` it sends before anybody has said that the folder is to be trusted, and once more after that
   permissions: option("--approval-mode", "default", "auto_edit", "yolo", "plan"),

@@ -1,23 +1,19 @@
 import { type Agent, option } from "../agent.ts";
-import { ownsTerminal } from "../claude/program.ts";
 import { aside } from "./aside.ts";
 import { commands } from "./commands.ts";
 import { models, runs as ran } from "./models.ts";
 import { topic } from "../pi/agent.ts";
 import { UNSEEN } from "../pi/records.ts";
 import { queued } from "../pi/screen.ts";
+import { commandIn } from "../program.ts";
 import { records } from "./records.ts";
 import { activity, fails, input, press, question, unsaid, written } from "./screen.ts";
 
-const OMO = /(?:^|[\\/])omo(?:\.(?:js|exe|cmd))?$/i, SCRIPTS = /(?:^|[\\/])(?:node|bun)(?:\.exe)?$/i;
-/** OmO is a program of its own, or a script, or what it puts into the engine it shares with pi: herdr takes all of them for pi. */
-function runs([program = "", ...rest]: readonly string[]): boolean {
-  if (!SCRIPTS.test(program)) return OMO.test(program);
-  return OMO.test(rest.find((word) => !word.startsWith("-")) ?? "") || rest.some((word, at) => rest[at - 1] === "--extension" && /[\\/]omo-ai[\\/]/.test(word));
-}
+/** The engine that OmO shares with pi, by what OmO puts into it. */
+const isIt = (argv: readonly string[]): boolean => { const { path, own } = commandIn(argv); return /(?:^|\/)senpi(?:\/|$)/.test(path) && own.some((word, at) => own[at - 1] === "--extension" && word.includes("/omo-ai/")); };
 
 export const omo: Agent = {
-  id: "omo", name: "OmO", builtOn: { id: "pi", runs }, alsoCalled: { id: "claude", owns: ownsTerminal },
+  id: "omo", name: "OmO", program: /\/omo-ai\//, isIt, builtOn: "pi", alsoCalled: "claude", ownTitle: /^OmO - /,
   start: ({ model, resume }) => ["omo", ...model ? ["--model", model] : [], ...resume ? ["--session-id", resume] : []],
   first: [],
   permissions: option("--permission-preset", "ask", "read-only", "auto", "accept-edits", "workspace", "full-access"),

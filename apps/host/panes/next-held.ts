@@ -6,7 +6,7 @@ import { codex } from "../../../packages/agents/codex/agent.ts";
 import { isReadable as isDshReadable } from "../../../packages/agents/dsh-tui/records.ts";
 import { isReadable } from "../../../packages/agents/grok/store.ts";
 import { selected as opencodeRecord } from "../../../packages/agents/opencode/records.ts";
-import type { Running, Runtime } from "../../../packages/api/runtime.ts";
+import type { Owner, Running, Runtime } from "../../../packages/api/runtime.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { claudeForegroundSession, claudeMovedSession, claudeProcessRecord, claudeShownJobs, defaultClaudeConfigDir, ownedClaudeFile, processClaudeConfigDir } from "../agents/claude/claude-sessions.ts";
 import { claudeProjectDir, claudeStoreOf, claudeTranscriptFile, hintedClaudeSource, processClaudeProjectName } from "../agents/claude/claude-store.ts";
@@ -16,6 +16,7 @@ import { defaultCodexHome, paneProcessStore } from "../agents/codex/codex-home.t
 import { codexProcessesOf, ownServerRollout, readHeldRollouts } from "../agents/codex/codex-processes.ts";
 import { remoteServer } from "../agents/codex/codex-remote-server.ts";
 import { reportedRollout } from "../agents/codex/codex-thread-owners.ts";
+import { recentProcessTable } from "../agents/common/agent-processes.ts";
 import { authorizedTranscript, unwrittenSession } from "../agents/common/transcript-store.ts";
 import { agyStoreFromLocks, isAgyProcessName } from "../agents/agy/agy-store.ts";
 import { heldPaths } from "../agents/agy/agy-presence.ts";
@@ -25,7 +26,7 @@ import { isDshProcess, jobDsh, resolveDshTranscript } from "../agents/dsh/dsh.ts
 import { resolveGrokSession } from "../agents/grok/grok-store.ts";
 import { verifiedAgyResume } from "../agents/agy/agy-resume-stream.ts";
 import { defaultHermesHome, hermesBreadcrumbSession, hermesDbPath, hermesTerminal, isHermesProcess, processHermesHome } from "../agents/hermes/hermes.ts";
-import { omoCrowded, omoHeldRecord } from "../agents/omo/omo.ts";
+import { omoCrowded, omoHeldRecord, omoProcessIdentity, withOmoDescendants } from "../agents/omo/omo.ts";
 import { ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscript } from "../agents/omp/omp.ts";
 import { opencodeSessionOnScreen } from "../agents/opencode/opencode.ts";
 import { piTranscriptPath } from "../agents/pi/pi.ts";
@@ -33,8 +34,9 @@ import { viewerSelection } from "../approvals/codex-selection.ts";
 import { launchFolder } from "../approvals/codex-server-wire.ts";
 import { agentGet, type ProcessInfo } from "../herdr/client.ts";
 import { optionValue } from "../herdr-core/codex-executable.ts";
-import { processStartIdentity } from "../platform/process-start.ts";
+import { processAlive, processStartIdentity } from "../platform/process-start.ts";
 import { remember } from "../platform/remember.ts";
+import { POSIX_SHELL_NAME } from "../platform/shell-quote.ts";
 import { codexDisplayedThread } from "./codex-history-view.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 
@@ -211,6 +213,18 @@ const readers: Readonly<Record<string, Reader>> = {
     const id = opencodeSessionOnScreen({ agent_session: report ?? null });
     return id ? opencodeRecord(running, id) : undefined;
   },
+};
+
+/**
+ * An OmO of which no command in front tells. One that a launcher runs under a name of its own notes which conversation it has
+ * open, with its process and since when that runs. On Windows herdr names the shell alone: OmO runs below that, and is the
+ * pane's own unless another agent has started it.
+ */
+export const omoIn: Owner = async ({ folder, shell, processes }) => {
+  const seen = { process_info: { shell_pid: shell, foreground_processes: processes.map(({ pid, argv }) => ({ pid, argv: [...argv] })) } };
+  const all = (process.platform === "win32" ? withOmoDescendants(seen, await recentProcessTable(), processAlive) : seen)?.process_info?.foreground_processes ?? [];
+  // most panes have only a shell there, which is none
+  return all.some((one) => !POSIX_SHELL_NAME.test(basename(one.argv?.[0] ?? "")) && omoProcessIdentity(one, folder, userHome(), undefined, undefined, true)) ? "omo" : undefined;
 };
 
 /** A missing reader leaves the decision to the program's own integration. */

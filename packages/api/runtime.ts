@@ -58,6 +58,9 @@ export interface Running {
   wrapped?(agent: string): Promise<boolean>;
 }
 
+/** Which agent has a pane though no command there says so, as only the host can find out: by what a program notes of itself, or by what runs below the `shell`, where the runtime names that alone. */
+export type Owner = (pane: { folder: string; shell: number | null; processes: Running["processes"] }) => Promise<string | undefined>;
+
 /** The program that owns the terminals: herdr 1 (herdr.ts) or herdr-core (core.ts). Nothing else in next/ knows which. */
 export interface AgyDisplay {
   path: string;

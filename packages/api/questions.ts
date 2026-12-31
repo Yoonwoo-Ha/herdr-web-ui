@@ -17,6 +17,11 @@ export interface Look {
 }
 
 const isUnread = ({ options, write }: Asked): boolean => options.length === 0 && !write;
+/** What it does by its own prompt, where the runtime does not know that. */
+function known(state: State, agent: Agent | undefined, screen: Screen): State {
+  const does = state.status === "unknown" ? agent?.activity?.(screen) : null;
+  return does ? { ...state, status: does.working ? "working" : "idle" } : state;
+}
 
 /** herdr does not know every dialog, and calls an agent now one and now the other of these while it waits in one. */
 const OVERLOOKED: ReadonlySet<Status> = new Set(["idle", "unknown"]);
@@ -149,7 +154,7 @@ export class Questions {
       const blocked = state.status === "blocked", line = blocked && told !== false && !told && Boolean(agent?.input?.(screen)), early = this.#isEarly(pane, line && !state.otherwise ? state.mark : null);
       const read = told ?? (blocked && !early && !(line && state.otherwise) ? UNREADABLE : null);
       // it is called blocked also for a question that it goes on without
-      if (!read) return { state: blocked ? { ...state, status: state.otherwise ?? "working" } : state, agent, screen, early, question: null };
+      if (!read) return { state: blocked ? { ...state, status: state.otherwise ?? "working" } : known(state, agent, screen), agent, screen, early, question: null };
       // where the line for messages is there all the same, a key would go into that: no `screen`
       // nobody may answer the whole who saw only a part of it, or another whole. A plan is the same one as the terminal draws it, until somebody changes its file
       const { cut, plan, left: _left, writing: _writing, ...asked } = read, question = this.#question(pane, { ...first, ends }, whole && (cut || whole.changed) ? { ...asked, about: whole.text } : asked), shows = this.#last.get(pane);

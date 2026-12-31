@@ -82,7 +82,7 @@ it("names an agent that herdr does not, by its title and what runs there, for as
     const runtime = herdr(socket), read = async () => (await runtime.read()).panes.map(({ agent, status }) => [agent?.id ?? null, status]);
     expect(await read()).toEqual([["gemini", "idle"], [null, "unknown"], [null, "unknown"]]);
     await read();
-    expect(asked).toEqual(["w1:p1", "w1:p2"]);
+    expect(asked).toEqual(["w1:p1", "w1:p2", "w1:p3"]);
     titles["w1:p1"] = "✦  Working… (shop)";
     expect((await read())[0]).toEqual(["gemini", "working"]);
     titles["w1:p1"] = "◇  Ready (shop)";

@@ -29,7 +29,7 @@ test("What plugins of herdr attach to a pane is told with it, their line for its
   await fc.assert(fc.asyncProperty(tokens, tokens, line, fc.boolean(), fc.shuffledSubarray(NAMES), async (ofPane, ofAgent, said, hasAgent, rows) => {
     holds({ ...ofPane && { tokens: ofPane } }, hasAgent ? { ...ofAgent && { tokens: ofAgent }, ...said !== undefined && { display_agent: said } } : null);
     const shown = (all: Readonly<Record<string, unknown>>): string[] => rows.flatMap((name) => { const one = all[name]; return typeof one === "string" && one.trim() ? [one.trim()] : []; }), asked: (string | null)[] = [];
-    const { panes: [pane] } = await herdr(socket, undefined, false, null, null, (agent, all) => { asked.push(agent); return shown(all); }).read();
+    const { panes: [pane] } = await herdr(socket, undefined, false, null, null, undefined, (agent, all) => { asked.push(agent); return shown(all); }).read();
     // the pane has them, or else its agent, as in herdr
     const wanted = [...hasAgent && said?.trim() ? [said.trim()] : [], ...shown(ofPane ?? (hasAgent ? ofAgent : undefined) ?? {})];
     expect(pane!.notes ?? []).toEqual(wanted);
