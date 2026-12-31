@@ -14,7 +14,7 @@ export const devin: Agent = {
   // Enter has it read a message at once, and what it runs goes on in the background
   queueKey: "ctrl+enter",
   // a message that is pasted is words: only `!` as a key of its own begins bash mode, and `&` the one that hands a task to the cloud
-  shell: "",
+  shell: "", mayHide: true,
   // it takes in what is pasted a moment later, and an Enter before that finds an empty line
   entersAfter: 100,
   clears: (words) => /^\s*\/clear\s*$/.test(words),

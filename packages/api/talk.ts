@@ -5,7 +5,7 @@ import { asWords, mayRun, whoRuns } from "../agents/index.ts";
 import { type AllowsChange, type Answer, type ConversationChange, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../wire/v1.ts";
 import { type Chats, clearing, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
-import { bare, fills, holds, letters, proposes, squeezed } from "./holds.ts";
+import { bare, fills, holds, isAllInSight, isRuled, letters, proposes, squeezed, standAlone } from "./holds.ts";
 import { alike, type Look, type Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import { type Input, type Runtime, typable } from "./runtime.ts";
@@ -21,6 +21,8 @@ const KNOWN_MS = 10_000;
 const BACK_MS = 500;
 /** A view of a command's own comes within this time, and has no line for so many looks in a row: a program that draws itself anew has it back sooner. */
 const VIEW_MS = 800, STAYS_GONE = 10;
+/** So many of its last rows are asked of a terminal for the beginning of a line that is higher than it, and so often again where they do not tell: a program may be drawing. herdr has no more of them. */
+const STORED_LINES = 1_000, DOUBTS = 5;
 /** For an agent whose line for messages cannot be read: how long it gets to take a paste in before Enter. */
 const PASTE_MS = 300;
 /** For so long after a dialog has come up nothing is typed: Claude passes over keys for its first 150 ms or so, lest somebody answers by accident. */
@@ -533,10 +535,15 @@ export class Talk {
         if (state !== "draft") return held === undefined;
         // what somebody typed since the last look would go with them
         const typed = typedIn(now);
-        return holds(typed, words, paths) || proposes(now.screen, typed, words)
+        return holds(typed, words, paths, isAllInSight(agent, now.screen)) || proposes(now.screen, typed, words)
           // somebody may write what reads like the sign of a paste
           || bare(agent?.written?.(now.screen) ?? "") === bare(words);
       };
+      // of a line that is higher than the terminal the first rows have left it: that has them stored. Where nobody can tell from those, what is in sight has to do
+      const isInSight = (now: Look): boolean => line(now) !== null || isRuled(now.screen);
+      let doubts = 0;
+      // a read that fails tells nothing either: the words are in the line by now, and whoever sent them is to hear what became of them
+      const isAlone = async (): Promise<boolean> => standAlone(agent, await this.runtime.history(pane, STORED_LINES).catch(() => ""), words, paths) ?? ++doubts > DOUBTS;
       const wait = held === undefined ? PASTE_MS : agent?.entersAfter, keys = process.platform === "win32" && !this.runtime.elsewhere ? agent?.asKeys : undefined;
       if (wait) await Bun.sleep(wait);
       const ready = (now: Look | null): boolean => now !== null && now.agent === agent && !now.question && !now.early && stands(now);
@@ -548,10 +555,10 @@ export class Talk {
       };
       // words that come one by one are all there once nothing was added to them for a while
       let last = "", since = 0;
-      const pasted = await this.#see(pane, (now, from) => {
+      const pasted = await this.#see(pane, async (now, from) => {
         const text = keys && now ? typedIn(now) : "";
         if (text !== last) [last, since] = [text, from];
-        return ready(now) && (!keys || from - since >= keys.after);
+        return now !== null && ready(now) && (!keys || from - since >= keys.after) && (isInSight(now) || await isAlone());
       }, 1, TAKEN_MS + (keys?.each ?? 0) * words.length);
       if (!pasted.seen) return await stopped(pasted.look);
       // Its record has the words as they were written, without what made words of a "!".
@@ -561,7 +568,8 @@ export class Talk {
       // A conversation can change while the screen is read, or a dialog can appear during the lookup. Check both twice, the screen last.
       for (let at = 0; at < 2; at++) {
         if (await hasLeft(words)) return { result: "unclear", place };
-        if (conversation === undefined) break;
+        // the last look was just now, unless more was read since
+        if (conversation === undefined && isInSight(pasted.look!)) break;
         const now = await this.questions.look(pane);
         if (!ready(now)) return await stopped(now);
       }
@@ -864,10 +872,10 @@ export class Talk {
   }
 
   /** Looks until the pane shows what is wanted, twice in a row, as a program that draws itself anew shows anything for a moment. `from`: when that look began. */
-  async #see(pane: string, wanted: (look: Look | null, from: number) => boolean, wantedTimes = 2, ms = TAKEN_MS): Promise<{ seen: boolean; look: Look | null }> {
+  async #see(pane: string, wanted: (look: Look | null, from: number) => boolean | Promise<boolean>, wantedTimes = 2, ms = TAKEN_MS): Promise<{ seen: boolean; look: Look | null }> {
     for (let looks = 1, times = 0, end = Date.now() + ms; ; looks++) {
       const from = Date.now(), look = await this.questions.look(pane);
-      times = wanted(look, from) ? times + 1 : 0;
+      times = await wanted(look, from) ? times + 1 : 0;
       if (times === wantedTimes) return { seen: true, look };
       if (Date.now() >= end && looks >= LOOKS) return { seen: false, look };
       await Bun.sleep(LOOK_MS);

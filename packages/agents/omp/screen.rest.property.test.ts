@@ -61,11 +61,11 @@ const SHAPES: Readonly<Record<string, (line: Line) => string[]>> = {
   rail: (line) => [...(line.rows.length > 0 ? line.rows : [""]).map((row) => `▎ ${row}`), "", status(line)],
 };
 const shape = fc.constantFrom(...Object.keys(SHAPES));
-/** What it draws in place of these signs, by the setting `symbolPreset`: those of a Nerd Font, or plain ones for the frame of a box, the rules and all in the status, by which a later one parts that as well. The signs before a line are ever the same. */
+/** What it draws in place of these signs, by the setting `symbolPreset`: those of a Nerd Font, with a round end before a band, or plain ones for the frame of a box, the rules and all in the status, by which a later one parts that as well. The signs before a line are ever the same. */
 const PLAIN = { "─": "-", "│": "|", "╭": "+", "╮": "+", "╰": "+", "╯": "+", "╎": ":", "┃": "|", "▶": ">", "◀": "<", "◫": "ctx:", "⟲": "[A]", "π": "pi", "⬢": "[M]", "📁": "[D]", "👻": "@" };
 const SIGNS: Readonly<Record<string, Readonly<Record<string, string>>>> = { usual: {}, nerd: { "╎": "\u{f055d}", "┃": "\u{f0068}", "▶": "\ue0b0", "◀": "\ue0b2", "◫": "\ue70f", "⟲": "\u{f0068}", "⬢": "\uec19", "📁": "\uf115", "👻": "\u{f02a0}", "π": "\u{f0d57}" }, plain: PLAIN, later: { ...PLAIN, "·": "-" } };
 const signs = fc.constantFrom(...Object.keys(SIGNS));
-const drawn = (shape: string, line: Line, signs = "usual"): string[] => SHAPES[shape]!(line).map((row, at) => (shape === "band" && at > 0 ? row : row.replace(/./gu, (sign) => SIGNS[signs]![sign] ?? sign)).trimEnd());
+const drawn = (shape: string, line: Line, signs = "usual"): string[] => SHAPES[shape]!(line).map((row, at) => (shape !== "band" ? row.replace(/./gu, (sign) => SIGNS[signs]![sign] ?? sign) : at > 0 ? row : `${signs === "nerd" ? "\ue0b6" : ""}${row.replace(/./gu, (sign) => SIGNS[signs]![sign] ?? sign)}`).trimEnd());
 
 /** What an omp says under its head as it starts, and its line. */
 interface Fresh { columns: number; version: string; tip: string | null; scope: string | null; news: string | null; newer: string | null; began: string | null; shape: string; draft: string[]; docked: boolean }

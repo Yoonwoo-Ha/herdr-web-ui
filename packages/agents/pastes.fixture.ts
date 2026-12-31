@@ -10,8 +10,8 @@ export interface Held { paste: string; before?: string; behind?: string }
  * `offers`: the commands that a program lists while one is written, by name and by what they do. A drawing says so where no list was recorded.
  */
 export interface View { columns: number; rows: number; over: readonly string[]; proposes?: string; offers?: readonly (readonly [name: string, what: string])[] }
-/** The rows of the line that are in sight. `cut`: more stand over them. */
-interface Line { rows: string[]; cut: boolean }
+/** The rows of the line that are in sight. `cut`: more stand over them. `all`: those too, of a program that draws every row: they leave the terminal at its top, and it has them stored. */
+interface Line { rows: string[]; cut: boolean; all?: string[] }
 export interface Drawing {
   agent: string;
   /** The version it was seen in, and its display where it has several. */
@@ -28,6 +28,11 @@ const isCommand = (held?: Held): boolean => held !== undefined && /^\/\S*$/.test
 export const isKnown = (drawing: Drawing, view: View, held: Held): boolean =>
   !(drawing.isLow || (isCommand(held) && view.offers?.length)) || drawing.screen({ ...view, over: [] }, held, drawing.line(held, view)).length <= view.rows;
 export const drawn = (drawing: Drawing, view: View, held?: Held): string => drawing.screen(isCommand(held) ? view : { ...view, offers: [] }, held, held && drawing.line(held, view)).slice(-view.rows).join("\n");
+/** What the terminal has stored by then, without colours. */
+export function stored(drawing: Drawing, view: View, held?: Held): string {
+  const all = held && drawing.line(held, view).all;
+  return Bun.stripANSI(all ? drawing.screen({ ...view, offers: [] }, held, { rows: all, cut: false }).join("\n") : drawn(drawing, view, held));
+}
 
 const sgr = (look: string, text: string): string => `\x1b[0;${look}m${text}\x1b[0m`;
 const CURSOR = sgr("7", " ");
@@ -47,7 +52,7 @@ function wrapped(text: string, columns: number, anywhere = false): string[] {
     return rows;
   });
 }
-const last = (rows: string[], room = Infinity): Line => ({ rows: rows.slice(-room), cut: rows.length > room });
+const last = (rows: string[], room = Infinity): Line => ({ rows: rows.slice(-room), cut: rows.length > room }), leaving = (rows: string[], room: number): Line => ({ ...last(rows, room), all: rows });
 const rowsIn = (text: string): number => text.split("\n").length;
 /** What a program has of a paste, with so much for a tab. */
 const kept = (text: string, tab: string): string => text.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\t\n]/gu, "").replaceAll("\t", tab);
@@ -56,6 +61,8 @@ const text = ({ paste, before = "", behind = "" }: Held, tab: string, folds: (pa
 /** A lone sign as wide as two letters leaves the second one of the program's own words there, in their look. */
 const leftOf = (row: string, look: string): string => /^\p{Extended_Pictographic}$/u.test(row) ? sgr(look, "s") : "";
 const behind = (rows: readonly string[], sign: string, indent: string): string[] => rows.map((row, at) => (at === 0 ? sign : indent) + row);
+/** A row of words in this look, "" for the terminal's own. The sign of a long paste has one of its own there, by which nobody may take what stands behind it for something else. */
+const tinted = (row: string, look: string, sign: string): string => row.split(/(\[Pasted[^\]]*\]?|(?:📄|\[F\]) #1)/).map((part, at) => part && (at % 2 === 1 ? sgr(sign, part) : look ? sgr(look, part) : part)).join("");
 const padded = (row: string, columns: number): string => row + " ".repeat(Math.max(1, columns - Bun.stringWidth(row)));
 type Part = readonly [look: string, words: string];
 /** A row of parts, each in its look, that ends where it has no more room; `fill`: with blanks to there. */
@@ -83,7 +90,7 @@ const asGrok = (paste: string): string | null => { const rows = rowsIn(kept(past
 /** Its classic display draws every row, and those that have no room leave the terminal at its top; the other one `scrolls` a box higher than half the terminal. */
 const claude = (of: string, scrolls: boolean): Drawing => ({
   agent: "claude", of,
-  line: (held, { columns, rows }) => last(wrapped(text(held, "    ", asClaude), columns - 4), scrolls ? Math.floor(rows / 2) : rows - 2),
+  line: (held, { columns, rows }) => { const all = wrapped(text(held, "    ", asClaude), columns - 4); return scrolls ? last(all, Math.floor(rows / 2)) : leaving(all, rows - 2); },
   screen(view, _, { rows, cut } = { rows: [""], cut: false }) {
     const { columns, over } = view, rule = sgr("38;2;136;136;136", "─".repeat(columns)), list = offered(view, 5, (name, what, isAt) => rowOf(columns, [["", "  "], [isAt ? "38;2;177;185;249" : "38;2;168;168;168", `${isAt ? "❯" : " "} /${name} ${what}`]]));
     return [...over, ...list, rule, ...behind([...rows.slice(0, -1), rows.at(-1)! + CURSOR], cut ? "  " : "❯ ", "  "), rule, `  ${sgr("38;2;255;193;7", "⏵⏵ auto mode on")}${sgr("38;2;168;168;168", " (shift+tab to cycle)")}`];
@@ -96,7 +103,7 @@ const codex = (of: string, ruled: boolean): Drawing => ({
   line: (held, { columns, rows }) => last(wrapped(text(held, " ", asCodex), columns - 4), Math.max(8, rows - 10)),
   screen(view, _, line) {
     const { columns, over } = view, list = offered(view, 8, (name, what, isAt) => rowOf(columns, [[isAt ? "1;7" : "2", `${isAt ? "›" : " "} /${name} ${what}`]]));
-    const edge = ruled ? sgr("38;2;128;128;128", "─".repeat(columns)) : "", sign = `${sgr("1", "›")} `, rows = line ? behind(line.rows, sign, "  ") : [sign + sgr("2", "Ask Codex to do anything")];
+    const edge = ruled ? sgr("38;2;128;128;128", "─".repeat(columns)) : "", sign = `${sgr("1", "›")} `, rows = line ? behind(line.rows.map((row) => tinted(row, "", "38;5;6")), sign, "  ") : [sign + sgr("2", "Ask Codex to do anything")];
     if (line?.rows.length === 1) rows[0] += leftOf(line.rows[0]!, "2");
     if (line?.cut) rows[0] = `${padded(rows[0]!, columns - 1)}↑`;
     return [...over, "", ...list, edge, ...rows, edge, ...line?.cut ? [] : [`  ${sgr("38;2;246;226;183", "stub default")} · ${sgr("38;2;171;223;167", "~/proj")}`, ""]];
@@ -137,7 +144,7 @@ const omp = (of: string, faint: string, goesOn: boolean, cursor = "", shape: "ba
       const { columns, over, proposes = "ing" } = view;
       const size = held && sizeOf(held), first = size ? kept(held.paste, "   ").split("\n") : [], look = (colour: string, words: string): string => sgr(`38;2;${colour}`, words);
       const card = size ? [own(`╭── ${sign} ───╮`), ...[0, 1, 2, 3].map((at) => `${own("│")}${(first[at] ?? "").replace(/[^ -~]/g, "").slice(0, 12).padEnd(12)}${own("│")}`), own(`╰ ${`${size} `.padEnd(11, "─")}╯`)] : [];
-      const rows = line?.rows.map((row, at, all) => look("229;229;231", row) + (at === all.length - 1 ? cursor : "") + (goesOn && !size && at === all.length - 1 && /\p{L}$/u.test(row) ? look(faint, proposes) : "")) ?? [`${cursor}${look("229;229;231", " ".repeat(40))}${look("0;180;255", "⇧⇥")} ${sgr(`3;38;2;${faint}`, "to change thinking effort")}`];
+      const rows = line?.rows.map((row, at, all) => tinted(row, "38;2;229;229;231", "1;38;2;105;220;158") + (at === all.length - 1 ? cursor : "") + (goesOn && !size && at === all.length - 1 && /\p{L}$/u.test(row) ? look(faint, proposes) : "")) ?? [`${cursor}${look("229;229;231", " ".repeat(40))}${look("0;180;255", "⇧⇥")} ${sgr(`3;38;2;${faint}`, "to change thinking effort")}`];
       const what = `${look("0;180;255;48;2;15;18;22", own("◒ stub"))} ${look("15;18;22", own("▶"))}${look("0;180;255", own("───10%────┃──100K─"))}`, foot = ` ${look(faint, own("π"))} · ${look("0;180;255", own("⬢ stub"))} · ~/proj · ${own("◫")} 5.8%/131K ${own("⟲")}`;
       // only the names have the terminal's own colour, and what somebody typed never has that
       const [accent, grey] = ["38;2;0;180;255", "38;2;156;163;176"], list = offered(view, 10, (name, does, isAt) => rowOf(columns - 1, isAt ? [[accent, `${own("❯ ⬢")}  ${name} ${does}`]] : [["", "  "], [grey, own("⬢  ")], ["", name], [grey, ` ${does}`]], true) + sgr(isAt ? accent : grey, own(isAt ? "█" : "│")));
@@ -157,11 +164,11 @@ const opencode: Drawing = {
   line: (held, { columns }) => last(wrapped(text(held, "  ", (paste) => { const all = kept(paste, "\t").trim(), rows = rowsIn(all); return rows > 2 || all.length > 150 ? `[Pasted ~${rows} lines]` : null; }), columns - 9), 6),
   screen(view, _, line) {
     const { columns, over } = view, room = columns - 5, within = (look: string, words: string): string => sgr(`38;2;${look};48;2;30;30;30`, words), beside = (words: string): string => sgr("38;2;255;255;255;48;2;10;10;10", words);
-    const row = (words: string, look = "238;238;238"): string => `${beside("  ")}${sgr("38;2;92;156;245;48;2;10;10;10", "┃")}${within("255;255;255", "  ")}${within(look, words)}${leftOf(words, "38;2;128;128;128;48;2;30;30;30")}${within("255;255;255", " ".repeat(Math.max(1, room - 2 - Bun.stringWidth(words))))}${beside("  ")}`;
+    const row = (words: string, look = "238;238;238"): string => `${beside("  ")}${sgr("38;2;92;156;245;48;2;10;10;10", "┃")}${within("255;255;255", "  ")}${tinted(words, `38;2;${look};48;2;30;30;30`, "1;38;2;10;10;10;48;2;245;167;66")}${leftOf(words, "38;2;128;128;128;48;2;30;30;30")}${within("255;255;255", " ".repeat(Math.max(1, room - 2 - Bun.stringWidth(words))))}${beside("  ")}`;
     const who = `${beside("  ")}${sgr("38;2;92;156;245;48;2;10;10;10", "┃")}${within("92;156;245", "  Build")}${within("128;128;128", " · ")}${within("238;238;238", padded("Stub model", room - 10))}${beside("  ")}`;
     // the list has the same box, and a line at its right too
     const bar = sgr("38;2;72;72;72;48;2;10;10;10", "┃"), ground = (isAt: boolean): string => `;48;2;${isAt ? "35;52;75" : "32;32;32"}`;
-    const list = offered(view, 10, (name, what, isAt) => `${beside("  ")}${bar}${rowOf(room - 1, [[`38;2;255;255;255${ground(isAt)}`, ` /${name}`], [`38;2;${isAt ? "255;255;255" : "128;128;128"}${ground(isAt)}`, ` ${what}`.padEnd(room)]])}${bar}${beside("  ")}`);
+    const list = offered(view, 10, (name, what, isAt) => `${beside("  ")}${bar}${rowOf(room - 1, [[`38;2;255;255;255${ground(isAt)}`, ` /${name}`], [`38;2;${isAt ? "255;255;255" : "128;128;128"}${ground(isAt)}`, ` ${what}`.padEnd(room)]], true)}${bar}${beside("  ")}`);
     return [...over.map((words) => beside(`   ${words}`)), beside(" "), ...list, row(""), ...line?.rows.map((words) => row(words)) ?? [row('Ask anything… "What is the tech stack of this project?"', "128;128;128")], row(""), who,
       `${beside("  ")}${sgr("38;2;92;156;245;48;2;10;10;10", "╹")}${sgr("38;2;30;30;30;48;2;10;10;10", "▀".repeat(room))}`, beside("  ~/proj   ctrl+p commands"), beside(" ")];
   },
@@ -173,7 +180,7 @@ const grok: Drawing = {
   line: (held, { columns, rows }) => last(wrapped(text(held, "    ", asGrok), columns - 11), Math.max(3, Math.floor(rows * 0.45))),
   screen({ columns, over }, _, line) {
     const room = columns - 6, side = sgr("38;2;80;80;88", "│"), rows = line?.rows ?? [""];
-    const box = rows.map((row, at) => `  ${side}${at === 0 ? " ❯ " : "   "}${sgr("38;2;225;225;225", padded(row, room - 5))}${line?.cut && at > 0 ? "█ " : "  "}${side}  `);
+    const box = rows.map((row, at) => `  ${side}${at === 0 ? " ❯ " : "   "}${tinted(padded(row, room - 5), "38;2;225;225;225", "38;2;200;200;200;48;2;17;17;17")}${line?.cut && at > 0 ? "█ " : "  "}${side}  `);
     return [...over.map((row) => `     ${row}`), "", `  ╭${"─".repeat(room)}╮  `, ...box, `  ╰${"─".repeat(room - 8)} Stub ─╯  `, "", line ? "  Enter:send  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+x:shortcuts" : "  Shift+Tab:mode  │  Ctrl+x:shortcuts", ""];
   },
 };
@@ -197,7 +204,7 @@ const hermes = (of: string, under: boolean): Drawing => ({
 
 const agy: Drawing = {
   agent: "agy", of: "1.6.3",
-  line: (held, { columns, rows }) => last(wrapped(text(held, "    ", (paste) => {
+  line: (held, { columns, rows }) => leaving(wrapped(text(held, "    ", (paste) => {
     const all = kept(paste, "\t"), many = rowsIn(all);
     return many > Math.min(15, rows / 2) ? `[Pasted text #1 +${many} lines]` : all.split("\n").some((row) => Array.from(row).length > 1000) ? `[Pasted text #1 ${Array.from(all).length} chars]` : null;
   }), columns - 3), rows - 2),
@@ -210,7 +217,7 @@ const agy: Drawing = {
 
 const devin: Drawing = {
   agent: "devin", of: "3000.18.13",
-  line: (held, { columns, rows }) => last(wrapped(text(held, "    ", () => null), columns - 3), rows - 2),
+  line: (held, { columns, rows }) => leaving(wrapped(text(held, "    ", () => null), columns - 3), rows - 2),
   screen(view, _, line) {
     const { columns, over } = view, rule = sgr("38;2;72;72;72", "─".repeat(columns)), grey = "38;2;128;128;128";
     // the rest of the first one stands behind what was written of it
@@ -242,11 +249,11 @@ const kimi: Drawing = {
 
 const muse: Drawing = {
   agent: "muse", of: "1.5.5",
-  line: (held, { columns, rows }) => last(wrapped(text(held, "    ", asCodex), columns - 3), rows - 2),
+  line: (held, { columns, rows }) => leaving(wrapped(text(held, "    ", asCodex), columns - 3), rows - 2),
   screen(view, _, line) {
     const { columns, over } = view, rule = sgr("2;38;2;103;108;116", "─".repeat(columns)), look = (words: string): string => sgr("38;2;90;160;255", words), grey = (words: string): string => sgr("38;2;138;144;152", words);
     const list = offered(view, 7, (name, what, isAt) => rowOf(columns, [["", "  "], [isAt ? "1;38;2;90;160;255" : "38;2;204;211;219", `/${name}`], ["38;2;138;144;152", `   ${what}`]]), (left) => [`  ${sgr("2;38;2;103;108;116", `↓ ${left} more`)}`]);
-    return [...over.map((row) => `  ${row}`), "", rule, ...behind((line?.rows ?? [""]).map((row) => sgr("38;2;204;211;219", row)), line?.cut ? "  " : look("❯ "), sgr("38;2;103;108;116", "  ")), ...list, rule, `  ${look("muse-spark-1.3")}${grey(" · ")}${look("low")}${grey(" · ~/shop")}`];
+    return [...over.map((row) => `  ${row}`), "", rule, ...behind((line?.rows ?? [""]).map((row) => tinted(row, "38;2;204;211;219", "1;38;2;138;144;152")), line?.cut ? "  " : look("❯ "), sgr("38;2;103;108;116", "  ")), ...list, rule, `  ${look("muse-spark-1.3")}${grey(" · ")}${look("low")}${grey(" · ~/shop")}`];
   },
 };
 
@@ -255,7 +262,7 @@ const gemini: Drawing = {
   line: (held, { columns }) => last(wrapped(text(held, "    ", (paste) => { const all = kept(paste, "\t"), rows = rowsIn(all); return rows > 5 ? `[Pasted Text: ${rows} lines]` : all.length > 500 ? `[Pasted Text: ${all.length} chars]` : null; }), columns - 5), 10),
   screen(view, _, line) {
     const { columns, over } = view, ground = (look: string, words: string): string => sgr(`${look}48;2;52;57;66`, words), half = (sign: string): string => sgr("38;2;52;57;66", sign.repeat(columns)), grey = (words: string): string => sgr("38;2;92;99;112", words);
-    const rows = line ? line.rows.map((row, at, all) => ground("38;2;198;120;221;", at === 0 ? " > " : "   ") + ground("38;2;171;178;191;", row) + ground(at === all.length - 1 ? "7;" : "", " ") + ground("", padded("", columns - 4 - Bun.stringWidth(row)))) : [ground("38;2;198;120;221;", " > ") + ground("38;2;92;99;112;", padded("  Type your message or @path/to/file", columns - 3))];
+    const rows = line ? line.rows.map((row, at, all) => ground("38;2;198;120;221;", at === 0 ? " > " : "   ") + tinted(row, "38;2;171;178;191;48;2;52;57;66", "38;2;198;120;221;48;2;52;57;66") + ground(at === all.length - 1 ? "7;" : "", " ") + ground("", padded("", columns - 4 - Bun.stringWidth(row)))) : [ground("38;2;198;120;221;", " > ") + ground("38;2;92;99;112;", padded("  Type your message or @path/to/file", columns - 3))];
     const list = offered(view, 8, (name, what, isAt) => rowOf(columns, [["", " "], [isAt ? "38;2;152;195;121;48;2;62;74;66" : "38;2;92;99;112", `${name}   ${what}`]]), (_, all) => [` ${sgr("38;5;8", "▼")}`, ` ${sgr("38;5;8", `(1/${all})`)}`]);
     return [...over.map((row) => `  ${row}`), "", sgr("2;38;2;61;66;76", "─".repeat(columns)), ` ${grey("Shift+Tab to accept edits")}`, half("▄"), ...rows, half("▀"), ...list, ` ${grey("workspace (/directory)      sandbox      /model")}`, ` ${sgr("38;2;171;178;191", "~/shop      no sandbox      Auto")}`];
   },

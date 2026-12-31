@@ -28,6 +28,8 @@ export interface Orders {
   holds?: boolean;
   /** What it does with the next Enter or paste: nothing at all. */
   deaf?: "enter" | "paste";
+  /** Words that somebody types right before the next paste. */
+  before?: string;
   /** Asks about these commands the moment words are pasted, or with `deaf: "enter"` in place of taking them. */
   interrupt?: string[];
   working?: boolean;
@@ -44,7 +46,7 @@ export const scripted = (socket: string) => async (orders: Orders = {}): Promise
 if (import.meta.main) {
   const told: Told = { typed: "", messages: [], answers: [] };
   let said: string[] = [], moves: string[] | undefined;
-  let asks: string[] = [], interrupt: string[] = [], held: string[] | null = null, views: Orders["views"], viewing = false, after = 0, draft = "", behind = "", deaf: Orders["deaf"], working = false, open = false, openedAt = 0, cursor = 0;
+  let asks: string[] = [], interrupt: string[] = [], held: string[] | null = null, views: Orders["views"], viewing = false, after = 0, draft = "", before = "", behind = "", deaf: Orders["deaf"], working = false, open = false, openedAt = 0, cursor = 0;
 
   const { HERDR_SOCKET_PATH: herdr, HERDR_PANE_ID: pane_id } = process.env;
   let reported: Promise<unknown> = Promise.resolve();
@@ -105,7 +107,8 @@ if (import.meta.main) {
       if (!pasted) press(input);
       else if (deaf === "paste") deaf = undefined;
       else if (!open) {
-        draft += input.slice(6, -6).replaceAll("\r", "\n");
+        draft += before + input.slice(6, -6).replaceAll("\r", "\n");
+        before = "";
         if (moves) { said = moves; moves = undefined; process.stdout.write("\x1b[3J"); }
         if (deaf !== "enter" && interrupt.length) surprise(); else draw();
       }
@@ -119,6 +122,7 @@ if (import.meta.main) {
       if (orders.moves) moves = orders.moves;
       if (orders.said) { said = orders.said; process.stdout.write("\x1b[3J"); }
       if (orders.draft !== undefined) draft = orders.draft;
+      if (orders.before) before = orders.before;
       if (orders.views) views = orders.views;
       if (orders.behind) behind = orders.behind;
       if (orders.holds) held = [];

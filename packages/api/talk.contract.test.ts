@@ -118,6 +118,17 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
     expect(await ovis.agent()).toMatchObject({ typed: "", messages: [], answers: [] });
   }, 60_000);
 
+  it("sends a message that is higher than its terminal, but not behind words that have left the screen with its first rows", async () => {
+    await using ovis = await open();
+    const text = Array.from({ length: 120 }, (_, at) => `Line ${at + 1}`).join("\n");
+    await ovis.agent({ before: "half a thought " });
+    expect(await ovis.message(text)).toMatchObject({ result: "unclear", noEnter: true });
+    expect(await ovis.screen()).not.toContain("half a thought");
+    expect((await ovis.agent({ draft: "" })).messages).toEqual([]);
+    expect(await ovis.message(text)).toMatchObject({ result: "delivered" });
+    expect((await ovis.agent()).messages).toEqual([text]);
+  }, 60_000);
+
   it("puts a message in the place of the words that stand in the line, once somebody has seen them", async () => {
     await using ovis = await open();
     await ovis.agent({ draft: "half a thou\n\nand ", behind: "more" });

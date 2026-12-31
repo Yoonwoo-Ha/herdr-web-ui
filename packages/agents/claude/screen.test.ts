@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { UNREADABLE } from "../screen.ts";
 import { claude } from "./agent.ts";
-import { covers, input, press, question, readsNow, staysPut, suggestion } from "./screen.ts";
+import { covers, input, press, question, readsNow, staysPut, suggestion, written } from "./screen.ts";
 
 const FOLDER = new URL("recordings/", import.meta.url);
 const recorded = (name: string): string => Bun.stripANSI(readFileSync(new URL(name, FOLDER), "utf8")).replaceAll("\r", "");
@@ -260,4 +260,11 @@ it("recognises Claude's @ file list as covering the screen, and not a + or * in 
   expect(covers(at(["✶ Shimmying…"], "@"))).toBe(false);
   expect(covers(at([], "+ README.md"))).toBe(false);
   expect(covers(at([], "* Explore"))).toBe(false);
+});
+
+it("tells no draft of which the first rows have scrolled out of its box", () => {
+  const rule = "─".repeat(61), box = (...rows: string[]): string => ["● Hello", "", rule, ...rows, rule, "  ⏵⏵ auto mode on (shift+tab to cycle)"].join("\n");
+  // the last rows of a long one, as 2.1.354 drew them on the whole screen
+  const end = ["  xoetotxflzu auxipyyov ebjf iflnmfivpnv p vq cyqiicwgvfi", "  wwhiiwbqe s ig    fnhrbqscn oj fokowpl zrjq hcusyaafj htg", "  owwaj    advvvjazukt vuubtweky f o t gafc gxwef kb", "  yuocdazqyhl eqgocwl unioxsfg"];
+  expect([written(box(...end)), written(box("❯ gcziszkmkrl gvlf", ...end))]).toEqual([null, `gcziszkmkrl gvlf\n${end.join("\n")}`]);
 });

@@ -15,7 +15,7 @@ export const option = (name: string, ...values: string[]): Readonly<Record<strin
  */
 export type Agent = Known & Line;
 /** What the line tells that an agent takes messages in: each that says whether something stands there says what, too. A message gets its Enter only where it is known again. */
-type Line = { input?: undefined; typed?: undefined; written?: undefined } | {
+type Line = { input?: undefined; typed?: undefined; written?: undefined; mayHide?: undefined } | {
   /**
    * What it holds now: nothing (its own grey words are nothing), or something typed. null where that cannot be told, or the line
    * is not on the screen: nothing may be typed then. Without this function nobody knows, and a message is typed without a look.
@@ -24,6 +24,7 @@ type Line = { input?: undefined; typed?: undefined; written?: undefined } | {
   /**
    * What stands there row by row, as far as it is in sight, without the list of commands that may be open meanwhile: to know words
    * again that were just typed, and to take none there for the conversation's. A long paste reads `[paste #1 +30 lines]`, whatever its sign.
+   * It is asked of the rows that a terminal has stored too, which have no colours.
    */
   typed(screen: Screen): string | null;
   /**
@@ -31,6 +32,8 @@ type Line = { input?: undefined; typed?: undefined; written?: undefined } | {
    * Ctrl+U takes out what stands before its cursor and Ctrl+K what stands behind it, a row for one or two of either: only where somebody has tried that.
    */
   written?(screen: Screen): string | null;
+  /** Nobody has seen its line with more rows than it has room for: it may show their end alone then, and `written` does not tell. */
+  mayHide?: true;
 };
 interface Known {
   /** The folder's name, which the protocol carries. */
