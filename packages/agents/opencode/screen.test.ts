@@ -123,7 +123,8 @@ it("takes no message where the shell would get it, or a list lies over the line"
 it("tells which command the chosen row of its open list is, by any of its names, and whether such a list is open at all", () => {
   const all = readdirSync(new URL("recordings", import.meta.url)).filter((name) => name.endsWith(".ansi"));
   expect(all.filter((name) => name.includes("-slash")).length).toBeGreaterThan(1);
-  for (const name of all) expect([name, takes(recorded(name), "models")]).toEqual([name, name.includes("-slash") ? 1 : name.includes("-mention") ? 0 : null]);
+  // that behind an `@` has no command, and is gone once a row of it was taken
+  for (const name of all) expect([name, takes(recorded(name), "models")]).toEqual([name, name.includes("-slash") ? 1 : /-mention-\d+(?:-second|-third)?\.ansi$/.test(name) ? 0 : null]);
   const open = recorded("2.4.3-slash.ansi"), [first, second] = ["/models", "/effort"].map((name) => open.split("\n").find((row) => row.includes(name))!) as [string, string];
   const taken = (screen: string): string[] => ["models", "Models", "mo", "effort", "clean", "1"].filter((name) => takes(screen, name, true));
   // somebody's mouse may have chosen another one; without colours it is the first

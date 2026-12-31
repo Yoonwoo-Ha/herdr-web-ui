@@ -283,7 +283,7 @@ export const Viewing = z.object({ view: z.boolean(), draft: z.optional(z.literal
 export type Viewing = z.infer<typeof Viewing>;
 
 /** GET /v1/panes/:pane/commands: what the agent does for a message that starts with `/`, or this `sign`, and one of these names; or has it anywhere, where it counts `inside`. */
-const Command = z.object({ name: z.string(), about: z.string(), sign: z.optional(z.literal("$")), inside: z.optional(z.literal(true)) });
+const Command = z.object({ name: z.string(), about: z.string(), sign: z.optional(z.enum(["$", "@"])), inside: z.optional(z.literal(true)) });
 export const Commands = z.object({ commands: z.pipe(z.array(z.unknown()), z.transform((commands) => known(Command, commands))) });
 export type Commands = z.infer<typeof Commands>;
 

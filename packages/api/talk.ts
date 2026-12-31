@@ -5,10 +5,11 @@ import { asWords, mayRun, whoRuns } from "../agents/index.ts";
 import { type AllowsChange, type Answer, type ConversationChange, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../wire/v1.ts";
 import { type Chats, clearing, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
-import { bare, fills, type Held, heldIn, holds, isAllInSight, isRuled, madeOf, more, proposes, type Said, sameLine, shown, standAlone, tail } from "./holds.ts";
+import { bare, fills, type Held, heldIn, holds, holdsAll, isAllInSight, isRuled, madeOf, more, proposes, type Said, sameLine, shown, standAlone, tail } from "./holds.ts";
 import { alike, type Look, type Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import { type Input, type Runtime, typable } from "./runtime.ts";
+import { partsOf, skillsIn, typesRest } from "./skills.ts";
 import { Turns } from "./turns.ts";
 
 /** How long an answer may take from its first key to its last, and how long a program may take to draw what a key did. */
@@ -426,6 +427,9 @@ export class Talk {
       // each file on a line of its own: its path, which every agent reads, as this one takes it in by itself
       const named = files.map((line) => { const [, number = "", path = line] = /^(Image \d+: )?(.*)$/s.exec(line)!; return { number, path: (): string => before?.agent?.names?.(path) ?? path }; });
       const said = (own = text.trimEnd()): string => [own, ...named.map(({ number, path }) => number + path())].filter(Boolean).join("\n");
+      // before the last look, as reading them takes a while
+      const skills = await skillsIn(text, before?.agent, this.runtime, pane);
+      if (skills.length > 0) before = await this.#look(pane);
       // an agent that draws itself anew has no line for a moment
       if (before && !before.question && line(before) === null) before = (await this.#see(pane, (now) => !now || now.question !== null || line(now) !== null, 1)).look;
       if (before && !before.question && conversation !== undefined) {
@@ -489,7 +493,8 @@ export class Talk {
       this.#said.set(pane, note);
       this.#put.delete(pane);
       this.chats.sent.set(pane, { text: words, at: Date.now() });
-      if (!await this.#begin(pane, { text: words }, access, given.run)) {
+      const parts = partsOf(words, skills), pastes = [parts[0]!.text];
+      if (!await this.#begin(pane, { text: pastes[0]! }, access, given.run)) {
         // a stop looks for all that was said in what the agent gives back
         if (this.#said.get(pane) === note) { if (prev) this.#said.set(pane, prev); else this.#said.delete(pane); }
         return { result: "refused", why: this.#isAnother(given.run) ? "conversation" : "failed" };
@@ -497,6 +502,8 @@ export class Talk {
       // Enter only where these words stand in the line: in a dialog that came up meanwhile it would be an answer
       const original = before.screen, old = shown(original, words, true), paths = named.map(({ path }) => path());
       const stands = (now: Look): boolean => {
+        // behind a skill that the agent has taken any word has another look, and is no proposal of its
+        if (skills.length > 0) return line(now) !== null && holdsAll(typedIn(now), pastes);
         const state = line(now);
         if (state === null) return (held === "empty" ? agent?.pasted?.(original, now.screen, words) : undefined) ?? fills(now.screen, words);
         if (state !== "draft") return held === undefined;
@@ -520,6 +527,8 @@ export class Talk {
           (!into || !await hasLeft(words)) && (now !== null && (stands(now) || (now.state.mark === state.mark && !more(shown(now.screen, words), old))));
         return { result: "unclear", place, ...restore && { noEnter: true } };
       };
+      const all = await typesRest(parts, pastes, before, ready, { type: (input) => this.#begin(pane, input, access, given.run), see: (wanted) => this.#see(pane, wanted, 1) });
+      if (!all.seen) return await stopped(all.look);
       // words that come one by one are all there once nothing was added to them for a while
       let last = "", since = 0;
       const pasted = await this.#see(pane, async (now, from) => {

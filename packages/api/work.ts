@@ -11,6 +11,7 @@ import type { Chats } from "./chats.ts";
 import { besideFiles } from "./names.ts";
 import { writePrivate } from "./private.ts";
 import { type Runtime, shellOf, takesCommands } from "./runtime.ts";
+import { mayName } from "./skills.ts";
 import type { Turns } from "./turns.ts";
 import { folderThere, heldThere, placesThere } from "./work-there.ts";
 
@@ -131,7 +132,8 @@ export function sweepFirsts(place: string): void {
 
 /**
  * The first message as the last words of the command. It is not typed itself: a shell would read some of its signs, and each
- * of its lines as a command. It is read from a file, by the shells that are known to hand it on as it is.
+ * of its lines as a command. It is read from a file, by the shells that are known to hand it on as it is. A skill that its agent
+ * has to take from a list of its own needs the line for that.
  */
 export function told(shell: string, program: string, { agent, resume, first }: Start, tells: Tells | undefined): string {
   const before = resume === undefined ? agentOf(agent)?.first : undefined;
@@ -142,7 +144,7 @@ export function told(shell: string, program: string, { agent, resume, first }: S
   // a batch file, as npm makes them, cuts a message at the end of its first line and reads its % and &
   const power = /^(?:pwsh|powershell)\b/i.test(shell) && !/\.(?:cmd|bat|ps1)$/i.test(program), kept = /^powershell\b/i.test(shell) ? escaped(text) : text;
   const fits = Buffer.byteLength(text) <= MOST_BYTES && (process.platform !== "win32" || kept.length <= MOST_ON_WINDOWS);
-  if (!path || !fits || !(fish || power || /^(?:ba|z|da|a|k|mk)?sh$/i.test(shell))) { tells.went(first, "later"); return ""; }
+  if (!path || !fits || mayName(text, agentOf(agent)) || !(fish || power || /^(?:ba|z|da|a|k|mk)?sh$/i.test(shell))) { tells.went(first, "later"); return ""; }
   mkdirSync(tells.place!, { recursive: true, mode: 0o700 });
   sweep(tells.place!);
   writePrivate(path, kept);

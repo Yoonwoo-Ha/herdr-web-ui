@@ -179,7 +179,7 @@ it("sends a picture whose path the agent has taken for a sign, beside a long tex
     fc.pre(isSeen);
     expect(typed).toEqual(WRONG.includes(what) ? ["words"] : ["words", "enter"]);
   }), { examples: (["beside", "numbered", "below", "within"] as const).flatMap((how): [string, How, string, string, Shown][] => [
-    ["codex 0.180.0", how, "", "/home/me/My Shop/the shot.heic", "in its place"], ["claude 2.1.358", how, "Fix the login", "/home/me/shop/a-tour.mp4", "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "not"],
+    ["codex 0.180.0", how, "", "/home/me/My Shop/the shot.heic", "in its place"], ["claude 2.1.358", how, "", PICTURE, "in its place"], ["claude 2.1.358", how, "Fix the login", "/home/me/shop/a-tour.mp4", "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "in its place"], ["claude 2.1.358", how, "Fix the login", PICTURE, "not"],
     ["claude 2.1.358", how, "!important", PICTURE, "in its place"], ["claude 2.1.358", how, "!important", PICTURE, "behind the shell's sign"], ["gemini 0.74.1", how, "", "/home/me/My Shop/the shot.heic", "mentioned"], ["omp 19.4.5 at work", how, "안녕하세요", PICTURE, "in its place"],
     ...["claude 2.1.358", "pi 1.4.0", "codex 0.180.0", "opencode 2.2.2"].flatMap((of) => lengthy.flatMap((words) => (["before", "before, without its row", "with another paste", "with words between", "with words behind"] as const).map((what): [string, How, string, string, Shown] => [of, how, words, what === "before" && how === "beside" ? "/home/me/shop/a-tour.mp4" : PICTURE, what]))),
   ]) });

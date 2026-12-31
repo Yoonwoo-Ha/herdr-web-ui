@@ -52,9 +52,9 @@ const ROUND = "grid size-8.5 flex-none place-items-center touch:size-11 [&>i]:gr
 type Command = Commands["commands"][number];
 
 const written = ({ name, sign }: Command): string => (sign ?? "/") + name;
-/** The word the caret stands in, as far as it is typed, with where it begins and ends, if it may be a command or, behind `@`, a file: no price is, no path one goes back into and no address of a mail. */
+/** The word the caret stands in, as far as it is typed, with where it begins and ends, if it may be a command or, behind `@`, a file or a skill: no price is, no path one goes back into and no address of a mail. */
 function begun(text: string, caret: number): { typed: string; from: number; to: number } | null {
-  const typed = /(?:^|\s)([/$](?!\d)\S*)$|(?:^|[^\w.%+-])(@[^\s@]+)$/.exec(text.slice(0, caret))?.slice(1).find(Boolean), rest = /^(?:(?!\[Image #\d+\])\S)*/.exec(text.slice(caret))![0];
+  const typed = /(?:^|\s)([/$](?!\d)\S*)$|(?:^|[^\w.%+-])(@[^\s@]*)$/.exec(text.slice(0, caret))?.slice(1).find(Boolean), rest = /^(?:(?!\[Image #\d+\])\S)*/.exec(text.slice(caret))![0];
   return typed === undefined || (typed[0] !== "@" && rest.includes("/")) || (typed === "$" && /^\d/.test(rest)) ? null : { typed, from: caret - typed.length, to: caret + rest.length };
 }
 /** Whether a path has these letters in this order. */
@@ -65,13 +65,13 @@ function fits(path: string, letters: string): boolean {
 }
 /** One row of the menu, and the words it puts into the box. */
 interface Offer { words: string; name: string; about: string; /** Only a guess: what was typed is no part of its name. */ guess?: true; /** Its path, where it is a file. */ file?: string }
-/** The commands that begin with that word, and after them, where it begins the message, those that contain it, that have its letters in this order, or whose description has a word that begins so. */
+/** The commands that begin with that word, and after them, where it begins the message, those that contain it, that have its letters in this order, or whose description has a word that begins so: behind an `@` that may be a file. */
 function matching(commands: readonly Command[], { typed, from }: { typed: string; from: number }): (readonly [Command, rank: number])[] {
-  const sign = typed[0], name = typed.slice(1).toLowerCase(), few = name.length < 2;
+  const sign = typed[0], name = typed.slice(1).normalize("NFC").toLowerCase(), few = name.length < 2;
   const rank = (command: Command): number => {
-    const own = command.name.toLowerCase(), at = (command.sign ?? "/") === sign ? own.indexOf(name) : -2;
+    const own = command.name.normalize("NFC").toLowerCase(), at = (command.sign ?? "/") === sign ? own.indexOf(name) : -2;
     if (at === 0) return from === 0 || command.inside ? 0 : 4;
-    if (at === -2 || from !== 0) return 4;
+    if (at === -2 || from !== 0 || sign === "@") return 4;
     return at > 0 ? 1 : few ? 4 : fits(own, name) ? own[0] === name[0] ? 2 : 2.5 : command.about.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(name)) ? 3 : 4;
   };
   const ranks = commands.map((command) => [command, rank(command)] as const);
@@ -132,7 +132,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
 
   useEffect(() => { if (front && typing.matches && isFree()) box.current!.focus(); }, [front]);
   const [commands, setCommands] = useState<readonly Command[]>([]);
-  const [caret, setCaret] = useState(0), signs = !asked && /(?:^|\s)[/$](?!\d)/.test(draft.text);
+  const [caret, setCaret] = useState(0), signs = !asked && /(?:^|\s)(?:[/$](?!\d)|@)/.test(draft.text);
   const aside = useAside(!asked && draft.text.trimStart().startsWith("/"));
   useEffect(() => {
     if (!signs) return;
@@ -144,16 +144,17 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const word = !asked && closed !== draft.text ? begun(draft.text, caret) : null, meant = word?.typed[0] === "@" ? word.typed.slice(1) : null;
   const [found, setFound] = useState<readonly string[]>([]);
   // until the PC has answered, those of its last answer that the letters still fit
-  const files = meant === null ? [] : found.filter((path) => fits(path.normalize("NFC").toLowerCase(), meant.normalize("NFC").toLowerCase()));
+  const files = !meant ? [] : found.filter((path) => fits(path.normalize("NFC").toLowerCase(), meant.normalize("NFC").toLowerCase()));
   useEffect(() => {
-    if (meant === null) return setFound([]);
+    if (!meant) return setFound([]);
     const over = new AbortController(), wait = setTimeout(() => {
       fetch(`${at}/files?${new URLSearchParams({ named: meant })}`, { signal: over.signal }).then(async (answer) => { setFound(answer.ok ? NamedFiles.parse(await answer.json()).files : []); }).catch(() => {});
     }, 80);
     return () => { clearTimeout(wait); over.abort(); };
   }, [at, meant]);
-  const menu: readonly Offer[] = !word ? [] : meant !== null ? files.map((path) => ({ words: `@${path}`, name: nameOf(path), about: path.slice(0, -nameOf(path).length), file: path }))
-    : matching(commands, word).map(([command, rank]) => ({ words: written(command), name: written(command), about: command.about, ...rank > 1 && { guess: true as const } }));
+  const named: readonly Offer[] = !word || /\S$/.test(draft.text.slice(0, word.from)) ? [] : matching(commands, word).map(([command, rank]) => ({ words: written(command), name: written(command), about: command.about, ...rank > 1 && { guess: true as const } }));
+  // a skill goes before a file of the same name, as its agent has it
+  const menu = [...named, ...files.map((path): Offer => ({ words: `@${path}`, name: nameOf(path), about: path.slice(0, -nameOf(path).length), file: path })).filter(({ words }) => named.every((other) => other.words !== words))];
   // of mere guesses none is chosen until somebody moves to it, for Enter sends what was typed
   const own = menu.findIndex(({ words }) => words === marked), chosen = own >= 0 ? own : menu.length === 0 || menu[0]!.guess ? -1 : 0;
   // a path is no command, and `/btw` is Ovis's own
@@ -699,7 +700,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       <form className={`relative mb-4 ${menu.length > 0 || unknown ? "z-20" : ""} ${attached > 0 ? "flex min-h-0 flex-col" : ""} rounded-2xl border ${dragged ? "border-accent [box-shadow:0_0_0_2px_var(--accent)]" : "border-line-strong shadow-card focus-within:border-accent focus-within:[box-shadow:var(--shadow-card),0_0_0_3px_var(--accent-soft)]"} bg-box ${asked ? "" : GLASS}`} onSubmit={(event) => { event.preventDefault(); submit(); }} onClick={(event) => { if (event.target === event.currentTarget) box.current!.focus(); }}>
         {/* over the quick replies, which stay */}
         {menu.length > 0 && <div className="absolute inset-x-0 bottom-full z-20 mb-1 overflow-hidden rounded-xl border border-hair-strong bg-pop shadow-menu">
-          <div className="flex items-center justify-between pt-1 pr-1 pl-4 text-xs text-dim"><span id="commands-are">{meant === null ? t.commandList : t.fileList}</span><button type="button" className={TOOL} aria-label={t.closeList} title={t.closeList} onMouseDown={(event) => event.preventDefault()} onClick={() => setClosed(draft.text)}><X size={14} /></button></div>
+          <div className="flex items-center justify-between pt-1 pr-1 pl-4 text-xs text-dim"><span id="commands-are">{[named.length > 0 && t.commandList, menu.length > named.length && t.fileList].filter(Boolean).join(" · ")}</span><button type="button" className={TOOL} aria-label={t.closeList} title={t.closeList} onMouseDown={(event) => event.preventDefault()} onClick={() => setClosed(draft.text)}><X size={14} /></button></div>
           <ul className="max-h-[40vh] overflow-y-auto overscroll-contain p-1 pt-0" role="listbox" id="commands" aria-labelledby="commands-are">{menu.map((offer, i) => (
             <li key={offer.words} role="option" aria-selected={i === chosen} ref={i === Math.max(chosen, 0) ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}
               className="flex min-h-8.5 cursor-pointer items-center gap-x-3 rounded-lg px-3 aria-selected:bg-hover touch:min-h-11 max-wide:flex-wrap max-wide:content-center max-wide:py-1.5"
