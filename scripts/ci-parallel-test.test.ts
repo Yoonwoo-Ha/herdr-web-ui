@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseParallelArgs, runParallelTests } from "./ci-parallel-test.ts";
+import { parseParallelArgs, runParallelTests, testCommand } from "./ci-parallel-test.ts";
 
 describe("ci-parallel-test", () => {
   it("parses --workers and positional files, rejecting invalid options or empty lists", () => {
@@ -12,6 +12,11 @@ describe("ci-parallel-test", () => {
     expect(() => parseParallelArgs([])).toThrow("Usage:");
     expect(() => parseParallelArgs(["--workers", "0", "a.test.ts"])).toThrow("positive integer");
     expect(() => parseParallelArgs(["--unknown", "a.test.ts"])).toThrow("Unknown option");
+  });
+
+  it("gives each test a minute, as the other CI runner does, and not Bun's 5 s", () => {
+    expect(testCommand("./a.test.ts")).toEqual([process.execPath, "test", "--timeout", "60000", "./a.test.ts"]);
+    expect(readFileSync(new URL("./ci-tests.ts", import.meta.url), "utf8")).toContain('"test", "--timeout", "60000"');
   });
 
   it("runs workers concurrently up to --workers, preserves input order, and aggregates failures", () => withTempDir("ci-parallel-test-", async (dir) => {

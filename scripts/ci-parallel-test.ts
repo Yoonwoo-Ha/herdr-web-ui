@@ -46,8 +46,14 @@ export function parseParallelArgs(argv: readonly string[]): { workers: number; f
   return { workers, files };
 }
 
+/**
+ * Each test may take a minute, as in scripts/ci-tests.ts. Bun's own 5 s is too short for a busy Windows runner, where a
+ * test that only reads and writes a few small files has once taken 5.6 s.
+ */
+export const testCommand = (file: string): string[] => [process.execPath, "test", "--timeout", "60000", file];
+
 export async function runParallelTests(files: readonly string[], options: RunOptions): Promise<ParallelTestResult[]> {
-  const command = options.command ?? ((file: string) => [process.execPath, "test", file]);
+  const command = options.command ?? testCommand;
   const concurrency = Math.max(1, Math.min(options.workers, files.length));
   const results = new Array<ParallelTestResult>(files.length);
   let next = 0;
