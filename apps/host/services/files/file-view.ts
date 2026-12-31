@@ -559,7 +559,7 @@ function responseFromOpened(
   return new Response(descriptorBody(opened.fd!, start, length, null, until), { status, headers });
 }
 
-export async function fileResponse(info: FileInfo, download: boolean, render = false, media: PageMedia | null = null, request: Request | null = null, watched?: ReturnType<typeof watchPageMedia>, within: string | null = null, stream = false, scope?: FileSafetyScope, until?: UntilEnds): Promise<Response> {
+export async function fileResponse(info: FileInfo, download: boolean, render = false, media: PageMedia | null = null, request: Request | null = null, watched?: ReturnType<typeof watchPageMedia>, within: string | null = null, stream = false, scope?: FileSafetyScope): Promise<Response> {
   const page = render && !download && isHtmlPage(info);
   const { headers, type } = fileHeaders(info, download, page ? pagePolicy(media?.source ?? null) : null);
   const gone = () => jsonResponse({ error: { code: "not_found", message: "no readable file at that path" } }, 404);
@@ -580,7 +580,7 @@ export async function fileResponse(info: FileInfo, download: boolean, render = f
   const get = head ? null : { range: request?.method === "GET" ? request.headers.get("range") : null, ifRange: request?.headers.has("if-range") ?? false };
   const opened = await fileTask({ op: "open", path: info.path, get, within, fastDiskMs: stream ? 0 : pageFileHooks.fastDiskMs, ...scope }, request?.signal);
   if (opened === null) return gone();
-  return responseFromOpened(info, opened, download, head, until);
+  return responseFromOpened(info, opened, download, head);
 }
 
 function refusalResponse(refused: SerializedFileSafetyRefusal): Response {

@@ -1,3 +1,3 @@
 ### Fixed
-- Removing a device now also ends a large download or a video that it is still loading in a page opened
-  before the update, or through a PC with an older Ovis.
+- Removing a device also stops a large download or a video that it is still loading in a page opened
+  before the update, whether from this PC or, through it, from another one.

@@ -1567,13 +1567,14 @@ describe("Claude scratch fallback served from what it opened in its folder (#225
   it("tells how long a file is, but to whoever can lose the right to it of no more than 4 MiB: that has to stop then", async () => {
     // only Linux names an open file by its descriptor (`/proc/self/fd`); elsewhere it is streamed without one
     if (process.platform !== "linux") return;
-    const most = 4 * 1024 * 1024;
-    const { cwd, scratch } = fixture("big.bin", "", "OUTSIDE-SECRET");
-    truncateSync(join(scratch, "big.bin"), most + 1);
+    const most = 4 * 1024 * 1024, input = join(fixture("big.bin", "", "OUTSIDE-SECRET").scratch, "big.bin");
+    truncateSync(input, most + 1);
     pageFileHooks.fastDiskMs = 60_000;
     await (async () => {
-      const found = await fromScratch("big.bin", cwd, scratch);
-      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => fileResponse(found.info, true, false, null, request, undefined, found.within, false, undefined, request.headers.has("x-device") ? () => () => {} : undefined) });
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => fileView.serveVerifiedRoute({
+        mode: "file", input, cwd: null, paneUnread: false, scratchFolder: async () => null, download: true, render: false, media: null,
+        request, watch: { since: 0, done: () => {} }, stream: false, scope: {}, until: request.headers.has("x-device") ? () => () => {} : undefined,
+      }) });
       const lengthOf = async (headers: Record<string, string>) => {
         const answer = await fetch(server.url, { headers });
         await answer.arrayBuffer();
