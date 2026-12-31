@@ -108,7 +108,8 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
       shows(pc, "123456");
       await open("/pane/count");
       await see(page.getByRole("button", { name: "Open Ovis" }).or(page.getByText("Have an access token instead?")).first());
-      await page.evaluate((from) => { history.replaceState(null, "", from); history.pushState(null, "", "/pane/count"); }, from);
+      // nothing was looked at here yet: a phone that opens at its list goes on to that
+      await page.evaluate((from) => { localStorage.removeItem("ovis:next-viewed"); history.replaceState(null, "", from); history.pushState(null, "", "/pane/count"); }, from);
       await page.goBack();
       await until(() => !pc.dev.signedOut);
       await until(() => { const { pathname, search, hash } = new URL(page.url()); return pathname + search + hash === to; }).catch(() => equal(page.url(), to, from));

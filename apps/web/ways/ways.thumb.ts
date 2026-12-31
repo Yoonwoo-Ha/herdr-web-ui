@@ -1141,6 +1141,8 @@ export const THUMB_WAYS: Ways = {
     await page.keyboard.type("Tills");
     await page.keyboard.press("Enter");
     await gone(strip);
+    // the field goes at once, and the PC hears the name a moment later
+    await until(() => names().length > 0);
     deepEqual([names(), await writes()], [["Tills"], true]);
     await asks();
     await page.keyboard.type("Other");
