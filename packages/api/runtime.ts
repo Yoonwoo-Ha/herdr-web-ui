@@ -108,8 +108,9 @@ export interface Runtime {
   /** Read-only identity, checked again after reading. Where nothing proves the conversation
    * that is named there, `names` tells whether it is that of a record: another one it vetoes.
    * Null says only that it cannot be read now, as below a draft or behind a dialog.
-   * Undefined means this program has no display identity provider. */
-  displayed?(pane: string, agent: string, pid: number): Promise<({ record: string } | { names(record: string): boolean }) & { check(): Promise<boolean> } | null | undefined>;
+   * Undefined means this program has no display identity provider. `listed`: that record as the
+   * agent's own list has it, where a link may lead to its folder. */
+  displayed?(pane: string, agent: string, pid: number): Promise<({ record: string; listed?: string } | { names(record: string): boolean }) & { check(): Promise<boolean> } | null | undefined>;
   /** A display-only AGY record whose old job is suspended. Never a target for input or an approval. */
   agyDisplay?(pane: string): Promise<AgyDisplay | null>;
   /** The form of an extension that stands in a pane of this agent now, from the host. null where there is none, or nobody vouches for it. */

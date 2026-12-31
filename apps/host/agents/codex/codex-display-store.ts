@@ -13,7 +13,7 @@ import { interactiveCodexRollout, ROLLOUT_NAME, rolloutHeader, storeRolloutPath 
 import { asCodexTitle, titledThread } from "./codex-titles.ts";
 import { record, string, UUID } from "./codex-transcript-parser.ts";
 
-export interface LoadedView { path: string; parent: string | null; writer: number; loadedAt: number; statusKey: string }
+export interface LoadedView { path: string; /** The same file as Codex's own list has it: a link may lead there. */ listed: string; parent: string | null; writer: number; loadedAt: number; statusKey: string }
 interface ThreadRow { rollout_path: string; thread_source: string | null }
 interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined; writers: SharedDisplayWriters | null }
 
@@ -181,12 +181,12 @@ function storedView(home: string, request: string | StatusRead, { ids, main, sid
       if (start && startShared(db, start, id, path)) return null;
       const meta = rolloutHeader(path);
       if (!meta || meta.id !== id || (row.thread_source != null && row.thread_source !== (meta.thread_source ?? "user"))) return null;
-      return { path, meta };
+      return { path, listed: row.rollout_path, meta };
     };
     const found = resolve(threadId);
     if (!found) return null;
     const { meta } = found;
-    let path = found.path;
+    let { path, listed } = found;
     let mainPath = found.path;
     let parent: string | null = null;
     if (meta.thread_source === "tui_side_chat") {
@@ -198,12 +198,12 @@ function storedView(home: string, request: string | StatusRead, { ids, main, sid
         || codexHistorySegments(path, home).at(-2)?.path !== origin.path) return null;
       if (status && (!side || main !== parent)) return null;
       mainPath = origin.path;
-      if (status?.focus === "main") { path = origin.path; parent = null; }
+      if (status?.focus === "main") { ({ path, listed } = origin); parent = null; }
     } else if (side || !interactiveCodexRollout(meta, basename(path))) return null;
     settled();
     const session = typeof request === "string" ? undefined : request.pane.agent_session;
     if (session && (session.agent !== "codex" || session.selection !== undefined ||
       (session.kind === "id" ? session.value !== main : session.kind !== "path" || storeRolloutPath(session.value, home) !== mainPath))) return null;
-    return { path, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey: key };
+    return { path, listed, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey: key };
   } finally { db.close(); }
 }

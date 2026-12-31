@@ -55,7 +55,7 @@ export class Chats {
    * someone else may now be writing, or let it confirm an outgoing message. */
   #pages = new Map<string, Chat>();
   /** By pane, the conversation that its display named last. It tells the list apart from the one before. `shown`: its record, and in which process. */
-  #views = new Map<string, { conversation: string; shown?: Known; order: number }>();
+  #views = new Map<string, { conversation: string; shown?: Known & { listed?: string | undefined }; order: number }>();
   #agyPages = new Map<string, { evidence: AgyDisplay; page: Chat }>();
   /** What agreed with a pane's terminal last and the runtime's mark at that time, and how the pane was at the last look. */
   #known = new Map<string, Known>();
@@ -152,13 +152,13 @@ export class Chats {
     const looked = this.#views.get(pane), display = beside ? undefined : pid === undefined ? looked?.shown && null : await this.runtime.displayed?.(pane, agent.id, pid).catch(() => null);
     // What it showed last in this very process is still there where it is named again and only not proven, and while nothing can be read.
     const own = !isNew && looked?.shown?.agent === agent.id && !isOther(looked.shown.pid, pid) ? looked.shown : undefined;
-    const view = display && ("record" in display ? display : own && display.names(own.record!) ? { record: own.record!, check: () => display.check() } : undefined);
+    const view = display && ("record" in display ? display : own && display.names(own.record!) ? { record: own.record!, listed: own.listed, check: () => display.check() } : undefined);
     const named = display && !view && "names" in display ? display : undefined, showed = display === null ? own : undefined;
     // one that the line only names is there only as long as that says so, whatever else speaks for it
     const checked = named && { check: () => named.check() };
     const name = isNew ? "" : view ? nameOf(view.record) : showed ? looked!.conversation : "";
     // a later look may have heard of the line sooner
-    if (!beside && (this.#views.get(pane)?.order ?? 0) < order) this.#views.set(pane, { conversation: name, order, ...isNew ? {} : view ? { shown: { ...now, record: view.record, sure: true } } : showed && { shown: showed } });
+    if (!beside && (this.#views.get(pane)?.order ?? 0) < order) this.#views.set(pane, { conversation: name, order, ...isNew ? {} : view ? { shown: { ...now, record: view.record, listed: view.listed, sure: true } } : showed && { shown: showed } });
     // A later look saw another one while this heard of the line or read the records. That one may have let go of what is known, and its order with it.
     const isOvertaken = (): boolean => { const later = this.#views.get(pane); return !beside && later !== undefined && later.order > order && later.conversation !== name; };
     if (isOvertaken()) return { ...here, disputed: true, chat: null };
@@ -204,7 +204,12 @@ export class Chats {
       return { terminal, folder: running.folder, processes: running.processes, agent, program, chat: record ? { conversation: nameOf(record), records, record, agrees: sure, sure, ...checked } : null };
     }
     // of one that is named and not proven the words have to be there as well
-    const paths = [...new Set(among ?? await candidates(records, running))].filter((path) => !named || named.names(path));
+    // The display and a lock name the real file. Recognize its listed spelling too, even under a draft.
+    // Only that exact file can stand in for the link. A rewind can have the same thread ID in a new segment.
+    const files = among ?? await candidates(records, running), seen = view || showed;
+    const alias = !among && seen?.record && seen.listed && seen.listed !== seen.record && files.includes(seen.listed)
+      && await realpath(seen.listed).catch(() => null) === seen.record ? seen : undefined;
+    const paths = [...new Set(alias ? files.map((path) => path === alias.listed ? alias.record! : path) : files)].filter((path) => !named || named.names(path));
     if (named) [known] = paths;
     // a conversation that somebody went back in goes on in another file: the one before it is no other conversation
     if (known && !among && !paths.includes(known)) {

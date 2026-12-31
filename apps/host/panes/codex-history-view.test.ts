@@ -1179,6 +1179,18 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     }
   });
 
+  it("tells a thread by the path that Codex lists as well, where a link leads to its file", async () => {
+    using _pane = spyOn(herdr, "paneGet").mockResolvedValue((await herdr.sessionSnapshot()).panes[0]!);
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: footer(main), truncated: false }) as never);
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+    fs.symlinkSync(join(home, "sessions"), join(home, "shared"));
+    const listed = file(main).replace(join(home, "sessions"), join(home, "shared"));
+    db.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(listed, main);
+    const view = await codexDisplayedThread("t1", foreground);
+    expect(view).toMatchObject({ record: file(main), listed });
+    expect(await view?.check()).toBe(true);
+  });
+
   it("takes a line that cannot be read for no word against a page only while the very same Codex has the terminal", async () => {
     using _pane = spyOn(herdr, "paneGet").mockResolvedValue((await herdr.sessionSnapshot()).panes[0]!);
     let screen = footer(main), later = 0;
