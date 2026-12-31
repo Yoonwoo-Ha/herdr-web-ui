@@ -158,6 +158,9 @@ export const OWN_CHROME_WAYS: Ways = {
     for (const [is, says] of [["reaching", "Connect to macbook"], ["extension", "Add the extension"], ["allow", "Press “Allow”"]] as const) {
       chrome(pc, is);
       await see(now.getByText(says, { exact: true }));
+      deepEqual(await now.locator("[data-press]").allTextContents(), is === "reaching" ? [] : is === "extension" ? ["Add to Chrome", "Add extension"] : ["Allow"]);
+      // Chrome itself shows no ad for Chrome
+      equal(await now.getByText(/An ad for Chrome/).count(), 0);
     }
     chrome(pc, "stopped", { why: "key" });
     const failed = window(page, "Not connected");
@@ -190,8 +193,12 @@ export const OWN_CHROME_WAYS: Ways = {
     deepEqual(pc.chromed, [{ do: "begin", at: "macbook", browser: "aside" }]);
     const both = (is: OwnChrome["is"]): void => pc.put({ ...pc.entities.get("pc") as Pc, chromes: [{ id: "other", name: "macbook", is: "ready", panes: [] }, { id: "mac", name: "macbook", browser: "Aside", is, panes: [] }] });
     both("extension");
-    // the button of Chrome's store is called so in any browser
-    await see(connects.getByText(/^The Aside on macbook shows its store: Playwright Extension.* Press “Add to Chrome”/));
+    // the button of Chrome's store has the name of the browser that it is seen in, and an ad for Chrome may lie over it there
+    await see(connects.getByText(/^The Aside on macbook shows its store: Playwright Extension.* Press “Add to Aside”/));
+    deepEqual(await connects.locator("[data-press]").allTextContents(), ["Add to Aside", "Add extension"]);
+    await see(connects.getByText("No such button? An ad for Chrome may cover it: dismiss that first."));
+    both("allow");
+    await until(async () => JSON.stringify(await connects.locator("[data-press]").allTextContents()) === JSON.stringify(["Allow"]));
     both("ready");
     await see(window(page, "The Aside on macbook is connected").getByText(/“in my Aside”/));
     await page.keyboard.press("Escape");

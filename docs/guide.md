@@ -333,8 +333,9 @@ is on this PC, or on another computer that this PC reaches over SSH without a pa
 be a Mac or run Linux.
 
 1. Open **Settings → Browser → My browsers**, press **Connect**, and choose the browser and the computer. Ovis puts nothing on it.
-2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. Choose no tab in the window
-   that opens next, and press **Allow** in it.
+2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. In Aside an ad for Chrome
+   may cover the button **Add to Aside**: dismiss that first. Choose no tab in the window that opens next, and
+   press **Allow** in it.
 3. Tell an agent to do something "in my Chrome" or "in my Aside", and answer **Yes**. An agent may also ask for it by
    itself, where a task needs your sign-ins. Ovis asks once for each conversation, or
    once for each turn where it cannot tell the agent's conversations apart. After a restart of Ovis it asks
