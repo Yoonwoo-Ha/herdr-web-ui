@@ -42,7 +42,7 @@ import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
 import { Passed } from "./passed.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
-import { allOf, cleaned, keep, Lent, Pieces, truly } from "./upload.ts";
+import { allOf, cleaned, keep, Lent, Pieces, truly, whyNotKept } from "./upload.ts";
 import { repositoriesIn } from "./repos.ts";
 import { baseOf, PULLED, standsAt } from "./worktrees.ts";
 import { asking, change as begin, conversations, installed, sweepFirsts, type Tells } from "./work.ts";
@@ -813,14 +813,15 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         if (!/^[\w-]{8,100}$/.test(of) || !/^\w{0,20}$/.test(sum) || !Number.isInteger(size) || !Number.isInteger(at) || at < 0) return wrong();
         if (what === "browser/pieces") lent!.stays(of);
         const turn = pieces.begins(of, by), waits = typeof turn === "number" ? { waits: turn } : {};
+        let error: unknown;
         return whileMay(until, async (access) => { try {
           const piece = typeof turn === "number" || !searchParams.has("at") ? null : new Uint8Array(await request.arrayBuffer());
           if (at + (piece?.byteLength ?? 0) > size) return wrong();
           if (piece && access.aborted) return refusal(revoked());
           const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keeps(pane, name, whole, access) : lent!.keep(name, whole, of, access), access) : pieces.there(of, sum, size));
           if (there !== null) return Response.json((typeof there === "number" ? { there, ...waits } : { there: size, path: there }) satisfies Piece);
-        } catch { /* as where it is not kept */ } finally { if (typeof turn === "function") turn(); }
-        return access.aborted ? refusal(revoked()) : failure(500, "failed", "The file could not be kept"); });
+        } catch (failed) { error = failed; } finally { if (typeof turn === "function") turn(); }
+        return access.aborted ? refusal(revoked()) : failure(500, ...whyNotKept(error)); });
       }
       if (what === "seen") {
         const given = Seen.safeParse(await request.json().catch(() => null));

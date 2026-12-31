@@ -316,8 +316,9 @@ follow-ups to the agent's own queue when it can verify the target and the input 
 The agent decides when to read them. Claude Code can read a follow-up between tool calls
 in the same turn. Once the agent takes a message, manage it in **Terminal**.
 
-Ovis uses the following default terminal shortcuts. If you changed a shortcut in the agent,
-check its queue in **Terminal** before you send the same message again.
+Ovis uses the following default terminal shortcuts. For Pi and OmO on a PC that runs Ovis it uses the one
+you have set there. If you changed a shortcut in another agent, or in Pi or OmO on a machine that only
+herdr-core reaches, check its queue in **Terminal** before you send the same message again.
 
 | Agent | Queue shortcut |
 | --- | --- |
@@ -325,7 +326,7 @@ check its queue in **Terminal** before you send the same message again.
 | Codex | Tab |
 | Devin CLI | Ctrl+Enter |
 | Kimi Code | Ctrl+Q |
-| Pi | Alt+Enter |
+| Pi, OmO | Alt+Enter, on Windows and in WSL Ctrl+Q, or `app.message.followUp` in its `keybindings.json` |
 | Gajae Code | Alt+Enter, on macOS and Windows Alt+Q (Option+Q) |
 | Oh My Pi | Ctrl+Q |
 | OpenCode 2 with a known session | Ctrl+X then Enter |

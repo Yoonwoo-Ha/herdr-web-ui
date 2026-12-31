@@ -7,6 +7,9 @@ import { fetch, isElsewhere, isReached } from "./way.ts";
 /** A file of a message: the bytes until the PC has it, then where the PC keeps it. */
 export interface Attached { name: string; file: File; path?: string | undefined; /** Of a picture: its number in the words (labels.ts). */ n?: number }
 
+/** Why a PC did not take a file: as it says that, in English, with its code for it, where it has one. */
+export type Unkept = Pick<Failure["error"], "code" | "message">;
+
 /** An answer or a message on its way, and what became of it. */
 export interface Sent {
   /** Made once per tap. The PC does nothing twice for one, so it is asked again until it says what became of it. */
@@ -38,6 +41,8 @@ export interface Sent {
   /** Its files are there and its words went after them, maybe from another tab: from then on nobody can take it back. */
   went?: true;
   why?: Extract<Receipt, { result: "refused" }>["why"];
+  /** Why its PC did not take one of its files. */
+  error?: Unkept | undefined;
   /** The PC stopped before Enter, so the draft must be restored without retrying it. */
   noEnter?: true | undefined;
   /** The words that stood in that line, where a message can take their place. */
@@ -336,7 +341,7 @@ export class Outbox {
       if (receipt?.result === "refused" && receipt.why === "failed" && await this.#never(sent, note)) return this.#settle(request, { state: "unclear" });
       if (receipt) return this.#settle(request, {
         state: receipt.result,
-        ...receipt.result === "refused" && { why: receipt.why, draft: receipt.draft },
+        ...receipt.result === "refused" && { why: receipt.why, draft: receipt.draft, error: receipt.error },
         ...receipt.result === "delivered" && { opened: receipt.opened },
         ...receipt.result === "unclear" && receipt.noEnter && { noEnter: true },
         ..."place" in receipt && receipt.place && what.kind === "message" && { what: { ...what, ...receipt.place } },
@@ -472,7 +477,7 @@ export function stopsWith(chat: string, request: string, gave: Promise<boolean>)
  * when it surely did not arrive, `far` as its files do, and `goes` before the words go out, which says whether they still are to. `gone` ends once it is no longer `open`.
  * `stopped`: the stop whose words this one takes the place of in the line of the terminal.
  */
-async function ask({ request, address, pane, what }: Sent, open: () => boolean, gone: Promise<null>, never: () => void, far: (part: number) => void, goes: () => Promise<boolean>, stopped: () => Promise<string | undefined>): Promise<Receipt | null> {
+async function ask({ request, address, pane, what }: Sent, open: () => boolean, gone: Promise<null>, never: () => void, far: (part: number) => void, goes: () => Promise<boolean>, stopped: () => Promise<string | undefined>): Promise<Receipt & Pick<Sent, "error"> | null> {
   const at = `${address}/v1/panes/${encodeURIComponent(pane)}`;
   // it is here already where files were chosen; a page that was loaded again waits for it as for the PC
   const sends = what.kind === "message" && what.files.length > 0 ? await soon(import("./upload.ts"), PATIENCE_MS, "parts").catch(() => undefined) : null;
@@ -481,7 +486,7 @@ async function ask({ request, address, pane, what }: Sent, open: () => boolean, 
     // what comes after one that was taken back does not wait for what a browser still does with its files
     const done = await Promise.race([sends!.uploadTo(at, what.files, request, open, far).catch(() => null), gone]);
     if (done === null) { never(); return null; }
-    if (!done) return { request, result: "refused", why: "failed" };
+    if (done !== true) return { request, result: "refused", why: "failed", error: done };
   }
   const stop = what.kind === "message" ? await stopped() : undefined;
   // somebody took it back while its files were on their way
@@ -511,16 +516,16 @@ export function within(ms: number, left?: AbortSignal): AbortSignal {
   return over.signal;
 }
 
-/** The whole answer, within `patience`; null where another answered in the PC's place, that could not reach it or wants a sign-in first. */
+/** The whole answer, within `patience`, or of a failure what the PC says of it (`Unkept`); null where another answered in the PC's place, that could not reach it or wants a sign-in first. */
 export async function post(url: string, body: BodyInit, patience: number): Promise<{ ok: boolean; status: number; said: unknown } | null> {
   const over = new AbortController();
   const timer = setTimeout(() => over.abort(), patience);
   try {
-    const answer = await fetch(url, { method: "POST", body, signal: over.signal }), { status } = answer;
+    const answer = await fetch(url, { method: "POST", body, signal: over.signal }), { ok, status } = answer;
     if (status === 504) throw new Error("Nobody knows whether the PC took it");
+    const said = ok ? await answer.json() : Failure.safeParse(await answer.json().catch(() => null)).data?.error;
     // the PC itself says that this device may only watch: trying again changes nothing
-    if (status === 403 && (Failure.safeParse(await answer.json().catch(() => null)).data?.error.code === "read_only")) return { ok: false, status, said: null };
-    return [401, 403, 429, 502, 503].includes(status) ? null : { ok: answer.ok, status, said: answer.ok ? await answer.json() : null };
+    return said?.code !== "read_only" && [401, 403, 429, 502, 503].includes(status) ? null : { ok, status, said };
   } finally { clearTimeout(timer); }
 }
 

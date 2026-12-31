@@ -100,6 +100,9 @@ export async function allOf(body: ReadableStream<Uint8Array> | null, access?: Ab
 /** What no shell reads anything into, and with its end, by which an agent knows a picture. */
 export const cleaned = (name: string): string => name.normalize("NFC").replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^[._]+/, "").slice(-80) || "file";
 
+/** The folder that is to have all of them, where somebody has named one. */
+export const pasteFolder = (): string | undefined => { const own = process.env["OVIS_PASTE_DIR"]?.trim(); return own ? resolve(own.replace(/^~(?=[\\/]|$)/, () => homedir())) : undefined; };
+
 /**
  * Keeps a file that somebody attached and answers its path; null for one that is too large. It lies beside the work of
  * its pane, as agents ask before they read anywhere else, in a folder that Git passes over. OVIS_PASTE_DIR names
@@ -107,13 +110,18 @@ export const cleaned = (name: string): string => name.normalize("NFC").replace(/
  */
 export async function keep(folder: string, name: string, body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<string | null> {
   access?.throwIfAborted();
-  const own = process.env["OVIS_PASTE_DIR"]?.trim();
-  const into = own ? resolve(own.replace(/^~(?=[\\/]|$)/, homedir())) : join(folder || join(tmpdir(), "ovis"), ".ovis");
+  const own = pasteFolder(), into = own ?? join(folder || join(tmpdir(), "ovis"), ".ovis");
   await mkdir(into, { recursive: true });
   // not through a link: that is somebody's own folder
   if (!own && !(await lstat(into)).isSymbolicLink()) await writeFile(join(into, ".gitignore"), "*\n", { flag: "wx", mode: 0o600 }).catch(() => { /* there is one */ });
   const path = join(into, `${crypto.randomUUID().slice(0, 8)}-${cleaned(name)}`);
   return await put(path, body, access) ? path : null;
+}
+
+/** Why a file could not be kept, for whoever sent it: a code, and the same in words. */
+export function whyNotKept(error: unknown): readonly [code: string, message: string] {
+  const { code = "" } = Object(error) as { code?: string };
+  return /^(?:ENOSPC|EDQUOT)$/.test(code) ? ["no_room", "The disk of the PC is full"] : /^(?:EACCES|EPERM|EROFS)$/.test(code) ? ["not_allowed", "Ovis may not write into the folder for files"] : ["failed", "The file could not be kept"];
 }
 
 const MOST_NAME = 160;
@@ -218,7 +226,7 @@ export class Pieces {
       before = there;
       if (at <= there) {
         // the same bytes, where it came before
-        if ((await file.write(piece, 0, piece.byteLength, at)).bytesWritten < piece.byteLength) throw new Error("There is no room for it");
+        if ((await file.write(piece, 0, piece.byteLength, at)).bytesWritten < piece.byteLength) throw Object.assign(new Error("There is no room for it"), { code: "ENOSPC" });
         there = Math.max(there, at + piece.byteLength);
       }
       if (access?.aborted) await file.truncate(before);

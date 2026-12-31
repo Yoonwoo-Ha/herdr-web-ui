@@ -823,23 +823,27 @@ export const MENU_WAYS: Ways = {
     await until(() => new URL(page.url()).pathname === "/pc/mini/new");
   } },
 
-  "a file that the PC does not take is named beside its message, and both go once, with another press": { ...PC, async walk({ page, pc, open }) {
+  "a file that the PC does not take is named beside its message, with the reason, and both go once, with another press (#4612)": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const fetch = pc.fetch.bind(pc), box = page.locator(".composer textarea"), mine = page.locator(".mine", { hasText: "read this" });
-    let refuses = true;
-    pc.fetch = async (request, path, query, behind) => refuses && path.endsWith("/pieces") ? Response.json({ error: { code: "failed", message: "The disk is full" } }, { status: 507 }) : fetch(request, path, query, behind);
+    let refuses = true, code = "no_room";
+    pc.fetch = async (request, path, query, behind) => refuses && path.endsWith("/pieces") ? Response.json({ error: { code, message: "The folder is on a disk that sleeps" } }, { status: 500 }) : fetch(request, path, query, behind);
     await open("/pane/pay/chat");
     await see(box);
     await page.locator("input[type=file]").setInputFiles({ name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
     await box.fill("read this");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await see(mine.getByText("Not sent."));
+    await see(mine.getByText("Not sent: the PC's disk is full. Make room there, then send this again."));
     await see(mine.getByText("report.pdf"));
+    // one for which there are no words here is told in the PC's own
+    code = "of a later one";
+    await mine.getByRole("button", { name: "Try again" }).click();
+    await see(mine.getByText("Not sent: the PC did not take an attached file (The folder is on a disk that sleeps)."));
     deepEqual(pc.typed, []);
     refuses = false;
     await mine.getByRole("button", { name: "Try again" }).click();
     await until(() => pc.typed.length > 0);
-    await gone(mine.getByText("Not sent."));
+    await gone(mine.getByText("Not sent"));
     deepEqual([pc.typed, pc.uploads], [["pay gets read this /shop/.ovis/report.pdf"], [{ name: "report.pdf", size: 100 }]]);
   } },
 

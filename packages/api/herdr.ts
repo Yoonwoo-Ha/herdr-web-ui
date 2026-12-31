@@ -242,6 +242,8 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
       if ("key" in input) await ask("pane.send_keys", { pane_id, keys: [input.key] }, access, still);
       else await ask("pane.send_text", { pane_id, text: "command" in input ? `${input.command}\r` : pasted(input.text) }, access, still);
     },
+    // the names that its `pane.send_keys` has for them
+    knows: async (_, key) => /^(?:(?:ctrl|alt|shift)\+)*(?:[a-z0-9`\\[\],=.';/-]|enter|tab|space|backspace|esc|up|down|left|right|f(?:[1-9]|1[0-2]))$/.test(key),
     async running(pane) {
       const [{ foreground_cwd, cwd, agent_session }, { running }] = await Promise.all([info(pane), processes(pane)]);
       const report = agent_session?.agent && agent_session.source && agent_session.kind

@@ -12,7 +12,7 @@ import { type Attached, isTrouble, type Sent } from "../outbox.ts";
 import { Counts } from "../line-counts.tsx";
 import { useNow } from "../parts.tsx";
 import { chatSettings as settings } from "./settings.ts";
-import { spent, t } from "./words.ts";
+import { refusedFor, spent, t } from "./words.ts";
 import { attachedIn, NAMED, sentAs } from "./attached.ts";
 import { PICTURE } from "../image-name.ts";
 import { answerOf } from "./card.tsx";
@@ -363,7 +363,7 @@ interface News { sent: Sent; /** It takes a while. */ slow: boolean; behind: tru
 function newsOf({ sent, slow, behind, held, silent, n }: News): string | null {
   if (silent) return t.answersThere;
   if (held) return slow ? t.waitsForOne : null;
-  if (sent.state === "refused") return t.why[sent.why ?? "failed"];
+  if (sent.state === "refused") return refusedFor(sent);
   if (sent.opened) return t.opensThere;
   if (sent.state !== "sending" && sent.state !== "delivered") return saidOf(sent);
   if (sent.state === "sending") return !slow ? null : behind ? t.waitsForOne : t.sending;

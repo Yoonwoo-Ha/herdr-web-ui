@@ -33,8 +33,8 @@ const AGAIN_MS = 2_000;
 const MORE = 2;
 /** By so much the seconds of a turn that began after the key may be more than have passed. */
 const ROUND_MS = 1_000;
-/** Between the two keys of what stops an agent or queues a message. */
-const KEY_MS = 50;
+/** Between the two keys of what queues a message, and of what stops an agent: until then it may have stopped at the first one, and at rest the second does something else. */
+const KEY_MS = 50, STOP_MS = 150;
 /** So long before and after an agent forgets the keys of the last stop none goes in: the keys, and what is asked before them, take time. */
 const FORGETS_MS = { before: 500, after: 150 };
 /** How long a change of the model may take, through whatever the program asks for it, and how often its terminal is read for the word that it did it. */
@@ -472,7 +472,26 @@ export class Talk {
       const hasLeft = async (said = ""): Promise<boolean> => conversation !== undefined && await this.chats.hasLeft(pane, into, said, { program: firstProgram });
       // nor is anything of theirs taken out of another one's line
       if ((given.over !== undefined || given.stop) && await hasLeft()) return { result: "refused", why: "conversation" };
-      if (before && said()) before = await this.#free(pane, before, given, access);
+      // as the agent takes it that is there now: the first look may not have known which one that is
+      const goes = async (look: Look) => {
+        // herdr-core knows by what the agent itself reports
+        const agent = look.agent && /^\s*!/.test(text) && this.runtime.kind === "herdr" ? whoRuns(look.agent, (await this.runtime.running(pane)).processes.map(({ argv }) => argv)) : look.agent;
+        if (mayRun(agent, text)) return "command";
+        const told = said(asWords(agent, text.trimEnd())), [, alone] = /^\/(\S+)$/.exec(told) ?? [];
+        // "@src/a" last leaves the agent's list of files open, "$review" that of its skills, and Enter would take one of those; behind "\" it is a new line
+        const isOpen = /(?:^|\s)(?:[@$]\S*|@"[^"\n]*")$|\\$/.test(told) || (alone !== undefined && await look.agent?.completes?.(alone, await this.runtime.running(pane), this.runtime.elsewhere !== undefined));
+        // where nothing that can be pressed keeps it for later, Enter would have it read at once
+        const words = isOpen ? `${told} ` : told, command = words.startsWith("/"), key = await this.#sendsBy(pane, look, command);
+        return key ? { told, words, command, key } : "working";
+      };
+      // what is there gives way only to what can go
+      if (before && said() && this.#givesWay(pane, before, given)) {
+        const how = await goes(before);
+        if (typeof how === "string") return { result: "refused", why: how };
+        // that takes long enough for somebody to go on with it
+        before = await this.#look(pane);
+        if (before && this.#givesWay(pane, before, given)) before = await this.#clear(pane, before, access, given.run);
+      }
       if (!before) return { result: "refused", why: "no_agent" };
       if (atRest && !before.question) {
         before = await this.#still(pane, before);
@@ -485,20 +504,16 @@ export class Talk {
         if (draft !== undefined) this.#asked.set(pane, { draft, line: heldIn(before) });
         return { result: "refused", why: "draft", draft };
       }
-      // as the agent takes it that is there now: the first look may not have known which one that is
-      // herdr-core knows by what the agent itself reports
-      const agentNow = agent && /^\s*!/.test(text) && this.runtime.kind === "herdr" ? whoRuns(agent, (await this.runtime.running(pane)).processes.map(({ argv }) => argv)) : agent;
-      const written = said(), told = said(asWords(agentNow, text.trimEnd()));
-      // "@src/a" last leaves the agent's list of files open, "$review" that of its skills, and Enter would take one of those; behind "\" it is a new line
-      const words = /(?:^|\s)(?:[@$]\S*|@"[^"\n]*")$|\\$/.test(told) ? `${told} ` : told;
-      if (held === null || !told) return { result: "refused", why: held === null ? "no_input" : "failed" };
-      if (mayRun(agentNow, text)) return { result: "refused", why: "command" };
-
+      const written = said();
+      if (held === null || !written) return { result: "refused", why: held === null ? "no_input" : "failed" };
+      const how = await goes(before);
+      if (typeof how === "string") return { result: "refused", why: how };
+      const { told, words, command, key } = how;
       if (await hasLeft() || this.#isAnother(given.run)) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
-      const command = words.startsWith("/"), prev = this.#said.get(pane);
+      const prev = this.#said.get(pane);
       const sameTurn = prev !== undefined && (!rests(state) || (prev.before !== null && prev.before === state.mark));
       const prior = sameTurn ? prev.items : [];
       const note = { before: sameTurn ? prev.before : null, at: sameTurn ? prev.at : 0, items: [...prior, { request, text: words, ...told !== written && { written } }] };
@@ -551,7 +566,7 @@ export class Talk {
         if (!ready(now)) return await stopped(now);
       }
       if (agent?.clears?.(words)) this.#clears.set(pane, { from: into, at: Date.now(), run: this.run() });
-      await this.#press(pane, state.status === "working" && !(command && agent?.queuesWords) && agent?.queueKey || "enter", access, given.run);
+      await this.#press(pane, key, access, given.run);
 
       let empty = 0;
       const { seen, look: after } = await this.#see(pane, (now) => {
@@ -586,13 +601,25 @@ export class Talk {
     }
   }
 
-  /** Takes out of its line what `stop` put back there, or `over`, and gives the look after that. Any other words stay, or the same with other blanks: nobody may have them. */
-  async #free(pane: string, look: Look, { stop, over, run }: Pick<Message, "stop" | "over" | "run">, access?: AbortSignal): Promise<Look | null> {
+  /** The key that sends what stands in the line: while the agent works one that keeps it for after that, where it has such; undefined where none can be pressed. */
+  async #sendsBy(pane: string, { state, agent }: Look, command: boolean): Promise<string | undefined> {
+    const queues = state.status === "working" && !(command && agent?.queuesWords) && agent?.queueKey || "enter";
+    if (typeof queues === "string") return queues;
+    for (const key of await queues(await this.runtime.running(pane), this.runtime.elsewhere !== undefined)) if (await this.runtime.knows?.(pane, key) ?? true) return key;
+    return undefined;
+  }
+
+  /** Whether its line holds what `stop` put back there, or `over`. Any other words stay, or the same with other blanks: nobody may have them. */
+  #givesWay(pane: string, look: Look, { stop, over }: Pick<Message, "stop" | "over">): boolean {
     const draft = look.question ? undefined : draftIn(look), put = this.#put.get(pane), asked = this.#asked.get(pane);
-    if (draft === undefined) return look;
+    if (draft === undefined) return false;
     // a server that has begun anew since it asked knows only the words that they were shown
     const now = heldIn(look), agreed = over !== undefined && (asked?.draft === over ? sameLine(asked.line, now) : over.normalize("NFC") === draft.normalize("NFC"));
-    if (!agreed && !(put && put.stop === stop && sameLine(put.line, now))) return look;
+    return agreed || (put !== undefined && put.stop === stop && sameLine(put.line, now));
+  }
+
+  /** Takes that out, and gives the look after it. */
+  async #clear(pane: string, look: Look, access?: AbortSignal, run?: Message["run"]): Promise<Look | null> {
     // only this once: the same words later are somebody's
     this.#put.delete(pane);
     const rows = look.agent!.written!(look.screen)!.split("\n").length;
@@ -638,7 +665,7 @@ export class Talk {
       const told = async (): Promise<number> => (await this.runtime.history(pane, TOLD_LINES)).replace(/\s+/g, " ").split(change.done).length;
       const { look: now } = await this.#see(pane, ready, 1);
       if (now && to.stop && await this.chats.hasLeft(pane, into)) return { result: "refused", why: "conversation" };
-      if (now) await this.#free(pane, now, to, access);
+      if (now && this.#givesWay(pane, now, to)) await this.#clear(pane, now, access);
       const before = await told(), wanted = "model" in to ? to.model : null, was = wanted ? await this.chats.recorded(pane) : null;
       if (was && was.conversation !== into) return { result: "refused", why: "conversation" };
       // the last look before it types
@@ -772,7 +799,15 @@ export class Talk {
       if (more < MORE && agent?.turn && await this.chats.hasLeft(pane, conversation, "", { stopping: true })) return false;
       const earlier = this.#pressed(pane).filter((at) => Date.now() - at < (agent?.forgets ?? 0) + FORGETS_MS.after), begun = Date.now();
       this.#stopped.set(pane, [...earlier, begun]);
-      await this.#press(pane, key, access);
+      const [one, ...others] = key.split(" ");
+      await this.#press(pane, one!, access);
+      for (const next of others) {
+        await Bun.sleep(STOP_MS);
+        const now = await this.questions.look(pane);
+        // at rest, and where it asks something by now, that one would do something else
+        if (isOver(now) || now?.question || now?.early) break;
+        await this.#press(pane, next, access);
+      }
       // on a PC that is slow for a moment both a key and a look can take long
       const pressed = Date.now();
       this.#stopped.set(pane, [...earlier, begun, pressed]);

@@ -2,13 +2,15 @@ import { agentOf } from "../agents/index.ts";
 import { panesIn } from "../wire/shape.ts";
 import type { Pane, Tab } from "../wire/v1.ts";
 import { type Found, folderName, isShells } from "./runtime.ts";
+import { pasteFolder } from "./upload.ts";
 
 /**
  * Files a person sent along, by whose message some agents call the conversation: "@/shop/a.png" as today's Ovis writes
  * them, and what either Ovis put into its folder `.ovis`, several pictures with their numbers, in whichever folder. A path may hold blanks after an `@`, and where it is the pane's folder.
+ * So may the folder that somebody has named for all of them, which may have files of their own: in it either Ovis' own names tell.
  */
-const PATH = String.raw`(?:[\\/]|~[\\/]|[A-Za-z]:[\\/])`, SENT = String.raw`[\\/]\.ovis[\\/]\S+`;
-const attached = (folder: string): RegExp => new RegExp(String.raw`(?<=^|\s)(?:(?:Image \d+: )?(?:@?${RegExp.escape(folder)}${SENT}|@${PATH}(?:(?!\s@?${PATH}).)*?${SENT}|@?${PATH}\S*${SENT}|@${PATH}\S*|@"${PATH}[^"]*(?:"|$))|Image \d+: ${PATH}\S*)(?:\s+|$)`, "g");
+const PATH = String.raw`(?:[\\/]|~[\\/]|[A-Za-z]:[\\/])`, SENT = String.raw`[\\/]\.ovis[\\/]\S+`, OWN = String.raw`[\\/](?:[\da-f]{8}|paste-\d{8}-\d{6})-\S+`;
+const attached = (folder: string, all = pasteFolder()): RegExp => new RegExp(String.raw`(?<=^|\s)(?:(?:Image \d+: )?(?:${all === undefined ? "" : `@?${RegExp.escape(all)}${OWN}|`}@?${RegExp.escape(folder)}${SENT}|@${PATH}(?:(?!\s@?${PATH}).)*?${SENT}|@?${PATH}\S*${SENT}|@${PATH}\S*|@"${PATH}[^"]*(?:"|$))|Image \d+: ${PATH}\S*)(?:\s+|$)`, "g");
 /** What a message says beside its files; "" where it has only those, or the labels of its pictures. */
 export const besideFiles = (text: string, folder: string): string => text.replace(attached(folder), "").trim().replace(/^(?:\[Image #\d+\]\s*)+$/, "");
 

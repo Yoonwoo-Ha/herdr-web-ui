@@ -28,6 +28,9 @@ function bytesOf(key: string, paint: string): string {
   return `${held.includes("alt") ? "\x1b" : ""}${String.fromCodePoint(held.includes("ctrl") ? code & 31 : code)}`;
 }
 
+/** Whether there are bytes for that key, as a program in these modes reads it. */
+export const isKey = (key: string, paint = ""): boolean => { try { return bytesOf(key, paint) !== ""; } catch { return false; } };
+
 /**
  * Looks at a terminal, and types into it where `write` is given. herdr-core's own calls do not serve here: `terminal.read`
  * leaves the colours out, and `terminal.keys` holds a key until nobody has typed for 3 s and presses it on whatever is
@@ -37,7 +40,7 @@ function bytesOf(key: string, paint: string): string {
 export async function attach(
   socket: string, { address: terminal, cols, rows }: { address: string; cols: number; rows: number },
   write?: (keys: (key: string) => string) => string, ms = 10_000,
-): Promise<{ screen: string; alternate: boolean }> {
+): Promise<{ screen: string; alternate: boolean; has: (key: string) => boolean }> {
   const frames = new Frames(socket, ms);
   const painted = Promise.withResolvers<string>(), left = Promise.withResolvers<void>(), failed = Promise.withResolvers<never>();
   const fail = (why: string): void => failed.reject(new Error(`terminal.attach: ${why}`));
@@ -63,7 +66,7 @@ export async function attach(
     if (write) channel.send(DATA, write((key) => bytesOf(key, shown)));
     channel.send(CLOSE);
     await Promise.race([left.promise, failed.promise]);
-    return { screen: styled(shown).replaceAll("\r\n", "\n"), alternate };
+    return { screen: styled(shown).replaceAll("\r\n", "\n"), alternate, has: (key) => isKey(key, shown) };
   } finally {
     clearTimeout(timer);
     frames.end();

@@ -1,4 +1,5 @@
 import type { Chat } from "../../../../packages/wire/v1.ts";
+import type { Sent } from "../outbox.ts";
 import { language, t as all } from "../words.ts";
 import { ja } from "./words-ja.ts";
 import { zh } from "./words-zh.ts";
@@ -26,6 +27,8 @@ const en = {
     linked: "Not sent: a file that Collie reads at its start, as MEMORY.md in its folder ovis-collie, is a link or somebody else's. Put an ordinary file in its place, then send this again.",
     too_old: "Not sent: the agent of this Collie is too old on this PC. Update it there, then send this again.", other_rules: "Not sent: the agent of this Collie does not keep to the rules that Ovis gave it, so it was not started.", other_tools: "Not sent: the agent of this Collie has tools that Ovis does not know and cannot ask you about, so it was not started. An update of Ovis may know them.",
   },
+  unkept: { no_room: "Not sent: the PC's disk is full. Make room there, then send this again.", not_allowed: "Not sent: Ovis has no permission to write into the folder for attached files on the PC.", failed: "Not sent: the PC could not keep an attached file." },
+  unkeptBy: (reason: string) => `Not sent: the PC did not take an attached file (${reason}).`,
   asksCollie: "What can Collie do for you?", allowsWhat: "What Collie does without asking", allowsAbout: "This holds at once, also for what Collie asks now. It always asks where a place of keys is named; what a program opens by itself is not held back. It notes by itself what it is to remember, unless it asks first.", allowsFailed: "Not changed", allowsUnsure: "Changed? Not known", allows: { ask: { name: "Asks first", label: "Ask before anything but reading" }, small: { name: "Asks if it matters", label: "Ask before changes and the web" }, all: { name: "Never asks", label: "Do everything without asking" } }, collieMay: "Choose at the shield below how much Collie does without asking. What you ask Collie to remember is still known in a new conversation.", stopUnheard: "Collie may still be working, and has not heard this yet.",
   modelAndEffort: "Model and reasoning", changeModel: "Change the model", chooseModel: "Select model", effort: (level: string) => `Reasoning effort: ${level}`,
   changing: { model: "Changing the model…", effort: "Changing the reasoning level…" }, model: "Model", reasoning: "Reasoning", searchModels: "Search models", clearSearch: "Clear model search", allModels: "All models",
@@ -41,7 +44,7 @@ const en = {
 };
 export type Words = typeof en;
 
-const ko: Words = {
+export const ko: Words = {
   typeNumber: (range) => `${range} 중 하나를 입력…`, typeNumberOrWords: (range) => `${range} 또는 직접 답변 입력…`, typeNumbersOrWords: "번호를 여러 개 입력하거나(예: 1 3) 직접 답변하세요…", typeNumbers: "고른 번호를 입력하세요. 예: 1 3", typeAnswer: "답변 입력…",
   answerAbove: "위 카드에서 답하세요", allowsNothing: "보내지 않았어요. 여기에 쓴 글로는 아무것도 허락되지 않아요. 위 카드에서 답하세요.", asMessage: "메시지로 보내기", skipped: "건너뜀",
   chooseFirst: (range) => `위 선택지 중 하나를 고르세요. ${range}를 입력하세요.`, seeTerminal: "터미널에서 보기", findInChat: "대화 검색", empty: "아직 나눈 말이 없어요.", begins: (agent, folder) => `${folder}에서 ${agent}에게 무엇을 맡길까요?`, older: "이전 대화 보기", between: "사이의 대화는 건너뛰었어요. 이어서 보기", chatFailed: "대화를 읽지 못했어요.", fromScreen: (agent, why) => `${{ elsewhere: `다른 기기에서 도는 ${agent}의 기록은 이 PC에 없어요.`, agent: `${agent}의 대화 기록은 아직 읽을 수 없어요.`, unsure: "지금 어느 대화인지 확실하지 않아요.", unreadable: "이 대화의 기록을 읽지 못했어요.", none: "이 대화의 기록을 찾지 못했어요." }[why ?? "none"]} 터미널의 글을 보여 줘요.`,
@@ -53,12 +56,14 @@ const ko: Words = {
   discard: "버리기", notHeld: "이 기기에 저장하지 못해 붙잡아 두지 않았어요.", stop: "멈추기", stopping: "멈추는 중…", stopUnclear: "아직 일하고 있을 수 있어요. 터미널을 보세요.", notStopped: "못 멈췄어요. PC에 연결할 수 없어요.", sent: "보냈어요", sending: "보내는 중…", waitsForOne: "앞 메시지를 기다려요", waitsTurn: (n) => n === 1 ? "차례를 기다려요" : `메시지 ${n}개가 차례를 기다려요`, notRead: (agent, n) => n === 1 ? `${agent}가 아직 읽지 않았어요` : `${agent}가 메시지 ${n}개를 아직 읽지 않았어요`, clearAndSend: "지우고 보내기", opensThere: "터미널에서 이어져요.", answersThere: "답은 터미널에 있어요.",
   why: {
     question: "못 보냈어요. 답을 기다리는 질문이 있어요.", draft: "못 보냈어요. 터미널 입력 줄에 누가 쓰던 글이 있어요.", no_input: "못 보냈어요. 터미널에 다른 화면이 떠 있어요.",
-    no_agent: "못 보냈어요. 여기에 에이전트가 없어요.", conversation: "못 보냈어요. 터미널이 다른 대화로 넘어갔어요.", working: "못 바꿨어요. 에이전트가 작업 중이에요. 쉴 때 다시 하세요.", failed: "못 보냈어요.", command: "못 보냈어요. “!”로 시작하는 메시지를 이 에이전트가 명령으로 실행할 수 있어요. 앞에 말을 넣어 주세요.",
+    no_agent: "못 보냈어요. 여기에 에이전트가 없어요.", conversation: "못 보냈어요. 터미널이 다른 대화로 넘어갔어요.", working: "못 했어요. 에이전트가 작업 중이에요. 쉴 때 다시 하세요.", failed: "못 보냈어요.", command: "못 보냈어요. “!”로 시작하는 메시지를 이 에이전트가 명령으로 실행할 수 있어요. 앞에 말을 넣어 주세요.",
     not_installed: "못 보냈어요. 콜리가 쓰는 Claude Code가 이 PC에 없어요. 설치한 뒤 다시 보내세요.", signed_out: "못 보냈어요. 콜리가 쓰는 Claude Code에 로그인되어 있지 않아요. 터미널에서 claude auth login을 실행한 뒤 다시 보내세요.",
     lacks: "못 보냈어요. 이 콜리가 쓰는 제공자에 필요한 변수가 이 PC에 없어요. 변수 이름은 ‘이름, 맡길 일, 에이전트’에 있어요. 설정한 뒤 다시 보내세요.",
     linked: "못 보냈어요. ovis-collie 폴더의 MEMORY.md처럼 콜리가 처음에 읽는 파일이 링크이거나 다른 사용자의 것이에요. 보통 파일로 바꾼 뒤 다시 보내세요.",
     too_old: "못 보냈어요. 이 콜리의 에이전트가 이 PC에서 너무 옛 버전이에요. 업데이트한 뒤 다시 보내세요.", other_rules: "못 보냈어요. 이 콜리의 에이전트가 Ovis가 정한 규칙을 따르지 않아 시작하지 않았어요.", other_tools: "못 보냈어요. 이 콜리의 에이전트에 Ovis가 모르는 도구가 있어 물어볼 수가 없어요. 그래서 시작하지 않았어요. Ovis를 업데이트하면 될 수도 있어요.",
   },
+  unkept: { no_room: "못 보냈어요. PC 디스크가 가득 찼어요. PC에서 공간을 비운 다음 다시 보내세요.", not_allowed: "못 보냈어요. PC의 첨부 파일 폴더에 쓸 권한이 Ovis에 없어요.", failed: "못 보냈어요. PC가 첨부 파일을 저장하지 못했어요." },
+  unkeptBy: (reason) => `못 보냈어요. PC가 첨부 파일을 받지 않았어요(${reason}).`,
   asksCollie: "콜리에게 무엇을 맡길까요?", allowsWhat: "콜리가 묻지 않고 하는 일", allowsAbout: "고르면 지금 묻는 것에도 바로 적용돼요. 키가 있는 곳의 이름이 나오면 늘 물어요. 실행한 프로그램이 스스로 여는 것까지는 막지 못해요. 기억은 ‘먼저 묻기’가 아니면 스스로 적어요.", allowsFailed: "못 바꿨어요", allowsUnsure: "바뀌었는지 몰라요", allows: { ask: { name: "먼저 묻기", label: "읽기 말고는 모두 먼저 묻기" }, small: { name: "중요할 때만", label: "바꾸는 일과 인터넷 쓰는 일만 묻기" }, all: { name: "묻지 않기", label: "묻지 않고 모두 실행" } }, collieMay: "얼마나 묻고 할지는 아래 방패에서 골라요. 기억해 달라고 한 것은 새 대화에서도 알아요.", stopUnheard: "아직 일하고 있을 수 있어요. 콜리가 아직 못 들었어요.",
   modelAndEffort: "모델과 추론", changeModel: "모델 바꾸기", chooseModel: "모델 고르기", effort: (level) => `추론 강도: ${level}`, changing: { model: "모델 바꾸는 중…", effort: "추론 강도 바꾸는 중…" }, model: "모델", reasoning: "추론 강도",
   searchModels: "모델 검색", clearSearch: "모델 검색어 지우기", allModels: "모든 모델", favorites: "즐겨찾기", filterModels: "모델 필터", noFavorites: "모델 옆의 별표를 누르면 여기에 나와요.", star: (name) => `${name} 즐겨찾기에 추가`,
@@ -73,6 +78,10 @@ const ko: Words = {
 
 /** Every word this part says: its own, and those all of Ovis has. */
 export const t = { ...all, ...language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en };
+
+/** Why a message did not go, in these words: also why its PC did not take a file, and where nobody has a word for that, as the PC says it itself. */
+export const refusedFor = ({ why, error }: Pick<Sent, "why" | "error">, words: Pick<Words, "why" | "unkept" | "unkeptBy"> = t): string =>
+  !error ? words.why[why ?? "failed"] : Object.hasOwn(words.unkept, error.code) ? words.unkept[error.code as keyof Words["unkept"]] : words.unkeptBy(error.message);
 
 /** How long something took, with its seconds, or its minutes where it took hours: `2m 36s`, `1h 10m`. */
 export function spent(ms: number): string {

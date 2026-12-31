@@ -64,6 +64,10 @@ for (const { name, here, start } of LIVE) {
       if (modes.includes("1049")) expect((await runtime.history(pane, 200)).trim()).toBe("ready grey");
       for (const key of keys) await runtime.type(pane, { key });
       await until(() => runtime.screen(pane), (screen) => Bun.stripANSI(screen).trim() === `ready grey\n${typed}`);
+      // what it says beforehand of a key that somebody has chosen holds. herdr-core has some only for a program that asked for kitty's way
+      const known: string[] = [];
+      for (const key of ["alt+enter", "ctrl+enter", "ctrl+q", "ctrl+j", "tab", "f5", "pageup", "ctrl+delete", "home", "super+k", "bogus", ""]) if (await runtime.knows!(pane, key)) { known.push(key); await runtime.type(pane, { key }); }
+      expect(known).toEqual(["alt+enter", ...runtime.kind === "herdr" || modes.includes("[=") ? ["ctrl+enter"] : [], "ctrl+q", "ctrl+j", "tab", ...runtime.kind === "herdr" ? ["f5"] : []]);
     }
   }, 60_000);
 

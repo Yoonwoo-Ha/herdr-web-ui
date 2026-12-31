@@ -90,6 +90,8 @@ export interface Runtime {
   history(pane: string, lines: number): Promise<string>;
   /** Types at once. When it fails, nobody knows whether the input arrived. `access`: as for a change, nothing is typed once it has ended. `still` throws where nothing is to be typed any more: it is called with the connection there, right before the input goes out. */
   type(pane: string, input: Input, access?: AbortSignal, still?: () => void): Promise<void>;
+  /** Whether it can press a key that a person has chosen for something, in the program that is there now: for any other one `type` fails. Without this it can press all. */
+  knows?(pane: string, key: string): Promise<boolean>;
   running(pane: string): Promise<Running>;
   /** Read-only identity, checked again after reading. Where nothing proves the conversation
    * that is named there, `names` tells whether it is that of a record: another one it vetoes.

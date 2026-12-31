@@ -3,7 +3,7 @@ import * as z from "zod/mini";
 import { agentNamed, agentOf, whoIsIn } from "../agents/index.ts";
 import { panesIn } from "../wire/shape.ts";
 import type { Status, Workspace } from "../wire/v1.ts";
-import { attach } from "./core-attach.ts";
+import { attach, isKey } from "./core-attach.ts";
 import { changeCore, type Seen } from "./core-change.ts";
 import { APART, appLayout, checkoutOf, type Kept, OTHER, ownLayout, tabId, withPanes } from "./core-layout.ts";
 import { Refusal } from "./ask.ts";
@@ -278,6 +278,8 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
         return "text" in input ? pasted(input.text) : "command" in input ? `${input.command}\r` : keys(input.key);
       });
     },
+    // some a program has only once it has asked for them, which its paint tells
+    knows: async (pane, key) => isKey(key) || (await attached(pane)).has(key),
     async running(pane) {
       const { cwd, foreground, pid } = await single(pane), { folder, front } = foreground?.pid ? { folder: foreground.cwd, front: { pid: foreground.pid, argv: foreground.argv ?? [] } } : await hiddenIn(machine ? null : pid);
       return { folder: folder || cwd, session: null, processes: front ? [front] : [] };

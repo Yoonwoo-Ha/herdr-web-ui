@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { commands } from "./commands.ts";
+import { commands, completes } from "./commands.ts";
 
 const OFF = ["OPENCODE_DISABLE_EXTERNAL_SKILLS", "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "OPENCODE_DISABLE_CLAUDE_CODE"], NAMES = ["HOME", "PATH", "XDG_CONFIG_HOME", "OPENCODE_CONFIG_DIR", ...OFF];
 
@@ -38,6 +38,11 @@ it.skipIf(process.platform === "win32")("offers what its first version brings al
       const stands = async ({ pid }: { pid: number }): Promise<void> => { while (!(await Bun.file(`/proc/${pid}/environ`).text()).includes("PATH=")) await Bun.sleep(1); };
       try { await Promise.all([runs, shell].map(stands)); await offered(); expect([await others(["opencode"]), await others(["node", "/usr/bin/opencode"]), await others(["another"])]).toEqual([false, false, true]); } finally { for (const one of [runs, shell]) { one.kill(); await one.exited; } }
     }
+    // it does `rename` at once, and only writes down what others have added, but for one that is called as its own; of another PC nothing of that is here
+    put("shop/.opencode/command/compact.md", "Do it"); put("shop/.opencode/command/ship.md", "Do it");
+    await offered();
+    const written = async (isElsewhere: boolean): Promise<string[]> => (await Promise.all(["init", "own", "ship", "rename", "cd", "compact", "nobodys"].map(async (name) => await completes(name, { folder: join(home, "shop"), processes: [] }, isElsewhere) ? [name] : []))).flat();
+    expect([await written(false), await written(true)]).toEqual([["init", "own", "ship"], ["init"]]);
     // the person's own of that name goes before
     skill(".config/opencode/skills/customize-opencode");
     expect((await offered()).find(({ name }) => name === "customize-opencode")!.about).toBe("Written here");
