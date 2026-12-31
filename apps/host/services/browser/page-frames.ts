@@ -1,5 +1,5 @@
 import { frameScript } from "../../../../packages/browser/read-scripts.ts";
-import { nothingScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
+import { nothingScript, type Script, WORLD } from "../../../../packages/browser/page-scripts.ts";
 
 /** Chrome over its DevTools Protocol (chrome-cdp.ts): a call or an event is the browser's, or with `sessionId` that of a page or a frame. */
 export interface Chrome {
@@ -38,6 +38,14 @@ export class Frames {
   async answered(): Promise<void> {
     const others = [...this.joined].filter(([frameId]) => frameId !== this.page);
     await Promise.all(others.map(([, { sessionId }]) => this.chrome.call("Runtime.evaluate", { expression: nothingScript, returnByValue: true }, sessionId).catch(() => undefined)));
+  }
+
+  /** Runs that in Ovis's world of the page and of each frame of another site: whichever has the keyboard finds that itself. */
+  async everywhere(script: Script): Promise<void> {
+    await Promise.all([...this.joined].map(async ([frameId, { sessionId }]) => {
+      const { executionContextId: contextId } = await this.chrome.call("Page.createIsolatedWorld", { frameId, worldName: WORLD }, sessionId);
+      await this.chrome.call("Runtime.evaluate", { expression: script, contextId, returnByValue: true }, sessionId);
+    }).map((one) => one.catch(() => undefined)));
   }
 
   ends(): void { for (const { offs } of this.joined.values()) for (const off of offs) off(); }

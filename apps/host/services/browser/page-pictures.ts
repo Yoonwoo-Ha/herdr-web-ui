@@ -98,3 +98,9 @@ export function isOf(data: string | Uint8Array, { width, height, sharpness }: Pa
   const dots = dotsOf(data), is = (dots: number, pixels: number): boolean => Math.abs(dots - pixels * sharpness) < 2;
   return dots !== undefined && is(dots.width, width) && is(dots.height, height);
 }
+
+export const FRAME = { format: "jpeg", quality: 60 };
+export const CLEAR = { format: "jpeg", quality: 65 }, BUSY = { format: "jpeg", quality: 40 };
+/** What frames are asked for as. Those of a `window` come in the size that whoever looks has for them, as its screen has always the same dots. */
+export const castOf = (how: { readonly format: string; readonly quality: number }, window?: PageView | false): { format: string; quality: number; maxWidth?: number; maxHeight?: number } =>
+  ({ ...how, ...window && { maxWidth: Math.round(window.width * window.sharpness), maxHeight: Math.round(window.height * window.sharpness) } });

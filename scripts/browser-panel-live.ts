@@ -224,7 +224,8 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await driver.click("#go");
     await until("the agent's press", () => last("click")?.id === "go");
     const size = await picture(page).evaluate(({ parentElement }) => [parentElement!.clientWidth, parentElement!.clientHeight]);
-    assert.deepEqual(last("click")!.room, [...size, 1.5]);
+    // a page in a window is drawn by the dots of the screen that this is on, and its pictures by those of the person's
+    assert.deepEqual(last("click")!.room, [...size, process.env["OVIS_BROWSER_WINDOW"] === "1" ? 2 : 1.5]);
     await saveEvidence(page, evidence, "live-agent.png");
     return `${size.join("x")}, 1.5 dots each`;
   });
@@ -238,14 +239,17 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     // a browser tells whole pixels of the mouse, and the box may begin between two
     assert.ok(trusted && Math.abs(x - 100) <= 1 && Math.abs(y - 60) <= 1, `pressed at ${x}, ${y}`);
     const method = await context.newCDPSession(page), shown = [(await name(page)).dark];
+    let marked = 0;
     assert.deepEqual(shown, [0]);
     const compose = async (...parts: string[]): Promise<void> => {
       for (const text of parts) {
         // the key itself: with an input method a browser has only this number of it
         await method.send("Input.dispatchKeyEvent", { type: "rawKeyDown", windowsVirtualKeyCode: 229, key: "Process" });
         await method.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
-        await until(`${text} is being written, and shows so`, async () => { const { dark, open } = await name(page); return last("compositionupdate")?.text === text && open > 100 && dark !== shown.at(-1); });
-        shown.push((await name(page)).dark);
+        await until(`${text} is being written, and shows so`, async () => { const { dark, open } = await name(page); return last("compositionupdate")?.text === text && open > 100 && (dark !== shown.at(-1) || open !== marked); });
+        const now = await name(page);
+        shown.push(now.dark);
+        marked = now.open;
       }
     };
     await compose("ㅎ", "하", "한");
@@ -484,13 +488,16 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await line.cuts();
     await composes("한");
     await ends("한");
-    await until("it is whole", () => told("compositionend").length === 1);
+    await until("it is whole", () => names("/opens").length === 4 && told("compositionend").length > 0);
+    // in a window Chrome ends it as the other one comes, and what follows goes over that
+    const whole = told("compositionend").length;
+    assert.ok(whole === 1 || process.env["OVIS_BROWSER_WINDOW"] === "1", `it ended ${whole} times`);
     assert.deepEqual([names("/opens"), names("/window")], [["ㅎ", "하", "한", "한"], []]);
     await page.mouse.click(...await on(page, 100, 60));
     await until("the press there", () => last("click")?.page === "/window");
     await composes("글");
     await ends("글");
-    await until("the next one is there", () => names("/window").at(-1) === "글" && told("compositionend").length === 2);
+    await until("the next one is there", () => names("/window").at(-1) === "글" && told("compositionend").length > whole);
     assert.equal(names("/opens").length, 4);
     await closesTab(page);
     await button(page, "돌려주기").click();
@@ -502,7 +509,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     for (const text of ["ㅎ", "하"]) await word.composes(text);
     await sees("/window");
     await word.ends("하");
-    await until("the word is whole", () => told("compositionend").length === 1);
+    await until("the word is whole", () => names("/opens").length === 3 && told("compositionend").length > 0);
     // it closes while there is no connection, and once there is one, there is no picture yet of what is behind it
     await line.away(true);
     ends.resolve();

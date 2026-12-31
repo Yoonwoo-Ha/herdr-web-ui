@@ -1,5 +1,5 @@
 /**
- * The agent's browser: a headless Chrome this server runs on this PC (AgentBrowser), with the pages that the controls of agents
+ * The agent's browser: a Chrome this server runs on this PC (AgentBrowser), with the pages that the controls of agents
  * drive (controlled-page.ts). The server speaks the Chrome DevTools Protocol to it over the pipe Chrome opens on its
  * file descriptors 3 and 4 (`--remote-debugging-pipe`), so no port is opened that another program on this PC could
  * reach.
@@ -13,13 +13,16 @@
  * closes, as many do with a sign-in: Chrome forgets it then, and nobody but this server closed that browser. It is kept
  * in this server's memory alone.
  *
- * Each page has a headless screen of its own in Chrome, with its windows, which is made as sharp as the one that a person sees it on.
+ * It may have windows, on a screen that nobody sees (virtual-screen.ts): some sites refuse a headless one, by the name that it gives itself.
+ * Nothing else is another there, nor hidden: a site is told as before that the browser is driven. A page works as in a headless one.
+ *
+ * Else each page has a headless screen of its own in Chrome, with its windows, which is made as sharp as the one that a person sees it on.
  *
  * Chrome's sandbox stays on. Where it cannot start (a container, a distribution that restricts user namespaces), the
  * control is refused unless the person running Ovis set OVIS_BROWSER_NO_SANDBOX=1.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -29,6 +32,7 @@ import { libraryHint, missingLibraries, sandboxHint } from "./chrome-diagnostics
 import { type Cdp, overPipe } from "./chrome-cdp.ts";
 import { type Browser, type Came, comes, type Made, NotStarted, type OpenPage, openTab, type Screen, type Tab } from "./controlled-page.ts";
 import { Downloads, downloadsFolder } from "./page-downloads.ts";
+import { SCREEN_RATIO, type VirtualScreen } from "./virtual-screen.ts";
 
 /** The agent profile's folder, in Ovis's state folder. */
 export const AGENT_BROWSER_DIR = "agent-browser";
@@ -115,6 +119,14 @@ function linkIn(profile: string, name: string): string | null {
 /** The lock Chrome writes on the profile it runs on: the PC's name, as `gethostname` gives it, and its own process number. */
 const lockOf = (pid: number): string => `${hostname()}-${pid}`;
 
+/** Whether a browser runs on that profile, on this PC or, as far as anybody here can tell, on another one. */
+function isHeld(profile: string): boolean {
+  const lock = linkIn(profile, PROFILE_LOCK), pid = Number(lock?.slice(lock.lastIndexOf("-") + 1));
+  if (lock === null) return false;
+  if (lock !== lockOf(pid)) return true;
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
 /**
  * Takes away what the browser `pid` left in the profile when it ended without closing (it was killed, or it crashed):
  * its lock, and the socket it kept for the profile, with that socket's folder in the temp folder. A browser that
@@ -168,14 +180,50 @@ class OwnScreen implements Screen {
   }
 }
 
+/**
+ * What a page asks for by a prompt of Chrome's own, which stands on a screen that nobody sees: the page would wait for good. It hears no at
+ * once, as from a headless one. What Chrome gives without a prompt, as to write to the clipboard, stays as it is.
+ */
+const PROMPTS = [
+  ...["notifications", "geolocation", "camera", "microphone", "midi", "clipboard-read", "local-fonts", "window-management", "idle-detection", "local-network-access"].map((name) => ({ name })),
+  { name: "midi", sysex: true },
+];
+
+/** The screen of a page in a window: one for all of them, of which each has its pictures as sharp as it is asked, up to its dots. */
+const WINDOW_SCREEN: Screen = { sharp: true, ratio: SCREEN_RATIO, shows() { /* the pictures alone are another size */ } };
+
+/** No page prints in a window: what asks for a printer would stand on a screen that nobody sees, and the page still behind it for good. A headless one prints nothing either. */
+function printsNothing(profile: string): void {
+  const folder = join(profile, "Default"), file = join(folder, "Preferences");
+  let all: Record<string, unknown> = {};
+  try { all = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>; } catch (error) {
+    // one that cannot be read is Chrome's to put right
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+  }
+  const printing = all["printing"] as Record<string, unknown> | undefined;
+  if (printing?.["enabled"] === false) return;
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  // whole or not at all: the sign-ins of the profile hang on it
+  writeFileSync(`${file}.ovis`, JSON.stringify({ ...all, printing: { ...printing, enabled: false } }), { mode: 0o600 });
+  renameSync(`${file}.ovis`, file);
+}
+
+/** Has a screen for a browser with windows on that profile, or none: then it is headless. */
+type Shows = (profile: string) => Promise<VirtualScreen | null>;
+
 /** The browser `chrome` on its profile, in the folder `shared` or beside that, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
-async function startBrowser(chrome: string, shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
+async function startBrowser(chrome: string, shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[], shows: Shows | null): Promise<Running> {
   const profile = folderOf(chrome, shared), read = join(profile, READ);
   // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") chmodSync(profile, 0o700);
+  // where another browser runs on that profile this one ends as it starts, and touches neither that one's screen nor what it has written
+  const screen = isHeld(profile) ? null : await shows?.(profile) ?? null, windowed = screen !== null;
+  try { if (windowed) printsNothing(profile); } catch (error) { screen?.close(); throw error; }
   const args = [
-    "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
+    // a headless one draws WebGL that way by itself, and one with windows none at all
+    ...(windowed ? ["--ozone-platform=x11", "--use-angle=swiftshader-webgl", `--force-device-scale-factor=${SCREEN_RATIO}`] : ["--headless=new"]),
+    "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-component-update", "--mute-audio",
     // every agent's page stays a page in front, whatever windows it opens: none of its input or drawing is held back
     "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling",
@@ -188,11 +236,13 @@ async function startBrowser(chrome: string, shared: string, mac: boolean, saves:
     ...(process.env["OVIS_BROWSER_NO_SANDBOX"] === "1" ? ["--no-sandbox"] : []),
     "about:blank",
   ];
-  const child: ChildProcess = spawn(chrome, args, { env: surroundings(), stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  // by the bus of their desktop it would reach the person there
+  const child: ChildProcess = spawn(chrome, args, { env: screen ? { ...surroundings(), ...screen.env, WAYLAND_DISPLAY: undefined, DBUS_SESSION_BUS_ADDRESS: "disabled:" } : surroundings(), stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   // a process that could not be started reports `error` and may never report `exit`
   let failed: (Error & { code?: string }) | undefined;
   let code: number | null | undefined;
   const gone = new Promise<void>((resolve) => { child.once("exit", (exitCode) => { code = exitCode; resolve(); }); child.once("error", (error) => { failed = error; resolve(); }); });
+  if (screen) void gone.then(() => { screen.close(); });
   const [output, input] = [child.stdio[3], child.stdio[4]];
   if (output === null || output === undefined || input === null || input === undefined) {
     await gone;
@@ -219,6 +269,10 @@ async function startBrowser(chrome: string, shared: string, mac: boolean, saves:
     }).finally(() => { making.delete(made); });
     making.add(made);
     return made;
+  };
+  /** no page asks for what nobody would see */
+  const quiet = async (context?: string): Promise<void> => {
+    if (windowed) await Promise.all(PROMPTS.map((permission) => cdp.call("Browser.setPermission", { permission, setting: "denied", ...context !== undefined && { browserContextId: context } }).catch(() => undefined)));
   };
   const opened = (page: Came): void => { if (came.delete(page.targetId)) comes({ cdp, tabs }, page); };
   let closing = false;
@@ -278,8 +332,10 @@ async function startBrowser(chrome: string, shared: string, mac: boolean, saves:
     for (const { targetId } of back) void cdp.call("Target.closeTarget", { targetId }).catch(() => undefined);
     cdp.on("Browser.downloadWillBegin", (params) => downloads.begins(params, [...tabs].find(({ known }) => known.has(params["frameId"] as string))));
     await downloads.takes().catch(() => undefined);
+    await quiet();
     // a headless shell leaves an agent's picture of a page unanswered that is on another screen than its first
-    if (String((await cdp.call("Browser.getVersion"))["product"]).startsWith("Headless")) spots = null;
+    if (windowed) spots = null;
+    else if (String((await cdp.call("Browser.getVersion"))["product"]).startsWith("Headless")) spots = null;
   } catch (error) {
     close();
     await gone;
@@ -301,18 +357,19 @@ async function startBrowser(chrome: string, shared: string, mac: boolean, saves:
       if (fresh) {
         context = (await cdp.call("Target.createBrowserContext"))["browserContextId"] as string;
         await downloads.takes(context).catch(() => undefined);
+        await quiet(context);
       }
       // one without a screen of its own, as before Chrome 141, is a tab
       const at = { left: spot * CONTROL_VIEWPORT.width, top: 0, ...CONTROL_VIEWPORT };
       screenId = spots === null ? undefined : await cdp.call("Emulation.addScreen", at).then(({ screenInfo }) => (screenInfo as { id: string }).id, () => undefined);
-      const page = await make({ url: "about:blank", ...(screenId === undefined ? {} : { newWindow: true, ...at }), ...(context === undefined ? {} : { browserContextId: context }) });
-      return { page, screen: new OwnScreen(cdp, screenId, mac), context, leaves };
+      const page = await make({ url: "about:blank", ...(windowed ? { newWindow: true, ...CONTROL_VIEWPORT } : screenId === undefined ? {} : { newWindow: true, ...at }), ...(context === undefined ? {} : { browserContextId: context }) });
+      return { page, screen: windowed ? { ...WINDOW_SCREEN } : new OwnScreen(cdp, screenId, mac), context, leaves };
     } catch (error) {
       leaves([]);
       throw error;
     }
   };
-  const running: Running = { cdp, mac, gone, exits, tabs, downloads, makes, passing, close };
+  const running: Running = { cdp, mac, ...windowed && { windowed }, gone, exits, tabs, downloads, makes, passing, close };
   // somebody may have signed in to sites in the one before
   if (profile !== shared && existsSync(join(shared, "Local State")) && !existsSync(read)) running.news = {
     // each thing that a page did has a number
@@ -349,6 +406,8 @@ export class AgentBrowser {
     private readonly finds: () => string | null = findChrome,
     /** on-demand browser fallback, enabled by the production host and disabled by unit-test fakes */
     private readonly manages: (() => Promise<string | null>) | null = null,
+    /** the screen that it has windows on (virtual-screen.ts), as some sites refuse a headless one; headless without */
+    private readonly shows: Shows | null = null,
   ) {}
 
   private running(): Promise<Running> {
@@ -357,7 +416,7 @@ export class AgentBrowser {
         let program = this.finds();
         if (program === null && this.manages !== null) program = await this.manages();
         if (program === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
-        try { return await startBrowser(program, this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten); } catch (error) { throw new NotStarted(nameOf(program), error); }
+        try { return await startBrowser(program, this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten, this.shows); } catch (error) { throw new NotStarted(nameOf(program), error); }
       });
       this.current = starting;
       // from here on it knows better: a sign-in that ended there does not come back, though it crashes

@@ -603,6 +603,34 @@ export const focusedScript = same("focused", `(() => {
 })()`);
 
 /**
+ * Marks that text where it ends at the caret of the field that has the keyboard, so that what is written next takes its place. Nothing where
+ * something else stands there, or where the field is in a frame of another site.
+ */
+export const overScript = script("over", z.tuple([words]), (text) => `(() => {
+  const text = ${JSON.stringify(text)};
+  let view = window, at = document.activeElement;
+  for (;;) {
+    if (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    else if (at?.localName === "iframe" || at?.localName === "frame") {
+      if (!at.contentDocument) return;
+      view = at.contentWindow;
+      at = view.document.activeElement;
+    } else break;
+  }
+  if (at?.localName === "input" || at?.localName === "textarea") {
+    // one of a kind without a caret, as for a number, says null
+    const to = at.selectionStart;
+    if (to !== null && to === at.selectionEnd && at.value.slice(0, to).endsWith(text)) at.setSelectionRange(to - text.length, to);
+    return;
+  }
+  const marks = view.getSelection();
+  if (!at?.isContentEditable || !marks?.isCollapsed) return;
+  const { focusNode, focusOffset } = marks;
+  for (let left = [...text].length; left > 0; left--) marks.modify("extend", "backward", "character");
+  if (marks.toString() !== text) marks.collapse(focusNode, focusOffset);
+})()`);
+
+/**
  * The text that is marked in the page, as a copy of it would have it: a page that writes a copy itself, as an editor does,
  * is asked for that. null where it has more than `most` characters, or stands in a frame of another site.
  */

@@ -15,18 +15,21 @@
  */
 import { type Barred, siteOf } from "../../../../packages/browser/gate.ts";
 import { onAccessibleNode, readAccessibility } from "./page-accessibility.ts";
-import { drawsScript, type Script, turnScript, whereScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
+import { drawsScript, overScript, type Script, turnScript, whereScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import { CONTROL_VIEWPORT, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { AGENT_CALL_WAIT_MS, CALL_WAIT_MS, type Cdp, type CdpEvent, type CdpReply, inTime } from "./chrome-cdp.ts";
 import { DialogOpen, Dialogs, WindowDialogs } from "./page-dialogs.ts";
 import type { Downloads, Saves } from "./page-downloads.ts";
+import { Composing } from "./page-composing.ts";
+import { LOAD_WAIT_MS, loaded } from "./page-loads.ts";
 import { notesLists, openField, type OpenField } from "./page-fields.ts";
 import { putFiles } from "./page-file-parts.ts";
 import { PageFiles } from "./page-files.ts";
+import { Drags } from "./page-drags.ts";
 import { type Framed, Frames } from "./page-frames.ts";
 import { inDots, type InputCall } from "./page-input.ts";
 import { type News, Notes, type PageNote } from "./page-notes.ts";
-import { dotsOf, frameOf, isOf, type FrameMime } from "./page-pictures.ts";
+import { BUSY, castOf, CLEAR, dotsOf, FRAME, frameOf, isOf, type FrameMime } from "./page-pictures.ts";
 
 /** A window's size in CSS pixels, and how many dots of its screen are one of them across. */
 export interface PageView { readonly width: number; readonly height: number; readonly sharpness: number }
@@ -172,7 +175,6 @@ export class NotStarted extends Error {
   constructor(readonly browser: string, why: unknown) { super(`${browser} did not start: ${why instanceof Error ? why.message : String(why)}`, { cause: why }); }
 }
 
-const LOAD_WAIT_MS = 30_000;
 /**
  * What somebody does in a page may lead to another one. That has so long to begin with it, so long to come, and what belongs to it, as its pictures, so
  * long after that. One whose address somebody gave is waited for as long as it may take, but once it is there so long for the rest.
@@ -186,8 +188,6 @@ const BEGINS_MS = 1_000, LANDS_MS = 15_000, FILLS_MS = 5_000, RESTS_MS = 10_000;
  */
 const FRAME_GAP_MS = 33;
 const FRAMES_AHEAD = 3;
-const FRAME = { format: "jpeg", quality: 60 };
-const CLEAR = { format: "jpeg", quality: 65 }, BUSY = { format: "jpeg", quality: 40 };
 const CATCH_UP_FRAME = { format: "webp" };
 /** What is done in a page that has just come waits so long at most for the first that is drawn of it. */
 const DRAWS_MS = 1_000;
@@ -269,6 +269,8 @@ export interface Browser extends News {
   readonly cdp: Cdp;
   /** what it draws comes over a network, and is told only while somebody looks */
   readonly far?: true;
+  /** it runs on this PC and has windows, though nobody sees them */
+  readonly windowed?: true;
   /** runs on a Mac */
   readonly mac: boolean;
   readonly tabs: Set<Tab>;
@@ -286,21 +288,8 @@ export function comes({ cdp, tabs }: Pick<Browser, "cdp" | "tabs">, page: Came):
   else void shut(cdp, page);
 }
 
-/** The page's own events for one load: resolves at its `load`, rejects when it did not load. */
-function loaded(cdp: Cdp, sessionId: string, signal?: AbortSignal): { promise: Promise<void>; stop(): void } {
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  const timer = setTimeout(() => reject(new Error("the page did not finish loading")), LOAD_WAIT_MS);
-  const off = cdp.on("Page.loadEventFired", () => resolve(), sessionId);
-  const abort = (): void => reject(new Error("the wait for the page was stopped"));
-  signal?.addEventListener("abort", abort, { once: true });
-  if (signal?.aborted) abort();
-  const stop = (): void => { clearTimeout(timer); off(); signal?.removeEventListener("abort", abort); };
-  void promise.then(stop, stop);
-  return { promise, stop };
-}
-
 /** What the windows of a page have in common. */
-interface Common extends Pick<Browser, "mac" | "far"> { readonly screen: Screen; readonly dialogs: Dialogs; /** somebody looks at the page */ readonly isLooked: () => boolean }
+interface Common extends Pick<Browser, "mac" | "far" | "windowed"> { readonly screen: Screen; readonly dialogs: Dialogs; /** somebody looks at the page */ readonly isLooked: () => boolean }
 
 /** A window as its page has it, and what a field in it asks for. */
 interface Driven extends PageWindow, Pick<ControlledPage, "file" | "gives"> {
@@ -334,7 +323,7 @@ interface Hears extends Pick<PageEvents, "onFrame" | "onChange"> {
 export class IsFile extends Error {}
 
 /** Lets a page that came run, in front and in the size `first`, and does there what is asked. It tells what it looks like and where it is for as long as it stands in front. */
-function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Common, first: PageView, { onFrame, onChange, onAsk, onDownload, onAct, onClose }: Hears): Driven {
+function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, windowed, isLooked }: Common, first: PageView, { onFrame, onChange, onAsk, onDownload, onAct, onClose }: Hears): Driven {
   const { targetId, sessionId, apart } = came;
   const gone = new AbortController();
   /** Chrome for it and its frames: a call fails at once where it has closed, as Chrome does not answer what comes as it closes. */
@@ -345,7 +334,11 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     const heard = [
       // a session that has gone answers nothing any more
       ...files.hears(on), () => { for (const [over, its] of under) if (its === on) over(false); }, cdp.on("Page.downloadWillBegin", onDownload, on),
-      cdp.on("Page.windowOpen", () => { windows += 1; }, on),
+      cdp.on("Page.windowOpen", ({ windowFeatures }) => {
+        windows += 1;
+        // a headless one takes the keyboard for a tab alone
+        if (windowed || (!far && (windowFeatures as string[] | undefined)?.includes("toolbar"))) writes.disturbs();
+      }, on),
       // the load of the page may never end, and all that it shows may stand in a frame of it
       cdp.on("Page.lifecycleEvent", ({ name, frameId, loaderId }) => {
         if (name !== "firstPaint") return;
@@ -421,13 +414,36 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     screen.sharp = false;
     void inTurn(setView);
   };
+  const casts = (reduced: boolean) => castOf(far ? FRAME : reduced ? BUSY : CLEAR, windowed && view), roomOf = (cast: ReturnType<typeof casts>): string => `${cast.maxWidth}x${cast.maxHeight}`;
+  /** the room that they come in by now, once they have begun, and whether that or how good they are is just being changed */
+  let room: string | undefined, low = false, changing = false, castAt = -Infinity, loadAt = 0;
+  /**
+   * Has them come another way. Chrome acknowledges a second start without changing anything of them: a stop goes before it, both together,
+   * and never during a load, after which it would not start again, or while a dialog is up.
+   */
+  const recast = (reduced: boolean): boolean => {
+    if (loading || dialogs.first() || changing || gone.signal.aborted) return false;
+    const start = (reduced: boolean) => { const its = casts(reduced); return call("Page.startScreencast", its).then(() => { low = reduced; room = roomOf(its); }); }, before = low;
+    changing = true;
+    castAt = Date.now();
+    ask("Page.stopScreencast");
+    void start(reduced).catch(() => { if (!gone.signal.aborted) return start(before); }).then(() => true, () => false).then((is) => { changing = false; if (is) recasts(); });
+    return true;
+  };
+  /** Another size asks for it as soon as that can be: until then the page is taken as it is, as its frames do not fit. */
+  function recasts(): void { if (windowed && room !== undefined && room !== roomOf(casts(low))) recast(low); }
+  /** the dots that it is drawn with for each pixel */
+  const drawnAt = (): number => windowed ? screen.ratio : view.sharpness;
   /** Takes effect at once: no turn waits until it is `done`, which Chrome says with the next page where one is on its way. */
   const setView = (next = view): { done: Promise<unknown> } => {
-    view = screen.sharp || next.sharpness <= 1 ? next : { ...next, sharpness: 1 };
+    const most = screen.sharp ? windowed ? screen.ratio : Infinity : 1;
+    view = next.sharpness <= most ? next : { ...next, sharpness: most };
     const { width, height, sharpness } = view;
     screen.shows(sharpness, () => { if (view.sharpness > 1) plain(); });
     ({ ratio } = screen);
-    const scale = dots = sharpness / ratio, metrics = { width, height, deviceScaleFactor: sharpness, mobile: false };
+    // in a window it has as many as the screen, whose pictures alone are made smaller (casts): else Chrome loses each press on a frame of another site that has round corners
+    const has = drawnAt(), scale = dots = has / ratio, metrics = { width, height, deviceScaleFactor: has, mobile: false };
+    recasts();
     return { done: Promise.all([
       does("Emulation.setDeviceMetricsOverride", scale === 1 ? metrics : { ...metrics, scale, dontSetVisibleSize: true }),
       ...(scale === 1 ? [] : [does("Emulation.setVisibleSize", { width: Math.round(width * scale), height: Math.round(height * scale) })]),
@@ -514,12 +530,15 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     if (frameId !== targetId) return;
     loading = now;
     if (now) {
+      loadAt = Date.now();
       moves += 1;
       starts += 1;
     }
     tellsHeeds();
     changed();
     if (now) return;
+    // one that was begun just as this load was may not have started
+    if (windowed && castAt > loadAt - LATE_MS) recast(low); else recasts();
     asks();
     // an empty one paints nothing
     if (document && !scrolled) paints();
@@ -536,9 +555,10 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
       if (type === "BackForwardCacheRestore") loading = false;
       tellsHeeds();
       files.comes(document);
+      if (drags) drags.ends();
       changed();
       scrolled = undefined;
-      if (far && type !== "BackForwardCacheRestore") awaits();
+      if ((far || windowed) && type !== "BackForwardCacheRestore") awaits();
       rests();
       // one that Chrome had kept is there as it was, and nothing more is told of it
       if (type === "BackForwardCacheRestore") paints();
@@ -555,6 +575,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     cdp.on("Page.frameRequestedNavigation", ({ disposition, frameId }) => {
       if (disposition === "newTab" || disposition === "newWindow") {
         windows += 1;
+        if (!far) writes.disturbs();
         onAsk();
       }
       if (disposition !== "currentTab" || frameId !== targetId) return;
@@ -619,19 +640,37 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   let rest: ReturnType<typeof setTimeout> | undefined;
   /** where the page was scrolled to in its last frame, at first to its top: undefined until there is something to see of it, as it answers nothing before */
   let scrolled: { x: number; y: number } | undefined;
+  /** its frames began anew, and none has come yet */
+  let afresh = false;
   /**
    * What Chrome dropped of a page that rests by now never comes by itself: shows the page as it is, unless a frame comes
    * first. The screencast runs on: stopped as another page comes, it does not start again.
    */
   const catchUp = (): void => {
-    crowded = false;
+    // Taken in a window, a list closes that has just been opened there. Its frames begin anew with one of the page as it is
+    if (windowed && !afresh && recast(low)) {
+      crowded = false;
+      afresh = true;
+      patience = Math.min(2 * patience, MOST_REST_MS);
+      clearTimeout(rest);
+      // if none comes
+      rest = setTimeout(catchUp, 2 * REST_MS);
+      return;
+    }
+    // they may have stopped
+    crowded = afresh;
+    afresh = false;
     const before = last;
     let had = view, its = document;
     patience = Math.min(2 * patience, MOST_REST_MS);
-    void taken(() => { [had, its] = [view, document]; return far ? FRAME : CATCH_UP_FRAME; }).then(({ data, mime }) => {
+    void taken(async () => {
+      [had, its] = [view, document];
+      const { width, height, sharpness } = view, scale = sharpness / drawnAt();
+      return { ...(far ? FRAME : CATCH_UP_FRAME), ...scale !== 1 && { clip: { ...await place(), width, height, scale } } };
+    }).then(({ data, mime }) => {
       if (had !== view || its !== document) return;
       astray = fits(data) ? 0 : astray + 1;
-      if (!astray) { if (last === before) show(data, its, had, mime); return; }
+      if (!astray) { if (last === before) show(data, its, had, mime); if (crowded) rests(); return; }
       // a Chrome that took it and yet draws the page no sharper
       if (astray > 1 && view.sharpness > 1) plain();
       crowded = true;
@@ -657,6 +696,10 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   offs.push(() => { clearTimeout(rest); clearTimeout(late); });
   offs.push(cdp.on("Page.screencastFrame", (params) => {
     const data = params["data"] as string;
+    if (afresh) {
+      afresh = false;
+      clearTimeout(rest);
+    }
     const metadata = params["metadata"] as Record<"deviceWidth" | "deviceHeight" | "scrollOffsetX" | "scrollOffsetY" | "timestamp", number>;
     const its = metadata.timestamp * 1_000 < until ? former : document;
     // one of the page before says nothing of this one, nor an empty one
@@ -695,7 +738,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   const seen = async (params: Record<string, unknown>, waits?: boolean) => {
     let scaled = false, its = document;
     const picture = await taken(async () => {
-      const { width, height, sharpness } = view, given = params["clip"] as Record<string, unknown> | undefined;
+      const { width, height } = view, sharpness = drawnAt(), given = params["clip"] as Record<string, unknown> | undefined;
       its = document;
       scaled = sharpness !== 1 || (typeof given?.["scale"] === "number" && given["scale"] !== 1);
       if (sharpness === 1) return params;
@@ -728,7 +771,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     forward: (method, params, session, answer) => {
       if (files.passes(method, params) || method === "Page.navigate") onAct();
       // while a window shows the page it has that one's size, whatever a tool sets
-      if (wanted !== OWN_VIEW && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
+      if ((windowed || wanted !== OWN_VIEW) && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
         answer({ result: {} });
         return () => undefined;
       }
@@ -746,7 +789,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
       } else if (left) {
         void left.then((comes) => { if (comes) cdp.forward(method, params, session, hear); else hear({ result: { frameId, errorText: "net::ERR_ABORTED" } }); });
       // one on the tool's own session leaves the page no size but Chrome's own, one on this server's leaves it the window's
-      } else if (wanted === OWN_VIEW) cdp.forward(method, params, session, (reply) => {
+      } else if (!windowed && wanted === OWN_VIEW) cdp.forward(method, params, session, (reply) => {
         hear(reply);
         if (view !== OWN_VIEW) void inTurn(setView);
       });
@@ -768,24 +811,21 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
     const { done } = await inTurn(() => setView(next));
     await done;
   };
+  const send = (one: InputCall, waitMs?: number): Promise<void> => does(one[0], inDots(...one, dots), waitMs), drags = windowed && new Drags(send);
+  const writes = new Composing((one, waitMs) => drags ? drags.sends(one, waitMs) : send(one, waitMs), (text) => frames.everywhere(overScript(text)));
+  if (drags) offs.push(cdp.on("Input.dragIntercepted", ({ data }) => { drags.begins(data); }, sessionId));
   // all of it before it runs, for which whoever opened it stands still: it has its size and is heard from its first script on
   const begins = [call("Emulation.setFocusEmulationEnabled", { enabled: true })];
   setView();
-  begins.push(call("Page.startScreencast", far ? FRAME : CLEAR));
-  let low = false, changing = false, nextChange = -Infinity;
-  // Chrome acknowledges a second start without changing its JPEG encoder.
-  // Send stop and start together, never during a load or while a dialog is up.
+  if (windowed) begins.push(call("Input.setInterceptDrags", { enabled: true }));
+  const cast = casts(false);
+  room = roomOf(cast);
+  begins.push(call("Page.startScreencast", cast));
+  let nextChange = -Infinity;
   // The next frame reconsiders feedback that arrived during the cooldown.
   const setCongested = (wanted: boolean): void => {
-    if (far || !front || loading || dialogs.first() || wanted === low || changing || gone.signal.aborted || performance.now() < nextChange) return;
-    changing = true;
-    nextChange = performance.now() + 2_000;
-    const start = (reduced: boolean) => call("Page.startScreencast", reduced ? BUSY : CLEAR);
-    ask("Page.stopScreencast");
-    void start(wanted).then(() => { low = wanted; }, () => {
-      if (!gone.signal.aborted) return start(low).catch(() => undefined);
-      return undefined;
-    }).finally(() => { changing = false; });
+    if (far || !front || wanted === low || performance.now() < nextChange) return;
+    if (recast(wanted)) nextChange = performance.now() + 2_000;
   };
   // it may be closed before it runs
   for (const one of begins) one.catch(() => undefined);
@@ -850,6 +890,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
       tellsHeeds();
       if (still) for (const over of under.keys()) over(true);
       else {
+        recasts();
         // what it had drawn before may not have been shown
         crowded = true;
         patience = REST_MS;
@@ -870,7 +911,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
       if (dialogs.first()) throw new DialogOpen();
       if (undrawn) await untilDrawn(given);
       for (const one of calls) if (files.passes(...one)) onAct();
-      await Promise.all(calls.map(([method, params]) => does(method, inDots(method, params, dots), waitMs)));
+      await Promise.all(calls.map((one) => writes.sends(one, waitMs)));
     },
     async go(to) {
       onAct();
@@ -985,7 +1026,7 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
     });
     /** somebody looks at it, or one does who asks for it now and then, until that moment */
     let looks = !browser.far, until = 0;
-    const isLooked = (): boolean => looks || Date.now() < until, common: Common = { screen: made.screen, dialogs, mac: browser.mac, ...browser.far && { far: browser.far }, isLooked };
+    const isLooked = (): boolean => looks || Date.now() < until, common: Common = { screen: made.screen, dialogs, mac: browser.mac, ...browser.far && { far: browser.far }, ...browser.windowed && { windowed: browser.windowed }, isLooked };
     /** how large the one in front is to be */
     let view = OWN_VIEW;
     /** the files that it began to save since somebody did something there */

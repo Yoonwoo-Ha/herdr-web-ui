@@ -40,6 +40,7 @@ import { ownChromes } from "./services/browser/own-reached.ts";
 import { BrowserPanels } from "./services/browser/browser-panels.ts";
 import { handsOf } from "./services/browser/page-hands.ts";
 import { AGENT_BROWSER_DIR, AgentBrowser } from "./services/browser/headless-page.ts";
+import { virtualScreen } from "./services/browser/virtual-screen.ts";
 import { ensureManagedChrome } from "./services/browser/managed-chrome.ts";
 import { nextPages } from "./services/browser/next-pages.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
@@ -720,7 +721,8 @@ export function createServer(
     ? new BrowserControls({ own: chromes, panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
       conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null),
       openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR), process.platform === "darwin", undefined, undefined,
-        process.env["OVIS_CHROME_PATH"] || process.env["OVIS_MANAGED_CHROME"] === "0" ? null : () => ensureManagedChrome(stateDir)).openPage, cdp: true,
+        process.env["OVIS_CHROME_PATH"] || process.env["OVIS_MANAGED_CHROME"] === "0" ? null : () => ensureManagedChrome(stateDir),
+        process.env["OVIS_BROWSER_WINDOW"] === "1" ? (profile) => virtualScreen(profile) : null).openPage, cdp: true,
       toolConnected: () => options.telemetry?.host.count("browser_agent_tool"),
       lastPress: () => lastPressOf(preferences.get().settings),
       // of a machine that this server stands for no file is on this PC
