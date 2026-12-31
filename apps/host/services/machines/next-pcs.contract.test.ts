@@ -1,10 +1,11 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Entity, Pc, Pin } from "../../../../packages/wire/v1.ts";
 import { LOCKED } from "../../../../packages/api/closing.ts";
 import { until } from "../../../../packages/api/live.fixture.ts";
+import { Pulls } from "../../../../packages/api/pulls.ts";
 import { type Machine, paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { closeTestWorkspaces } from "../../../../scripts/test-herdr.ts";
 import { herdrRpc, workspaceCreate } from "../../herdr/client.ts";
@@ -25,6 +26,17 @@ function server(token: string) {
   return { app, dir, base: `http://127.0.0.1:${app.port}`, devices: app.context.services.devices };
 }
 
+/** Adds `b` to the PCs of `a`, whose token `signedIn` has, by its address. Answers its id there once it is reached. */
+async function behind(a: ReturnType<typeof server>, signedIn: Record<string, string>, b: ReturnType<typeof server>): Promise<string> {
+  const added = await fetch(`${a.base}/api/machines/address`, {
+    method: "POST", headers: { ...signedIn, origin: a.base, "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json" },
+    body: JSON.stringify({ address: b.base, code: b.devices.startPairing().code, name: "Desk" }),
+  });
+  const { machine: { id } } = await added.json() as { machine: Machine };
+  await until(async () => (await fetch(`${a.base}/pc/${id}/v1/load`, { headers: signedIn })).status === 200);
+  return id;
+}
+
 /** What an event stream says first. */
 async function firstOf(answer: Response): Promise<Entity[]> {
   const reader = answer.body!.getReader();
@@ -36,15 +48,9 @@ async function firstOf(answer: Response): Promise<Entity[]> {
 const pcOf = async (answer: Response): Promise<Pc> => (await firstOf(answer)).find((entity): entity is Pc => entity.kind === "pc")!;
 
 it("lists another PC and answers its /v1, to who may ask, until it is off", async () => {
-  const a = server("fictional-a-token"), b = server("fictional-b-token"), signedIn = { authorization: "Bearer fictional-a-token" };
-  const added = await fetch(`${a.base}/api/machines/address`, {
-    method: "POST", headers: { ...signedIn, origin: a.base, "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json" },
-    body: JSON.stringify({ address: b.base, code: b.devices.startPairing().code, name: "Desk" }),
-  });
-  const { machine: { id } } = await added.json() as { machine: Machine };
+  const a = server("fictional-a-token"), b = server("fictional-b-token"), signedIn = { authorization: "Bearer fictional-a-token" }, id = await behind(a, signedIn, b);
   const ask = (path: string, init: RequestInit = {}) => fetch(`${a.base}/pc/${id}${path}`, { headers: signedIn, ...init });
   const status = async (path: string, init: RequestInit = {}) => (await ask(path, init)).status;
-  await until(async () => await status("/v1/load") === 200);
 
   expect((await pcOf(await fetch(`${a.base}/v1/events`, { headers: signedIn }))).others).toMatchObject([{ id, name: "Desk", way: "address" }]);
   // it passes on what is its own only: there the list goes no further. What was chosen there for all devices is told, as far as the new screens know it
@@ -133,6 +139,45 @@ it("lists another PC and answers its /v1, to who may ask, until it is off", asyn
   expect(await (await ask("/v1/events")).json()).toEqual({ error: { code: "machine_offline", message: "This PC is disconnected" } });
   await fetch(`${a.base}/api/machines/${id}`, { method: "PATCH", headers: { ...signedIn, origin: a.base, "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json" }, body: JSON.stringify({ enabled: false }) });
   expect((await pcOf(await fetch(`${a.base}/v1/events`, { headers: signedIn }))).others).toMatchObject([{ id, cut: true }]);
+}, 20_000);
+
+it("tells a device that may only watch here of no pull request, of this PC or of the one behind it, whichever way it asks", async () => {
+  const told = "by-gh", shop = { kind: "workspace", id: "w900", name: "shop", panes: [], tabs: [], branch: "feat/cart", pulls: [{ number: 7, url: `https://github.com/acme/${told}/pull/7`, title: `${told} title`, state: "open" }], base: `${told}/main` } as const;
+  // both servers run here, so this is what each of them reads with the sign-in at GitHub
+  using _place = spyOn(Pulls.prototype, "place").mockImplementation((workspaces) => [...workspaces, { ...shop, panes: [], tabs: [], pulls: [...shop.pulls] }]);
+  const a = server("fictional-a-token"), b = server("fictional-b-token"), id = await behind(a, { authorization: "Bearer fictional-a-token" }, b);
+  const device = (role: "drive" | "watch") => { const { token } = a.devices.pair(a.devices.startPairing().code, role, role)!; a.devices.match(token); return { authorization: `Device ${token}` }; }, drives = device("drive"), watches = device("watch");
+  /** All that is said until so many PCs have told of that workspace. */
+  const hears = async (path: string, headers: Record<string, string>, pcs: number): Promise<string> => {
+    const answer = await fetch(a.base + path, { headers }), reader = answer.body!.getReader();
+    let text = "";
+    expect([path, answer.status]).toEqual([path, 200]);
+    for (let part; text.split(`"${shop.id}"`).length <= pcs; text += new TextDecoder().decode(part.value)) if ((part = await bounded(reader.read())).done) throw new Error("It ended");
+    await reader.cancel();
+    return text;
+  };
+  const overSocket = async (path: string, headers: Record<string, string>, pcs: number): Promise<string> => {
+    const { promise, resolve, reject } = Promise.withResolvers<string>(), socket = new WebSocket(a.base.replace("http", "ws") + path, { headers } as never);
+    let text = "";
+    socket.binaryType = "arraybuffer";
+    socket.onmessage = ({ data }) => { text += new TextDecoder().decode(data as ArrayBuffer); if (text.split(`"${shop.id}"`).length > pcs) resolve(text); else socket.send("more"); };
+    socket.onclose = () => reject(new Error("It was closed"));
+    try { return await bounded(promise); } finally { socket.close(); }
+  };
+  for (const [way, one] of [["a request", hears], ["a WebSocket", overSocket]] as const) {
+    const [driver, watcher] = [await one("/v1/events?others", drives, 2), await one("/v1/events?others", watches, 2)];
+    expect([way, driver.split(shop.pulls[0].title).length - 1, driver.includes(shop.base)]).toEqual([way, 2, true]);
+    // it hears of the workspaces themselves, and of nothing that only the sign-in tells
+    expect([way, watcher.includes(told), watcher.split('"branch":"feat/cart"').length - 1]).toEqual([way, false, 2]);
+  }
+  // the other PC knows only that this one asks, which drives it: it would tell all
+  expect(await hears(`/pc/${id}/v1/events`, drives, 1)).toContain(shop.pulls[0].title);
+  for (const path of [`/pc/${id}/v1/events`, ...["", "machines/local/", `machines/${id}/`].flatMap((pc) => ["workspace/prs", "workspace/prs?refresh=1", "workspace/pr"].map((what) => `/api/${pc}${what}`))]) {
+    const answer = await fetch(a.base + path, { headers: watches });
+    // a list that is given has no end
+    expect([path, answer.status]).toEqual([path, 403]);
+    expect(await answer.json()).toEqual({ error: { code: "read_only", message: "this device can only watch" } });
+  }
 }, 20_000);
 
 /** Another PC that only tells what it is asked, reached as one added by its address. */

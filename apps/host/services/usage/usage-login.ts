@@ -9,7 +9,7 @@ import { paneClose, paneProcessInfo, sessionSnapshot, tabCreate, workspaceCreate
 import { ovisWriter, admitted, inputController } from "../../terminal/input-ledger.ts";
 import { loginPrompt, screenText, type PromptProvider } from "./usage-login-prompt.ts";
 import { homeBefore, loginAccount, type LoginAccount, type LoginTarget } from "./usage-login-account.ts";
-import { isSecureRequest, parseCookies } from "../access/auth.ts";
+import { cookieValues, isSecureRequest } from "../access/auth.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse } from "../../platform/http.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
 import { psQuote } from "../../platform/powershell.ts";
@@ -164,9 +164,8 @@ export class UsageLoginService {
   private owned(id: string, request: Request, owner: string | null): PrivateLogin | undefined {
     const login = this.privates.get(id);
     if (login === undefined || login.owner !== owner) return undefined;
-    const sent = Buffer.from(parseCookies(request.headers.get("cookie")).get(signInCookie(id)) ?? "");
     const secret = Buffer.from(login.secret);
-    return sent.length === secret.length && timingSafeEqual(sent, secret) ? login : undefined;
+    return cookieValues(request, signInCookie(id)).map((value) => Buffer.from(value)).some((sent) => sent.length === secret.length && timingSafeEqual(sent, secret)) ? login : undefined;
   }
   private readonly endedListeners: ((account: string | null, provider: UsageProviderId) => void)[] = [];
   private stopped = false;

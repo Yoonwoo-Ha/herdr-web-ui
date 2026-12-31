@@ -11,6 +11,7 @@ import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from
 import { homedir } from "node:os";
 import { isAbsolute, posix, win32 } from "node:path";
 
+import { isSecret, KEYS } from "../../../../packages/api/lib/secrets.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 import { heldOpenPlatform, openHeldDirectory, type Held, type HeldStat } from "../../platform/held-open.ts";
 import { scrubAbsolutePaths } from "../../platform/http.ts";
@@ -22,8 +23,6 @@ const MAX_REL_PATH_BYTES = 4_096;
 const MAX_REL_PATH_SEGMENTS = 128;
 const MAX_LINK_HOPS = 40;
 const DEFAULT_STATE_WALK_MAX_ENTRIES = 16_384;
-
-const CREDENTIAL_SUBDIRS = [".ssh", ".aws", ".gnupg", ".claude", ".codex"] as const;
 
 /** Structured refusal whose message never contains an absolute path. */
 export class FileSafetyError extends Error {
@@ -182,22 +181,14 @@ export function pathSegments(fullPath: string, platform: NodeJS.Platform): strin
 
 /**
  * Returns true if `segments` (relative or full canonical path segments) name a sensitive credential
- * or configuration file: `.env`, `.env.*`, `*.key`, `devices.json`, or `.git/config`.
+ * or configuration file: `.env`, `.env.*`, `*.key`, `devices.json`, `.git/config` or a program's sign-in
+ * (packages/api/lib/secrets.ts).
  * Because callers pass full canonical segments (and `[basename(root), ...relSegments]`), a workspace
  * root that is itself `.git` still matches `.git/config` when `config` is requested, and Windows
  * 8.3 short-name aliases are caught via the opened handle's canonical final path.
  */
 export function isSensitivePathSegments(segments: readonly string[]): boolean {
-  for (let i = 0; i < segments.length; i += 1) {
-    const lower = segments[i]!.toLowerCase();
-    if (lower === ".env" || lower.startsWith(".env.") || lower.endsWith(".key") || lower === "devices.json") {
-      return true;
-    }
-    if (lower === ".git" && segments[i + 1]?.toLowerCase() === "config") {
-      return true;
-    }
-  }
-  return false;
+  return isSecret(segments);
 }
 
 /**
@@ -346,8 +337,8 @@ function resolveLinkChain(
         if (seenPaths.some((prev) => normalizeForCompare(prev, platform) === normalizeForCompare(nextFull, platform))) {
           throw failError();
         }
-        seenPaths.push(resolvedLink);
-        if (nextFull !== resolvedLink) seenPaths.push(nextFull);
+        // where the whole path leads, never only the link in it: what else is beside that is somebody's ordinary folder
+        seenPaths.push(nextFull);
         current = nextFull;
         expanded = true;
         break;
@@ -430,7 +421,7 @@ function collectProtectedRawPaths(policy: FileSafetyPolicy, platform: NodeJS.Pla
   const p = pathOps(platform);
   const allDirs = [...stateDirs];
   for (const home of homes) {
-    for (const sub of CREDENTIAL_SUBDIRS) {
+    for (const sub of KEYS) {
       allDirs.push(p.join(home, sub));
     }
   }
@@ -509,7 +500,7 @@ function collectAncestorIdentities(
 
 /**
  * Resolves all protected directories (Ovis state dirs and `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.claude`,
- * `~/.codex`), including Windows NTFS junctions and POSIX symlinks on BOTH the entry itself AND its
+ * `~/.codex`, `~/.omo/agent`), including Windows NTFS junctions and POSIX symlinks on BOTH the entry itself AND its
  * ancestor components. Fails closed if any protected symlink/junction cannot be resolved.
  */
 export function resolveProtectedEntries(policy: FileSafetyPolicy): { stateDirs: string[]; entries: ProtectedEntry[] } {

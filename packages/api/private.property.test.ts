@@ -10,6 +10,7 @@ import { core } from "./core.ts";
 import { Disk, isDocument, type Refusal } from "./disk.fixture.ts";
 import { herdr } from "./herdr.ts";
 import type { Host, Next } from "./index.ts";
+import { leadsOut, meant } from "./lib/outside.fixture.ts";
 import { type Agent, asks, played } from "./played.fixture.ts";
 import { Receipts } from "./receipts.ts";
 import type { Runtime } from "./runtime.ts";
@@ -33,9 +34,9 @@ beforeAll(() => {
 afterAll(() => { Object.defineProperty(process, "platform", { value: platform }); Object.assign(process.env, kept); rmSync(root, { recursive: true, force: true }); });
 beforeEach(() => {
   called = 0;
-  service = spyOn(globalThis, "fetch").mockImplementation((async (url: string) => { if (!url.startsWith(DEVICE.endpoint)) return Response.json(USAGE); called += 1; return new Response(null, { status: 201 }); }) as unknown as typeof fetch);
+  service = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => { if (meant(url, init) !== DEVICE.endpoint) return Response.json(USAGE); called += 1; return new Response(null, { status: 201 }); }) as unknown as typeof fetch);
   warned = spyOn(console, "warn").mockImplementation(() => {});
-  spies = [service, warned, spyOn(console, "error").mockImplementation((...said) => { console.warn(...said); })];
+  spies = [service, leadsOut(), warned, spyOn(console, "error").mockImplementation((...said) => { console.warn(...said); })];
 });
 afterEach(() => { for (const spy of spies) spy.mockRestore(); jest.useRealTimers(); });
 

@@ -1,7 +1,8 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { names } from "../../../../packages/api/lib/outside.ts";
 import type { PushSubscriptionStatus } from "../../../../packages/protocol/protocol.ts";
 import { DEVICE_COOKIE } from "../access/auth.ts";
 import { DeviceStore } from "../access/devices.ts";
@@ -189,4 +190,26 @@ it("keeps a driving pairing's alerts from the watch-only pairing of the same pho
     expect(await send(watch.headers, "DELETE", { endpoint: at("watch").endpoint })).toBe(204);
     expect(stored()).toEqual([[drive.id, "always"]]);
   } finally { await fake.stop(); await server.stop(); rmSync(root, { recursive: true, force: true }); }
+});
+
+it("knocks on no door of its own network for a watching device whose name leads there", async () => {
+  const root = mkdtempSync(join(tmpdir(), "herdr-push-inside-"));
+  const store = new DeviceStore(root);
+  const watch = store.pair(store.startPairing().code, "Watch", "watch")!;
+  store.match(watch.token);
+  const server = createServer({ port: 0, stateDir: root, token: "test-push-inside", tailscaleOwner: null, machines: false });
+  const base = `http://127.0.0.1:${server.port}`, fake = await startFakePushService();
+  const named = spyOn(names, "resolve").mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+  try {
+    const headers = { ...guard, cookie: `${DEVICE_COOKIE}=${watch.token}; ${DEVICE_COOKIE}=planted` };
+    const subscribe = async (endpoint: string) => (await fetch(`${base}/api/push/subscribe`, { method: "POST", headers, body: JSON.stringify({ subscription: { ...fake.subscription, endpoint } }) })).status;
+    expect(await subscribe("https://127.0.0.1/admin")).toBe(400);
+    const endpoint = `https://push.example:${new URL(fake.subscription.endpoint).port}/admin`;
+    expect(await subscribe(endpoint)).toBe(204);
+    const sent = await fetch(`${base}/api/push/test`, { method: "POST", headers: { ...guard, authorization: "Bearer test-push-inside" }, body: JSON.stringify({ endpoint }) });
+    // the token's owner is not that device's: only its own service sends to it
+    expect(sent.status).toBe(404);
+    expect(await server.context.services.core.push.sendTest(endpoint)).toEqual({ ok: false, status: null, gone: false });
+    expect([named.mock.calls, fake.tries]).toEqual([[["push.example"]], 0]);
+  } finally { named.mockRestore(); await fake.stop(); await server.stop(); rmSync(root, { recursive: true, force: true }); }
 });

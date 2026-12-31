@@ -455,7 +455,7 @@ describe("the /api/workspace/pr routes", () => {
   });
 
   it("is closed to a device that can only watch, on this PC and through a PC's route", async () => {
-    for (const path of ["workspace/pr", "workspace/pr/log", "machines/pc1/workspace/pr", "machines/pc1/workspace/pr/log"]) {
+    for (const path of ["", "machines/local/", "machines/pc1/"].flatMap((pc) => ["workspace/pr", "workspace/pr/log", "workspace/prs"].map((path) => pc + path))) {
       const response = await fetch(`${base}/api/${path}?directory=${encodeURIComponent(scratch)}&job_id=1`, { headers: { cookie: watchCookie } });
       expect([path, response.status]).toEqual([path, 403]);
       expect(((await response.json()) as { error: { code: string } }).error.code).toBe("read_only");

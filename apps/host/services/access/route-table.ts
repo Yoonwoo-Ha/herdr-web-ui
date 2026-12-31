@@ -223,7 +223,7 @@ export const ROUTES = {
   "workspace/pr": { pc: "api", wait: "short", local: true, watcher: "refused-at-admission" },
   "workspace/pr/log": { pc: "api", wait: "short", local: true, watcher: "refused-at-admission" },
   "workspace/pr/merge": { pc: "api", wait: "short", local: true, watcher: "refused-at-admission" },
-  "workspace/prs": { pc: "api", wait: "short", local: true, watcher: "passes" },
+  "workspace/prs": { pc: "api", wait: "short", local: true, watcher: "refused-at-admission" },
   "workspace/rename": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "worktree/create": { pc: "api", wait: "long", local: true, watcher: "passes" },
   "worktree/inventory": { pc: "api", wait: "short", local: true, watcher: "refused" },

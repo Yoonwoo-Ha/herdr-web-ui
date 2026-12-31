@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../wire/context.ts";
 import { PAGE_HOST, pageHeaders } from "../wire/page.ts";
 import { Find, type Found, type Lined, Lines } from "../wire/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Awake, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Awake, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
 import { carried } from "./carried.ts";
 import { branches, changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd, refusesEnd, UNREAD } from "./closing.ts";
@@ -938,7 +938,7 @@ function events(list: List, until: Until | undefined, types: boolean, limits: { 
     // asked again for each: who reads slowly is not told of accounts that were turned off meanwhile
     const say = (event: Event): string => {
       const told = limits.shown() ? event : without(event);
-      return line(told.type === "all" && !types ? { ...told, watch: true } : told);
+      return line(types ? told : watched(told));
     };
     const far = new Map<Far, () => void>();
     const followAll = (): void => {
@@ -972,6 +972,17 @@ function events(list: List, until: Until | undefined, types: boolean, limits: { 
 function without(event: Event): Event {
   if (event.type === "away") return event;
   return event.type === "all" ? { ...event, entities: event.entities.filter(({ kind }) => kind !== "limit") } : { ...event, put: event.put.filter(({ kind }) => kind !== "limit"), gone: event.gone.filter((key) => !key.startsWith("limit:")) };
+}
+
+/** The same for who may only look, which it says. Without the pull requests: what the sign-in of a PC at GitHub sees is for who may type there, as the answers of /api/workspace/pr are. */
+function watched(event: Event): Event {
+  if (event.type === "away") return event;
+  const bare = (entity: Entity): Entity => {
+    if (entity.kind !== "workspace") return entity;
+    const { pulls: _pulls, base: _base, ...workspace } = entity;
+    return workspace;
+  };
+  return event.type === "all" ? { ...event, entities: event.entities.map(bare), watch: true } : { ...event, put: event.put.map(bare) };
 }
 
 const line = (event: Event | Written): string => `data: ${JSON.stringify(event)}\n\n`;

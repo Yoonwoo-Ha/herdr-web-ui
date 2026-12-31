@@ -1423,3 +1423,21 @@ it("a pairing code the open LAN started does not pair once the first device clos
   expect([redeemed.ok, redeemed.headers.get("set-cookie")]).toEqual([false, null]);
   expect(store.list(null).map((device) => device.label)).toEqual(["Phone"]);
 }));
+
+it("knows a device by its own cookie beside one that another page of this host planted, and by the older one where two are devices'", async () => {
+  const root = mkdtempSync(join(tmpdir(), "herdr-two-cookies-")), store = new DeviceStore(root);
+  const paired = (["watch", "drive"] as const).map((role) => { const one = store.pair(store.startPairing().code, role, role)!; store.match(one.token); return one; });
+  const server = createServer({ port: 0, stateDir: root, token: "test-two-cookies", tailscaleOwner: null, machines: false });
+  try {
+    const [watch, drive] = paired.map(({ token }) => token);
+    const role = async (...values: (string | undefined)[]): Promise<unknown> => {
+      const response = await fetch(`http://127.0.0.1:${server.port}/api/health`, { headers: { "x-forwarded-for": "203.0.113.5", cookie: values.map((value) => `${DEVICE_COOKIE}=${value}`).join("; ") } });
+      return ((await response.json()) as { auth: { role?: string } }).auth.role;
+    };
+    expect([await role(watch, "planted"), await role("planted", watch), await role(drive, "planted", "more")]).toEqual(["watch", "watch", "drive"]);
+    expect([await role(watch, drive), await role(drive, watch)]).toEqual(["watch", "drive"]);
+    expect(await role("planted", "more")).toBeUndefined();
+    expect((await fetch(`http://127.0.0.1:${server.port}/api/devices/${paired[1]!.device.id}`, { method: "DELETE", headers: { "x-herdr-machine": "1", authorization: "Bearer test-two-cookies" } })).status).toBe(204);
+    expect(await role(drive, "planted")).toBeUndefined();
+  } finally { await server.stop(); rmSync(root, { recursive: true, force: true }); }
+});

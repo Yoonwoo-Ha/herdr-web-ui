@@ -1,4 +1,4 @@
-import { deviceCookieValue, isNextApi, parseCookies, tokenCookie } from "./auth.ts";
+import { deviceCookies, isNextApi, tokenCookies } from "./auth.ts";
 
 export function shellQuote(value: string): string { return `'${value.replaceAll("'", "'\\''")}'`; }
 
@@ -18,8 +18,7 @@ export function sameOrigin(request: Request): boolean {
     // cookie and that header without a CORS preflight this server never answers. And two endpoints that touch only the requesting device's
     // own session stay reachable by a cookie-bearing client that can state no origin at all.
     if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return true;
-    const cookies = parseCookies(request.headers.get("cookie"));
-    if (tokenCookie(cookies) === undefined && deviceCookieValue(cookies) === undefined) return true; // CLI clients
+    if (tokenCookies(request).length === 0 && deviceCookies(request).length === 0) return true; // CLI clients
     if (request.headers.get("x-herdr-machine") === "1" || request.headers.get("x-herdr-update") === "1") return true;
     const { pathname } = new URL(request.url);
     return pathname === "/api/auth" || pathname === "/api/push/subscribe";

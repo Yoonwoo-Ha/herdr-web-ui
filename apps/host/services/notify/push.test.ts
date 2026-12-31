@@ -98,7 +98,7 @@ describe("parseSubscription", () => {
       expect(parseSubscription({ endpoint, keys })).toBeNull();
       expect(parseSubscription({ endpoint, keys }, { loopbackHttp: true })).not.toBeNull();
     }
-    expect(parseSubscription({ endpoint: "https://127.0.0.1:9000/push/1", keys })).not.toBeNull();
+    for (const endpoint of ["https://127.0.0.1:9000/push/1", "https://[::1]/push/1", "https://2130706433/", "https://localhost/push/1", "https://router/", "https://nas.local/", "https://me@push.example/x"]) expect([endpoint, parseSubscription({ endpoint, keys })]).toEqual([endpoint, null]);
     expect(parseSubscription({ endpoint: "https://push.example/x", keys })).not.toBeNull();
     expect(parseSubscription({ endpoint: "http://192.168.0.10:9000/push/1", keys }, { loopbackHttp: true })).toBeNull();
   });

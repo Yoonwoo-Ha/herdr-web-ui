@@ -2,19 +2,29 @@ import { machineRosterPath, machineRouteRestricted, machineTcpAnswer, machineUna
 import { hostTarget, nonCanonicalPath } from "../services/machines/machine-routing.ts";
 import { mutatingMethod, PermissionManager } from "../services/access/permission-manager.ts";
 import type { ObservedIngress } from "../../../packages/protocol/protocol.ts";
-import type { DeviceMatch } from "../services/access/devices.ts";
+import type { DeviceMatch, DeviceStore } from "../services/access/devices.ts";
 import type { JoinViewer } from "../services/access/join-notices.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { SESSION_PASSIVE_PATH } from "./local-routes.ts";
 import type { RouteRequest } from "./route-request.ts";
 import type { ServerContext } from "./dispatch.ts";
-import { authClient, deviceAuthorizationValue, deviceCookieValue, isNextApi, parseCookies, presentedToken, presentedTokenHeld, recordPresentedTokenFailure, requiresAuth, unauthorizedJson } from "../services/access/auth.ts";
+import { authClient, deviceAuthorizationValue, deviceCookies, isNextApi, presentedToken, presentedTokenHeld, recordPresentedTokenFailure, requiresAuth, unauthorizedJson } from "../services/access/auth.ts";
 import { cameThroughProxy, decideAccess, decideMachineAccess, forwardingHeaders, inTailnet, isLoopbackAddress, isServeOwnerRequest, machineForwardingHeaders, observedIngress } from "../services/access/access.ts";
 import { tailnetNodeGate } from "../services/access/tailnet-nodes.ts";
 import { TAILSCALE_CONTROLS } from "./dispatch-routes.ts";
 import { jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
 import { auditActor } from "../services/access/audit-log.ts";
+
+/** The paired device a request proves to be, by its header or by the first of its cookies under the device's name that is a device's: a browser sends its oldest first, and one that another page planted came later. */
+function deviceOf(devices: DeviceStore, request: Request): DeviceMatch | null {
+  const header = deviceAuthorizationValue(request);
+  for (const token of header === undefined ? deviceCookies(request) : [header]) {
+    const device = devices.match(token);
+    if (device) return device;
+  }
+  return null;
+}
 
 /** Authenticate the transport first, then check the request against that grant before any handler can run. */
 export async function admitRequest(request: Request, headers: Headers, ctx: ServerContext): Promise<RouteRequest | Response> {
@@ -55,7 +65,7 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
   try {
     // a script's `Authorization: Device` header stands for the cookie a browser holds (#2744)
     // the machine profile reads no device cookie: it lets in no device but through the relay
-    pairedDevice = relayPeer ?? (options.profile === "machine" ? null : devices.match(deviceAuthorizationValue(request) ?? deviceCookieValue(parseCookies(request.headers.get("cookie")))));
+    pairedDevice = relayPeer ?? (options.profile === "machine" ? null : deviceOf(devices, request));
   } catch (error) {
     // First-cookie confirmation is an authorization write, not best-effort telemetry.
     return errorResponse(error);

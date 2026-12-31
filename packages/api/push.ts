@@ -1,9 +1,9 @@
 import { createHmac } from "node:crypto";
-import { isIP } from "node:net";
 import { join } from "node:path";
 import webpush from "web-push";
 import * as z from "zod/mini";
 import { type Alert, AlertDevice, known } from "../wire/v1.ts";
+import { namesOutside, postOutside } from "./lib/outside.ts";
 import { Document } from "./private.ts";
 
 /** What waits for a person still waits when the phone has signal again; that something is finished is no news after an hour. */
@@ -97,8 +97,7 @@ export class Push {
 
   subscribe(device: AlertDevice, owner: string | null): "taken" | "invalid" | "gone" {
     // a browser has only addresses with https here; anything else would have this PC knock on doors in its own network
-    const { protocol, hostname } = URL.canParse(device.endpoint) ? new URL(device.endpoint) : { protocol: "", hostname: "" };
-    if (protocol !== "https:" || isIP(hostname.replace(/^\[|\]$/g, "")) || !/\.(?!local$|localhost$|internal$)[a-z][a-z\d-]*$/i.test(hostname)) return "invalid";
+    if (!namesOutside(device.endpoint)) return "invalid";
     if (Buffer.from(device.keys.p256dh, "base64url").length !== 65 || Buffer.from(device.keys.auth, "base64url").length !== 16) return "invalid";
     if (this.#all().some(({ endpoint, gone }) => gone && URL.canParse(endpoint) && heardAs(endpoint) === heardAs(device.endpoint))) return "gone";
     const isNew = !this.has(device.endpoint);
@@ -149,10 +148,9 @@ export class Push {
       // Google lets a sender whose urgent pushes show nothing new wait like any other
       urgency: alert.kind === "over" || ttl === PASSING_S ? "normal" : "high", ...topic ? { topic } : {},
     });
-    const answer = await fetch(device.endpoint, {
-      method: "POST", headers: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, String(value)])), body: new Uint8Array(body),
-      // a push service sends nobody on: this would lead into the PC's own network
-      redirect: "error", signal: AbortSignal.timeout(10_000),
+    const answer = await postOutside(device.endpoint, {
+      headers: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, String(value)])), body: new Uint8Array(body),
+      signal: AbortSignal.timeout(10_000),
     });
     await answer.body?.cancel();
     return answer.status;

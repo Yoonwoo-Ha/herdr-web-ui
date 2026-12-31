@@ -7,6 +7,7 @@ import { fc } from "../protocol/property.test-helpers.ts";
 import type { Alert, AlertDevice } from "../wire/v1.ts";
 import { Disk, type Refusal } from "./disk.fixture.ts";
 import type { Next } from "./index.ts";
+import { leadsOut, meant } from "./lib/outside.fixture.ts";
 import { type Agent, asks, played } from "./played.fixture.ts";
 
 const DEVICES = ["phone", "laptop"] as const;
@@ -20,15 +21,16 @@ const KEYS = { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg
 const deviceAt = (endpoint: string): AlertDevice => ({ endpoint, keys: KEYS, language: "en", wishes: { questions: true, finished: "always", failed: true }, over: true });
 const addressOf = (device: Device): string => `https://push.example/${device}`;
 
-let folder: string, service: Mock<typeof fetch>, sealed: Mock<typeof webpush.generateRequestDetails>, warned: Mock<typeof console.warn>;
+let folder: string, service: Mock<typeof fetch>, resolves: ReturnType<typeof leadsOut>, sealed: Mock<typeof webpush.generateRequestDetails>, warned: Mock<typeof console.warn>;
 beforeEach(() => {
   jest.useFakeTimers();
   service = spyOn(globalThis, "fetch");
+  resolves = leadsOut();
   // what only the device can read is told as it is
   sealed = spyOn(webpush, "generateRequestDetails").mockImplementation(((_: unknown, text: string) => ({ body: Buffer.from(text), headers: {} })) as never);
   warned = spyOn(console, "warn").mockImplementation(() => {});
 });
-afterEach(() => { for (const spy of [service, sealed, warned]) spy.mockRestore(); jest.useRealTimers(); });
+afterEach(() => { for (const spy of [service, resolves, sealed, warned]) spy.mockRestore(); jest.useRealTimers(); });
 
 const pass = async (seconds: number): Promise<void> => {
   for (let i = 0; i <= seconds; i++) { if (i > 0) jest.advanceTimersByTime(1_000); for (let turn = 0; turn < 60; turn++) await Promise.resolve(); }
@@ -54,8 +56,8 @@ it("goes on whatever cannot be written or sent: each question calls a device onc
     /** The addresses their browsers have given up, those of which this Ovis has heard so, and the devices that it told that they get no more. */
     const left = new Set<Device>(), heard = new Set<Device>(), ended = new Set<Device>();
     const called: string[] = [], wrongly: string[] = [];
-    service.mockImplementation((async (to: string, { body }: { body: Uint8Array }) => {
-      const device = DEVICES.find((one) => addressOf(one) === to)!, alert = JSON.parse(Buffer.from(body).toString()) as Alert;
+    service.mockImplementation((async (at: string, { body, ...init }: { body: Uint8Array; headers: Record<string, string> }) => {
+      const to = meant(at, init), device = DEVICES.find((one) => addressOf(one) === to)!, alert = JSON.parse(Buffer.from(body).toString()) as Alert;
       if (heard.has(device) || ended.has(device)) wrongly.push(`${device}: ${alert.kind}`);
       if (left.has(device)) { heard.add(device); return new Response(null, { status: 410 }); }
       if (says === null) throw new Error("The push service cannot be reached");
@@ -170,8 +172,9 @@ it("takes no address again that its push service has given up, however that is w
       await pass(12);
       expect(service).toHaveBeenCalled();
       if (anew) { await ovis.stop(); jest.clearAllTimers(); ovis = played(folder, now); }
-      expect(await takes(spelled(gone, other))).toBe(410);
-      expect(await takes(spelled(next, other))).toBe(spelled(next, PLAIN) === spelled(gone, PLAIN) ? 410 : 204);
+      // one that names somebody too is of no push service, and is not taken at all
+      expect(await takes(spelled(gone, other))).toBe(other.user ? 400 : 410);
+      expect(await takes(spelled(next, other))).toBe(other.user ? 400 : spelled(next, PLAIN) === spelled(gone, PLAIN) ? 410 : 204);
     } finally { await ovis.stop(); rmSync(folder, { recursive: true, force: true }); }
   }), {
     numRuns: 40,

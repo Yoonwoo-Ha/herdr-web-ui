@@ -92,6 +92,30 @@ describe("fs-safety (#6520 all 11 alias & TOCTOU cases)", () => {
     return { root, homeDir, stateDir, workspace, outside, policy };
   };
 
+  it("refuses the sign-ins of other accounts and programs, and no other file of such a name", () => {
+    const { homeDir, workspace, policy } = makeLayout();
+    for (const path of [".codex-work/auth.json", ".claude-work/.credentials.json", ".omo/agent/auth.json", ".omo/agent/models.json", ".gemini/oauth_creds.json"]) {
+      const file = join(homeDir, path);
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, "SIGN-IN");
+      expectSafetyError(() => openVerifiedAbsolute(file, "file", policy), path.startsWith(".omo/agent/m") ? "forbidden_root" : "sensitive_file");
+    }
+    writeFileSync(join(workspace, "auth.json"), "{}");
+    const own = openVerifiedUnderRoot(workspace, ["auth.json"], "file", policy);
+    expect(own).not.toBeNull();
+    own?.handle.close();
+  });
+
+  it.skipIf(process.platform === "win32")("keeps what a link leads to closed, and not the folders beside that", () => {
+    const { root, homeDir, policy } = makeLayout(), data = join(root, "data");
+    for (const path of ["agent/models.json", "project/README.md"]) { mkdirSync(join(data, path, ".."), { recursive: true }); writeFileSync(join(data, path), "x"); }
+    symlinkSync(data, join(homeDir, ".omo"));
+    expectSafetyError(() => openVerifiedAbsolute(join(data, "agent/models.json"), "file", policy), "forbidden_root");
+    const beside = openVerifiedAbsolute(join(data, "project/README.md"), "file", policy);
+    expect(beside).not.toBeNull();
+    beside?.handle.close();
+  });
+
   it("1. refuses a symlink swapped in at an intermediate or leaf segment mid-walk", () => {
     const { workspace, outside, policy } = makeLayout();
     const parkedDir = join(workspace, "sub.parked");

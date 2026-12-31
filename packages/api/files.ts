@@ -6,6 +6,7 @@ import type { Folder } from "../wire/v1.ts";
 import type { Until } from "./index.ts";
 import type { Named } from "./named.ts";
 import { type Films, whole, within } from "./page.ts";
+import { isSecret as hasSecret, KEYS } from "./lib/secrets.ts";
 
 /** Why a file is not given or not written; `message` names no path. */
 export class Refused extends Error {
@@ -24,9 +25,6 @@ export const ONLY_READ = { "cache-control": "no-store", "x-content-type-options"
 /** So many ways one path may be written, and so many files are told that a name may mean. */
 const MOST_WAYS = 10, MOST_MEANT = 10;
 
-/** Where programs keep their keys and records, in the person's own folder. */
-const KEYS = [".ssh", ".aws", ".gnupg", ".claude", ".codex"];
-const SECRET = /^(?:\.env(?:\..*)?|.*\.key|devices\.json)$/i;
 /** The account's folder, and the one this process was told of where that is another. */
 const homes = (): string[] => [homedir(), process.env["HOME"]].filter((home) => home !== undefined && isAbsolute(home)) as string[];
 const WINDOWS = process.platform === "win32";
@@ -39,8 +37,8 @@ const inside = (folder: string, path: string): boolean => {
   return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 };
 const parts = (path: string): string[] => path.toLowerCase().split(/[\\/]/);
-/** Names that hold secrets wherever they lie. A remote's address in `.git/config` often has a token. */
-const isSecret = (path: string): boolean => parts(path).some((name) => SECRET.test(name)) || (parts(path).includes(".git") && parts(path).at(-1) === "config");
+/** Names that hold secrets wherever they lie. */
+const isSecret = (path: string): boolean => hasSecret(parts(path)) || (parts(path).includes(".git") && parts(path).at(-1) === "config");
 
 /**
  * The files of this PC as its person may see and edit them. Whoever asks may type into its terminals too, so what is

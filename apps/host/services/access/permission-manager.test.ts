@@ -17,7 +17,7 @@ function refusal(access: Access, pathname: string, method = "GET", extras: { pro
 
 it("applies the same watch policy to this host, its local alias and a different PC", () => {
   for (const prefix of ["/api/", "/api/machines/local/", "/api/machines/desk/"]) {
-    for (const path of ["fs/file", "workspace/diff/file", "workspace/pr/log", "sessions/history", "worktree/list", "pane/docs", "agents/models"]) {
+    for (const path of ["fs/file", "workspace/diff/file", "workspace/pr", "workspace/pr/log", "workspace/prs", "sessions/history", "worktree/list", "pane/docs", "agents/models"]) {
       expect([prefix + path, refusal(watch, prefix + path)]).toEqual([prefix + path, "read_only"]);
     }
     expect(refusal(watch, prefix + "pane/input", "POST")).toBe("read_only");
@@ -33,6 +33,10 @@ it("shows a watching device the new Ovis's list and chats, and nothing else of t
   for (const path of ["events", "limits", "load", "panes/p/chat", "panes/p/chat/e1", "panes/p/work", "panes/p/terminal", "panes/p/browser"]) expect([path, refusal(watch, `/v1/${path}`)]).toEqual([path, undefined]);
   for (const path of ["files", "pages", "panes/p/commands", "chat", "whatever/comes/next"]) expect([path, refusal(watch, `/v1/${path}`)]).toEqual([path, "read_only"]);
   for (const what of ["answer", "handed"]) expect(refusal(watch, `/v1/panes/p/${what}`, "POST")).toBe("read_only");
+  // so it is with another PC behind this one, whose list it hears with the one of this PC: asked by itself that PC tells what is for who drives it
+  for (const path of ["limits", "load", "panes/p/chat", "panes/p/terminal"]) expect([path, refusal(watch, `/pc/desk/v1/${path}`)]).toEqual([path, undefined]);
+  for (const path of ["events", "files", "panes/p/commands", "pc/desk/v1/events"]) expect([path, refusal(watch, `/pc/desk/v1/${path}`)]).toEqual([path, "read_only"]);
+  expect(refusal({ ...watch, role: "drive" }, "/pc/desk/v1/events")).toBeUndefined();
 });
 
 it("lets a window nobody signed in to read files of the new Ovis and not write them", () => {

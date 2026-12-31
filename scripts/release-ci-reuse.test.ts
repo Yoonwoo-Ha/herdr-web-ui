@@ -911,8 +911,8 @@ describe("ci.yml", () => {
       expect(await own(old)).toBe("draft=false\nintegration=false\nnext_only=true\ncode=true\nserver=true\n");
       expect(await own(git("rev-parse", `${old}^`))).not.toContain("next_only");
       for (const beside of ["package.json", "bun.lock", ".github/workflows/ci.yml", "apps/host/next.ts", "docs/next/a.md"]) expect(await queued(put("packages/api/list.ts", beside)), beside).toBe(ALL);
-      // apps/web/bridge/lib/ is built into the old Ovis's page too, so a change to it takes all of that one's tests
-      for (const both of ["apps/web/bridge/lib/transport.ts", "apps/web/bridge/lib/relay/channel.test.ts"]) expect(await queued(put("apps/web/client/page.tsx", both)), both).toBe(ALL);
+      // apps/web/bridge/lib/ is built into the old Ovis's page too, and its server loads packages/api/lib/, so a change to it takes all of that one's tests
+      for (const both of ["apps/web/bridge/lib/transport.ts", "apps/web/bridge/lib/relay/channel.test.ts", "packages/api/lib/outside.ts"]) expect(await queued(put("apps/web/client/page.tsx", both)), both).toBe(ALL);
       const shared = put("apps/web/bridge/lib/relay/channel.ts");
       expect(await own(shared)).toBe("draft=false\ncode=true\nserver=true\n");
       expect(await queued(put("apps/web/bridge/pcs.ts"))).toBe(LEFT_OUT);

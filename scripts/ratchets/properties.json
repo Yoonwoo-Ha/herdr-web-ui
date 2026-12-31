@@ -7,6 +7,7 @@
   ],
   "others": {
     "apps/host/panes/agent-name.property.test.ts": null,
+    "apps/host/services/access/auth.property.test.ts": "/api/health",
     "apps/host/services/files/file-view.unicode.property.test.ts": null,
     "apps/host/services/machines/ssh-candidates.other1.property.test.ts": "/api/machines/ssh-candidates",
     "apps/host/services/machines/ssh-pc.property.test.ts": "/api/machines/ssh",

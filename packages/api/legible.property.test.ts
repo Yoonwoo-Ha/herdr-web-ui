@@ -12,6 +12,7 @@ import { lineOf } from "./activity.ts";
 import { Chats } from "./chats.ts";
 import { Collies } from "./collie.ts";
 import { collieFolder, runtimeOf, until } from "./collie.fixture.ts";
+import { leadsOut } from "./lib/outside.fixture.ts";
 import { List } from "./list.ts";
 import { type Agent, asks, played } from "./played.fixture.ts";
 import { Questions } from "./questions.ts";
@@ -118,13 +119,14 @@ it("what a pane is called, and what its agent said last, has no sign in it that 
   }), { examples: [["Fix the login \u202emoc.elpmaxe ta", "agent"]] });
 });
 
-let folder: string, service: Mock<typeof fetch>, sealed: Mock<typeof webpush.generateRequestDetails>;
+let folder: string, service: Mock<typeof fetch>, resolves: ReturnType<typeof leadsOut>, sealed: Mock<typeof webpush.generateRequestDetails>;
 beforeEach(() => {
   service = spyOn(globalThis, "fetch");
+  resolves = leadsOut();
   // what only the device can read is told as it is
   sealed = spyOn(webpush, "generateRequestDetails").mockImplementation(((_: unknown, text: string) => ({ body: Buffer.from(text), headers: {} })) as never);
 });
-afterEach(() => { service.mockRestore(); sealed.mockRestore(); jest.useRealTimers(); });
+afterEach(() => { for (const spy of [service, resolves, sealed]) spy.mockRestore(); jest.useRealTimers(); });
 
 it("an alert shows each such sign of a question by its number and has no yes for one, whatever Ovis the question comes from (#8932)", async () => {
   jest.useFakeTimers();

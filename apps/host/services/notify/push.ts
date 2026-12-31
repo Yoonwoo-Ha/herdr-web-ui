@@ -1,6 +1,7 @@
 /** The Web Push service. What it is told and keeps (its files, the alert timing, the PushService contract) is in push-payload.ts, which describes it all. */
 
 import { remember } from "../../platform/remember.ts";
+import { postOutside } from "../../../../packages/api/lib/outside.ts";
 import { AgentPanes } from "../../../../packages/protocol/agent-panes.ts";
 import { isAgentAtRest, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { createHash } from "node:crypto";
@@ -319,15 +320,10 @@ export function createPushService(options: PushServiceOptions): PushService {
     let status: number | null = null;
     let asked = 0;
     try {
-      const response = await fetch(details.endpoint, {
-        method: details.method,
-        headers,
-        body: new Uint8Array(details.body),
-        // a push service answers, it never redirects: following one would send the alert to
-        // wherever the endpoint points, past the https-only check (a local service, over http)
-        redirect: "error",
-        signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
-      });
+      const sent = { headers, body: new Uint8Array(details.body), signal: AbortSignal.timeout(PUSH_TIMEOUT_MS) };
+      // a push service answers, it never redirects: following one would send the alert to wherever
+      // the endpoint points. Only the tests' fake is on plain http (parseSubscription)
+      const response = details.endpoint.startsWith("http:") ? await fetch(details.endpoint, { method: "POST", redirect: "error", ...sent }) : await postOutside(details.endpoint, sent);
       if (response.ok) {
         if (stillOwns(identity, subscription.endpoint)) recordDelivery(identity, null);
         return { delivery: { ok: true }, again: null };

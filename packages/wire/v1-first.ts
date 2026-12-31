@@ -127,7 +127,7 @@ export const Workspace = z.object({
   detached: z.optional(z.literal(true)),
   /** The branch that the open pull request of its own branch is to go into. */
   base: z.optional(z.string()),
-  /** Its branch's pull requests and those its agents spoke of last, the one that most needs somebody first. Of an open one the state tells what it waits for: `failing` checks, `changes` that were asked for, `pending` checks, or nothing. */
+  /** Its branch's pull requests and those its agents spoke of last, the one that most needs somebody first. Of an open one the state tells what it waits for: `failing` checks, `changes` that were asked for, `pending` checks, or nothing. A device that may only look is told of none, nor of `base`. */
   pulls: z.optional(z.array(z.object({ number: z.number(), url: z.string(), title: z.string(), state: word(["failing", "changes", "pending", "open", "draft", "merged", "closed", "other"], "other") }))),
 });
 export type Workspace = z.infer<typeof Workspace>;

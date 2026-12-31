@@ -269,3 +269,12 @@ it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("opens what 
     expect(read).toHaveBeenCalled();
   } finally { read.mockRestore(); chmodSync(join(whole, "shut"), 0o700); }
 });
+
+it("opens no sign-in of another account or program, and any other file with such a name", async () => {
+  for (const path of [".codex-work/auth.json", ".claude-work/.credentials.json", ".omo/agent/auth.json", ".omo/agent/models.json", ".gemini/oauth_creds.json"]) {
+    put(join(home, path));
+    expect([path, await why(files.read(`~/${path}`, shop))]).toEqual([path, "secret"]);
+  }
+  put(join(shop, "auth.json"), "{}");
+  expect(await why(files.read("auth.json", shop))).toBe("given");
+});

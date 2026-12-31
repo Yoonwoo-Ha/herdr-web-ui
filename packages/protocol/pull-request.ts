@@ -145,7 +145,7 @@ export interface WorkspaceCloneResponse {
   already_existed?: boolean;
 }
 
-/** GET /api/workspace/prs: open pull requests across repositories currently open in workspaces on this PC. */
+/** GET /api/workspace/prs: open pull requests across repositories currently open in workspaces on this PC. A watching device is refused, as for /api/workspace/pr. */
 export interface PullRequestOverviewItem {
   repo: string;
   repo_name: string;

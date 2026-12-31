@@ -87,6 +87,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { namesOutside } from "../../../../packages/api/lib/outside.ts";
 import type { AgentStatus, DevicePairedEvent, HerdrPane, InteractivePrompt, PushAction, PushDeliveryFailure, PushPayload, PushSubscriptionStatus, TabInfo } from "../../../../packages/protocol/protocol.ts";
 import {
   alertKindAllowed,
@@ -455,15 +456,15 @@ export function parseSubscription(value: unknown, options: { loopbackHttp?: bool
   if (typeof endpoint !== "string") return null;
   try {
     const url = new URL(endpoint);
-    // https only. A browser never hands over an http: endpoint (push is https by
-    // definition), so one is never a subscription: it is only the shape that turns this
+    // https only, and by a name (packages/api/lib/outside.ts). A browser never hands over
+    // anything else, so it is never a subscription: it is only the shape that turns this
     // server into a POST from inside the user's network at a host no browser page could
-    // reach — a link-local metadata address, a router admin page, another VLAN.
-    // Loopback is no exception: a watch device would make every agent alert a POST to a
-    // local service. Only a push service made for the tests' fake (push.fake.ts, which runs
-    // on loopback http) passes `loopbackHttp`, through createServer's `pushLoopbackHttp`.
+    // reach: a link-local metadata address, a router admin page, another VLAN, a service on
+    // this PC. Where the name leads is looked at when an alert goes there. Only a push service
+    // made for the tests' fake (push.fake.ts, which runs on loopback http) passes
+    // `loopbackHttp`, through createServer's `pushLoopbackHttp`.
     const loopbackHttp = options.loopbackHttp === true && url.protocol === "http:" && isLoopbackHost(url.hostname);
-    if (url.protocol !== "https:" && !loopbackHttp) return null;
+    if (!loopbackHttp && !namesOutside(endpoint)) return null;
   } catch {
     return null;
   }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Alert, AlertDevice, Entity, Event, Pane, Pc, Question } from "../wire/v1.ts";
 import { Alerts, type Source } from "./alerts.ts";
+import { leadsOut, meant } from "./lib/outside.fixture.ts";
 import { type Access, Push } from "./push.ts";
 
 /** A browser that subscribed: it reads what it is sent, as RFC 8291 says, and nobody else can. */
@@ -25,20 +26,22 @@ function browser(name: string, more: Partial<AlertDevice> = {}) {
   return { device, heard, read };
 }
 
-let folder: string, service: Mock<typeof fetch>, status: number, posts: { to: string; headers: Record<string, string> }[], browsers: ReturnType<typeof browser>[];
+let folder: string, resolves: ReturnType<typeof leadsOut>, service: Mock<typeof fetch>, status: number, posts: { to: string; headers: Record<string, string> }[], browsers: ReturnType<typeof browser>[];
 let access: (owner: string | null) => Access, busy: boolean, toldBefore: string[], tell: (event: Event) => void, listening: boolean, others: Source[];
 
 beforeEach(() => {
   jest.useFakeTimers();
   folder = mkdtempSync(join(tmpdir(), "next-alerts-"));
   [status, posts, browsers, access, busy, listening, others, toldBefore] = [201, [], [], () => "all", false, false, [], []];
-  service = spyOn(globalThis, "fetch").mockImplementation((async (to: string, init: { headers: Record<string, string>; body: Uint8Array }) => {
+  resolves = leadsOut();
+  service = spyOn(globalThis, "fetch").mockImplementation((async (at: string, init: { headers: Record<string, string>; body: Uint8Array }) => {
+    const to = meant(at, init);
     posts.push({ to, headers: init.headers });
     if (status === 201) { const one = browsers.find(({ device }) => device.endpoint === to)!; one.heard.push(one.read(Buffer.from(init.body))); }
     return new Response(null, { status });
   }) as unknown as typeof fetch);
 });
-afterEach(() => { service.mockRestore(); jest.useRealTimers(); rmSync(folder, { recursive: true }); });
+afterEach(() => { service.mockRestore(); resolves.mockRestore(); jest.useRealTimers(); rmSync(folder, { recursive: true }); });
 
 /** Ovis as it starts, on a PC that shows `entities`. */
 async function start(...entities: Entity[]) {
@@ -102,7 +105,7 @@ it("calls again after a new start for a question whose alert was still on its wa
   const sends = service.getMockImplementation()!, no = browsers[0]!.device.endpoint, { endpoint } = browsers[1]!.device;
   let asked = 0;
   // the push service of the phone gives no answer, and another one does not take it
-  service.mockImplementation(Object.assign((...given: Parameters<typeof fetch>) => given[0] === endpoint ? (asked += 1, new Promise<Response>(() => {})) : given[0] === no ? Promise.resolve(new Response(null, { status: 400 })) : sends(...given), { preconnect: sends.preconnect }));
+  service.mockImplementation(Object.assign((...given: Parameters<typeof fetch>) => { const to = meant(given[0] as string, given[1] as { headers: Record<string, string> }); return to === endpoint ? (asked += 1, new Promise<Response>(() => {})) : to === no ? Promise.resolve(new Response(null, { status: 400 })) : sends(...given); }, { preconnect: sends.preconnect }));
   put(pane("blocked"), question());
   await pass(12);
   expect([asked, refused.length, phone.length, safari.length]).toEqual([1, 0, 0, 1]);

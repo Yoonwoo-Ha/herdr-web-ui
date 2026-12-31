@@ -998,7 +998,7 @@ workspace/pr/merge  GET POST
   beside 79 80 80 83 2 2 1 1 14 80 80 2 81 81 80
 
 workspace/prs  GET
-  lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
+  lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"

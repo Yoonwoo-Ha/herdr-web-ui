@@ -37,8 +37,8 @@ export const NOT: readonly string[] = [
   "scripts/verify-status-collector.test.ts", "scripts/verify-tla-touched.test.ts", "scripts/verify-tla.test.ts", "scripts/verify-turn-gate.test.ts",
 ];
 
-/** A file of next/ that the old Ovis does not load: apps/web/bridge/lib/ is built into its page too, so scripts/ci-next-only.sh does not take a change to it for one to next/ alone. */
-export const isNextAlone = (file: string): boolean => ["apps/web/client/", "apps/web/bridge/", "apps/web/demo/", "apps/web/ways/", "packages/api/", "packages/agents/", "packages/wire/"].some((folder) => file.startsWith(folder)) && !file.startsWith("apps/web/bridge/lib/");
+/** A file of next/ that the old Ovis does not load: apps/web/bridge/lib/ is built into its page too, and its server loads packages/api/lib/, so scripts/ci-next-only.sh does not take a change to either for one to next/ alone. */
+export const isNextAlone = (file: string): boolean => ["apps/web/client/", "apps/web/bridge/", "apps/web/demo/", "apps/web/ways/", "packages/api/", "packages/agents/", "packages/wire/"].some((folder) => file.startsWith(folder)) && !["apps/web/bridge/lib/", "packages/api/lib/"].some((folder) => file.startsWith(folder));
 
 /** Whether the rule alone takes a test. */
 export function nextReader(root: string = join(import.meta.dir, "..")): (test: string) => boolean {
