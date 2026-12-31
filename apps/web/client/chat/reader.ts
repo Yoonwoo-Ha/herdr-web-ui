@@ -8,6 +8,7 @@ import type { Words } from "../writing.ts";
 /** What is known of a pane's conversation. */
 export interface ChatView {
   from: Chat["from"];
+  why?: Chat["why"];
   conversation: string | null;
   /** Oldest first. */
   entries: readonly Entry[];
@@ -39,6 +40,8 @@ export interface ChatView {
   round?: number | undefined;
   /** Entries taken back when the PC told a newest page anew, by the last surviving entry before each (null at the start). */
   gone?: ReadonlyMap<string, string | null> | undefined;
+  /** By so much the clock of this device is ahead of the PC's, or by a little less: the answer that told it was on its way for a while. */
+  ahead?: number | undefined;
 }
 
 /** A part further up, where somebody went to what they had found. What is between it and the rest is not here. */
@@ -84,6 +87,8 @@ function runsWith(previous: Runs | undefined, next: Runs | undefined): Runs {
   return runs;
 }
 
+const aheadOf = ({ clock }: Chat): number | undefined => clock && Date.now() - clock;
+
 /** The conversation in one pane, read from what the device kept and then from the PC; or that of a `helper` of its agent, which the device does not keep. */
 export class ChatReader {
   #view: ChatView | null = null;
@@ -105,6 +110,8 @@ export class ChatReader {
   /** How often in a row it did not give another page, and until when it is not asked for one that nobody pressed for. */
   #misses = 0;
   #rests = 0;
+  /** What goes over the line that there is now ends with it. */
+  #line = new AbortController();
   /** The last thing asked of the PC: one at a time, or an older page and the news could cross. */
   #last: Promise<unknown> = Promise.resolve();
   #changed = new Set<() => void>();
@@ -132,7 +139,7 @@ export class ChatReader {
   #waits = false;
 
   /** `isLeft`: the row id (or truthy) where somebody left that conversation further up than at its end. */
-  constructor(private readonly address: string, private readonly pane: string, private readonly helper?: string, private readonly isLeft?: LeftOf, private readonly save: (key: string, view: ChatView, at: number) => Promise<boolean> = keepChat) {
+  constructor(readonly address: string, private readonly pane: string, private readonly helper?: string, private readonly isLeft?: LeftOf, private readonly save: (key: string, view: ChatView, at: number) => Promise<boolean> = keepChat) {
     this.at = chatAt(address, pane);
     this.#whose = helper === undefined ? {} : { helper };
     const here = helper === undefined ? lately.get(this.#key) : undefined;
@@ -195,8 +202,10 @@ export class ChatReader {
   readonly troubled = (): boolean => this.#failed && !this.#isBack;
   /** For how long yet the PC is left alone after it could not give another page: by itself the chat would ask for that at each piece of news. */
   readonly rests = (): number => Math.max(0, this.#rests - Date.now());
-  /** The PC is there again. */
+  /** The PC is there over another line, and nobody answers what went over the one before. */
   readonly back = (): void => {
+    this.#line.abort();
+    this.#line = new AbortController();
     this.#misses = this.#rests = 0;
     if (!this.troubled()) return;
     this.#isBack = true;
@@ -215,7 +224,7 @@ export class ChatReader {
   };
 
   /** Where a message written now belongs: in this conversation, after its newest entry. */
-  end(): { conversation: string | null; after: string | null } { return { conversation: this.#view?.conversation ?? null, after: this.#view?.entries.at(-1)?.id ?? null }; }
+  end(): { conversation: string | null; after: string | null; ahead: number | undefined } { return { conversation: this.#view?.conversation ?? null, after: this.#view?.entries.at(-1)?.id ?? null, ahead: this.#view?.ahead }; }
 
   cut(): void {
     if (!this.heard()) return;
@@ -291,7 +300,7 @@ export class ChatReader {
       // what stood apart may have been left meanwhile
       const here = this.#view;
       this.#show(!here ? this.#anew(chat) : chat.fresh ? onto(here, since, this.#anew(chat))
-        : { ...here, entries: joined(here.entries, chat.entries), after: chat.after, runs: runsWith(here.runs, chat.runs), program: chat.program, waits: chat.waits, clears: chat.clears, queue: chat.queue, now: chat.now, later: chat.later, task: chat.task });
+        : { ...here, entries: joined(here.entries, chat.entries), after: chat.after, runs: runsWith(here.runs, chat.runs), program: chat.program, waits: chat.waits, clears: chat.clears, queue: chat.queue, now: chat.now, later: chat.later, task: chat.task, ahead: aheadOf(chat) });
       if (chat.fresh) {
         if (this.#view!.round !== here?.round) this.#cuts.clear();
         this.#mark(chat.entries, chat.before);
@@ -355,19 +364,16 @@ export class ChatReader {
   #here(): string { return `${new URLSearchParams({ ...this.#whose, conversation: this.#view?.conversation ?? "" })}`; }
 
   /** All of an entry that shows only its summary. */
-  readonly detail = async (entry: string): Promise<Detail> => {
-    const answer = await fetch(`${this.at}/${encodeURIComponent(entry)}?${this.#here()}`, { signal: within(PATIENCE_MS) });
-    if (!answer.ok) throw new Error(`${answer.status}`);
-    return Detail.parse(await answer.json());
-  };
+  readonly detail = async (entry: string): Promise<Detail> => Detail.parse(await this.#get(`/${encodeURIComponent(entry)}?${this.#here()}`));
 
   /** Where the picture `n` of an entry is. */
   readonly picture = (entry: string, n: number): string => `${this.at}/${encodeURIComponent(entry)}/${n}?${this.#here()}`;
 
-  #anew({ from, conversation, entries, before, after, runs, program, waits, clears, queue, now, later, task }: Chat): ChatView {
+  #anew(chat: Chat): ChatView {
+    const { from, why, conversation, entries, before, after, runs, program, waits, clears, queue, now, later, task } = chat;
     // a terminal does not always show what the program runs
     const same = program && this.#view?.program === program && this.#view.conversation === conversation ? this.#view.runs : undefined;
-    return { from, conversation, entries, before, after, runs: runsWith(same, { over: undefined, ...runs }), program, waits, clears, queue, now, later, task, round: (this.#view?.round ?? 0) + 1 };
+    return { from, why, conversation, entries, before, after, runs: runsWith(same, { over: undefined, ...runs }), program, waits, clears, queue, now, later, task, round: (this.#view?.round ?? 0) + 1, ahead: aheadOf(chat) };
   }
 
   get #key(): string { return keptAs(this.address, this.pane); }
@@ -379,10 +385,21 @@ export class ChatReader {
     return turn;
   }
 
+  /** What its line was too dead to answer is asked again over the next one. */
+  async #get(what: string): Promise<unknown> {
+    const { signal } = this.#line;
+    try {
+      const answer = await fetch(this.at + what, { signal: within(PATIENCE_MS, signal) });
+      if (!answer.ok) throw new Error(`The chat answered ${answer.status}`);
+      return await answer.json();
+    } catch (error) {
+      if (signal.aborted) return this.#get(what);
+      throw error;
+    }
+  }
+
   async #ask(from: Record<string, string>): Promise<Chat> {
-    const answer = await fetch(`${this.at}?${new URLSearchParams({ ...this.#whose, ...from })}`, { signal: within(PATIENCE_MS) });
-    if (!answer.ok) throw new Error(`The chat answered ${answer.status}`);
-    const chat = Chat.parse(await answer.json());
+    const chat = Chat.parse(await this.#get(`?${new URLSearchParams({ ...this.#whose, ...from })}`));
     this.#fail(false);
     return { ...chat, entries: entriesIn(chat.entries) };
   }

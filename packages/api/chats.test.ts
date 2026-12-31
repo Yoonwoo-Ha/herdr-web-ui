@@ -1037,7 +1037,7 @@ it("tells the end of a pane's record and what goes on after it, both anew once i
     // it is no entry of the pane's own conversation, and no way to another file
     expect([(await chats.detail("p", conversation!, tool.id, "a1"))?.given, await chats.detail("p", conversation!, tool.id), await chats.helper("p", "x/../../../a", {}), await chats.helper("p", "b1", {})]).toEqual([{ file_path: "/shop/tax.ts" }, null, null, null]);
     const next = createNext(runtime, null, null, chats), ask = async (path: string): Promise<unknown> => { const answer = (await next.fetch(new Request(`http://pc/v1/panes/p/chat${path}`)))!; return answer.ok ? await answer.json() : answer.status; };
-    expect(await ask("?helper=a1")).toMatchObject({ conversation, helper: "a1", task: { id: "a1" } });
+    expect(await ask("?helper=a1")).toMatchObject({ conversation, helper: "a1", task: { id: "a1" }, clock: expect.any(Number) });
     expect(await ask(`/${tool.id}?helper=a1&conversation=${conversation}`)).toMatchObject({ given: { file_path: "/shop/tax.ts" } });
     expect([await ask("?helper=b1"), await ask(`/${tool.id}?conversation=${conversation}`)]).toEqual([404, 404]);
     // nothing agrees with it

@@ -34,7 +34,7 @@ import { hasEnded, isUnwritten, rowsOf } from "./rows.ts";
 import { isLeft } from "./scroll.ts";
 
 const useOpened = later(() => import("./opened.tsx"));
-const useHands = later(() => import("./hands.tsx"));
+const useHands = later(() => import("./hands.tsx")), useGoing = later(() => import("./going.tsx"));
 /** So long after they sent a command nobody expects any more to be led anywhere for it. */
 const LEADS_MS = 5_000;
 /** So much later at most a PC sees that a turn is over. One that says after that that the agent works is right. */
@@ -178,7 +178,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   });
   const lostNow = useRef<readonly string[]>([]);
   useLayoutEffect(() => { lostNow.current = lost; return () => { lostNow.current = []; }; });
-  const opened = useOpened((pane.handed ?? pane.page) !== undefined), hands = useHands((pane.hands ?? []).length > 0);
+  const opened = useOpened((pane.handed ?? pane.page) !== undefined), hands = useHands((pane.hands ?? []).length > 0), going = useGoing(pc.watch && pane.agent !== null);
   const last = question && answerTo(sent, address, question), taken = last?.state === "delivered" ? last.request : undefined;
   // one that was taken before the question came up: somebody has come back to it since
   const [came, setCame] = useState({ question: question?.id, past: taken });
@@ -198,7 +198,9 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
       {question && <Card key={question.id} address={address} question={question} behind={behind} sent={answered} drafts={drafts} answer={answer} watch={pc.watch} terminal={terminal} />}
       {hands && pane.hands && pane.hands.length > 0 && <hands.Hands pc={pc} hands={pane.hands} asks={question !== undefined} behind={behind} outbox={outbox} drafts={drafts} />}
       {opened && pane.agent && (pane.handed ? <opened.Handed pc={pc} pane={pane} /> : pane.page && <opened.Opened key={pane.page.at} pc={pc} pane={pane.id} page={pane.page} />)}
-      {pc.watch && <p className="flex-none px-safe-4 pt-1 pb-4 max-wide:pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-center text-sm text-dim">{t.onlyWatches}</p>}
+      {pc.watch && <footer className="@container mx-auto w-full max-w-[calc(var(--chat-width)+2rem)] flex-none px-safe-4 pt-1 pb-4 max-wide:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"><div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+        {going && pane.agent && <going.Going address={address} pane={now} seen={seen} live={connected} watch />}<p className="text-sm text-dim">{t.onlyWatches}</p>
+      </div></footer>}
       {/* a dialog that only the terminal can answer leaves nothing to write */}
       {!pc.watch && pane.agent && (!question || question.write || question.options.length > 0) && <Composer address={address} pane={now} front={front} seen={seen} live={connected} earlier={place && (() => import("../new.tsx").then(({ earlierOf }) => earlierOf(pc, place, pane)).catch(() => null))} unsaid={unsaid} drafts={drafts} draftKey={draftKey} model={model} asked={question && { question, answered, answer }} conversation={() => reader.end().conversation}
         lacks={lacks} lost={lost} recovers={recovers} returned={returned}

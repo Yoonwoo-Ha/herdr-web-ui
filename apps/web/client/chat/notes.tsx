@@ -6,6 +6,7 @@ import { short } from "../ring.tsx";
 import { clock } from "../times.ts";
 import { t } from "./words.ts";
 import { isDrawing } from "./drawing.tsx";
+import { useAged } from "./foot.tsx";
 import { Linked } from "./linked.tsx";
 import { Markdown } from "./markdown.tsx";
 import { useOpened } from "./left-open.ts";
@@ -39,7 +40,7 @@ export const Tries = ({ of }: { of: readonly Failed[] }) => (
 
 /** What no person and no model said: a line across the chat where it is short, else one that opens to all of it. */
 export function NoteRow({ note }: { note: Note }) {
-  const { of, text, title, ended, failed, at, tokens } = note, compacted = tokens ? `${t.compacted} · ${t.shortened(short(tokens.before), short(tokens.after))}` : t.compacted, time = at !== null && <span className="flex-none tabular-nums">{clock(at)}</span>;
+  const { of, text, title, ended, failed, at, tokens } = note, compacted = tokens ? `${t.compacted} · ${t.shortened(short(tokens.before), short(tokens.after))}` : t.compacted, told = useAged(() => at === null ? "" : clock(at)), time = at !== null && <span className="flex-none tabular-nums">{told}</span>;
   const part = useLimit(note.limit !== undefined), isLate = useLimit.useFailed(), limits = useContext(Limits);
   if (note.limit && !isLate) return part ? <part.Limit note={note} opens={note.limit.opens} /> : <div className={limitIn(limits?.reader.view()?.entries ?? [])?.id === note.id ? "my-2 min-h-32" : "min-h-8.5"} />;
   if (of === "cut") return <p className="my-2 flex min-h-8.5 w-fit max-w-full items-center gap-2 rounded-md border border-blocked bg-raised px-3 py-1 text-xs"><CircleAlert size={14} className="flex-none text-blocked" />{t.cutHere}</p>;

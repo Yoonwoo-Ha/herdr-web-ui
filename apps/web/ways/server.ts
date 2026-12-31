@@ -69,6 +69,8 @@ export class ScriptedPc {
   readonly #queued = new Map<string, Pick<Chat, "queue" | "now">>();
   /** Those of which no record is found: their terminal is the chat. */
   readonly unread = new Set<string>();
+  /** Why that is. */
+  why: Chat["why"] = "none";
   /** So many rows more their terminals have, under one that is wider than a phone. */
   rows = 0;
   /** By pane, what its program runs and offers. */
@@ -303,6 +305,8 @@ export class ScriptedPc {
   onAgentUpdate: ((agent: string) => void | Promise<void>) | null = null;
   /** Hung: nothing is answered or said, and nothing closes either. */
   hung = false;
+  /** One more each time that the line falls silent: what stands by then says nothing more and does not close, and what is opened after it is served. */
+  silences = 0;
   /** Its news does not begin yet, as over a slow line, and all else is answered. */
   silent = false;
   /** Its news comes over a request alone, as through a proxy that knows no WebSockets. */
@@ -487,7 +491,7 @@ export class ScriptedPc {
       return Response.json(this.counting);
     }
     // as the host: such a device reads the chats, and says for itself that somebody is here and where its alerts go
-    if (this.watch && !/^\/v1\/(?:panes\/[^/]+\/chat|here$|alerts$|notices$)/.test(path)) { this.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
+    if (this.watch && !/^\/v1\/(?:panes\/[^/]+\/(?:chat|work$)|here$|alerts$|notices$)/.test(path)) { this.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
     if (path === "/v1/updates") {
       if (request.method === "GET") {
         const fresh = query.get("fresh") === "1";
@@ -1105,7 +1109,7 @@ export class ScriptedPc {
 
   /** Of a pane, or of a `helper` of its agent, who works on a `task`. */
   #chat(pane: string, query: URLSearchParams, helper: string | null, task?: Task): Response {
-    if (this.unread.has(pane)) return Response.json({ from: "screen", conversation: null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: `Only the terminal — ${"an unwrapped wide line from the terminal ".repeat(6)}/shop${"/a-long-folder".repeat(20)} last-word${Array.from({ length: this.rows }, (_, at) => `\nrow ${at}`).join("")}` }], before: null, after: null } satisfies Chat);
+    if (this.unread.has(pane)) return Response.json({ from: "screen", why: this.why, conversation: null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: `Only the terminal — ${"an unwrapped wide line from the terminal ".repeat(6)}/shop${"/a-long-folder".repeat(20)} last-word${Array.from({ length: this.rows }, (_, at) => `\nrow ${at}`).join("")}` }], before: null, after: null } satisfies Chat);
     const all = this.chats.get(pane) ?? [], conversation = this.#conversationOf(pane);
     // of one that has become shorter it tells all anew
     const same = query.get("conversation") === conversation && Number(query.get("after")) <= all.length, before = same ? query.get("before") : null, after = same ? query.get("after") : null;
@@ -1116,18 +1120,18 @@ export class ScriptedPc {
     return Response.json({
       from: "record", conversation, fresh: before === null && after === null, entries: all.slice(start, end),
       before: after === null && start > 0 ? String(start) : null, after: before === null ? String(open < 0 ? all.length : open) : null,
-      ...this.waits.has(pane) && { waits: true }, ...this.clears.has(pane) && { clears: true }, ...this.#queued.get(pane), ...this.later.has(pane) && { later: this.later.get(pane)! }, ...this.runs.has(pane) && { runs: this.runs.get(pane) }, ...this.models.has(pane) && { program: `p${this.entities.has(`pane:${pane}`) ? (this.entities.get(`pane:${pane}`) as Pane).agent?.id : ""}` }, ...helper !== null && { helper }, ...task && { task },
+      ...this.waits.has(pane) && { waits: true }, ...this.clears.has(pane) && { clears: true }, ...this.#queued.get(pane), ...this.later.has(pane) && { later: this.later.get(pane)! }, ...this.runs.has(pane) && { runs: this.runs.get(pane) }, ...this.models.has(pane) && { program: `p${this.entities.has(`pane:${pane}`) ? (this.entities.get(`pane:${pane}`) as Pane).agent?.id : ""}` }, ...helper !== null && { helper }, ...task && { task }, clock: Date.now(),
     });
   }
 
   /** What it tells, and what each PC `behind` it does. */
   events(query: URLSearchParams, all: ReadonlyMap<string, ScriptedPc>): Response {
     const behind = query.has("others") ? all : new Map<string, ScriptedPc>(), page = query.get("reader") ?? "";
-    const encoder = new TextEncoder(), ends: (() => void)[] = [], since = performance.now();
+    const encoder = new TextEncoder(), ends: (() => void)[] = [], since = performance.now(), { silences } = this;
     let end = (): void => {};
     return new Response(new ReadableStream<Uint8Array>({
       start: (stream) => {
-        const tell = (event: Event | Writing): void => stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        const tell = (event: Event | Writing): void => { if (silences === this.silences) stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`)); };
         let leaves: (() => void)[] = [];
         const look = (panes: Look["panes"]): void => {
           for (const leave of leaves) leave();
@@ -1135,7 +1139,7 @@ export class ScriptedPc {
         };
         this.#pages.set(page, look);
         ends.push(() => { look([]); if (this.#pages.get(page) === look) this.#pages.delete(page); });
-        const pulse = setInterval(() => { if (!this.hung) stream.enqueue(encoder.encode(":\n\n")); }, 1_000);
+        const pulse = setInterval(() => { if (!this.hung && silences === this.silences) stream.enqueue(encoder.encode(":\n\n")); }, 1_000);
         end = () => { clearInterval(pulse); for (const leave of ends) leave(); };
         ends.push(this.#listen({ tell, end: () => { end(); stream.close(); } }));
         for (const [id, pc] of behind) if (pc !== this) {

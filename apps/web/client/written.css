@@ -2,7 +2,8 @@
 @reference "./style.css";
 
 /* ── The chat ── */
-.scroller { overflow-anchor: none; }
+/* below the rows there is room for a line of small letters, also where those are large */
+.scroller { overflow-anchor: none; --room: max(1.25rem, 1.125rem * var(--ui) + .125rem); }
 .scroller, .composer { font-family: var(--font-chat, --theme(--font-sans)); }
 .scroller, .composer, .card { --ui: var(--chat-ui); }
 /* what is far off the screen costs nothing until it comes near; its last height is remembered */
@@ -12,7 +13,11 @@
 .row.ends { content-visibility: visible; }
 /* what has just come, or is measured now. All else about it is as if the browser looked after it, where one does, but for
    `style`: with that word Firefox (153 to 162) drew none of these rows where a chat was opened a second time, until somebody scrolled */
-@supports (content-visibility: auto) { .row.drawn:not(.ends) { content-visibility: visible; contain: layout paint; } }
+@supports (content-visibility: auto) { .row.drawn:not(.ends, .last) { content-visibility: visible; contain: layout paint; } }
+/* that a message is on its way or waits is said for a moment, and where it stands last in the room below it: nothing moves as that comes and goes */
+.row.last { content-visibility: visible; }
+.last .mine { position: relative; }
+.last .passing { position: absolute; top: calc(100% - .125rem); right: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* with a mouse the time and the copies of what it is on, with a finger those of what was tapped */
 .foot { opacity: 0; pointer-events: none; }
 .row[data-over] .foot, .foot:focus-within { opacity: 1; pointer-events: auto; }
@@ -24,6 +29,8 @@
 /* what somebody looked for is seen at once */
 .row[data-found] { border-radius: .5rem; animation: found 3s; }
 ::highlight(found) { background-color: var(--notice); color: var(--panel); }
+/* a command or a skill that somebody calls */
+::highlight(called) { background-color: var(--accent-soft); color: var(--strong); }
 @keyframes found { 0%, 60% { background: var(--accent-soft); box-shadow: 0 0 0 .5rem var(--accent-soft); } }
 /* with a finger it takes no room while nobody sees it. It stays in the box that scrolls (`relative`, chat.tsx): out of that the page would be as tall as the chat */
 @media (pointer: coarse) { .row:not([data-over]) .foot:not(:focus-within) { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); } }

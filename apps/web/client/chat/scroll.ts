@@ -21,6 +21,8 @@ const CLEAR = 40;
 const TURNS_MS = 1_000;
 /** By less no keyboard changes it. */
 const KEYBOARD = 100;
+/** So long after a finger is lifted its tap may still be on the way to what it was on. */
+const TAPS_MS = 300;
 /** So long after the PC answered older rows are read for the place that was left: later somebody reads at the end already. */
 const LEFT_MS = 5_000;
 
@@ -359,12 +361,13 @@ export function useReading(scroller: RefObject<HTMLElement | null>, content: Ref
   }, [scroller, content, hold, settle, put]);
 
   useEffect(() => {
-    let down = false;
-    const look = (): void => {
+    let down = false, lifted: ReturnType<typeof setTimeout> | undefined;
+    const look = (still = false): void => {
       const box = scroller.current, rows = content.current, chosen = getSelection(), now = down || !!document.activeElement?.closest("[data-holds]") || (!passed.current && !!rows && !!chosen && !chosen.isCollapsed && chosen.getRangeAt(0).intersectsNode(rows));
       if (!box || marking.current === now) return;
-      // what grew since the last look moves nothing
-      settle();
+      // what grew since the last look moves nothing. Where the box hangs what stands below that has not moved yet, and to make up for it would move
+      // it between the two ends of a quick tap, which then finds something else: under a finger that has just come down it stays as it is
+      if (still && HANGS) hold(false); else settle();
       marking.current = now;
       const from = follows.current;
       if (now) {
@@ -387,13 +390,26 @@ export function useReading(scroller: RefObject<HTMLElement | null>, content: Ref
       if (left.current) { settle(); hold(); }
       if (pointerType === "mouse" && button === 0) { down = true; anew(); }
     };
-    const release = (): void => { down = false; look(); };
+    const release = (): void => { clearTimeout(lifted); lifted = undefined; down = false; look(); };
     const heard = new AbortController(), { signal } = heard;
+    const lift = (): void => { lifted = setTimeout(release, TAPS_MS); };
+    // a finger that rests there may be about to read back, and nothing that comes in takes along what it is on. That it scrolls is no end of it,
+    // and its end is told to what it began on, also where that is gone by then
+    const touched = ({ target, touches }: TouchEvent): void => {
+      if (touches.length > 1 || !scroller.current?.contains(target as Node)) return;
+      clearTimeout(lifted);
+      lifted = undefined;
+      down = true;
+      look(true);
+      for (const over of ["touchend", "touchcancel"]) target!.addEventListener(over, lift, { once: true, signal });
+    };
     document.addEventListener("selectionchange", anew, { signal });
     document.addEventListener("pointerdown", press, { signal });
+    document.addEventListener("touchstart", touched, { signal, passive: true });
+    window.addEventListener("click", () => { if (lifted !== undefined) release(); }, { signal, capture: true });
     // a press that opens the menu of the browser may not be told to end
-    for (const over of ["pointerup", "pointercancel", "contextmenu"] as const) window.addEventListener(over, release, { signal });
-    return () => { heard.abort(); marking.current = false; };
+    for (const over of ["pointerup", "pointercancel", "contextmenu"] as const) window.addEventListener(over, ({ pointerType }) => { if (pointerType !== "touch" || over === "contextmenu") release(); }, { signal });
+    return () => { heard.abort(); clearTimeout(lifted); marking.current = false; };
   }, [scroller, content, hold, settle, toEnd]);
   const begin = useCallback((): void => {
     const place = key === null ? undefined : places.get(key), stands = place ? stand(place) : null;
@@ -604,10 +620,11 @@ function drawFrom(first: Element | null | undefined, room: number, above = false
   for (let row = first, left = room; row && left > 0; row = above ? row.previousElementSibling : row.nextElementSibling) { row.classList.add("drawn"); left -= (row as HTMLElement).offsetHeight; }
 }
 
-/** Back to the beginning of what was folded, where that has gone out above: once the chat has put its rows where they were. */
+/** Back to the beginning of what is being folded, where that has gone out above: once the chat has put its rows where they were. Whoever reads at the end stays there, and goes on with what comes. */
 export function upTo(folded: HTMLElement): void {
+  const box = folded.closest<HTMLElement>(".scroller");
+  if (!box || restIn(box) < AT_END) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    const box = folded.closest(".scroller");
-    if (box && folded.getBoundingClientRect().top < box.getBoundingClientRect().top) folded.scrollIntoView({ block: "start" });
+    if (folded.getBoundingClientRect().top < box.getBoundingClientRect().top) folded.scrollIntoView({ block: "start" });
   }));
 }

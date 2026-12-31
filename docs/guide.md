@@ -270,7 +270,7 @@ once, when that work's turn ends.
 
 | | |
 | --- | --- |
-| **Read the conversation** | Prompts and Markdown answers (links, code blocks, tables). Each turn's commands, edits and progress are folded into one **Worked** row. Copy an answer as Markdown or plain text. A picture opens in a full-screen viewer to zoom, pan, copy or download. |
+| **Read the conversation** | Prompts and Markdown answers (links, code blocks, tables). Each turn's commands, edits and progress are folded into one **Worked** row. Copy an answer as Markdown or plain text. In a wide window a line beside the chat for each of your messages shows where you are and leads there. A picture opens in a full-screen viewer to zoom, pan, copy or download. |
 | **Follow the plan** | A supported todo-tool call folds into the turn's **Worked** row like any tool. While the agent works, **Plan** at the message box says how many steps are done, and opened, lists them all. |
 | **Drop into the real terminal** | libghostty on the live pane: full-screen TUIs, raw keys and herdr's scrollback, shared with your own herdr TUI. Drag to select and it is copied on release, unless herdr's `[ui] copy_on_select` is off; Ctrl+C copies a selection instead of interrupting. In an OpenCode pane hold Shift (Option on a Mac) to select in Ovis rather than in OpenCode. **Quote in message**, shown while text is selected, adds the selection to that pane's chat draft. |
 | **Type a password** | When the last visible line is a familiar password, SSH passphrase or PIN request, both views show a **Password or PIN** field. It hides what you type, sends it straight to the terminal with Enter, and never keeps it in the message queue, drafts or chat history. **Cancel** sends Ctrl+C. It knows a narrow list of English prompts. |
@@ -1138,8 +1138,8 @@ See [Access and safety](#access-and-safety) for who can connect to the app.
 Full chat history needs the agent's own session file. Check that the agent runs in a herdr pane on this PC (or on an added PC) and has already written its first message. Agents without a native reader always get the terminal-text view, and the Terminal view always works.
 
 You can switch to **Chat** without setting up a Codex status line or entering a session ID.
-If Ovis cannot identify the saved conversation, Chat shows the questions and replies it can recognize in the pane's recent terminal output.
-This view can miss older messages, formatting, and tool output. Choose **Open Terminal** to check the active conversation before sending.
+If Ovis cannot identify the saved conversation, Chat shows the text of the pane's terminal, and a line above it says why.
+This view can miss older messages, formatting, and tool output. Choose **See the terminal** in that line to check the active conversation before sending.
 Chat switches back to the saved conversation automatically when Ovis can identify it.
 
 Codex chooses its own background server by default. Several panes can share it. **Earlier sessions** keeps the original `codex resume` command.

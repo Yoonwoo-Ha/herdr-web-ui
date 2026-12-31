@@ -262,12 +262,12 @@ const askedAt = ({ what, made }: Sent): number => what.kind === "answer" ? what.
 type Message = Extract<Sent["what"], { kind: "message" }>;
 const row = (sent: Sent): SentRow => ({ kind: "sent", id: sent.request, sent });
 
-/** Claude's record has a blank after the `!` of a command for the shell. */
-const words = (text: string): string => text.replace(/\s+/g, " ").trim().replace(/^! ?/, "! ");
+/** Claude's record has a blank after the `!` of a command for the shell, and Antigravity's none of the icons that a font brings along, as those of a prompt. */
+const words = (text: string): string => text.replace(/\p{Co}/gu, "").replace(/\s+/g, " ").trim().replace(/^! ?/, "! ");
 
 /** What stands in a chat for an agent of which no record is found: it is no conversation yet. */
 const SCREEN = "terminal";
-type Of = Pick<ChatView, "conversation" | "entries" | "queue" | "gone">;
+type Of = Pick<ChatView, "conversation" | "entries" | "queue" | "gone" | "ahead">;
 /** By its request, what a message sent from here is now: the entry it is, or which one of those that wait in the agent's own queue. */
 export type Places = ReadonlyMap<string, string | number>;
 
@@ -284,10 +284,14 @@ function placeOf({ after }: Message, { entries, gone }: Of): number | null | und
   return before === null ? 0 : entries.findIndex(({ id }) => id === before) + 1 || null;
 }
 
-/** What came after it was written; nothing where that place is not here. */
+/**
+ * What came after it was written; nothing where that place is not here. Between that place and this message somebody else may have said
+ * the same, which was not read here yet: that is older by the clock of the PC. This device's own may be set once meanwhile, shortly
+ * before the message or after it: by the one that is further ahead of the PC's nothing is taken for older that may be the message.
+ */
 function sinceIn({ made }: Sent, what: Message, view: Of): readonly Entry[] {
-  const place = placeOf(what, view);
-  return place === undefined ? view.entries.filter(({ at }) => (at ?? Infinity) > made - CLOCKS_MS) : place === null ? [] : view.entries.slice(place);
+  const place = placeOf(what, view), since = made - (what.ahead === undefined || view.ahead === undefined ? CLOCKS_MS : Math.max(what.ahead, view.ahead) + SECOND_MS);
+  return place === null ? [] : view.entries.slice(place).filter(({ at }) => (at ?? Infinity) > since);
 }
 
 /** What `Sent.entry` calls an entry. */
@@ -339,6 +343,9 @@ export function found(sent: readonly Sent[], view: Of): Map<string, string | num
 const UNWRITTEN = /^\s*(?:\/[^\s/]*(?:\s|$)|[!<]|\$\$?\s|[.c]\s*$)/;
 export const isUnwritten = ({ what }: Sent): boolean => what.kind === "message" && UNWRITTEN.test(what.text);
 
+/** Whether it may call a command or a skill, so that the names of the agent's own are asked for (called.ts). */
+export const mayCall = (text: string): boolean => /(?:^|[^\w/.:~$@#\\-])[/$]\S/.test(text);
+
 /** By what they are here, the words of the messages from here. */
 const ownIn = (sent: readonly Sent[], has: Places): Map<string | number | undefined, string> => new Map(sent.flatMap(({ request, what, entry = has.get(request) }) => what.kind === "message" ? [[entry, words(what.text)] as const] : []));
 
@@ -365,6 +372,15 @@ export function isMissing({ request, what, state, entry, settled }: Sent, view: 
     return said.type !== "user" || (what.begun ? !holds(words(said.text)) : other !== undefined && (words(said.text) === other || !holds(words(said.text))));
   });
 }
+
+/** The beginning of what a person wrote in it, without the files that went along. */
+export function wroteIn(row: Row): string {
+  const text = row.kind === "sent" && row.sent.what.kind === "message" ? row.sent.what.text : row.kind === "entry" && "text" in row.entry ? attachedIn(row.entry.text.slice(0, 2_000), () => false).words : "";
+  return text.slice(0, 400).replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+/** Whether that is told of it: not while anything waits in the agent's own queue, as this may be it. */
+export const neverCame = (item: Sent, view: ChatView, sent: readonly Sent[], has: Places): boolean => !view.waits && isMissing(item, view, sent, has);
 
 /** Whether it stands further up than what is here, or in another conversation: nothing here tells what became of it. */
 const isEarlier = (item: Sent, what: Message, view: ChatView): boolean => view.from === "record" && view.entries.length > 0
@@ -409,16 +425,32 @@ const TOLD_ELSEWHERE = /^\s*\/(?:compact|compress|clear|new)\b/i;
 /** So long it is said of a command that its answer is in the terminal. */
 const SILENT_FOR_MS = 10 * 60_000;
 /**
- * What was delivered and is over, though the record never had it, as `/model`: the agent has rested since, or has no
- * record; not one that `isMissing`, or may stand further up, or opened a view that may be there still, or whose output is here. A command also
+ * What was delivered and is over, though the record never had it, as `/model`: the agent has rested since with nothing in its
+ * queue, or has no record; not one that `isMissing`, or may stand further up, or opened a view that may be there still, or whose output is here. A command also
  * where the agent came to something that was sent after it. And what was missing, once it `isJoined` to something else.
  */
 export function spent(sent: readonly Sent[], view: ChatView, resting: boolean, now = Date.now()): Set<string> {
   const has = found(sent, view), opened = openedIn(sent, now), carried = printedBy(sent, view, has), last = sent.findLastIndex(({ request, entry }) => entry !== undefined || typeof has.get(request) === "string");
   const isOver = (item: Sent, at: number): boolean => item.what.kind === "message" && item.entry === undefined && !has.has(item.request)
     && !carried.get(item.request) && !(carried.has(item.request) && now - item.settled! < SILENT_FOR_MS) && (item.state === "missing" ? isJoined(item, view, sent, has) : item.state === "delivered"
-    && (((resting || view.from !== "record") && now - item.settled! > GONE_MS && item !== opened && !isAbove(item, view, now) && !isMissing(item, view, sent, has) && !isUnheard(item, view)) || (at < last && isUnwritten(item))));
+    && (((resting || view.from !== "record") && !view.waits && now - item.settled! > GONE_MS && item !== opened && !isAbove(item, view, now) && !isMissing(item, view, sent, has) && !isUnheard(item, view)) || (at < last && isUnwritten(item))));
   return new Set(sent.filter(isOver).map(({ request }) => request));
+}
+
+/** So long after it was delivered nothing is said of the reply to a message, as most are told as working by then, and so long at most one is awaited. */
+const SLOW_MS = 2_000, AWAITED_MS = 60_000;
+/**
+ * From when and until when a chat says that the reply is awaited to a message from here, with which the record ends, while its agent is
+ * told to rest: of Hermes nothing tells for some seconds that it works. null where nobody can tell that one will come: a command may have
+ * none, and an agent that was at work after it had the message, last at `worked`, may have been stopped.
+ */
+export function awaited(sent: readonly Sent[], view: ChatView, has: Places, worked = 0): { from: number; until: number } | null {
+  const last = view.from === "record" && !view.writing ? lastTold(view.entries) : undefined;
+  if (last?.type !== "user") return null;
+  const name = nameIn(view)(last), item = sent.find(({ request, entry = has.get(request) }) => entry === name);
+  if (!item || isUnwritten(item)) return null;
+  const since = item.settled ?? item.made;
+  return worked >= since ? null : { from: since + SLOW_MS, until: since + AWAITED_MS };
 }
 
 /** The command that makes a conversation shorter. */
@@ -438,8 +470,8 @@ export function aboveOf(sent: readonly Sent[], view: Of, has: Places): Map<strin
 }
 
 const sinceOf = (entries: readonly Entry[]): number => entries.find(({ at }) => at !== null)?.at ?? Infinity;
-/** The clocks of two devices differ by less. */
-const CLOCKS_MS = 10 * 60_000;
+/** The clocks of two devices differ by less, where nobody has told by how much; and many a record has whole seconds. */
+const CLOCKS_MS = 10 * 60_000, SECOND_MS = 1_000;
 /** So many entries are read by themselves from where somebody last went, for the place where they left, or for what was sent further up. */
 export const MANY = 400;
 /** Whether it went just now, and what it comes after, as its PC told, is not here yet. That of one that was written before all that is here stands further up. */

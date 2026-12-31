@@ -65,13 +65,13 @@ const SIGNS: Readonly<Record<State, [LucideIcon, string]>> = {
 };
 
 /** How far the plan is and how many run in the background, and beside it how many pages were put on the web and how much was asked beside the conversation, for who wants to know. A press shows all of it. `seen`: this chat is on the screen. `live`: its PC is there. */
-export function Going({ address, pane, seen, live }: { address: string; pane: Pane; seen: boolean; live: boolean }) {
+export function Going({ address, pane, seen, live, watch = false }: { address: string; pane: Pane; seen: boolean; live: boolean; /** This device may only look. */ watch?: boolean }) {
   const its = encodeURIComponent(pane.id), [open, setOpen] = useState(false), [reads, setReads] = useState(false);
   const at = `${address}/v1/panes/${its}`, [work, again] = useWork(at, pane, useShown() && seen && live, open, reads);
   const { tasks, plan, pages = [], goal, spent: long } = work ?? { tasks: [], plan: [] }, handed = settings.handed && work?.handed || [], some = tasks.length + plan.length + handed.length > 0 || goal !== undefined;
   const listed = settings.artifacts && pages.length > 0, sides = settings.sides && pane.agent?.id === "omp" ? work?.sides : undefined, total = long && long.worked > 0 && totalOf(long);
   return <>
-    {some && <Beside {...{ tasks, plan, goal, handed, at, again }} spent={long} paneAt={(id) => `${HOME}${address}/pane/${encodeURIComponent(id)}`} pane={pane} seen={seen} tight={listed || sides !== undefined} talkOf={(task) => `${HOME}${address}/pane/${its}/helper/${encodeURIComponent(task)}`} onOpen={setOpen} />}
+    {some && <Beside {...{ tasks, plan, goal, handed, at, again, watch }} spent={long} paneAt={(id) => `${HOME}${address}/pane/${encodeURIComponent(id)}`} pane={pane} seen={seen} tight={listed || sides !== undefined} talkOf={(task) => `${HOME}${address}/pane/${its}/helper/${encodeURIComponent(task)}`} onOpen={setOpen} />}
     {listed && <Chip label={more.pages} says={more.pagesOf(pages.length)} look={`text-dim hover:bg-hover ${some ? "@max-[17.5rem]:hidden" : ""}`} seen={seen} inside={(ref) => <Pages ref={ref} pages={pages} total={!some && total} />}>
       <AppWindow size={14} className="flex-none" /><span><span className="@min-[28rem]:hidden">{pages.length}</span><span className="hidden @min-[28rem]:inline">{more.pagesOf(pages.length)}</span></span></Chip>}
     {sides && <Chip label={more.sides} says={more.sidesOf(sides.sides.length)} look={`text-dim hover:bg-hover ${some ? "@max-[17.5rem]:hidden" : ""}`} seen={seen} onOpen={setReads} inside={(ref) => <Asked ref={ref} {...sides} />}>
@@ -79,7 +79,7 @@ export function Going({ address, pane, seen, live }: { address: string; pane: Pa
   </>;
 }
 
-type What = Pick<Work, "tasks" | "plan" | "goal" | "spent"> & { handed: readonly Handed[]; /** The address of the pane at its PC, where one is taken back. */ at: string; again: () => void; paneAt: (pane: string) => string };
+type What = Pick<Work, "tasks" | "plan" | "goal" | "spent"> & { handed: readonly Handed[]; /** The address of the pane at its PC, where one is taken back. */ at: string; again: () => void; watch: boolean; paneAt: (pane: string) => string };
 /** `tight`: another one stands beside it, and the name of the model has its place too. */
 function Beside({ pane, seen, tight, talkOf, onOpen, ...what }: What & { pane: Pane; seen: boolean; tight: boolean; talkOf: TalkOf; onOpen: (open: boolean) => void }) {
   const { tasks, plan, goal, handed } = what, gave = handed.filter(isOpen).length, hands = handed.length > 0 && more.handedMany(gave, handed.length - gave);
@@ -97,7 +97,7 @@ function Beside({ pane, seen, tight, talkOf, onOpen, ...what }: What & { pane: P
   </Chip>;
 }
 
-/** A chip in the row of the box, whose press opens what is `inside`: over the box, or from below in a narrow window. */
+/** A chip in the row of the box, or of what stands in its place for who may only look, whose press opens what is `inside`: over that, or from below in a narrow window. */
 function Chip({ label, says, look, seen, onOpen, inside, children }: { label: string; says: string; look: string; seen: boolean; onOpen?: (open: boolean) => void; inside: (list: Ref<HTMLDivElement>, close: () => void) => ReactNode; children: ReactNode }) {
   const narrow = useNarrow(), [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!seen) setOpen(false); }, [seen]);
@@ -109,7 +109,7 @@ function Chip({ label, says, look, seen, onOpen, inside, children }: { label: st
     <Popover.Root open={open && !narrow} onOpenChange={setOpen}>
       <Popover.Trigger ref={button} aria-label={says} title={says} className={`relative flex h-8.5 flex-none items-center gap-1.5 rounded-full px-2.5 text-xs tabular-nums touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.25 ${look}`}>{children}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner anchor={() => button.current?.closest("form") ?? null} side="top" align="start" sideOffset={8} collisionPadding={8} className="z-10">
+        <Popover.Positioner anchor={() => button.current?.closest("form, footer") ?? null} side="top" align="start" sideOffset={8} collisionPadding={8} className="z-10">
           <Popover.Popup initialFocus={list} aria-label={label} className="flex max-h-[min(var(--available-height),26rem)] w-(--anchor-width) flex-col overflow-hidden rounded-lg border border-hair-strong bg-pop text-text shadow-menu outline-none">{inside(list, close)}</Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -120,7 +120,7 @@ function Chip({ label, says, look, seen, onOpen, inside, children }: { label: st
 
 const HEAD = "flex items-baseline gap-2 px-2 pt-2 pb-1 text-xs font-medium text-dim", LIST = "min-h-0 overflow-y-auto overscroll-contain p-1 outline-none max-wide:px-2 max-wide:pb-4 [scrollbar-width:thin]";
 
-function All({ ref, tasks, plan, goal, handed, spent: long, at, again, paneAt, done, talkOf, close }: What & { ref: Ref<HTMLDivElement>; done: number; talkOf: TalkOf; close: () => void }) {
+function All({ ref, tasks, plan, goal, handed, spent: long, at, again, watch, paneAt, done, talkOf, close }: What & { ref: Ref<HTMLDivElement>; done: number; talkOf: TalkOf; close: () => void }) {
   const run = tasks.filter(goesOn), ended = tasks.filter((task) => !goesOn(task)), failed = ended.filter(({ state }) => state === "failed" || state === "lost").length;
   const talk = ({ id, talks }: Task) => talks && { href: talkOf(id), close };
   const [unfolded, unfold] = useState(run.length + plan.length + handed.length === 0 && !goal), Fold = unfolded ? ChevronDown : ChevronRight;
@@ -145,7 +145,7 @@ function All({ ref, tasks, plan, goal, handed, spent: long, at, again, paneAt, d
       </section>}
       {handed.length > 0 && <section aria-label={more.handed} className={tasks.length + plan.length > 0 || goal ? "mt-1 border-t border-hair" : ""}>
         <h3 className={HEAD}>{more.handed}</h3>
-        <ul>{handed.map((task) => <Hand key={task.id} task={task} at={at} again={again} href={paneAt(task.pane)} close={close} />)}</ul>
+        <ul>{handed.map((task) => <Hand key={task.id} task={task} at={at} again={again} watch={watch} href={paneAt(task.pane)} close={close} />)}</ul>
       </section>}
       {long && long.worked > 0 && <Total>{totalOf(long)}</Total>}
     </div>
@@ -162,7 +162,7 @@ function Row({ title, state, began, ended, step, kind, model, tokens, talk }: Pi
 }
 
 /** A press opens the other pane, and one that was given away here can be taken back until it is over. */
-function Hand({ task: { id, out, agent, title, state, began, ended }, at, again, href, close }: { task: Handed; at: string; again: () => void; href: string; close: () => void }) {
+function Hand({ task: { id, out, agent, title, state, began, ended }, at, again, watch, href, close }: { task: Handed; at: string; again: () => void; watch: boolean; href: string; close: () => void }) {
   const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), name = agent ? shortOf(agent) : more.anAgent;
   const [Sign, tint] = SIGNS[state === "sent" || state === "asks" ? "runs" : state === "released" || state === "ended" ? "unknown" : state];
   const takeBack = async (): Promise<void> => {
@@ -175,7 +175,7 @@ function Hand({ task: { id, out, agent, title, state, began, ended }, at, again,
   return <li data-state={state} className="flex items-center"><a href={href} className="flex min-w-0 flex-1 gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11" onClick={close}><Sign size={14} className={`mt-0.75 flex-none ${tint}`} aria-hidden />
     <span className="flex min-w-0 flex-1 flex-col text-sm"><span className="wrap-anywhere">{title}</span><span className="text-xs text-dim tabular-nums">{(out ? more.handedTo : more.handedBy)(name)} · {more.handedIs[state]}{ended !== null && <> · {spent(ended - began)}</>}</span>
       {failed && <span className="text-xs text-blocked" role="alert">{more.notTakenBack}</span>}</span><ChevronRight size={14} className="flex-none self-center text-dim" aria-hidden /></a>
-    {out && ended === null && <button type="button" className="grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-text disabled:opacity-50 touch:size-11" disabled={busy} aria-label={`${more.takeBack}: ${title}`} title={more.takeBack} onClick={() => void takeBack()}><X size={14} /></button>}</li>;
+    {out && ended === null && !watch && <button type="button" className="grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-text disabled:opacity-50 touch:size-11" disabled={busy} aria-label={`${more.takeBack}: ${title}`} title={more.takeBack} onClick={() => void takeBack()}><X size={14} /></button>}</li>;
 }
 
 /** At the foot of a list. */

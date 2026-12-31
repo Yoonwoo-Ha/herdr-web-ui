@@ -1,8 +1,9 @@
 import { Check, Copy } from "lucide-react";
 import type { Token, Tokens } from "marked";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { language, t } from "../words.ts";
 import { copy } from "../copy.ts";
+import { Rests } from "../parts.tsx";
 import { chartOf } from "./charts.ts";
 import { isBreak, plain } from "./markdown.tsx";
 import { more } from "./more-words.ts";
@@ -10,8 +11,8 @@ import { isLined } from "./paths.ts";
 
 /** What stands under an answer, or beside a message of one's own: its time, and copies of it as it was written and as plain words. */
 export function Foot({ text, at, own }: { text: string; at: number | null; own?: boolean }) {
-  const [failed, setFailed] = useState(false), done = (ok: boolean): void => setFailed(!ok);
-  const time = at !== null && <time className="tabular-nums" dateTime={new Date(at).toISOString()} title={said(at, { dateStyle: "full", timeStyle: "medium" })}>{timeOf(at)}</time>;
+  const [failed, setFailed] = useState(false), done = (ok: boolean): void => setFailed(!ok), told = useAged(() => at === null ? "" : timeOf(at));
+  const time = at !== null && <time className="tabular-nums" dateTime={new Date(at).toISOString()} title={said(at, { dateStyle: "full", timeStyle: "medium" })}>{told}</time>;
   const ONLY_MOUSE = "touch:hidden", ONLY_TOUCH = "hidden touch:inline";
   return <>
     {own ? <>{time}{text && <Take label={more.copyMessage} words={() => text} done={done} />}</> : <>
@@ -53,6 +54,22 @@ function said(at: number, how: Intl.DateTimeFormatOptions): string {
   sayers.set(kind, sayer);
   return sayer.format(at - new Date(at).getTimezoneOffset() * 60_000);
 }
+
+/** Whose words grow old: one clock for all of them, however many stand in a chat, and a look at it as somebody comes back to the page. */
+const aging = new Set<() => void>(), AGES_MS = 30_000;
+const age = (): void => { for (const grows of aging) grows(); };
+let clock: ReturnType<typeof setInterval> | undefined;
+function ages(changed: () => void): () => void {
+  if (aging.size === 0) { clock = setInterval(age, AGES_MS); document.addEventListener("visibilitychange", age); }
+  aging.add(changed);
+  return () => {
+    aging.delete(changed);
+    if (aging.size === 0) { clearInterval(clock); document.removeEventListener("visibilitychange", age); }
+  };
+}
+const never = (): (() => void) => () => {};
+/** What is said of a time, for as long as somebody can see it: `14:05` is yesterday's once that day is over. */
+export const useAged = (says: () => string): string => useSyncExternalStore(useContext(Rests) ? never : ages, says);
 
 const DAY = 86_400_000;
 /** `14:05`, `yesterday at 14:05`, `12/3 14:05`. */

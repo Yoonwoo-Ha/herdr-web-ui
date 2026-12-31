@@ -25,7 +25,7 @@ import { Folded, NoteRow, Tries } from "./notes.tsx";
 import { Answer, keepLast, useOpened } from "./left-open.ts";
 import { sharedEnds } from "./paths.ts";
 import type { ChatReader } from "./reader.ts";
-import type { Row, UnreadRow } from "./rows.ts";
+import { mayCall, type Row, type UnreadRow } from "./rows.ts";
 import { upTo } from "./scroll.ts";
 import { toolsOf, type TurnRow } from "./turns.ts";
 
@@ -105,6 +105,10 @@ function Foot(what: { text: string; at: number | null; own?: boolean }) {
   return <div className={`foot flex flex-none items-center text-xs text-dim ${what.own ? "min-h-5 gap-1" : "mt-2 min-h-6 gap-2 touch:gap-0"}`}>{part && <part.Foot {...what} />}</div>;
 }
 
+/** Where the PC tells the commands and skills of the pane's agent, which stand out in what somebody said; null where nobody asks. */
+export const NamesAt = createContext<string | null>(null);
+const useCalled = later(() => import("./called.ts"));
+
 /** So long a message of one's own is shown by its beginning. */
 const LONG_LINES = 12, LONG_SIGNS = 900;
 /** A person's words, read as an agent's are. */
@@ -122,6 +126,8 @@ function Said({ text }: { text: string }) {
     sizes.observe(box);
     return () => sizes.disconnect();
   }, [long, open, text]);
+  const names = useContext(NamesAt), calls = names !== null && mayCall(text), called = useCalled(calls);
+  useLayoutEffect(() => calls ? called?.mark(words.current!, names) : undefined, [called, calls, names, text]);
   const fold = (): void => { setOpen(!open); if (open) upTo(words.current!); };
   return <>
     <div ref={words} className={`says ${long && !open ? `-ml-4 max-h-[calc(12*1.65*var(--chat-size))] overflow-hidden pl-4 ${cut ? "[-webkit-mask-image:linear-gradient(#000_calc(100%-1.65*var(--chat-size)),transparent)] [mask-image:linear-gradient(#000_calc(100%-1.65*var(--chat-size)),transparent)]" : ""}` : ""}`}><Own.Provider value><Markdown text={text} /></Own.Provider></div>
@@ -368,7 +374,7 @@ function Went({ act, ...news }: News & { act: Acts }) {
   const { sent, slow, held, silent } = news, missing = sent.state === "missing", expired = sent.state === "expired", sending = slow && sent.state === "sending", far = sending ? sent.far : undefined, said = newsOf(news);
   // once it is their turn words alone may be with the PC, and those with files are not before all of these are
   const stays = sending && !sent.went && (!sent.turn || (sent.what.kind === "message" && sent.what.files.length > 0));
-  return <p className={`text-right text-xs not-empty:mt-1 ${isTrouble(sent) ? "text-blocked" : "text-dim"}`} role="status">{said}{far !== undefined && <span aria-hidden="true"> {far} %</span>}{sent.draft?.trim() && <q className="block max-h-24 overflow-y-auto break-words text-text">{sent.draft}</q>}
+  return <p className={`text-right text-xs not-empty:mt-1 ${isTrouble(sent) ? "text-blocked" : "text-dim"} ${!stays && !silent && !sent.opened && (sent.state === "sending" || sent.state === "delivered") ? "passing" : ""}`} role="status">{said}{far !== undefined && <span aria-hidden="true"> {far} %</span>}{sent.draft?.trim() && <q className="block max-h-24 overflow-y-auto break-words text-text">{sent.draft}</q>}
     {(sent.state === "refused" || (expired && !sent.unsure)) && act.again && <>{sent.waits !== "before" && <button type="button" className={DO} onClick={() => act.again!(sent)}>{sent.draft === undefined ? (expired ? t.send : t.tryAgain) : t.clearAndSend}</button>}<button type="button" className={DO} onClick={() => act.edit(sent)}>{t.edit}</button></>}
     {(missing || (expired && sent.unsure)) && act.again && <button type="button" className={DO} onClick={() => act.edit(sent)}>{t.edit}</button>}
     {(sent.opened || silent || missing || (expired && sent.unsure) || (sent.state === "refused" && (sent.why === "draft" || sent.why === "no_input"))) && <span className="[&>a]:inline-flex [&>a]:min-h-8.5 [&>a]:items-center [&>a]:px-2 [&>a]:font-medium touch:[&>a]:min-h-11">{act.terminal}</span>}

@@ -148,8 +148,10 @@ function place(lines: readonly string[]): { from: number; end: number; more: boo
 }
 
 const KEYS = /^ *(?:Keyboard: |↑\/↓ Navigate\b|enter Submit\b)/;
-/** What its status row says at the left. A narrow pane cuts that. */
-const isHint = (words = ""): boolean => words.length > 6 && ["? for shortcuts", "esc to cancel", "Press up to edit queued messages"].some((hint) => hint.startsWith(words));
+/** What its status row says at the left while it keeps messages. */
+const KEEPS = "Press up to edit queued messages";
+/** Whether it says one of these there. A narrow pane cuts that. */
+const isHint = (words = "", hints = ["? for shortcuts", "esc to cancel", KEEPS]): boolean => { const begins = words.replace(/(?:…|\.{3})$/, ""); return begins.length > 6 && hints.some((hint) => hint.startsWith(begins)); };
 /**
  * What its own status row says at the right. That row stands under its line, or under the keys of what lies over that, and nowhere
  * else: the same words in a dialog, in what a command printed or in a status line of the person's own are none of it.
@@ -206,6 +208,17 @@ export function activity(screen: Screen): { working: boolean; count?: number } |
     return over.slice(over.lastIndexOf("⎿")).replace(/\s+/g, "") === STOPPED ? { working: false } : null;
   }
   return { working: !hint.startsWith("?"), count: Number(/ · (\d+) task\(s\) · \/tasks\b/.exec(hint)?.[1] ?? 0) };
+}
+
+/**
+ * How many messages it keeps for after its turn, or until what it started is over: each has a row right over its line, and the
+ * last one says how to have them read now. Where anything else stands between, its status row says that there are some.
+ */
+export function queued(screen: Screen): number {
+  const lines = linesOf(screen), at = place(lines), over = at ? lines.slice(0, at.from - 1) : [];
+  const rows = /^▸ .*\(alt\+m to send immediately\)$/.test(over.at(-1) ?? "") ? over.length - 1 - over.findLastIndex((line) => !line.startsWith("▸ ")) : 0;
+  const hint = lines.slice(lines.findLastIndex((line) => RULE.test(line)) + 1).find(Boolean)?.trim() ?? "";
+  return rows || Number(at !== null && (hint.startsWith(KEEPS) || isHint(hint.split(/ {2,}/)[0], [KEEPS])));
 }
 
 /** All that somebody typed into its line; null where that is not on the screen. */

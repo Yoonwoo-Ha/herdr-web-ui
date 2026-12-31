@@ -271,7 +271,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     try {
       if (!entry) {
         const from = { conversation, before, after, once: asked.has("once") }, read = helper === undefined ? await chats.read(pane, from) : await chats.helper(pane, helper, from);
-        return read ? Response.json(read satisfies Chat) : failure(404, "not_found", `The agent of ${pane} has no such helper, or is in another conversation`);
+        return read ? Response.json({ ...read, clock: Date.now() } satisfies Chat) : failure(404, "not_found", `The agent of ${pane} has no such helper, or is in another conversation`);
       }
       const detail = await chats.detail(pane, conversation ?? "", entry, helper);
       if (detail) return Response.json(detail satisfies Detail);

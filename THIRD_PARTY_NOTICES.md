@@ -325,7 +325,8 @@ carried along by app.ovis.sh and the phone apps, for PCs that still run it.
   `src/components/useSendTimings.ts`, `src/components/useShownConversation.ts` <-
   `apps/web/src/components/chat/timelineScrollAnchoring.ts`,
   `apps/web/src/components/chat/MessagesTimeline.tsx`
-- `src/lib/chatMinimap.ts`, `src/components/ChatMinimap.tsx` <-
+- `src/lib/chatMinimap.ts`, `src/components/ChatMinimap.tsx`, `apps/web/client/chat/map.tsx`,
+  `apps/web/client/chat/ticks.ts` <-
   `apps/web/src/components/chat/MessagesTimeline.logic.ts`,
   `apps/web/src/components/chat/timelineMinimapItems.ts`
 - `src/lib/userMessageFold.ts`, `src/components/ChatTurn.tsx` <-

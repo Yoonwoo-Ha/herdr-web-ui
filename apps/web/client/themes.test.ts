@@ -104,6 +104,11 @@ it("reads the words that were found on their mark, in every theme", () => {
   expect(themes.filter(({ colours }) => apart(parts(colours.get(ground!)!), parts(colours.get(words!)!)) < 4.5).map(({ of }) => of)).toEqual([]);
 });
 
+it("reads what a message calls on its mark, in every theme", () => {
+  const [, ground, words] = /\n::highlight\(called\) \{ background-color: var\(--([\w-]+)\); color: var\(--([\w-]+)\); \}/.exec(styles)!;
+  expect(themes.filter(({ colours }) => apart(over(colours.get(ground!)!, over(colours.get("bubble")!, parts(colours.get("panel")!))), parts(colours.get(words!)!)) < 4.5).map(({ of }) => of)).toEqual([]);
+});
+
 it("has a colour for the names of files that is read wherever an answer or a message names one, in every theme", () => {
   const hard = themes.flatMap(({ of, isLight, colours }) => [...places(colours, isLight).map(([place, ground]) => [place, ground] as const), ["the head of a table", parts(colours.get("well")!)] as const]
     .map(([place, ground]) => [`${of} ${place}`, apart(parts(colours.get("file")!), ground)] as const).filter(([, found]) => found < 4.5));

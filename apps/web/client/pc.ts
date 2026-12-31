@@ -31,6 +31,8 @@ export interface PcView extends Pick<OtherPc, "server" | "way" | "update" | "bri
   seen: number | null;
   /** This device may only look: the PC takes no answer and no message from it. */
   watch: boolean;
+  /** Since when it speaks over the line that there is now: one that fell silent is replaced without a cut. */
+  line?: number | undefined;
 }
 
 /** What is kept of a PC between two visits. */
@@ -188,7 +190,7 @@ export class PcConnection {
     this.#told.set(address, entities);
     clearTimeout(this.#brief.get(address));
     this.#brief.delete(address);
-    this.#show(address, { connection: "live", brief: false, entities: without(entities, closed ?? NONE), seen: Date.now(), ...data.type === "all" && { watch: data.watch ?? false } });
+    this.#show(address, { connection: "live", brief: false, entities: without(entities, closed ?? NONE), seen: Date.now(), ...data.type === "all" && { watch: data.watch ?? false, line: Date.now() } });
   }
 }
 

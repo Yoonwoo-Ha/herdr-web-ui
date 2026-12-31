@@ -118,7 +118,7 @@ it("does not sum up a turn whose beginning is not here", () => {
 const viewOf = (entries: Entry[], more: Partial<ChatView> = {}): ChatView => ({ from: "record", conversation: "a", entries, before: null, after: null, ...more }) as ChatView;
 
 it("shows what was sent until the record has it, and not where another conversation has it", () => {
-  const sent = (request: string, conversation: string, after: string, state = "delivered"): Sent => ({ request, state, settled: Date.now(), what: { kind: "message", text: "Go on", files: [], conversation, after } }) as unknown as Sent;
+  const sent = (request: string, conversation: string, after: string, state = "delivered"): Sent => ({ request, state, made: 1, settled: Date.now(), what: { kind: "message", text: "Go on", files: [], conversation, after } }) as unknown as Sent;
   const all = [sent("old", "a", "a9"), sent("new", "b", "b1")], here = [entry("b1", 1, { type: "text" })];
   const left = (sent: Sent[], entries: Entry[]): string[] => shown(sent, viewOf(entries, { conversation: "b" }), false).map(({ request }) => request);
   expect(left(all, here)).toEqual(["new"]);

@@ -18,7 +18,7 @@ export interface Sent {
     | { kind: "answer"; conversation?: string | undefined; question: Question; options: string[]; text: string | null }
     /** `after`: the newest entry of the chat when it was written, or of one that was not here yet, when it was typed, as its PC tells. Its own entry comes later than that one. */
     /** `over`: the words in the line of the terminal that this one takes the place of. */
-    | { kind: "message"; text: string; files: Attached[]; conversation: string | null; after: string | null; over?: string | undefined; /** The agent was started with it: its record says whether it heard it. */ begun?: true | undefined; /** That of its PC as it was written. */ run?: string | undefined };
+    | { kind: "message"; text: string; files: Attached[]; conversation: string | null; after: string | null; /** By so much this device's clock was ahead of its PC's, as that was told last. */ ahead?: number | undefined; over?: string | undefined; /** The agent was started with it: its record says whether it heard it. */ begun?: true | undefined; /** That of its PC as it was written. */ run?: string | undefined };
   /** `waiting`: for a connection. `expired`: found none in time and is not sent by itself. `missing`: a message that was delivered, and that the record goes on without. The others are the PC's words. */
   state: "sending" | "waiting" | "expired" | "missing" | "delivered" | "gone" | "refused" | "unclear";
   /** It may have arrived already, though no answer to it did: a connection can end between the two. */
