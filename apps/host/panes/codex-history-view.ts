@@ -164,7 +164,7 @@ export async function codexDisplayedThread(paneId: string, pid: number) {
     if (!now) return now === null && isHere(current) && await codexStays(current, first);
     return now.pid === first.pid && now.birth === first.birth && (now.path && first.path ? now.path === first.path : now.item === first.item);
   };
-  return first.path ? { record: first.path, check } : { names: (record: string) => namesRollout(first.item, record), check };
+  return first.path ? { record: first.path, listed: first.listed!, check } : { names: (record: string) => namesRollout(first.item, record), check };
 }
 
 /** Keep this fallback out of paneTranscript, which selects files for prompts and command outcomes. */

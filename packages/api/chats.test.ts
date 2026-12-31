@@ -139,6 +139,30 @@ const sharing = (terminal: string, selected: () => string | false | null | undef
   },
 } as unknown as Runtime);
 
+it.each(["list", "lock"])("takes words for the live thread where the folder of its record is a link, as of two accounts that share their conversations, by the %s", async (by) => {
+  const agent = agentOf("codex")!, original = agent.records!, home = realpathSync(mkdtempSync(join(tmpdir(), "chats-"))), name = "sessions/2026/12/31/rollout-2026-12-31T12-00-00-01a2bafa-662b-77b2-8bff-916be58afbb1.jsonl";
+  mkdirSync(dirname(join(home, "own", name)), { recursive: true });
+  mkdirSync(join(home, "team"));
+  symlinkSync(join(home, "own/sessions"), join(home, "team/sessions"));
+  writeFileSync(join(home, "own", name), "");
+  // Codex lists it by the link. A lock tells where the file really is
+  const record = join(home, "own", name), listed = join(home, "team", name), all = ["Look at the login page", "It has two forms now"];
+  Object.assign(agent, { records: { of: async () => [listed], mark: async () => "1", read: async () => ({ entries: all.map((text, at) => ({ type: "text" as const, id: String(at), at: null, text })), shown: all, before: null, after: "1" }) } });
+  let isHidden = false;
+  const chats = new Chats({
+    kind: "herdr-core", state: async () => ({ agent: "codex", status: "idle", mark: "1", since: 1 }), history: async () => all.join("\n"),
+    running: async () => ({ folder: "/shop", processes: [{ pid: 42, argv: ["codex"] }], session: null, ...by === "lock" && { held: async () => ({ among: [record] }) } }),
+    displayed: async () => isHidden ? null : { record, listed, check: async () => true },
+  } as unknown as Runtime);
+  try {
+    const { from, conversation } = await chats.read("p"), left = async (said = "") => [await chats.hasLeft("p", conversation, said), await chats.hasLeft("p", "another", said)];
+    expect([from, await left(), await left("And the next one")]).toEqual(["record", [false, true], [false, true]]);
+    // the words in its line stand over what names the thread
+    isHidden = true;
+    expect(await left("And the next one")).toEqual([false, true]);
+  } finally { Object.assign(agent, { records: original }); rmSync(home, { recursive: true }); }
+});
+
 it("follows the live thread across identical screens without scanning or authorizing a send", async () => {
   const agent = agentOf("codex")!, original = agent.records!, a = "/tmp/one.jsonl", b = "/tmp/two.jsonl";
   const notice = "You received this notice because you subscribed to build results.";

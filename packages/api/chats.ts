@@ -156,7 +156,8 @@ export class Chats {
     const looked = this.#views.get(pane), display = beside ? undefined : pid === undefined ? looked?.shown && null : await this.runtime.displayed?.(pane, agent.id, pid).catch(() => null);
     // What it showed last in this very process is still there where it is named again and only not proven, and while nothing can be read.
     const own = !isNew && looked?.shown?.agent === agent.id && !isOther(looked.shown.pid, pid) ? looked.shown : undefined;
-    const view = display && ("record" in display ? display : own && display.names(own.record!) ? { record: own.record!, check: () => display.check() } : undefined);
+    // The records it is compared with are named as the agent lists them, and those that a lock tells by where they really are.
+    const view = display && ("record" in display ? { record: !among && display.listed || display.record, check: () => display.check() } : own && display.names(own.record!) ? { record: own.record!, check: () => display.check() } : undefined);
     const named = display && !view && "names" in display ? display : undefined, showed = display === null ? own : undefined;
     // one that the line only names is there only as long as that says so, whatever else speaks for it
     const checked = named && { check: () => named.check() };

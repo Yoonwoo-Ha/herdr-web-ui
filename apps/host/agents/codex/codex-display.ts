@@ -95,7 +95,7 @@ export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint
 }
 
 /** The thread that a status line names, by the ID or marker there. `item` is null while a side chat has the keys. */
-type ThreadView = CodexDisplayProcess & { item: string | null; /** Its rollout, where that is proven. */ path?: string };
+type ThreadView = CodexDisplayProcess & { item: string | null; /** Its rollout, where that is proven, and as Codex lists it. */ path?: string; listed?: string };
 
 /**
  * Only the configured thread identity, for display alone. Undefined means that this launch has none, null that it cannot
@@ -117,7 +117,7 @@ export async function codexThreadView(pane: HerdrPane, hint: CodexResumeHint | n
     // herdr goes on reporting the thread before after /new and /resume, and after /fork for good
     const { agent_session: _, ...shown } = pane;
     const view = await statusView(shown, hint, launch, status), item = status.main;
-    if (view) return { ...owner, item: view.parent ? null : item, path: view.path };
+    if (view) return { ...owner, item: view.parent ? null : item, path: view.path, listed: view.listed };
     // a marker that is no longer drawn anew names nobody
     return UUID.test(item) || cutThreadId(item) ? { ...owner, item } : null;
   } catch { return null; }
