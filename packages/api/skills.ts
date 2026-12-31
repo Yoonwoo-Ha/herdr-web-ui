@@ -10,10 +10,12 @@ const NAMED = /(?<!\s)(\s+|^)@([^\s\\/]+)(?=(\s+|$))/g;
 const APART = /(?:\n[^\S\n]*){5}|[^\S\n]{60}/;
 /** A block of code in a message, down to its other fence, or to the end without one. */
 const BLOCK = /^[ \t>*+\-\d.)]*(`{3,}(?!.*`)|~{3,})[^]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![^]))/gm;
-/** How a row ends that may be nothing but the paths of pictures and the like: a paste with no other word a program takes for those files themselves. */
-const FILE = /\.(?:avif|gif|jpe?g|m4v|mov|mp4|pdf|png|svg|webp)["']*[^\S\n]*$/im;
+/** How the path of a picture or the like ends: a paste of nothing but such paths a program takes for those files themselves. */
+const ENDS = "\\.(?:avif|gif|jpe?g|m4v|mov|mp4|pdf|png|svg|webp)[\"']*", FILE = new RegExp(`${ENDS}(?=\\s|$)`, "i");
 /** With so few letters no program folds a row. */
 const SHORT = 75;
+/** As much of a longer path as ends between two plain letters: no sign is cut there, and neither what is left begins with a name that may be a file by itself, nor is this one. */
+const WITHIN = new RegExp(`^[^]*[!-.0-[\\]-~](?<!${ENDS})(?=[!-~])`, "i");
 /** So many keys at most lead to a row in such a list. */
 const ROWS = 10;
 
@@ -67,9 +69,9 @@ export function partsOf(words: string, skills: readonly Skill[]): Part[] {
   let from = 0;
   const put = (text: string): void => {
     const start = parts.length === 0 ? 0 : text.length - text.trimStart().length, end = Math.max(start, text.trimEnd().length), own = text[end] === " " ? end + 1 : end;
-    const words = text.slice(start, own), isFiles = words.split("\n").every((row) => FILE.test(row) || !row.trim());
-    // such paths stay words as well, as they do beside others: parted before the end that tells what the first one is
-    const cut = isFiles && words.trim() ? Math.min(words.search(FILE), words.slice(0, SHORT).trimEnd().length - 1) : 0;
+    const words = text.slice(start, own), isFiles = words.trim().split(/\s*\n\s*/).every((row) => FILE.test(row.split(/\s/).at(-1)!)), first = words.search(FILE);
+    // such paths stay words as well, as they do beside others: parted before the end that tells what the first one is. A whole row may be one, as names have blanks too
+    const cut = !isFiles ? 0 : first < SHORT ? first : WITHIN.exec(words.slice(0, SHORT))?.[0].length ?? 0;
     for (const part of [text.slice(0, start), words.slice(0, cut), words.slice(cut), text.slice(own)]) if (part) parts.push({ text: part });
   };
   for (const { name, at } of skills.length > 0 ? named(words) : []) {

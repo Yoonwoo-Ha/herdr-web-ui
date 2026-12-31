@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { AGENTS, agentOf, mayRun } from "../agents/index.ts";
@@ -6,6 +6,7 @@ import { called, drawn as approval, USUAL } from "../agents/omp/drawn.fixture.ts
 import { type Drawing, DRAWINGS, drawn, type Held, isKnown, stored, type View } from "../agents/pastes.fixture.ts";
 import { recordings } from "../agents/recordings.ts";
 import { fc } from "../protocol/property.test-helpers.ts";
+import type { Input } from "./runtime.ts";
 import { inNoTime, pane } from "./talk.fixture.ts";
 
 /** Words as people send them, and as the screens of agents have them too. */
@@ -26,7 +27,7 @@ const view: fc.Arbitrary<View> = fc.record({ columns: fc.integer({ min: 40, max:
 const nameOf = ({ agent, of }: Drawing): string => `${agent} ${of}`, drawing = fc.constantFrom(...DRAWINGS.map(nameOf)), drawingOf = (name: string): Drawing => DRAWINGS.find((one) => nameOf(one) === name)!;
 
 /** What Ovis types to send `text` where the terminal shows `empty` first, and this by the time the words are in it. `kept`: what it has stored then, which is no more than that for a program on its alternate screen. */
-const typedFor = (agent: string, text: string, empty: string, screen: (paste: string) => string, { files = [], kept = screen }: { files?: string[]; kept?: (paste: string) => string } = {}): Promise<string[]> => inNoTime(async () => {
+const inputsFor = (agent: string, text: string, empty: string, screen: (paste: string) => string, { files = [], kept = screen }: { files?: string[]; kept?: (paste: string) => string } = {}): Promise<Input[]> => inNoTime(async () => {
   // nobody knows what this one makes of a "!", so none goes there
   fc.pre(!mayRun(agentOf(agent), text));
   // drawn once, as it is looked at again and again
@@ -36,8 +37,9 @@ const typedFor = (agent: string, text: string, empty: string, screen: (paste: st
   const { talk, typed } = pane(agent, shown(screen), (after) => ({ mark: after > 1 ? "3" : "1" }), (after) => { if (after !== 1) throw new Error("Only a line with words in it is looked for there"); try { return Bun.stripANSI(shown(kept)(after)); } catch (error) { throw wrong = error as Error; } });
   await talk.message("p", { request: crypto.randomUUID(), text, files, conversation: null });
   if (wrong) throw wrong;
-  return typed.map((input) => "key" in input ? input.key : "words");
+  return typed;
 });
+const typedFor = async (...given: Parameters<typeof inputsFor>): Promise<string[]> => (await inputsFor(...given)).map((input) => "key" in input ? input.key : "words");
 
 const recording = (agent: string, name: string): string => readFileSync(new Bun.Glob(`${name}.{ansi,txt}`).scanSync({ cwd: join(import.meta.dir, "../agents", agent, "recordings"), absolute: true }).next().value!, "utf8");
 const rowsOf = (many: number, row: (at: number) => string): string => Array.from({ length: many }, (_, at) => row(at + 1)).join("\n");
@@ -184,6 +186,20 @@ it("sends a picture whose path the agent has taken for a sign, beside a long tex
     ["claude 2.1.358", how, "!important", PICTURE, "in its place"], ["claude 2.1.358", how, "!important", PICTURE, "behind the shell's sign"], ["gemini 0.74.1", how, "", "/home/me/My Shop/the shot.heic", "mentioned"], ["omp 19.4.5 at work", how, "안녕하세요", PICTURE, "in its place"],
     ...["claude 2.1.358", "pi 1.4.0", "codex 0.180.0", "opencode 2.2.2"].flatMap((of) => lengthy.flatMap((words) => (["before", "before, without its row", "with another paste", "with words between", "with words behind"] as const).map((what): [string, How, string, string, Shown] => [of, how, words, what === "before" && how === "beside" ? "/home/me/shop/a-tour.mp4" : PICTURE, what]))),
   ]) });
+});
+
+it("types a message that names no skill as one paste, which has its words to the letter, and then one Enter, for each agent and whatever it begins or ends with (#8959)", async () => {
+  const pictures = [PICTURE, "/home/me/shop/.ovis/1b2c3d4e-two.png"], view: View = { columns: 100, rows: 40, over: ["Fix the login"] };
+  const texts = ["", "Look at this", "Look at shot.png", "Look at shot.png now", PICTURE, pictures.join(" "), pictures.join("\n"), "mockup.png", "@src/a", "@nobody", "Ask @nobody about a.pdf", "Run `npx skills add @effect -y`", "```java\n@effect\n```", "me@effect.dev", "  Fix the login", "\n\nFix the login", "Fix the login  ", "Fix the login\n\n", "@nobody\n\n\n\n\nFix it\nand test it"];
+  // of its skills one is called as a word in some of these is, which stands in code there
+  using _ = spyOn(agentOf("opencode")!, "commands").mockImplementation(async () => [{ name: "effect", about: "", sign: "@", inside: true }]);
+  await fc.assert(fc.asyncProperty(drawing, fc.constantFrom(...texts), fc.subarray(pictures), async (of, text, files) => {
+    fc.pre(text !== "" || files.length > 0);
+    const drawing = drawingOf(of), typed = await inputsFor(drawing.agent, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }), { files }), agent = agentOf(drawing.agent)!;
+    const words = [text.trimEnd(), ...files.map((path) => agent.names?.(path) ?? path)].filter(Boolean).join("\n");
+    // a blank behind the last word closes a list that this has opened
+    expect(typed.map((input) => "text" in input ? { text: input.text.replace(/ $/, "") } : input)).toEqual([{ text: words }, { key: "enter" }]);
+  }), { numRuns: 200, examples: DRAWINGS.flatMap((one): [string, string, string[]][] => [[nameOf(one), "Look at shot.png", []], [nameOf(one), "", [PICTURE]]]) });
 });
 
 const read = (text: string): string => text.normalize("NFC").replaceAll("^I", " ").replace(/[^\p{L}\p{N}]+/gu, "");

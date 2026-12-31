@@ -45,7 +45,7 @@ type Other = (program: OpenCode, isListed: boolean, areSigns: boolean) => { scre
 interface How { files?: readonly string[]; known?: readonly string[]; behind?: number; slow?: number; mute?: boolean; other?: { at: number; late: boolean; does: Other } }
 /** What comes of a message to OpenCode 2 whose list has these rows. `after`: how many inputs went in once the other thing could be seen; null where that never came. */
 async function sends(text: string, view: View, rows: readonly Row[], { files = [], known = skillsOf(rows), behind = 0, other, ...ways }: How = {}) {
-  const program = new OpenCode(view, rows, { pictures: [...files, ...PICTURES], ...ways }), drawn: string[] = [];
+  const program = new OpenCode(view, rows, { pictures: [...files, ...PICTURES, ...SCREENS, BESIDE, BEHIND, ...DEEP], ...ways }), drawn: string[] = [];
   let done = 0, looks = 0, since: number | null = null, instead: ReturnType<Other> = null, listed: string | null = null;
   const takes = (): void => { for (; done < at.typed.length; done++) { const input = at.typed[done]!; if (instead?.screen !== undefined) continue; if ("text" in input) program.paste(input.text); else if ("key" in input) program.key(input.key); } };
   // what comes at the end is in sight, unless something of ours went in behind it at that very moment
@@ -74,12 +74,14 @@ const rowsOf = (text: string): string => text.normalize("NFC").replace(/ +$/gm, 
 const lettersOf = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "");
 const skillsOf = (rows: readonly Row[]): string[] => rows.flatMap(({ name, kind }) => kind === "skill" ? [name] : []);
 
-/** What there is of these in the folder that it works in: a paste of nothing but such paths it takes for the pictures. */
+/** Pictures by long paths, as somebody drags them into the box one after the other, or as a Mac keeps them, whose folders have each syllable in parts. */
+const SCREENS = [1, 2, 3].map((at) => `/home/me/shop/screens/login-000${at}.png`), BESIDE = `/home/me/${"x".repeat(64)}/mockup.png`, BEHIND = `/home/me/shop/a.pngx${"한".repeat(80)}.png`, DEEP = Array.from({ length: 24 }, (_, more) => `/Users/me/${"x".repeat(more)}/${`${"디자인 시안".normalize("NFD")} 🚀/`.repeat(5)}shot.png`);
+/** What there is of these in the folder that it works in, or elsewhere: a paste of nothing but such paths it takes for the pictures. */
 const PICTURES = ["mockup.png", "logo.svg", "my shots/the last.jpeg", "/home/me/shop/a.png"];
 const PLAIN = ["Fix the login", "hi", "환불 버튼을 누르면", "ログイン画面を直して", "Look at this:", "1", "(see below)", "and then", "@src/a.ts", "ask @nobody", "mail me@effect.dev", "/review", "[Pasted ~4 lines]", "a\tb", "?", "+", "👍", "…", "- 👨‍👩‍👧 !", ...PICTURES, "mockup.png logo.svg"];
 /** So many of these letters: OpenCode has a sign for more than 150 in a row, and for more than two rows. */
 const long = (letters: number): string => "환불되는 문제가 있어요. Fix it. ".repeat(30).slice(0, letters).trim();
-const words = fc.oneof({ weight: 6, arbitrary: fc.constantFrom(...PLAIN) }, { weight: 1, arbitrary: fc.integer({ min: 100, max: 700 }).map(long) }, { weight: 1, arbitrary: fc.array(fc.constantFrom(...PLAIN, ""), { minLength: 3, maxLength: 9 }).map((rows) => `Now\n${rows.join("\n")}\nat last`) });
+const words = fc.oneof({ weight: 6, arbitrary: fc.constantFrom(...PLAIN) }, { weight: 1, arbitrary: fc.constantFrom(SCREENS.join(" "), BESIDE, BEHIND, ...DEEP) }, { weight: 1, arbitrary: fc.integer({ min: 100, max: 700 }).map(long) }, { weight: 1, arbitrary: fc.array(fc.constantFrom(...PLAIN, ""), { minLength: 3, maxLength: 9 }).map((rows) => `Now\n${rows.join("\n")}\nat last`) });
 /** Code with that name in it, which is no skill there. */
 const CODE: ((name: string) => string)[] = [(name) => `\`\`\`java\npublic interface Shop {\n  @${name}\n\n  void sell();\n}\n\`\`\``, (name) => `~~~~\n@${name}\n~~~\n@${name}\n~~~~`, (name) => `> \`\`\`\n> npx skills add @${name}\n> \`\`\``, (name) => `1. \`\`\`\n   @${name}\n   \`\`\``, (name) => `\`npx skills add @${name} -y\``, (name) => `Write \`\`a \` @${name}\nb\`\``, (name) => `${"`".repeat(4)}npx skills add @${name}${"`".repeat(4)}`];
 /** As a Mac keeps the name of a folder. Whoever writes it writes whole syllables. */
@@ -121,7 +123,7 @@ it("sends a message so that OpenCode 2 has each skill it names from its own list
     const { result, sent, keys } = await sends(text, view, rows, { files, behind, slow });
     expect([result, sent]).toEqual([{ result: "delivered" }, [{ text: rowsOf([text, ...files].join("\n")), skills, others: [] }]]);
     expect(keys.filter((key) => key !== "down")).toEqual([...skills.map(() => "tab"), "enter"]);
-  }), { numRuns: 28, examples: [
+  }), { numRuns: 36, examples: [
     [said("@effect Look at the login"), [], WIDE, 0, 0], [said("Look at the login by @effect"), [], NARROW, 0, 0],
     [said("Compare @effect\n@effect-two and @effect", ["effect", "effect-two"]), [], WIDE, 0, 0],
     // a subagent of the same name stands over it, it comes last, and what a key does is seen late
@@ -145,6 +147,8 @@ it("sends a message so that OpenCode 2 has each skill it names from its own list
     [said(`Fix this:\n${SHOP}\n\nby @effect-two`, ["effect-two"]), [], WIDE, 0, 0], [said("Run `npx skills add @effect -y` or ````npx skills add @effect```` by @effect-two", ["effect-two"]), [], WIDE, 0, 0], [said("Look, it`s @effect\n```\n@effect-two"), [], WIDE, 0, 0], [said("It`s this:\n\n@effect\n\nIt`s that"), [], WIDE, 0, 0],
     // nothing but the path of a picture is left behind it, or stands before it
     [said("@effect mockup.png"), [], WIDE, 0, 0], [said("my shots/the last.jpeg @effect"), [], NARROW, 0, 0], [said("@effect"), SHOTS, NARROW, 0, 0],
+    // paths that are longer than what is not folded: three in one row, one whose name another picture has here, one that begins with the path of another, and one with signs of several letters
+    [said(`${SCREENS.join(" ")} @effect`), [], WIDE, 0, 0], [said(`@effect ${BESIDE}`), [], WIDE, 0, 0], [said(`@effect ${BEHIND}`), [], WIDE, 0, 0], ...DEEP.slice(0, 2).map((path): [Said, string[], View, number, number] => [said(`@effect ${path}`), [], WIDE, 0, 0]),
   ] });
 });
 
