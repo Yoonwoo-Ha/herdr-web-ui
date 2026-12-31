@@ -16,8 +16,19 @@ function ends(lexer: Lexer, text: string, most: number): boolean {
   return end <= most && end <= nextIn(lexer, text, EMPTY);
 }
 
+/** What a formula says. It is copied so: of several lines only the empty ones around it are left out, and a blank or the end of a line behind a `\` is a sign of its own. */
+function texOf(said: string): string {
+  const tex = said.includes("\n") ? said.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, "") : said.trim();
+  return /(?:^|[^\\])(?:\\\\)*\\$/.test(tex) && !said.endsWith(tex) ? `${tex} ` : tex;
+}
+/** A formula with signs by which it is read again as the same one: what cannot stand between two `$` goes between `\(` and `\)`. Those of a block have lines of their own where its lines or blanks count, or where a comment, `% so`, would take the last one in. */
+export function sourceOf(tex: string, isBlock: boolean): string {
+  const short = `$${tex}$`;
+  if (isBlock) return /\n|^\s|\s$|(?:^|[^\\])(?:\\\\)*%/.test(tex) ? `$$\n${tex}\n$$` : `$${short}$`;
+  return INLINE.exec(short)?.[0] === short ? short : `\\(${tex}\\)`;
+}
 /** A link or an address between two of them is none. */
-const formula = (found: RegExpExecArray | null) => found && !/:\/\/|\]\(\S*[./]/.test(found[0]) ? { type: "maths", raw: found[0], text: (found[1] ?? found[2])!.trim() } : undefined;
+const formula = (found: RegExpExecArray | null) => found && !/:\/\/|\]\(\S*[./]/.test(found[0]) ? { type: "maths", raw: found[0], text: texOf((found[1] ?? found[2])!) } : undefined;
 const DOLLAR = /\$/g, LETTER = /[A-Za-z\d]/, CHARTS = /\n\uE200visualize\uE202[^\n]*/g;
 export const formulas: TokenizerExtension[] = [
   { name: "maths", level: "block", start(text) { return nextIn(this.lexer, text, BLOCKS) + 1; }, tokenizer(text) { return ends(this.lexer, text, 4_000) ? formula(BLOCK.exec(text)) : undefined; } },

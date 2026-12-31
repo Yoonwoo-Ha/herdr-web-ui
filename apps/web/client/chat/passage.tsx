@@ -5,6 +5,7 @@ import { handy, useBack } from "../back.ts";
 import type { Draft, Drafts } from "../drafts.ts";
 import { composes, useKey, written } from "../keys.ts";
 import { type Comment, addComment, draftBehind, dropComments, isCommand, keyOf, MOST } from "./comments.ts";
+import { sourceOf } from "./formula.ts";
 import { quoted } from "./quoted.ts";
 import { more } from "./more-words.ts";
 
@@ -20,7 +21,7 @@ function wordsOf(selection: Selection, selected: Range, reply: Element): string 
   // the browser alone knows where its lines end, and says nothing of what is hidden. It is not drawn meanwhile
   const plain = (): string => { const { classList } = document.documentElement; classList.add("quoting"); try { return selection.toString(); } finally { classList.remove("quoting"); } };
   if (!reply.querySelector(".katex")) return plain();
-  const range = selected.cloneRange(), at = (node: Node): Element | null | undefined => (node instanceof Element ? node : node.parentElement)?.closest(".katex");
+  const range = selected.cloneRange(), at = (node: Node): Element | null | undefined => { const one = (node instanceof Element ? node : node.parentElement)?.closest(".katex"); return one?.closest(".katex-display") ?? one; };
   const first = at(range.startContainer), last = at(range.endContainer), copy = document.createElement("div");
   if (first) range.setStartBefore(first);
   if (last) range.setEndAfter(last);
@@ -30,8 +31,11 @@ function wordsOf(selection: Selection, selected: Range, reply: Element): string 
   if (!copy.querySelector(".katex")) return plain();
   for (const one of copy.querySelectorAll("figcaption, button")) one.remove();
   for (const one of copy.querySelectorAll(".katex")) {
-    const block = one.closest(".katex-display"), sign = block ? "$$" : "$";
-    (block ?? one).replaceWith(`${sign}${one.querySelector("annotation")?.textContent ?? one.textContent}${sign}`);
+    const block = one.closest(".katex-display"), source = document.createElement("span");
+    source.textContent = sourceOf(one.querySelector("annotation")?.textContent ?? one.textContent, block !== null);
+    // its lines and blanks count, whatever stands around it
+    source.style.whiteSpace = "pre-wrap";
+    (block ?? one).replaceWith(source);
   }
   document.body.append(copy);
   try { return copy.innerText; } finally { copy.remove(); }

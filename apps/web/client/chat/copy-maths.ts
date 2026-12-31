@@ -1,3 +1,5 @@
+import { sourceOf } from "./formula.ts";
+
 /**
  * A formula is copied as it was written, `$a^2$`: KaTeX draws each sign apart. What stands around it is copied as the
  * browser would, with its lines, and the cells of a table with tabs between them. Without a formula the browser does it all.
@@ -14,8 +16,11 @@ document.addEventListener("copy", (event) => {
   copied.append(marked.cloneContents());
   if (!copied.querySelector(".katex")) return;
   for (const one of copied.querySelectorAll(".katex")) {
-    const sign = one.closest(".katex-display") ? "$$" : "$";
-    one.replaceWith(`${sign}${one.querySelector("annotation")?.textContent ?? ""}${sign}`);
+    const written = document.createElement("span");
+    written.textContent = sourceOf(one.querySelector("annotation")?.textContent ?? "", one.closest(".katex-display") !== null);
+    // its lines and blanks count, whatever stands around it
+    written.style.whiteSpace = "pre-wrap";
+    one.replaceWith(written);
   }
   // only what is laid out has lines. It stands where it was, for its look, and nobody sees it
   copied.style.cssText = "position:fixed;top:0;left:-300vw;width:200vw";
