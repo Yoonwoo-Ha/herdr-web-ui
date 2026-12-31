@@ -238,8 +238,8 @@ const palettes = (): Promise<void> => added ??= styleIn(palettesAt).then(addStyl
 /** Both halves of a pair have one name there. */
 const paletteOf = (theme: string): string => theme.replace(/-(?:latte|day)$/, "");
 
-/** A phone's own bars, or that of the installed app's window, take the colour of the header beside them, and their signs what stands out on it. */
-const bars = (): void => { document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--chrome").trim()); };
+/** A phone's own bars, or that of the installed app's window, take the colour of what stands beside them, and their signs what stands out on it: of the header, or `of` what a page without one says (first.html). */
+const bars = (): void => { const bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'); bar?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue(bar.dataset["of"] ?? "--chrome").trim()); };
 let dark: MediaQueryList;
 /** Which picture of the page is the last: one that comes late does not take the place of a later one. */
 let picture = 0;

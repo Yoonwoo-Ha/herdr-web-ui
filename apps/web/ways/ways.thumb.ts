@@ -418,6 +418,24 @@ export const THUMB_WAYS: Ways = {
     await until(() => path(page) === "/");
   } },
 
+  "the list of a phone has a line at its side only where the chat under it shows beside it": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    /** How wide the list stands on the page, and the line at its right. */
+    const side = (): Promise<[width: number, line: number]> => page.locator(".list").evaluate((list) => {
+      let line = 0;
+      for (let on: Element | null = list; on; on = on.parentElement) line += parseFloat(getComputedStyle(on).borderRightWidth);
+      return [Math.round(list.parentElement!.getBoundingClientRect().width), line];
+    });
+    await open("/");
+    await see(list(page));
+    deepEqual(await side(), [390, 0]);
+    await open("/pane/pay");
+    await tap(page.locator("main > header").getByRole("link", { name: /^Back/ }));
+    await see(list(page));
+    const [width, line] = await side();
+    ok(width < 390 && line === 1, `${width} px wide with a line of ${line} px`);
+  } },
+
   "a phone's back closes the allowances over the list, and a page loaded again with a menu open is there without it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const pane = "/pane/pay/chat", more = page.locator("main > header").getByRole("button", { name: "More", exact: true }), sheet = page.getByRole("dialog", { name: "More" });

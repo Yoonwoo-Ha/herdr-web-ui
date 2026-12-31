@@ -104,6 +104,20 @@ afterEach(() => {
 
 const reqUrl = (input: RequestInfo | URL): string => typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 
+it("gives the bars of a phone the colour of the header beside them, or the one that a page without a header names", async () => {
+  const page = document as unknown as { querySelector: () => unknown }, style = globalThis as unknown as { getComputedStyle: () => object }, had = [page.querySelector, style.getComputedStyle] as const;
+  const bar = { dataset: {} as { of?: string }, said: "", setAttribute(_name: string, to: string) { this.said = to; } };
+  page.querySelector = () => bar;
+  style.getComputedStyle = () => ({ getPropertyValue: (name: string) => ` ${{ "--chrome": "#111316", "--panel": "#1b1e24" }[name]!}` });
+  try {
+    await settingsMod.paint();
+    expect(bar.said).toBe("#111316");
+    bar.dataset.of = "--panel";
+    await settingsMod.paint();
+    expect(bar.said).toBe("#1b1e24");
+  } finally { [page.querySelector, style.getComputedStyle] = had; }
+});
+
 it("speaks what somebody chose, or the first of the browser's languages that Ovis has, as the earlier screens do", () => {
   const of = (languages?: string[], language?: string): string => {
     store.set("ovis:settings", JSON.stringify({ language }));

@@ -185,7 +185,7 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
   const hides = hide && <button type="button" {...use("sidebar_by_button")} className={`${BUTTON} text-dim`} aria-label={t.hideList} title={written("list", t.hideList)} onClick={hide}><PanelLeft size={16} /></button>;
   if (own.connection === "signed_out") return <section className="list h-full bg-chrome p-2">{hides && <div className="flex justify-end">{hides}</div>}<p className="p-6">{t.signIn} <a className="text-accent" href={whyAt("")}>{t.openOvis}</a></p></section>;
   return (
-    <section ref={list} /* what is taken before the part is here that draws it (early.ts): a browser would draw the link itself */ onPointerDown={touch ? undefined : useListMenu.want} onDragStart={menu ? undefined : (event) => event.preventDefault()} tabIndex={-1} className="list flex h-full min-h-0 flex-col border-hair bg-chrome pl-safe text-sm outline-none max-wide:border-r touch:text-base" aria-label={t.workspaces}>
+    <section ref={list} /* what is taken before the part is here that draws it (early.ts): a browser would draw the link itself */ onPointerDown={touch ? undefined : useListMenu.want} onDragStart={menu ? undefined : (event) => event.preventDefault()} tabIndex={-1} className="list flex h-full min-h-0 flex-col bg-chrome pl-safe text-sm outline-none touch:text-base" aria-label={t.workspaces}>
       {narrow && <Restarted pcs={all} inList />}
       {newSpace.said}
       {menu && <menu.ListMenu {...{ pcs: all, list, drafts }} chosen={covered ? undefined : front} searching={word !== ""} tree={tree} write={narrow ? undefined : write} onAsk={setAsked} />}
