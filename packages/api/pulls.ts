@@ -2,6 +2,7 @@ import * as z from "zod/mini";
 import type { Records, Stretch } from "../agents/agent.ts";
 import { type Entity, isSaid, type Workspace } from "../wire/v1.ts";
 import { checkoutOf } from "./repos.ts";
+import { type Found, OfWorkspaces } from "./runtime.ts";
 
 type Pull = NonNullable<Workspace["pulls"]>[number];
 
@@ -42,15 +43,15 @@ export class Pulls {
   /** By repository, the pull requests by branch, and when to ask again. */
   #repos = new Map<string, { branches: readonly string[]; pulls: Map<string, Known[]>; next: number }>();
   /** By workspace, those that were spoken of there. */
-  #spoken = { next: 0, asking: false, of: new Map<string, Known[]>() };
+  #spoken = { next: 0, asking: false, of: new OfWorkspaces<{ pulls: readonly Known[] }>() };
   /** By pane, what was found in its chat, how its terminal and its record stood then, and how far that was read, and when. */
   #found = new Map<string, { mark: string; chat: NonNullable<Chat>; said: string; after: string | null; at: number; all: readonly Mention[] }>();
 
   constructor(private readonly chats: { find(pane: string): Promise<{ agent?: { records?: Records | undefined } | undefined; chat: Chat }> }, private readonly gh: readonly string[] = ["gh"]) {}
 
-  /** `marks`: by each pane with an agent, what changes with its terminal and with the conversation in it. */
-  place(workspaces: readonly Workspace[], marks: ReadonlyMap<string, string>): Workspace[] {
-    const repos = new Map<string, { folder: string; branches: Set<string> }>();
+  /** `marks`: by each pane with an agent, what changes with its terminal and with the conversation in it. `panes`: all of the runtime. */
+  place(workspaces: readonly Workspace[], marks: ReadonlyMap<string, string>, panes: readonly Pick<Found, "id" | "term" | "made">[] = []): Workspace[] {
+    const repos = new Map<string, { folder: string; branches: Set<string> }>(), spoken = this.#spoken.of.all(workspaces, panes, () => ({ pulls: [] }));
     for (const { repo, folder, branch } of workspaces) if (repo && folder && branch) {
       const { branches } = repos.get(repo.id) ?? repos.set(repo.id, { folder, branches: new Set() }).get(repo.id)!;
       branches.add(branch);
@@ -66,10 +67,10 @@ export class Pulls {
     if (this.#spoken.next <= Date.now() && !this.#spoken.asking) {
       this.#spoken.next = Date.now() + FRESH_MS;
       this.#spoken.asking = true;
-      void this.#ofChats(workspaces, marks).then((of) => { this.#spoken.of = of; }, () => { this.#spoken.next = Date.now() + WITHOUT_MS; }).finally(() => { this.#spoken.asking = false; });
+      void this.#ofChats(workspaces, marks).then((of) => { for (const [at, { id }] of workspaces.entries()) spoken[at]!.pulls = of.get(id) ?? []; }, () => { this.#spoken.next = Date.now() + WITHOUT_MS; }).finally(() => { this.#spoken.asking = false; });
     }
-    return workspaces.map((workspace) => {
-      const { id, repo, branch } = workspace, own = repo && branch ? this.#repos.get(repo.id)?.pulls.get(branch) ?? [] : [], all = [...own, ...this.#spoken.of.get(id) ?? []];
+    return workspaces.map((workspace, at) => {
+      const { repo, branch } = workspace, own = repo && branch ? this.#repos.get(repo.id)?.pulls.get(branch) ?? [] : [], all = [...own, ...spoken[at]!.pulls];
       const pulls = [...new Map(all.toSorted((a, b) => a.asked - b.asked).map(({ number, url, title, state }) => [url, { number, url, title, state }])).values()].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || b.number - a.number);
       const base = own.findLast(({ state }) => state !== "merged" && state !== "closed")?.base;
       return pulls.length > 0 ? { ...workspace, pulls, ...base && { base } } : workspace;

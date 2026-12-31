@@ -44,8 +44,8 @@ it("offers the conversations of a folder by what they were about, and says which
     expect(found.map(({ agent, resume, title, first, pane }) => `${agent.id} ${resume}: ${title}, ${pane}${first ? `, ${first}` : ""}`).toSorted()).toEqual(["claude back: The cart, null, Mend the cart", "claude drawn: The picture, null, Look at this", "claude long: Draw this, null", "claude named: The checkout, null, Hello", "claude open: Fix the login, p1", "claude told: The logs, null, Look at the logs"]);
     // the programs of another machine are not in the folders and the records of this PC
     const made: unknown[] = [], lab: Runtime = { ...runtime, elsewhere: "lab", change: async (wanted) => { made.push(wanted); return null; } }, open = (more: object) => change(lab, { do: "new_workspace", folder: "/on/lab", ...more }, new Turns(), new AbortController().signal);
-    expect([await conversations(lab, new Chats(lab), shop), await installed(lab)]).toEqual([{ conversations: [] }, { agents: [] }]);
-    await expect(open({ start: { agent: "claude" } })).rejects.toThrow("lab");
+    expect([await conversations(lab, new Chats(lab), shop), await installed(lab)]).toEqual([{ conversations: [] }, { takes: true, agents: [] }]);
+    await expect(open({ start: { agent: "claude" } })).rejects.toThrow("There is no claude");
     await open({});
     expect(made).toEqual([{ do: "new_workspace", folder: "/on/lab" }]);
   } finally {

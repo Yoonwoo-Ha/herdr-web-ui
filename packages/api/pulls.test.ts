@@ -84,6 +84,15 @@ it.skipIf(process.platform === "win32")("tells those that were spoken of in a wo
   }
 });
 
+it.skipIf(process.platform === "win32")("tells none that was spoken of in a workspace before, whose number a runtime that was started anew gave to another", async () => {
+  const { gh, asked } = scripted("anew", {}, { p0: { pullRequest: pull(7) } }), record = join(root, "anew.jsonl");
+  writeFileSync(record, `${JSON.stringify({ type: "assistant", uuid: "u1", timestamp: "2026-01-01T09:00:00Z", message: { role: "assistant", content: [{ type: "text", text: "https://github.com/a/b/pull/7" }] } })}\n`);
+  const pulls = new Pulls({ find: async () => ({ agent: { records }, chat: { records, record } }) }, [gh]), all = [{ ...workspace("w1", "r"), panes: ["w1:p1"] }];
+  const of = (term: string): unknown => pulls.place(all, new Map([["w1:p1", term]]), [{ id: "w1:p1", term }])[0]!.pulls?.map(({ number }) => number);
+  await until(() => of("before") !== undefined);
+  expect([of("before"), of("anew"), asked().length]).toEqual([[7], undefined, 1]);
+});
+
 it("compares a branch with where its pull request goes, only in the repository that this is of", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "into-")));
   try {

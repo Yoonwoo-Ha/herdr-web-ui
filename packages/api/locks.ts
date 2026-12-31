@@ -2,13 +2,11 @@ import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSyn
 import { join } from "node:path";
 import type { Pane } from "../wire/v1.ts";
 import { Refusal } from "./ask.ts";
-import type { Found } from "./runtime.ts";
+import { type Found, termOf } from "./runtime.ts";
 
 type At = Pick<Found, "id" | "own" | "term" | "made">;
 /** Where a terminal stands: its tab and its workspace, by their ids. */
 type Place = readonly string[];
-/** herdr-core counts its terminals anew once it was started anew, so that when it was made tells which one is meant. */
-const termOf = ({ id, term, made }: At): string => `${term ?? id}${made === undefined ? "" : ` ${made}`}`;
 /** The name of its file: Windows takes no `*`. */
 const nameOf = (term: string): string => encodeURIComponent(term).replaceAll("*", "%2A");
 /** A runtime that has just been started may leave terminals out for a moment. One that is missing for so long is gone. */

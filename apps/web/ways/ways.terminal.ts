@@ -462,6 +462,30 @@ export const TERMINAL_WAYS: Ways = {
     } finally { hold(); }
   } },
 
+  ...Object.fromEntries(([["a PC", "en", { width: 1200, height: 800 }, /^herdr could not be started\. .*: \/srv\/herdr is not there, .* · (\d+)s$/], ["a phone", "ko", undefined, /^herdr를 시작하지 못했어요\. .*: \/srv\/herdr · (\d+)초$/]] as const).map(([device, language, size, says]): [string, Ways[string]] => [`on ${device} why the PC cannot open a terminal is said, and since when, until it can (#1012)`, { ...size && { size }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), start = new Date("2026-12-28T00:00:00Z"), notice = page.getByText(says);
+    terminal.problem = "herdr could not be started. Set OVIS_HERDR_BIN to its full path: /srv/herdr is not there, or cannot be run";
+    terminal.print("$ here");
+    await page.addInitScript((language) => { localStorage.setItem("ovis:settings", JSON.stringify({ language })); }, language);
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+    await open(TERMINAL);
+    await until(async () => { await page.clock.runFor(200); return await notice.count() > 0; });
+    const { opened } = terminal, since = async (): Promise<number> => Number(says.exec(await notice.first().innerText())![1]);
+    // it stands there over every try, and counts on
+    for (let last = 0; terminal.opened < opened + 3;) {
+      await page.clock.runFor(500);
+      const now = await since();
+      ok(now >= last, `${now} s after ${last} s`);
+      last = now;
+    }
+    ok(await since() >= 10);
+    terminal.problem = null;
+    await until(async () => { await page.clock.runFor(500); return await notice.count() === 0; });
+    await page.clock.resume();
+    await shows(page, "$ here");
+  } }])),
+
   ...Object.fromEntries((["a PC", "a phone"] as const).map((device) => [`on ${device} who read further up in a terminal reads on there after a look at another one`, { ...device === "a PC" && { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } }, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     // the title counts those that ask something: none does at first
@@ -2428,6 +2452,17 @@ export const TERMINAL_WAYS: Ways = {
     const columns = (): number => Number(terminal.sizes.at(-1)!.split("x")[0]), before = columns();
     await page.setViewportSize({ width: 1000, height: 800 });
     await until(() => columns() < before);
+    // another device has given it its own size: a press here gives it that of this window again, also where the program asks for no mouse
+    for (const grid of [{ columns: 46, rows: 20 }, { columns: 190, rows: 60 }]) {
+      const { length } = terminal.sizes, own = terminal.sizes.at(-1);
+      terminal.turns(grid, "$ ");
+      await see(page.getByRole("button", { name: "Make the terminal as large as this window" }));
+      equal(terminal.sizes.length, length);
+      await canvas(page).click({ position: { x: 60, y: 40 } });
+      await until(() => terminal.sizes.length > length);
+      equal(terminal.sizes.at(-1), own);
+      equal(terminal.typed, "");
+    }
     // behind another window it says so when its connection comes back, as it takes the size from nobody then, and once somebody is there
     const comes = async (here: boolean): Promise<void> => {
       await page.evaluate(`document.hasFocus = () => ${here}`);

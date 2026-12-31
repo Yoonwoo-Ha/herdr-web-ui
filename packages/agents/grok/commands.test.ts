@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { beside } from "../homes.fixture.ts";
 import { commands } from "./commands.ts";
 
 /** A home and a project two folders deep; `offered` are the skills that were written, by the name they are called with. */
@@ -43,8 +44,7 @@ it("tells skills of one name apart by where they are from, and from what Grok do
 
 it.skipIf(process.platform !== "linux")("leaves the folders of others alone where it was started so", () => withHome(async ({ skill, offered }) => {
   for (const at of [".grok/skills/own", ".claude/skills/of-claude", ".cursor/skills/of-cursor"]) skill(at);
-  const runs = Bun.spawn(["sleep", "60"], { env: { PATH: process.env["PATH"], HOME: process.env["HOME"], GROK_CLAUDE_SKILLS_ENABLED: "false" } });
-  try { expect(await offered(runs.pid)).toEqual(["of-cursor", "own"]); } finally { runs.kill(); await runs.exited; }
+  expect(await beside({ PATH: process.env["PATH"]!, HOME: process.env["HOME"]!, GROK_CLAUDE_SKILLS_ENABLED: "false" }, offered)).toEqual(["of-cursor", "own"]);
 }));
 
 it.skipIf(process.platform === "win32")("waits for no file that never answers", () => withHome(async ({ home, skill, offered }) => {

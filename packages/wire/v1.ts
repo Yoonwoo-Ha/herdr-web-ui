@@ -395,7 +395,8 @@ export type Edge = z.infer<typeof Edge>;
 export const Numbered = z.object({ request });
 export const Change = z.discriminatedUnion("do", [
   z.object({ do: z.literal("new_workspace"), folder: z.string().check(z.minLength(1)), name: GivenName, start: z.optional(Start) }),
-  z.object({ do: z.literal("close_workspace"), workspace: id }),
+  /** `repo`: it closes with all that hang together there, as somebody was shown them, and stays open where it works in another repository by now. */
+  z.object({ do: z.literal("close_workspace"), workspace: id, repo: z.optional(id), run }),
   /** `base`: the pull request that the checkout there has to be of, as a branch may only be called the same. */
   z.object({ do: z.literal("new_tab"), workspace: id, folder: z.optional(z.string()), base: z.optional(z.string().check(z.maxLength(200))), name: GivenName, start: z.optional(Start) }),
   /** A checkout of `branch` as a workspace of its own: a new branch from `base`, or from where the main checkout is, or one that is there already. `repository`: which one inside the folder of a workspace that is in none itself. */
@@ -475,8 +476,9 @@ export type Begun = z.infer<typeof Begun>;
  *   take           from whoever has the terminal open, where the runtime gives it to one only (`end`, "taken")
  *   watches        whoever looks may do no more than that, though the PC may that passes it on
  *   packed         whoever looks can read what is printed as a zstd stream
- *   behind         nobody is at its window: with "always" it takes the size from nobody, and whoever wants one has it before.
- *                  It gets it with "front" or the first that is typed there, or once the others have gone
+ *   behind         nobody is at its window: until somebody is, it takes the size from nobody, neither here nor on the PC itself,
+ *                  and whoever wants one has it before. With "always" it gets it with "front" or the first that is typed there;
+ *                  and in either way once nobody has it any more
  */
 export const TerminalQuery = z.object({
   viewer: id, seen: z.optional(z.coerce.number().check(z.int(), z.gte(0))),
@@ -505,6 +507,8 @@ export type TerminalQuery = z.input<typeof TerminalQuery>;
  *   shown   and here it is whole. A viewer shows it in one step, and nothing flickers
  *   company whether somebody else looks at it over this server, who may type too. It is no frame, and is told after `here` and
  *           whenever it changes, to a viewer whose address asks for it. Before it was, nobody knows
+ *   problem the pane is there, and its terminal cannot be opened: `why`, in English. The connection closes behind this, and the
+ *           viewer comes back, as that may be mended by then
  *   end     the program is over; or the pane is not there; or somebody else has the terminal now. A connection that closes
  *           without this was lost, and the viewer comes back
  */
@@ -514,6 +518,7 @@ export const TerminalWord = z.discriminatedUnion("type", [
   z.object({ type: z.literal("screen"), columns: z.number(), rows: z.number(), yours: z.boolean(), theirs: z.optional(z.literal(true)), kept: z.optional(z.literal(true)) }),
   z.object({ type: z.literal("shown") }),
   z.object({ type: z.literal("company"), is: z.boolean() }),
+  z.object({ type: z.literal("problem"), why: z.string() }),
   z.object({ type: z.literal("end"), why: word(["exited", "gone", "taken", "ended"], "ended") }),
 ]);
 export type TerminalWord = z.infer<typeof TerminalWord>;

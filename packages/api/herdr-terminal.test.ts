@@ -148,6 +148,8 @@ it("does not take a change of some cells for the whole screen", async () => {
   terminal.look({ screen: () => told.push("screen"), print: (bytes) => told.push(Bun.stripANSI(Buffer.from(bytes).toString())), shown: () => told.push("shown"), end() {} }, 0);
   // the last letter of both rows was there before
   print("\x1b[1;1Hde→\x1b[2;1Hde→");
+  // and this was painted while the screen was wider
+  print("\x1b[1;1Hab漢\x1b[1;5H👍\x1b[2;1Hab漢\x1b[2;5H👍");
   expect(told).toEqual([]);
   print("\x1b[1;1Hde→\x1b[1;4HX\x1b[2;1H한\x1b[2;3H글");
   expect(told).toEqual(["screen", "de→X한글", "shown"]);

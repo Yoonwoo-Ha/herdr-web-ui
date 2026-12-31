@@ -2,7 +2,7 @@ import { agentOf } from "../agents/index.ts";
 import { inSteps } from "../wire/context.ts";
 import { panesIn } from "../wire/shape.ts";
 import { type Ended, type Entity, type Event, keyOf, OWN_CHROME, type Pane, type Pc, type Question, type Status, type Tab } from "../wire/v1.ts";
-import { Refusal } from "./ask.ts";
+import { Late, Refusal } from "./ask.ts";
 import { Called } from "./called.ts";
 import { Chats } from "./chats.ts";
 import { Names } from "./names.ts";
@@ -12,6 +12,7 @@ import { Pulls } from "./pulls.ts";
 import { Questions } from "./questions.ts";
 import { Rests } from "./rests.ts";
 import { Repos } from "./repos.ts";
+import { ReposThere } from "./repos-there.ts";
 import type { Runtime } from "./runtime.ts";
 import { TreeCalled } from "./tree-called.ts";
 
@@ -38,6 +39,7 @@ export class List {
   /** So many of those who are told have the accounts shown. */
   #wantLimits = 0;
   #pc: Pc;
+  #isStale = false;
   #reading: Promise<void> | undefined;
   #watching = false;
   /** By pane, the agent that was at rest there and asked nothing at the last reading. */
@@ -48,7 +50,9 @@ export class List {
   #askedAt = 0;
   /** By pane and mark, what those are that the runtime calls blocked and that ask nothing. */
   #instead = new Map<string, Status>();
-  #repos = new Repos();
+  readonly #repos: Repos;
+  /** The workspaces that are told with the repository they worked in before. */
+  #unplaced: ReadonlySet<string> = new Set();
   #pulls: Pulls;
   #names = new Names();
   readonly #called: Called;
@@ -60,6 +64,7 @@ export class List {
   #left = new Map<string, { pane: Pane; at: number }>();
 
   constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> & { /** What the host asks a person for it. */ asks?: Question | undefined } = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances" | "chromes"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null), private readonly callsTrees: () => boolean = () => true) {
+    this.#repos = new Repos(runtime.exec && new ReposThere(runtime.exec));
     this.#pulls = new Pulls(chats);
     this.#called = new Called(chats);
     this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true, puts: true, locks: true };
@@ -89,8 +94,10 @@ export class List {
     return entity ? panesIn(entity.shape).flatMap((id) => this.pane(id) ?? []) : [];
   }
 
-  /** Whether the runtime has not answered the last time. */
-  get isStale(): boolean { return this.#pc.problem !== null; }
+  /** Whether the runtime has not answered the last time, also where that is not told yet. */
+  get isStale(): boolean { return this.#isStale; }
+  /** Whether that workspace is told with the repository that it worked in at the last reading, and not with one from before. */
+  isPlaced(workspace: string): boolean { return !this.#unplaced.has(workspace); }
 
   all(): Event & { type: "all" } {
     // what the host says does not wait for the runtime to be read
@@ -181,7 +188,9 @@ export class List {
         if (selection && !(agent && agentOf(agent.id)?.activity)) turns.set(id, `${marks.get(id) ?? status} ${selection}`);
         if (!this.runtime.elsewhere && terminal !== undefined) bare.set(id, `${terminal} ${selection}`);
       }
-      const [stood, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null, placed = this.callsTrees() ? this.#trees.of(stood, rested, tabs, new Set(found.flatMap(({ id, given }) => given ? [id] : []))) : stood;
+      const [stood, rested, chats] = await Promise.all([this.#repos.place(this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : workspaces, found), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null, placed = this.callsTrees() ? this.#trees.of(stood, rested, tabs, new Set(found.flatMap(({ id, given }) => given ? [id] : []))) : stood;
+      this.#isStale = false;
+      this.#unplaced = this.#repos.unread;
       this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ended: this.#endings(), ...this.told() };
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
       const here = new Set(found.map(({ id }) => id));
@@ -191,10 +200,13 @@ export class List {
         const { id, parent } = pane, { parent: opened, asks: _, ...all } = heard.get(id)!;
         return { ...all, ...this.locks.has(pane) && { locked: true as const }, ...!parent && opened && here.has(opened) ? { parent: opened } : {} };
       };
-      this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : []))), ...tabs, ...rested.map((pane) => ({ ...pane, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.#own(heard), ...this.limits?.now() ?? []], first);
+      this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : [])), found), ...tabs, ...rested.map((pane) => ({ ...pane, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.#own(heard), ...this.limits?.now() ?? []], first);
     } catch (error) {
+      // one that has answered before and is late once is busy, and not gone
+      const isBusy = error instanceof Late && !this.#isStale && this.#pc.version !== null;
+      this.#isStale = true;
       // what was known stays: a runtime that restarts must not empty anybody's list
-      this.#pc = { ...this.#pc, problem: error instanceof Error ? error.message : String(error), off: this.#isOff(error) || undefined, ended: this.#endings(), ...this.told() };
+      this.#pc = { ...this.#pc, problem: isBusy ? null : error instanceof Error ? error.message : String(error), off: this.#isOff(error) || undefined, ended: this.#endings(), ...this.told() };
       const now = (pane: Pane): Pane => { const { quiet, finish, context, plan, page, handed } = this.#hears(pane.id); return { ...pane, quiet, finish, context, plan, page, handed, locked: this.locks.has(pane) || undefined }; };
       const before = [...this.#entities.values()].map(({ entity }) => entity).filter((entity) => entity.kind !== "pc" && entity.kind !== "limit" && !isOwn(entity));
       this.#take([this.#pc, ...before.map((entity) => entity.kind === "pane" ? now(entity) : entity), ...this.#own(new Map(before.flatMap(({ kind, id }) => kind === "pane" ? [[id, this.#hears(id)]] : []))), ...this.limits?.now() ?? []]);

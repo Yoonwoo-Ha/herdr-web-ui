@@ -5,11 +5,11 @@ import { translated } from "./reasons.ts";
 const korean = (why: string): string => translated(why, "ko");
 /** Where what a change of the workspaces is refused with comes from, and what a restore and a PC behind this one are. */
 const SERVER = "../../../packages/api", HOST = "../../host";
-const FILES = [...["work", "worktrees", "core-change", "core-line", "herdr", "herdr-ids", "ask"].map((name) => `${SERVER}/${name}.ts`), "../../../packages/wire/shape.ts", `${HOST}/core/stopped-sessions.ts`, `${HOST}/services/machines/next-pcs.ts`];
+const FILES = [...["work", "worktrees", "closing", "core-change", "core-line", "herdr", "herdr-ids", "ask"].map((name) => `${SERVER}/${name}.ts`), "../../../packages/wire/shape.ts", `${HOST}/core/stopped-sessions.ts`, `${HOST}/services/machines/next-pcs.ts`];
 /** An error that is made there, and an answer. */
 const SAID = [/new (?:Error|Refusal)\((?:"([^"]+)"|`([^`]+)`)(?!, "unsure")/g, /\bfail\((?:\d+, "\w+", )?(?:"([^"]+)"|`([^`]+)`)/g, /\bmessage: (?:"([^"]+)"|`([^`]+)`)/g];
-/** These have words of their own, by their code (worktree.tsx, screens/delete-worktree.tsx). */
-const CODED = /^fatal: invalid reference|contains modified or untracked files$/;
+/** These have words of their own, by their code (worktree.tsx, screens/delete-worktree.tsx, screens/tabs.tsx). */
+const CODED = /^fatal: invalid reference|contains modified or untracked files$|^x\.$/;
 
 it("has every sentence with which this PC refuses a change of its workspaces", async () => {
   const said = (await Promise.all(FILES.map(async (name) => {
@@ -21,6 +21,13 @@ it("has every sentence with which this PC refuses a change of its workspaces", a
   expect(said.filter((one) => !/[가-힣]/.test(korean(one)))).toEqual([]);
   expect(said.filter((one) => !/[ぁ-ん]/.test(translated(one, "ja")))).toEqual([]);
   expect(said.filter((one) => !/[一-龠]/.test(translated(one, "zh")) || /[ぁ-ん가-힣]/.test(translated(one, "zh")))).toEqual([]);
+});
+
+it("has every sentence with which a terminal is not opened", () => {
+  // what herdr said last, and the system, stay as they are
+  const said = ["herdr ended without showing this terminal", "herdr ended without showing this terminal: Error: client protocol 16", "herdr-core 0.1.9 is too old to show a terminal here: 0.1.17 or later does"];
+  for (const language of ["ko", "ja", "zh"] as const) expect(said.filter((one) => translated(one, language) === one)).toEqual([]);
+  expect(korean(said[1]!)).toEndWith(": Error: client protocol 16");
 });
 
 it("has every sentence with which herdr's panes are not moved", async () => {

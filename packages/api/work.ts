@@ -12,6 +12,7 @@ import { besideFiles } from "./names.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
 import type { Turns } from "./turns.ts";
+import { folderThere, heldThere, placesThere } from "./work-there.ts";
 
 /** How long a shell may take to come up, with all its owner has it do first. */
 const SHELL_MS = 10_000;
@@ -68,7 +69,6 @@ export async function change(runtime: Runtime, wanted: Change, ...how: [turns: T
 /** The agent is typed there as a person would, so that it has all their shell gives it. */
 async function make(runtime: Runtime, wanted: Change, turns: Turns, access: AbortSignal, asks: Asking = () => [], tells?: Tells, adds: Adding = () => []): Promise<string | null> {
   const start = "start" in wanted ? wanted.start : undefined;
-  if (start && runtime.elsewhere) throw new Error(`Nobody here knows the agents of ${runtime.elsewhere}`);
   if (runtime.elsewhere && wanted.do.endsWith("_worktree")) throw new Error("Worktrees are made only on the PC that runs Ovis");
   const argv = start && argvOf(start, asks);
   // the runtime would choose one by itself, and then nobody knew whether the shell is still in it
@@ -76,12 +76,18 @@ async function make(runtime: Runtime, wanted: Change, turns: Turns, access: Abor
     const { workspace } = wanted, { workspaces, panes } = await runtime.read(), home = workspaces.find(({ id }) => id === workspace), folder = home?.folder ?? panes.find(({ id }) => id === home?.panes[0])?.folder;
     if (folder) wanted = { ...wanted, folder };
   }
+  if ("folder" in wanted && wanted.folder && runtime.exec) {
+    // where it cannot be asked, as with Windows, it refuses one that is not there itself
+    const asked = wanted.folder, folder = await folderThere(runtime.exec, asked).catch(() => asked);
+    if (folder === null) throw new Error(`There is no folder ${asked}`);
+    wanted = { ...wanted, folder };
+  }
   if ("folder" in wanted && wanted.folder && !runtime.elsewhere) {
     const folder = wanted.folder.replace(/^~(?=[\\/]|$)/, homedir());
     if (!isAbsolute(folder) || !(await stat(folder).catch((error: NodeJS.ErrnoException) => error.code === "EACCES" ? closedFolder(error) : null))?.isDirectory()) throw new Error(`There is no folder ${wanted.folder}`);
     wanted = { ...wanted, folder };
   }
-  const [program, ...rest] = argv ?? [], path = program && (await places()).get(program);
+  const [program, ...rest] = argv ?? [], path = program && (await placesOf(runtime)).get(program);
   if (program && !path) throw new Error(`There is no ${program} on this PC`);
   if (start?.resume !== undefined && "folder" in wanted && wanted.folder && await isWrapped(runtime, start.agent, wanted.folder)) {
     throw new Error(`A command of your own, such as a sandbox, runs ${agentOf(start.agent)!.name} in this folder. A new terminal would go on with this conversation outside of it, so none was opened. Resume it with that command`);
@@ -168,9 +174,9 @@ export async function begin(runtime: Runtime, pane: string, command: (shell: str
       shell = front && shellOf(front.argv);
       const now = [front?.pid, folder, screen].join("\0");
       if (now !== before) since = Date.now();
-      if (shell && screen && Date.now() - since >= STILL_MS && !await isHeld(front!.pid)) {
+      if (shell && screen && Date.now() - since >= STILL_MS && !await (runtime.exec ? heldThere(runtime.exec, front!.pid) : isHeld(front!.pid))) {
         // what its owner has it do first may lead elsewhere
-        if (wanted && folder && await real(folder) !== await real(wanted)) throw new Error(`its shell went to ${folder}`);
+        if (wanted && folder && (runtime.elsewhere ? folder !== wanted : await real(folder) !== await real(wanted))) throw new Error(`its shell went to ${folder}`);
         break;
       }
       shell = undefined;
@@ -250,11 +256,13 @@ function places(fresh = false): Promise<Map<string, string>> {
   return known.places;
 }
 
-/** The agents that can be started here. Which ones another machine has is not known. */
+/** The same for the machine that is shown. */
+const placesOf = async ({ elsewhere, exec }: Pick<Runtime, "elsewhere" | "exec">, fresh?: boolean): Promise<Map<string, string>> => !elsewhere ? await places(fresh) : exec ? await placesThere(exec, fresh) : new Map();
+
+/** The agents that can be started here, or on the machine that is shown. Of one there its models are not known, and what it is told first would be a file of this PC. */
 export async function installed(runtime: Runtime, fresh = false): Promise<Agents> {
-  if (runtime.elsewhere) return { agents: [] };
-  const here = await places(fresh);
-  return { takes: true, agents: AGENTS.filter((agent) => agent.start && here.has(agent.start({})[0]!)).map(({ id, name, permissions, efforts, models, first }) => ({ id, name, ...permissions && { permissions: Object.keys(permissions) }, ...efforts && { efforts: Object.keys(efforts) }, ...models && { models: true as const }, ...first && { first: true as const } })) };
+  const has = await placesOf(runtime, fresh).catch(() => new Map<string, string>()), isHere = !runtime.elsewhere;
+  return { takes: true, agents: AGENTS.filter((agent) => agent.start && has.has(agent.start({})[0]!)).map(({ id, name, permissions, efforts, models, first }) => ({ id, name, ...permissions && { permissions: Object.keys(permissions) }, ...efforts && { efforts: Object.keys(efforts) }, ...isHere && models && { models: true as const }, ...isHere && first && { first: true as const } })) };
 }
 
 async function find(): Promise<{ here: Map<string, string>; isWhole: boolean }> {

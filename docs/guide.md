@@ -851,11 +851,12 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
   and session activity. An agent without a known state stays visible under **Status unknown**
   when grouped by state. Open its terminal to check on it.
 - **Pins and read finishes** are shared with the Herdr app, through herdr-core's terminal labels.
-- **Terminal:** the terminal takes the size of the viewer that last typed in it or resized it, and
-  the browser keeps the scrollback, 10 MB of it for each terminal unless Settings > Terminal >
-  Scrollback says otherwise (2 to 50 MB, for terminals opened after the change). Each attach starts
-  with all the history herdr-core keeps for the terminal, up to its last 10,000 lines; a second
-  device that opens a pane already open elsewhere starts with its newest 128 KB.
+- **Terminal:** the terminal takes the size of the viewer that last typed in it, pressed the mouse in
+  it or resized it, and the browser keeps the scrollback, 10 MB of it for each terminal unless
+  Settings > Terminal > Scrollback says otherwise (2 to 50 MB, for terminals opened after the
+  change). Each attach starts with all the history herdr-core keeps for the terminal, up to its last
+  10,000 lines; a second device that opens a pane already open elsewhere starts with its newest
+  128 KB.
 - **Chat:** while a line the terminal wrapped is on screen, a grey suggestion Claude Code or Hermes
   leaves in an empty input box reads as typed text, and a send waits for you to confirm it. pi's
   chat needs the pi extension ([Supported agents](#supported-agents)); agents whose chat needs
@@ -871,8 +872,12 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
 - **Worktrees:** Ovis can manage worktrees when it owns the local core's layout.
 - **Other machines:** each machine the core reaches (`hc machine add vps`, or added in the Herdr
   app) is a PC of its own in the sidebar, reached through this PC's core with nothing of Ovis
-  installed on it. Its files are read there, as its user; diffs, git, file search and editing are
-  not offered for it. Temporary machines (`hc machine add --temp`) are not shown.
+  installed on it. You can use its terminals, start the agents it has, and attach pictures and files
+  of up to 32 MB, which land on that machine; its worktrees stand under their repository. Its files
+  open where Ovis runs on it too, which decides what may be read there. Chat shows the text of an
+  agent's terminal, as the conversation is kept on that machine. Earlier sessions, a first message
+  for a new agent, new worktrees, changes, file search and editing are not offered for it. Temporary
+  machines (`hc machine add --temp`) are not shown.
 
 ## Configuration
 

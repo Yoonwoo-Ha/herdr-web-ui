@@ -5,6 +5,7 @@ import { useNeedsList } from "../list-live.ts";
 import { lockedBy } from "../locks.ts";
 import type { PcView } from "../pc.ts";
 import { panesOf } from "../pcs.ts";
+import { runOf } from "../run.ts";
 import { Sure } from "../sure.tsx";
 import { t } from "../words.ts";
 import { words } from "./menu-words.ts";
@@ -24,7 +25,7 @@ export function CloseWorkspace({ pc, workspace, layout, under, stays, onClose }:
     setFailed(null);
     // those of the worktrees first: the PC keeps one that would take others with it unasked
     for (const { id } of all) {
-      const outcome = await change(pc.address, { do: "close_workspace", workspace: id });
+      const outcome = await change(pc.address, { do: "close_workspace", workspace: id, repo: under.length > 0 ? workspace.repo?.id : undefined, run: runOf(pc) });
       if ("pane" in outcome) continue;
       setFailed("failed" in outcome ? outcome.failed : words.maybeClosed);
       return setSent(false);

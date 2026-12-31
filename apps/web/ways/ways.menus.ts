@@ -95,7 +95,7 @@ async function closesAlone(page: Page, pc: ScriptedPc, press: (name: string) => 
   await see(asks(page).getByText("The workspaces of its 2 worktrees stay open."));
   await asks(page).getByRole("button", { name: "Close workspace", exact: true }).click();
   await gone(asks(page));
-  deepEqual(pc.layouts, [{ do: "close_workspace", workspace: "checkout" }]);
+  deepEqual(pc.layouts, [{ do: "close_workspace", workspace: "checkout", run: "first" }]);
   await gone(row(page, "workspace", "|checkout"));
   await see(row(page, "workspace", "|stock"));
   await see(row(page, "workspace", "|refund"));
@@ -522,7 +522,8 @@ export const MENU_WAYS: Ways = {
     await see(asks(page).getByText(/2 worktrees close with it.*All 6 terminals/));
     await asks(page).getByRole("button", { name: "Close" }).click();
     await until(() => pc.layouts.length === 3);
-    deepEqual(pc.layouts, ["stock", "refund", "checkout"].map((workspace) => ({ do: "close_workspace", workspace })));
+    // each says what it is closed with: its PC looks whether it still belongs there
+    deepEqual(pc.layouts, ["stock", "refund", "checkout"].map((workspace) => ({ do: "close_workspace", workspace, repo: "/home/me/shop/.git", run: "first" })));
     // nobody stays at a pane that is gone
     await until(() => new URL(page.url()).pathname === "/");
   } },

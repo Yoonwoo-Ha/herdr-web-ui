@@ -285,6 +285,7 @@ export class TerminalBox {
     // another mark may stand in the place of this one before anything is drawn
     const pressed = ({ target }: MouseEvent): void => {
       if (!host.contains(target as Node)) return;
+      this.line.pressed();
       this.#hasMark = false;
       this.#forget();
     };

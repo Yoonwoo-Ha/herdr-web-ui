@@ -1,5 +1,7 @@
 /** `kind`: the runtime's own word for why, as `conflict`; `unsure` where it was asked and nobody knows whether it was done; `not_running` where there is nobody to ask. */
 export class Refusal extends Error { constructor(message: string, readonly kind?: string) { super(message); } }
+/** Nothing came in time. A runtime that is busy for a moment is there all the same. */
+export class Late extends Refusal {}
 
 /**
  * Asks herdr or herdr-core one thing over its socket (on Windows, its pipe): one connection, one line of JSON each way.
@@ -8,8 +10,8 @@ export class Refusal extends Error { constructor(message: string, readonly kind?
  */
 export function ask(socket: string, method: string, params: object = {}, ms = 10_000, still = (): void => {}): Promise<unknown> {
   const { promise, resolve, reject } = Promise.withResolvers<unknown>();
-  const fail = (why: string, kind?: string): void => reject(new Refusal(`${method}: ${why}`, kind));
-  const timer = setTimeout(() => fail(`no answer in ${ms} ms`, "unsure"), ms);
+  const fail = (why: string, kind?: string, As = Refusal): void => reject(new As(`${method}: ${why}`, kind));
+  const timer = setTimeout(() => fail(`no answer in ${ms} ms`, "unsure", Late), ms);
   let left = Buffer.from(`${JSON.stringify({ jsonrpc: "2.0", id: "1", method, params })}\n`);
   const parts: Buffer[] = [];
   /** A socket may take only the first part, and asks for the rest with `drain`. */

@@ -893,7 +893,7 @@ for (const [at, { name, here, start }] of [LIVE[0], LIVE_ON_WINDOWS].entries()) 
 for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)(`${name}: gives a pane back its size when a window of herdr is opened, unless the size is wanted whoever looks`, async () => {
   await using live = await start();
   const terminals = new Terminals(live.runtime, new Turns()), query = { columns: "50", rows: "20", fit: "alone" } as const;
-  const [first, second] = [await live.open(live.root, ["sh"]), await live.open(live.root, ["sh"])];
+  const [first, second, third] = [await live.open(live.root, ["sh"]), await live.open(live.root, ["sh"]), await live.open(live.root, ["sh"])];
   const [before, wants] = [look(terminals, first, { ...query, viewer: "phone" }), look(terminals, second, query)];
   expect(await Promise.all([before.size(), wants.size()])).toEqual(["50x20", "50x20"]);
   // also after it came back to a whole new screen
@@ -911,6 +911,9 @@ for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)
   await until(phone.size, (size) => Number(size?.split("x")[0]) > 100);
   expect(phone.words.findLast((word) => word.type === "screen")).toMatchObject({ yours: false });
   expect(await wants.size()).toBe("50x20");
+  // nor does a page take it from the one of herdr as it is loaded behind that, until somebody comes to it
+  const page = look(terminals, third, { fit: "always", behind: "1" }), given = await page.size();
+  expect(Number(given?.split("x")[0])).toBeGreaterThan(100);
   // who uses it here has it again, and the window once nobody does
   phone.say({ type: "size", columns: 45, rows: 22, wish: 1 });
   await until(phone.size, (size) => size === "45x22");
@@ -919,9 +922,12 @@ for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)
   // one who takes it away and wants no size gets that of the window, and not what the other made of it
   const taken = look(new Terminals(live.runtime, new Turns()), second, { take: "1" });
   await until(taken.size, (size) => size?.split("x").every((cells) => Number(cells) > 40) ?? false);
+  expect(await page.size()).toBe(given);
+  page.say({ type: "front" });
+  await until(page.size, (size) => size === "90x30");
   // the phone has it again once that window is closed
   window.kill();
   await window.exited;
   expect(await until(phone.size, (size) => size === "45x22")).toBe("45x22");
-  for (const one of [phone, wants, taken, behind]) one.leave();
+  for (const one of [phone, wants, taken, behind, page]) one.leave();
 }, 30_000);

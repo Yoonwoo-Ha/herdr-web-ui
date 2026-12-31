@@ -49,6 +49,8 @@ export class ScriptedTerminal {
   misses = false;
   /** Whoever comes is greeted, and the screen is on its way until `redraw`. */
   late = false;
+  /** Why it cannot be opened, as the PC tells whoever comes before it ends the connection. */
+  problem: string | null = null;
   /** Whoever comes may type, and not only look: what one sends who may not is counted. */
   types = true;
   /** herdr's on Windows. */
@@ -126,6 +128,7 @@ export class ScriptedTerminal {
     this.#elsewhere = false;
     wire.send(JSON.stringify({ type: "here", mark: now.id, typed: mark === now.id ? now.typed : null, goes_on: false, types: this.types, ...packed && { packed: true }, ...this.console && { console: true } } satisfies TerminalWord));
     wire.send(JSON.stringify({ type: "company", is: this.#company } satisfies TerminalWord));
+    if (this.problem !== null) { wire.send(JSON.stringify({ type: "problem", why: this.problem } satisfies TerminalWord)); return wire.close(1012); }
     if (!this.late) this.#screen(wire, !this.theirs && this.#sizer === viewer, true);
   }
 

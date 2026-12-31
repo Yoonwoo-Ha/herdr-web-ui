@@ -57,33 +57,48 @@ export async function truly(name: string, body: ReadableStream<Uint8Array> | nul
   return [named(name, Buffer.concat(read, Math.min(size, START)), size <= START), whole ?? null];
 }
 
-/** Writes a new file, and says whether it could be kept: of one that is too large nothing stays, nor of one whose sender's `access` ends before it is whole. */
-async function put(path: string, body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<boolean> {
-  access?.throwIfAborted();
-  const file = await open(path, "wx", 0o600), parts = body?.getReader();
+/** Takes each part of a file as it comes, and says whether that was all of it: false for one that is too large. It fails where its sender's `access` ends before it is whole. */
+async function takes(body: ReadableStream<Uint8Array> | null, take: (part: Uint8Array) => unknown, access?: AbortSignal): Promise<boolean> {
+  const parts = body?.getReader();
   // a sender that has fallen silent is waited for no longer: what is being read ends with this
   const stop = (): void => { void parts?.cancel().catch(() => { /* it broke by itself */ }); };
   access?.addEventListener("abort", stop, { once: true });
-  let size = 0;
+  let size = 0, isWhole = false;
   try {
     for (let part = await parts?.read(); part && !part.done; part = await parts!.read()) {
       access?.throwIfAborted();
       size += part.value.byteLength;
-      if (size > MOST_BYTES) break;
-      await file.writeFile(part.value);
+      if (size > MOST_BYTES) return false;
+      await take(part.value);
     }
     access?.throwIfAborted();
-  } catch (error) {
-    size = Infinity;
-    throw error;
+    return isWhole = true;
   } finally {
     access?.removeEventListener("abort", stop);
-    if (size > MOST_BYTES) stop();
-    await file.close();
-    if (size > MOST_BYTES) await unlink(path);
+    if (!isWhole) stop();
   }
-  return size <= MOST_BYTES;
 }
+
+/** Writes a new file, and says whether it could be kept. Of one that did not come whole nothing stays. */
+async function put(path: string, body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<boolean> {
+  access?.throwIfAborted();
+  const file = await open(path, "wx", 0o600);
+  let kept = false;
+  try { return kept = await takes(body, (part) => file.writeFile(part), access); } finally {
+    await file.close();
+    if (!kept) await unlink(path);
+  }
+}
+
+/** All of a file, for another machine; null for one that is too large. */
+export async function allOf(body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<Uint8Array | null> {
+  access?.throwIfAborted();
+  const parts: Uint8Array[] = [];
+  return await takes(body, (part) => parts.push(part), access) ? Buffer.concat(parts) : null;
+}
+
+/** What no shell reads anything into, and with its end, by which an agent knows a picture. */
+export const cleaned = (name: string): string => name.normalize("NFC").replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^[._]+/, "").slice(-80) || "file";
 
 /**
  * Keeps a file that somebody attached and answers its path; null for one that is too large. It lies beside the work of
@@ -97,8 +112,7 @@ export async function keep(folder: string, name: string, body: ReadableStream<Ui
   await mkdir(into, { recursive: true });
   // not through a link: that is somebody's own folder
   if (!own && !(await lstat(into)).isSymbolicLink()) await writeFile(join(into, ".gitignore"), "*\n", { flag: "wx", mode: 0o600 }).catch(() => { /* there is one */ });
-  const clean = name.normalize("NFC").replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^[._]+/, "").slice(-80) || "file";
-  const path = join(into, `${crypto.randomUUID().slice(0, 8)}-${clean}`);
+  const path = join(into, `${crypto.randomUUID().slice(0, 8)}-${cleaned(name)}`);
   return await put(path, body, access) ? path : null;
 }
 

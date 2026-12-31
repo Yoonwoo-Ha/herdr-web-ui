@@ -1,5 +1,5 @@
 import { agentOf } from "../agents/index.ts";
-import type { Change, Cuts, Pane } from "../wire/v1.ts";
+import type { Change, Cuts, Pane, Workspace } from "../wire/v1.ts";
 import { Refusal } from "./ask.ts";
 import type { Chats } from "./chats.ts";
 import type { List } from "./list.ts";
@@ -32,18 +32,31 @@ export async function mayClose(wanted: Change, runtime: Pick<Runtime, "elsewhere
   if (worst) throw new Refusal(`${WHY[worst]}.`, `cuts ${worst}`);
 }
 
-type Guarded = Pick<List, "news" | "pane" | "panesOf" | "all" | "isStale"> & { locks: Pick<Locks, "none" | "guards" | "misses"> };
+type Guarded = Pick<List, "news" | "pane" | "panesOf" | "all" | "isStale" | "isPlaced"> & { locks: Pick<Locks, "none" | "guards" | "misses"> };
+/** Refuses to close along with a repository what works in another one: a runtime that was started anew gives an id to another workspace, and the device that asks for it may not have heard of that yet. */
+function goesAlong(id: string, repo: string, list: Pick<Guarded, "all" | "isStale" | "isPlaced">): void {
+  if (list.isStale) throw new Refusal("The terminals did not answer");
+  const one = list.all().entities.find((one) => one.kind === "workspace" && one.id === id) as Workspace | undefined;
+  if (!one) throw new Refusal(`There is no workspace ${id}`);
+  if (!list.isPlaced(id)) throw new Refusal(`Where ${one.name} works could not be read just now. Try again`);
+  if (one.repo?.id !== repo) throw new Refusal(`${one.name} works in another repository by now, and stays open`);
+}
+
 /** Refuses to end `ends` where one of them is locked, or is not among the panes that the list has: a runtime that has just been started may name some of its terminals only later. `places`: the tabs and workspaces that end with them. */
 function guard({ locks }: Pick<Guarded, "locks">, ends: readonly (Pick<Pane, "id" | "own"> & { isKnown: boolean })[], places: readonly string[]): void {
   if (ends.some((one) => locks.guards(one))) throw new Refusal(LOCKED);
   if (ends.length === 0 || ends.some(({ isKnown }) => !isKnown) || places.some((place) => locks.misses(place))) throw new Refusal(UNREAD);
 }
 
-/** Refuses what would end an agent that somebody locked: a device that asks for it may not have heard of that yet. herdr itself still can. */
+/** Refuses what would end an agent that somebody locked, or close a workspace along with a repository that it does not work in: a device that asks for it may not have heard of that yet. herdr itself still can. */
 export async function mayEnd(wanted: Change, list: Guarded): Promise<void> {
-  if (list.locks.none || !/^(?:close|delete_worktree)/.test(wanted.do)) return;
+  const repo = wanted.do === "close_workspace" ? wanted.repo : undefined;
+  if (!/^(?:close|delete_worktree)/.test(wanted.do) || (repo === undefined && list.locks.none)) return;
   // another may have been moved there a moment ago. For one that is closed only at rest `mayClose` has just looked
   if (!("resting" in wanted && wanted.resting)) await list.news();
+  // all below is of this one reading, and nothing is waited for between it and the end
+  if (repo !== undefined && "workspace" in wanted) goesAlong(wanted.workspace, repo, list);
+  if (list.locks.none) return;
   if (list.isStale) throw new Refusal(UNREAD);
   const spaces = (id: string): readonly string[] => list.all().entities.flatMap((one) => one.kind === "workspace" && one.id === id ? one.panes : []);
   const ends = wanted.do === "close" ? [wanted.pane] : wanted.do === "close_tab" ? list.panesOf(wanted.tab).map(({ id }) => id) : wanted.do === "close_workspace" || wanted.do === "delete_worktree" ? spaces(wanted.workspace) : [];

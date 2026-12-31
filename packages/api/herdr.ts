@@ -109,6 +109,13 @@ interface Who { agent: string | null; pid: number | undefined }
 /** So long that counts while herdr says nothing else of the pane, as a shell starts a program without a word; and where a command proves whom herdr means too: with another one there it would say something else. */
 const KNOWN_MS = 2_000, MEANT_MS = 10_000;
 
+/** What the system says of a program that is not there, or that it cannot run, tells nobody what to do. */
+function notStarted(error: unknown, program: string): never {
+  const { code, message } = error as NodeJS.ErrnoException;
+  if (code === "ENOENT" || code === "EACCES" || code === "ENOEXEC") throw new Error(`herdr could not be started. Set OVIS_HERDR_BIN to its full path: ${program} is not there, or cannot be run`);
+  throw new Error(`herdr could not be started: ${message}`);
+}
+
 /** herdr 1, over its socket. `command`: how its program is started, which alone opens a terminal, on Windows in a way of its own. `moved` and `finished`: the files that say which panes went to another workspace, and what is known of the ends of its agents. `owner`: the host's word on a pane where no command tells who is there. `shows`: which of the values that plugins attached herdr's own list has of an agent, in its order. */
 export function herdr(socket: string, command: readonly string[] = [process.env["OVIS_HERDR_BIN"] || "herdr"], windows = process.platform === "win32", moved: string | null = null, finished: string | null = null, owner?: Owner, shows: (agent: string | null, tokens: Readonly<Record<string, unknown>>) => readonly string[] = () => []): Runtime {
   const ids = new PaneIds(moved), ends = new Ends(finished);
@@ -189,7 +196,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
             tabs: tabs.filter((tab) => tab.workspace_id === id).map((tab) => tab.tab_id),
             front: layouts.find(({ tab_id }) => tab_id === active_tab_id)?.focused_pane_id ?? undefined,
             // herdr knows the checkouts it opened as such. Of the others the shell's folder counts: a program may have gone into another one
-            folder: worktree?.checkout_path ?? (places.of(id, own.map(({ cwd }) => cwd || "")) || undefined),
+            folder: worktree?.checkout_path ?? (places.of(id, own.map(({ terminal_id: term, cwd }) => ({ term, folder: cwd || "" }))) || undefined),
             repo: worktree ? { id: worktree.repo_key, linked: worktree.is_linked_worktree } : undefined,
             // it deletes no checkout but one that it opened itself
             ...worktree?.is_linked_worktree ? { worktrees: "deletes", checkout: worktree.checkout_path } : { worktrees: "starts" },
@@ -279,8 +286,9 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
         const [now, { area, rect: { width, height, panes } }] = await Promise.all([size(), stands()]), framed = panes > 1;
         return hasWindow(area) ? now : { columns: Math.max(now.columns, width - (framed ? 3 : 1)), rows: Math.max(now.rows, height - (framed ? 2 : 0)) };
       };
+      const holds = windows ? controlling(command, socket, terminal) : attaching(command, socket, terminal, size);
       return await herdrTerminal({
-        hold: windows ? controlling(command, socket, terminal) : attaching(command, socket, terminal, size), size, own,
+        hold: (...how) => { try { return holds(...how); } catch (error) { return notStarted(error, command[0]!); } }, size, own,
         watch: watching(command, socket, terminal, async (typed) => {
           await ask("pane.scroll", { pane_id, offset_from_bottom: 0 });
           await ask("pane.send_text", { pane_id, text: typed });
@@ -344,7 +352,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
       const lends = async (work: Promise<void>): Promise<void> => { borrows++; try { await work; } finally { borrows--; } };
       switch (change.do) {
         case "new_workspace": return made(z.object({ root_pane: Made }).parse(await act("workspace.create", { cwd: change.folder, label: change.name }).catch(closedFolder)).root_pane);
-        case "close_workspace": await keepsWorktrees(({ workspace_id }) => workspace_id === change.workspace); await act("workspace.close", { workspace_id: change.workspace }); break;
+        case "close_workspace": await keepsWorktrees(({ workspace_id }) => workspace_id === change.workspace); await ask("workspace.close", { workspace_id: change.workspace }, access, isIt); break;
         case "new_tab": return made(z.object({ root_pane: Made }).parse(await act("tab.create", { workspace_id: change.workspace, cwd: change.folder ?? null, label: change.name }).catch(closedFolder)).root_pane);
         case "new_worktree": {
           // herdr calls the folder by the plain letters and digits of the branch: 로그인 and 결제 both go to `worktree`

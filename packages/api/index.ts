@@ -42,7 +42,7 @@ import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
 import { Passed } from "./passed.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
-import { keep, Lent, Pieces, truly } from "./upload.ts";
+import { allOf, cleaned, keep, Lent, Pieces, truly } from "./upload.ts";
 import { repositoriesIn } from "./repos.ts";
 import { baseOf, PULLED, standsAt } from "./worktrees.ts";
 import { asking, change as begin, conversations, installed, sweepFirsts, type Tells } from "./work.ts";
@@ -193,6 +193,8 @@ const isForeign = (request: Request): boolean => !["same-origin", "none", null].
 const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is not a valid branch name/], ["dirty", /contains modified or untracked files|^dirty_worktree/]] as const;
 /** Of the document that an HTML file is drawn in. */
 const HOSTS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
+/** A file for a pane, whole or in pieces. */
+const GIVEN = /^\/v1\/panes\/[^/]+\/(?:files|pieces)$/;
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
 const COLLIES = /^\/v1\/collies(?:\/([^/]+)(\/gone)?)?$/;
@@ -221,10 +223,12 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   collie?.follow(() => void list.news());
   const pieces = new Pieces(join(folder ?? join(tmpdir(), "ovis"), "next-pieces"));
   const asides = new Asides(chats), named = new Named(files.closed);
-  /** Keeps a file for `pane`, and answers its path; null for one that is too large. */
+  /** Keeps a file for `pane` on the machine it is on, and answers its path there; null for one that is too large. */
   const keeps = async (pane: string, name: string, body: ReadableStream<Uint8Array> | null, access: AbortSignal): Promise<string | null> => {
     [name, body] = await truly(name, body, access);
-    return await keep((await runtime.running(pane)).folder, name, body, access);
+    if (!runtime.put) return await keep((await runtime.running(pane)).folder, name, body, access);
+    const file = await allOf(body, access);
+    return file && await runtime.put(pane, cleaned(name), file, access);
   };
   const turns = new Turns(), terminals = new Terminals(runtime, turns, (pane) => host?.typed(pane), folder && join(folder, "next-sizes.json"));
   const firstsIn = folder && join(folder, "next-first");
@@ -378,7 +382,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return done;
   };
   const inOrder: Runtime = { ...runtime, change: (wanted, access) => inTurn(wanted, access) };
-  const adds = (agent: string, place: string): readonly string[] => host?.adds?.(agent, place) ?? [];
+  // what lies on this PC is nothing to an agent that starts on another machine
+  const adds = (agent: string, place: string): readonly string[] => runtime.elsewhere ? [] : host?.adds?.(agent, place) ?? [], ownFolder = runtime.elsewhere ? null : folder;
   const passed = new Passed();
   let isOver = false;
   collie?.hands(async ({ name, agent, folder: place, text }) => {
@@ -439,9 +444,9 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     try {
       const wanted = Change.safeParse(asked);
       if (!wanted.success) return failure(400, "invalid", "This is no change of a layout");
-      const firsts: Parameters<Tells["went"]>[] = [], tells: Tells = { place: firstsIn, went: (...one) => { firsts.push(one); } };
+      const firsts: Parameters<Tells["went"]>[] = [], tells: Tells = { place: ownFolder && firstsIn, went: (...one) => { firsts.push(one); } };
       if ("repository" in wanted.data && wanted.data.repository !== undefined) await isInside(wanted.data.workspace, wanted.data.repository);
-      const pane = await begin(counted, wanted.data, turns, access, asking(folder, (agent) => host?.asks?.(agent) ?? true), tells, adds);
+      const pane = await begin(counted, wanted.data, turns, access, asking(ownFolder, (agent) => host?.asks?.(agent) ?? true), tells, adds);
       for (const [first, how] of pane ? firsts : []) {
         const expect = (): void => { list.expect(pane!); writing.expect(pane!); void list.refresh(); };
         if (how !== "later") talk.begun(first.request, how === "told");
@@ -570,9 +575,9 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     const given = PinChange.safeParse(await request.json().catch(() => null));
     if (!given.success || !host?.pins) return failure(400, "invalid", "This pins nothing");
     await list.refresh();
-    const { entities } = list.all(), here = entities.find((entity) => entity.kind === "pc"), there = new Set(entities.flatMap((entity) => entity.kind === "pane" ? `pane ${entity.own ?? entity.id}` : entity.kind === "workspace" ? `workspace ${entity.id}` : []));
+    const { entities } = list.all(), there = new Set(entities.flatMap((entity) => entity.kind === "pane" ? `pane ${entity.own ?? entity.id}` : entity.kind === "workspace" ? `workspace ${entity.id}` : []));
     // herdr gives an id out again, whose pin would then be another one's. Of the panes of another PC nobody here knows that they are closed
-    const gone = ({ pc, kind, id }: Pin): boolean => pc === undefined && here?.problem === null && !there.has(`${kind} ${id}`);
+    const gone = ({ pc, kind, id }: Pin): boolean => pc === undefined && !list.isStale && !there.has(`${kind} ${id}`);
     try { host.pins.pin(given.data.pin, given.data.on, gone, given.data.before); } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); } finally { void list.news(); }
     // an Ovis from before does not know `before`, and says nothing of it
     return given.data.before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
@@ -721,7 +726,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
           return answer ?? refusal(revoked());
         } finally { done?.(); }
       }
-      if (runtime.elsewhere && DISK.test(pathname) && !(there && pathname === "/v1/files" && request.method === "GET")) return failure(404, "elsewhere", "The files of that machine are not on this PC");
+      const reachesThere = request.method === "GET" ? there && pathname === "/v1/files" : runtime.put && GIVEN.test(pathname);
+      if (runtime.elsewhere && DISK.test(pathname) && !reachesThere) return failure(404, "elsewhere", "The files of that machine are not on this PC");
       if (pathname === "/v1/layout") return use("POST") ?? whileMay(until, (access) => change(request, access, until));
       if (pathname === "/v1/stopped") return use("POST") ?? whileMay(until, (access) => again(request, access));
       if (pathname === "/v1/limits") return use("GET") ?? list.readLimits().then(() => new Response(null, { status: 204 }));

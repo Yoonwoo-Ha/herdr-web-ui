@@ -14,9 +14,10 @@ export interface Reader {
   shown(): void;
   /**
    * Nothing more comes: the program is over, or somebody else has opened the terminal, where the runtime gives it to one
-   * only. Without a reason nobody knows here: the pane is gone, or the runtime was lost and may be back.
+   * only. Without a reason nobody knows here: the pane is gone, or the runtime was lost and may be back. `said`: what is
+   * known of it where nothing was shown at all.
    */
-  end(why?: "exited" | "taken"): void;
+  end(why?: "exited" | "taken", said?: string): void;
 }
 
 /** What a reader says to the terminal it looks at. */

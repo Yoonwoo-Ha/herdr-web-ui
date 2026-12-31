@@ -22,6 +22,7 @@ import { isOn, linkTo, pcOf, questionIn } from "../pcs.ts";
 import { isHeic } from "../photo.ts";
 import { handOver, leave, typesAhead } from "../typed-ahead.ts";
 import { oldName } from "../remember.ts";
+import { inWords } from "../refused.ts";
 import { runOf } from "../run.ts";
 import type { FaceProps } from "../screens/pane.tsx";
 import { subscribeSettings, touch } from "../settings.ts";
@@ -94,8 +95,9 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
   }, [ends, atNewest]);
   const input = line.unsure !== null ? t.checkInput : line.held !== null ? t.inputHeld : line.confirming ? t.confirmInput : "";
   const status = broken ? t.notDrawn : input || (line.state === "opening" || line.state === "live" || line.state === "lost" ? "" : t[line.state]);
+  const { why, at } = troubleAt(pcs, pc), problem = useReason(line.problem);
   /** What is said once it lasts. A terminal that stood here already is not being opened. */
-  const wait = status || (line.state === "live" && ready && line.caught) ? "" : ready ? t.comesBack : t.opensTerminal;
+  const wait = status || (line.state === "live" && ready && line.caught) ? "" : problem || (ready ? t.comesBack : t.opensTerminal);
   useLayoutEffect(() => {
     if (!front || !terminalStatus) return;
     const later = wait ? setTimeout(() => terminalStatus(wait), SAY_MS) : undefined;
@@ -165,7 +167,7 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
   return (
     <section className="terminal relative flex min-h-0 flex-1 flex-col px-safe-0" style={{ background: colorsNow().background }}>
       <div ref={room} data-finding={(finding > 0 && !keys) || undefined} className="pane-canvas group/canvas relative min-h-0 flex-1 overflow-hidden"><div className="pane-frame h-full"><div ref={host} className="pane-terminal h-full" /></div>
-        {box && <Over box={box} at={noticeAt && covered ? null : noticeAt} quote={quote} again={() => anew(round + 1)} trouble={troubleAt(pcs, pc)}>{notices}</Over>}{!keys && bar}{box && offer && <Offers box={box} offer={offer} find={finds ? search : null} front={front} />}</div>
+        {box && <Over box={box} at={noticeAt && covered ? null : noticeAt} quote={quote} again={() => anew(round + 1)} trouble={{ why: (at.connection !== "connecting" && why) || problem, at }}>{notices}</Over>}{!keys && bar}{box && offer && <Offers box={box} offer={offer} find={finds ? search : null} front={front} />}</div>
       <div className={`relative flex-none ${keys && bar ? "min-h-13" : ""}`}><Under box={box} at={`${address}/v1/panes/${encodeURIComponent(id)}`} pc={machine} drafts={drafts} draftKey={draftKey} room={room} keys={keys} front={front} finding={finding > 0} quote={quote} tellsPastes={keeps || pane.agent !== null} />{keys && bar}</div>
     </section>
   );
@@ -173,9 +175,21 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
 
 /** Before there is a terminal: its fonts are on their way. */
 const NOTHING: Shown = { ready: false, grid: null, foreign: false, theirs: false, asked: false, wraps: false, question: null, above: false, marks: null, marked: "", latch: NO_MODIFIER_LATCH, found: null, copy: null, note: null, broken: false };
-const NO_LINE: Line = { state: "opening", since: 0, held: null, secret: false, unsure: null, types: true, caught: false, confirming: false };
+const NO_LINE: Line = { state: "opening", since: 0, problem: null, held: null, secret: false, unsure: null, types: true, caught: false, confirming: false };
 const never = () => () => {};
 const useBox = (box: TerminalBox | null): [Shown, Line] => [useSyncExternalStore(box?.subscribe ?? never, box?.shown ?? (() => NOTHING)), useSyncExternalStore(box?.line.subscribe ?? never, box?.line.line ?? (() => NO_LINE))];
+
+/** What a PC says in English, in the words of who reads once those are here. */
+function useReason(why: string | null): string {
+  const [words, say] = useState("");
+  useEffect(() => {
+    let isOver = false;
+    say("");
+    if (why) void inWords(why).then((words) => { if (!isOver) say(words); });
+    return () => { isOver = true; };
+  }, [why]);
+  return words;
+}
 
 /** What the pane's menu has for its terminal: on a phone the size and the wrapping too, as there is no room over the screen for a button of each. */
 function Offers({ box, offer, find, front }: { box: TerminalBox; offer: NonNullable<FaceProps["offer"]>; find: (() => void) | null; front: boolean }) {
@@ -220,11 +234,12 @@ const DIM_MS = 4_000;
 
 /** What stands between a person and the terminal, over its first lines, one under another: nothing here moves it. `notes` and what is wrong with the line stand `at` another place where there is one. */
 function Notices({ at, notes, children, ...given }: Parameters<typeof said>[0] & { at: HTMLElement | null | undefined; notes: ReactNode; children: ReactNode }) {
-  const [, tick] = useState(0), { line: { state, since, held, unsure, confirming }, shown: { ready, grid } } = given;
+  const [, tick] = useState(0), { line: { state, since, problem, held, unsure, confirming }, shown: { ready, grid } } = given;
   /** Something was said of what was typed as long as there was a line. */
   const stood = useRef(false);
   if (state === "live" && ready) stood.current = held !== null || unsure !== null || confirming;
-  const away = state === "opening" || state === "lost", waits = away || (state === "live" && !ready);
+  // with a problem each try has a connection for a moment
+  const away = state === "opening" || state === "lost", waits = away || (state === "live" && (!ready || problem !== null));
   useEffect(() => {
     if (!waits) return;
     const timer = setInterval(() => tick((n) => n + 1), 500);
@@ -238,21 +253,21 @@ function Notices({ at, notes, children, ...given }: Parameters<typeof said>[0] &
 }
 
 /** `short`: for a head, in the height of its buttons: what is wrong, what was typed under that, and what to do. */
-function said({ box, line: { state, since, held, secret, unsure, caught, confirming }, shown: { ready, broken, question }, again, trouble: { why, at } }: { box: TerminalBox; line: Line; shown: Shown; again: () => void; trouble: ReturnType<typeof troubleAt> }, stood: boolean, short = false): ReactNode {
+function said({ box, line: { state, since, problem, held, secret, unsure, caught, confirming }, shown: { ready, broken, question }, again, trouble: { why, at } }: { box: TerminalBox; line: Line; shown: Shown; again: () => void; trouble: ReturnType<typeof troubleAt> }, stood: boolean, short = false): ReactNode {
   const words = (text: string): ReactNode => <code className="min-w-0 flex-1 basis-40 truncate rounded-sm bg-code-word px-1.5 py-0.5 text-xs">{text}</code>;
   const button = (label: string, act: () => void, strong = false): ReactNode => <button type="button" className={`${SMALL} ${strong ? STRONG : "text-dim"}`} onMouseDown={(event) => event.preventDefault()} onClick={act}>{label}</button>;
   const brief = (text: string, typed: string | null, acts?: ReactNode): ReactNode => <Said><span className="min-w-0 flex-1 text-xs/4"><span className={typed === null ? "line-clamp-2" : "block truncate"}>{text}</span>{typed !== null && <code className="block truncate text-dim">{typed}</code>}</span>{acts}</Said>;
   if (broken) return short ? brief(t.notDrawn, null, button(t.openAgain, again, true)) : <Said><span className="min-w-0 flex-1">{t.notDrawn}</span>{button(t.openAgain, again, true)}</Said>;
-  if (state === "opening" || state === "lost" || (state === "live" && !ready)) {
+  if (state === "opening" || state === "lost" || (state === "live" && (!ready || problem !== null))) {
     const gone = Date.now() - since, typed = held ?? unsure;
     // what stood there of the keys as the line was lost stays until then, or what has become of them since
     if (gone < SAY_MS) {
       const [word, what] = unsure !== null ? [t.checkInput, unsure] : held !== null ? [t.inputHeld, held] : [t.confirmInput, null];
       return !stood ? null : short ? brief(word, what) : <Said><span>{word}</span>{what !== null && words(what)}</Said>;
     }
-    const text = `${at.connection !== "connecting" && why || (ready ? t.comesBack : t.opensTerminal)} · ${t.seconds(Math.floor(gone / 1000))}`;
+    const text = `${why || (ready ? t.comesBack : t.opensTerminal)} · ${t.seconds(Math.floor(gone / 1000))}`;
     if (short) return brief(text, typed, !isOn(at) && <Helps pc={at} look={`${SMALL} text-accent`} />);
-    return <Said><span className="min-w-0 flex-1">{text}</span>{!isOn(at) && <Helps pc={at} look={`${SMALL} text-accent`} />}{typed !== null && words(typed)}</Said>;
+    return <Said><span className="min-w-0 flex-1 wrap-anywhere">{text}</span>{!isOn(at) && <Helps pc={at} look={`${SMALL} text-accent`} />}{typed !== null && words(typed)}</Said>;
   }
   const settles = held !== null && state === "live" && caught && <>{secret === (question !== null) && button(t.typeNow, () => box.line.settle(true), true)}{button(t.drop, () => box.line.settle(false))}</>;
   if (short && state === "live") return unsure !== null ? brief(t.checkInput, unsure, button(t.dismiss, () => box.line.sure())) : held !== null ? brief(t.inputHeld, held, settles) : confirming && brief(t.confirmInput, null);
