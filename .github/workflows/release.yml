@@ -234,11 +234,17 @@ jobs:
           server_files=(ovis-server-linux-x64 ovis-server-linux-arm64 ovis-server-darwin-arm64 ovis-server-darwin-x64 ovis-server-windows-x64.exe ovis-dist.tar.gz ovis-server.json ovis-server.json.sig ovis-server.SHA256SUMS ovis-launcher-server.json ovis-launcher-server.json.sig)
           bun scripts/build-server.ts verify "$RUNNER_TEMP/server-binary" --expect-version "$RELEASE_VERSION"
           bun scripts/build-server.ts launcher-manifest "$RUNNER_TEMP/pty-sidecar" "$RUNNER_TEMP/server-binary/ovis-server.json" "$RELEASE_VERSION" | cmp - "$RUNNER_TEMP/server-binary/ovis-launcher-server.json"
+          # GitHub's latest release is the newest vX.Y.Z: a fix of an older line does not take its place
+          newest=$(printf '%s\n' "v$RELEASE_VERSION" "$(git tag --list 'v*')" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          latest=$([ "$newest" = "v$RELEASE_VERSION" ] && echo true || echo false)
+          # the desktop app is not in this release, and an installed one reads its feed from the latest: v0.5.19's own files,
+          # with full addresses, keep it there without an error until a release has the app again (scripts/desktop-feed.test.ts)
+          feeds=(scripts/desktop-feed/latest{,-mac,-linux,-linux-arm64}.yml)
           # attach only the native binaries whose exact bytes the signed manifest covers
           for file in ovis-{pty-sidecar,launcher}-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe; do
             cmp "$RUNNER_TEMP/pty-sidecar/$file" "$RUNNER_TEMP/server-binary/$file"
           done
-          gh release create "v$RELEASE_VERSION" "$RUNNER_TEMP"/pty-sidecar/* "${server_files[@]/#/$RUNNER_TEMP/server-binary/}" --target "$GITHUB_SHA" --title "Ovis v$RELEASE_VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --latest=false
+          gh release create "v$RELEASE_VERSION" "$RUNNER_TEMP"/pty-sidecar/* "${server_files[@]/#/$RUNNER_TEMP/server-binary/}" "${feeds[@]}" --target "$GITHUB_SHA" --title "Ovis v$RELEASE_VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$latest"
   # The hosted shell (https://app.ovis.sh/) is built from the release tag and nothing else. shell-build
   # builds and packs it without any secret; shell-deploy waits for the `production` environment's
   # reviewer and runs no repository code: it checks the tarball against shell-build's SHA-256 and runs

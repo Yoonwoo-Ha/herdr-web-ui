@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DIST_ARCHIVE, generateKeyPair, RELEASE_PUBLIC_KEY, releaseFile, PTY_ASSETS, ptyFile, SERVER_PLATFORMS, signManifest, verifyRelease, writeManifest } from "./server-manifest.ts";
 import { parseWorkflow, root } from "./shell-workflow-rules.ts";
 import { LAUNCHER_ASSETS, launcherFile } from "./release-assets.ts";
+import { DESKTOP_FEEDS } from "./desktop-feed.test-helpers.ts";
 
 /**
  * The release's sign and publish steps, run as the jobs run them: their own scripts from release.yml, in folders of
@@ -67,7 +68,7 @@ function trusting(script: string, publicKey: string): string {
   return copy;
 }
 
-function runAttach(prepare: (dir: string, privateKeyPem: string) => void, trust = true, replaced?: string): { code: number | null; attached: string[]; err: string } {
+function runAttach(prepare: (dir: string, privateKeyPem: string) => void, trust = true, replaced?: string, tags: string[] = []): { code: number | null; args: string[]; attached: string[]; err: string } {
   const temp = mkdtempSync(join(tmpdir(), "ovis-attach-step-"));
   try {
     const { publicKey, privateKeyPem } = signedFolder(temp);
@@ -80,6 +81,9 @@ function runAttach(prepare: (dir: string, privateKeyPem: string) => void, trust 
     mkdirSync(join(temp, "stub"));
     writeFileSync(join(temp, "stub", "gh"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${join(temp, "gh-args")}"\n`);
     chmodSync(join(temp, "stub", "gh"), 0o755);
+    writeFileSync(join(temp, "tags"), tags.map((tag) => `${tag}\n`).join(""));
+    writeFileSync(join(temp, "stub", "git"), `#!/bin/sh\ntest "$1 $2" = "tag --list" && cat "${join(temp, "tags")}"\n`);
+    chmodSync(join(temp, "stub", "git"), 0o755);
     const lines = step("publish", "Publish the validated commit").run!.split("\n");
     const from = lines.findIndex((line) => line.trim().startsWith("server_files=("));
     const to = lines.findIndex((line) => line.trim().startsWith("gh release create"));
@@ -89,7 +93,7 @@ function runAttach(prepare: (dir: string, privateKeyPem: string) => void, trust 
       cwd: root, env: { ...process.env, PATH: `${join(temp, "stub")}:${process.env["PATH"]}`, RUNNER_TEMP: temp, RELEASE_VERSION: "1.2.3", GITHUB_SHA: "c".repeat(40) }, stdout: "pipe", stderr: "pipe",
     });
     const args = existsSync(join(temp, "gh-args")) ? readFileSync(join(temp, "gh-args"), "utf8").trim().split("\n") : [];
-    return { code: result.exitCode, err: result.stderr.toString(), attached: args.filter((arg) => arg.includes("/server-binary/")).map((arg) => arg.split("/server-binary/")[1]!) };
+    return { code: result.exitCode, err: result.stderr.toString(), args, attached: args.filter((arg) => arg.includes("/server-binary/")).map((arg) => arg.split("/server-binary/")[1]!) };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -99,6 +103,21 @@ test("publish attaches each server file and the client archive by name, only onc
   const { code, attached } = runAttach(() => {});
   expect(code).toBe(0);
   expect(attached.sort()).toEqual([...SERVER_FILES].sort());
+});
+
+test("publish makes the release GitHub's latest unless a newer one is out", () => {
+  const latest = (tags: string[]) => runAttach(() => {}, true, undefined, tags).args.filter((arg) => arg.startsWith("--latest"));
+  expect(latest([])).toEqual(["--latest=true"]);
+  expect(latest(["v0.9.10", "v1.2.2", "v1.2.3-rc.1", "beta/v1.3.0-beta.1", "remote-v64"])).toEqual(["--latest=true"]);
+  // by number, not by letter: 1.2.10 is newer than 1.2.3
+  expect(latest(["v1.2.2", "v1.2.10"])).toEqual(["--latest=false"]);
+  expect(latest(["v1.3.0"])).toEqual(["--latest=false"]);
+});
+
+test("publish attaches the feeds that installed desktop apps read from the latest release", () => {
+  const feeds = runAttach(() => {}).args.filter((arg) => arg.endsWith(".yml"));
+  expect(feeds).toEqual(DESKTOP_FEEDS.map((name) => `scripts/desktop-feed/${name}`));
+  for (const feed of feeds) expect(existsSync(join(root, feed))).toBe(true);
 });
 
 test("publish refuses a release signed by any key but the committed one, and attaches nothing", () => {

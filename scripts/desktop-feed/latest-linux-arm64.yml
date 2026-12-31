@@ -1,0 +1,21 @@
+{
+  "version": "0.5.19",
+  "files": [
+    {
+      "url": "https://github.com/ovis-sh/ovis/releases/download/v0.5.19/Ovis-linux-arm64.AppImage",
+      "sha512": "CFmaJbmb2g5FYMYTd5BCe3xpPkUyLmQ97k73Da4jnCkOQYlL23nhCYzxnDGhhP1OzkWrXAhdkovJIH76RpqCAA==",
+      "size": 235567913,
+      "blockMapSize": 246045
+    },
+    {
+      "url": "https://github.com/ovis-sh/ovis/releases/download/v0.5.19/Ovis-linux-arm64.deb",
+      "sha512": "Gyv4qE4vLQ/41EXrl3BVAQA2/R7jU/6RC0FbMclLhh66mwN4eY/j8/qsoD3Qq2bRqt1D9opZrIIESzrPYJMYtQ==",
+      "size": 197269596
+    }
+  ],
+  "path": "https://github.com/ovis-sh/ovis/releases/download/v0.5.19/Ovis-linux-arm64.AppImage",
+  "sha512": "CFmaJbmb2g5FYMYTd5BCe3xpPkUyLmQ97k73Da4jnCkOQYlL23nhCYzxnDGhhP1OzkWrXAhdkovJIH76RpqCAA==",
+  "releaseDate": "2026-12-22T03:19:52.644Z",
+  "stagingPercentage": 100,
+  "rolloutStartedAt": "2026-12-22T03:36:54.569Z"
+}
