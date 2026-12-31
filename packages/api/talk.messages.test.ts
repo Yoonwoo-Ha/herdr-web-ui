@@ -8,7 +8,8 @@ import { type Counts, delivered } from "./counts.ts";
 import { Questions } from "./questions.ts";
 import { Receipts } from "./receipts.ts";
 import type { Input, Runtime, State } from "./runtime.ts";
-import { type Held, sameLine, Talk } from "./talk.ts";
+import { type Held, sameLine } from "./holds.ts";
+import { Talk } from "./talk.ts";
 import { Turns } from "./turns.ts";
 import { NOBODY, pane, recorded } from "./talk.fixture.ts";
 
@@ -323,6 +324,23 @@ it.skipIf(process.platform === "win32")("calls a change of the model done only b
       const asks = pane("claude", (after) => looks >= comes ? dialog : line(after ? "/model claude-sonnet-5-6" : ""), () => ({}), () => before);
       await asks.look();
       expect([comes, await asks.change({ model: "claude-sonnet-5-6" }), looks, asks.typed]).toMatchObject([comes, { result: "unclear" }, comes, [{ text: "/model claude-sonnet-5-6" }]]);
+    }
+    // what a stop gave back gives way to it, unless somebody goes on with that as the records are read
+    for (const more of ["", " and more"]) {
+      const stop = crypto.randomUUID(), to = { model: "claude-sonnet-5-6", stop };
+      let words = "", enters = 0, seen = 0, isRead = false;
+      using _left = spyOn(Chats.prototype, "hasLeft").mockImplementation(async () => { if (isRead) [words, isRead] = [words + more, false]; return false; });
+      const { talk, look, change, typed } = pane("claude", () => {
+        for (const input of typed.slice(seen)) { const key = "key" in input ? input.key : ""; if (/enter|esc/.test(key)) enters++; words = "text" in input ? words + input.text : key === "esc" ? "The first one" : ""; }
+        seen = typed.length;
+        return `${enters ? "❯ The first one\n" : ""}${line(words)}`;
+      }, () => ({ status: enters === 1 ? "working" : "idle", mark: String(1 + enters) }), () => enters > 2 ? before + before : before);
+      expect((await talk.message("p", { request: crypto.randomUUID(), text: "The first one", files: [], conversation: null })).result).toBe("delivered");
+      expect(await talk.stop("p", { request: stop })).toMatchObject({ result: "delivered", back: [{ text: "The first one" }] });
+      const went = typed.length;
+      await look();
+      isRead = true;
+      expect([more, await change(to), typed.length > went, words]).toMatchObject(more ? [more, { result: "refused", why: "draft" }, false, "The first one and more"] : [more, { result: "delivered" }, true, ""]);
     }
   } finally { process.env["PATH"] = path; rmSync(folder, { recursive: true }); }
 }, 20_000);

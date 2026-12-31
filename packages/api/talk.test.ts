@@ -1,7 +1,7 @@
 import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { Chats } from "./chats.ts";
 import type { Input, State } from "./runtime.ts";
-import { madeOf } from "./talk.ts";
+import { madeOf } from "./holds.ts";
 import { pane, recorded } from "./talk.fixture.ts";
 
 it("takes the words in a line for messages of its own only where they are nothing else for certain", () => {

@@ -138,11 +138,32 @@ export function press(screen: Screen, { options: ids, text, over: was }: Choice)
 /** A list that is laid over it closes with Escape, and says so in its corner. */
 const isLaidOver = (lines: readonly string[]): boolean => lines.some((line) => /\S {3,}esc(?: {3}|$)/.test(line));
 
+/** Where the box of the line to write on ends, and `from`, where it begins under what is listed for that: in the same box with a line at its right too, where no word of a text comes. 0 where nothing is. */
+function edgesOf(lines: readonly string[]): { end: number; from: number; isListed: (line: string) => boolean } {
+  const end = lines.findLastIndex((line) => /^ *╹▀{8,}/.test(line)), edge = Bun.stringWidth(/^ *╹▀+/.exec(lines[end] ?? "")?.[0] ?? "") - 1;
+  const isListed = (line: string): boolean => parted(line, edge)[1].startsWith("┃");
+  return { end, from: end < 0 ? 0 : lines.findLastIndex((line, at) => at < end && isListed(line)) + 1, isListed };
+}
+
+/** Its first version has one row for all the names of a command. */
+const ROWS: ReadonlyMap<string, string> = new Map(Object.entries({ sessions: ["resume", "continue"], new: ["clear"], exit: ["quit", "q"], compact: ["summarize"], timestamps: ["toggle-timestamps"], thinking: ["toggle-thinking"], models: ["mo"], org: ["orgs", "switch-org"] }).flatMap(([row, names]) => names.map((name) => [name, row])));
+/**
+ * `Agent.takes`. The row that Enter takes has another ground than the line under the list; without colours it is the first, as
+ * whenever the list is made anew. A name without room is cut in its midst.
+ */
+export function takes(screen: Screen, name: string, isWhole = false): number | null {
+  const lines = linesOf(screen), { from, isListed } = edgesOf(lines), inside = (row = ""): Cell[] => { const all = cells(row); return all.slice(all.findIndex(({ char }) => char === "┃") + 1); };
+  if (from === 0) return null;
+  const all = screen.split(/\r?\n/), rows = all.slice(lines.findLastIndex((line, at) => at < from && !isListed(line)) + 1, from).map(inside), ground = inside(all[from])[0]?.back;
+  const others = rows.filter(([first]) => first?.back !== ground), named = (row: readonly Cell[]): string[] => (/^ *\/(\S*)/.exec(words(row).normalize("NFC").toLowerCase())?.[1] ?? "").split("…"), called = name.normalize("NFC").toLowerCase();
+  const isIt = ([head = "", tail]: string[]): boolean => tail === undefined && [called, ROWS.get(called)].includes(head), chosen = named(others.length === 1 ? others[0]! : rows[0]!), [head = "", tail] = chosen;
+  if (isIt(chosen)) return rows.map(named).filter(isIt).length;
+  return Number(tail !== undefined ? head !== "" && called.startsWith(head) && called.endsWith(tail) : !isWhole && head.startsWith(called));
+}
+
 /** The line to write on: a box closed by `╹▀▀▀`, its last line saying who works with which model. */
 function lineOn(screen: Screen): { box: Cell[][]; who: Cell[] } | null {
-  const lines = linesOf(screen), end = lines.findLastIndex((line) => /^ *╹▀{8,}/.test(line)), edge = Bun.stringWidth(/^ *╹▀+/.exec(lines[end] ?? "")?.[0] ?? "") - 1;
-  // what may be written there is listed over it, in the same box with a line at its right too, where no word of a text comes
-  const isListed = (line: string): boolean => parted(line, edge)[1].startsWith("┃"), from = lines.findLastIndex((line, at) => at < end && isListed(line)) + 1;
+  const lines = linesOf(screen), { end, from, isListed } = edgesOf(lines);
   const box = end < 0 ? [] : boxOn([...from > 0 ? [""] : [], ...screen.split(/\r?\n/).slice(from, end)].join("\n"));
   // what somebody writes there may read as the corner of a list
   if (box.length < 2 || isLaidOver(lines.toSpliced(end - box.length, box.length).filter((line) => !isListed(line)))) return null;

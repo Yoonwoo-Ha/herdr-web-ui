@@ -1,5 +1,6 @@
 import type { Agent } from "../agents/agent.ts";
 import { cells } from "../agents/screen.ts";
+import type { Look } from "./questions.ts";
 
 /** What it says, wrapped or not: without blanks, the lines of boxes, and what a terminal draws in its own way. */
 export const squeezed = (text: string): string => Bun.stripANSI(text).normalize("NFC").replace(/[^\p{L}\p{N}!-~]+/gu, "");
@@ -130,3 +131,58 @@ export function standAlone(agent: Agent | null | undefined, stored: string, word
   const typed = agent?.typed?.(stored) ?? "", of = telling(words);
   return holds(typed, words, paths) || (of(typed).endsWith(of(words)) ? false : undefined);
 }
+
+/** What somebody sent. */
+export interface Said { request: string; text: string; /** As somebody wrote it, where it went in otherwise. */ written?: string }
+/** What stands in a line, row by row, and how wide its terminal is. */
+export interface Held { text: string; columns: number }
+/** So much of a row a program leaves empty at most where the next word had room without that: its sign, the edge, the cursor. */
+const EDGE = 8;
+/** What the line holds, to know it again. The rules around it tell the width best: beside them may stand a panel. */
+export function heldIn({ agent, screen }: Look): Held {
+  const plain = Bun.stripANSI(screen), widths = (rows: Iterable<string>): number => Math.max(0, ...Array.from(rows, (row) => Bun.stringWidth(row)));
+  return { text: (agent?.written?.(screen) ?? "").normalize("NFC").replace(/[^\S\n]+$/gm, ""), columns: widths(plain.match(/─{8,}/g) ?? []) || widths(plain.split(/\r?\n/)) };
+}
+/** Its letters, and what stands before each: blanks, or so many breaks. For one break what the program may have made it of: a blank, as the next word had no room, or nothing, in a word that is longer than a row. */
+const lettersIn = ({ text, columns }: Held) => Array.from(text.matchAll(/(\s*)(\S)/gu), ({ 1: blanks = "", 2: letter, index }) => {
+  const breaks = blanks.split("\n").length - 1;
+  if (breaks !== 1) return { letter, breaks, blanks };
+  const room = columns - EDGE, row = text.slice(text.lastIndexOf("\n", index - 1) + 1, index), next = Bun.stringWidth(/\S+/.exec(text.slice(index))![0]);
+  return { letter, breaks, blanks, ofBlank: Bun.stringWidth(row) + next > room, ofWord: Bun.stringWidth(row) > room && Bun.stringWidth(/\S*$/.exec(row)![0]) + next > room };
+});
+/** Whether both are the same words with the same blanks. Another width may wrap them otherwise. */
+export function sameLine(one: Held, other: Held): boolean {
+  if (one.columns === other.columns) return one.text === other.text;
+  const [here, there] = [lettersIn(one), lettersIn(other)];
+  return here.length === there.length && here.every((a, at) => {
+    const b = there[at]!, [wrapped, plain] = a.breaks ? [a, b] : [b, a];
+    return a.letter === b.letter && (a.breaks === b.breaks ? a.blanks === b.blanks : !plain.breaks && ((plain.blanks ? plain.blanks === " " && wrapped.ofBlank : wrapped.ofWord) ?? false));
+  });
+}
+/** The last ones of `said`, where the line holds them and nothing else for certain. A long paste may stand there by the number of its line breaks or signs; a picture, or a paste without a number, may be anybody's. */
+export function madeOf(line: string, said: readonly Said[]): Said[] | null {
+  let rest = bare(line), from = said.length;
+  while (rest && from > 0) {
+    const { text } = said[--from]!, words = bare(text), folded = /\[paste[^[\]]*?(\d+)(lines|chars)\]$/i.exec(rest);
+    if (words && rest.endsWith(words)) rest = rest.slice(0, -words.length);
+    else if (folded && Number(folded[1]) === (folded[2] === "chars" ? text.length : text.split("\n").length - 1)) rest = rest.slice(0, folded.index);
+    else return null;
+  }
+  return rest || from === said.length ? null : said.slice(from);
+}
+const head = (words: string): string => squeezed(words).slice(0, 40);
+export const tail = (words: string): string => squeezed(words).slice(-40);
+/** Its letters and digits alone, without the line that begins or ends code. */
+const lettersOf = (text: string): string => letters(Bun.stripANSI(text).replace(/^[^\p{L}\p{N}\n]*```[^`\n]*$/gmu, ""));
+/** With fewer letters than this, a counter or a part of another word may be the same. */
+const FEW_LETTERS = 6;
+/**
+ * How often the screen shows how a message begins, how it ends, and what agents write in place of a long paste or a picture.
+ * `taken`: also as Claude, Codex and Pi draw one that they have: what is bold, code, a link or a list without the signs for it.
+ */
+export function shown(screen: string, words: string, taken = false): number[] {
+  const all = squeezed(screen), mine = taken ? lettersOf(words) : "", letters = mine.length < FEW_LETTERS ? null : lettersOf(screen);
+  return [head(words), tail(words), /\[(?:paste|image)/i].map((part) => all.split(part).length)
+    .concat(letters === null ? [] : [mine.slice(0, 40), mine.slice(-40)].map((part) => letters.split(part).length));
+}
+export const more = (now: readonly number[], before: readonly number[]): boolean => now.some((times, at) => times > before[at]!);

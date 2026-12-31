@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
-import { input, isUp, press, question } from "./screen.ts";
+import { input, isUp, press, question, takes } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/${name}`, import.meta.url), "utf8");
 const option = (...ids: string[]): Choice => ({ options: ids, text: null });
@@ -118,6 +118,29 @@ it("hands in no reason that somebody has only begun in the terminal", () => {
 it("takes no message where the shell would get it, or a list lies over the line", () => {
   expect(input(recorded("2.2.2-draft.ansi"))).toBe("draft");
   for (const name of ["2.2.2-shell.ansi", "2.2.2-sessions.ansi"]) expect(input(recorded(name))).toBeNull();
+});
+
+it("tells which command the chosen row of its open list is, by any of its names, and whether such a list is open at all", () => {
+  const all = readdirSync(new URL("recordings", import.meta.url)).filter((name) => name.endsWith(".ansi"));
+  expect(all.filter((name) => name.includes("-slash")).length).toBeGreaterThan(1);
+  for (const name of all) expect([name, takes(recorded(name), "models")]).toEqual([name, name.includes("-slash") ? 1 : name.includes("-mention") ? 0 : null]);
+  const open = recorded("2.4.3-slash.ansi"), [first, second] = ["/models", "/effort"].map((name) => open.split("\n").find((row) => row.includes(name))!) as [string, string];
+  const taken = (screen: string): string[] => ["models", "Models", "mo", "effort", "clean", "1"].filter((name) => takes(screen, name, true));
+  // somebody's mouse may have chosen another one; without colours it is the first
+  const moved = open.replace(first, first.replaceAll("35;52;75", "32;32;32")).replace(second, second.replaceAll("32;32;32", "35;52;75"));
+  expect([open, Bun.stripANSI(open), moved].map(taken)).toEqual([["models", "Models", "mo"], ["models", "Models", "mo"], ["effort"]]);
+  // a name that somebody has only begun is taken as in the terminal
+  expect([takes(open, "model", true), takes(open, "model"), takes(open, "odels")]).toEqual([0, 1, 0]);
+  const chosen = (row: string): string => open.replace("/models       Switch model", (all) => row + " ".repeat(all.length - Bun.stringWidth(row)));
+  expect([takes(chosen("/deploy…tion"), "deploy", true), takes(chosen("/exit"), "quit", true), takes(chosen("No matching commands"), "clean")]).toEqual([0, 1, 0]);
+  // of a name that is cut both ends count, and one that has only an end is none
+  expect(["deploy-to-production", "deploy-to-production-now", "undo-production"].map((name) => takes(chosen("/deploy-to-pro…tion"), name))).toEqual([1, 0, 0]);
+  expect(takes(chosen("/…tion"), "deploy-to-production")).toBe(0);
+  // the folder of a skill on a Mac may have the letters of its name in parts
+  expect([takes(chosen("/정리".normalize("NFD")), "정리", true), takes(chosen("/정리"), "정리".normalize("NFD"), true), takes(chosen("/정리"), "정돈", true)]).toEqual([1, 1, 0]);
+  // two are called so where somebody has added one of a name that is its own, by whichever of its names it shows that
+  const two = (one: string, other: string): string => chosen(one).replace("/effort ", `${other} `.padEnd(8));
+  expect([takes(two("/status", "/status"), "status", true), takes(two("/new", "/clear"), "clear", true), takes(two("/models", "/status"), "status", true), takes(two("/a…e", "/a…e"), "aide", true)]).toEqual([2, 2, 0, 1]);
 });
 
 it("tells a conversation that is scrolled up from words like its sign", () => {

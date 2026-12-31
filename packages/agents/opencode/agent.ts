@@ -1,8 +1,8 @@
 import type { Agent } from "../agent.ts";
-import { commands, completes } from "./commands.ts";
+import { commands, hasRow } from "./commands.ts";
 import { limits } from "./limits.ts";
 import { records } from "./records.ts";
-import { input, isUp, press, question, queued, typed, unsaid } from "./screen.ts";
+import { input, isUp, press, question, queued, takes, typed, unsaid } from "./screen.ts";
 import { tells } from "./tells.ts";
 
 export const opencode: Agent = {
@@ -10,6 +10,6 @@ export const opencode: Agent = {
   start: ({ model, resume }) => ["opencode", ...model ? ["--model", model] : [], ...resume ? ["--session", resume] : []],
   first: ["--prompt"],
   permissions: { on: ["--auto"] },
-  question, press, input, typed, unsaid, isUp, background: {}, shell: "", commands, completes, queueKey: "ctrl+x enter", queued, stop: () => "esc esc", /* a clock for each, which nothing ends: packages/tui/src/component/prompt/index.tsx */ forgets: 5_000, records, limits, tells,
+  question, press, input, typed, unsaid, isUp, background: {}, shell: "", commands, takes, hasRow, queueKey: "ctrl+x enter", queued, stop: () => "esc esc", /* a clock for each, which nothing ends: packages/tui/src/component/prompt/index.tsx */ forgets: 5_000, records, limits, tells,
   topic: (title) => title.replace(/^OC \| /, ""),
 };

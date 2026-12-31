@@ -5,7 +5,7 @@ import { asWords, mayRun, whoRuns } from "../agents/index.ts";
 import { type AllowsChange, type Answer, type ConversationChange, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../wire/v1.ts";
 import { type Chats, clearing, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
-import { bare, fills, holds, isAllInSight, isRuled, letters, proposes, squeezed, standAlone } from "./holds.ts";
+import { bare, fills, type Held, heldIn, holds, isAllInSight, isRuled, madeOf, more, proposes, type Said, sameLine, shown, standAlone, tail } from "./holds.ts";
 import { alike, type Look, type Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import { type Input, type Runtime, typable } from "./runtime.ts";
@@ -63,61 +63,8 @@ const draftIn = (look: Look): string | undefined => line(look) === "draft" ? loo
 
 /** What stands in that line, as far as it is in sight. */
 const typedIn = ({ agent, screen }: Look): string => agent?.typed?.(screen) ?? "";
-/** What somebody sent. */
-interface Said { request: string; text: string; /** As somebody wrote it, where it went in otherwise. */ written?: string }
 /** Where that went, as its receipt tells it. */
 type Place = Extract<Receipt, { result: "delivered" }>["place"];
-/** What stands in a line, row by row, and how wide its terminal is. */
-export interface Held { text: string; columns: number }
-/** So much of a row a program leaves empty at most where the next word had room without that: its sign, the edge, the cursor. */
-const EDGE = 8;
-/** What the line holds, to know it again. The rules around it tell the width best: beside them may stand a panel. */
-function heldIn({ agent, screen }: Look): Held {
-  const plain = Bun.stripANSI(screen), widths = (rows: Iterable<string>): number => Math.max(0, ...Array.from(rows, (row) => Bun.stringWidth(row)));
-  return { text: (agent?.written?.(screen) ?? "").normalize("NFC").replace(/[^\S\n]+$/gm, ""), columns: widths(plain.match(/─{8,}/g) ?? []) || widths(plain.split(/\r?\n/)) };
-}
-/** Its letters, and what stands before each: blanks, or so many breaks. For one break what the program may have made it of: a blank, as the next word had no room, or nothing, in a word that is longer than a row. */
-const lettersIn = ({ text, columns }: Held) => Array.from(text.matchAll(/(\s*)(\S)/gu), ({ 1: blanks = "", 2: letter, index }) => {
-  const breaks = blanks.split("\n").length - 1;
-  if (breaks !== 1) return { letter, breaks, blanks };
-  const room = columns - EDGE, row = text.slice(text.lastIndexOf("\n", index - 1) + 1, index), next = Bun.stringWidth(/\S+/.exec(text.slice(index))![0]);
-  return { letter, breaks, blanks, ofBlank: Bun.stringWidth(row) + next > room, ofWord: Bun.stringWidth(row) > room && Bun.stringWidth(/\S*$/.exec(row)![0]) + next > room };
-});
-/** Whether both are the same words with the same blanks. Another width may wrap them otherwise. */
-export function sameLine(one: Held, other: Held): boolean {
-  if (one.columns === other.columns) return one.text === other.text;
-  const [here, there] = [lettersIn(one), lettersIn(other)];
-  return here.length === there.length && here.every((a, at) => {
-    const b = there[at]!, [wrapped, plain] = a.breaks ? [a, b] : [b, a];
-    return a.letter === b.letter && (a.breaks === b.breaks ? a.blanks === b.blanks : !plain.breaks && ((plain.blanks ? plain.blanks === " " && wrapped.ofBlank : wrapped.ofWord) ?? false));
-  });
-}
-/** The last ones of `said`, where the line holds them and nothing else for certain. A long paste may stand there by the number of its line breaks or signs; a picture, or a paste without a number, may be anybody's. */
-export function madeOf(line: string, said: readonly Said[]): Said[] | null {
-  let rest = bare(line), from = said.length;
-  while (rest && from > 0) {
-    const { text } = said[--from]!, words = bare(text), folded = /\[paste[^[\]]*?(\d+)(lines|chars)\]$/i.exec(rest);
-    if (words && rest.endsWith(words)) rest = rest.slice(0, -words.length);
-    else if (folded && Number(folded[1]) === (folded[2] === "chars" ? text.length : text.split("\n").length - 1)) rest = rest.slice(0, folded.index);
-    else return null;
-  }
-  return rest || from === said.length ? null : said.slice(from);
-}
-const head = (words: string): string => squeezed(words).slice(0, 40), tail = (words: string): string => squeezed(words).slice(-40);
-/** Its letters and digits alone, without the line that begins or ends code. */
-const lettersOf = (text: string): string => letters(Bun.stripANSI(text).replace(/^[^\p{L}\p{N}\n]*```[^`\n]*$/gmu, ""));
-/** With fewer letters than this, a counter or a part of another word may be the same. */
-const FEW_LETTERS = 6;
-/**
- * How often the screen shows how a message begins, how it ends, and what agents write in place of a long paste or a picture.
- * `taken`: also as Claude, Codex and Pi draw one that they have: what is bold, code, a link or a list without the signs for it.
- */
-function shown(screen: string, words: string, taken = false): number[] {
-  const all = squeezed(screen), mine = taken ? lettersOf(words) : "", letters = mine.length < FEW_LETTERS ? null : lettersOf(screen);
-  return [head(words), tail(words), /\[(?:paste|image)/i].map((part) => all.split(part).length)
-    .concat(letters === null ? [] : [mine.slice(0, 40), mine.slice(-40)].map((part) => letters.split(part).length));
-}
-const more = (now: readonly number[], before: readonly number[]): boolean => now.some((times, at) => times > before[at]!);
 const rests = ({ status }: Look["state"]): boolean => status === "idle" || status === "done";
 
 /** The runtime was started anew: the pane that was meant is gone, and another one may have its id. */
@@ -481,10 +428,10 @@ export class Talk {
         if (mayRun(agent, text)) return "command";
         const told = said(asWords(agent, text.trimEnd())), [, alone] = /^\/(\S+)$/.exec(told) ?? [];
         // "@src/a" last leaves the agent's list of files open, "$review" that of its skills, and Enter would take one of those; behind "\" it is a new line
-        const isOpen = /(?:^|\s)(?:[@$]\S*|@"[^"\n]*")$|\\$/.test(told) || (alone !== undefined && await look.agent?.completes?.(alone, await this.runtime.running(pane), this.runtime.elsewhere !== undefined));
+        const isOpen = /(?:^|\s)(?:[@$]\S*|@"[^"\n]*")$|\\$/.test(told), hasRow = alone === undefined ? null : await look.agent?.hasRow?.(alone, await this.runtime.running(pane), this.runtime.elsewhere !== undefined) ?? null;
         // where nothing that can be pressed keeps it for later, Enter would have it read at once
-        const words = isOpen ? `${told} ` : told, command = words.startsWith("/"), key = await this.#sendsBy(pane, look, command);
-        return key ? { told, words, command, key } : "working";
+        const words = isOpen || hasRow === "none" ? `${told} ` : told, command = words.startsWith("/"), key = await this.#sendsBy(pane, look, command);
+        return key ? { told, words, command, key, hasRow } : "working";
       };
       // what is there gives way only to what can go
       if (before && said() && this.#givesWay(pane, before, given)) {
@@ -510,7 +457,7 @@ export class Talk {
       if (held === null || !written) return { result: "refused", why: held === null ? "no_input" : "failed" };
       const how = await goes(before);
       if (typeof how === "string") return { result: "refused", why: how };
-      const { told, words, command, key } = how;
+      const { told, words, command, key, hasRow } = how;
       if (await hasLeft() || this.#isAnother(given.run)) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
@@ -566,15 +513,35 @@ export class Talk {
       const confirm = into && !command && old.some((count) => count > 1)
         ? await this.chats.confirmation(pane, into, written, prior.map(({ text, written = text }) => written.trim())).catch(() => undefined) : undefined;
       // A conversation can change while the screen is read, or a dialog can appear during the lookup. Check both twice, the screen last.
-      for (let at = 0; at < 2; at++) {
-        if (await hasLeft(words)) return { result: "unclear", place };
-        // the last look was just now, unless more was read since
-        if (conversation === undefined && isInSight(pasted.look!)) break;
-        const now = await this.questions.look(pane);
-        if (!ready(now)) return await stopped(now);
-      }
+      const mayNot = async (isIt: (now: Look | null) => boolean): Promise<Result | null> => {
+        for (let at = 0; at < 2; at++) {
+          if (await hasLeft(words)) return { result: "unclear", place };
+          // the last look was just now, unless more was read since
+          if (conversation === undefined && isInSight(pasted.look!)) break;
+          const now = await this.questions.look(pane);
+          if (!isIt(now)) return await stopped(now);
+        }
+        return null;
+      };
+      // Enter takes the chosen row of an open list, which is another command where it has none of this name. Where none was ever open for it, nobody can tell
+      const [, name = ""] = /^\/(\S+)$/.exec(words) ?? [], own = (now: Look | null): number | null => now && name ? agent?.takes?.(now.screen, name, hasRow !== null) ?? null : null;
+      let wasOpen = own(pasted.look) !== null;
+      const list = name && agent?.takes ? await this.#see(pane, (now) => { const rows = own(now); wasOpen ||= rows !== null; return ready(now) && Boolean(rows); }, 1, DRAWN_MS) : undefined;
+      if (list && !list.seen && wasOpen) return await stopped(list.look);
+      const not = await mayNot((now) => ready(now) && (list?.seen ? Boolean(own(now)) : own(now) !== 0));
+      if (not) return not;
       if (agent?.clears?.(words)) this.#clears.set(pane, { from: into, at: Date.now(), run: this.run() });
-      await this.#press(pane, key, access, given.run);
+      // of two rows one is the added one, which is meant then: behind a blank the list lets go of both, and Enter carries that one out
+      const first = hasRow === "added" && Number(own(list?.look ?? null)) > 1 ? "space" : key;
+      await this.#press(pane, first, access, given.run);
+      // a list that has let go of the command and left it in the line has only written it down. The key that keeps one for later does both at once, or nothing.
+      // To the sign, as another command may have the same letters
+      const isWritten = (now: Look | null): boolean => now !== null && ready(now) && own(now) === null && bare(typedIn(now)) === bare(words);
+      if (list?.seen && (first !== key || key === "enter") && isWritten((await this.#see(pane, (now) => !now || line(now) !== "draft" || isWritten(now), 2, DRAWN_MS)).look)) {
+        const not = await mayNot(isWritten);
+        if (not) return not;
+        await this.#press(pane, key, access, given.run);
+      }
 
       let empty = 0;
       const { seen, look: after } = await this.#see(pane, (now) => {
@@ -671,8 +638,10 @@ export class Talk {
       if (!runs || !("model" in to ? listed.some(({ id }) => id === to.model) : effortsNow(listed, runs).includes(to.effort))) return { result: "refused", why: "failed" };
       const change = models.change(to, runs, listed), squeeze = (text: string | null): string => text?.replace(/\s+/g, "") ?? "";
       const told = async (): Promise<number> => (await this.runtime.history(pane, TOLD_LINES)).replace(/\s+/g, " ").split(change.done).length;
-      const { look: now } = await this.#see(pane, ready, 1);
-      if (now && to.stop && await this.chats.hasLeft(pane, into)) return { result: "refused", why: "conversation" };
+      const there = (await this.#see(pane, ready, 1)).look;
+      if (there && to.stop && await this.chats.hasLeft(pane, into)) return { result: "refused", why: "conversation" };
+      // the records take long enough for somebody to go on with it
+      const now = there && await this.#look(pane);
       if (now && this.#givesWay(pane, now, to)) await this.#clear(pane, now, access);
       const before = await told(), wanted = "model" in to ? to.model : null, was = wanted ? await this.chats.recorded(pane) : null;
       if (was && was.conversation !== into) return { result: "refused", why: "conversation" };
