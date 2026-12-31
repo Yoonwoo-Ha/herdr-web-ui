@@ -8,8 +8,9 @@ import { isReadable } from "../../../packages/agents/grok/store.ts";
 import { selected as opencodeRecord } from "../../../packages/agents/opencode/records.ts";
 import type { Running, Runtime } from "../../../packages/api/runtime.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
-import { claudeForegroundSession, defaultClaudeConfigDir, isClaudeProcess, ownedClaudeFile, processClaudeConfigDir, SESSION_ID } from "../agents/claude/claude-sessions.ts";
-import { claudeProjectDir, claudeTranscriptFile, processClaudeProjectName } from "../agents/claude/claude-store.ts";
+import { claudeForegroundSession, claudeMovedSession, claudeProcessRecord, claudeShownJobs, defaultClaudeConfigDir, ownedClaudeFile, processClaudeConfigDir } from "../agents/claude/claude-sessions.ts";
+import { claudeProjectDir, claudeStoreOf, claudeTranscriptFile, hintedClaudeSource, processClaudeProjectName } from "../agents/claude/claude-store.ts";
+import { claudeProcesses } from "../agents/claude/transcript-claude.ts";
 import { resumedAgyRecord } from "../agents/agy/agy-resume-evidence.ts";
 import { defaultCodexHome, paneProcessStore } from "../agents/codex/codex-home.ts";
 import { codexProcessesOf, ownServerRollout, readHeldRollouts } from "../agents/codex/codex-processes.ts";
@@ -132,21 +133,33 @@ const readers: Readonly<Record<string, Reader>> = {
   },
   omo: (_, { folder, processes }, _kind, fresh) => omoHeldRecord(folder, processes, undefined, !fresh),
   codex: (pane, running) => rollout(foreground(pane, running)),
-  async claude(_, { folder, processes }) {
-    const all = processes.filter(isClaudeProcess);
+  async claude(pane, running) {
+    const { folder, processes } = running;
+    // herdr-core names the first process of a job alone, and Windows the shell of the pane: its Claude is looked for behind that
+    const all = await claudeProcesses(pane, { ...foreground(pane, running), shell_pid: processes[0]?.pid ?? null });
     if (all.length > 1) return null;
     const only = all[0];
     if (!only) return;
-    const id = await claudeForegroundSession(all);
-    if (!id || !SESSION_ID.test(id)) return;
-    const home = userHome(), dir = await processClaudeConfigDir(only.pid, only.argv, home) || defaultClaudeConfigDir(home);
-    const project = await processClaudeProjectName(only.pid, only.argv, home);
+    const { pid, argv = [] } = only, home = userHome();
+    const dir = await processClaudeConfigDir(pid, argv, home) || defaultClaudeConfigDir(home), project = await processClaudeProjectName(pid, argv, home);
+    const at = (id: string, cwd = folder): string => join(dir, "projects", project ?? claudeProjectDir(cwd), `${id}.jsonl`);
     // The live session is already known. In the usual folder, only stat
     // that file. Do not read its tail or scan unrelated project directories.
-    const direct = join(dir, "projects", project ?? claudeProjectDir(folder), `${id}.jsonl`);
-    if (await ownedClaudeFile(direct).catch(() => false)) return direct;
-    const path = await claudeTranscriptFile(home, id, [folder], dir, { selected: id }, undefined, project);
-    return path ?? { begun: direct };
+    const written = async (id: string): Promise<string | null> => await ownedClaudeFile(at(id)).catch(() => false) ? at(id) : claudeTranscriptFile(home, id, [folder], dir, { selected: id }, undefined, project);
+    const id = await claudeForegroundSession([only]), path = id && await written(id);
+    if (path) return path;
+    const note = await claudeProcessRecord(home, pid, dir), begun = id ? { begun: at(id, note?.cwd ?? folder) } : undefined;
+    if (!note?.parkedJobId) return begun;
+    // It moved to the background: the note stays on the one before, whatever its terminal shows since. That one holds all
+    // that was said until the job writes something of its own.
+    const moved = await claudeMovedSession(dir, pid, note);
+    if (begun) return moved?.begun && await written(note.sessionId) || begun;
+    const jobs = await claudeShownJobs(dir, pid, note.parkedJobId);
+    if (jobs === null) return null;
+    const shown = jobs?.map(({ sessionId }) => sessionId) ?? (moved ? [moved.session] : []);
+    const found = await Promise.all([...shown.map(written), claudeTranscriptFile(home, note.sessionId, [folder], dir, null, undefined, project)].map((path) => path.catch(() => null)));
+    const among = [...new Set(found.filter((path) => path !== null))];
+    return among.length ? { among, moves: true } : null;
   },
   async pi(pane, running, _kind, fresh) {
     const session = await piTranscriptPath(pane, undefined, { processInfo: foreground(pane, running), confirmExtensionSession: fresh, allowFresh: true });
@@ -208,6 +221,17 @@ export async function heldBy(agent: string, pane: string, running: Running, kind
   return readers[agent]!(pane, report?.agent === agent ? running : rest, kind, fresh);
 }
 
+/** By agent, whether a command around it is among these processes, as herdr is told of one, that has the agent keep its conversations where one without it does. */
+const wrappers: Readonly<Record<string, (processes: Running["processes"]) => Promise<boolean>>> = {
+  async claude(processes) {
+    // where two of them differ, or one of them hides itself, either may
+    const around = await hintedClaudeSource(processes, { requireReadable: false }).catch(() => undefined);
+    if (!around) return around === undefined;
+    const [store, usual] = await Promise.all([claudeStoreOf(around.source, around.home), claudeStoreOf(null)]);
+    return !store || store.place === usual?.place;
+  },
+};
+
 /** A resumed AGY may read the same database while its former job is stopped with the presence lock. */
 async function agyDisplay(own: Runtime, pane: string) {
   if (process.platform !== "linux" || own.elsewhere) return null;
@@ -239,6 +263,7 @@ export const proving = (own: Runtime): Runtime => ({
       ...running,
       held: (agent = "omo", fresh = false) => heldBy(agent, own.own?.(pane) ?? pane, running, own.kind, fresh),
       crowded: () => omoCrowded(running.folder, running.processes),
+      wrapped: async (agent) => Object.hasOwn(wrappers, agent) && await wrappers[agent]!(running.processes),
     };
   },
 });

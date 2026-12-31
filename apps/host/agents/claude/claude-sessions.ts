@@ -18,7 +18,7 @@ import { processAlive, processStartIdentity, processStartUpperBoundAsync } from 
 import { psEnvironmentLine } from "../../platform/process-env.ts";
 import { type ProcessRow, windowsProcessStarted } from "../../platform/windows-processes.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
-import { claudeAttachArgs, isClaudeCliScript, isNodeExecutable, JOB_ID, type ClaudeAttach } from "./claude-argv.ts";
+import { claudeAttachArgs, claudeFedByProgram, claudePrints, isClaudeCliScript, isNodeExecutable, JOB_ID, type ClaudeAttach } from "./claude-argv.ts";
 import { type AttachedTerminals, type ClaudeMoved, type JobWorker, movedConversation, WallClock } from "./claude-shown-job.ts";
 
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +35,15 @@ export function isClaudeProcess(entry: { name?: string | undefined; argv0?: stri
   // the native build runs under its version as the name and titles itself "Claude": both its
   // argv0 and its argv[0] say so, which one field alone does not prove
   return /^\d+\.\d+\.\d+$/.test(entry.name ?? "") && entry.argv0 === "Claude" && entry.argv?.[0] === "Claude";
+}
+
+/**
+ * Of several Claudes in the job of one terminal, those that can have it: one that a hook or a script runs for its answer
+ * alone (`claude -p`, the SDK) is in that job too, draws nothing there and reads no key (#3260). All, where each is one of these.
+ */
+export function claudesAtTerminal<Entry extends { argv?: readonly string[] | null | undefined }>(claudes: Entry[]): Entry[] {
+  const own = claudes.length > 1 ? claudes.filter(({ argv }) => !claudePrints(argv) && !claudeFedByProgram(argv)) : [];
+  return own.length > 0 ? own : claudes;
 }
 
 const PROJECT_DIR_NAME = /^[A-Za-z0-9_-]{1,64}$/;
@@ -465,6 +474,8 @@ async function sameStart(pid: number, procStart: string, platform: string, table
 
 interface ProcessRecord {
   sessionId: string;
+  /** the folder Claude keeps this session under */
+  cwd: string | null;
   waitingFor: string | null;
   jobId: string | null;
   /** the background job this Claude's conversation moved to, which it says until it takes up another session (claudeMovedSession) */
@@ -481,6 +492,7 @@ function processRecord(text: string, pid: number, kind: "interactive" | "bg"): P
     !("procStart" in record) || typeof record.procStart !== "string") return null;
   return {
     sessionId: record.sessionId,
+    cwd: "cwd" in record && typeof record.cwd === "string" ? record.cwd : null,
     waitingFor: "status" in record && record.status === "waiting" && "waitingFor" in record && typeof record.waitingFor === "string" ? record.waitingFor : null,
     jobId: "jobId" in record && typeof record.jobId === "string" ? record.jobId : null,
     parkedJobId: "parkedJobId" in record && typeof record.parkedJobId === "string" ? record.parkedJobId : null,
@@ -519,8 +531,8 @@ export async function claudeProcessRecord(
     if (text === null) return null;
     const record = processRecord(text, pid, kind);
     if (record === null || !await sameStart(pid, record.procStart, platform, table)) return null;
-    const { sessionId, waitingFor, jobId, parkedJobId } = record;
-    return { sessionId, waitingFor, jobId, parkedJobId };
+    const { sessionId, cwd, waitingFor, jobId, parkedJobId } = record;
+    return { sessionId, cwd, waitingFor, jobId, parkedJobId };
   } catch (error) {
     if (error instanceof UnreadableClaudeRecord) throw error;
     // A closed process, absent/older native store or a torn write gives no identity.
@@ -966,6 +978,17 @@ export async function claudeMovedSession(configDir: string, pid: number, record:
     workers: () => jobWorkers(configDir, job).catch(() => null),
     state: () => claudeJobSession(configDir, job),
   });
+}
+
+/**
+ * The jobs of which the terminal of this Claude shows one now, once its conversation moved to `job`: all that are watched,
+ * as nothing says which of several terminals shows which. Null where it shows none, but its list of agents; undefined
+ * where no file tells, as of a Claude Code that keeps none of who looks at a job.
+ */
+export async function claudeShownJobs(configDir: string, pid: number, job: string): Promise<readonly JobWorker[] | null | undefined> {
+  const terminals = await attachedTerminals(configDir, pid).catch(() => undefined);
+  if (!terminals?.own) return terminals && null;
+  return (await jobWorkers(configDir, job).catch(() => undefined))?.filter(({ unwatched }) => !unwatched);
 }
 
 /**

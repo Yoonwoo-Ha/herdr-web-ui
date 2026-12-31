@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import * as os from "node:os";
 import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
 import * as z from "zod/mini";
@@ -8,6 +8,9 @@ import { inLoginSession } from "./keychain.ts";
 
 /** The person's own folder as every program finds it, by what its surroundings say first. */
 export const homedir = (): string => process.env[process.platform === "win32" ? "USERPROFILE" : "HOME"] || os.homedir();
+
+/** One spelling for one folder. Windows signs in to whatever PC a path leads to, and what a record says is not to be trusted with that: there no link is followed. */
+export const real = async (path: string): Promise<string> => process.platform === "win32" ? resolve(path).toLowerCase() : await realpath(path).catch(() => path);
 
 /** Where programs keep their settings, but for those that know better. */
 export const configs = (): string => process.env["XDG_CONFIG_HOME"] || join(homedir(), ".config");

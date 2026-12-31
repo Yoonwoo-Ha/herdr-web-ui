@@ -111,6 +111,8 @@ posix("finds the conversations, the commands and the sign-in of a second account
   try {
     expect(await env(said, second)).toMatchObject({ CLAUDE_CONFIG_DIR: work, ANTHROPIC_API_KEY: undefined, ANTHROPIC_BASE_URL: undefined });
     expect(await env(copy)).toMatchObject({ CLAUDE_CONFIG_DIR: join(root, ".claude-copy") });
+    // a script that stays in front gave it to its Claude alone
+    expect(await env(put(join(root, "of the script", name), "{}\n"), await program({}))).toMatchObject({ CLAUDE_CONFIG_DIR: join(root, "of the script"), ANTHROPIC_API_KEY: undefined });
     // our own is left as it is
     for (const one of [await env(own), await env(own, await program({}))]) expect(Object.keys(one)).toEqual(["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]);
     process.env["CLAUDE_CONFIG_DIR"] = join(root, ".claude/");

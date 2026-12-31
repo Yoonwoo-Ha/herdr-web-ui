@@ -439,6 +439,13 @@ export const newestOf = (record: string, end: number | undefined, wanted: (line:
     if (start === 0 || window >= LONG || lines.some(({ value }) => wanted(value))) return lines;
   }
 });
+/** What a record begins with, as far as one is `wanted`: a message with a picture makes one long line. */
+export const oldestOf = (record: string, wanted: (line: Json) => boolean): Promise<Line[]> => reading(record, async (file, size) => {
+  for (let window = WINDOW / 16; ; window *= 4) {
+    const lines = await linesIn(file, 0, Math.min(size, window));
+    if (window >= Math.min(size, WIDE) || lines.some(({ value }) => wanted(value))) return lines;
+  }
+});
 /** All of a small file beside a record. */
 export const beside = (path: string): Promise<string> => reading(path, async (file, size) => { if (size > 1_000_000) throw new Error("This is too large"); return await file.readFile("utf8"); });
 

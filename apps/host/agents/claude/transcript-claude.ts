@@ -5,7 +5,7 @@ import { agentGet, paneProcessInfo, snapshotProcessInfo, type ProcessInfo } from
 import { darwinProcess } from "../../platform/darwin-process.ts";
 import { processEnviron } from "../../platform/process-env.ts";
 import { claudeTranscriptFile, hintedClaudeSource, jobClaude, processClaudeProjectName, windowsShellClaude } from "./claude-store.ts";
-import { AmbiguousClaudeStore, claudeAttachSession, claudeMovedSession, claudeProcessRecord, defaultClaudeConfigDir, isClaudeProcess, processClaudeConfigDir } from "./claude-sessions.ts";
+import { AmbiguousClaudeStore, claudeAttachSession, claudeMovedSession, claudeProcessRecord, claudesAtTerminal, defaultClaudeConfigDir, isClaudeProcess, processClaudeConfigDir } from "./claude-sessions.ts";
 import { coreSocket } from "../../../../packages/hc/core-socket.ts";
 import { coreSocketPath } from "../../herdr-core/runtime.ts";
 import { capabilities } from "../../runtime/capabilities.ts";
@@ -100,9 +100,9 @@ export async function claudeProcesses(paneId: string, known?: KnownProcesses, vi
       info = (await paneProcessInfo(paneId)) ?? null;
     } catch { return []; }
   }
-  const front = (info?.foreground_processes ?? []).map(({ pid, name, argv0, argv }) => ({
+  const front = claudesAtTerminal((info?.foreground_processes ?? []).map(({ pid, name, argv0, argv }) => ({
     pid, name, ...(typeof argv0 === "string" ? { argv0 } : {}), ...(Array.isArray(argv) ? { argv } : {}),
-  })).filter(isClaudeProcess);
+  })).filter(isClaudeProcess));
   if (viewed && info?.pane_id !== paneId) return [];
   if (front.length > 0) return front;
   const shell = info?.shell_pid;

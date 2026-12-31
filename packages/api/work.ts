@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, readlink, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { locate } from "../agents/homes.ts";
+import { locate, real } from "../agents/homes.ts";
 import type { About, Agent } from "../agents/agent.ts";
 import { AGENTS, agentOf } from "../agents/index.ts";
 import { type Agents, type Change, Conversation, type Conversations, type Start } from "../wire/v1.ts";
@@ -83,6 +83,9 @@ async function make(runtime: Runtime, wanted: Change, turns: Turns, access: Abor
   }
   const [program, ...rest] = argv ?? [], path = program && (await places()).get(program);
   if (program && !path) throw new Error(`There is no ${program} on this PC`);
+  if (start?.resume !== undefined && "folder" in wanted && wanted.folder && await isWrapped(runtime, start.agent, wanted.folder)) {
+    throw new Error(`A command of your own, such as a sandbox, runs ${agentOf(start.agent)!.name} in this folder. A new terminal would go on with this conversation outside of it, so none was opened. Resume it with that command`);
+  }
   const pane = await runtime.change(wanted, access);
   // a worktree's folder is known only by now
   const folder = async (): Promise<string | undefined> => "folder" in wanted ? wanted.folder : (await runtime.read()).workspaces.find(({ panes }) => panes.includes(pane!))?.folder;
@@ -96,6 +99,12 @@ async function make(runtime: Runtime, wanted: Change, turns: Turns, access: Abor
   // what somebody else types there already comes after it, and not into the same line
   if (pane && path) await turns.take(pane, () => begin(runtime, pane, (shell) => `${typed(shell, path, [...added, ...rest])}${start ? told(shell, path, start, tells) : ""}`, goes, access));
   return pane;
+}
+
+/** Whether this agent runs in that folder in a command of the person's own, as a sandbox: what was said there before may have been said in it, and one that a new terminal goes on with has nothing around it. */
+async function isWrapped(runtime: Runtime, agent: string, folder: string): Promise<boolean> {
+  const here = await real(folder), { panes } = await runtime.read();
+  return (await Promise.all(panes.map(async (pane) => await real(pane.folder) === here && await runtime.running(pane.id).then((running) => running.wrapped?.(agent), () => false)))).includes(true);
 }
 
 /** The first message of a new agent. */
@@ -278,9 +287,6 @@ async function said(script: string): Promise<string> {
 }
 
 const MOST = 50;
-
-/** One spelling for one folder. Windows signs in to whatever PC a path leads to, and what a record says is not to be trusted with that: there no link is followed. */
-const real = async (path: string): Promise<string> => process.platform === "win32" ? resolve(path).toLowerCase() : await realpath(path).catch(() => path);
 
 /** The earlier conversations of a folder, the newest first, each with its record. */
 async function earlier(folder: string): Promise<(Conversations["conversations"][number] & { record: string; home: string })[]> {

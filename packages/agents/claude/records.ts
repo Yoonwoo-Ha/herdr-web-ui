@@ -5,16 +5,17 @@ import * as z from "zod/mini";
 import type { Runs } from "../../wire/v1.ts";
 import type { Records, Running } from "../agent.ts";
 import { type Home, homedir, homesFor, readJson } from "../homes.ts";
+import { projectOf, recordsIn, saidIn } from "./projects.ts";
 import { modelOf, runsAfter } from "./models.ts";
 import { pagesIn } from "./pages.ts";
-import { endedOf, type Json, jsonlRecords, type NoteKind, picturesOf, planOf, shortenedBy, stepIs, type Told } from "../jsonl.ts";
+import { endedOf, type Json, jsonlRecords, newestOf, type NoteKind, picturesOf, planOf, shortenedBy, stepIs, type Told } from "../jsonl.ts";
 
 const homesOf = (running: Parameters<typeof homesFor>[0]): Promise<Home[]> =>
   homesFor(running, ".claude", "CLAUDE_CONFIG_DIR", async (at) => (await Promise.all(running.processes.map(({ pid }) => noteOf([{ at }], pid)))).some(Boolean));
-/** The home of these processes: the one that conversation is in, where several may be it. */
+/** The home of these processes: the one that conversation is in, where several may be it. Of a Claude that stands behind them, with a home that none of them was given, its record alone says so. */
 export async function homeOf(processes: Running["processes"], record = ""): Promise<Home> {
-  const homes = await homesOf({ processes });
-  return homes.find(({ at }) => record.startsWith(join(at, "projects", sep))) ?? homes[0]!;
+  const homes = await homesOf({ processes }), own = dirname(dirname(dirname(record)));
+  return homes.find(({ at }) => record.startsWith(join(at, "projects", sep))) ?? (record.startsWith(join(own, "projects", sep)) ? { at: own, given: own } : homes[0]!);
 }
 
 /** What Claude notes of this process, the conversation it is in among it. */
@@ -28,6 +29,20 @@ async function isOf(pid: number, start: string): Promise<boolean> {
   if (process.platform !== "darwin") return false;
   const told = await Bun.$`/bin/ps -o lstart= -p ${pid}`.env({ LC_ALL: "C", TZ: "UTC" }).quiet().nothrow().text(), words = (text: string): string => text.trim().replace(/\s+/g, " ");
   return words(told) !== "" && words(told) === words(start);
+}
+
+/** By record, how far it was read for who wrote its last lines, and whether that was a program. */
+const writers = new Map<string, { end: number; fed: boolean }>();
+/** `claude -p` wrote its last lines, or the SDK. One that somebody goes on with in a terminal is theirs again. */
+async function fed(record: string): Promise<boolean> {
+  const { size } = await stat(record), known = writers.get(record), before = known && known.end <= size ? known : undefined;
+  if (before?.end === size) return before.fed;
+  const lines = await newestOf(record, before?.end, ({ type }) => type === "user" || type === "assistant");
+  const by = lines.findLast(({ value }) => typeof value["entrypoint"] === "string")?.value["entrypoint"] as string | undefined;
+  const now = { end: lines.at(-1)?.end ?? before?.end ?? 0, fed: by?.startsWith("sdk") ?? before?.fed ?? false };
+  if (writers.size > 1_000) writers.clear();
+  writers.set(record, now);
+  return now.fed;
 }
 
 /** The conversation Claude says this process is in, or herdr, then the newest of its folder: among them the one its command names, which `/clear` leaves. */
@@ -45,7 +60,7 @@ const of: Records["of"] = async ({ folder, processes, session, past }) => {
   const found = (await Promise.all(homes.map(async ({ at }) => {
     const all = join(at, "projects");
     // where its pane is, and where Claude says that it is
-    const here = [...await inFolder(all, folder), ...await existing(noted.filter(({ cwd }) => cwd !== folder).flatMap(({ cwd }) => ids.map((id) => join(all, projectOf(cwd), `${id}.jsonl`))))];
+    const here = [...past ? await saidIn(all, folder) : await inFolder(all, folder), ...await existing(noted.filter(({ cwd }) => cwd !== folder).flatMap(({ cwd }) => ids.map((id) => join(all, projectOf(cwd), `${id}.jsonl`))))];
     // a parked note does not follow what is open here now
     const near = noted.length > 0 && !noted.some(({ parked }) => parked) ? JSON.stringify([folder, noted]) : null;
     const files = new Set([...await placesOf(all, ids, near, here), ...here]);
@@ -89,22 +104,7 @@ async function placesOf(all: string, ids: readonly string[], near: string | null
   }))).flat();
 }
 
-/** The name of the folder that Claude keeps what is said in this one in. */
-function projectOf(at: string): string {
-  // macOS may name a folder with its letters taken apart, and Claude puts them together first
-  const folder = at.normalize("NFC");
-  let project = folder.replace(/[^A-Za-z0-9]/g, "-"), hash = 0;
-  // Claude cuts a long name, and tells it apart by a sum of the whole path
-  if (project.length > 200) {
-    for (let i = 0; i < folder.length; i++) hash = (hash * 31 + folder.charCodeAt(i)) | 0;
-    project = `${project.slice(0, 200)}-${Math.abs(hash).toString(36)}`;
-  }
-  return project;
-}
-async function inFolder(projects: string, at: string): Promise<string[]> {
-  const project = projectOf(at), names = await readdir(join(projects, project)).catch(() => []);
-  return names.filter((name) => name.endsWith(".jsonl")).map((name) => join(projects, project, name));
-}
+const inFolder = (projects: string, at: string): Promise<string[]> => recordsIn(join(projects, projectOf(at)));
 
 /** A report without what frames it; its first line may be set in, as code is. */
 const bare = (report: string | undefined): string | undefined => report?.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
@@ -340,7 +340,7 @@ async function contextOf(record: string): Promise<Runs["context"]> {
   return window === null ? null : { used: last!.used, window };
 }
 export const records: Records = {
-  ...kept,
+  ...kept, fed,
   pages: pagesIn,
   mark: async (record) => `${await kept.mark(record)} ${(await contextOf(record))?.window ?? ""}`,
   async helper(record, task) {
@@ -358,9 +358,9 @@ export const records: Records = {
   },
   async reported(running, { kind, value }) {
     if (kind !== "id" || !/^[a-f\d-]{36}$/i.test(value)) return;
-    const files = [...new Set((await of(running)).filter((path) => basename(path, ".jsonl") === value))];
-    const [home] = await homesOf(running);
-    return files.length > 1 || !home ? null : files[0] ?? { begun: join(home.at, "projects", projectOf(running.folder), `${value}.jsonl`) };
+    // a Claude that runs inside the pane tells of itself as well, and `/branch` of nothing: the screen has to bear it out, for which there is a record
+    const files = [...new Set((await of(running)).filter((path) => basename(path, ".jsonl") === value))], [file] = files;
+    return files.length > 1 ? null : { hint: file && !await fed(file) ? file : undefined };
   },
   async own(running, records) {
     const { processes } = running;

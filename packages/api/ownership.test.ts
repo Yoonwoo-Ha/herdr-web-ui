@@ -134,6 +134,35 @@ for (const agent of agents) {
   });
 }
 
+it("goes by a hook that every program in the pane has only as far as the screen or the program itself has borne it out", async () => {
+  const agent = AGENTS.find(({ id }) => id === "claude")!, t = trial(agent, 2);
+  try {
+    const running = t.runtime.running.bind(t.runtime), found = async (chats: Chats): Promise<unknown> => { const { chat, disputed } = await chats.find("p"); return disputed ? null : chat && [chat.record, chat.sure]; };
+    let hint = t.a;
+    agent.records!.reported = async () => ({ hint });
+    t.runtime.running = async (pane) => ({ ...await running(pane), report: { agent: agent.id, source: `herdr:${agent.id}`, kind: "id", value: "told" } });
+    const chats = new Chats(t.runtime), looks = async (): Promise<unknown[]> => [await found(chats), await found(new Chats(t.runtime))];
+    t.prove(t.a);
+    expect(await looks()).toEqual([[t.a, true], [t.a, true]]);
+    // what the program itself says cannot be read for a moment, and a long output comes
+    t.prove();
+    expect(await looks()).toEqual([[t.a, true], [t.a, true]]);
+    t.shows("a long output\nof which no record has a line yet");
+    expect(await looks()).toEqual([[t.a, true], [t.a, false]]);
+    // a program in the pane tells of itself, and the screen shows what it did before
+    hint = t.b;
+    t.shows(lines("alpha").join("\n"));
+    expect(await looks()).toEqual([[t.a, true], null]);
+    // or the pane went there
+    t.resume();
+    expect(await looks()).toEqual([[t.b, true], [t.b, true]]);
+    // nobody looked for a while, in which it may have gone on elsewhere without a word
+    setSystemTime(Date.now() + 4_000);
+    t.shows("a long output\nof which no record has a line yet");
+    expect(await found(chats)).toEqual([t.b, false]);
+  } finally { setSystemTime(); t.restore(); }
+});
+
 it("shows nothing of the conversation before while Gemini still names that over the empty screen of a new one, and has the new one with its first words", async () => {
   const agent = AGENTS.find(({ id }) => id === "gemini")!, t = trial(agent, 2);
   try {

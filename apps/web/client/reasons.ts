@@ -11,6 +11,8 @@ const SENTENCES: readonly (readonly [RegExp, string, string, string])[] = [
     "シェルが別のフォルダーに移動しました: $1", "Shell 转到了其他文件夹：$1"],
   [/^its shell shows no prompt yet$/, "셸이 아직 준비되지 않았어요.",
     "シェルの準備がまだできていません。", "Shell 尚未就绪。"],
+  [/^A command of your own, such as a sandbox, runs (.+) in this folder\. A new terminal would go on with this conversation outside of it, so none was opened\. Resume it with that command$/, "이 폴더에서는 샌드박스 같은 명령 안에서 돌고 있어요: $1. 새 터미널에서는 그 밖에서 이어지므로 열지 않았어요. 그 명령으로 이어 가세요.",
+    "このフォルダーではサンドボックスなどのコマンドの中で動いています: $1。新しいターミナルではその外で続くため、開きませんでした。そのコマンドで再開してください。", "此文件夹中，它在沙盒之类的命令里运行：$1。新终端会在其外继续这个对话，因此没有打开。请用那个命令继续。"],
   [/^this device has no access any more$/, "이 기기는 이제 접근할 수 없어요.",
     "このデバイスはもうアクセスできません。", "此设备已无访问权限。"],
   [/^There is no place for what makes (.+) ask first$/, "먼저 묻게 하는 설정을 둘 곳이 없어요: $1",

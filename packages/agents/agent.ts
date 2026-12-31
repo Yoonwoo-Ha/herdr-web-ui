@@ -270,8 +270,8 @@ export type Press = { at: string } & ({ key: string; last?: true } | { text: str
 export interface Picture { type: string; data: string }
 
 /** One file or database row, an identified but unwritten conversation, several files of which its program has each open
- * and the screen tells one (`among`), a conflict (null), or no evidence (undefined). */
-export type Claim = string | { path: string; as: string } | { begun: string } | { among: readonly string[] } | null | undefined;
+ * and the screen tells one (`among`; `moves`: it goes from one to another at work as well), a conflict (null), or no evidence (undefined). */
+export type Claim = string | { path: string; as: string } | { begun: string } | { among: readonly string[]; moves?: true } | null | undefined;
 
 export interface Records {
   /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare, or ask what it is `known` by. */
@@ -284,8 +284,10 @@ export interface Records {
    * screen. With `fresh`, any cached answer is set aside (for a check before typing).
    */
   own?(running: Running, records: readonly string[], fresh?: boolean): Promise<Claim>;
-  /** A live, pane-specific hook. A shared server's hook is never one. */
-  reported?(running: Running, report: NonNullable<Running["report"]>): Promise<Claim>;
+  /** A live, pane-specific hook. A shared server's hook is never one. `hint`: the programs inside the pane have this hook as well, so its record is the pane's own only as far as the screen bears that out; undefined where it names none that could be. */
+  reported?(running: Running, report: NonNullable<Running["report"]>): Promise<Claim | { hint: string | undefined }>;
+  /** Whether a program talks there and nobody else: no terminal shows that, though it may have been started in this very one. */
+  fed?(record: string): Promise<boolean>;
   /** With `holds`: words make none of its records certain here, as several conversations that quote each other are open. Asked only where `own` tells nothing. */
   crowded?(running: Running): boolean;
   /** Its `own` tracks every change of conversation itself (such as a live process lock), so `Chats` asks it first. */
