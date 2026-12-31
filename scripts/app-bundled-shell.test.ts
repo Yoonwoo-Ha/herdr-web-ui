@@ -246,6 +246,12 @@ describe("the bundled shell's boot page", () => {
     return { replaced, posted, deleted, unregistered };
   }
 
+  it("is heard by a listener that stays: as one was taken away, WebView crashed at one first start in three, and the app with it", () => {
+    const sources = join(app, "android/app/src/main/java"), read = (file: string) => readFileSync(join(sources, file), "utf8"), all = readdirSync(sources, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".java"));
+    expect(all.some((file) => read(file).includes('addWebMessageListener(view, "OvisBoot"'))).toBe(true);
+    expect(all.filter((file) => read(file).includes("removeWebMessageListener("))).toEqual([]);
+  });
+
   const encoded = (text: string) => encodeURIComponent(text);
 
   it("unregisters every worker, deletes the caches they served from, says so, then goes on in its own place", async () => {

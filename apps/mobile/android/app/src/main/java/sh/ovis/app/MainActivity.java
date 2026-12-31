@@ -749,12 +749,11 @@ public class MainActivity extends BridgeActivity implements PcPage {
         try {
             WebViewCompat.addDocumentStartJavaScript(view, BundledShell.contractScript(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), Collections.singleton(BuildConfig.APP_ORIGIN));
             if (!booting) return;
-            // only the boot page's main frame is heard (another page of the origin saying so would only spare the next start
-            // a clean-up), and once: the pages after it go without the listener
+            // only the boot page's main frame is heard: another page of the origin saying so would only spare the next start a
+            // clean-up. The listener stays: as it was taken away, at once or a moment later, WebView 133 and 145 crashed in one
+            // first start of three, and the app with it
             WebViewCompat.addWebMessageListener(view, "OvisBoot", Collections.singleton(BuildConfig.APP_ORIGIN), (frame, message, source, mainFrame, reply) -> {
-                if (!mainFrame || !"cleaned".equals(message.getData()) || !BundledShell.isBoot(frame.getUrl(), BuildConfig.APP_ORIGIN)) return;
-                BundledShell.booted(this);
-                WebViewCompat.removeWebMessageListener(frame, "OvisBoot");
+                if (mainFrame && "cleaned".equals(message.getData()) && BundledShell.isBoot(frame.getUrl(), BuildConfig.APP_ORIGIN)) BundledShell.booted(this);
             });
         } catch (IllegalArgumentException rejectedOrigin) {
             // an origin WebView refuses as a rule: the pages go without
