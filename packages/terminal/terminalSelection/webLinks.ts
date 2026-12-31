@@ -4,6 +4,7 @@
  * Adapted for Ovis from the xterm.js Web Links addon 0.12.0 (WebLinkProvider, WebLinksAddon's URL pattern): the http(s)
  * addresses in a row and the rows it wraps over become links, read from any ScreenRows.
  */
+import { PARTICLE } from "../../protocol/terminal-links.ts";
 import type { ScreenRows } from "../terminalScreen.ts";
 import type { ILink, ILinkProvider } from "./types.ts";
 
@@ -14,8 +15,8 @@ const WINDOW_CHARS = 2048;
 const LETTERS = "\\p{Script=Hangul}\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー", STOPS = "、。，；", OPENS = "「『（《〈【", SHUTS = "」』）》〉】";
 const SENTENCE = new RegExp(`^([^${OPENS}]*?(?:[!-~](?=[${STOPS}])|[!-.0-~](?=[${OPENS}${SHUTS}](?![^${OPENS}${SHUTS}]*[${SHUTS}]/))))[${STOPS}${OPENS}${SHUTS}].*$`, "su");
 const HOST = new RegExp(`^((?:https?://)?(?:\\[[\\da-f:]+\\]|[a-z\\d.-]*[a-z\\d])(?::\\d+)?)[${LETTERS}][^/.]*\\.?$`, "iu");
-const PARTICLE = "(?:입니다|이에요|예요|이라고|라고|이고|이며|에서는|에서도|에서|에는|에도|에|으로|로|까지|부터|처럼|와|과|의|이|가|은|는|을|를|도|만)[.,:;!?\"')\\]}*~]*$";
-const WORD = new RegExp(`([/=][!-.0-<>-~]*[a-z\\d)\\]}"'*~])${PARTICLE}`, "i"), ROOT = new RegExp(`^(https?://[^/]+/)${PARTICLE}`, "i");
+const ENDS = `${PARTICLE}[.,:;!?"')\\]}*~]*$`;
+const WORD = new RegExp(`([/=][!-.0-<>-~]*[a-z\\d)\\]}"'*~])${ENDS}`, "i"), ROOT = new RegExp(`^(https?://[^/]+/)${ENDS}`, "i");
 
 /** Ends an http(s) address before Korean particles or CJK sentence punctuation right behind it, as apps/web/client/address.ts does for the chat. */
 export function addressIn(text: string): string {

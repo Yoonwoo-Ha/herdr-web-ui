@@ -6314,6 +6314,28 @@ export const TERMINAL_WAYS: Ways = {
     await see(menu.getByText("/home/me/two"));
     await page.mouse.up();
   } },
+  "the words of a link that lost its address on the way open what the agent said (#8922)": { async walk({ page, pc, open }) {
+    pc.chats.set("pay", talk({ type: "text", text: "Only Chrome is left. The [Mac screen](https://mac.example/) still asks, and so does docs/guide.md." }));
+    const terminal = pc.terminal("pay");
+    terminal.grid = { columns: 40, rows: 20 };
+    // herdr-core paints a screen anew without the targets (herdrdev/herdr-core#460)
+    terminal.print("Only Chrome is left.\r\nThe \x1b[38;5;12mMac screen\x1b[0m still asks\r\n$ ");
+    await page.addInitScript("window.went = []; window.open = (...to) => { window.went.push(to[0]); return null; }");
+    await open(TERMINAL);
+    const row = face(page).locator(".ghostty-row", { hasText: "Mac screen" }).first();
+    await see(row);
+    const went = (): Promise<string[]> => page.evaluate(() => (window as unknown as { went: string[] }).went);
+    await until(async () => {
+      const at = await row.boundingBox(), screen = (await face(page).locator(".xterm-screen").boundingBox())!;
+      const x = screen.x + screen.width * 8.5 / 40, y = at!.y + at!.height / 2;
+      await page.mouse.move(x, y + at!.height * 3);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.up();
+      return (await went()).length > 0;
+    });
+    equal((await went())[0], "https://mac.example/");
+  } },
   "Claude's record and pause signs draw with text presentation while copy and find stay plain": { async walk({ page, pcs, open }) {
     const terminal = pcs.get("mini")!.terminal("flag");
     terminal.grid = { columns: 40, rows: 20 };

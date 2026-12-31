@@ -1103,6 +1103,9 @@ export class GhosttyTerminal {
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void { this.inputLayer?.attachCustomKeyEventHandler(handler); }
   attachCustomWheelEventHandler(handler: TerminalWheelHandler): void { this.inputLayer?.attachCustomWheelEventHandler(handler); }
   setTextAreaViewportBounds(bounds: TextAreaViewportBounds | undefined): void { this.inputLayer?.setTextAreaViewportBounds(bounds); }
+  /** Asks every provider again for the row under the mouse. */
+  refreshLinks(): void { this.linkifier?.refresh(); }
+
   /** a provider registered before open (the mount registers its own first) is given to the linkifier when it is made */
   registerLinkProvider(provider: ILinkProvider): Disposable {
     if (this.linkifier) return this.linkifier.registerLinkProvider(provider);

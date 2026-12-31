@@ -17,6 +17,7 @@ import { copyMarked } from "./terminalInput/clipboard.ts";
 import { fitLineHeight } from "./terminalLineHeight.ts";
 import { terminalScreen, viewRows } from "./terminalScreen.ts";
 import { bareNameLinks, terminalFileLinkProvider, terminalFileLinks } from "./terminalSelection/fileLinks.ts";
+import { labelLinkProvider, labelLinksAt } from "./terminalSelection/labelLinks.ts";
 import { webLinkProvider } from "./terminalSelection/webLinks.ts";
 import { attachTerminalWheel, canPanTerminalGrid, oneRowWheel } from "./terminalWheel.ts";
 import { computeHandleRects, extractNativeSelectText, touchSelectionLength, touchWord, type TouchCell, type TouchSelectionHandles, type TouchSelectionRange } from "./touchSelection.ts";
@@ -86,6 +87,8 @@ export interface TerminalOptions extends Look, TypingOptions {
   link: (target: Link) => void;
   /** what the agent has said, as far as that is known: where a copy ends a line that goes on there, it was only the edge of the screen */
   said: () => readonly string[];
+  /** what the agent has said is wanted: words on the screen may be a link in it. `heard` once it is there */
+  hear: () => void;
   /** the text of a mark that is longer than the screen, as it was copied; "" with none, null where only a part of it is here */
   longer: () => string | null;
   /** the person marked `text` with the mouse and let go; `as` is how it is copied once it is known what the agent has said */
@@ -151,6 +154,7 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
   };
   term.registerLinkProvider(hyperlinkProvider(() => viewRows(term), opens, open));
   term.registerLinkProvider(webLinkProvider(() => viewRows(term), open));
+  term.registerLinkProvider(labelLinkProvider(() => viewRows(term), options.said, options.hear, open));
   const openFile = (file: string, event: MouseEvent): void => { if (plainPress(event)) options.link({ file }); };
   // `design.md` without a folder is a link only while Ctrl is held, or Cmd on a Mac
   const names = bareNameLinks(isMacPlatform());
@@ -257,6 +261,9 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
       if (uri !== null && opens(uri)) { open(event, uri); return true; }
       if ("url" in target) return false;
       const y = rows.viewportY + target.row + 1, x = target.col + 1;
+      const { links, unknown } = labelLinksAt(rows, y, options.said(), open), label = links.find(({ range: { start, end } }) => x >= start.x && x <= end.x);
+      if (label) { label.activate(event, label.text); return true; }
+      if (unknown) options.hear();
       const file = terminalFileLinks(rows, y, openFile, names.pressed(event) ? names : undefined, () => viewRows(term)).find(({ range: { start, end } }) => (y > start.y || x >= start.x) && (y < end.y || x <= end.x));
       file?.activate(event);
       return file !== undefined;
@@ -673,6 +680,8 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
     taken,
     /** what shows and up to 600 lines above it as plain text, for a phone to mark by itself */
     plain: (): string => extractNativeSelectText(text, term.cols, { endRow: Math.max(text.getSelectionPosition()?.end.y ?? 0, text.viewportY + term.rows - 1), agent: options.agent() !== null, assistantTexts: options.said() }),
+    /** What the agent has said is another text now: links are looked for in it. */
+    heard: (): void => term.refreshLinks(),
     /** where the marked text begins and ends within `box`, null when that is out of sight */
     handles: (box: HTMLElement): Handles | null =>
       computeHandleRects([...host.querySelectorAll(".xterm-selection div")].map((node) => node.getBoundingClientRect()), box.getBoundingClientRect()),

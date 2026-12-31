@@ -1,6 +1,8 @@
 const NAME = "\\p{L}\\p{N}\\p{M}_";
+/** What Korean writes right behind a word, and never by itself. */
+export const PARTICLE = "(?:입니다|이에요|예요|이라고|라고|이고|이며|에서는|에서도|에서|에는|에도|에|으로|로|까지|부터|처럼|와|과|의|이|가|은|는|을|를|도|만)";
 // Match the character before the link as well, without lookbehind. Group 1 is the link, group 2 its path.
-const FILE_PATH = new RegExp(`(?:^|[^${NAME}/.@~:-])(((?:~\\/|\\.{1,2}\\/|\\/)?(?:[${NAME}@.+-]+\\/)*[${NAME}@+-][${NAME}@.+-]*\\.[A-Za-z0-9]{1,8})(?::\\d+(?::\\d+)?|#L\\d+(?:-L?\\d+)?)?)(?![${NAME}/])`, "gu");
+const FILE_PATH = new RegExp(`(?:^|[^${NAME}/.@~:-])(((?:~\\/|\\.{1,2}\\/|\\/)?(?:[${NAME}@.+-]+\\/)*[${NAME}@+-][${NAME}@.+-]*\\.[A-Za-z0-9]{1,8})(?::\\d+(?::\\d+)?|#L\\d+(?:-L?\\d+)?)?)(?:(?![${NAME}/])|(?=${PARTICLE}(?![${NAME}/])))`, "gu");
 const CALL = /\s*\((?!\d+(?:,\d+)?\))/y;
 
 /** URI schemes the browser considers web links. Copy hints show the same schemes without opening them. */
