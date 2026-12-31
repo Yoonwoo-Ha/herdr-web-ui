@@ -154,6 +154,8 @@ test("whatever comes between two looks, another call, another conversation or a 
       [[one("file"), one("command")], true, "now", 0, WIDE, [{ events: [MOVES], gives: { option: 0, isOld: false } }]],
       [[one("command")], false, "now", 0, WIDE, [{ events: [MOVES], gives: { option: 0, isOld: false } }]], [[one("folder")], false, "now", 0, WIDE, [{ events: [MOVES], gives: { option: 0, isOld: false } }]], [[one("folder")], false, "now", 0, WIDE, [{ events: [] }, { events: [MOVES], gives: { option: 0, isOld: false } }]], [[one("folder")], false, "now", 0, { ...WIDE, fills: true }, [{ events: [] }, { events: [MOVES] }]],
       [[one("command"), one("command", { who: "other", again: true })], false, "now", 0, WIDE, [{ events: [] }, { events: [ANSWERS], gives: { option: 0, isOld: true } }]],
+      // the card of before has all the words of the request that stands there now, and one line more
+      [[one("command", { lines: 1 }), one("command", { again: true })], false, "now", 0, WIDE, [{ events: [] }, { events: [ANSWERS], gives: { option: 0, isOld: true } }]],
       [[one("tool", { who: "other" }), one("tool")], true, "now", 0, WIDE, [{ events: [] }]], [[one("tool", { who: "program" }), one("tool")], true, "now", 0, WIDE, [{ events: [] }]],
       // a helper in the background asks for the like of what the agent itself does, whether its record names that one, or that of another helper
       [[one("tool", { who: "helper" }), one("tool")], true, "now", 0, WIDE, [{ events: [] }]], [[one("tool"), one("tool", { who: "helper" })], false, "within", 0, WIDE, [{ events: [] }, { events: [ANSWERS] }]],

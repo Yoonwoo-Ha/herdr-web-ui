@@ -2,7 +2,7 @@ import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { Chats } from "./chats.ts";
 import type { Input, State } from "./runtime.ts";
 import { madeOf } from "./holds.ts";
-import { pane, recorded } from "./talk.fixture.ts";
+import { inNoTime, pane, recorded } from "./talk.fixture.ts";
 
 it("takes the words in a line for messages of its own only where they are nothing else for certain", () => {
   const rows = Array.from({ length: 30 }, (_, i) => `row ${i}`).join("\n"), all = ["The first one", `${"x".repeat(1_199)}y`, `${rows}\n/shop/a.png`, "👍", "look\n/shop/b.png"].map((text, at) => ({ request: String(at), text }));
@@ -108,14 +108,11 @@ it("presses no key to stop an agent whose turn ends while its conversation is lo
 });
 
 it("stops OpenCode also as it forgets the keys of a stop before, which would leave it with one of two", async () => {
-  // a clock of its own, which only a wait moves on
-  let now = 1_790_000_000_000;
-  using _slept = spyOn(Bun, "sleep").mockImplementation(async (ms) => { now += Number(ms); setSystemTime(now); });
-  try {
+  await inNoTime(async () => {
     // the first of the two would go in just before it forgets those of the first stop, and the other one just after; also where another stop came between
     for (const between of [[], [2_500]]) {
-      setSystemTime(now += 60_000);
-      const presses: number[] = [], start = now;
+      setSystemTime(Date.now() + 60_000);
+      const presses: number[] = [], start = Date.now();
       let turn = 0;
       // it counts them, each sets that to none 5 s later, and the second one stops it
       const works = (): boolean => {
@@ -130,11 +127,11 @@ it("stops OpenCode also as it forgets the keys of a stop before, which would lea
       const { stop, typed } = pane("opencode", () => "", () => ({ status: works() ? "working" : "idle" }), undefined, { key: 0, look: 0, waits: () => { presses.push(Date.now()); } });
       for (const [nth, at] of [0, ...between, 4_970].entries()) {
         turn = presses.length;
-        setSystemTime(now = Math.max(now, start + at));
+        setSystemTime(Math.max(Date.now(), start + at));
         expect([between, nth, await stop(), typed.length]).toEqual([between, nth, "delivered", 2 * nth + 2]);
       }
     }
-  } finally { setSystemTime(); }
+  }, 1);
 });
 
 it("presses no key to stop an agent whose turn is over while its command goes on", async () => {
@@ -285,15 +282,12 @@ it("knows a message that went into a queue which shows only how many there are",
 
 it("presses Enter for Hermes only a moment after the words, as it loses one that comes together with them", async () => {
   const [idle, draft] = await Promise.all(["idle", "draft-56"].map((name) => recorded(`hermes/recordings/0.21.5-${name}.ansi`)));
-  let now = 1_790_000_000_000;
-  using _slept = spyOn(Bun, "sleep").mockImplementation(async (ms) => { now += Number(ms); setSystemTime(now); });
-  setSystemTime(now);
-  try {
+  await inNoTime(async () => {
     const at: number[] = [], isTaken = (): boolean => at.length > 1 && at[1]! - at[0]! >= 50;
     const { message, typed } = pane("hermes", (after) => after === 0 || isTaken() ? idle! : draft!, () => ({ mark: isTaken() ? "3" : "1" }), undefined, { key: 0, look: 0, waits: () => { at.push(Date.now()); } });
     expect(await message("for later")).toBe("delivered");
     expect(typed).toEqual([{ text: "for later" }, { key: "enter" }]);
-  } finally { setSystemTime(); }
+  }, 1);
 });
 
 it("presses no Enter where somebody typed into the line just before the words went in", async () => {
@@ -319,3 +313,12 @@ it("keeps Claude from going on by itself after a limit with one key, and only fr
   const asks = await recorded("claude/recordings/2.1.356-trust.txt");
   for (const [enough, result] of [[false, { result: "refused", why: "question" }], [true, { result: "delivered" }]] as const) expect(await pane("claude", () => asks).talk.staysPut("p", enough)).toEqual(result);
 }, 60_000);
+
+it("lets a loop that another test has left going sleep as ever, where no time passes for this one", async () => {
+  let turns = 0, isOver = false;
+  const begins = Promise.withResolvers<void>(), left = begins.promise.then(async () => { for (; !isOver; turns++) await Bun.sleep(5); });
+  await inNoTime(async () => { begins.resolve(); for (let at = 0; at < 100; at++) await Bun.sleep(1_000); });
+  expect(turns).toBe(0);
+  isOver = true;
+  await left;
+});

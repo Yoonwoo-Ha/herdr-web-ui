@@ -1,4 +1,5 @@
 import { setSystemTime, spyOn } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { join } from "node:path";
 import type { Answer } from "../wire/v1.ts";
 import { Chats } from "./chats.ts";
@@ -27,10 +28,13 @@ export function pane(agent: string, screen: (typed: number) => string, state: (t
   };
 }
 export const recorded = (name: string): Promise<string> => Bun.file(join(import.meta.dir, "../agents", name)).text();
-/** No time passes in it but what it waits, and that is over at once. `times` as long, for one that waits for something that never comes. */
+const { sleep } = Bun, own = new AsyncLocalStorage<true>();
+/**
+ * No time passes in it but what it waits, and that is over at once. `times` as long, for one that waits for something that never comes. What another
+ * test has left going sleeps as ever: a loop of that would never let go here, as its time to end is months away on this clock.
+ */
 export async function inNoTime<T>(act: () => Promise<T>, times = 30): Promise<T> {
-  let now = 1_790_000_000_000;
-  using _ = spyOn(Bun, "sleep").mockImplementation(async (ms) => { setSystemTime(now += times * Number(ms)); });
-  setSystemTime(now);
-  try { return await act(); } finally { setSystemTime(); }
+  using _ = spyOn(Bun, "sleep").mockImplementation(async (ms) => { if (own.getStore()) setSystemTime(Date.now() + times * Number(ms)); else await sleep(ms); });
+  setSystemTime(1_790_000_000_000);
+  try { return await own.run(true, act); } finally { setSystemTime(); }
 }

@@ -122,9 +122,9 @@ export function proposes(screen: string, line: string, words: string): boolean {
   if (at < 0 || !own || looks.every((look) => look === own)) return false;
   const typed = Array.from(line.trimEnd());
   for (let left = looks.length - 1 - looks.findLastIndex((look) => look !== own); left > 0 && typed.length > 0;) left -= of(typed.pop()!).length;
-  const rest = typed.join("");
-  // it goes on with a word: what stands behind a blank in the same row, or behind the sign of a paste, somebody typed
-  return !/(?:\S[^\S\n]+|\]\s*)[!-/:-@[-`{-~]*$/.test(rest) && holds(rest, words);
+  const rest = typed.join(""), more = line.trimEnd().slice(rest.length);
+  // the rest of a word has nothing but letters, and goes on right behind it or in the next row. A name, a link, and what stands behind a blank or the sign of a paste somebody typed
+  return /^[\p{L}\p{M}'’-]+(?:\n\s*[\p{L}\p{M}'’-]+)*$/u.test(more) && !/(?:\S[^\S\n]+|\s[!-/:-@[-`{-~]+|\][^\p{L}\p{N}]*)$/u.test(rest) && holds(rest, words);
 }
 
 const rulesIn = (rows: readonly string[]): number[] => rows.flatMap((row, at) => /^─{8,}/.test(Bun.stripANSI(row)) ? [at] : []);
