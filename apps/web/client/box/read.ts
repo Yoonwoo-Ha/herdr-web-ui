@@ -42,8 +42,8 @@ export async function read(pc: string, pane: string | null, path: string, { sign
   if (type !== "text/plain") {
     // to WebKit it is an error that nobody waits for it any more
     answer.body?.cancel().catch(() => {});
-    const [kind] = type.split("/");
-    return { kind: type === "application/pdf" ? "pdf" : kind === "image" || kind === "video" || kind === "audio" ? kind : "other", tag, ...answer.headers.has("content-length") && !answer.headers.has("content-encoding") && { size: Number(answer.headers.get("content-length")) } };
+    const [kind] = type.split("/"), size = /; size=(\d+)/.exec(answer.headers.get("content-disposition") ?? "")?.[1] ?? (answer.headers.has("content-encoding") ? null : answer.headers.get("content-length"));
+    return { kind: type === "application/pdf" ? "pdf" : kind === "image" || kind === "video" || kind === "audio" ? kind : "other", tag, ...size && { size: Number(size) } };
   }
   const bytes = await answer.arrayBuffer(), came = bytes.byteLength, all = Number(/\/(\d+)$/.exec(answer.headers.get("content-range") ?? "")?.[1] ?? came);
   // the mark some programs begin a text with is part of one that may be edited: `text()` would lose it

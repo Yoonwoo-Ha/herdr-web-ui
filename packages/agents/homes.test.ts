@@ -8,7 +8,7 @@ import { aside } from "./claude/aside.ts";
 import { commands } from "./claude/commands.ts";
 import { records as claude } from "./claude/records.ts";
 import { homeOf, records as codex } from "./codex/records.ts";
-import { homesFor, inHome, locate, toldBy } from "./homes.ts";
+import { askShell, homesFor, inHome, locate, toldBy } from "./homes.ts";
 
 const root = mkdtempSync(join(tmpdir(), "homes-")), work = join(root, "a second one"), started: Bun.Subprocess[] = [], NAMES = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"], before = NAMES.map((name) => process.env[name]);
 beforeAll(() => { for (const name of NAMES) delete process.env[name]; process.env["HOME"] = process.env["USERPROFILE"] = root; });
@@ -236,4 +236,17 @@ posix("finds a program in the places that are named beside those of the person",
   const place = join(root, "beside"), own = put(join(place, "only-there"), "#!/bin/sh\n");
   chmodSync(own, 0o755);
   expect([await locate("only-there"), (await locate("only-there", undefined, [place]))?.path]).toEqual([null, own]);
+});
+
+posix("gives a program the places that the shell of its owner knows, as a script needs its node, and finds one by the short name it has there", async () => {
+  const own = put(join(root, ".long", "local", "program"), "#!/bin/sh\n"), shell = put(join(root, "shell"), `#!/bin/sh\nPATH="$HOME/.nvm/bin:$PATH"\nalias long="~/.long/local/program"\nalias longer="~/.long/local/program --all"\nsleep 30 &\neval "$2"\n`), before = process.env["SHELL"];
+  chmodSync(own, 0o755);
+  chmodSync(shell, 0o755);
+  try {
+    process.env["SHELL"] = shell;
+    // after a slow one, as that of whoever runs this may be, nobody waits for the next
+    while (!await askShell(["long", "longer"])) await Bun.sleep(5);
+    const found = await locate("long");
+    expect([found?.path, found?.env["PATH"]?.split(":").includes(join(root, ".nvm", "bin")), (await locate("longer"))?.path]).toEqual([own, true, undefined]);
+  } finally { if (before === undefined) delete process.env["SHELL"]; else process.env["SHELL"] = before; }
 });

@@ -1,5 +1,6 @@
 import { deepEqual, doesNotMatch, equal, ok } from "node:assert/strict";
 import type { FrameLocator, Locator, Page } from "playwright-core";
+import { FILMS } from "../../../packages/wire/page.ts";
 import type { Way } from "./run.ts";
 import type { ScriptedPc } from "./server.ts";
 import { box, gone, see, until, type Ways } from "./ways.ts";
@@ -16,6 +17,17 @@ async function beside({ page, pc, open }: Way): Promise<void> {
   pc.writes("pay", "The report is in `out/report.html`.");
   await open();
   await page.getByRole("link", { name: "out/report.html" }).click();
+}
+/** A sound of so many seconds, 16,000 bytes for each. */
+function sound(seconds: number): Uint8Array<ArrayBuffer> {
+  const bytes = Buffer.alloc(44 + seconds * 16_000);
+  bytes.write("RIFF____WAVEfmt ", "latin1");
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  // plain numbers, one channel, 8,000 of 16 bits each second
+  for (const [at, size, value] of [[16, 4, 16], [20, 2, 1], [22, 2, 1], [24, 4, 8_000], [28, 4, 16_000], [32, 2, 2], [34, 2, 16], [40, 4, bytes.length - 44]] as const) bytes.writeUIntLE(value, at, size);
+  bytes.write("data", 36, "latin1");
+  for (let at = 44; at < bytes.length; at += 2) bytes.writeInt16LE(Math.round(Math.sin(at / 10) * 8_000), at);
+  return Uint8Array.from(bytes);
 }
 /** What somebody is told beside "Run scripts" where the browser cannot keep such a page to itself. */
 const SENDS = " While they run, this page can send out what is in it and in files of its folder.";
@@ -549,6 +561,31 @@ export const PAGE_WAYS: Ways = {
   } },
   "whoever goes from the box into a page by a finger types there": { size: { width: 1366, height: 1024 }, device: { platform: "MacIntel", touch: 5 }, async walk(way) {
     await goes(way, (own) => own.tap());
+  } },
+
+  "a film of a page that is too large to be put into it plays from any place, also with the page's scripts off (#1188)": { async walk(way) {
+    const { page, pc, open } = way, film = inside(page).locator("video"), at = 400, now = (): Promise<number> => film.evaluate((one) => (one as HTMLVideoElement).currentTime);
+    pc.films.set("take", sound(600));
+    await open();
+    has(pc, '<h1>Take</h1><video controls src="take.wav"></video>', `<h1>Take</h1><video controls src="${new URL(page.url()).origin}${FILMS}take"></video>`);
+    const plays = async (): Promise<void> => {
+      await until(async () => await film.evaluate((one) => (one as HTMLVideoElement).readyState) >= 3);
+      equal(await now(), 0);
+      await film.evaluate((one, at) => { Object.assign(one, { muted: true, currentTime: at }); void (one as HTMLVideoElement).play(); }, at);
+      await until(async () => await now() > at);
+      // it was asked for from there on, and not all of what is before that. The WebKit that Playwright brings for Linux takes the whole of it
+      if (page.context().browser()!.browserType().name() === "chromium") ok(pc.played.some((range) => Number(/^bytes=(\d+)-/.exec(range)?.[1]) > 5_000_000), pc.played.join());
+      pc.played.length = 0;
+    };
+    await beside(way);
+    await plays();
+    has(pc, `<script>1</script>${pc.files.get(REPORT)}`, `<script>1</script>${pc.drawn.get(REPORT)}`);
+    // and where only the document itself says what the page may fetch
+    pc.bare = true;
+    await beside(way);
+    await plays();
+    await run(page);
+    await plays();
   } },
 
   "a device that may only look is given no page, and no link to one": { async walk({ page, pc, open }) {

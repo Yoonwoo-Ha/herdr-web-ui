@@ -47,6 +47,17 @@ it("lets nobody edit a text whose lines end in more than one way, as saving it w
   expect(await opened("one\rtwo")).toMatchObject({ editable: false });
 });
 
+it("says how large a file is that it does not show as a text, also where that comes without its length, as a long one does", async () => {
+  const sized = async (headers: Record<string, string>): Promise<unknown> => {
+    asked.mockResolvedValueOnce(new Response(null, { headers: { "content-type": "video/mp4", etag: '"1"', ...headers } }));
+    return await read("", "p", "a.mp4");
+  };
+  const named = (size: number): Record<string, string> => ({ "content-disposition": `inline; filename*=UTF-8''a%3B%20size%3D1.mp4; size=${size}` });
+  expect([await sized(named(9_437_184)), await sized({ ...named(0), "content-length": "0" }), await sized({ "content-length": "7" })]).toEqual([9_437_184, 0, 7].map((size) => ({ kind: "video", tag: '"1"', size })));
+  // the length of what is packed is another one, and an older PC says none of a long file
+  expect([await sized({ "content-length": "7", "content-encoding": "gzip" }), await sized({})]).toEqual(Array(2).fill({ kind: "video", tag: '"1"' }));
+});
+
 describe("a long text", () => {
   const MOST = 8 * 1024 * 1024, answers = (body: BodyInit, headers: Record<string, string>, status = 200) => asked.mockResolvedValueOnce(new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8", etag: '"1"', allow: "GET", ...headers } }));
   const refused = () => asked.mockResolvedValueOnce(Response.json({ error: { code: "too_large", message: "" } }, { status: 413 }));

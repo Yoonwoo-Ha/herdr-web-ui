@@ -238,13 +238,17 @@ it("tells which file is meant by a path where none is: the letters as a Mac take
 });
 
 it("stops in the middle of a film when the right to it ends", async () => {
-  let end = (): void => {}, waits = 0;
-  const { body } = await files.read("film.mp4", shop, { until: (stop) => { waits++; end = stop; return () => { waits--; }; } });
-  const reader = body!.getReader();
-  expect((await reader.read()).done).toBe(false);
-  end();
-  expect(await reader.read().catch((error: Error) => error.message)).toBe("The right to this file ended");
-  expect(waits).toBe(0);
+  put(join(shop, "long.mp4"), new Uint8Array(5 * 1024 * 1024));
+  // whole, as a download is, by a part, as every player asks for one, and as the relay hands it on
+  for (const how of [{}, { range: "bytes=0-" }, { inParts: true }]) {
+    let end = (): void => {}, waits = 0;
+    const { body } = await files.read("long.mp4", shop, { ...how, until: (stop) => { waits++; end = stop; return () => { waits--; }; } });
+    const reader = body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    end();
+    expect(await reader.read().catch((error: Error) => error.message)).toBe("The right to this file ended");
+    expect(waits).toBe(0);
+  }
 });
 
 // whoever is root may look everywhere

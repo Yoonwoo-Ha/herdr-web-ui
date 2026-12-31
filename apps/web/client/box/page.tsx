@@ -32,7 +32,7 @@ function useWhole(pc: PcView, pane: Pane, path: string, text: string): { html: s
   return whole;
 }
 
-/** Whether a page whose scripts run can send out what it reads, by the names of the servers it has the browser connect to. Chromium from 152 on lets it reach none but the one this page is from (`NO_CONNECTION` in packages/wire/page.ts); no other browser can be told so, and an app that brings its own copy of this client may not. */
+/** Whether a page whose scripts run can send out what it reads, by the names of the servers it has the browser connect to. Chromium from 152 on lets it reach none but the one this page is from (`pageHeaders` in packages/wire/page.ts); no other browser can be told so, and an app that brings its own copy of this client may not. */
 const SENDS = APP !== undefined || !(Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1]) >= 152);
 
 /**

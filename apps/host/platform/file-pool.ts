@@ -6,7 +6,7 @@ import { closeWindowsHandle } from "./held-open.ts";
 /** The names shared with the worker; request and result shapes belong to the producers. */
 export type FileOpName =
   | "info" | "named" | "within" | "describe" | "walk" | "documents" | "agy-catalog" | "grok-history" | "record-tail"
-  | "agy-pending" | "hermes-pending" | "claude-tasks" | "commands" | "render" | "open" | "text-read"
+  | "agy-pending" | "hermes-pending" | "claude-tasks" | "commands" | "render" | "films" | "open" | "text-read"
   | "stat-verified" | "open-verified" | "read-win-handle" | "windows-file-users" | "windows-locked-files";
 
 export type FileOperation<Name extends FileOpName, Fields extends object, Result> = {

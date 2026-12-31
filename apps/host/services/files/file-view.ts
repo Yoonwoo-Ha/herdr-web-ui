@@ -10,7 +10,7 @@ import { closeWindowsHandle, type Held, type HeldStat } from "../../platform/hel
 import { filesNamed } from "./files.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { otherHostsShare } from "../../platform/windows-share.ts";
-import { descriptorBody, EMBED_PAGE_BYTES, keepPageMedia, mimeOf, pageFileHooks, release, STREAM_CHUNK_BYTES, watchPageMedia } from "./file-page.ts";
+import { descriptorBody, EMBED_PAGE_BYTES, keepPageMedia, mimeOf, pageFileHooks, type pageFilms, release, STREAM_CHUNK_BYTES, watchPageMedia } from "./file-page.ts";
 import { FileSafetyError, type FileSafetyPolicy, openVerifiedAbsolute, openVerifiedPath, sameOrInside, type SerializedFileSafetyRefusal, serializeRefusal, validateRelativeSegments } from "./fs-safety.ts";
 
 export { pagePolicy };
@@ -343,6 +343,8 @@ export const PAGE_MEDIA_PATH = "/api/fs/page-media/";
 export const PAGE_MEDIA_ROUTE = /^\/api\/fs\/page-media\/[A-Za-z0-9_-]{32}$/;
 /** Who rendered a page: the client address its media must come from, and the paired device (if any) whose revocation ends it. */
 export interface PageMediaOwner { client: string | null; device: string | null }
+/** Takes what ends with the right of who had a page drawn, at once where that is over; answers how to stop waiting for it. */
+export type UntilEnds = (end: () => void) => () => void;
 /** What a page may play from here: the policy's media source and who rendered it. */
 export interface PageMedia extends PageMediaOwner { source: string }
 /** What an address serves: the path its render asked for, under the folders it was allowed then, which file that led to and in what state, and for whom. */
@@ -491,6 +493,7 @@ export interface RenderedPage { html: Uint8Array<ArrayBuffer> | null; grants: Pa
 export interface OpenedFile { size: number; range: [number, number] | "unsatisfiable" | null; bytes: Uint8Array<ArrayBuffer> | null; fd: number | null; winHandle?: bigint | null | undefined; fast: boolean }
 
 export type RenderOperation = FileOperation<"render", { readonly path: string; readonly media: PageMedia | null; readonly within?: string | null; readonly stateDir?: string | undefined; readonly extraStateDirs?: readonly string[] | undefined }, RenderedPage>;
+export type FilmsOperation = FileOperation<"films", { readonly page: string; readonly named: Parameters<typeof pageFilms>[1]; readonly media: PageMedia }, ReturnType<typeof pageFilms>>;
 export type OpenOperation = FileOperation<"open", { readonly path: string; readonly get: { range: string | null; ifRange: boolean } | null; readonly opened?: Int32Array<SharedArrayBuffer>; readonly openedWin?: BigInt64Array<SharedArrayBuffer>; readonly fastDiskMs?: number | undefined; readonly within?: string | null | undefined; readonly stateDir?: string | undefined; readonly extraStateDirs?: readonly string[] | undefined }, OpenedFile | null>;
 
 function responseFromOpened(
@@ -685,6 +688,7 @@ declare module "../../platform/file-pool.ts" {
     "within": WithinOperation;
     "describe": DescribeOperation;
     "render": RenderOperation;
+    "films": FilmsOperation;
     "open": OpenOperation;
     "stat-verified": VerifiedStatOperation;
     "open-verified": VerifiedOpenOperation;

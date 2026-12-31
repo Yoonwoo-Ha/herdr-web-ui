@@ -767,9 +767,12 @@ export type HeldPages = z.infer<typeof HeldPages>;
 /**
  * GET /v1/files?path=&pane=: a folder's entries as this in JSON, a file as its bytes with its `ETag`, no file as JSON; a
  * path that begins nowhere is from the folder of the pane. `Allow` names PUT where the file may be edited from this pane.
- * `Range` asks for a part, as it must of a text too long to show (413), and `&download` for a file to keep. The type of a
+ * `Range` asks for a part, as it must of a text too long to show (413), and `&download` for a file to keep. The `size` in
+ * `Content-Disposition` is that of all of it: a long one comes without a length, as it stops where the device loses its access. The type of a
  * text says how its letters are written; one that is not UTF-8 is a text only with `&letters=any`, and is not edited. With the `ETag` of a file or a folder as
  * `If-None-Match` the answer is a 304 while it is the same: for a folder, while the same names stand in it.
+ * `&page` asks for an HTML file as it is drawn: what it shows from its own folder is put into it, and a film that is too large
+ * for that has an address on this PC, where it plays for whoever asked.
  *
  * Where there is none, `error.files` has what may be meant, ten at most: what is written so with its letters taken apart,
  * as a Mac does, or with `&named=`, the path as an agent wrote it, the files below the pane's folder that end in it, or else

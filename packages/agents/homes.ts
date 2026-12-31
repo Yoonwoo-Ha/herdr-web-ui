@@ -34,30 +34,81 @@ export function eachKey(found: readonly (readonly [key: string, account: Account
   return [...all.values()];
 }
 
-/** What the person's own shell calls PATH, whose files a service never read: there nvm and the like put programs. */
-let shellPath: Promise<string> | undefined;
-/** One that did not say it is asked again after so long. */
-const RETRY_MS = 10 * 60_000;
-const ofShell = (): Promise<string> => shellPath ??= askShell("printenv PATH").then((path) => { if (!path) setTimeout(() => { shellPath = undefined; }, RETRY_MS).unref(); return path; });
-/** Whether the person's shell has a variable that is not empty, as a login shell or as the one in a terminal: that alone comes out of it. */
-export const shellHas = async (name: string): Promise<boolean> => /^\w+$/.test(name) && (await Promise.all(["-ilc", "-ic"].map((how) => askShell(`printenv ${name} | grep -q . && echo yes`, how)))).includes("yes");
-/** What a command says in the shell of the person. */
-async function askShell(command: string, how = "-ilc"): Promise<string> {
-  let shell = process.env["SHELL"];
+/** So long somebody waits for the shell of the person, and so long that has in all: on a Mac that has just started, nvm alone takes some seconds. */
+const WAITS_MS = 10_000, SHELL_MS = 30_000;
+/** What each of `commands` says in the shell of the person, after all that their own files do first. One that it did not come to the end of is left out. */
+async function inShell(commands: readonly string[], how = "-ilc", ms = SHELL_MS): Promise<string[]> {
+  let shell = process.env["SHELL"], out = "", child: Bun.Subprocess<"ignore", "pipe", "ignore">;
   try { shell ||= os.userInfo().shell ?? undefined; } catch { /* a user without an entry */ }
-  if (!shell || process.platform === "win32") return "";
-  try {
-    // a group of its own: an interactive shell would else take the terminal this may run in
-    const child = Bun.spawn([shell, how, `printf '\\n%s' ovis-path=; ${command}; printf '%s\\n' ovis-end`], { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true });
-    const said = new Response(child.stdout).text(), late = Bun.sleep(5_000).then(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* it has ended */ } return ""; });
-    return /\novis-path=(.*)\novis-end\n/.exec(await Promise.race([said, late]))?.[1] ?? "";
-  } catch { return ""; }
+  if (!shell || process.platform === "win32") return [];
+  const script = [...commands.flatMap((command, at) => [`printf '\\n%s\\n' ovis-${at}`, command]), "printf '\\n%s\\n' ovis-end"].join("; ");
+  // a group of its own: an interactive shell would else take the terminal this may run in. By that name a file of the person's can tell, and leave out what would outlive it
+  try { child = Bun.spawn([shell, how, script], { cwd: homedir(), env: { ...process.env, OVIS_PATH_PROBE: "1" }, stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true }); } catch { return []; }
+  const parts = child.stdout.getReader(), text = new TextDecoder(), late = Bun.sleep(ms);
+  // what one of those files started may hold its output open for good
+  while (!out.includes("\novis-end\n") && out.length < 1_000_000) {
+    const part = await Promise.race([parts.read().catch(() => null), late]);
+    if (!part?.value) break;
+    out += text.decode(part.value, { stream: true });
+  }
+  try { process.kill(-child.pid, "SIGKILL"); } catch { /* it is over, with all it started */ }
+  await parts.cancel().catch(() => {});
+  const said: string[] = [];
+  for (const [, at, words] of out.matchAll(/\novis-(\d+)\n(.*?)(?=\novis-(?:\d+|end)\n)/gs)) said[Number(at)] = words!.trim();
+  return said;
+}
+/** Whether the person's shell has a variable that is not empty, as a login shell or as the one in a terminal: that alone comes out of it. */
+export const shellHas = async (name: string): Promise<boolean> => /^\w+$/.test(name) && (await Promise.all(["-ilc", "-ic"].map((how) => inShell([`printenv ${name} | grep -q . && echo yes`], how, 5_000)))).some(([said]) => said === "yes");
+
+/** What only the shell of the person knows, whose files a service never read: its PATH, to which nvm and installers add their folders, and where the short names lead that some installers leave there instead. */
+let told: { path: string; names: ReadonlyMap<string, string> } | undefined;
+/** `asking`: the shell that is asked, and since when; `next`: the one after it. `asked`: when the last one was over; `isSlow`: that said nothing, or took more than half the time that anybody waits, and nobody does until one is quicker. */
+let asking: { since: number; over: Promise<boolean> } | undefined, next: Promise<boolean> | undefined, asked = -Infinity, isSlow = false;
+/** The programs that it is asked for. */
+const sought = new Set<string>();
+/** The place of a program, or of what its short name stands for; with more words behind it, that is none. */
+const PLACE = /^(?:(?:alias )?[\w.-]+='?)?(~?\/[\w./+@%,:-]*)'?$/;
+
+async function ask(since: number): Promise<boolean> {
+  // without what only some shells know, as `$(...)` or `||`: the others would not even begin. By the `!` a program that is not there ends none whose file says `set -e`
+  const names = [...sought].filter((name) => /^[\w.-]+$/.test(name)), [path, ...places] = await inShell(["printenv PATH", ...names.map((name) => `! command -v ${name}`)]), wasSlow = isSlow;
+  if (path) told = { path, names: new Map(names.flatMap((name, at) => { const place = PLACE.exec(places[at] ?? "")?.[1]; return place ? [[name, place.replace(/^~/, homedir())] as const] : []; })) };
+  [asking, asked, isSlow] = [undefined, Date.now(), !path || Date.now() - since > WAITS_MS / 2];
+  // it may be so only the first time after the PC was started
+  if (isSlow && !wasSlow) void again();
+  return Boolean(path);
+}
+/** Asks it once more, after the one that is asked: that may have read its files before they were changed. All who come before it begins share it. */
+const again = (): Promise<boolean> => next ??= (async () => {
+  await asking?.over;
+  next = undefined;
+  const since = Date.now(), over = ask(since);
+  asking = { since, over };
+  return await over;
+})();
+/** Whether that comes in time. */
+async function inTime(answer: Promise<boolean>, ms: number): Promise<boolean> {
+  const left = isSlow ? 0 : Math.min(ms, (asking?.since ?? Date.now()) + WAITS_MS - Date.now());
+  return left > 0 && await Promise.race([answer, Bun.sleep(left).then(() => false)]);
 }
 
-/** Where a program of the person's is, and the surroundings that let it find what it needs itself; null where it is not on this PC. `beside`: more places to look in, after those of the person. */
+/** Has the shell of the person say anew where programs are, with these among them, and whether it did in time. */
+export async function askShell(programs: readonly string[]): Promise<boolean> {
+  for (const program of programs) sought.add(program);
+  return process.platform === "win32" || await inTime(again(), WAITS_MS);
+}
+
+/** So long after a shell that did not say it another one is asked. */
+const RETRY_MS = 5_000;
+/** Where a program of the person's is, by what their shell said last, and the surroundings that let it find what it needs itself; null where it is not on this PC. `beside`: more places to look in, after those of the person. */
 export async function locate(program: string, ms = 5_000, beside: readonly string[] = []): Promise<{ path: string; env: Record<string, string | undefined> } | null> {
-  // also where it is found without: a script needs its `node`. A place like `node_modules/.bin` is another one in each folder
-  const PATH = [process.env["PATH"], join(homedir(), ".local", "bin"), await Promise.race([ofShell(), Bun.sleep(ms).then(() => "")]), ...beside].flatMap((all) => all?.split(delimiter) ?? []).filter((place) => isAbsolute(place)).join(delimiter), path = Bun.which(program, { PATH });
+  if (!told) {
+    // also where it is found without: a script needs its `node`
+    sought.add(program);
+    if (asking || Math.abs(Date.now() - asked) >= RETRY_MS) await inTime(asking?.over ?? again(), ms);
+  }
+  // a place like `node_modules/.bin` is another one in each folder
+  const PATH = [process.env["PATH"], join(homedir(), ".local", "bin"), told?.path, ...beside].flatMap((all) => all?.split(delimiter) ?? []).filter((place) => isAbsolute(place)).join(delimiter), path = Bun.which(program, { PATH }) ?? Bun.which(told?.names.get(program) ?? "");
   return path ? { path, env: { ...process.env, PATH } } : null;
 }
 

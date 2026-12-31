@@ -7,8 +7,10 @@
  *
  * - `sandbox`: neither frame has an origin, so nothing of Ovis, its cookies, what it keeps on the device and what a PC
  *   answers to it can be read; no form, window, download or dialog, and the window it stands in goes nowhere.
- * - `NOWHERE`: the page may fetch nothing, from this PC or from anywhere. The inner frame has the policy of the outer one,
- *   and as that one frames nothing, the page cannot leave for an address either: an answer to it would carry cookies.
+ * - `NOWHERE`: the page may fetch nothing, from this PC or from anywhere, but for its own films that are too large to be put
+ *   into it: the PC makes up an address in `FILMS` for each, which plays for nobody else, and no script can read what comes.
+ *   The inner frame has the policy of the outer one, and as that one frames nothing, the page cannot leave for an address
+ *   either: an answer to it would carry cookies.
  * - `Connection-Allowlist`: what no policy covers. For a hint such as `<link rel=prerender>` Chrome asks an address all the same,
  *   and for `<link rel=preconnect>` it connects to one, as Safari does.
  * - `GUARD`: what no sandbox takes away. `history.back()` moves the whole window in Safari, and WebRTC sends without asking
@@ -129,7 +131,9 @@ const GUARD = `(() => {
   }, { once: true });
 })();`;
 
-/** No line of it names an address, not even `data:` for a script: the guard takes the code out of those. */
+/** Where a PC has the films of pages (apps/host/services/files/file-page.ts), each at an address for one drawing of one page. */
+export const FILMS = "/api/fs/page-media/";
+/** No line of it names an address, not even `data:` for a script: the guard takes the code out of those. Only the document of a PC has that of its films besides. */
 const NOWHERE = [
   "default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval'", "worker-src 'none'", "style-src 'unsafe-inline' data:", "img-src data: blob:", "media-src data: blob:", "font-src data:", "base-uri about:", "form-action 'none'",
 ].join("; ");
@@ -138,7 +142,7 @@ const NOWHERE = [
  * that a link to a heading leads there. Asked with `ovis-pressed`, it says on the port that came with it whether somebody
  * pressed something in the page just now, which only a person can.
  */
-export const PAGE_DRAWS = `(() => {
+const drawsUnder = (policy: string): string => `(() => {
   let drawn = false;
   addEventListener("message", ({ source, data, ports: [port] }) => {
     if (source !== parent) return;
@@ -148,7 +152,7 @@ export const PAGE_DRAWS = `(() => {
     // said here too, whatever this document came with. The page has it from this one
     const policy = document.createElement("meta");
     policy.httpEquiv = "Content-Security-Policy";
-    policy.content = ${JSON.stringify(NOWHERE)};
+    policy.content = ${policy};
     document.head.append(policy);
     const page = document.createElement("iframe"), scripts = data.scripts === true, word = Array.from(crypto.getRandomValues(new Uint32Array(5)), String).join("");
     page.setAttribute("sandbox", scripts ? "allow-scripts" : "");
@@ -160,9 +164,14 @@ export const PAGE_DRAWS = `(() => {
   });
 })();`;
 
+/** Those of app.ovis.sh and the phone apps, from where a page reaches no film of its PC. */
+export const PAGE_DRAWS = drawsUnder(JSON.stringify(NOWHERE));
+
 /** The outer document, as a PC has it. */
-export const PAGE_HOST = `<!doctype html><html><head><meta charset="utf-8"><title>Ovis</title></head><body><script>${PAGE_DRAWS}</script></body></html>`;
-/** What it is sent with, and nothing else ever. */
-export const PAGE_POLICY = `sandbox allow-scripts; ${NOWHERE}; frame-ancestors 'self'`;
-/** And beside that policy: Chrome from 152 on opens no connection then, for whatever reason. */
-export const NO_CONNECTION = ["Connection-Allowlist", "()"] as const;
+export const PAGE_HOST = `<!doctype html><html><head><meta charset="utf-8"><title>Ovis</title></head><body><script>${drawsUnder(`${JSON.stringify(NOWHERE)}.replace("media-src", "media-src " + location.origin + "${FILMS}")`)}</script></body></html>`;
+/** What it is sent with, and nothing else ever: a policy, and beside it whereto Chrome from 152 on opens a connection, for whatever reason. `films`: the address of that folder for whoever asks, null where they cannot reach it. */
+export function pageHeaders(films: string | null): Record<"content-security-policy" | "connection-allowlist", string> {
+  // one that a policy cannot name, as `http://[::1]/`, would leave both without effect
+  const at = films !== null && /^https?:\/\/[a-z\d.-]+(?::\d+)?\/[a-z/-]+\/$/i.test(films) ? films : null;
+  return { "content-security-policy": `sandbox allow-scripts; ${at ? NOWHERE.replace("media-src", `media-src ${at}`) : NOWHERE}; frame-ancestors 'self'`, "connection-allowlist": at ? `("${at}*")` : "()" };
+}

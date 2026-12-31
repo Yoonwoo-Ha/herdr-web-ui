@@ -16,6 +16,7 @@ import { passOn, passOnSocket } from "../services/machines/next-pcs.ts";
 import type { RelayStatus } from "../../../packages/protocol/protocol.ts";
 import { relayNoticeFromStatus, type RelayNoticeKind } from "../../../packages/protocol/relay-notice.ts";
 import { personCaller } from "./browser-routes.ts";
+import { filmsFor } from "./file-routes.ts";
 import { waitingJoins } from "./machine-pairing-events.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
@@ -69,7 +70,8 @@ export function nextRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnsw
     const way = requestIngress();
     cameBy(request, way === "direct" ? loopback ? "local" : "lan" : way);
   }
-  return next.fetch(request, until, owner, !permissions.readOnly, person).then((answer) => answer ?? NO_ROUTE);
+  const films = path === "/v1/page" || path === "/v1/files" && url.searchParams.has("page") ? filmsFor(request, route, until) : null;
+  return next.fetch(request, until, owner, !permissions.readOnly, person, { films, inParts: ctx.peer.kind === "relay" }).then((answer) => answer ?? NO_ROUTE).finally(films?.done);
 }
 
 /** What only this host knows and whoever uses this PC ought to: how open it is, which devices are new, and which Ovis. */

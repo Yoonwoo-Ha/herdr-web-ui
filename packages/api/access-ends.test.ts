@@ -40,14 +40,18 @@ for (const [what, path] of [["whole", () => "/v1/panes/p/files?name=a.txt"], ["i
 });
 
 it("leaves nothing of a file whose sender loses their access while it comes, and does not wait for the rest", async () => {
-  const { next, free, kept } = pc(), phone = device();
-  let parts!: ReadableStreamDefaultController<Uint8Array>;
-  free();
-  const answer = next.fetch(post("/v1/panes/p/files?name=a.txt", new ReadableStream<Uint8Array>({ start(stream) { parts = stream; } })), phone.until);
-  parts.enqueue(new Uint8Array(3));
-  while (kept().length === 0) await Bun.sleep(1);
-  phone.end();
-  expect([(await answer)!.status, kept(), phone.listens()]).toEqual([403, [], 0]);
+  // of what says to be a picture the beginning is waited for before there is a file, and no more than that
+  for (const [name, came, begun] of [["a.txt", 3, 1], ["a.png", 3, 0], ["a.png", 5_000, 1]] as const) {
+    const { next, free, kept } = pc(), phone = device();
+    let parts!: ReadableStreamDefaultController<Uint8Array>, isLeft = false;
+    free();
+    const answer = next.fetch(post(`/v1/panes/p/files?name=${name}`, new ReadableStream<Uint8Array>({ start(stream) { parts = stream; }, cancel() { isLeft = true; } })), phone.until);
+    parts.enqueue(new Uint8Array(came));
+    while (parts.desiredSize! < 1 || kept().length < begun) await Bun.sleep(1);
+    expect([name, came, kept().length]).toEqual([name, came, begun]);
+    phone.end();
+    expect([name, came, (await answer)!.status, kept(), phone.listens(), isLeft]).toEqual([name, came, 403, [], 0, true]);
+  }
 });
 
 it("keeps nothing of a piece whose sender loses their access while it is written, and what came before it", async () => {

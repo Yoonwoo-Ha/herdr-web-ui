@@ -4,6 +4,7 @@
  */
 import { sep } from "node:path";
 
+import type { Films } from "../../../packages/api/page.ts";
 import type { ProjectFavicon } from "../../../packages/protocol/files.ts";
 import type { Access } from "../services/access/access.ts";
 import { isSecureRequest } from "../services/access/auth.ts";
@@ -11,8 +12,8 @@ import { claudeSessionTempDir, claudeTempBases } from "../agents/claude/claude-s
 import { claudePaneSession } from "../agents/claude/transcript-claude.ts";
 import { MAX_TEXT_SAVE_BODY_BYTES, readCappedText, saveEditableText, TextEditRefused, type TextTaskResult } from "../services/files/file-edit.ts";
 import { fileTask } from "../platform/file-pool.ts";
-import { crossSiteFileRead, type FileSafetyScope, PAGE_MEDIA_PATH, pageMediaSource, serveVerifiedRoute } from "../services/files/file-view.ts";
-import { pageMediaResponse, watchPageMedia } from "../services/files/file-page.ts";
+import { crossSiteFileRead, type FileSafetyScope, PAGE_MEDIA_PATH, type PageMedia, pageMediaSource, serveVerifiedRoute, type UntilEnds } from "../services/files/file-view.ts";
+import { keepPageMedia, pageMediaPlays, pageMediaResponse, watchPageMedia } from "../services/files/file-page.ts";
 import { paneGet } from "../herdr/client.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
@@ -21,6 +22,26 @@ import { findProjectFavicon } from "../services/files/project-favicon.ts";
 
 /** Who asks, as the dispatcher's access gate worked it out. */
 export interface FileRequester { requestHost: string | null; forwarded: boolean; client: string | null; access: Access }
+
+/** Where the media of a page plays from that is drawn for them, null where they reach no address of this PC. It plays only for the client address that had the page drawn, and ends with that device (file-page.ts). */
+function mediaFor(request: Request, { requestHost, forwarded, client, access }: FileRequester): PageMedia | null {
+  const source = access.level === "full" && access.via === "relay" ? null : pageMediaSource(requestHost, isSecureRequest(request), forwarded ? request.headers.get("x-forwarded-host") : null);
+  return source === null ? null : { source, client, device: access.level === "full" ? access.device?.id ?? null : null };
+}
+/** The same for the pages that packages/api draws, `until` the right to them ends. `done` ends the request, in which a device may be revoked before its page is there. */
+export function filmsFor(request: Request, requester: FileRequester, until: UntilEnds | undefined): (Films & { done: () => void }) | null {
+  const media = mediaFor(request, requester);
+  if (media === null) return null;
+  const { since, done } = watchPageMedia();
+  return {
+    at: media.source, done,
+    async of(page, named) {
+      const { films, grants } = await fileTask({ op: "films", page, named, media }, request.signal);
+      return { films, keep: () => keepPageMedia(grants, Date.now(), since, until) };
+    },
+    plays: (name) => pageMediaPlays(name, media.client),
+  };
+}
 
 const mayBeClaudeTemp = (path: string): boolean => claudeTempBases().some((base) => path.startsWith(base + sep));
 
@@ -108,9 +129,7 @@ async function fileRoute(request: Request, url: URL, pathname: string, { request
     try { cwd = (await paneContext(paneId)).cwd; } catch { paneUnread = true; }
   }
   const path = url.searchParams.get("path") ?? "";
-  const mediaSource = access.level === "full" && access.via === "relay" ? null : pageMediaSource(requestHost, isSecureRequest(request), forwarded ? request.headers.get("x-forwarded-host") : null);
-  // its media plays only for the client address that rendered it, and ends with that device (file-page.ts)
-  const media = mediaSource === null ? null : { source: mediaSource, client, device: access.level === "full" ? access.device?.id ?? null : null };
+  const media = mediaFor(request, { requestHost, forwarded, client, access });
   return serveVerifiedRoute({
     mode: pathname === "/api/fs/stat" ? "stat" : "file",
     input: path,

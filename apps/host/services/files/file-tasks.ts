@@ -23,6 +23,7 @@ import {
   scopeToPolicy,
   statVerified,
   type DescribeOperation,
+  type FilmsOperation,
   type FileSafetyScope,
   type InfoOperation,
   type NamedOperation,
@@ -38,7 +39,7 @@ import {
   type VerifiedStatOperation,
   type WithinOperation,
 } from "./file-view.ts";
-import { byteRange, EMBED_PAGE_BYTES, openAuthorized, pageFileHooks, pageWithLocalFiles, release, renderHtmlWithLocalFiles, STREAM_CHUNK_BYTES } from "./file-page.ts";
+import { byteRange, EMBED_PAGE_BYTES, openAuthorized, pageFileHooks, pageFilms, pageWithLocalFiles, release, renderHtmlWithLocalFiles, STREAM_CHUNK_BYTES } from "./file-page.ts";
 import { readMarkdownDocuments, walkFiles, type DocumentsOperation, type WalkOperation } from "./files.ts";
 import { readEditableText, TextEditRefused, type TextReadOperation, type TextTaskResult } from "./file-edit.ts";
 import { FileSafetyError, openVerifiedAbsolute, openVerifiedPath, serializeRefusal } from "./fs-safety.ts";
@@ -49,7 +50,7 @@ const CLAUDE_TASKS_READ_MS = 10_000;
 type Operations =
   | InfoOperation | NamedOperation | WithinOperation | DescribeOperation | WalkOperation | DocumentsOperation
   | AgyCatalogOperation | GrokHistoryOperation | RecordTailOperation | AgyPendingOperation | HermesPendingOperation
-  | ClaudeTasksOperation | CommandsOperation | RenderOperation | OpenOperation | TextReadOperation
+  | ClaudeTasksOperation | CommandsOperation | RenderOperation | FilmsOperation | OpenOperation | TextReadOperation
   | VerifiedStatOperation | VerifiedOpenOperation | ReadWinHandleOperation | WindowsFileUsersOperation
   | WindowsLockedFilesOperation;
 
@@ -89,6 +90,7 @@ const handlers: FileTaskHandlers = {
   "claude-tasks": (task) => wholeClaudeSubagents(task.path, task.live, Date.now(), task.since, Date.now() + CLAUDE_TASKS_READ_MS, Date.now, task.history ?? null),
   "commands": (task) => paneCommands(task.agent, task.cwd, task.home, task.roots, task.version, task.serverEnv),
   "render": (task) => render(task.path, task.media, task.within ?? null, task),
+  "films": (task) => pageFilms(task.page, task.named, task.media),
   "open": (task) => open(task.path, task.get, task.opened, task.openedWin, task.fastDiskMs ?? FAST_DISK_MS, task.within ?? null, task),
   "text-read": (task) => textTask(() => readEditableText(task.path, task.cwd, scopeToPolicy(task))),
   "stat-verified": (task) => statVerified(task.path, task.root, scopeToPolicy(task)),

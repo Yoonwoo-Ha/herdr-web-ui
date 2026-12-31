@@ -3,11 +3,59 @@ import { lstat, mkdir, open, readdir, rm, stat, unlink, writeFile } from "node:f
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { MOST_BYTES } from "../wire/v1.ts";
+import { isText } from "./files.ts";
 
 /** So long the pieces of a file wait for the rest of it. */
 const WAITS_MS = 24 * 60 * 60_000;
 /** So long a piece may be on its way, and so long after it the same window has the turn still: less than one waits that begins again after a miss, so that another gets it then. */
 const PIECE_MS = 30_000, TURN_MS = 2_000;
+
+/** How the bytes of each kind of picture begin, the end that its name is given then, and those that say the same. `mif1` is written for two kinds. */
+const PICTURES: readonly (readonly [begins: RegExp, end: string, ends: RegExp])[] = [
+  [/^\x89PNG\r\n/, ".png", /\.png$/i], [/^\xff\xd8\xff/, ".jpg", /\.(?:jpe?g|jfif)$/i], [/^GIF8[79]a/, ".gif", /\.gif$/i], [/^RIFF.{4}WEBP/s, ".webp", /\.webp$/i],
+  [/^.{4}ftyphe[iv][cmsx]/s, ".heic", /\.hei[cf]$/i], [/^.{4}ftypavi[fs]/s, ".avif", /\.avif$/i], [/^.{4}ftypm[is]f1/s, ".heic", /\.(?:hei[cf]|avif)$/i], [/^BM.{4}\0{4}/s, ".bmp", /\.bmp$/i], [/^(?:II\*\0|MM\0\*)/, ".tiff", /\.tiff?$/i],
+];
+/** Each of these begins in one way alone, so that no other file is one. */
+const PLAIN = /\.(?:png|jpe?g|jfif|gif|webp)$/i;
+/** So much of a file tells what it is. */
+const START = 4_096;
+
+/** What a file is called that says to be a picture and begins so. `isAll`: that is all of it. */
+function named(name: string, start: Buffer, isAll: boolean): string {
+  const begins = start.toString("latin1"), is = PICTURES.find(([sign]) => sign.test(begins));
+  if (is ? is[2].test(name) : !PLAIN.test(name)) return name;
+  return is ? name.replace(/\.[^.]*$/, is[1]) : `${name}${isText(start, !isAll) ? ".txt" : ".bin"}`;
+}
+
+/**
+ * What somebody attached, under a name that says what it is where the one it came with says to be a picture: an agent goes by that,
+ * and its model refuses a picture that is of another kind, or none. The file is answered whole, for whoever decides then where it is kept.
+ */
+export async function truly(name: string, body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<[name: string, body: ReadableStream<Uint8Array> | null]> {
+  if (!PICTURES.some(([, , ends]) => ends.test(name))) return [name, body];
+  access?.throwIfAborted();
+  const parts = body?.getReader(), read: Uint8Array[] = [], stop = (): void => { void parts?.cancel().catch(() => { /* it broke by itself */ }); };
+  let size = 0;
+  access?.addEventListener("abort", stop, { once: true });
+  try {
+    // one part more than that says whether it goes on
+    while (size <= START) {
+      const part = (await parts?.read())?.value;
+      if (!part) break;
+      read.push(part);
+      size += part.byteLength;
+    }
+  } finally { access?.removeEventListener("abort", stop); }
+  access?.throwIfAborted();
+  const whole = parts && new ReadableStream<Uint8Array>({
+    async pull(stream) {
+      const part = read.shift() ?? (await parts.read()).value;
+      if (part) stream.enqueue(part); else stream.close();
+    },
+    cancel: (why) => parts.cancel(why),
+  });
+  return [named(name, Buffer.concat(read, Math.min(size, START)), size <= START), whole ?? null];
+}
 
 /** Writes a new file, and says whether it could be kept: of one that is too large nothing stays, nor of one whose sender's `access` ends before it is whole. */
 async function put(path: string, body: ReadableStream<Uint8Array> | null, access?: AbortSignal): Promise<boolean> {

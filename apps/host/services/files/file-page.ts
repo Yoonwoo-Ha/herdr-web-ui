@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { type BigIntStats, closeSync, constants, fstatSync, lstatSync, openSync, read, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-import type { PageMedia, PageMediaEntry, PageMediaGrant, PageMediaOwner } from "./file-view.ts";
+import type { Film } from "../../../../packages/api/page.ts";
+import type { PageMedia, PageMediaEntry, PageMediaGrant, PageMediaOwner, UntilEnds } from "./file-view.ts";
 
 const EMBED_FILE_BYTES = 8 * 1024 * 1024;
 const EMBED_TOTAL_BYTES = 32 * 1024 * 1024;
@@ -19,7 +20,8 @@ export const PAGE_MEDIA_LIFETIME_MS = 30 * 60 * 1000;
 const PAGE_MEDIA_ADDRESSES = 4_096;
 /** Files one render may play from here; past this many a page's media is left as it is, so one page cannot push out every other page's addresses. */
 export const PAGE_MEDIA_PER_RENDER = 50;
-const pageMediaFiles = new Map<string, PageMediaEntry>();
+/** `of`: what was kept in one go with it (`keepPageMedia`), by the name of that, and how many they were. */
+const pageMediaFiles = new Map<string, PageMediaEntry & { readonly until?: UntilEnds; readonly of: { readonly name: string; readonly count: number } }>();
 
 /** A new address for a file opened and authorized for this render (`openAuthorized`), for this render only. */
 function grantPageMedia(file: Authorized, owner: PageMediaOwner, now = Date.now()): PageMediaGrant {
@@ -67,17 +69,29 @@ export function watchPageMedia(): { since: number; done: () => void } {
  * The addresses a render gave out, kept where `pageMediaResponse` answers them: on the server's
  * thread, whichever thread rendered the page. One for a device or client address forgotten since
  * its request began (`since`, from `watchPageMedia`: it was revoked or signed out while the file
- * was found or the page drawn on a file thread) is not kept.
+ * was found or the page drawn on a file thread) is not kept. `until` ends them, and what plays from them,
+ * with the right of who had the page drawn, also where `forgetPageMedia` is told nothing: a device is
+ * removed through its account, a Tailscale node is blocked, or a PC that was open to all is locked.
+ * Answers a name for all of them together (`pageMediaPlays`).
  */
-export function keepPageMedia(grants: readonly PageMediaGrant[], now = Date.now(), since = forgets): void {
+export function keepPageMedia(grants: readonly PageMediaGrant[], now = Date.now(), since = forgets, until?: UntilEnds): string {
+  const of = { name: randomBytes(12).toString("base64url"), count: grants.length };
   for (const [token, entry] of grants) {
     if (forgotten.some((forget) => forget.at > since && ownedBy(entry, forget.owner))) continue;
     for (const [old, kept] of pageMediaFiles) {
       if (kept.expires > now && pageMediaFiles.size < PAGE_MEDIA_ADDRESSES) break;
       pageMediaFiles.delete(old);
     }
-    pageMediaFiles.set(token, entry);
+    pageMediaFiles.set(token, { ...entry, of, ...until && { until } });
   }
+  if (until && grants.length > 0) setTimeout(until(() => { for (const [token] of grants) pageMediaFiles.delete(token); }), PAGE_MEDIA_LIFETIME_MS).unref();
+  return of.name;
+}
+
+/** Whether each address that `keepPageMedia` gave this name still plays for `client`: none lapsed, was pushed out by newer ones, or went with a right or an earlier run of this server. */
+export function pageMediaPlays(name: string, client: string | null, now = Date.now()): boolean {
+  const kept = [...pageMediaFiles.values()].filter((entry) => entry.of.name === name && entry.expires > now && entry.client === client);
+  return kept.length > 0 && kept.length === kept[0]!.of.count;
 }
 
 /** Drop the addresses a device was given (it was revoked or signed out), or those a client address was given. */
@@ -138,7 +152,7 @@ export function pageMediaResponse(token: string, client: string | null, request:
     release(file.fd);
     return new Response(null, { status, headers });
   }
-  return new Response(descriptorBody(file.fd, start, end - start + 1, file), { status, headers });
+  return new Response(descriptorBody(file.fd, start, end - start + 1, file, entry.until), { status, headers });
 }
 
 /**
@@ -174,21 +188,36 @@ export const STREAM_CHUNK_BYTES = 256 * 1024;
  * by a look at the descriptor: a file written over in place since it was authorized (another size
  * or modification time) ends the stream with an error. That cannot see a write that keeps both, nor
  * take back bytes already sent. Any file that ends before `length` ends the stream with an error.
- * The descriptor is closed once: at the end, on an error, or when the client goes away (after a
- * read under way returns, so the number is never reused under it).
+ * The descriptor is closed once: at the end, on an error, or when the client goes away or loses the
+ * right to the file, `until` that ends (after a read under way returns, so the number is never reused under it).
  */
-export function descriptorBody(fd: number, start: number, length: number, unchanged: { size: number; mtimeNs: bigint } | null): ReadableStream<Uint8Array> {
+export function descriptorBody(fd: number, start: number, length: number, unchanged: { size: number; mtimeNs: bigint } | null, until?: UntilEnds): ReadableStream<Uint8Array> {
   let position = start;
   let left = length;
   let reading = false;
   let cancelled = false;
   let closed = false;
+  let released = (): void => {};
   const finish = () => {
     if (closed) return;
     closed = true;
+    released();
     release(fd);
   };
+  const leave = () => {
+    cancelled = true;
+    if (!reading) finish();
+  };
   return new ReadableStream<Uint8Array>({
+    start(controller) {
+      released = until?.(() => {
+        if (closed || cancelled) return;
+        leave();
+        controller.error(new Error("the right to this file ended"));
+      }) ?? released;
+      // it had ended before it was heard of
+      if (closed) released();
+    },
     async pull(controller) {
       if (left === 0) {
         finish();
@@ -224,10 +253,7 @@ export function descriptorBody(fd: number, start: number, length: number, unchan
         controller.close();
       }
     },
-    cancel() {
-      cancelled = true;
-      if (!reading) finish();
-    },
+    cancel: leave,
   }, { highWaterMark: 0 });
 }
 
@@ -513,6 +539,26 @@ export function pageWithLocalFiles(path: string, media: PageMedia | null = null,
     return null;
   } finally { closeSync(fd); }
   return renderHtmlWithLocalFiles(html, file, media, grant);
+}
+
+/**
+ * An address each for the films and sounds that the page at `page`, which packages/api draws, names so and that do not fit
+ * into it, as `renderHtmlWithLocalFiles` gives one, null for one that the page may not play, and what they serve. `tag` says
+ * which file it is, in which state. From the page's own folder only the very `file` plays that packages/api would open for a
+ * person: it refuses more than `openAuthorized`, such as one with a second name on the disk, or among the records of Ovis. All
+ * else plays only from the folders of `mediaRoots`.
+ */
+export function pageFilms(page: string, named: readonly Film[], media: PageMedia): { films: ({ address: string; tag: string } | null)[]; grants: PageMediaGrant[] } {
+  const folder = dirname(page), roots = mediaRoots(), grants: PageMediaGrant[] = [];
+  return { grants, films: named.slice(0, EMBED_REFS).map(({ name, file }) => {
+    const target = grants.length < PAGE_MEDIA_PER_RENDER ? pageStreamTarget(name, folder, roots) : null, opened = target === null ? null : openAuthorized(target, file === null ? roots : [folder, ...roots]);
+    if (opened === null) return null;
+    release(opened.fd);
+    if (!PLAYS(opened.mime) || (file !== null && file !== `${opened.dev}:${opened.ino}`)) return null;
+    const given = grantPageMedia(opened, media);
+    grants.push(given);
+    return { address: media.source + given[0], tag: `${opened.dev}:${opened.ino}:${opened.size}:${opened.mtimeNs}` };
+  }) };
 }
 
 /**
