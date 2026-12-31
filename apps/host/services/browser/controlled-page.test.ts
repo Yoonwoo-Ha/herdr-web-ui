@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "bun:test";
 import { Cdp } from "./chrome-cdp.ts";
-import { nothingScript, turnScript } from "../../../../packages/browser/page-scripts.ts";
+import { drawsScript, nothingScript, turnScript } from "../../../../packages/browser/page-scripts.ts";
 import { type Browser, comes, openTab } from "./controlled-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 
@@ -252,4 +252,94 @@ describe("what an action leads to", () => {
     const there = { is: "there", url: "https://example.com/next", loading: true };
     expect([await goes(2), await goes(25), await goes()]).toMatchObject([{ ...there, by: 12 }, { ...there, by: 30 }, { by: 30, is: new Error("the page did not finish loading") }]);
   });
+});
+
+describe("a picture in another scale than the page's own", () => {
+  /** A page that is seen twice as sharp, and draws itself anew only as it is told to. */
+  async function drawsLate() {
+    const { browser, tells } = browserOf({ "Page.getLayoutMetrics": { cssVisualViewport: { pageX: 0, pageY: 0 } }, "Page.captureScreenshot": { data: "" } }), makes = browser.makes.bind(browser);
+    // on a screen that can be as sharp as it is asked
+    browser.makes = async (...given) => { const made = await makes(...given); return { ...made, screen: { ...made.screen, sharp: true } }; };
+    const page = await openTab(browser, { onFrame: () => undefined, onExit: () => undefined }, false, () => undefined);
+    tells("Page.frameNavigated", { frame: { id: "page", loaderId: "first" } }, "on page");
+    const drawn = Promise.withResolvers<void>(), call = browser.cdp.call.bind(browser.cdp), draws = Promise.withResolvers<void>(), is = { asked: 0, given: false };
+    browser.cdp.call = async (method, params, ...more) => {
+      if (method !== "Runtime.evaluate" || params?.["expression"] !== drawsScript) return call(method, params, ...more);
+      is.asked += 1;
+      draws.resolve();
+      await drawn.promise;
+      return {};
+    };
+    const takes = async (sharpness: number): Promise<void> => { await page.view({ width: 800, height: 600, sharpness }); await page.screenshot(); is.given = true; };
+    return { browser, page, tells, drawn, draws: draws.promise, is, takes };
+  }
+
+  it("is given only once the page has drawn itself anew: a press in a frame would be lost before", async () => {
+    const { page, drawn, draws, is, takes } = await drawsLate();
+    await takes(1);
+    expect(is).toEqual({ asked: 0, given: true });
+    is.given = false;
+    const picture = takes(2);
+    await draws;
+    expect(is).toEqual({ asked: 1, given: false });
+    drawn.resolve();
+    await picture;
+    expect(is.given).toBe(true);
+    page.close();
+  });
+
+  it("is given to nobody where its window has closed meanwhile, and that is said at once", async () => {
+    const { browser, page, tells, drawn, draws } = await drawsLate(), from = performance.now();
+    comes(browser, { targetId: "window", sessionId: "on window", openerId: "page" });
+    const window = page.front();
+    await page.view({ width: 800, height: 600, sharpness: 2 });
+    const ends = window.screenshot().then(() => null, (error: unknown) => error);
+    await draws;
+    tells("Target.targetDestroyed", { targetId: "window" });
+    // as whatever Chrome is asked of one that has closed
+    drawn.reject(new Error("it has closed"));
+    expect([window === page, await ends instanceof Error, performance.now() - from < 900]).toEqual([false, true, true]);
+    page.close();
+  });
+
+  it("is given to nobody where another page has come meanwhile, or a dialog has opened", async () => {
+    for (const comes of ["page", "dialog"] as const) {
+      const { page, tells, drawn, draws, takes } = await drawsLate(), ends = takes(2).then(() => null, (error: unknown) => error);
+      await draws;
+      if (comes === "page") { tells("Page.frameNavigated", { frame: { id: "page", loaderId: "second" } }, "on page"); drawn.resolve(); }
+      else tells("Page.javascriptDialogOpening", { type: "alert", message: "Hello", url: "https://example.com/" }, "on page");
+      const error = await ends;
+      if (comes === "page") expect(error).toMatchObject({ message: "another page came" }); else expect(error).toBeInstanceOf(DialogOpen);
+      page.close();
+    }
+  });
+});
+
+it("has heard from the frames of another site, too, once it says where it is", async () => {
+  const { browser, asked, tells } = browserOf(), page = await openTab(browser, { onFrame: () => undefined, onExit: () => undefined }, false, () => undefined);
+  tells("Target.attachedToTarget", { sessionId: "on frame", targetInfo: { targetId: "frame", type: "iframe" } }, "on page");
+  asked.length = 0;
+  await page.look().catch(() => undefined);
+  expect(asked.filter((one) => one.startsWith("Runtime.evaluate")).sort()).toEqual(["Runtime.evaluate on frame", "Runtime.evaluate on page"]);
+  page.close();
+});
+
+it("keeps an address that the page has told of while the frames of another site were still busy", async () => {
+  const { browser, tells } = browserOf(), page = await openTab(browser, { onFrame: () => undefined, onExit: () => undefined }, false, () => undefined);
+  tells("Target.attachedToTarget", { sessionId: "on frame", targetInfo: { targetId: "frame", type: "iframe" } }, "on page");
+  const call = browser.cdp.call.bind(browser.cdp), busy = Promise.withResolvers<Record<string, unknown>>(), asked = Promise.withResolvers<void>();
+  browser.cdp.call = async (method, params, sessionId, ...more) => {
+    if (method === "Runtime.evaluate" && sessionId === "on frame") return busy.promise;
+    const answer = await call(method, params, sessionId, ...more);
+    if (method === "Runtime.evaluate") setImmediate(() => { asked.resolve(); });
+    return answer;
+  };
+  const looks = page.look();
+  await asked.promise;
+  expect(page.url()).toBe("https://example.com/cart");
+  tells("Target.targetInfoChanged", { targetInfo: { targetId: "page", url: "https://example.com/paid", title: "Paid" } });
+  busy.resolve({});
+  await looks;
+  expect(page.url()).toBe("https://example.com/paid");
+  page.close();
 });

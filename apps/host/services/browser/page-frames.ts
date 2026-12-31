@@ -1,5 +1,5 @@
 import { frameScript } from "../../../../packages/browser/read-scripts.ts";
-import { WORLD } from "../../../../packages/browser/page-scripts.ts";
+import { nothingScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 
 /** Chrome over its DevTools Protocol (chrome-cdp.ts): a call or an event is the browser's, or with `sessionId` that of a page or a frame. */
 export interface Chrome {
@@ -32,6 +32,12 @@ export class Frames {
     if (objectId === undefined) return undefined;
     const { frameId: its } = (await chrome.call("DOM.describeNode", { objectId }, on))["node"] as { frameId?: string };
     return its === undefined ? undefined : { frameId: its, on: this.session(its) ?? on, around, nth };
+  }
+
+  /** Over once each frame of another site has answered too: what came of a press in one is told on its own session, which the page's answer does not wait for. */
+  async answered(): Promise<void> {
+    const others = [...this.joined].filter(([frameId]) => frameId !== this.page);
+    await Promise.all(others.map(([, { sessionId }]) => this.chrome.call("Runtime.evaluate", { expression: nothingScript, returnByValue: true }, sessionId).catch(() => undefined)));
   }
 
   ends(): void { for (const { offs } of this.joined.values()) for (const off of offs) off(); }

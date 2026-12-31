@@ -44,6 +44,9 @@ export const nothingScript = same("nothing", "0");
 /** And that once it is through with all that it has to do before, as with sending a form that was pressed. */
 export const turnScript = same("turn", "new Promise((goes) => { setTimeout(goes); })");
 
+/** Answered once the page has drawn itself a few times: with the second one Chrome has the frames in it where they are again. */
+export const drawsScript = same("draws", "new Promise((resolve) => { let left = 3; const next = () => { if (left-- > 0) requestAnimationFrame(next); else resolve(0); }; next(); })");
+
 export const HELPERS = String.raw`
   // what a page draws in an open shadow root is as much a part of it as all else: what it stands in, what is under it, and what a click meets there
   const up = (element) => element.parentElement ?? element.getRootNode?.().host ?? null;

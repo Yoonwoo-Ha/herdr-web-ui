@@ -91,7 +91,7 @@ it("keeps relative browser state paths anchored to the caller when the active re
   save();
   writeFileSync(join(release, "scripts", "plugin.ts"), 'import { resolve } from "node:path"; console.log(resolve(process.env["OVIS_STATE_DIR"]));');
   const env = { ...testGitEnv(), HOME: root, USERPROFILE: root, HERDR_PLUGIN_CONFIG_DIR: join(root, "settings"), HERDR_PLUGIN_ROOT: root, PORT: "7317", OVIS_STATE_DIR: relative(dirname(root), state) };
-  const child = Bun.spawnSync([process.execPath, join(import.meta.dir, "plugin.ts"), "browser", "status"], { env, cwd: dirname(root), timeout: 60_000 });
+  const child = Bun.spawnSync([process.execPath, join(import.meta.dir, "plugin.ts"), "browser", "status"], { env, cwd: dirname(root), timeout: 20_000 });
   expect(child.exitCode).toBe(0);
   expect(child.stdout.toString().trim()).toBe(state);
-}));
+}), 30_000);

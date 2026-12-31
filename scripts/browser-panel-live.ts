@@ -22,6 +22,7 @@ import { withLiveStack } from "./bench/live-stack.ts";
 import { summarize } from "./bench/stats.ts";
 import { ensureEvidenceDir, saveEvidence, withBrowser } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
+import { DRAFT } from "./draft-page.ts";
 import { formSite } from "./form-site.ts";
 import { signInSites } from "./sign-in-sites.ts";
 
@@ -81,45 +82,6 @@ const FORM = String.raw`<!doctype html><meta charset="utf-8"><title>지원서</t
   addEventListener("keydown", () => { count.dataset.on ^= 1; count.style.background = count.dataset.on === "1" ? "#fff" : "#000"; tell("corner", "", { text: count.dataset.on }); });
   tell("here", "", { text: location.href, room: [innerWidth, innerHeight, devicePixelRatio] });
 </script>`;
-/**
- * A form with a draft in it. `held` writes itself anew from what it was told, as React does: a change that it has not heard of is
- * taken back. `rich` is one that is written in place, and `keys` keeps its shortcuts and what a person marks to itself. `one` and `two` are
- * parts of one editor, `writes` writes by itself what it is sent, and `inner` is an editor in another one. The others are not replaced: `outer` and `holds` as what is in them would go too, `shuts` as it lets nobody write by then, `deaf` and `stern` as they take nothing, `back` as it puts back what it had, the `first` one as another has its place, `list`, `day` and `fixed` as they are no such field, `leads` gives the keyboard to another one, and
- * `moves` marks nothing for long.
- */
-const DRAFT = String.raw`<!doctype html><meta charset="utf-8"><title>Draft</title><style>body > * { display: block; box-sizing: border-box; width: 400px; height: 60px; margin: 10px; font: 16px sans-serif; }</style>
-<input id="line" value="old line"><textarea id="area">old one
-old two</textarea><input id="held"><div id="rich" contenteditable><p>old <b>bold</b></p><p>second</p></div><textarea id="keys">old keys</textarea><input id="empty"><div id="shade"></div><input id="mail" type="email" value="a@xn--bcher-kva.de"><input id="many" type="number" value="12"><input id="secret" type="password" value="old secret">
-<div id="editor" contenteditable><p id="one">old one</p><p id="two">old two</p></div><div id="outer" contenteditable><p>old outer</p><div id="inner" contenteditable style="width: 80px">old inner</div></div><div id="holds" contenteditable>A<span contenteditable="false"><input value="keep"></span>B</div><pre id="spaces" contenteditable>  old</pre><input id="shuts" value="old shuts"><input class="first" value="A"><input class="first" type="password" value="saved">
-<div id="writes" contenteditable>old writes</div><form id="sends"><input id="deaf" value="old deaf"></form><form id="cuts"><input id="short" maxlength="2" value="ab"></form><form id="returns"><input id="back" value="old back"></form><div id="stern" contenteditable>old stern</div><p id="error"></p>
-<select id="list" multiple><option>a</option><option>b</option></select><input id="day" type="date" value="2026-01-02"><input id="fixed" readonly value="old fixed">
-<input id="leads" value="old leads"><input id="other" value="old other"><form id="form"><input id="moves" value="old moves"></form>
-<script>
-  const tell = (id, text) => fetch("/heard", { method: "POST", body: JSON.stringify({ n: n++, type: "draft", id, page: "/draft", text }) }), own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
-  let n = 0, state = "old state", known = state;
-  // as React's own: what a script writes there is known already, and is no change
-  Object.defineProperty(held, "value", { get() { return own.get.call(this); }, set(text) { known = text; own.set.call(this, text); } });
-  held.value = state;
-  held.addEventListener("input", () => { const now = own.get.call(held); if (now !== known) { known = now; state = now; } });
-  setInterval(() => { if (held.value !== state) held.value = state; }, 5);
-  keys.addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); });
-  keys.addEventListener("selectstart", (e) => e.preventDefault());
-  leads.addEventListener("click", () => other.focus());
-  moves.addEventListener("select", () => moves.setSelectionRange(0, 0));
-  shuts.addEventListener("select", () => { shuts.readOnly = true; });
-  document.querySelector(".first").addEventListener("click", (e) => { e.target.nextElementSibling.focus(); e.target.remove(); });
-  document.querySelector(".first[type=password]").addEventListener("input", () => tell("first", "written"));
-  shade.attachShadow({ mode: "open" }).innerHTML = '<input aria-label="Shadowed" value="old shadowed">';
-  shade.shadowRoot.firstChild.addEventListener("input", (e) => { e.stopPropagation(); tell("shadowed", e.target.value); });
-  for (const one of [form, sends, returns, cuts]) one.addEventListener("submit", (e) => { e.preventDefault(); tell("form", "submitted"); });
-  deaf.addEventListener("beforeinput", (e) => e.preventDefault());
-  back.addEventListener("input", () => { back.value = "old back"; });
-  stern.addEventListener("beforeinput", (e) => { e.preventDefault(); error.textContent = "Too long"; });
-  stern.addEventListener("keydown", (e) => { if (e.key === "Enter") tell("stern", "sent"); });
-  writes.addEventListener("beforeinput", (e) => { e.preventDefault(); writes.textContent = e.data; tell("writes", e.data); });
-  list.addEventListener("change", () => tell("list", "changed"));
-  for (const one of document.querySelectorAll("[id]")) one.addEventListener("input", () => tell(one.id, one.id === "held" ? state : one.value ?? one.innerText));
-</script>`;
 const site = Bun.serve({
   hostname: "127.0.0.1", port: 0, idleTimeout: 0,
   async fetch(request): Promise<Response> {
@@ -142,6 +104,17 @@ const SCREEN = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5,
 const evidence = ensureEvidenceDir();
 const picture = (page: Page): Locator => page.locator("canvas[role=img]");
 const button = (page: Page, name: string): Locator => page.getByRole("button", { name, exact: true });
+/** What the agent asked for is done. It is folded away once they went on in the page, and its sign brings it back. */
+async function handsBack(page: Page): Promise<void> {
+  const sign = button(page, "내 답을 기다려요");
+  if (await sign.getAttribute("aria-expanded") === "false") await sign.click();
+  await button(page, "다 했어요").click();
+}
+/** The page and the windows that it has opened, side by side. */
+const TABS = "열린 페이지";
+const tabs = (page: Page): Locator => page.getByRole("navigation", { name: TABS }).locator(":scope > div");
+/** Closes the one in front. */
+const closesTab = (page: Page): Promise<void> => tabs(page).filter({ has: page.locator("[aria-current=true]") }).getByRole("button", { name: / 닫기$/ }).click();
 /** Where a pixel of the page is on the screen. */
 async function on(page: Page, x: number, y: number): Promise<[number, number]> {
   const box = (await picture(page).boundingBox())!;
@@ -160,15 +133,15 @@ const name = (page: Page): Promise<{ dark: number; open: number }> => picture(pa
 /** The picture has a dot of it for each dot of the screen, over all of its box. */
 const sharp = (page: Page): Promise<boolean> => picture(page).evaluate((canvas) => { const { width, height, clientWidth, clientHeight, parentElement } = canvas as HTMLCanvasElement; return clientWidth === parentElement!.clientWidth && clientHeight === parentElement!.clientHeight && width === Math.round(clientWidth * devicePixelRatio) && height === Math.round(clientHeight * devicePixelRatio); });
 
-/** What befalls the line that shows a page: it is `away`, the pictures that come are `held` and not read yet, and the PC is not told that one was seen while a window is in front (`unheard`). */
-interface Trouble { away: boolean; held?: ReturnType<typeof Promise.withResolvers<void>> | undefined; unheard: boolean; /** The connection on which something was said last. */ line?: WebSocket }
-async function troubles(page: Page): Promise<{ unheard(is: boolean): Promise<void>; away(is: boolean): Promise<void>; held(is: boolean): Promise<void>; cuts(): Promise<void> }> {
-  const now = await page.evaluateHandle((closes) => {
+/** What befalls the line that shows a page: it is `away`, the pictures that come are `held` and not read yet, and the PC is not told that one was seen while a window is in front (`unheard`, so often as `kept` says). */
+interface Trouble { away: boolean; kept: number; held?: ReturnType<typeof Promise.withResolvers<void>> | undefined; unheard: boolean; /** The connection on which something was said last. */ line?: WebSocket }
+async function troubles(page: Page): Promise<{ unheard(is: boolean): Promise<number>; away(is: boolean): Promise<void>; held(is: boolean): Promise<void>; cuts(): Promise<void> }> {
+  const now = await page.evaluateHandle((tabs) => {
     const Socket = WebSocket, send = Reflect.get(Socket.prototype, "send") as (this: WebSocket, said: unknown) => void, read = createImageBitmap;
-    const trouble: Trouble = { away: false, unheard: false }, isLine = (url: string | URL): boolean => String(url).includes("/browser?");
+    const trouble: Trouble = { away: false, kept: 0, unheard: false }, isLine = (url: string | URL): boolean => String(url).includes("/browser?");
     Socket.prototype.send = function (said) {
       if (isLine(this.url)) {
-        if (trouble.unheard && typeof said === "string" && said.includes('"seen"') && [...document.querySelectorAll("button")].some(({ textContent }) => textContent === closes)) return;
+        if (trouble.unheard && typeof said === "string" && said.includes('"seen"') && document.querySelectorAll(`nav[aria-label="${tabs}"] > div`).length > 1) { trouble.kept += 1; return; }
         trouble.line = this;
       }
       send.call(this, said);
@@ -179,9 +152,9 @@ async function troubles(page: Page): Promise<{ unheard(is: boolean): Promise<voi
       createImageBitmap: async (picture: Blob) => { await trouble.held?.promise; return read(picture); },
     });
     return trouble;
-  }, "창 닫기");
+  }, TABS);
   return {
-    unheard: (is) => now.evaluate((trouble, is) => { trouble.unheard = is; }, is),
+    unheard: (is) => now.evaluate((trouble, is) => { trouble.unheard = is; return trouble.kept; }, is),
     away: (is) => now.evaluate((trouble, is) => { trouble.away = is; if (is) trouble.line!.close(); }, is),
     held: (is) => now.evaluate((trouble, is) => { trouble.held?.resolve(); trouble.held = is ? Promise.withResolvers<void>() : undefined; }, is),
     /** It is lost, and another one follows, on which the PC has heard that a picture was seen. */
@@ -430,7 +403,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await until("the last press", () => last("click")?.id === "go");
     await assert.rejects(driver.read());
     assert.deepEqual([heardOf, waits.ended()], [false, false]);
-    await button(page, "다 했어요").click();
+    await handsBack(page);
     const from = performance.now(), { control } = await hears, after = Math.round(performance.now() - from);
     assert.equal(control?.holder, "agent");
     const says = await waits.says;
@@ -439,7 +412,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await driver.press("Escape");
     return `asked for ${Math.round(asked)} ms after the call; heard ${after} ms after the press: ${says.trim().split("\n")[0]}`;
   });
-  const sites = signInSites(), windows = (): Promise<number> => button(page, "창 닫기").count();
+  const sites = signInSites(), windows = async (): Promise<number> => Math.max(0, await tabs(page).count() - 1);
   await check("the agent hands over a sign-in with another site, the person signs in in its window, and the agent goes on as who they are", async () => {
     await driver.navigate(sites.shop);
     const led = await driver.click("#leads");
@@ -464,7 +437,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await until("its window is gone", async () => await windows() === 0);
     await until("a picture of the page", () => sharp(page));
     await saveEvidence(page, evidence, "live-signed-in.png");
-    await button(page, "다 했어요").click();
+    await handsBack(page);
     await button(page, "넘겨받기").waitFor();
     const { text, window } = await driver.read();
     assert.match(text, /Kim is signed in/);
@@ -482,7 +455,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await until("a picture of its size", () => sharp(page));
     await page.mouse.click(...await on(page, 100, 130));
     await page.getByRole("heading", { name: "Example accounts" }).waitFor();
-    await button(page, "창 닫기").click();
+    await closesTab(page);
     await page.getByRole("heading", { name: "Shop, and its window is closed" }).waitFor();
     assert.equal(await windows(), 0);
     await button(page, "돌려주기").click();
@@ -519,7 +492,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await ends("글");
     await until("the next one is there", () => names("/window").at(-1) === "글" && told("compositionend").length === 2);
     assert.equal(names("/opens").length, 4);
-    await button(page, "창 닫기").click();
+    await closesTab(page);
     await button(page, "돌려주기").click();
     await button(page, "넘겨받기").waitFor();
   });
@@ -534,7 +507,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await line.away(true);
     ends.resolve();
     await until("the window has closed", () => told("closed").length === 1);
-    await line.unheard(false);
+    assert.ok(await line.unheard(false) > 0, "the PC was kept from hearing something");
     await line.held(true);
     await line.away(false);
     await until("they are told", async () => await windows() === 0);
@@ -786,7 +759,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await row(framed).click();
     await says(...given);
     await framed.waitFor({ state: "detached" });
-    await button(page, "다 했어요").click();
+    await handsBack(page);
     await button(page, "넘겨받기").waitFor();
     assert.match((await driver.read({ selector: "#says" })).text, /beside 이력서\.pdf/);
     await comes(() => driver.navigate(at("/")));
@@ -806,6 +779,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await says("cv 이력서.pdf says on the PC");
     await assert.rejects(driver.giveFiles(id, [cv]), /asks for that file any more/);
     await driver.screenshot();
+    // at once after the picture, while they see the page sharper than that is (#8902)
     const framed = await driver.click({ x: 60, y: 530 });
     assert.ok(framed.kind === "done" && framed.file, JSON.stringify(framed));
     assert.match(framed.file.from, /^localhost/);
@@ -835,7 +809,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await card.waitFor({ state: "detached" });
     await page.unroute(pieces);
     await page.getByRole("heading", { name: "Terms" }).waitFor();
-    await button(page, "창 닫기").click();
+    await closesTab(page);
     await page.getByRole("heading", { name: "Order" }).waitFor();
     await button(page, "돌려주기").click();
     await button(page, "넘겨받기").waitFor();
