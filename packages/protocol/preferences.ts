@@ -13,7 +13,7 @@ export const SHARED_SETTING_KEYS = [
   "usageGlance", "usageSort", "usageSource", "usageOrder", "usageHidden", "claudeLaunchMode", "codexLaunchMode",
   "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort",
   "piApprovals", "agentPermissions", "agentModels",
-  "restoreLostScreen", "pressLastMyself",
+  "restoreLostScreen", "pressLastMyself", "goOnAfterLimit",
 ] as const;
 export type SharedSettingKey = (typeof SHARED_SETTING_KEYS)[number];
 

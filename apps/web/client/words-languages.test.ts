@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { join } from "node:path";
 import { runInThisContext } from "node:vm";
 import { parseSync } from "vite";
+import { goesOnWith } from "../../../packages/wire/preferences.ts";
 
 /**
  * Every word that is written in Korean beside its English is written in Japanese and in Chinese too, and says as much. The
@@ -186,4 +187,12 @@ it("finds the words of every part", () => {
 
 it("says in Japanese and Chinese all that the English says, with what it is given, and none of it in English", () => {
   expect(parts.flatMap(wrong)).toEqual([]);
+});
+
+it("tells an agent to go on after a limit in the words of the button in its chat, in the language that was chosen", async () => {
+  for (const language of LANGUAGES) {
+    const { words } = await import(`./words/${language}.ts`) as { words: { quickReplies: readonly string[] } };
+    expect([language, goesOnWith({ goOnAfterLimit: true, language })]).toEqual([language, words.quickReplies[0]!]);
+  }
+  expect([goesOnWith({ goOnAfterLimit: true }), goesOnWith({ goOnAfterLimit: true, language: "tlh" }), goesOnWith({ language: "ko" }), goesOnWith({ goOnAfterLimit: "yes" })]).toEqual(["continue", "continue", null, null]);
 });

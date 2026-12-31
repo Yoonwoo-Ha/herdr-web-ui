@@ -1,5 +1,6 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
+import { projectNextSettings } from "../../../packages/wire/preferences.ts";
 import type { AgentCatalogResponse } from "../../../packages/wire/settings-agents.ts";
 import type { MovePlanResponse, MoveStatus } from "../../../packages/wire/runtime-move.ts";
 import type { Pc } from "../../../packages/wire/v1.ts";
@@ -61,6 +62,26 @@ export const SETTINGS_WAYS: Ways = {
       wanted[each] = TODAYS_ROWS[each].filter((label) => !NOT_HERE.has(label.replace("> ", "")));
     }
     deepEqual(drawn, wanted);
+  } },
+
+  "agents go on by themselves after a usage limit only once somebody turns that on, for all devices": { ...DESKTOP, async walk({ page, pc, open }) {
+    await open("/settings/usage");
+    const goes = sheet(page).getByRole("switch", { name: "Go on after a usage limit" });
+    // what it does stands there before anybody turns it on
+    await see(sheet(page).getByText("two minutes after the limit resets"));
+    equal(await goes.getAttribute("aria-checked"), "false");
+    await goes.click();
+    await until(() => pc.preferences["goOnAfterLimit"] === true);
+    // another device turns it off and on while this page is open
+    for (const isOn of [false, true]) {
+      pc.preferences["goOnAfterLimit"] = isOn;
+      pc.put({ ...pc.entities.get("pc") as Pc, settings: projectNextSettings(pc.preferences) });
+      await until(async () => (await goes.getAttribute("aria-checked")) === `${isOn}`);
+    }
+    // whoever looks for the limits finds it, also where no meter is shown
+    await open("/settings");
+    await sheet(page).getByRole("searchbox").fill("usage limit");
+    await see(sheet(page).getByRole("switch", { name: "Go on after a usage limit", checked: true }));
   } },
 
   "worktrees are named after their conversation until somebody turns that off, for all devices": { ...DESKTOP, async walk({ page, pc, open }) {

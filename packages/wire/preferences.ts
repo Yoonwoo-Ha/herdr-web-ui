@@ -5,7 +5,7 @@ export const SHARED_PREFERENCE_KEYS = [
   "theme", "palette", "darkTheme", "lightTheme", "customThemes", "markdownStyle", "language", "sidebarRows", "agentOrder", "agentMarks", "agentLocks", "lockedAgents", "pinnedTabs", "opencodeParentEnds", "ompHeldFiles", "agentNamedGroups", "agentGroupNames", "agentGroupOf", "autoSendQueued", "autoTabNames", "autoWorktreeNames",
   "showThinking", "quickReplies", "showQuickReplies", "showUsage", "showPullRequests", "usageCount",
   "usageGlance", "usageSort", "usageSource", "usageOrder", "usageHidden", "claudeLaunchMode", "codexLaunchMode",
-  "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort", "piApprovals", "agentPermissions", "agentModels", "restoreLostScreen", "pressLastMyself",
+  "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort", "piApprovals", "agentPermissions", "agentModels", "restoreLostScreen", "pressLastMyself", "goOnAfterLimit",
 ] as const;
 export type SharedPreferenceKey = (typeof SHARED_PREFERENCE_KEYS)[number];
 /** Shared settings written by apps/web/client's Settings screen. */
@@ -14,15 +14,20 @@ export const NEXT_SHARED_KEYS = [
   "claudeLaunchMode", "codexLaunchMode", "piApprovals", "agentPermissions",
   "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort", "agentModels",
   "usageCount", "usageGlance", "usageSort", "usageSource", "usageOrder", "usageHidden",
-  "restoreLostScreen", "pressLastMyself", "agentLocks", "opencodeParentEnds", "ompHeldFiles", "agentNamedGroups", "autoWorktreeNames",
+  "restoreLostScreen", "pressLastMyself", "goOnAfterLimit", "agentLocks", "opencodeParentEnds", "ompHeldFiles", "agentNamedGroups", "autoWorktreeNames",
 ] as const satisfies readonly SharedPreferenceKey[];
 /** Shared settings projected onto Pc.settings for apps/web/client. */
 export const NEXT_READ_KEYS = [
   "theme", "darkTheme", "lightTheme", "language", "showThinking", "showQuickReplies", "quickReplies",
-  "claudeLaunchMode", "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchMode", "codexLaunchModel", "codexLaunchEffort", "piApprovals", "agentPermissions", "agentModels", "pressLastMyself",
+  "claudeLaunchMode", "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchMode", "codexLaunchModel", "codexLaunchEffort", "piApprovals", "agentPermissions", "agentModels", "pressLastMyself", "goOnAfterLimit",
   "agentLocks", "agentNamedGroups", "agentGroupNames", "agentGroupOf", "pinnedTabs", "autoWorktreeNames",
 ] as const satisfies readonly SharedPreferenceKey[];
 export const UPDATE_HEADER = "x-herdr-update";
+
+/** What tells an agent to go on, in the languages of the client: the first of its quick replies, which "Go on when it resets" in a chat says too. */
+const GO_ON: Readonly<Record<string, string>> = { en: "continue", ja: "続けて", ko: "계속", zh: "继续" };
+/** The same where nobody presses, in the language that was chosen for all devices; null where nobody chose that agents go on by themselves after a limit. */
+export const goesOnWith = ({ goOnAfterLimit, language }: Partial<Record<SharedPreferenceKey, unknown>>): string | null => goOnAfterLimit !== true ? null : (typeof language === "string" ? GO_ON[language] : undefined) ?? GO_ON["en"]!;
 
 export interface SharedPreferencesDoc { revision: number; settings: Partial<Record<SharedPreferenceKey, unknown>> }
 export interface PreferencesConflictBody { readonly error: { readonly code: "revision_conflict"; readonly message: string }; readonly current: SharedPreferencesDoc }

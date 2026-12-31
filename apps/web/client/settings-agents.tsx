@@ -1,4 +1,4 @@
-import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags } from "lucide-react";
+import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags, TimerReset } from "lucide-react";
 import { type ComponentProps, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../../../packages/wire/preferences.ts";
 import type { MovePlanResponse } from "../../../packages/wire/runtime-move.ts";
@@ -363,6 +363,7 @@ function UsagePage({ pcs, own, watchOnly, said, w }: { pcs: readonly PcView[]; o
         {slErr && <p className="px-4 py-2.5 text-xs text-blocked" role="alert">{slErr}</p>}
       </>}
     </Card>
+    <Card group="limit"><SwitchRow icon={TimerReset} label={w.usage.goOn} note={w.usage.goOnNote} help={<>{w.usage.goOnDesc} {scope}</>} usual={false} checked={sharedValue("goOnAfterLimit") === true} disabled={disabled} onChange={(v) => set("goOnAfterLimit", v, own)} /></Card>
     {usageOn && away.length > 0 && <p className="px-4 text-xs text-dim">{w.usage.notRead(away.join(", "))}</p>}
     {usageOn && <p className="px-4 text-xs text-dim">{w.usage.metersNote}</p>}
     {accounts ? <accounts.Accounts own={own} watchOnly={watchOnly} lists={usageOn} /> : <Awaited part={useAccounts} />}

@@ -97,6 +97,7 @@ import { carryPin, lockedBefore, nextPins } from "./services/next-pins.ts";
 import { nextStopped } from "./services/next-stopped.ts";
 import { Telemetry } from "./services/telemetry.ts";
 import { UsageService } from "./services/usage/usage.ts";
+import { goesOnWith } from "../../packages/wire/preferences.ts";
 import { concealed } from "../../packages/wire/secrets.ts";
 import { createSystemSampler } from "./services/system-stats.ts";
 import { CLIProxyService } from "./services/usage/cliproxy.ts";
@@ -746,6 +747,7 @@ export function createServer(
       },
       pulls: () => preferences.get().settings.showPullRequests !== false,
       callsTrees: () => preferences.get().settings.autoWorktreeNames !== false,
+      goesOn: () => goesOnWith(preferences.get().settings),
       git: hasGit,
       settings: () => nextSettings(preferences.get().settings),
       onlyMarks: () => !readHerdrUi(options.herdrConfigPath).copy_on_select,
@@ -833,6 +835,7 @@ export function createServer(
     browserControls,
     tailscaleBinary: options.tailscaleBinary,
   };
+  preferences.subscribe(() => services.next.chosen());
   const { alerts: newAlerts } = services.next;
   push.besideNew({
     has: (endpoint) => newAlerts.has(endpoint),

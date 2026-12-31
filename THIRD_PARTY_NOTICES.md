@@ -250,6 +250,8 @@ Copyright (c) 2026 goat-si contributors
   `packages/secret-redaction/src/spans.ts`
 - `packages/wire/secret-rules.ts` <- `packages/secret-redaction/rules.json`
 - `packages/wire/secrets.fixture.json` <- `packages/secret-redaction/fixtures.json`
+- `packages/api/goes-on.ts` <- `crates/goat2-host-ports/src/thread_actions/timers_state.rs`,
+  `crates/goat2-host-core/src/thread_actions/timers.rs`
 
 ## T3 Code
 

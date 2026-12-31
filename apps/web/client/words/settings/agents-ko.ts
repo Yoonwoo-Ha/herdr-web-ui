@@ -48,6 +48,7 @@ export const agentsWords: AgentsSettingsWords = {
     invalidModel: "띄어쓰기 없는 모델 이름 하나를 적으세요.", notInstalled: "설치되지 않음", signedOut: (agent) => `${agent}에 로그인하면 모델 목록이 보여요`,
   },
   usage: {
+    goOn: "사용 한도가 풀리면 이어서 하기", goOnNote: "한도 때문에 턴이 끝난 에이전트에게, 한도가 풀리고 2분 뒤에 이어서 하라고 한 번 말합니다.", goOnDesc: "그 사이 누가 메시지를 보냈거나 한도가 하루 넘게 이어지면 말하지 않습니다. 언제 이어서 하는지는 채팅에 나오고, 거기서 취소할 수 있습니다.",
     planLimits: "요금제 사용량 표시", planLimitsDesc: "요금제 한도를 미터로 보여 주며 모든 기기에 함께 적용됩니다. 사용량은 이미 쓴 비율을, 남은 양은 남은 비율을 보여 주고, 끄기는 미터를 숨깁니다.",
     used: "사용량", remaining: "남은 양", readFrom: "사용량 출처 PC", readFromDesc: "연결된 PC들의 사용량을 하나로 합쳐 보거나 특정 PC 한 대만 선택합니다. 오프라인인 PC는 마지막으로 알린 사용량을 보여 주고, 목록에서 지운 PC는 이 PC의 사용량으로 대신합니다.",
     allPcs: "모든 PC", thisPc: "이 PC", limitShown: "표시할 한도", limitShownDesc: "미터에 먼저 보일 한도를 주간 한도와 5시간 세션 한도 중에서 고릅니다. 그 한도가 없는 계정은 가장 먼저 바닥날 한도를 보여 줍니다.",

@@ -23,6 +23,7 @@ import { type Begins, BY_CHANGE, type Counts, delivered, isPressed } from "./cou
 import { Far } from "./far.ts";
 import { Files, MOST_EDITED, Refused, revoked } from "./files.ts";
 import { FilesThere } from "./files-there.ts";
+import { GoesOn } from "./goes-on.ts";
 import { Later } from "./later.ts";
 import { Limits, type Lists } from "./limits.ts";
 import { List } from "./list.ts";
@@ -59,6 +60,8 @@ export interface Next {
   refusesEnd(look: () => Promise<{ panes: readonly string[]; places: readonly string[] }>): Promise<string | null>;
   /** The devices this one tells of what waits. The host has alerts of its own for the earlier screens (`Host.alerts`), which leave to these what they tell (`Alerts.tells`), and take a device back with `drop`. */
   alerts: { has(endpoint: string): boolean; tells(endpoint: string, pc: string | null, pane: string, asks: boolean): boolean; wish(endpoint: string, wishes: AlertDevice["wishes"]): void; drop(endpoint: string): void };
+  /** Somebody may have changed a setting of this PC, which nobody asks for while no page is open. */
+  chosen(): void;
   /** Ends what it started beside the terminals; over once nothing of it is left. */
   stop(): Promise<void>;
 }
@@ -71,6 +74,8 @@ export interface Host {
   pulls?(): boolean;
   /** Whether a worktree that nobody named is called as the conversation in it; false where somebody turned that off for this PC. */
   callsTrees?(): boolean;
+  /** What an agent is told once the limit that ended its turn is over, where somebody chose that for every one; null where nobody did. */
+  goesOn?(): string | null;
   /** Whether this PC has git, where a file of that name may be none. */
   git?(): boolean;
   /** What somebody chose for all their devices of what the new screens know. */
@@ -214,6 +219,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   if (firstsIn) sweepFirsts(firstsIn);
   const receipts = new Receipts(folder && join(folder, "next-requests.jsonl")), typed = [runtime, questions, chats, receipts, turns, (pane: string) => host?.typed(pane), () => host?.run()] as const, talk = collie ? collie.talk(...typed) : new Talk(...typed);
   const later = new Later(chats, talk, receipts, turns, folder && join(folder, "next-later.json"), (owner) => !host || host.access(owner) === "all", (owner, end) => host?.accessEnds?.(owner, end) ?? (() => {}));
+  const goesOn = new GoesOn(list, later, () => host?.goesOn?.() ?? null);
+  goesOn.follow();
   const agentUpdates = new AgentUpdatesService(host?.installedAgents ? { detect: host.installedAgents } : {});
   /** What types: each checks its body, and answers with a receipt. */
   const acts: Record<string, (pane: string, body: unknown, access: AbortSignal, request: Request, owner: string | null, person: boolean) => Promise<Receipt> | null> = {
@@ -654,7 +661,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
 
   return {
     alerts: { has: (endpoint) => push?.has(endpoint) ?? false, tells: (...asked) => alerts?.tells(...asked) ?? false, wish(endpoint, wishes) { push?.wish(endpoint, wishes); }, drop(endpoint) { push?.drop(endpoint); alerts?.follow(); } },
-    async stop() { isOver = true; talk.end(); const left = collie?.stop(); alerts?.end(); terminals.stop(); later.stop(); agentUpdates.stop(); await Promise.all([left, asides.stop()]); },
+    chosen: () => goesOn.follow(),
+    async stop() { isOver = true; goesOn.stop(); talk.end(); const left = collie?.stop(); alerts?.end(); terminals.stop(); later.stop(); agentUpdates.stop(); await Promise.all([left, asides.stop()]); },
     giveWay: (own) => terminals.giveWay(own),
     refusesEnd: (look) => refusesEnd(look, list),
     socket({ pathname, searchParams }, types, until, owner = null) {

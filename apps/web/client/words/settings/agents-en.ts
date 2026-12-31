@@ -46,6 +46,7 @@ export const agentsWords = {
     invalidModel: "One model name, without spaces.", notInstalled: "Not installed", signedOut: (agent: string) => `Sign in to ${agent} to see its models`,
   },
   usage: {
+    goOn: "Go on after a usage limit", goOnNote: "An agent whose turn a limit ended is told once to go on, two minutes after the limit resets.", goOnDesc: "Not where somebody has written since, or where the limit lasts longer than a day. The chat says when, and Cancel is there.",
     planLimits: "Plan limits", planLimitsDesc: "Meters of your plans' limits, on every device: Used shows the share already spent, Remaining what is left, and Off hides them.",
     used: "Used", remaining: "Remaining", readFrom: "Read usage from", readFromDesc: "Combine connected PCs into one unified view, or pick a single PC. A PC that is offline shows what it last reported, and one that was removed gives way to this PC.",
     allPcs: "All PCs", thisPc: "This PC", limitShown: "Limit shown", limitShownDesc: "Which limit the meter shows first: the week's or the 5-hour session's. An account without that limit shows the one closest to running out.",

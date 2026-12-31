@@ -47,6 +47,7 @@ export const agentsWords: AgentsSettingsWords = {
     invalidModel: "请填写一个不含空格的模型名称。", notInstalled: "未安装", signedOut: (agent) => `登录 ${agent} 后可查看其模型`,
   },
   usage: {
+    goOn: "用量限额重置后继续", goOnNote: "若某一轮因限额而结束，会在重置 2 分钟后告诉 Agent 继续，仅一次。", goOnDesc: "期间有人发过消息，或限额持续超过一天时，不会这样做。聊天中会显示何时继续，也可以在那里取消。",
     planLimits: "显示套餐用量", planLimitsDesc: "用用量表显示套餐的限额，对所有设备生效。“已用”显示已用掉的比例，“剩余”显示还剩的比例，“关闭”则隐藏用量表。",
     used: "已用", remaining: "剩余", readFrom: "用量来源电脑", readFromDesc: "把已连接电脑的用量合并显示，或只选择一台电脑。离线的电脑显示它上次报告的用量；电脑被移除后，改用此电脑的用量。",
     allPcs: "所有电脑", thisPc: "此电脑", limitShown: "显示的限额", limitShownDesc: "用量表优先显示哪项限额：每周限额，或 5 小时的会话限额。没有该限额的账号会显示最快用完的那一项。",
