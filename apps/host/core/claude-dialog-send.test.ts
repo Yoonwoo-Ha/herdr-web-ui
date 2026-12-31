@@ -382,7 +382,7 @@ it.skipIf(!linux)("withholds immediate Enter when /resume switches the foregroun
   onCall = call => {
     if (call.method === "pane.send_text") record("idle", undefined, claude.pid, { kind: "interactive", sessionId: crypto.randomUUID() });
   };
-  await expect(submit()("w:p1", "hello", "hello", Date.now())).rejects.toMatchObject({ code: "submit_partial" });
+  await expect(submit()("w:p1", "hello", "hello", Date.now())).rejects.toMatchObject({ code: "submit_partial", check: "claude-enter-target" });
   expect(typed().map(call => call.method)).toEqual(["pane.send_text"]);
 });
 
@@ -431,7 +431,7 @@ it.skipIf(!linux)("refuses an immediate Enter when someone replaces the paste", 
   onCall = call => {
     if (call.method === "pane.send_text") screen = [RULE, "❯ someone else's message", RULE].join("\n");
   };
-  await expect(submit()("w:p1", "hello", "hello", Date.now())).rejects.toMatchObject({ code: "submit_partial" });
+  await expect(submit()("w:p1", "hello", "hello", Date.now())).rejects.toMatchObject({ code: "submit_partial", check: "claude-enter-redrawing" });
   expect(typed().map(call => call.method)).toEqual(["pane.send_text"]);
 });
 

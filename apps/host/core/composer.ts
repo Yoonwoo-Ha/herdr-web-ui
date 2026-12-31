@@ -61,6 +61,13 @@ export class WithheldEnterError extends HerdrError {
   }
 }
 
+/** A cancelled Enter names the last check as in claudePasteDrawn. Other write errors say nothing about the box. */
+export function withheldEnter(identity: PendingIdentity | null | undefined, pasted: string, look: ClaudeInputLook | "target", error: unknown): HerdrError {
+  const partial = identity ? new WithheldEnterError(identity, pasted) : new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE);
+  const check = error instanceof HerdrError && error.code === "cancelled" ? (look === "ready" ? "target" : look) : "write";
+  return withCheck(partial, `claude-enter-${check}`);
+}
+
 /** What a withheld message's Send it or Take it back acts on: the WithheldEnterError it answers. */
 export type WithheldAction = { action: "send" | "take_back"; identity: PendingIdentity; pasted: string };
 
@@ -959,17 +966,18 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           const message = closeMention(sent);
           const redraw = new ClaudeRedraw();
           const typedBefore = inputLedger.inputMark(paneId);
-          let look: ClaudeInputLook = "refused";
+          let look: ClaudeInputLook | "target" = "target";
           const confirm = (expected?: ClaudeInput) => {
-            look = "refused";
+            look = "target";
             return target.confirm(async () => {
               const live = await paneGet(paneId);
               requireTarget(live);
               if (live.terminal_id !== selected.terminal_id || live.agent !== "claude") return false;
+              look = "refused";
               // herdr-core with no status goes by the box on the screen alone, which the look reads
               const noStatus = live.agent_status === "unknown" && capabilities().agents === "reported";
               const fault = noStatus ? undefined : await claudeInputFault(live);
-              if (fault) { look = "refused"; refused = fault; return false; }
+              if (fault) { refused = fault; return false; }
               const { says, box } = await claudeInputLook(paneId, attachments.get(paneId)?.cols, expected, noStatus, redraw).catch((error: unknown) => {
                 if (noStatus) refused = claudeNotReady();
                 throw error;
@@ -988,7 +996,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
            */
           const drawn = (own: 0 | 1, check = authorize) => (confirmed: () => Promise<boolean>): Promise<boolean> => redraw.passes(async () => {
             refused = undefined;
-            return claudeCheckSays(await confirmed(), look, target.rewritten());
+            return claudeCheckSays(await confirmed(), look === "target" ? "refused" : look, target.rewritten());
           }, () => {
             if (inputLedger.inputMark(paneId) !== typedBefore + own) return false;
             try {
@@ -1013,10 +1021,11 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           await settlePaste(delivery);
           writeStarted = true;
           redraw.pasted();
+          look = "target";
           const sentAt = Date.now();
           const enterTarget = withFinalConfirm(activeWriter, () => confirm({ pasted: message, over, watch }), drawn(1));
           try { await inputController.sendKeys(enterTarget.writer, paneId, ["Enter"], { confirm: enterTarget.confirm, guard: () => allowed() && watch.stillVouches() }); }
-          catch { throw identity ? new WithheldEnterError(identity, message) : new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE); }
+          catch (error) { throw withheldEnter(identity, message, look, error); }
           noteSubmitted(paneId, sent, recorded(command), sentAt);
           return;
         }
