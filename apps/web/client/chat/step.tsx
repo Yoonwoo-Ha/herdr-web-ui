@@ -5,6 +5,7 @@ import { withoutPart } from "../box/files.ts";
 import { t } from "./words.ts";
 import { type Asked, askedIn, chosenIn, NOTED } from "./asked.ts";
 import { CopyButton } from "./code.tsx";
+import { linesOf, type Sign } from "./compared.ts";
 import { isDrawing } from "./drawing.tsx";
 import { FileName } from "./file-name.tsx";
 import { BoxAddress, Linked } from "./linked.tsx";
@@ -47,30 +48,8 @@ function Long({ of, text, ends = false, children }: { /** What it is of its step
   }}</Folded>;
 }
 
-type Sign = "+" | "-" | "@" | "";
 const Lines = ({ of, lines }: { /** The file, and which change to it. */ of: string; lines: readonly (readonly [Sign, string])[] }) => <Folded name={`${of}\n${lines.map((line) => line.join("")).join("\n")}`} many={lines.length} size={0}>{(open) => <pre className="overflow-x-auto overscroll-x-contain py-2"><div className="w-max min-w-full">{(open ? lines : lines.slice(0, HEAD)).map(([sign, text], i) =>
   <div key={i} className={`px-3 ${sign === "+" ? "bg-done-soft" : sign === "-" ? "bg-blocked-soft" : sign === "@" ? "text-dim" : ""}`}><Linked text={sign === "@" ? text : `${sign || " "} ${text}`} />{"\n"}</div>)}</div></pre>}</Folded>;
-
-/** What became of the lines of a text. Two long ones are told apart by their beginnings and ends alone. */
-export function linesOf(before: string, after: string): [Sign, string][] {
-  const old = before === "" ? [] : before.replace(/\n$/, "").split("\n"), now = after === "" ? [] : after.replace(/\n$/, "").split("\n");
-  let from = 0, end = 0;
-  while (from < old.length && from < now.length && old[from] === now[from]) from++;
-  while (end < old.length - from && end < now.length - from && old[old.length - 1 - end] === now[now.length - 1 - end]) end++;
-  const a = old.slice(from, old.length - end), b = now.slice(from, now.length - end), same = (line: string): [Sign, string] => ["", line], told: [Sign, string][] = old.slice(0, from).map(same);
-  if (a.length * b.length > 250_000) told.push(...a.map((line): [Sign, string] => ["-", line]), ...b.map((line): [Sign, string] => ["+", line]));
-  else {
-    // by how many lines the rest of both have in common
-    const common = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
-    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) common[i]![j] = a[i] === b[j] ? common[i + 1]![j + 1]! + 1 : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
-    for (let i = 0, j = 0; i < a.length || j < b.length;) {
-      if (i < a.length && j < b.length && a[i] === b[j]) { told.push(same(a[i]!)); i++; j++; }
-      else if (i < a.length && (j === b.length || common[i + 1]![j]! >= common[i]![j + 1]!)) told.push(["-", a[i++]!]);
-      else told.push(["+", b[j++]!]);
-    }
-  }
-  return [...told, ...old.slice(old.length - end).map(same)];
-}
 
 /** Each file of a patch as Codex writes one. */
 function Patch({ text }: { text: string }) {

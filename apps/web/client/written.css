@@ -32,23 +32,25 @@
 .me, .side, .says [role=note] { --code: #0000003d; }
 [data-theme="light"] :is(.me, .side, .says [role=note]) { --code: #ffffff80; }
 
-/* what an agent writes: its elements come from the Markdown and carry no classes */
+/* what an agent writes: its elements come from the Markdown and carry no classes. The room between them goes with the letters, and so does that between two answers */
 .says { font-size: var(--chat-size); line-height: 1.65; }
-.says > * + *, .says :is(blockquote, [role=note]) > * + * { margin-top: .75rem; }
-.says li > * + *, .says li + li, .says li > :is(ul, ol) { margin-top: .25rem; }
+.says > * + *, .says :is(blockquote, [role=note]) > * + *, .row.mt-3 { margin-top: calc(.75rem * var(--chat)); }
+.row.mt-8 { margin-top: calc(2rem * var(--chat)); }
+.says li > * + *, .says li + li, .says li > :is(ul, ol) { margin-top: calc(.25rem * var(--chat)); }
 .says :is(h3, h4, h5, h6) { color: var(--strong); font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
-.says * + :is(h3, h4, h5, h6) { margin-top: 1.25rem; }
+.says * + :is(h3, h4, h5, h6) { margin-top: calc(1.25rem * var(--chat)); }
 /* the parts of a long file stand as if they were one */
 .says > .some + .some { margin-top: 0; }
-.says > .some > * + *, .says > .some + .some > :first-child { margin-top: .75rem; }
-.says > .some > * + :is(h3, h4, h5, h6), .says > .some + .some > :is(h3, h4, h5, h6):first-child { margin-top: 1.25rem; }
+.says > .some > * + *, .says > .some + .some > :first-child { margin-top: calc(.75rem * var(--chat)); }
+.says > .some > * + :is(h3, h4, h5, h6), .says > .some + .some > :is(h3, h4, h5, h6):first-child { margin-top: calc(1.25rem * var(--chat)); }
 .says h3 { font-size: calc(1.5rem * var(--chat)); }
 .says h4 { font-size: calc(1.1875rem * var(--chat)); }
-.says :is(ul, ol) { padding-left: 1.25rem; }
+/* room for a point, which grows with the letters; one of numbers has it for the widest of them (markdown.tsx) */
+.says :is(ul, ol) { padding-left: max(1.25rem, 2ch); }
 .says ol { list-style: decimal; }
 .says ul { list-style: disc; }
 .says ul > li::marker { color: var(--accent); }
-.says .task { margin-left: -1.25rem; list-style: none; }
+.says .task { margin-left: min(-1.25rem, -2ch); list-style: none; }
 /* the browser's own is grey and as good as none in the dark */
 .says .task > input { appearance: none; -webkit-appearance: none; width: 1em; height: 1em; margin: 0 .5em 0 0; border: 1.5px solid var(--dim); border-radius: .25em; vertical-align: -.125em; }
 .says .task > input:checked { border-color: var(--accent); background: var(--accent); -webkit-mask: linear-gradient(#000 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 7'/%3E%3C/svg%3E") center / 80% no-repeat; -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 7'/%3E%3C/svg%3E") center / 80% no-repeat; mask-composite: exclude; }
@@ -102,7 +104,7 @@
 .footnote-n { display: inline-block; min-width: 1.75em; }
 /* a copy has the blank behind it too, which a box like this ends without */
 .footnote-n > .whole { white-space: pre; }
-.says .footnote + .footnote { margin-top: .25rem; }
+.says .footnote + .footnote { margin-top: calc(.25rem * var(--chat)); }
 .footnote, .footnote-ref { scroll-margin-block: 6rem; border-radius: 4px; }
 /* where somebody has just been led */
 .footnote:focus { outline: none; background: var(--accent-soft); }
@@ -120,8 +122,8 @@
 .name > .kind, .web > svg, .web > .site { -webkit-user-select: none; user-select: none; }
 .says .file { color: var(--file); text-decoration: none; }
 .says a.file:is(:hover, :focus-visible) { text-decoration: underline; }
-.says hr { width: 32%; margin: 1rem auto; border-top: 1px solid var(--line); }
-.says blockquote { padding: .5rem .75rem; border-left: 3px solid var(--line-strong); border-radius: 0 6px 6px 0; color: var(--dim); }
+.says hr { width: 32%; margin: calc(1rem * var(--chat)) auto; border-top: 1px solid var(--line); }
+.says blockquote { padding: calc(.5rem * var(--chat)) calc(.75rem * var(--chat)); border-left: 3px solid var(--line-strong); border-radius: 0 6px 6px 0; color: var(--dim); }
 :is(.says :not(pre)) > code { padding: 2px 6px; border-radius: 6px; background: var(--code-word); color: var(--strong); font-size: .87em; -webkit-box-decoration-break: slice; }
 .me :not(pre) > code { background: var(--hover); }
 .says table { width: 100%; border-collapse: collapse; font-size: calc(.8125rem * var(--chat)); }

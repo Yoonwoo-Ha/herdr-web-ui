@@ -1,13 +1,13 @@
 import { ChartColumn, CircleDot, CornerLeftUp, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Info, Lightbulb, type LucideIcon, MessageSquareWarning, OctagonAlert, TriangleAlert } from "lucide-react";
 import type { Token, Tokens, TokensList } from "marked";
 import { createContext, Fragment, type KeyboardEvent, memo, type ReactNode, type RefObject, useContext, useId, useLayoutEffect, useRef } from "react";
-import { addressIn } from "../address.ts";
 import { later } from "../later.ts";
 import { placed, withoutPart } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
 import { sessionAt } from "../box/session.ts";
 import { type Site, siteOf } from "../site-hosts.ts";
 import { Code } from "./code.tsx";
+import { countedIn } from "./counted.ts";
 import { isDrawing } from "./drawing.tsx";
 import { fence } from "./fence.ts";
 import { FileName } from "./file-name.tsx";
@@ -15,24 +15,15 @@ import { type FootnoteNumber, numbersOf } from "./footnotes.ts";
 import { Grows } from "./left-open.ts";
 import { addressesIn, BoxAddress, Linked } from "./linked.tsx";
 import { t } from "./words.ts";
-import { isFolder, isPath, pathsIn, sharedEnds } from "./paths.ts";
-import { isHtml, partsOf, reader, tokensOf } from "./lexer.ts";
+import { useNone } from "./names.ts";
+import { isFolder, isPath, pageIn, pathsIn, sharedEnds } from "./paths.ts";
+import { isHtml, partsOf, reader, takenOf, tokensOf, wordsOf } from "./lexer.ts";
 import "../written.css";
 
-/** So far an address in a reply goes. A bracket that closes what stands around it ends it where no more of an address follows, as in `(…/대한민국)에서`; and so does another address that is not in its path, its query or behind its `#`. */
-function endIn(raw: string): number {
-  const next = /[^/=?#&](?=https?:\/\/)/i.exec(raw.slice(1)), end = next ? next.index + 2 : raw.length, open: string[] = [];
-  for (let i = 0; i < end; i += 1) {
-    const sign = raw[i]!;
-    if (sign === "(" || sign === "[") open.push(sign === "(" ? ")" : "]"); else if ((sign === ")" || sign === "]") && open.pop() !== sign) { if (!/^[\w/?#&=%~+@-]/.test(raw.slice(i + 1, i + 2))) return i; }
-  }
-  return end;
-}
-const read = (text: string): ReactNode => inline(reader.Lexer.lexInline(text, reader.defaults));
 /** A few words on something that is pressed itself: no link is in them. */
-export const Words = ({ text }: { text: string }) => <Within.Provider value>{read(text)}</Within.Provider>;
+export const Words = ({ text }: { text: string }) => <Within.Provider value>{inline(wordsOf(text))}</Within.Provider>;
 /** What `Words` shows of it, as one reads it. */
-export const textOf = (text: string): string => shownOf(reader.Lexer.lexInline(text, reader.defaults));
+export const textOf = (text: string): string => shownOf(wordsOf(text));
 const shownOf = (tokens: readonly Token[]): string => tokens.map((token): string => token.type === "image" ? token["text"] || token["href"] : "tokens" in token && token.tokens ? shownOf(token.tokens)
   : token.type === "text" ? plain(token["text"]) : token.type === "codespan" || token.type === "escape" ? token["text"] : token.type === "br" ? " " : token.raw).join("");
 
@@ -57,9 +48,9 @@ export type AsHtml = (tokens: readonly Token[], show: (token: Token) => ReactNod
 /** What stands for a text that was read: its `parts`, and what they are drawn in, which knows its footnotes and what the files it names have in common. `base`: what the names of its places in the page begin with. */
 interface Made { drawn: (base: string, parts: ReactNode) => ReactNode; parts: (() => ReactNode)[] }
 function drawingOf(tokens: TokensList, html: AsHtml, own: boolean, grows = false, size = Infinity): Made {
-  const numbers = numbersOf((each) => { void reader.walkTokens(tokens, each); }, grows), links = JSON.stringify([tokens.links, [...numbers.keys()]]), shared = sharedEnds(filesIn(tokens, own)), all = tokens.map(({ raw }) => raw).join("").toLowerCase();
+  const numbers = numbersOf((each) => { void reader.walkTokens(tokens, each); }, grows), links = JSON.stringify([tokens.links, [...numbers.keys()]]), shared = sharedEnds(filesIn(tokens, own)), names = takenOf(tokens);
   // what only says where a link leads is not shown, but for one that no link takes: some write their sources so
-  const taken = (token: Token): boolean => token.type === "def" && all.split(`[${token["tag"]}]`).length > 2;
+  const taken = (token: Token): boolean => token.type === "def" && names.has(token["tag"]);
   const show = (token: Token): ReactNode => <Block token={token} links={links} />;
   return { drawn: (base, parts) => <Notes.Provider value={{ base, numbers }}><Shared.Provider value={shared}>{parts}</Shared.Provider></Notes.Provider>, parts: partsOf(tokens, size).map(({ from, to, html: tagged }) => () => {
     const some = tokens.slice(from, to), shown = tagged ? html(some.filter((token) => !taken(token)), show, { linked, pictured }) : undefined;
@@ -211,15 +202,14 @@ function quote({ tokens }: Tokens.Blockquote): ReactNode {
   return <div role="note" className={`rounded-r-md border-l-3 px-3 py-2 ${box}`}><p className={`mb-1 flex items-center gap-1.5 text-xs font-semibold ${tint}`}><Icon size={14} className="flex-none" />{t.told[kind.toLowerCase() as "note"]}</p>{words.length > 0 && <p>{inline(words)}</p>}{blocks(rest)}</div>;
 }
 
-function list({ ordered, start, items }: Tokens.List): ReactNode {
-  // a person who answers `1.` and `3.` means these; `1. 1. 1.` leaves the counting to who shows it
-  const numbers = items.map(({ raw }) => parseInt(raw.trimStart(), 10)), counts = numbers[1] !== numbers[0];
-  const rows = items.map((item, i) => <li key={i} value={ordered && counts ? numbers[i] || undefined : undefined} className={item.task ? "task" : undefined}>
+function list(all: Tokens.List): ReactNode {
+  const counted = all.ordered ? countedIn(all) : null;
+  const rows = all.items.map((item, i) => <li key={i} value={counted?.own ? counted.numbers[i] : undefined} className={item.task ? "task" : undefined}>
     {item.task && <input type="checkbox" aria-label={plain(item.text).trim().slice(0, 200)} checked={item.checked ?? false} readOnly disabled />}
     {blocks(item.tokens)}
   </li>);
-  // room for its widest number
-  return ordered ? <ol start={start === "" ? 1 : start} style={{ paddingLeft: `max(1.25rem, ${String((start || 1) + items.length - 1).length + 2}ch)` }}>{rows}</ol> : <ul>{rows}</ul>;
+  // the point behind a number and its blank take no more than two letters, of whatever font
+  return counted ? <ol start={counted.numbers[0]} style={{ paddingLeft: `max(1.25rem, ${counted.digits + 2}ch)` }}>{rows}</ol> : <ul>{rows}</ul>;
 }
 
 /** Only in the cell of a table, which has no other way to begin a line. */
@@ -259,18 +249,14 @@ function words(token: Token, before?: Token): ReactNode {
     // the list draws its own
     case "checkbox": return null;
     case "image": return pictured(token["href"], token["text"]);
-    case "link": {
-      // an address that stands there as it is takes along what a sentence goes on with right behind it
-      const own = token.raw === token["text"] ? addressIn(token.raw.slice(0, endIn(token.raw))) : token.raw;
-      if (own !== token.raw) return <>{read(own)}{read(token.raw.slice(own.length))}</>;
-      return linked(token["href"], inline(token.tokens), token["text"]);
-    }
+    case "link": return linked(token["href"], inline(token.tokens), token["text"]);
     default: return isBreak(token) ? <Break raw={token.raw} /> : token.raw;
   }
 }
 
-const pictured = (href: string, label: string): ReactNode => <Image href={href} label={label}><Link href={href} written={label}>{label || href}</Link></Image>;
-const linked = (href: string, words: ReactNode, written?: string): ReactNode => <Link href={href} written={written}><Within.Provider value>{words}</Within.Provider></Link>;
+// a tag of HTML names a page without `https://` as a link of Markdown does
+const pictured = (href: string, label: string): ReactNode => <Image href={pageIn(href)} label={label}><Link href={pageIn(href)} written={label}>{label || href}</Link></Image>;
+const linked = (href: string, words: ReactNode, written?: string): ReactNode => <Link href={pageIn(href)} written={written}><Within.Provider value>{words}</Within.Provider></Link>;
 /** One of this PC, or one that is written there whole. Of one elsewhere `children` is the link: loading it would tell its server who reads. */
 function Image({ href, label, children }: { href: string; label: string; children: ReactNode }) {
   const address = useContext(PictureAddress), path = pathIn(href), inside = useContext(Within);
@@ -278,13 +264,11 @@ function Image({ href, label, children }: { href: string; label: string; childre
   return part && url ? <part.Shot url={url} label={plain(label)} look="h-auto max-w-full" whole>{children}</part.Shot> : <>{children}</>;
 }
 
-/** A page of the PC as an agent names it in the target of a link, where a file would stand by itself. */
-const PAGE = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0):\d+(?:[/?#]|$)/i;
 /** `code`: it stands there in code marks, and is no chip. `written`: its words, where they are nothing but words. Where they do not tell where it leads, `data-to` does (link-tip.tsx). An address of mail has no sign: it is no site. */
-function Link({ href: named, written, code = false, children }: { href: string; written?: string | undefined; code?: boolean; children: ReactNode }) {
-  const address = useContext(BoxAddress), href = PAGE.test(named) ? `http://${named}` : named;
+function Link({ href, written, code = false, children }: { href: string; written?: string | undefined; code?: boolean; children: ReactNode }) {
+  const address = useContext(BoxAddress);
   if (useContext(Within)) return children;
-  if (!isFar(href)) { const path = pathIn(href), name = nameIn(written, path); return path === null ? <span title={href} data-to={href}>{children}</span> : <OfThePc path={name ?? path}>{name === null && children}</OfThePc>; }
+  if (!isFar(href)) { const path = pathIn(href), name = nameIn(written, path); return path === null ? <span title={href} data-to={href}>{children}</span> : <OfThePc path={name ?? path} linked>{name === null && children}</OfThePc>; }
   const box = isLocalPage(href) ? address(href) : sessionAt(href);
   const [sign, name] = signOf(href), bare = !code && name && href === written;
   return <a className={sign ? `web ${bare ? "chip" : ""}` : undefined} data-to={href === written ? undefined : href} aria-label={bare ? name : undefined} href={box ?? href} {...box ? {} : { target: "_blank", rel: "noreferrer" }}>{sign}{bare ? <><span data-name={name} /><span className="whole">{href}</span></> : children}</a>;
@@ -330,10 +314,10 @@ document.addEventListener("copy", () => {
   classList.add("copying");
   setTimeout(() => classList.remove("copying", "of-foot"));
 }, true);
-/** A file or a folder of the PC; a press opens it. `children`: what a link to it says in words of its own; `within`: how it stands in the words of a link. */
-function OfThePc({ path, within = path, children }: { path: string; within?: ReactNode; children?: ReactNode }) {
-  const own = useContext(Own), whole = askedOf(path, own) ?? path, file = useContext(BoxAddress)(whole), shared = useContext(Shared);
-  if (useContext(Within) || askedOf(path, own) === null) return within;
+/** A file or a folder of the PC; a press opens it. `children`: what a link to it says in words of its own; `linked`: its text makes a link of it; `within`: how it stands in the words of another link, and where there is no such file. */
+function OfThePc({ path, within = path, linked = false, children }: { path: string; within?: ReactNode; linked?: boolean; children?: ReactNode }) {
+  const inside = useContext(Within), asked = askedOf(path, useContext(Own)), whole = asked ?? path, file = useContext(BoxAddress)(whole), shared = useContext(Shared), isNone = useNone(inside || linked || asked === null ? null : placed(asked).path);
+  if (inside || asked === null || isNone) return within;
   const said = <>{whole !== path && <span className="whole">@</span>}<FileName path={whole} shared={shared} words={children} /></>;
   const to = children ? whole : undefined;
   return file === null ? <span className="file" title={whole} data-to={to}>{said}</span> : <a className="file" href={file} title={whole} data-to={to} aria-label={children ? undefined : whole}>{said}</a>;

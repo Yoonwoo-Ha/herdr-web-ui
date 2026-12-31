@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { Marked, type Token, type Tokens } from "marked";
-import { beforeNote, footnotes, mayBeNote, numbersOf } from "./footnotes.ts";
+import { footnotes, mayBeNote, numbersOf } from "./footnotes.ts";
 
 const reader = new Marked({ breaks: true, extensions: footnotes });
 const blocks = (text: string): string[] => reader.lexer(text).filter(({ type }) => type !== "space").map(({ type }) => type);
@@ -34,7 +34,6 @@ it("takes nothing that is not its own: where a link leads, a word of one letter,
   const tokens = reader.lexer("[the report][report].[^1]\n\n[^1]: https://source.example\n[report]: https://example.org/report");
   expect(tokens.links["report"]?.href).toBe("https://example.org/report");
   expect(blocks("A[^1]: result\n\n[^1]: Source.")).toEqual(["paragraph", "note"]);
-  expect(["https://a.example/x[^1]", "https://a.example/?find=[^a-z]&g", "https://a.example/?find=[^a-z][^b]", "https://a.example/"].map((address) => beforeNote(address, (id) => id === "b" || id === "1"))).toEqual(["https://a.example/x", null, "https://a.example/?find=[^a-z]", null]);
   expect(["src", "1", "b", "a-z", "a-zA-Z", ","].filter(mayBeNote)).toEqual(["src", "1", "b"]);
   // one that stands in the words of a link, or in the name of a picture, has no way back
   expect(numbers("![a[^1]](b.png) and[^2]\n\n[^1]: 1\n[^2]: 2")).toEqual([["2", 1, true]]);

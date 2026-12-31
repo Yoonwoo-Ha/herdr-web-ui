@@ -1,6 +1,7 @@
-import type { TokenizerAndRendererExtension } from "marked";
+import type { TokenizerExtension } from "marked";
+import { nextIn } from "./rules.ts";
 
-const CITES = ":codex-file-citation{", CITED = /^:codex-file-citation\{(?:[ \t]*[a-z_]+="(?:[^"\\\n]|\\[^\n])*")+[ \t]*\}/;
+const CITES = /:codex-file-citation\{/g, CITED = /^:codex-file-citation\{(?:[ \t]*[a-z_]+="(?:[^"\\\n]|\\[^\n])*")+[ \t]*\}/;
 /** The file that such a citation names; null where it names another thing, or more than one. */
 function fileOf(citation: string): string | null {
   const said = new Map<string, string>();
@@ -17,8 +18,8 @@ function fileOf(citation: string): string | null {
  * A file that Codex made or read, as it names one among its words: `:codex-file-citation{path="/tmp/My report.pdf" purpose="output"}`.
  * That is a link to it, by its name. No sign in it means another one, and `:12` at its end is no line: a line has a word of its own there.
  */
-export const cited: TokenizerAndRendererExtension = {
-  name: "cited", level: "inline", start: (text) => { const at = text.indexOf(CITES); return at < 0 ? undefined : at; }, tokenizer(text) {
+export const cited: TokenizerExtension = {
+  name: "cited", level: "inline", start(text) { return nextIn(this.lexer, text, CITES); }, tokenizer(text) {
     const raw = CITED.exec(text)?.[0], path = raw ? fileOf(raw) : null, name = path?.split(/[\\/]/).at(-1);
     return raw && path && name ? { type: "cited", raw, path, tokens: [{ type: "escape", raw: name, text: name }] } : undefined;
   },

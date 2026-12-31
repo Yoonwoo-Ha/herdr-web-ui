@@ -1,4 +1,5 @@
-import type { Token, TokenizerAndRendererExtension, Tokens } from "marked";
+import type { Lexer, Token, TokenizerExtension, Tokens } from "marked";
+import { nextIn, within } from "./rules.ts";
 
 /** What a sentence takes from elsewhere, `[^1]`, and the line that says from where, `[^1]: …`. */
 const REF = /^\[\^([^\]\s^]{1,64})\](?!\()/, NOTE = /^ {0,3}\[\^([^\]\s^]{1,64})\]:[ \t]*/;
@@ -24,27 +25,26 @@ function linesOf(text: string): string[] {
   return lines.slice(0, Math.max(kept, 1));
 }
 
-/** Where the next note begins in a paragraph. It is asked without the first sign of that, so the beginning of what it gets is none of a line. */
-const beginOf = (text: string): number | undefined => { const at = /\n {0,3}\[\^[^\]\s^]{1,64}\]:/.exec(text)?.index; return at === undefined ? undefined : at + 1; };
+const NOTES = /\n {0,3}\[\^[^\]\s^]{1,64}\]:/g, REFS = /\[\^([^\]\s^]{1,64})\]/g;
 /** What may be the name of a note, and is no pattern such as `[^a-z]`. */
 const NAME = /^(?!(?:\w-\w)+$)[\p{L}\d_-]+$/u;
 export const mayBeNote = (id: string): boolean => NAME.test(id);
-/** So far an address goes that has a reference to a note right behind it; null where there is none. In others `[^` is a part of a pattern, as in `?find=[^a-z]`. */
-export function beforeNote(address: string, isNote: (id: string) => boolean): string | null {
-  for (const { 1: id, index } of address.matchAll(/\[\^([^\]\s^]{1,64})\]/g)) if (isNote(idOf(id!))) return address.slice(0, index);
-  return null;
-}
-/** An address with what may be a reference in it. */
-export const ADDRESS_WITH = /(?:https?:\/\/|www\.)[^\s<]*\[\^/i;
+/** Where the next reference to a note begins in what is left to read. In an address `[^` may be a part of a pattern, as in `?find=[^a-z]`. */
+export const nextNote = (lexer: Lexer, rest: string, isNote: (id: string) => boolean): number => nextIn(lexer, rest, REFS, ({ 1: id, index }) => isNote(idOf(id!)) ? index : undefined);
+/** Whether a text has an address with what may be a reference in it. */
+export const hasNoted = (text: string): boolean => text.includes("[^") && text.split(/[\s<]+/).some((run) => /https?:\/\/|www\./i.test(run.slice(0, Math.max(0, run.lastIndexOf("[^")))));
 
-export const footnotes: TokenizerAndRendererExtension[] = [
-  { name: "note", level: "block", childTokens: ["tokens"], start: beginOf, tokenizer(text) {
+export const footnotes: TokenizerExtension[] = [
+  { name: "note", level: "block", childTokens: ["tokens"], start(text) { return nextIn(this.lexer, text, NOTES) + 1; }, tokenizer(text) {
     const [head, id] = NOTE.exec(text) ?? [];
     if (!head) return undefined;
-    const lines = linesOf(text), written = lines.join("\n"), raw = written + /^\n*/.exec(text.slice(written.length))![0];
-    return { type: "note", raw, id: idOf(id!), head, tokens: this.lexer.blockTokens([lines[0]!.slice(head.length), ...lines.slice(1).map((line) => line.replace(INDENTED, ""))].join("\n"), []) };
+    return within(NOTE, text, () => {
+      const lines = linesOf(text), written = lines.join("\n"), raw = written + /^\n*/.exec(text.slice(written.length))![0];
+      return { type: "note", raw, id: idOf(id!), head, tokens: this.lexer.blockTokens([lines[0]!.slice(head.length), ...lines.slice(1).map((line) => line.replace(INDENTED, ""))].join("\n"), []) };
+    });
   } },
-  { name: "noteRef", level: "inline", start: (text) => { const at = text.indexOf("[^"); return at < 0 ? undefined : at; }, tokenizer(text) {
+  // the words before one end at its bracket by themselves
+  { name: "noteRef", level: "inline", tokenizer(text) {
     const [raw, id] = REF.exec(text) ?? [];
     return raw ? { type: "noteRef", raw, id: idOf(id!) } : undefined;
   } },

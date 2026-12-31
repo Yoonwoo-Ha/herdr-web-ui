@@ -7858,6 +7858,7 @@ export const WAYS: Ways = {
 
   "tables, long code, boxes and links of a reply are as they were": { size: { width: 1100, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
+    pc.files.set("/home/me/shop/notes.md", "# Notes\n");
     const code = Array.from({ length: 120 }, (_, i) => `const n${i} = ${i};`).join("\n"), table = '| name | value |\n|---|---|\n| **a** | **1<br>2** |\n| b, c | "3" |\n| =1+1 | -5 |';
     pc.another("pay", talk({ type: "text", text: `> [!WARNING]\n> Not [deployed][1].\n>\n> At all.\n\n[1]: https://example.com/\n\n> [!OTHER]\n> A quote.\n\nIt is in docs/plan.md로 and \`notes.md\`.\n\n${table}\n\n\`\`\`ts title="src/n.ts"\n${code}\n\`\`\`\n\nhttps://github.com/ovis-sh/ovis/pull/7825 and [the issue](https://github.com/ovis-sh/ovis/issues/1), 5 <br> 6` }));
     await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { globalThis.taken = text; } } })");
@@ -8048,6 +8049,52 @@ export const WAYS: Ways = {
     equal(await page.evaluate(`{ const all = getSelection(); all.selectAllChildren(document.querySelector(".says p")); const said = all.toString(); all.removeAllRanges(); said; }`), "Look at src/api/index.ts:12, src/web/index.ts and docs/plan.md로, also apps/web/client/.");
     await page.getByRole("link", { name: "src/web/index.ts" }).tap();
     await until(() => /\/file\/.*src%2Fweb%2Findex\.ts$/.test(page.url()));
+  } },
+
+  "a name in a chat that no file has stays as it was written, and leads to the file once its agent has made one (#2873)": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.files.set("/home/me/shop/src/pay/total.py", "def total(): ...\n");
+    pc.another("pay", talk({ type: "text", text: "It goes to `utils.py` and helper.py, not to `docs.rs`. The sum is in `total.py:1`, and what it is for in README.md. [This](notes.md) and `src/none.ts` say where they lead." }));
+    await open();
+    const says = page.locator(".says"), links = async (): Promise<string[]> => await says.getByRole("link").evaluateAll((all) => all.map((one) => one.getAttribute("title")!));
+    const found = ["total.py:1", "README.md", "notes.md", "src/none.ts"];
+    await until(async () => (await links()).join() === found.join());
+    deepEqual(await says.locator("code").allTextContents(), ["utils.py", "docs.rs"]);
+    ok((await says.innerText()).startsWith("It goes to utils.py and helper.py, not to docs.rs. The sum is in total.py:1"));
+    const asks = (): string[] => pc.came.filter((path) => path.startsWith("/v1/files")).map((path) => new URLSearchParams(path.split("?")[1]).get("path")!), before = asks().length;
+    // a PC may not know since when
+    pc.change("pay", { status: "working", since: undefined });
+    await see(page.getByRole("button", { name: "Stop" }));
+    equal(asks().length, before);
+    pc.files.set("/home/me/shop/utils.py", "def add(): ...\n");
+    pc.change("pay", { status: "done" });
+    await until(async () => (await links()).join() === ["utils.py", ...found].join());
+    // and one turn may be over before anybody has heard of it
+    pc.files.set("/home/me/shop/helper.py", "");
+    pc.change("pay", { since: Date.now() });
+    await until(async () => (await links()).join() === ["utils.py", "helper.py", ...found].join());
+    // what is there is asked for once, what is not once more after each turn, and nothing that stands in a folder or that its text makes a link of
+    const wanted = ["README.md", ...Array<string>(3).fill("docs.rs"), ...Array<string>(3).fill("helper.py"), "total.py", "utils.py", "utils.py"];
+    // the last question about one that is still not there changes nothing that one could see
+    await until(() => asks().length >= wanted.length);
+    deepEqual(asks().sort(), wanted);
+    await says.getByRole("link", { name: "utils.py" }).tap();
+    await see(page.getByText("def add(): ..."));
+  } },
+
+  "a file that a helper has written is found once the helper is done, though its agent goes on (#2873)": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
+    const began = Date.now() - 65_000, helper = (more: object): void => { pc.work.set("pay", { tasks: [{ id: "/root/till", title: "Read how the till rounds", state: "runs", began, ended: null, talks: true, ...more } as Task], plan: [] }); };
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working", since: began });
+    helper({});
+    pc.chats.set("pay//root/till", talk({ type: "user", id: "h0", text: "Find out how the till rounds" }, { type: "text", id: "h1", text: "I write it down in `till.md`, as `docs.rs` says." }));
+    await open("/pane/pay/helper/%2Froot%2Ftill");
+    const its = page.getByRole("region", { name: "Read how the till rounds" });
+    await see(its.locator("code", { hasText: "till.md" }));
+    pc.files.set("/home/me/shop/till.md", "Each line by itself.\n");
+    helper({ state: "done", ended: began + 70_000 });
+    await see(its.getByRole("link", { name: "till.md" }));
+    deepEqual(await its.locator("code").allTextContents(), ["docs.rs"]);
   } },
 
   "a shortened name of a file is copied with its whole path as plain and as rich text, and a part of it as that part": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
@@ -8649,6 +8696,67 @@ export const WAYS: Ways = {
     const drawn = page.locator("figure", { hasText: "화면" });
     match((await drawn.locator("a").getAttribute("href"))!, /^\/pane\/pay\//);
     equal(await drawn.locator(".wide").count(), 4);
+  } },
+
+  "at every size of the letters, and in those of a terminal, the points and numbers of a list are whole, and the room between paragraphs goes with them (#2096, #2491, #3941)": { size: { width: 1200, height: 2_000 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.another("pay", talk({ type: "user", text: "How?" }, { type: "text", text: "So it goes.\n\nIn parts.\n\n### Points\n\n- one\n- two\n  - below it\n\n1. one\n2. two\n\nWith others.\n\n1. first\n10. tenth\n100. hundredth\n\nAnd one.\n\n999999999. last\n\n- [ ] open\n- [x] done\n\n> Said.\n>\n> Again.\n\n---\n\nThe end." }, { type: "text", text: "And more." }, { type: "user", text: "Thanks." }, { type: "text", text: "That is all." }));
+    await open();
+    await see(page.getByText("That is all."));
+    // a row cuts off what stands beyond it: here one sees that
+    await page.addStyleTag({ content: ".row { content-visibility: visible !important; contain: none !important; overflow: visible !important; }" });
+    /** Letters `scale` times as large as usual in `font`, as the settings make them. */
+    const letters = (scale: number, font: string): Promise<void> => page.evaluate(([scale, font]) => { const { style } = document.documentElement; style.setProperty("--chat", scale!); style.setProperty("--font-chat", font!); }, [String(scale), font]);
+    /** The room above each row and each part of an answer. */
+    const rooms = (): Promise<number[]> => page.locator(".row, .says :not(.kind, svg *)").evaluateAll((all) => all.map((one) => parseFloat(getComputedStyle(one).marginTop)));
+    const usual = await rooms();
+    ok(usual.filter((room) => room > 0).length > 18, usual.join());
+    for (const font of ["sans-serif", "monospace"]) for (const size of [9, 11, 14, 16, 18, 20, 22, 24]) {
+      await letters(size / 14, font);
+      deepEqual((await rooms()).flatMap((room, i) => Math.abs(room - usual[i]! * size / 14) < .1 ? [] : [`${size}: ${room} where ${usual[i]} is usual`]), []);
+      const { x, y, height } = (await page.locator(".row", { hasText: "So it goes." }).boundingBox())!;
+      ok(y > 0 && y + height < 2_000, `${size}: not all of it is in sight`);
+      // a letter that stands at the edge itself may reach a hair over it
+      const beside = (await page.screenshot({ clip: { x: Math.floor(x) - 14, y, width: 13, height } })).toString("base64");
+      const drawn = await page.evaluate(async (png) => {
+        const picture = new Image();
+        picture.src = `data:image/png;base64,${png}`;
+        await picture.decode();
+        const ink = Object.assign(document.createElement("canvas"), { width: picture.width, height: picture.height }).getContext("2d")!;
+        ink.drawImage(picture, 0, 0);
+        const { data } = ink.getImageData(0, 0, picture.width, picture.height);
+        return data.filter((part, i) => Math.abs(part - data[i % 4]!) > 8).length;
+      }, beside);
+      equal(drawn, 0, `${font} ${size}: a point or a number goes ${drawn} times beyond the row`);
+    }
+  } },
+
+  "a box that an agent drew closes in one line, whatever letters stand in it, and is copied as it was drawn (#7357)": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // each letter counted as one cell, as agents do
+    const boxes = ["┌──────────────────┐\n│ 주문 확인          │\n│ order            │\n│ 결제 완료 알림       │\n└──────────────────┘", "╔════════════════════════╗\n║ ┌────────────┬───────┐ ║\n║ │ 注文と支払      │ 済 ✅   │ ║\n║ ├────────────┼───────┤ ║\n║ │ 支付         │ a.ts  │ ║\n║ └────────────┴───────┘ ║\n║ 그 다음                   ║\n╚════════════════════════╝"];
+    pc.another("pay", talk({ type: "text", text: `So it goes:\n\n\`\`\`\n${boxes[0]}\n\`\`\`\n\nAnd so:\n\n${boxes[1]}` }));
+    await open();
+    for (const size of [15, 24]) {
+      await page.evaluate((size) => { localStorage.setItem("ovis:settings", JSON.stringify({ chatFontSize: size })); }, size);
+      await page.reload();
+      const drawing = page.locator("pre", { hasText: "그 다음" });
+      await see(drawing);
+      await until(async () => await page.evaluate("document.fonts.status") === "loaded");
+      // a phone draws the chosen size larger still
+      ok(await drawing.evaluate((one) => Number(getComputedStyle(one.ownerDocument.documentElement).getPropertyValue("--chat"))) >= size / 15, `the letters are not those of ${size}`);
+      /** Where the last edge of each row stands. */
+      const ends = await page.getByRole("log").locator("pre").evaluateAll((all) => all.map((pre) => {
+        const texts = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT), place = document.createRange(), rows = [0];
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) for (const { 0: sign, index } of node.nodeValue!.matchAll(/[\n┐│┘╗║╝]/g)) {
+          if (sign === "\n") rows.push(0); else { place.setStart(node, index); place.setEnd(node, index + 1); rows[rows.length - 1] = Math.round(place.getBoundingClientRect().right); }
+        }
+        return rows.filter((right) => right > 0);
+      }));
+      deepEqual(ends.map(({ length }) => length), [5, 8]);
+      for (const rows of ends) ok(Math.max(...rows) - Math.min(...rows) <= 1, `${size}: ${ends.join(" | ")}`);
+      deepEqual((await page.getByRole("log").locator("pre").allTextContents()).map((text) => text.trimEnd()), boxes);
+    }
   } },
 
   "from one place that was found one goes to the next, to the words themselves wherever they are folded, until the search is closed": { async walk({ page, pc, open }) {

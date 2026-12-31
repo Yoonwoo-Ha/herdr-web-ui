@@ -2193,10 +2193,11 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## The new client's Markdown and code
 
 The new client (`apps/web/client`) reads an agent's Markdown with [marked](https://github.com/markedjs/marked) 18.4.4, under
-the license printed in full under "marked" below, and
-[marked-cjk-friendly](https://github.com/tats-u/markdown-cjk-friendly) 0.1.4, under the MIT license printed above, with this
-copyright notice: `Copyright (c) 2024 Tatsunori Uchino, and authors and contributors of original packages`. It colours code
-with [@speed-highlight/core](https://github.com/speed-highlight/core) 2.2.3, which is in the public domain (CC0 1.0).
+the license printed in full under "marked" below. Where bold words may begin and end beside a letter of Korean, Japanese or
+Chinese follows the rules of [markdown-cjk-friendly](https://github.com/tats-u/markdown-cjk-friendly), under the MIT license
+printed above, with this copyright notice: `Copyright (c) 2024 Tatsunori Uchino, and authors and contributors of original
+packages`. It colours code with [@speed-highlight/core](https://github.com/speed-highlight/core) 2.2.3, which is in the public
+domain (CC0 1.0).
 
 ## PDF.js
 

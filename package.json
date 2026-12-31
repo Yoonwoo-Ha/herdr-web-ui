@@ -68,7 +68,6 @@
     "katex": "0.19.1",
     "lucide-react": "1.89.0",
     "marked": "18.4.4",
-    "marked-cjk-friendly": "0.1.4",
     "mermaid": "12.4.1",
     "pdfjs-dist": "6.5.438",
     "qrcode-generator": "2.0.4",

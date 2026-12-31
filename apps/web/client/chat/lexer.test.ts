@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import type { Token, Tokens } from "marked";
-import { partsOf, reader, tokensOf } from "./lexer.ts";
+import { partsOf, reader, tokensOf, wordsOf } from "./lexer.ts";
 
 /** Each part by what stands in it, a part of HTML in brackets; those of blank lines alone are left out. */
 const said = (text: string, size: number): string[] => { const tokens = reader.lexer(text); return partsOf(tokens, size).map(({ from, to, html }) => { const raw = tokens.slice(from, to).map(({ raw }) => raw.trim()).filter(Boolean).join(" "); return html ? `[${raw}]` : raw; }).filter(Boolean); };
@@ -19,10 +19,12 @@ it("draws a long text in parts, of which none ends within a tag that is closed f
 it("ends an address before a footnote that the text has, or that may still come while it grows", () => {
   const links = (text: string, grows?: boolean): string[] => { const all: string[] = []; void reader.walkTokens(tokensOf(text, grows), (token: Token) => { if (token.type === "link") all.push(String(token["href"])); }); return all; };
   // and nothing of that is left for a few words that are read by themselves after it
-  const alone = (): unknown => (reader.Lexer.lexInline("https://a.example/x[^1]", reader.defaults)[0] as Token & { href: string }).href;
+  const alone = (): unknown => (wordsOf("https://a.example/x[^1]")[0] as Token & { href: string }).href;
   links("https://a.example/x[^1]", true);
   expect(alone()).toBe("https://a.example/x[^1]");
   expect([links("https://a.example/x[^1]\n\n[^1]: Here"), links("https://a.example/x[^1]", true), links("https://a.example/x[^1]")]).toEqual([["https://a.example/x"], ["https://a.example/x"], ["https://a.example/x[^1]"]]);
+  // a pattern in one is no footnote, though one stands behind it
+  expect(links("https://a.example/?find=[^a-z]&g https://a.example/?find=[^a-z][^b] https://a.example/\n\n[^b]: There")).toEqual(["https://a.example/?find=[^a-z]&g", "https://a.example/?find=[^a-z]", "https://a.example/"]);
 });
 
 it("looks for the ends of a hundred thousand tags at once, and not anew for each", () => {
@@ -60,8 +62,6 @@ it("keeps the code within a text in one block, though the backticks around both 
   expect(blocks("```js\na\n```\n\n```bash\nb\n```")).toEqual([["code", "js", "a"], ["code", "bash", "b"]]);
   const longer = "`````text\n````text\nAn example:\n```bash\necho hi\n````\n\nAfter it.\n`````";
   expect(blocks(longer, true)).toEqual([["code", "text", longer.slice(longer.indexOf("\n") + 1, -6)]]);
-  const start = performance.now();
-  // about a second, and half a minute where each block looks through all that is behind it
-  tokensOf("```text\n```bash\n```\n".repeat(16_000));
-  expect(performance.now() - start).toBeLessThan(12_000);
-}, 40_000);
+  // also with more behind it than anybody writes
+  expect(blocks(`${whole}\n\n${"More.\n\n".repeat(10_000)}`)[1]).toEqual(["code", "text", inner]);
+});
