@@ -33,18 +33,18 @@ const barAt = (line: string, column: number): number => Array.from(line.matchAll
 /**
  * The lines of a screen as `given`, and as far as they are Claude's `own`: right of them its panel of changes may stand (`/diff`), as high as the pane and with any code in it.
  * That begins behind a line in each row, or behind a blank, and one of its first rows ends in a `✕`. `side` is how wide Claude's part is then, or null where nothing tells;
- * without a panel it is Infinity.
+ * without a panel it is Infinity. `sure`: a line tells it, and not the length of a rule alone.
  */
-function partOf(screen: Screen): { given: string[]; own: string[]; side: number | null } {
-  const given = linesOf(screen), rows = given.slice(0, given.findLastIndex(Boolean) + 1), rules = rows.map((row) => ACROSS.exec(row)?.[0] ?? ""), closes = rows.slice(0, 3).filter((row) => / ✕$/.test(row));
-  // one of Claude's rules ends at its line, or nothing stands between that and the `✕`. Quotes and a table have a line in each row too
+function partOf(screen: Screen): { given: string[]; own: string[]; side: number | null; sure: boolean } {
+  const given = linesOf(screen), rows = given.slice(0, given.findLastIndex(Boolean) + 1), rules = rows.map((row) => ACROSS.exec(row)?.[0] ?? ""), closes = rows.slice(0, 3).filter((row) => / {16}✕$/.test(row));
+  // one of Claude's rules ends at its line, or nothing stands between that and the `✕`, which is far from it. Quotes have a line in each row too, and so has a table, with a `✕` in its last cell
   const lines = [...rows.flatMap((row, at) => rules[at] && row[rules[at].length] === "│" ? [rules[at]] : []), ...closes.flatMap((row) => /^(.*)│ *✕$/.exec(row)?.[1] ?? [])].map((before) => Bun.stringWidth(before));
-  if (lines.length === 0 && closes.length === 0) return { given, own: given, side: Infinity };
+  if (lines.length === 0 && closes.length === 0) return { given, own: given, side: Infinity, sure: false };
   const edge = lines.find((column) => rows.every((row) => barAt(row, column) >= 0));
-  if (edge !== undefined) return { given, own: rows.map((row) => row.slice(0, barAt(row, edge)).trimEnd()), side: edge };
+  if (edge !== undefined) return { given, own: rows.map((row) => row.slice(0, barAt(row, edge)).trimEnd()), side: edge, sure: true };
   // one with the name of a session in it looks shorter, and is never the only one over a dialog
   const width = Math.max(0, ...rules.map((rule) => Bun.stringWidth(rule)));
-  return { given, own: width > 0 ? rows.map((row) => upTo(row, width)) : given, side: width || null };
+  return { given, own: width > 0 ? rows.map((row) => upTo(row, width)) : given, side: width || null, sure: lines.includes(width) };
 }
 
 /** The screen without such a panel, and then without colours. */
@@ -235,9 +235,10 @@ function waits(screen: Screen): boolean {
 /** Somebody has scrolled up in it while it asks. That stands on the last row alone, over what is there, with the key that leads back as this PC calls it; under it only a named session's rule. */
 const AWAY = /Waiting for your answer (?:· \S+ to scroll|\(\S+\) ↓)/;
 function isAway(screen: Screen): boolean {
-  const { given, side } = partOf(screen), lines = given.filter(Boolean), line = lines.at(/^──/.test(lines.at(-1) ?? "") ? -2 : -1) ?? "", at = line.search(AWAY), edge = barAt(line, side ?? -1);
-  // behind the line of the panel the same words are some code. Without a line nothing is sure, and no key may go into a dialog that is only quoted there
-  return at >= 0 && (edge < 0 || at < edge);
+  // without a line nobody knows whether these words are Claude's or some code in the panel, and no key may go into a dialog that is only quoted in the view
+  const { given, own, sure } = partOf(screen), rows = sure ? own : given.filter(Boolean), last = rows.at(-1) ?? "";
+  // a blank row under them is one of the view as well where the line goes on beside it: then they are only said
+  return AWAY.test(last) || (/^──/.test(last) && AWAY.test(rows.at(-2) ?? ""));
 }
 const UNSEEN: Asked = { text: "The question is out of view in the terminal.", away: true, about: null, options: [{ id: "1", label: "Show the question", detail: null }], many: false, write: false };
 export const question = (screen: Screen): Asked | null => isAway(screen) ? UNSEEN : dialogOn(screen)?.asked ?? (waits(screen) ? UNREADABLE : null);
