@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fc } from "../protocol/property.test-helpers.ts";
 import type { Pane, Task } from "../wire/v1.ts";
 import { Chats } from "./chats.ts";
-import { Rests } from "./rests.ts";
+import { looked } from "./rests.fixture.ts";
 import type { Runtime } from "./runtime.ts";
 
 const NAMES = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "PATH"], before = NAMES.map((name) => process.env[name]);
@@ -260,8 +260,8 @@ async function plays(now: Usual, all: readonly Event[], knows = (_step: number):
     const counts = claude.own.some(({ id, turn }) => runs.includes(id) && turn === claude.turn) || claude.helpers.some(({ id, name, turn, silent, commands }) => runs.includes(id) && (now.isTyped || silent === null || commands.length > 0) && (name !== null || turn === claude.turn));
     const status = isBusy() ? "working" as const : "done" as const, pane: Pane = { kind: "pane", id: "p", agent: { id: "claude", name: "Claude Code" }, status, title: "Fix", folder: "/shop" };
     if (isKnown) {
-      const [told] = await new Rests(runtime, chats).of([pane], new Map([["p", "1"]]));
-      expect([what, told!.status, told!.background ?? false]).toEqual([what, claude.works || counts ? "working" : status, !claude.works && counts]);
+      const told = await looked(runtime, chats, pane);
+      expect([what, told.status, told.background ?? false]).toEqual([what, claude.works || counts ? "working" : status, !claude.works && counts]);
     }
     if (!isOpen) return;
     const { tasks } = await chats.work("p");
