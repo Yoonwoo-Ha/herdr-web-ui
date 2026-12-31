@@ -22,6 +22,8 @@ jobs:
     # the release's run: GitHub-hosted whatever the runner variables say, and no shared cache (scripts/privileged-jobs-workflow.test.ts)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      store_notes: ${{ steps.stores.outputs.store_notes }}
     steps:
       - name: Require main
         env:
@@ -44,6 +46,11 @@ jobs:
             echo 'This version already has a tag; choose a new version.' >&2
             exit 1
           fi
+      - name: Write what the stores say is new
+        id: stores
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: bun scripts/release-notes.ts "$RELEASE_VERSION" --stores >> "$GITHUB_OUTPUT"
   validate:
     needs: preflight
     uses: ./.github/workflows/release-validate.yml
@@ -736,12 +743,14 @@ jobs:
   # each one's secrets stay in its own environment (ios-release, android-release), and each runs only while its
   # repository variable is on (docs/development.md#releasing).
   ios-store:
-    needs: shell-attach
+    needs: [preflight, shell-attach]
     if: vars.STORE_RELEASE_IOS == 'on'
     uses: ./.github/workflows/ios-testflight.yml
     with:
       tag: v${{ inputs.version }}
       submit_for_review: true
+      release_notes: ${{ fromJSON(needs.preflight.outputs.store_notes).en }}
+      release_notes_ko: ${{ fromJSON(needs.preflight.outputs.store_notes).ko }}
     secrets:
       IOS_ASC_KEY_P8: ${{ secrets.IOS_ASC_KEY_P8 }}
       IOS_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
@@ -751,12 +760,14 @@ jobs:
     permissions:
       contents: read
   android-store:
-    needs: shell-attach
+    needs: [preflight, shell-attach]
     if: vars.STORE_RELEASE_ANDROID == 'on'
     uses: ./.github/workflows/android-play.yml
     with:
       tag: v${{ inputs.version }}
       track: production
+      release_notes: ${{ fromJSON(needs.preflight.outputs.store_notes).en }}
+      release_notes_ko: ${{ fromJSON(needs.preflight.outputs.store_notes).ko }}
     secrets:
       ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
       ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}

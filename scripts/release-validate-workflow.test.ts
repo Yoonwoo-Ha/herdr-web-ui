@@ -246,16 +246,18 @@ describe("release.yml", () => {
   });
 
   test("calls both store workflows for the tag once its shell is attached, each behind its own switch, with allowlisted environment secrets and no write token", () => {
+    // what the preflight took from the release's summaries, before anything was published (scripts/release-notes.ts)
+    const notes = { release_notes: "${{ fromJSON(needs.preflight.outputs.store_notes).en }}", release_notes_ko: "${{ fromJSON(needs.preflight.outputs.store_notes).ko }}" };
     const stores = Object.keys(release.jobs).filter((id) => /\/(?:ios-testflight|android-play)\.yml$/.test(release.jobs[id]!.uses ?? "")).map((id) => [id, job(release, id)] as const);
     expect(stores.map(([id, candidate]) => [id, candidate.uses, candidate.needs, candidate.if, candidate.with, candidate.secrets, candidate.permissions])).toEqual([
-      ["ios-store", "./.github/workflows/ios-testflight.yml", "shell-attach", "vars.STORE_RELEASE_IOS == 'on'", { tag: "v${{ inputs.version }}", submit_for_review: true }, {
+      ["ios-store", "./.github/workflows/ios-testflight.yml", ["preflight", "shell-attach"], "vars.STORE_RELEASE_IOS == 'on'", { tag: "v${{ inputs.version }}", submit_for_review: true, ...notes }, {
         IOS_ASC_KEY_P8: "${{ secrets.IOS_ASC_KEY_P8 }}",
         IOS_ASC_KEY_ID: "${{ secrets.IOS_ASC_KEY_ID }}",
         IOS_ASC_ISSUER_ID: "${{ secrets.IOS_ASC_ISSUER_ID }}",
         IOS_DIST_CERT_P12: "${{ secrets.IOS_DIST_CERT_P12 }}",
         IOS_DIST_CERT_P12_PASSWORD: "${{ secrets.IOS_DIST_CERT_P12_PASSWORD }}",
       }, { contents: "read" }],
-      ["android-store", "./.github/workflows/android-play.yml", "shell-attach", "vars.STORE_RELEASE_ANDROID == 'on'", { tag: "v${{ inputs.version }}", track: "production" }, {
+      ["android-store", "./.github/workflows/android-play.yml", ["preflight", "shell-attach"], "vars.STORE_RELEASE_ANDROID == 'on'", { tag: "v${{ inputs.version }}", track: "production", ...notes }, {
         ANDROID_UPLOAD_KEYSTORE: "${{ secrets.ANDROID_UPLOAD_KEYSTORE }}",
         ANDROID_UPLOAD_STORE_PASSWORD: "${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}",
         ANDROID_UPLOAD_KEY_ALIAS: "${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}",
