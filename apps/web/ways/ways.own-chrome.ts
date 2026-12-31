@@ -563,6 +563,8 @@ export const OWN_CHROME_WAYS: Ways = {
     over();
     await gone(line);
     await page.setViewportSize({ width: 700, height: 900 });
+    // the page is drawn narrow a moment later, and until then it has room for that
+    await gone(agents);
     works(pc);
     await see(line.getByRole("link", { name: "Show it" }));
     equal(new URL(page.url()).pathname, "/pane/pay");

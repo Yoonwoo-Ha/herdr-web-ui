@@ -12022,7 +12022,8 @@ export const WAYS: Ways = {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await Bun.sleep(500);
     equal(pc.sent.get(log), times);
-    await page.getByText("Load again", { exact: true }).tap();
+    // the page has much to draw, and a sheet takes no tap in the first half second after it is seen
+    await tap(page.getByText("Load again", { exact: true }));
     await until(() => pc.sent.get(log) === times + 1);
     // nobody knows how many lines it has
     await open(`/pane/pay/file/${encodeURIComponent(`${log}#L199999`)}`);
@@ -21303,12 +21304,15 @@ async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; anew
     const add = at.addEventListener;
     at.addEventListener = function (kind, does, ...rest) { return add.call(this, kind, kind === type && typeof does === "function" ? (event) => { if (globalThis.deaf !== true && globalThis.deaf !== type && !(globalThis.deaf && /draft-words/.test(event.key))) does(event); } : does, ...rest); };
   }`);
+  let times = 0;
+  // its box may stand there from what this device has kept: with the first word of its PC it looks at all drafts again, and one that was sent meanwhile is gone by then
+  const hears = async (): Promise<void> => { const title = `Beside it ${times += 1}`; pc.change("pay", { title }); await see(other.getByRole("heading", { level: 1, name: title })); await see(box(other)); };
   await other.goto(page.url());
-  await see(box(other));
+  await hears();
   return {
     other,
     // until its box is there it hears nothing of a file that is chosen in the first one
-    anew: async () => { await other.reload(); await see(box(other)); },
+    anew: async () => { await other.reload(); await hears(); },
     sends: (on) => on.getByRole("button", { name: "Send", exact: true }).tap(),
     both: async (text, files = 0, deaf = true) => {
       await box(page).fill(text);

@@ -2426,6 +2426,8 @@ export const MENU_WAYS: Ways = {
     const hatch = row(page, "pc", "/pc/hatch|"), went: string[] = [];
     await open("/pane/count/terminal");
     await see(hatch);
+    // the page notes what is looked at a moment after it stands there, and that is where it goes later
+    await until(() => page.evaluate<boolean>(`(localStorage.getItem("ovis:next-viewed") ?? "").includes("|count")`));
     await open("/pc/hatch/pane/copy/terminal");
     page.on("framenavigated", (frame) => { went.push(new URL(frame.url()).pathname); });
     await removes(page, hatch);
