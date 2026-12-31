@@ -409,6 +409,7 @@ export class Talk {
       if (!await this.#isKnown(given.run, access)) return { result: "refused", why: "failed" };
       if (this.#isAnother(given.run)) return { result: "refused", why: "conversation" };
       let before = await this.#look(pane);
+      const replyTo = before?.replyTo;
       const past = before && behind ? await this.#past(pane, before, given, behind) : "goes";
       if (typeof past === "object" && "result" in past) return past;
       const anew = past === "goes" ? undefined : past.into;
@@ -461,6 +462,8 @@ export class Talk {
         return key ? { told, words, command, key, hasRow } : "working";
       };
       if (!before) return { result: "refused", why: "no_agent" };
+      // The key chosen here is valid only for the question we saw before looking up the conversation.
+      if (before.replyTo !== replyTo) return { result: "refused", why: "question" };
       // what is there gives way only to what can go
       const was = before, isGiven = Boolean(said()) && this.#givesWay(pane, was, given), found = await goes(was);
       if (isGiven && typeof found === "string") return { result: "refused", why: found };
@@ -473,7 +476,7 @@ export class Talk {
         before = await this.#still(pane, before);
         if (!before || (before.state.status === "working" && !before.state.background)) return { result: "refused", why: "working" };
       }
-      if (before.question || before.early) return { result: "refused", why: "question" };
+      if (before.question || before.early || before.replyTo !== replyTo) return { result: "refused", why: "question" };
       const { state, agent } = before, held = line(before);
       if (held === "draft") {
         const draft = draftIn(before);
@@ -523,7 +526,7 @@ export class Talk {
       const isAlone = async (): Promise<boolean> => standAlone(agent, await this.runtime.history(pane, STORED_LINES).catch(() => ""), words, paths) ?? ++doubts > DOUBTS;
       const wait = held === undefined ? PASTE_MS : agent?.entersAfter, keys = process.platform === "win32" && !this.runtime.elsewhere ? agent?.asKeys : undefined;
       if (wait) await Bun.sleep(wait);
-      const ready = (now: Look | null): boolean => now !== null && now.agent === agent && !now.question && !now.early && stands(now);
+      const ready = (now: Look | null): boolean => now !== null && now.agent === agent && now.replyTo === replyTo && !now.question && !now.early && stands(now);
       // A retry would paste twice where the program cannot tell us that its line still holds the first paste.
       const stopped = async (now: Look | null): Promise<Result> => {
         const restore = held !== undefined && now?.agent === agent && !this.#isAnother(given.run) &&
@@ -609,7 +612,8 @@ export class Talk {
   }
 
   /** The key that sends what stands in the line: while the agent works one that keeps it for after that, where it has such; undefined where none can be pressed. */
-  async #sendsBy(pane: string, { state, agent }: Look, command: boolean): Promise<string | undefined> {
+  async #sendsBy(pane: string, { state, agent, replyTo }: Look, command: boolean): Promise<string | undefined> {
+    if (replyTo) return "enter";
     const queues = state.status === "working" && !(command && agent?.queuesWords) && agent?.queueKey || "enter";
     if (typeof queues === "string") return queues;
     const knows = async (key: string): Promise<boolean> => await this.runtime.knows?.(pane, key) ?? true;

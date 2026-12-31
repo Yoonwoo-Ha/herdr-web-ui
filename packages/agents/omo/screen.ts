@@ -84,10 +84,9 @@ function cutOn(screen: Screen): { top: boolean; end: boolean } {
   const [end, top] = linesOf(screen).filter((line) => RULE.test(line)).reverse().map((line) => MORE.test(line));
   return { top: top === true, end: end === true };
 }
-/** What stands in its line, as far as it is in sight; null where that is not on the screen, or answers a question that waits above it. */
-export const typed = (screen: Screen): string | null => /^\? Question pending \(/m.test(Bun.stripANSI(screen)) ? null : input(screen) && slot(screen).join("\n").slice(1).trim();
-/** The same, where that is all of it. */
-export const written = (screen: Screen): string | null => Object.values(cutOn(screen)).includes(true) ? null : typed(screen);
+/** Read a pasted reply back too, but never offer to replace an answer somebody has begun at the terminal. */
+export const typed = (screen: Screen): string | null => input(screen) && slot(screen).join("\n").slice(1).trim();
+export const written = (screen: Screen): string | null => Object.values(cutOn(screen)).includes(true) || asides(screen) ? null : typed(screen);
 
 /** OmO's line begins with `❯`. */
 export function input(screen: Screen): "empty" | "draft" | null {
@@ -97,10 +96,26 @@ export function input(screen: Screen): "empty" | "draft" | null {
 
 /** Over its line stands what it asked and goes on without, or ended its turn without. What was said begins a column in, also where it has these words. */
 const PENDING = /^\? (?:Question pending \((\d+) unanswered\)|(\d+) questions pending)(?: ·|$)/;
+/** What is above the box, excluding any lines of the draft itself. */
+function above(screen: Screen): string[] {
+  const lines = linesOf(screen), end = lines.findLastIndex((line) => RULE.test(line));
+  const start = lines.findLastIndex((line, at) => at < end && RULE.test(line));
+  return lines.slice(0, Math.max(start, 0));
+}
 export function asides(screen: Screen): number | null {
   if (input(screen) === null) return null;
-  const [, unanswered, calls] = PENDING.exec(linesOf(screen).findLast((line) => PENDING.test(line)) ?? "") ?? [];
+  const [, unanswered, calls] = PENDING.exec(above(screen).findLast((line) => PENDING.test(line)) ?? "") ?? [];
   return Number(unanswered ?? calls ?? 0);
+}
+
+/** Only the native invitation to type a reply frees a blocked pane. Its countdown can change during a paste. */
+export function replyTo(screen: Screen): string | null {
+  if (input(screen) === null) return null;
+  const lines = above(screen), at = lines.findLastIndex((line) => PENDING.test(line));
+  if (at < 0) return null;
+  const rows = lines.slice(at + 1), hint = rows.findLastIndex((line) => /^enter(?: or | to |$)/.test(line));
+  if (hint < 1 || !/^enter(?: or \S+)? to answer · \/answer · or just type your reply$/.test(joined(rows.slice(hint)))) return null;
+  return [lines[at]!.split(" ·")[0], ...rows.slice(0, hint)].join("\n");
 }
 
 /** The interrupt hint belongs to the rule above the prompt. A memory spinner below it is independent. */

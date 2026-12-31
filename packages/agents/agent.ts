@@ -145,6 +145,8 @@ interface Known {
   activity?(screen: Screen): { working: boolean; count?: number } | null;
   /** How many questions it says on its screen that it goes on without, and that a message answers; null where what covers that, or cuts it off, leaves it open. Where they outlast its turn it has `activity` too. */
   asides?(screen: Screen): number | null;
+  /** The question above the message line that Enter answers directly, so a reply never goes into the follow-up queue. */
+  replyTo?(screen: Screen): string | null;
   /** Whether its terminal counts commands that it left running, by its last lines without colours: they end with it, and nobody waits for them. */
   leaves?(terminal: string): boolean;
   /**

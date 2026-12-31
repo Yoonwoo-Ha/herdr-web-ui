@@ -14,6 +14,8 @@ export interface Look {
   screen: Screen;
   /** The runtime calls it blocked, and its dialog may be drawn at any moment, or has just gone: nothing is typed now. */
   early?: boolean;
+  /** Enter on the message line answers this question while the agent works on. */
+  replyTo?: string;
   /** What it asks; without options and `write` where Ovis cannot read that, with its `screen` for whoever answers by its keys. */
   question: Question | null;
   /** Whose question that is, where an extension of the agent asks it and no dialog on the screen: only this answers it. */
@@ -151,7 +153,8 @@ export class Questions {
       const agent = agentOf(state.agent), form = await this.runtime.form?.(pane, state.agent).catch(() => null);
       if (form) return this.stopped.delete(pane), { state, agent, screen: "", form, question: legibly(this.#question(pane, { ...form, ends: undefined }, form.asked)) };
       let screen = await this.runtime.screen(pane);
-      const shown = agent?.question?.(screen), last = this.#last.get(pane), had = last !== undefined && last.until > 0;
+      const dialog = agent?.question?.(screen), replyTo = !dialog && agent?.replyTo?.(screen);
+      const shown = replyTo ? false : dialog, last = this.#last.get(pane), had = last !== undefined && last.until > 0;
       // no answer to a question in the agent's own words allows anything: for herdr one that reads the same may have it, unless it had one. One that nobody can read may be to allow
       // something, and the next one look the same: herdr calls its agent blocked at both
       const any = this.writing.has(pane) || (this.runtime.kind === "herdr" && last?.id !== undefined && state.status !== "working" && (last.asked.prose === true || (isUnread(last.asked) && !(last.status === "blocked" && state.status === "blocked"))));
@@ -182,16 +185,16 @@ export class Questions {
       const blocked = state.status === "blocked", line = blocked && told !== false && !told && Boolean(agent?.input?.(screen)), early = this.#isEarly(pane, line && !state.otherwise ? state.mark : null);
       const read = told ?? (blocked && !early && !(line && state.otherwise) ? UNREADABLE : null);
       // the shell's own lines under it may hide what it asked from the reader: then the runtime alone tells one that was stopped from one that was answered
-      const wasStopped = this.stopped.has(pane), left = read || had || wasStopped || early ? await this.#hasLeft(pane, state) : false;
+      const wasStopped = this.stopped.has(pane), left = read || replyTo || had || wasStopped || early ? await this.#hasLeft(pane, state) : false;
       if (left) return this.stopped.add(pane), null;
-      if (left === null && (read || wasStopped)) throw new Error(`Nobody can tell what has the terminal of ${pane}`);
+      if (left === null && (read || replyTo || wasStopped)) throw new Error(`Nobody can tell what has the terminal of ${pane}`);
       if (left === false) {
         this.stopped.delete(pane);
         // what comes after a moment without one may be asked anew
         if (!(told && said) && kept) kept.until = 0;
       }
       // it is called blocked also for a question that it goes on without
-      if (!read) return { state: blocked ? { ...state, status: state.otherwise ?? "working" } : known(state, agent, screen), agent, screen, early, question: null };
+      if (!read) return { state: blocked ? { ...state, status: state.otherwise ?? "working" } : known(state, agent, screen), agent, screen, early, question: null, ...replyTo && { replyTo } };
       // where the line for messages is there all the same, a key would go into that: no `screen`
       const { cut, plan, called, alone, elsewhere: _elsewhere, left: _left, writing: _writing, ...drawn } = read, asked = alone ? { ...drawn, options: drawn.options.map((option) => ({ ...option, detail: null })) } : drawn, { command, ...rest } = asked, has = whole && typeof whole.text === "string" ? whole : null;
       // nobody may answer the whole who saw only a part of it, or another whole. A plan is the same one as the terminal draws it, until somebody changes its file
