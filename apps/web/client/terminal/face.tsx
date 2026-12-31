@@ -67,7 +67,7 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
   // what a new agent was started with and nobody has seen it take: it may have ended before. Not every PC tells at once that an agent runs there
   const handed = useHanded(pc, pane), /** Put away here. */ [past, setPast] = useState<number>();
   // counted from the start, which had the words: the PC's word that it has them may come much later
-  const now = useNow(), unheard = pane.agent === null ? sent.find(({ what, state, entry, made }) => what.kind === "message" && what.begun && state === "delivered" && entry === undefined && now - made > GONE_MS) : undefined;
+  const now = useNow(), unheard = pane.agent === null ? sent.find(({ what, state, entry, shown, made }) => what.kind === "message" && what.begun && state === "delivered" && entry === undefined && !shown && now - made > GONE_MS) : undefined;
   const isShown = useShown();
   useViewEnds(`${address}/v1/panes/${encodeURIComponent(id)}`, opened?.request, front && pc.connection === "live" && isShown, (request, written) => {
     // who was brought here for it goes back to what they were at; who came by themselves stays, and who has begun something here

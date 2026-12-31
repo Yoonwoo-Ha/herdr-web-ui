@@ -75,6 +75,12 @@ it("keeps the entry that a message has in the record, whatever somebody says who
   const before = outbox.items()[0]!;
   outbox.recorded(before);
   expect(outbox.items()).toMatchObject([{ state: "missing" }]);
+  // its terminal shows it after all, until a record goes on without it: then that says no more
+  outbox.showed(before);
+  expect(outbox.items()).toMatchObject([{ state: "delivered", shown: true }]);
+  outbox.recorded(before);
+  outbox.showed(before);
+  expect(outbox.items()).toMatchObject([{ state: "missing", shown: true }]);
   outbox.recorded(before, "entry");
   outbox.recorded(before);
   expect(outbox.items()).toMatchObject([{ state: "delivered", entry: "entry" }]);
