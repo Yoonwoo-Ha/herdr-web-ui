@@ -2,6 +2,7 @@ import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { AGENTS, agentOf, mayRun } from "../agents/index.ts";
+import { called, drawn as approval, USUAL } from "../agents/omp/drawn.fixture.ts";
 import { type Drawing, DRAWINGS, drawn, type Held, isKnown, stored, type View } from "../agents/pastes.fixture.ts";
 import { recordings } from "../agents/recordings.ts";
 import { fc } from "../protocol/property.test-helpers.ts";
@@ -310,6 +311,47 @@ it("sends nothing into a dialog or a list that came up in the place of the line,
     const quoted = typeof text === "string" ? text : rows.slice(0, rows.length - text.over).slice(-text.quotes).join("\n") || "Fix it";
     expect(await typedFor(agent.id, quoted, drawn(drawing, view), () => screen)).toEqual(["words"]);
   }), { numRuns: 120, examples: [["claude: one row", SMALL, { quotes: 1, over: 0 }], ["claude: 2.1.354-resume.ansi", SMALL, { quotes: 10, over: 0 }], ["pi: 1.4.0-settings.ansi", SMALL, { quotes: 13, over: 2 }], ["codex: 0.179.0-model.ansi", SMALL, { quotes: 12, over: 0 }], ["grok: 1.0.92-resume.ansi", SMALL, { quotes: 22, over: 0 }]] });
+});
+
+/** Each question that was recorded, by its rows. */
+const asking = new Map(recordings().flatMap(({ agent, file }): [string, { agent: typeof agent; rows: string[] }][] => { const rows = /\.(?:txt|ansi)$/.test(file) ? readFileSync(file, "utf8").trimEnd().split(/\r?\n/) : []; return agent.question?.(rows.join("\n")) ? [[`${agent.id}: ${basename(file)}`, { agent, rows }]] : []; }));
+/** Gemini leaves its line under an approval where somebody has set that, and in a pane this low nothing in sight tells that from what a tool said. */
+const least = (of: string): number => of === "gemini: 0.74.1-approve-drawer.ansi" ? 14 : 3;
+it("types nothing into a question of any agent, however few of its last rows the pane has and whatever the runtime calls it (#8951)", async () => {
+  const lowest = (of: string, rows: number): string => asking.get(of)!.rows.slice(-Math.max(least(of), rows)).join("\n");
+  // each of them at each height of a low pane, and then through the chat at any
+  expect([...asking].flatMap(([of, { agent }]) => Array.from({ length: 22 }, (_, at) => at + 3).filter((rows) => agent.input?.(lowest(of, rows)) !== null).map((rows) => `${of} in ${rows} rows`))).toEqual([]);
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...asking.keys()), fc.integer({ min: 3, max: 60 }), fc.constantFrom("idle", "done", "working", "blocked", "unknown"), message, async (of, rows, status, text) => {
+    const { talk, typed } = pane(asking.get(of)!.agent.id, () => lowest(of, rows), () => ({ status }));
+    await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation: null }));
+    expect(typed).toEqual([]);
+  }), { examples: [["omp: 18.13.2-approval-grants.txt", 13, "working", "Fix it"], ["omp: 19.1.0-form-number.txt", 9, "idle", "Fix it"]] });
+});
+
+const omps = DRAWINGS.filter(({ agent }) => agent === "omp").map(nameOf), tool = fc.oneof(fc.constantFrom("bash", "ast_edit"), fc.stringMatching(/^[a-z_]{20,70}$/).map((name) => `mcp__${name}`));
+/** Keys as somebody may set them in omp: of long names a narrow pane shows no word behind them. */
+const omKey = fc.constantFrom("up", "down", "enter", "escape", "ctrl+enter", "ctrl+q", "y", "tab", "ctrl+shift+alt+pageUp", "ctrl+shift+alt+backspace"), bound = fc.oneof(fc.constant(USUAL), fc.record({ up: omKey, down: omKey, select: omKey, deny: omKey, approve: fc.uniqueArray(omKey, { minLength: 1, maxLength: 3 }) }));
+it("types nothing into an approval of omp's, and no key behind words of ours that stand under it, which would approve: however narrow or low the pane is, however long its name or those words, whatever its keys are and whatever the runtime calls it (#8951)", async () => {
+  // of the box `more` rows are in sight over its lower edge. A letter that a terminal draws wider than omp counts it pushes the side of a row out
+  const asks = fc.record({ tool, columns: fc.integer({ min: 24, max: 140 }), more: fc.oneof(fc.constant(60), fc.nat(9)), session: fc.boolean(), grants: fc.boolean(), isTorn: fc.boolean(), isLate: fc.boolean(), status: fc.constantFrom("idle", "working", "blocked", "unknown"), bound });
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...omps), message, asks, async (of, text, { tool, columns, more, session, grants, isTorn, isLate, status, bound }) => {
+    fc.pre(!mayRun(agentOf("omp"), text) && text.trim() !== "");
+    const drawing = drawingOf(of), signs = of.endsWith("plain signs") ? "ascii" : of.endsWith("Nerd Font") ? "nerd" : "unicode", offers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((at) => [`${text.slice(1)}${at}`, "What is it"] as const);
+    const box = (drafts: boolean): string[] => { const rows = approval({ call: { ...called("bash", ["Command: ls -la"]), tool }, expanded: false, grants, session, bound, signs, pane: columns, at: 0, drafts }).screen.split("\n"), end = rows.findLastIndex((row) => /^(?:╰─+╯|\+-+\+)$/.test(row)); return rows.slice(0, end + 1).map((row, at) => isTorn && at === end - 2 ? row.slice(0, -1) : row); };
+    // omp has its line right under it, without a row between
+    const screen = (over: string[], held?: Held): string => { const under = drawn(drawing, { columns, rows: 60, over: [], offers }, held).trimEnd().split("\n").slice(1); return over.length > 0 ? [...over.slice(-1 - more), ...under].join("\n") : ["", " Hello", "", ...under].join("\n"); };
+    const { talk, typed } = pane("omp", () => { const [first] = typed; return first && "text" in first ? screen(box(true), { paste: first.text }) : screen(isLate ? [] : box(false)); }, () => ({ status }));
+    await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation: null }));
+    expect(typed.map((input) => "key" in input ? input.key : "words")).toEqual(isLate && status !== "blocked" ? ["words"] : []);
+    const omp = agentOf("omp")!, [first] = typed, held = first && "text" in first ? { paste: first.text } : undefined, asks = screen(box(isLate), held), asked = omp.question!(asks) || null;
+    expect([omp.input!(asks), omp.runs!(asks, null)]).toEqual([null, omp.runs!(screen([], held), null)]);
+    // where its name or a word of its keys is in sight the person is told that one waits, and nobody allows one from a card that has not all of its name
+    if (!isTorn && more >= 1 && (/^(?:╭─|\+-) Allow tool: /m.test(asks) || /^[│|] .*(?: choose| deny and send) /m.test(asks))) expect(asked).not.toBeNull();
+    expect([undefined, "", `Allow tool: ${tool}`]).toContain(asked?.text);
+  }), { numRuns: 200, examples: ["omp 18.14.0", "omp 19.4.5 as claude with plain signs"].flatMap((of) => (["idle", "working"] as const).flatMap((status) => ([
+    ["Fix it", { tool: "mcp__github__create_pull_request_review_comment", columns: 46, more: 60, isTorn: false, isLate: false }], ["Fix it", { tool: "bash", columns: 46, more: 1, isTorn: false, isLate: false }], ["Fix it", { tool: "bash", columns: 46, more: 0, isTorn: false, isLate: false }],
+    ["Fix it", { tool: "bash", columns: 46, more: 60, isTorn: true, isLate: false }], [much(40), { tool: "bash", columns: 46, more: 60, isTorn: false, isLate: true }], [`${much(40)}\n${"─".repeat(20)}\nFix it`, { tool: "bash", columns: 46, more: 60, isTorn: false, isLate: true }], ["/compact", { tool: "bash", columns: 60, more: 60, isTorn: false, isLate: true }],
+  ] as const).map(([text, now]) => [of, text, { ...now, session: true, grants: false, status, bound: USUAL }] as [string, string, typeof now & { session: boolean; grants: boolean; status: typeof status; bound: typeof USUAL }]))) });
 });
 
 it("gives Codex on Windows one Enter, once all words are there and it takes an Enter for one, however long they are and however slowly they come (#7501)", async () => {

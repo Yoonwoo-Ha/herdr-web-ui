@@ -12,4 +12,6 @@ export const omp: Agent = {
   names: behindAt, shell: UNSEEN, question, press, input, typed, unsaid, commands, queueKey: "ctrl+q", queued, suggestion, runs, records,
   // "π > <name>" at rest, a turning sign in place of the ">" at work, and the folder for want of a name
   topic: (title) => /^π(?::| \S) (.+)$/.exec(title)?.[1] ?? null,
+  // its line is always in sight, with four rows over it at least. Where it is not read as one something else has the keys, and words that fill the rest of the screen may stand under an approval
+  pasted: () => false,
 };

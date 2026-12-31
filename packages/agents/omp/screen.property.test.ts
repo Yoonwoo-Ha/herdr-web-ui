@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fc } from "../../protocol/property.test-helpers.ts";
 import { agentOf } from "../index.ts";
 import { UNREADABLE } from "../screen.ts";
@@ -20,6 +22,13 @@ const call: fc.Arbitrary<Call> = fc.oneof(
     const one = called("ast_edit", [`Pattern: ${from}`, `Replacement: ${to}`, ...ops > 1 ? [`+${ops - 1} more op${ops === 2 ? "" : "s"}`] : [], "Paths: src/**/*.ts"]);
     return { ...one, isWhole: one.isWhole && ops === 1 };
   }),
+  // of several helpers it names the first alone, in the full form as well
+  fc.tuple(word, script, fc.integer({ min: 1, max: 4 })).map(([name, task, all]) => {
+    const one = called("task", [`Batch agents: task ×${all}`, `Name: ${name}`, "Agent: task", `Task:\n${task}`, ...all > 1 ? [`+${all - 1} more task${all === 2 ? "" : "s"}`] : []]);
+    return { ...one, isWhole: one.isWhole && all === 1 };
+  }),
+  // 18.10 only counts the lines. It had no answers to choose from yet
+  fc.tuple(fc.constantFrom("bash", "write"), script).map(([tool, text]) => called(tool, tool === "bash" ? [`Command: ${text}`] : ["Path: src/shop.ts", `Content:\n${text}`], "18.10")),
   // since 19 the parts of one command are rows of their own, of which the short form has six
   fc.array(fc.tuple(fc.boolean(), word), { minLength: 2, maxLength: 11 }).map((parts): Call => {
     const all = parts.map(([isAllowed, one]) => isAllowed ? `  ✓ npm run ${one} (allowed: npm run *)` : `  ? rm -r ${one} (requires approval)`), asked = all.findIndex((row) => row.startsWith("  ?"));
@@ -32,11 +41,14 @@ const call: fc.Arbitrary<Call> = fc.oneof(
 const stands = (bound: fc.Arbitrary<Bound>, pane = fc.integer({ min: 56, max: 300 })): fc.Arbitrary<Stands> =>
   fc.record({ call, expanded: fc.boolean(), grants: fc.boolean(), session: fc.boolean(), bound, signs: preset, pane, at: fc.constant(0) }).map((now) => ({ ...now, at: choicesOf(now).indexOf("once") }));
 
-test("omp's approval card has each line of what it is to do, or says that omp left something out (#2106)", () => {
+test("omp's approval card has each line of what it is to do, or says that omp left something out (#2106, #8951)", () => {
   fc.assert(fc.property(stands(fc.constant(USUAL)), (now) => {
     const { screen, isWhole } = drawn(now), asked = omp.question!(screen) || null, { call, expanded } = now;
     // what it shows of a call may be less than that is, also where nothing says so
     expect([asked?.options.at(-1)?.label, asked?.called?.tool]).toEqual(["Deny", call.tool]);
+    // what is looked up in the record is of the call. Only 18.10 counts lines in their place, whose dialog had no answers yet
+    const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "");
+    if (!call.rows.some((row) => / in the tool call$/.test(row))) expect(asked!.called!.part.split("\n").filter((row) => !letters(call.full).includes(letters(row)))).toEqual([]);
     if (!isWhole) expect(asked!.cut).toBe(true);
     // a command may have dots of its own, which nobody can tell from those
     else if (!call.full.includes("…")) {
@@ -45,6 +57,8 @@ test("omp's approval card has each line of what it is to do, or says that omp le
     }
   }), { examples: [
     [{ call: { ...called("ast_edit", ["Pattern: oldApi($A)", "Replacement: newApi($A)", "+2 more ops", "Paths: src/**/*.ts"]), isWhole: false }, expanded: false, grants: false, session: false, bound: USUAL, signs: "unicode", pane: 120, at: 0 }],
+    [{ call: { ...called("task", ["Batch agents: task ×3", "Name: login", "Agent: task", "Task:\nFix the login", "+2 more tasks"]), isWhole: false }, expanded: false, grants: false, session: false, bound: USUAL, signs: "unicode", pane: 120, at: 0 }],
+    [{ call: called("write", ["Path: src/shop.ts", `Content:\n${"x\n".repeat(39)}x`], "18.10"), expanded: false, grants: false, session: false, bound: USUAL, signs: "unicode", pane: 120, at: 0 }],
     [{ call: called("bash", [`Command: ${elided(`echo ${"a-word ".repeat(303)}`.trimEnd())}`]), expanded: true, grants: false, session: true, bound: USUAL, signs: "unicode", pane: 290, at: 0 }],
   ] });
 });
@@ -77,6 +91,15 @@ test("whatever keys omp was given, an answer on its approval card does what it s
     expect([wanted, ...isUsual || screen.includes(" deny") ? [] : ["deny"]]).toContain(took!);
   }), { examples: ([[{ approve: ["enter"] }, 119], [{ approve: ["ctrl+enter", "enter"] }, 36], [{ up: "y", select: "y" }, 119]] as const).map(([own, pane]): [[Stands, number, number]] =>
     [[{ call: called("bash", ["Command: ls -la"]), expanded: false, grants: false, session: true, bound: { ...USUAL, ...own }, signs: "unicode", pane, at: 0 }, 0, 2]]) });
+});
+
+test("in a pane so low that only the end of a dialog of omp's is in sight its line is not free, and under a question that was answered it is (#8951)", () => {
+  const all = [join(import.meta.dir, "recordings"), join(import.meta.dir, "../../../apps/host/fixtures")].flatMap((folder) => readdirSync(folder).filter((name) => /\.(?:txt|ansi)$/.test(name) && (/^omp-/.test(name) || folder.endsWith("recordings"))).map((name) => [name, readFileSync(join(folder, name), "utf8").trimEnd().split(/\r?\n/)] as const));
+  const boxes = all.flatMap(([name, rows]) => { const end = rows.findLastIndex((row) => /^(?:╰─+╯|\+-+\+)$/.test(Bun.stripANSI(row).trimEnd())); return end < 0 ? [] : [{ name, rows, end }, { name: `${name}, bare`, rows: rows.map((row, at) => at > end ? row.replace(/(?<=^\ue0b6? )[❓\uf059?] \d+s \S /u, "") : row), end }]; });
+  // as long as something of it is in sight that can be chosen, or a key for that, and in omp 19 as long as the status says that a form waits, which two of its presets leave out. An answered one has none of these
+  const last = ({ rows, end }: { rows: readonly string[]; end: number }): number => rows.findLastIndex((row, at) => (at < end ? /^[│|] (?:[❯>\uf054] \S| {2}Submit +[│|]$|.*(?:⎋|\bEsc\b|\u{f12b7}|\S (?:choose|approve|deny)\b))/iu : /^\ue0b6? [❓\uf059?] \d+s /u).test(Bun.stripANSI(row).trimEnd()));
+  expect(boxes.filter((box) => last(box) >= 0).length).toBeGreaterThan(180);
+  for (const box of boxes) for (let from = 0; from <= (last(box) < 0 ? box.end : last(box)); from++) expect([box.name, from, omp.input!(box.rows.slice(from).join("\n"))]).toEqual([box.name, from, omp.input!(box.rows.join("\n"))]);
 });
 
 test("a time that runs on in the title of omp's approval makes no other question of it (#2106)", () => {

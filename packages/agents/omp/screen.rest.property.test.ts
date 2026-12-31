@@ -11,9 +11,9 @@ const rows = (words: string, columns: number): string[] => words.split(" ").redu
 
 /**
  * What stands in its line, a row each. `hint`: how its colour for hints is told a terminal. `docked`: how full the conversation is stands at the right, behind its `name`,
- * as in all presets of the status but the usual one; claude and rule have that side on the rule over the line. `full`: how full that is. `whose`: a helper that somebody looks at.
+ * as in all presets of the status but the usual one; claude and rule have that side on the rule over the line. `full`: how full that is. `whose`: a helper that somebody looks at. `waits`: for how long a form of omp 19 has waited, behind the name of a profile.
  */
-interface Line { rows: readonly string[]; columns: number; hint?: string; docked?: boolean; full?: Full; whose?: string; name?: string }
+interface Line { rows: readonly string[]; columns: number; hint?: string; docked?: boolean; full?: Full; whose?: string; name?: string; waits?: string }
 /** Of a window of so many tokens; no percent is known of a conversation yet that omp has just opened. */
 interface Full { percent: number | null; window: number; compacted?: number }
 const FULL: Full = { percent: 5.8, window: 131_072 };
@@ -39,7 +39,7 @@ function gauge({ percent, window, compacted }: Full, width: number): string {
   if (used && at !== undefined) cells.splice(at, used.length, ...used.split(""));
   return cells.join("");
 }
-const own = ({ hint, whose }: Line): string => whose !== undefined ? `👻 ${whose}` : hint === undefined ? "π" : `${hint}π\x1b[0m`;
+const own = ({ hint, whose, waits }: Line): string => waits !== undefined ? `❓${waits}` : whose !== undefined ? `👻 ${whose}` : hint === undefined ? "π" : `${hint}π\x1b[0m`;
 const left = (line: Line): string => ` ${own(line)} · ⬢ stub · 📁 ~/proj${line.docked ? "" : ` · ${chip(line)}`}`, rule = ({ columns }: Line): string => "─".repeat(columns);
 const status = (line: Line): string => { const own = left(line), right = side(line, " · ", line.columns - Bun.stringWidth(own) - 4); return right ? `${own}${" ".repeat(line.columns - Bun.stringWidth(own + right) - 1)}${right}` : own; };
 const top = (line: Line): string => { const right = side(line, " · ", line.columns - 8); return right ? `${"─".repeat(line.columns - Bun.stringWidth(right) - 4)} ${right} ─` : rule(line); }, gutter = ({ rows: [first = "", ...more] }: Line, sign: string): string[] => [`${sign} ${first}`, ...more.map((row) => `${" ".repeat(sign.length + 1)}${row}`)];
@@ -62,8 +62,8 @@ const SHAPES: Readonly<Record<string, (line: Line) => string[]>> = {
 };
 const shape = fc.constantFrom(...Object.keys(SHAPES));
 /** What it draws in place of these signs, by the setting `symbolPreset`: those of a Nerd Font, with a round end before a band, or plain ones for the frame of a box, the rules and all in the status, by which a later one parts that as well. The signs before a line are ever the same. */
-const PLAIN = { "─": "-", "│": "|", "╭": "+", "╮": "+", "╰": "+", "╯": "+", "╎": ":", "┃": "|", "▶": ">", "◀": "<", "◫": "ctx:", "⟲": "[A]", "π": "pi", "⬢": "[M]", "📁": "[D]", "👻": "@" };
-const SIGNS: Readonly<Record<string, Readonly<Record<string, string>>>> = { usual: {}, nerd: { "╎": "\u{f055d}", "┃": "\u{f0068}", "▶": "\ue0b0", "◀": "\ue0b2", "◫": "\ue70f", "⟲": "\u{f0068}", "⬢": "\uec19", "📁": "\uf115", "👻": "\u{f02a0}", "π": "\u{f0d57}" }, plain: PLAIN, later: { ...PLAIN, "·": "-" } };
+const PLAIN = { "─": "-", "│": "|", "╭": "+", "╮": "+", "╰": "+", "╯": "+", "╎": ":", "┃": "|", "▶": ">", "◀": "<", "◫": "ctx:", "⟲": "[A]", "π": "pi", "⬢": "[M]", "📁": "[D]", "👻": "@", "❓": "?" };
+const SIGNS: Readonly<Record<string, Readonly<Record<string, string>>>> = { usual: {}, nerd: { "╎": "\u{f055d}", "┃": "\u{f0068}", "▶": "\ue0b0", "◀": "\ue0b2", "◫": "\ue70f", "⟲": "\u{f0068}", "⬢": "\uec19", "📁": "\uf115", "👻": "\u{f02a0}", "π": "\u{f0d57}", "❓": "\uf059" }, plain: PLAIN, later: { ...PLAIN, "·": "-" } };
 const signs = fc.constantFrom(...Object.keys(SIGNS));
 const drawn = (shape: string, line: Line, signs = "usual"): string[] => SHAPES[shape]!(line).map((row, at) => (shape !== "band" ? row.replace(/./gu, (sign) => SIGNS[signs]![sign] ?? sign) : at > 0 ? row : `${signs === "nerd" ? "\ue0b6" : ""}${row.replace(/./gu, (sign) => SIGNS[signs]![sign] ?? sign)}`).trimEnd());
 
@@ -173,7 +173,7 @@ test("how full an omp is, its chat says as its status does, in each shape of its
   expect(["18.14.0-start.ansi", "18.8.7-context.ansi", "19.4.5-queued.ansi", "19.4.5-commands-drawn.txt"].map((name) => real(`recordings/${name}`))).toEqual([of(8, 100_000), of(1, 1_000_000), of(21, 200_000), of(1, 100_000)]);
 });
 
-test("a message goes to an omp in each shape of its line, drawn with any signs and however full it is, also where nobody knows that, and none over what somebody has typed there (#8914)", () => {
+test("a message goes to an omp in each shape of its line, drawn with any signs and however full it is, also where nobody knows that, and none over what somebody has typed there, or while a form of it waits (#8914, #8951)", () => {
   // the plain ones are drawn as the real ones are, from under a dialog
   const under = (name: string): string[] => { const rows = readFileSync(new URL(`../../../apps/host/fixtures/omp-approval-18.13.2-shape-${name}.txt`, import.meta.url), "utf8").trimEnd().split("\n").map((row) => row.trimEnd()); return rows.slice(rows.findLastIndex((row, at) => at < rows.length - 1 && /^\+-{8,}\+$/.test(row)) + 1); };
   const bones = (rows: readonly string[]): string[] => rows.map((row) => row.replace(/\[[A-Z]\].*?(?= (?:>|ctx:)|$)/, "…").replace(/^( ?)pi [>·] /, "$1").replace(/-+/g, "-").replace(/ {2,}/g, " ").trimEnd());
@@ -190,6 +190,12 @@ test("a message goes to an omp in each shape of its line, drawn with any signs a
     // what omp proposes to say there, in the faint colour of its sign, nobody has typed
     const hint = "\x1b[38;2;141;148;163m";
     expect(input(inSigns({ ...line, hint, rows: [`${hint}open the PR\x1b[0m`] }))).toBe("empty");
+    // a box of omp's that asks nothing may stand right over it, and one that asked further up
+    const box = (name: string): string[] => [`╭─ ${name} ───╮`, `│ ${"Fix the cart".padEnd(name.length + 4)} │`, `╰${"─".repeat(name.length + 6)}╯`].map((row) => row.replace(/./gu, (sign) => SIGNS[signs]?.[sign] ?? sign));
+    expect(input([...box("Session so far"), ...rows])).toBe(input(rows));
+    expect(input([...box("Allow tool: bash"), "", ...Array.from({ length: 9 }, () => " It ran."), "", ...rows])).toBe(input(rows));
+    // one that is over what is in sight, or hidden, has the keys too
+    for (const waits of [" 3s", "-work 12m", " 1h"]) expect([waits, input(inSigns({ ...line, waits }))]).toEqual([waits, null]);
   }), { examples: [
     ["box", 119, [], false, "plain", FULL, undefined], ["claude", 119, [], true, "plain", FULL, undefined], ["pi", 119, ["fix the cart"], false, "plain", FULL, undefined], ["field", 119, ["", "fix the cart"], false, "usual", FULL, undefined], ["rail", 119, ["", `${" ".repeat(10)}fix the cart`], false, "usual", FULL, undefined],
     ["claude", 119, [], false, "bare", FULL, undefined], ["claude", 119, [], true, "bare", FULL, undefined],
