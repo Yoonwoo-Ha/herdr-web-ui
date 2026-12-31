@@ -2403,6 +2403,29 @@ export const MENU_WAYS: Ways = {
     equal(await page.evaluate("localStorage.getItem('ovis:next-last')"), null);
   } },
 
+  "the list of a phone stays a drawer as the worktree behind it is deleted, and what was looked at before that is under it (#8950)": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    withTrees(pc);
+    const list = page.locator(".list"), path = (): string => new URL(page.url()).pathname, width = async (): Promise<number> => (await list.boundingBox())?.width ?? 0, all = page.viewportSize()!.width;
+    await open("/pane/pay");
+    await see(page.locator("a.back").first());
+    await open("/pane/refund");
+    await tap(page.locator("a.back").first());
+    await until(async () => await list.isVisible() && await width() > 0);
+    ok(await width() < all);
+    await tap(list.getByRole("button", { name: /^Actions for 환불 화면/ }).first());
+    await tap(page.getByRole("dialog").getByRole("button", { name: "Delete worktree checkout…", exact: true }));
+    await tap(asks(page).getByRole("button", { name: "Delete", exact: true }));
+    await gone(asks(page));
+    await gone(list.getByText("환불 화면"));
+    equal(path(), "/");
+    await Bun.sleep(300);
+    ok(await width() < all, `The list takes ${await width()} of ${all} px`);
+    await page.touchscreen.tap(all - 10, 500);
+    await until(() => path().startsWith("/pane/pay"));
+    await gone(list);
+  } },
+
   "a PC that is removed on a phone takes the pane behind the list with it, also from who has closed the list": { ...PC, size: { width: 390, height: 800 }, async walk({ page, pc, open }) {
     const hatch = row(page, "pc", "/pc/hatch|"), desk = pc.entities.get("pc") as Pc;
     for (const closes of [false, true]) {
