@@ -1,7 +1,7 @@
 {
   "initialJs": {
-    "comment": "The client's entry chunk and every chunk it imports statically, from dist/next/.vite/manifest.json after `bun --bun vite build apps/web/client --config apps/web/bridge/vite.config.ts --manifest` (scripts/size-budgets.ts web); gzip is node:zlib's default level, file by file. Measured 2026-12-28 as the earlier client went: 504330 raw, 168070 gzip bytes. Each limit is that plus 5%, rounded up. gzip raised from 176474 on 2026-12-30: 36 bytes were left of it, and the size moves by about 30 with the names of the chunks alone. raw raised from 529547 on 2026-12-31: the choice for the + of the tabs (#3256) and links to sessions (#8249) went over what was left of it.",
-    "rawBytes": 532000,
-    "gzipBytes": 177500
+    "comment": "The client's entry chunk and every chunk it imports statically, from dist/next/.vite/manifest.json after `bun --bun vite build apps/web/client --config apps/web/bridge/vite.config.ts --manifest` (scripts/size-budgets.ts web); gzip is node:zlib's default level, file by file. Measured 2026-12-31: 529383 raw, 177056 gzip bytes. Each limit is that plus 10%, rounded down: with 5% the limits were full within two days, and small changes went over them. They are there to catch a library that slipped in.",
+    "rawBytes": 582000,
+    "gzipBytes": 194500
   }
 }

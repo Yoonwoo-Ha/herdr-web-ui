@@ -31,10 +31,10 @@ const NOISE = /access control checks|ResizeObserver loop/;
 const LEFT = "Cache API operation failed: Context is stopped";
 /**
  * So many bytes (gzip) may come before the page shows anything: the page, what it starts with, and its style. What only
- * some screens need is fetched later (apps/web/client/later.ts). About 163,000 on 26 December 2026, a seventh of the earlier
- * app. The limit is there to catch a library that slipped in, not to weigh each line.
+ * some screens need is fetched later (apps/web/client/later.ts). 199,630 on 31 December 2026, and the limit is
+ * that plus 10%, rounded down. It is there to catch a library that slipped in, not to weigh each line.
  */
-const FIRST_LOAD_MOST = 200_000;
+const FIRST_LOAD_MOST = 219_500;
 async function firstLoad(): Promise<number> {
   const page = await Bun.file(join(DIST, "next/index.html")).text();
   const sizes = (links: RegExp): Promise<number[]> => Promise.all([...page.matchAll(links)].map(async ([, path]) => gzipSync(await Bun.file(join(DIST, path!)).bytes()).length));
