@@ -667,7 +667,7 @@ const WAYS: Way[] = [
     same("Where it works", one.folder, join(ovis.home, "ovis-collie-work/홈페이지"));
     // by then the runtime knows its conversation, and a look has come after that
     step("the other agent is at work"); const hands = page.getByRole("region", { name: "맡긴 일" });
-    await see(hands.getByRole("link", { name: /홈페이지.*일하는 중/ }), "the work and how it stands");
+    await see(hands.getByRole("link", { name: /홈페이지.*작업 중/ }), "the work and how it stands");
     if (SHOTS) for (const [size, width, height] of [["pc", 1280, 800], ["phone", 390, 844]] as const) { await page.setViewportSize({ width, height }); await Bun.sleep(500); await page.screenshot({ path: join(SHOTS, `17-works-${size}.png`) }); }
     await page.setViewportSize({ width: 390, height: 844 });
     await until(async () => { const [row, below] = await Promise.all([hands.boundingBox(), page.locator(".composer").last().boundingBox()]); return row && below && row.y + row.height <= below.y + 1; }, "on a phone the work stands clear of the message box");
@@ -717,7 +717,7 @@ const WAYS: Way[] = [
     await (await asked(walk, "가게 홈페이지 초안을 두 개 만들어 줘"))(YES);
     await see(words(page, /맡긴 결과는 이것입니다: 홈페이지 has begun/), "that it has begun", 40_000);
     await until(() => heard().some(({ hired }) => hired !== undefined), "the other agent has its work");
-    await see(page.getByRole("region", { name: "맡긴 일" }).getByRole("link", { name: /홈페이지.*일하는 중/ }), "the work and how it stands");
+    await see(page.getByRole("region", { name: "맡긴 일" }).getByRole("link", { name: /홈페이지.*작업 중/ }), "the work and how it stands");
     step("the runtime is started anew"); await ovis.runtimeAnew();
     await until(() => news().length > 0, "the news comes to Collie", 60_000);
     if (!news()[0]!.heard!.includes("is gone: the terminals of this PC were started anew")) throw new Error(`Another news: ${news()[0]!.heard}`);

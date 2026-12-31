@@ -1,9 +1,8 @@
 import type { AlertDevice, AlertKey } from "../../../packages/wire/v1.ts";
 import { within } from "./outbox.ts";
 import { recall, remember } from "./remember.ts";
-import { alertsOf, alertsOff, refresh, setAlerts, settings, touch } from "./settings.ts";
+import { alertsOf, alertsOff, refresh, setAlerts, settings, speaks, touch } from "./settings.ts";
 import { alerts, fetch, PAGE, SERVED, troubled } from "./way.ts";
-import { language } from "./words.ts";
 import { worker } from "./worker.ts";
 
 /** They could not be turned on when somebody last wanted that: "failed", or "push" where the browser made no address for them. Of each PC by itself, where one address has the pages of several. */
@@ -90,7 +89,7 @@ async function subscribe(): Promise<boolean> {
     // what the browser or the PC refuses is known from now on, also where somebody turned them on long ago
     subscription ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch((error: unknown) => { remember(FAILED, "push"); throw error; });
     const { endpoint, keys } = subscription.toJSON();
-    const device = { endpoint: endpoint!, keys: { p256dh: keys!["p256dh"]!, auth: keys!["auth"]! }, language, wishes: wishes(), ...TAKES_BACK ? { over: true } : {}, ...touch ? {} : { pages: true } } satisfies AlertDevice;
+    const device = { endpoint: endpoint!, keys: { p256dh: keys!["p256dh"]!, auth: keys!["auth"]! }, language: speaks(), wishes: wishes(), ...TAKES_BACK ? { over: true } : {}, ...touch ? {} : { pages: true } } satisfies AlertDevice;
     const { ok, status } = await fetch(where(), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(device), signal: within(READY_MS) });
     if (ok) {
       remember(FAILED, null);

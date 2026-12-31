@@ -75,7 +75,7 @@ export function StatusSign({ status, failed, background, backgroundCount, pill }
   if (status === "idle" && !failed && backgroundCount) { status = "working"; background = true; }
   if (signs === "dots" || signs === "symbols") {
     const stands: Stands = failed ? "failed" : status === "working" && background ? "background" : status;
-    const says = stands === "idle" || stands === "unknown" ? null : stands === "failed" ? t.stopped : stands === "blocked" ? t.question : t[stands];
+    const says = stands === "idle" || stands === "unknown" ? null : stands === "failed" ? t.stopped : stands === "blocked" ? t.question : stands === "background" ? t.background : t.groups[stands];
     return <i className={`w-3 flex-none text-center font-mono text-sm/none font-semibold not-italic ${INKS[stands]}`} {...says === null ? { "aria-hidden": true } : { role: "img", "aria-label": says }}>{GLYPHS[signs][stands]}</i>;
   }
   // the ring of one that works is ours, and what nobody knows has none
@@ -83,14 +83,14 @@ export function StatusSign({ status, failed, background, backgroundCount, pill }
     // 14px in the 12px that a sign has
     case "blocked": return pill ? <i className={`flex h-4.5 flex-none items-center rounded-[5px] ${ALERTS} px-1.5 text-[calc(.65625rem*var(--ui))]/none font-semibold whitespace-nowrap text-blocked not-italic`} role="img" aria-label={t.question}>{t.groups.blocked}</i>
       : <i className={`-m-px grid size-3.5 flex-none place-items-center rounded-xs ${ALERTS} text-[.65625rem]/none font-bold text-blocked not-italic`} role="img" aria-label={t.question}>!</i>;
-    case "done": return <i className="mx-0.5 block size-1.75 flex-none rounded-full bg-behind" role="img" aria-label={t.done} />;
+    case "done": return <i className="mx-0.5 block size-1.75 flex-none rounded-full bg-behind" role="img" aria-label={t.groups.done} />;
     case "idle": return <i className="mx-0.5 block size-1.75 flex-none rounded-full border-[1.5px] border-faint" aria-hidden />;
   }
   if (failed) return <TriangleAlert size={14} className="flex-none text-blocked" role="img" aria-label={t.stopped} />;
   switch (status) {
-    case "working": return <i className={`block flex-none ${background ? "mx-[1.5px] size-2 rounded-full border-2 border-behind" : signs === "earlier" ? "mx-[1.5px] size-2 breathes rounded-full" : "size-2.75 turns"}`} role="img" aria-label={background ? t.background : t.working} />;
+    case "working": return <i className={`block flex-none ${background ? "mx-[1.5px] size-2 rounded-full border-2 border-behind" : signs === "earlier" ? "mx-[1.5px] size-2 breathes rounded-full" : "size-2.75 turns"}`} role="img" aria-label={background ? t.background : t.groups.working} />;
     case "blocked": return <i className="w-2.5 flex-none text-center text-sm/none font-semibold text-blocked not-italic" role="img" aria-label={t.question}>?</i>;
-    case "done": return <Check size={12} strokeWidth={2.5} className="flex-none text-done" role="img" aria-label={t.done} />;
+    case "done": return <Check size={12} strokeWidth={2.5} className="flex-none text-done" role="img" aria-label={t.groups.done} />;
     case "idle": case "unknown": return null;
   }
 }

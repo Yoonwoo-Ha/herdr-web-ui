@@ -4,6 +4,7 @@ import { UPDATE_HEADER } from "../../../packages/wire/preferences.ts";
 import type { Counts, Updates } from "../../../packages/wire/updates.ts";
 import { within } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
+import { inWords } from "./refused.ts";
 import { BTN, BTN_PRIMARY, readError, Row, Toggle, Words } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
 import { useTold } from "./told.ts";
@@ -14,7 +15,7 @@ const LOOK_MS = 15_000, LOOK_CLOSELY_MS = 2_000, DOCS = "https://github.com/ovis
 interface Failed { code: string | null; message: string }
 /** No answer came: whether it was done, the PC alone knows. */
 const LOST: Failed = { code: null, message: t.maybeDone };
-/** Asks the PC for it; answers with what it says, or why it did not do it, by its code and in its words. Without a code, something on the way to the PC answered, and a 504 did not wait for it. */
+/** Asks the PC for it; answers with what it says, or why it did not do it, by its code and in the words of who reads. Without a code, something on the way to the PC answered, and a 504 did not wait for it. */
 const send = <T,>(url: string, body: unknown): Promise<{ said: T; why?: never } | { why: Failed }> => fetch(url, { method: "POST", headers: { "content-type": "application/json", [UPDATE_HEADER]: "1" }, body: JSON.stringify(body), signal: within(LOOK_MS) })
   .then(async (r) => { if (r.ok) return { said: await r.json() as T }; const why = await readError(r, t.notDone); return { why: why.code === null || r.status === 504 ? LOST : why }; }).catch(() => ({ why: LOST }));
 const Out = ({ to, children }: { to: string; children: string }) => <a className="font-medium text-accent hover:underline touch:inline-block touch:py-3" href={`${DOCS}${to}`} target="_blank" rel="noreferrer">{children}</a>;
@@ -29,7 +30,8 @@ export function VersionRow({ own: { address }, watchOnly }: { own: PcView; watch
     let next: ReturnType<typeof setTimeout> | undefined, turn = 0, last: Updates | null = null;
     const read = async (): Promise<void> => {
       clearTimeout(next);
-      const mine = ++turn, told = await fetch(`${address}/api/updates`, { cache: "no-store", signal: within(LOOK_MS, over.signal) }).then((r) => r.ok ? r.json() as Promise<Updates> : null).catch(() => null);
+      const mine = ++turn, told = await fetch(`${address}/api/updates`, { cache: "no-store", signal: within(LOOK_MS, over.signal) })
+        .then(async (r) => { const all = r.ok ? await r.json() as Updates : null; return all?.error ? { ...all, error: await inWords(all.error) } : all; }).catch(() => null);
       if (over.signal.aborted || mine !== turn) return;
       // it was taken all the same, or it is another matter by now: what was said of the last press holds no longer
       if (told && last && (told.checked_at !== last.checked_at || told.current_version !== last.current_version || ["checking", "building", "restarting"].includes(told.phase))) setFailed(null);
@@ -53,7 +55,7 @@ export function VersionRow({ own: { address }, watchOnly }: { own: PcView; watch
     closely.current = Date.now() + LOOK_MS; look.current();
   };
   const { phase = "idle", available, latest_version: newer, latest_revision: revision, blocked_reason: blocked } = now ?? {}, busy = asking || phase === "checking" || phase === "building" || phase === "restarting", offered = available && newer && revision ? { version: newer, revision } : null, isOld = offered && !blocked && !now?.revision_bound_install, fits = !blocked && !isOld ? offered : null;
-  const wrong = failed?.code === "update_offer_changed" || now?.error_code === "update_offer_changed" ? w.changed : failed && !(failed === LOST && phase === "error") ? failed.message : now?.error;
+  const why = failed && !(failed === LOST && phase === "error") ? failed.message : now?.error, wrong = failed?.code === "update_offer_changed" || now?.error_code === "update_offer_changed" ? w.changed : why && w.blocked(why);
   const stands = phase === "building" ? w.building : phase === "restarting" ? w.restarting : busy ? w.checking : offered ? w.newer(`v${offered.version}`) : now?.checked_at && !blocked && !wrong ? w.latest : null;
   return <><Row icon={Info} label={w.version} help={w.versionHelp} wide state={!busy && wrong ? <span role="alert" className="text-blocked">{wrong}</span> : blocked ? w.blocked(blocked) : isOld ? w.restartFirst : null}>
     <span className="text-sm text-dim">{w.running(`v${version}`)}</span>

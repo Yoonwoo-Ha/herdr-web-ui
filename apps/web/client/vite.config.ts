@@ -62,7 +62,9 @@ const facesEarly: Plugin = {
     const rels = new Map<string, string>();
     for (const { name, part } of faces) for (const file of [part!.fileName, ...part!.imports]) if (!html.includes(file)) rels.set(file, rels.has(file) ? `${rels.get(file)} ${name}` : name);
     const links = [[palettes, { rel: "palettes", as: "fetch" }] as const, ...languages, ...[...rels].map(([file, rel]) => [file, { rel }] as const)];
-    return [...links.map(([file, attrs]) => ({ tag: "link", attrs: { ...attrs, href: `${base}${file}` } })), { tag: "script", attrs: { src: `${base}${early}` } }].map((tag) => ({ ...tag, injectTo: "head-prepend" as const }));
+    const tags = [...links.map(([file, attrs]) => ({ tag: "link", attrs: { ...attrs, href: `${base}${file}` } })), { tag: "script", attrs: { src: `${base}${early}` } }].map((tag) => ({ ...tag, injectTo: "head-prepend" as const }));
+    // what is written there for whoever reads it is nothing to wait for
+    return { html: html.replace(/\s*<!--.*?-->/gs, ""), tags };
   } },
 };
 
@@ -98,7 +100,7 @@ const styleOfFirst: Plugin = {
     // with what they cannot run without
     for (const file of drawing) { const part = bundle[file]; if (part?.type === "chunk") for (const other of part.imports) drawing.add(other); }
     const code = [...drawing].flatMap((file) => { const part = bundle[file]; return part?.type === "chunk" ? part.code : []; });
-    const { first, rest } = styleParts(String(whole.source), code.join("\n"));
+    const { first, rest } = styleParts(String(whole.source), code.join("\n"), String(page.source));
     const [start, more] = [["start.css", first], ["rest.css", rest]].map(([name, source]) => `${base}${this.getFileName(this.emitFile({ type: "asset", name: name!, source: source! }))}`);
     delete bundle[name];
     page.source = String(page.source).replace(at, start!).replace(/<head>\n?/, (head) => `${head}    <link rel="rest" data-rest as="fetch" href="${more}">\n`);

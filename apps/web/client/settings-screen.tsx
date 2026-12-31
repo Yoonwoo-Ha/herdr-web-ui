@@ -16,6 +16,7 @@ import type { PcView } from "./pc.ts";
 import { ownOf, pcOf } from "./pcs.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Chip, Chips, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, SwitchRow, useSought, Words } from "./settings-parts.tsx";
 import { HerdrRow } from "./settings-herdr.tsx";
+import { landAt } from "./settings-landing.ts";
 import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, retrySave, sharedValue, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
@@ -332,27 +333,11 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
   // a page that is a part of its own tells it by itself
   useStands(!edits && (page === null || !(AGENT_PAGES.has(page) || LATER_PAGES.has(page))));
   useEffect(() => { void askAgain(); }, [page, save.blocked]);
-  // what was found stands under its heading; some of it comes only once the PC has answered
+  // what was found stands under its heading
   useEffect(() => {
     const to = goal.current, box = body.current;
     if (searching || !box || !to || to.page !== page) return;
-    let section: HTMLElement | null | undefined, isOver = false;
-    const reach = (): void => {
-      const isFirst = !section;
-      if (!section?.isConnected) section = typeof to.at === "string" ? box.querySelector<HTMLElement>(`[data-group="${CSS.escape(to.at)}"]`) : box.querySelectorAll("section")[to.at];
-      if (!section) return;
-      section.closest("details")?.setAttribute("open", ""); section.scrollIntoView({ block: "start" });
-      if (!isFirst) return;
-      goal.current = null;
-      // the link that led here is gone, for which the dialog takes the keyboard itself in the next frame
-      requestAnimationFrame(() => { if (!isOver) section?.focus({ preventScroll: true }); });
-    };
-    reach();
-    // what comes later above it or below moves it, until somebody begins to do something there
-    const late = new MutationObserver(reach), begins = ["pointerdown", "wheel", "keydown"] as const, stop = (): void => { isOver = true; late.disconnect(); goal.current = null; };
-    late.observe(box, { childList: true, subtree: true });
-    for (const type of begins) box.addEventListener(type, stop, { passive: true });
-    return () => { isOver = true; late.disconnect(); for (const type of begins) box.removeEventListener(type, stop); };
+    return landAt(box, to.at, () => { goal.current = null; });
   }, [page, searching]);
   const pageOf = (id: Group, sought = false): ReactNode => id === "appearance" ? <AppearancePage w={w} own={own} watchOnly={watchOnly} />
     : id === "chat" ? <ChatPage w={w} own={own} watchOnly={watchOnly} phone={phone} />

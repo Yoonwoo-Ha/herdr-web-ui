@@ -51,6 +51,8 @@ describe("shared preferences", () => {
     const conflict = await put(store, JSON.stringify({ ...stale, expected_revision: second.revision }));
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toEqual({ error: { code: "revision_conflict", message: expect.any(String) }, current });
+    // also of a page that says whose save it is: that is for its settings alone
+    expect((await put(store, JSON.stringify({ ...stale, settings: { theme: "dark" }, by: { page: "a", nr: 1 }, expected_revision: second.revision }))).status).toBe(409);
     expect(await get()).toEqual(current);
     expect(new PreferenceStore(dir).get()).toMatchObject({ revision: 2, pins: ["pane-a"] });
 
@@ -212,6 +214,7 @@ describe("shared preferences", () => {
     expect((await put(store, "{")).status).toBe(400);
     expect((await put(store, JSON.stringify({ settings: [], pins: [] }))).status).toBe(400);
     expect((await put(store, JSON.stringify({ settings: {}, pins: [1] }))).status).toBe(400);
+    for (const by of ["a page", { page: "a" }, { page: 1, nr: 1 }, { page: "a", nr: .5 }, { page: "x".repeat(65), nr: 1 }]) expect((await put(store, JSON.stringify({ settings: { theme: "dark" }, by }))).status).toBe(400);
     expect((await put(store, JSON.stringify({ settings: {}, pins: Array.from({ length: MAX_PINS + 1 }, (_, i) => `pc:${i}`) }))).status).toBe(400);
     expect((await put(store, JSON.stringify({ settings: { quickReplies: ["x".repeat(70_000)] }, pins: [] }))).status).toBe(413);
     // a body that says it is too large is refused unread

@@ -14,7 +14,7 @@ const WORDS = {
   en: { halves: "What the list shows", needs: "Needs your yes", asked: "Asks you something", work: "Work", anew: "New Collie", unread: (pc: string | null) => `Not every Collie${pc === null ? "" : ` on ${pc}`} can be read now. Nothing of theirs is lost.`, now: { working: "Working", blocked: "Waits for you", done: "Has answered", idle: "", unknown: "" } satisfies Record<Status, string> },
   ja: { halves: "一覧に表示するもの", needs: "許可が必要", asked: "質問が届きました", work: "作業", anew: "新しいコリー", unread: (pc: string | null) => `${pc === null ? "" : `${pc} の`}今は読み取れないコリーがいます。何も失われていません。`, now: { working: "作業中", blocked: "応答待ち", done: "返事あり", idle: "", unknown: "" } satisfies Record<Status, string> },
   zh: { halves: "列表显示的内容", needs: "需要许可", asked: "有问题", work: "工作", anew: "新柯利", unread: (pc: string | null) => `${pc === null ? "" : `${pc} 上的`}有柯利现在无法读取。没有丢失任何内容。`, now: { working: "工作中", blocked: "需回应", done: "已回复", idle: "", unknown: "" } satisfies Record<Status, string> },
-  ko: { halves: "목록에 보일 것", needs: "허락 필요", asked: "질문 도착", work: "작업", anew: "새 콜리", unread: (pc: string | null) => `${pc === null ? "" : `${pc}의 `}지금은 읽을 수 없는 콜리가 있어요. 잃은 것은 없어요.`, now: { working: "일하는 중", blocked: "답을 기다려요", done: "답했어요", idle: "", unknown: "" } },
+  ko: { halves: "목록에 보일 것", needs: "허락 필요", asked: "질문 도착", work: "작업", anew: "새 콜리", unread: (pc: string | null) => `${pc === null ? "" : `${pc}의 `}지금은 읽을 수 없는 콜리가 있어요. 잃은 것은 없어요.`, now: { working: "작업 중", blocked: "답을 기다려요", done: "답했어요", idle: "", unknown: "" } },
 }[language];
 const ICON = <Mark agent={{ id: COLLIE, name: t.collie }} size={16} />;
 

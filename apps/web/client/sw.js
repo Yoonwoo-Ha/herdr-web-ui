@@ -134,7 +134,8 @@ const wordsOf = ({ language }) => ALERT_WORDS[language] ?? ALERT_WORDS.en;
 /** So long the words that stand in for a call that is over stay. */
 const OVER_MS = 8_000;
 const LOOKS = { icon: "/icons/icon-192.png?v=sheep2", badge: "/icons/badge-96.png?v=sheep2" };
-const quiet = (alert, body) => self.registration.showNotification(alert.title ?? "Ovis", { ...LOOKS, body, tag: alert.tag, silent: true, renotify: false, data: { ...alert, buttons: [] } });
+/** Words in the place of a call, which are none themselves: a page takes back only what has its `shown` (tray.ts). */
+const quiet = (alert, body) => self.registration.showNotification(alert.title ?? "Ovis", { ...LOOKS, body, tag: alert.tag, silent: true, renotify: false, data: { ...alert, shown: undefined, buttons: [] } });
 
 /** Those of the earlier screens have no mark. */
 const ours = (alert) => typeof alert?.mark === "string";
@@ -187,23 +188,25 @@ function newId() {
 }
 
 const windows = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(({ url }) => isScreen(new URL(url)));
-const watched = async () => (await windows()).some(({ visibilityState }) => visibilityState === "visible");
+const isSeen = (all) => all.some(({ visibilityState }) => visibilityState === "visible");
 
 async function call(alert) {
-  const before = new Set((await self.registration.getNotifications({ tag: alert.tag })).map(({ data }) => data?.shown)), silent = await watched();
+  const before = new Set((await self.registration.getNotifications({ tag: alert.tag })).map(({ data }) => data?.shown)), all = await windows(), silent = isSeen(all);
   await self.registration.showNotification(alert.title, {
     ...LOOKS, body: alert.text, tag: alert.tag, data: { ...alert, shown: newId() }, silent, renotify: !silent,
     actions: (alert.buttons ?? []).map(({ option, label }) => ({ action: option, title: label })),
   });
   // an iPhone keeps the one before beside the new one, whatever its tag. Elsewhere the one from before stands for the new one now, so they are asked for again
   for (const old of await self.registration.getNotifications({ tag: alert.tag })) if (before.has(old.data?.shown)) old.close();
+  // it may have been long on its way, and an open page knows whether it is over by now (tray.ts)
+  for (const window of all) window.postMessage({ shown: alert.tag });
 }
 
 /** Takes back the call that is over, and no other: a newer one of the same pane stays. */
 async function takeBack(alert) {
   const shown = await self.registration.getNotifications(), mine = shown.filter(({ data }) => data?.tag === alert.tag && data.mark === alert.mark);
   // a browser shows words of its own when a push leaves nothing to see
-  if (await watched() || shown.length > mine.length) return mine.forEach((old) => old.close());
+  if (isSeen(await windows()) || shown.length > mine.length) return mine.forEach((old) => old.close());
   await quiet({ ...alert, ...mine[0]?.data }, wordsOf(alert).elsewhere);
   // the push is over before: the browser looks then whether something is there, and holds the next push until then
   setTimeout(() => { void self.registration.getNotifications({ tag: alert.tag }).then((all) => { for (const old of all) if (old.data?.mark === alert.mark) old.close(); }); }, OVER_MS);

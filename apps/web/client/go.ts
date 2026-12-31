@@ -3,7 +3,17 @@ import { HOME, leadsIn, pcIn, screenAt } from "./way.ts";
 /** The screen this one was opened from, kept with its place in the browser's history: to go there is to go back, so that a phone's own back leads out and not through the list again. */
 export const cameFrom = (): string | undefined => place().from;
 /** `over`: how many things lie over the screen. `under`: which screen the settings or new work lie over, `deep` how many places back that is, and `is` what has come in its place. */
-const place = (): { from?: string; over?: number; under?: string; deep?: number; is?: string } => (history.state ?? {}) as object;
+interface Place { from?: string; over?: number; under?: string; deep?: number; is?: string }
+/** What lies over a screen by the place that was looked at last, or would by the next one. Settings that were opened by their address lie as if the list had been there before. */
+let last: Place = { under: `${HOME}/`, deep: -1 };
+const place = (): Place => {
+  const over = isOver();
+  // a `#` that somebody puts behind the address is one more place of what lies there, and has nothing of ours
+  if (over && !history.state?.under) history.replaceState({ ...last, ...history.state, from: undefined, deep: last.deep! + 1 }, "");
+  const now = (history.state ?? {}) as Place;
+  last = over ? now : { under: screenAt(location.href), deep: 0 };
+  return now;
+};
 
 /** The settings, and new work on any PC, lie over a screen, which stays as it is. */
 const SETTINGS = `${HOME}/settings`, areSettings = (screen: string): boolean => `${screen}/`.startsWith(`${SETTINGS}/`);
@@ -19,14 +29,15 @@ export const openedFrom = (): HTMLElement | null => opener instanceof HTMLElemen
 export const isOver = (): boolean => liesOver(screenAt(location.href));
 /** The screen that is drawn: the one of the address, or the one under what lies over it. Whoever opened that by its address has the list there. */
 export function drawn(): string {
+  const { under } = place();
   if (!isOver()) return screenAt(location.href);
   keepSince();
-  return since?.is ?? place().under ?? `${HOME}/`;
+  return since?.is ?? under!;
 }
 /** Leads back to the screen from what lies over it, past the places in the history that it took. */
 export function closeOver(): void {
   if (leaving || !isOver()) return;
-  const to = closes = drawn(), places = (place().deep ?? 0) + overlays();
+  const to = closes = drawn(), places = place().deep! + overlays();
   if (places) return back(places, () => { history.replaceState({ ...history.state, over: 0 }, "", to); });
   late = undefined;
   dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
@@ -173,7 +184,7 @@ export const lead = (href: string, replace = false): void => { if (!leads.now?.(
 
 /** Goes to a screen; with `replace` it is another face of the same place. `byItself`: nobody asked for it. `still`: whether it is to go there yet once a step that is on its way has been waited for. `out`: it is asked for by what lies over the screen, and that goes with it. */
 export function go(href: string, replace = false, byItself = false, still = (): boolean => true, out = false): void {
-  const screen = screenAt(href), here = screenAt(location.href), set = isOver(), opens = liesOver(screen), { under, deep = 0 } = place();
+  const screen = screenAt(href), here = screenAt(location.href), set = isOver(), opens = liesOver(screen), { from, under, deep = 0 } = place();
   if ((leaving && !uncovering) || screen === here) return;
   if (set && !opens && !uncovering) {
     const is = drawn();
@@ -195,8 +206,8 @@ export function go(href: string, replace = false, byItself = false, still = (): 
   const next = { from: here, ...opens && { under: set ? under : here, deep: set ? deep + 1 : 1, is: since?.is } };
   if (screen === cameFrom()) return back(1, () => { if (screenAt(location.href) !== screen) history.pushState(next, "", href); });
   late = undefined;
-  // what takes the place of new work was come to from the screen under that
-  if (replace) history.replaceState(set && !opens ? { from: under } : history.state, "", href); else history.pushState(next, "", href);
+  // what takes the place of new work was come to from the screen under that, where that is the place before it. And what takes the place of a screen lies over that
+  if (replace) history.replaceState(set === opens ? history.state : opens ? { under: here, deep: 0 } : { from: from === under ? from : undefined }, "", href); else history.pushState(next, "", href);
   changed();
 }
 

@@ -63,6 +63,7 @@ export const MAX_TAB_LABELS = 64;
 const TAB_LABEL_KEY = /^[A-Za-z0-9:%._~-]{1,200}\|[A-Za-z0-9:._-]{1,64}$/;
 export const MAX_TAB_LABEL_LENGTH = 64;
 export const MAX_PREFERENCES_BYTES = 64 * 1024;
+const MAX_PAGE_NAME = 64;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -74,7 +75,14 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export interface PreferencesChange { settings: SharedPreferences["settings"]; pins?: string[]; muted_panes?: string[]; tab_labels?: Record<string, string>; tab_labels_removed?: string[] }
 
 export interface PreferencesPut extends PreferencesChange {
+  /** what the change was made from: where the document has another revision by now, nothing of it is saved */
   readonly expected_revision?: number;
+  /**
+   * Which page saves these settings, by a name of its own, and how manieth of its saves this is. Each setting is then
+   * saved or refused by itself (`Saves` in packages/wire/preferences.ts), and a 409 says that not all were saved. A
+   * server from before that saves all of it or nothing.
+   */
+  readonly by?: { readonly page: string; readonly nr: number };
 }
 
 export interface PreferencesConflict {
@@ -158,8 +166,13 @@ export function preferencesPutBody(raw: unknown): PreferencesPut | null {
   if (!isObject(raw)) return null;
   const expected = raw["expected_revision"];
   if (expected !== undefined && (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0)) return null;
+  const by = raw["by"];
+  if (by !== undefined && !(isObject(by) && typeof by["page"] === "string" && by["page"].length <= MAX_PAGE_NAME && Number.isSafeInteger(by["nr"]))) return null;
   const body = sharedPreferencesBody(raw);
-  return body === null || expected === undefined ? body : { ...body, expected_revision: expected };
+  if (body === null) return null;
+  // nobody knows since when the lists beside the settings are as they are
+  const isAlone = by !== undefined && Object.keys(body).length === 1;
+  return { ...body, ...(expected === undefined ? {} : { expected_revision: expected }), ...(isAlone ? { by: { page: by["page"] as string, nr: by["nr"] as number } } : {}) };
 }
 
 export function parsePreferencesConflict(raw: unknown): PreferencesConflict | null {

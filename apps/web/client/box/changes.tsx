@@ -29,11 +29,15 @@ const why = (code: string): string => t.noFile[code as keyof typeof t.noFile] ??
 const SCOPES = [["files", t.notCommitted], ["staged", t.staged], ["commits", t.commits], ["branch", t.branch]] as const;
 /** Somebody wants to see no tests, until the page is closed. */
 let withoutTests = false;
+/** How somebody left the changes of a folder: they looked at a file of it or at another workspace, and come back. */
+interface View { scope: (typeof SCOPES)[number][0]; commits: { base: string; head: string } | null; /** The branch it is compared with. */ base: string; /** The file whose lines are shown. */ chosen: string | null; folded: ReadonlySet<string> }
+const views = new Map<string, View>();
 
 /** What changed in the pane's repository: in its files, of that what is staged, between two commits or since the branch began. The files under their folders, and the lines of the one that is chosen. */
 export function ChangesBox({ pc, pane, ends }: BoxProps) {
-  const [scope, setScope] = useState<(typeof SCOPES)[number][0]>("files"), [commits, setCommits] = useState<{ base: string; head: string } | null>(null), [base, setBase] = useState(""), [chosen, choose] = useState<string | null>(null);
-  const [reads, setReads] = useState(0), [hides, setHides] = useState(withoutTests), [folded, fold] = useState<ReadonlySet<string>>(new Set());
+  const key = `${pc.address}|${pane.folder}`, [left, setLeft] = useState<View>(() => views.get(key) ?? { scope: "files", commits: null, base: "", chosen: null, folded: new Set() }), { scope, commits, base, chosen, folded } = left;
+  const choose = (how: Partial<View>): void => { const now = { ...left, ...how }; views.set(key, now); setLeft(now); };
+  const [reads, setReads] = useState(0), [hides, setHides] = useState(withoutTests);
   const waits = scope === "commits" && !commits, how = scope === "files" ? "" : String(new URLSearchParams({ of: scope, ...scope === "commits" && commits, ...scope === "branch" && base && { base } }));
   const answer = useChanges(pc, waits ? undefined : pane, how, reads), changes = answer && "files" in answer ? answer : null, all = changes?.files ?? null;
   const files = useMemo(() => all && hides ? all.filter(({ path }) => !isTest(path)) : all, [all, hides]), hidden = (all?.length ?? 0) - (files?.length ?? 0);
@@ -46,7 +50,7 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
     const on = !viewed.is(one), at = files!.indexOf(one);
     viewed.set(one, on, changes && !changes.cut ? all : null);
     const next = [...files!.slice(at + 1), ...files!.slice(0, at)].find((other) => !viewed.is(other));
-    if (on && one === file && next) choose(next.path);
+    if (on && one === file && next) choose({ chosen: next.path });
   };
   const hide = (on: boolean): void => { withoutTests = on; setHides(on); };
   const list = useRef<HTMLUListElement>(null);
@@ -56,7 +60,7 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
   const row = (one: Changed, depth: number): ReactNode => {
     const [letter, tint] = SIGNS[one.what] ?? ["M", "text-accent"], on = one === file;
     return <li key={one.path} className={`flex items-center rounded-md ${on ? "bg-row" : "hover:bg-row-hover"}`}>
-      <button type="button" className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pr-2 text-left text-sm touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-label={one.path} aria-current={on || undefined} title={one.was ? `${one.was} → ${one.path}` : one.path} onClick={() => choose(one.path)}>
+      <button type="button" className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pr-2 text-left text-sm touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-label={one.path} aria-current={on || undefined} title={one.was ? `${one.was} → ${one.path}` : one.path} onClick={() => choose({ chosen: one.path })}>
         <b className={`w-3.5 flex-none text-center font-mono text-xs font-semibold ${tint}`} title={t.what[one.what as keyof typeof t.what]}>{letter}</b>
         <span className={`min-w-0 flex-1 truncate font-medium text-strong ${viewed.is(one) ? "opacity-60" : ""}`}>{one.was && <span className="font-normal text-dim">{nameOf(one.was)} → </span>}{nameOf(one.path)}</span>
         {one.added !== null && one.removed !== null && <Counts added={one.added} removed={one.removed} />}
@@ -69,7 +73,7 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
     if (typeof twig === "number") return row(files![twig]!, depth);
     const on = !folded.has(twig.path), Turn = on ? ChevronDown : ChevronRight, Icon = on ? FolderOpen : Folder;
     return <li key={`${twig.path}/`}>
-      <button type="button" className="flex min-h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-sm hover:bg-row-hover touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-expanded={on} onClick={() => fold((before) => new Set(on ? [...before, twig.path] : [...before].filter((path) => path !== twig.path)))}>
+      <button type="button" className="flex min-h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-sm hover:bg-row-hover touch:min-h-11" style={{ paddingLeft: `${.5 + depth}rem` }} aria-expanded={on} onClick={() => choose({ folded: new Set(on ? [...folded, twig.path] : [...folded].filter((path) => path !== twig.path)) })}>
         <Turn size={14} className="flex-none text-dim" /><Icon size={16} className="flex-none text-dim" /><span className="min-w-0 flex-1 truncate">{twig.name}</span><small className="flex-none text-xs text-dim">{twig.files}</small></button>
       {on && <ul>{rows(twig.entries, depth + 1)}</ul>}
     </li>;
@@ -89,13 +93,13 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
       {/* they stay together where they go to a line of their own */}
       <span className="ml-auto flex items-center gap-x-1">
         <button type="button" className={`${TOOL} text-dim aria-pressed:text-accent`} aria-pressed={hides} aria-label={tests} title={!hides && !all?.some(({ path }) => isTest(path)) ? t.noTests : tests} disabled={!hides && !all?.some(({ path }) => isTest(path))} onClick={() => hide(!hides)}>{hides ? <FlaskConicalOff size={16} /> : <FlaskConical size={16} />}</button>
-        <button type="button" className={`${TOOL} text-dim`} aria-label={folds} title={folds} disabled={folders.length === 0} onClick={() => fold(new Set(open ? folders : []))}>{open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}</button>
+        <button type="button" className={`${TOOL} text-dim`} aria-label={folds} title={folds} disabled={folders.length === 0} onClick={() => choose({ folded: new Set(open ? folders : []) })}>{open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}</button>
         <button type="button" className={`${TOOL} text-dim`} aria-label={t.readAgain} title={t.readAgain} disabled={waits} onClick={() => setReads(reads + 1)}><RefreshCw size={16} /></button>
       </span>
-      <Switch label={t.compare}>{SCOPES.map(([of, label]) => <button key={of} type="button" className={PART_OF_SWITCH} aria-pressed={scope === of} onClick={() => setScope(of)}>{label}</button>)}</Switch>
+      <Switch label={t.compare}>{SCOPES.map(([of, label]) => <button key={of} type="button" className={PART_OF_SWITCH} aria-pressed={scope === of} onClick={() => choose({ scope: of })}>{label}</button>)}</Switch>
     </div>
-    {scope === "commits" && <Commits asked={commits} onAsk={setCommits} />}
-    {scope === "branch" && <Base pc={pc} pane={pane} asked={base} onAsk={setBase} />}
+    {scope === "commits" && <Commits asked={commits} onAsk={(commits) => choose({ commits })} />}
+    {scope === "branch" && <Base pc={pc} pane={pane} asked={base} onAsk={(base) => choose({ base })} />}
     {changes && <p className="flex flex-none items-center gap-2 border-y border-hair bg-chrome px-safe-3 py-1.5 font-mono text-xs text-dim"><span className="flex max-w-1/2 flex-none items-center gap-1 rounded-full border border-hair-strong px-2 py-0.5 text-strong"><GitBranch size={12} className="flex-none" /><span className="truncate">{changes.branch ?? t.noBranch}</span></span><span className="truncate" title={changes.root}>{changes.root}</span></p>}
     {/* without an agent nobody would read a note */}
     {pane.agent && !pc.watch ? <LineNotes key={`${pc.address}|${pane.id}|${runOf(pc) ?? keptRun(pc.address)}`} pc={pc} pane={pane} ends={ends} changes={changes} path={file?.path} was={file?.was}>{shown}</LineNotes> : shown}

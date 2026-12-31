@@ -1,4 +1,5 @@
 import type { Question } from "./v1.ts";
+import { OWN_CHROME } from "./v1-first.ts";
 
 const YES = /^(?:(?:yes|allow|approve)(?: once)?|yes, (?:proceed|run (?:it|command)|accept this change|allow(?: once| creation)?))$/;
 const NO = /^(?:no|deny|reject|no, (?:cancel|reject(?: this change)?|deny(?: creation)?|and tell \w+ what to do differently))$/;
@@ -37,3 +38,8 @@ export function grants(labels: readonly string[]): (Grant | null)[] {
 export const onlyForPage = ({ since, handed }: { readonly since?: number | undefined; readonly handed?: { readonly at: number } | undefined }): boolean => handed !== undefined && since === handed.at;
 /** Not only what to do: whether it may. */
 export const asksToAllow = ({ options }: Pick<Question, "options">): boolean => grants(options.map(({ label }) => label)).includes("deny");
+/**
+ * What a question asks, to the letter. The first 16 signs of its SHA-256 in base64url are its `Alert.mark`, by which an alert is known again: its id
+ * is another one after a new start of Ovis. One that Ovis asks itself does not outlast that, and another one of the same page is of another conversation.
+ */
+export const askedIn = ({ id, tool, text, about, options }: Question): string => JSON.stringify([text, about, options.map(({ label }) => label), ...tool === OWN_CHROME ? [id] : []]);

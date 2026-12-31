@@ -9,7 +9,7 @@ export function settingsPage() {
     CSS: { supports: () => true },
     navigator: { language: "en-US", userAgent: "Bun", platform: "Linux x86_64", maxTouchPoints: 0 },
     location: new URL("http://127.0.0.1/"),
-    document: { documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } }, body: {}, querySelector: () => null, addEventListener() {} }, getComputedStyle: () => ({ fontFamily: "", getPropertyValue: () => "" }), window: globalThis,
+    document: Object.assign(new EventTarget(), { hidden: false, documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } }, body: {}, querySelector: () => null }), getComputedStyle: () => ({ fontFamily: "", getPropertyValue: () => "" }), window: globalThis,
     addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
   };
   const before = Object.keys(given).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);

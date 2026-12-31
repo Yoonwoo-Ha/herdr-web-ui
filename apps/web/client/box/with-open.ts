@@ -5,7 +5,7 @@ import { linkTo, paneOf } from "../pcs.ts";
 import { HOME } from "../way.ts";
 import { change } from "./change.ts";
 import { bare, fixed, placed } from "./first.ts";
-import { BROWSER, type Open, type Place, thingAt } from "./open.ts";
+import { boxesOf, BROWSER, type Open, type Place, thingAt } from "./open.ts";
 
 /*
  * How the boxes beside a pane stand once something is opened there. It comes with what draws them (boxes.tsx): the first
@@ -63,6 +63,29 @@ export const withPage = (all: readonly Open[], pane: string, yields: (box: Open)
 export function bringPage(address: string, home: string, pane: string): void {
   const used = document.activeElement?.closest<HTMLElement>("[data-box]")?.dataset["box"];
   change(home, (all) => withPage(all, pane, (box) => String(box.id) !== used && pageAt(`${address}|${box.pane}`)?.taken === false), (all) => withPage(all, pane, () => false));
+  opened(home, { pane, at: BROWSER });
+}
+
+/** By its workspace and its number, from where a box was opened last. What has left the page is not held: with it all would stay that it stood in. */
+const openers = new Map<string, WeakRef<HTMLElement>>();
+function keep(from: Element | null | undefined, home: string, place: Place): void {
+  const id = boxesOf(home).find((box) => same(box, place))?.id;
+  // who goes from one thing to the next in it goes back to where it was opened from
+  if (id === undefined || from?.closest(`[data-box="${id}"]`)) return;
+  if (from && from !== document.body) openers.set(`${home} ${id}`, new WeakRef(from as HTMLElement)); else openers.delete(`${home} ${id}`);
+}
+/** Keeps that of what shows `place`: the link that was pressed, or its menu's button. Where there was none, or it was made for that press alone, as for a name in a terminal, it is what had the keyboard. */
+export function opened(home: string, place: Place, link: Element | null = null): void {
+  const menu = (link ?? document.activeElement)?.closest("[role=menu]");
+  keep(menu ? document.getElementById(menu.getAttribute("aria-labelledby") ?? "") : link?.isConnected ? link : document.activeElement, home, place);
+}
+/** The box `id` turned out to show `place`. Another one that did so already is the only one now, and was opened again from where this one was. */
+export const found = (home: string, id: number, place: Place): void => keep(openers.get(`${home} ${id}`)?.deref(), home, place);
+/** Gives the keyboard back there once the box is closed; or, where that is gone or out of sight, to the tab that has come in its place. No field gets it by itself on a device for fingers: that would bring up the keyboard on its screen. */
+export function goBack(home: string, id: number): void {
+  const from = openers.get(`${home} ${id}`)?.deref();
+  if (!matchMedia("(pointer: coarse)").matches || !from?.matches("input, textarea")) from?.focus({ preventScroll: true });
+  if (!from || document.activeElement !== from) document.querySelector<HTMLElement>(`[data-box="${frontOf(boxesOf(home))?.id}"] [aria-current]`)?.focus({ preventScroll: true });
 }
 
 /** The link outside of all boxes that was pressed last to open one, until that is there: whoever has gone nowhere else since goes on in it. */
@@ -84,6 +107,7 @@ export function openBy(link: HTMLElement, pc: PcView, home: string, { pane, at }
     if (from === undefined) pressed = id === undefined ? null : { link, box: id };
     return then;
   });
+  opened(home, to, link);
 }
 /** Opens it beside its pane, in the workspace `home`, and goes there. */
-export function toSide(pc: PcView, home: string, place: Place): void { change(home, (all) => withOpen(all, place)); go(linkTo(pc, place.pane), true); }
+export function toSide(pc: PcView, home: string, place: Place): void { change(home, (all) => withOpen(all, place)); opened(home, place); go(linkTo(pc, place.pane), true); }

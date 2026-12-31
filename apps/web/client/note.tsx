@@ -77,7 +77,7 @@ function One({ item, sent, news, outbox, place, pc, many, others }: {
   // of a terminal that ended nothing is left to open
   const href = page ?? (pane && `${HOME}${address}/pane/${encodeURIComponent(pane.id)}`);
   const where = pc && [pane && workspacesOf(pc).find(({ panes }) => panes.includes(pane.id))?.name, many && item.pane && pc.name].filter(Boolean).join(" · ");
-  const [Sign, tone, what] = item.ends ? [SquareTerminal, "text-dim", saidOfEnd(item)] as const : asks ? [CircleHelp, "text-blocked", t.needsYou] as const : pane!.failed ? [TriangleAlert, "text-blocked", t.stopped] as const : [Check, "text-done", t.done] as const;
+  const [Sign, tone, what] = item.ends ? [SquareTerminal, "text-dim", saidOfEnd(item)] as const : asks ? [CircleHelp, "text-blocked", t.needsYou] as const : pane!.failed ? [TriangleAlert, "text-blocked", t.stopped] as const : [Check, "text-done", t.groups.done] as const;
   const Head = href === undefined ? "div" : "a";
   const button = "flex min-h-8.5 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-semibold aria-disabled:opacity-50 touch:min-h-11";
   const answer = (id: string, label: string, look: string): ReactNode =>

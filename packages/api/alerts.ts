@@ -1,7 +1,7 @@
 import * as z from "zod/mini";
 import type { Alert, AlertWishes, Entity, Event, OtherPc, Pane, Question } from "../wire/v1.ts";
 import { entitiesIn, keyOf, OWN_CHROME } from "../wire/v1.ts";
-import { asksToAllow, onlyForPage, plain } from "../wire/plain.ts";
+import { askedIn, asksToAllow, onlyForPage, plain } from "../wire/plain.ts";
 import { concealed } from "../wire/secrets.ts";
 import type { Counts } from "./counts.ts";
 import { Document } from "./private.ts";
@@ -276,8 +276,7 @@ export class Alerts {
 
 const tagOf = ({ id }: Pick<Source, "id">, pane: { id: string }): string => id === null ? pane.id : `${id} ${pane.id}`;
 
-/** By what it asks, for its id is another one after each start of Ovis. One that Ovis asks itself does not outlast that, and another one of the same page is of another conversation. */
-const markOf = ({ id, tool, text, about, options }: Question): string => new Bun.CryptoHasher("sha256").update(JSON.stringify([text, about, options.map(({ label }) => label), ...tool === OWN_CHROME ? [id] : []])).digest("base64url").slice(0, 16);
+const markOf = (question: Question): string => new Bun.CryptoHasher("sha256").update(askedIn(question)).digest("base64url").slice(0, 16);
 
 const WORDS = {
   en: { chrome: (pc: string, browser = "Chrome") => `Work in your own ${browser} on ${pc}?`, finished: "Finished.", failed: "Stopped on an error", question: "Waits for an answer", yes: "Yes", no: "No", computer: "You can do this at a computer." },

@@ -731,7 +731,7 @@ it("sends a reply with the revision it was made from when the page is closed at 
   settingsMod.set("quickReplies", ["a", "local"]);
   globalThis.dispatchEvent(new Event("pagehide"));
   await advance(10);
-  expect(pc.puts).toEqual([{ settings: { quickReplies: ["a", "local"] }, expected_revision: 1 }]);
+  expect(pc.puts).toMatchObject([{ settings: { quickReplies: ["a", "local"] }, expected_revision: 1 }]);
 });
 
 it("shows what the PC took also after another window had written an older value while it was being saved", async () => {

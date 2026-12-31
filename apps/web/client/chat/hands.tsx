@@ -13,7 +13,7 @@ import { t } from "./words.ts";
 
 const WORDS = {
   en: { handed: "Handed-on work", opens: "Starting", works: "Working", asks: "Waits for your answer", asksThis: (name: string) => `${name} asks` },
-  ko: { handed: "맡긴 일", opens: "시작하는 중", works: "일하는 중", asks: "답을 기다려요", asksThis: (name: string) => `${name}에서 물어요` },
+  ko: { handed: "맡긴 일", opens: "시작하는 중", works: "작업 중", asks: "답을 기다려요", asksThis: (name: string) => `${name}에서 물어요` },
   ja: { handed: "任せた作業", opens: "開始中", works: "作業中", asks: "回答待ち", asksThis: (name: string) => `${name} からの質問` },
   zh: { handed: "已交出的工作", opens: "正在启动", works: "工作中", asks: "等待你的回答", asksThis: (name: string) => `${name} 的提问` },
 }[language];

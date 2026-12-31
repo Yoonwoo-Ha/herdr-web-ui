@@ -45,6 +45,8 @@ const call = (tag: string, mark: string, since?: number): Alert => ({ kind: "cal
 /** Somebody opens these screens, and sees this. */
 const visit = async () => await (await new Promise<Response>((given) => { void happen("fetch", { request: { method: "GET", mode: "navigate", url: "https://pc/" }, respondWith: given }); })).text();
 const over = (tag: string, mark: string): Alert => ({ kind: "over", language: "en", tag, mark });
+/** What a window was told of where to go. That an alert came is no word of that. */
+const led = ({ heard }: { heard: unknown[] }) => heard.filter((said) => "open" in (said as object)) as Record<string, unknown>[];
 
 it("has what changes something at the PC go past it, and is put in also where a browser cannot do that", async () => {
   const routes: unknown[] = [];
@@ -106,7 +108,7 @@ it("leads to the second of two alerts that are tapped one right after the other,
   await second;
   comes[0]!();
   await first;
-  expect(heard.at(-1)).toMatchObject({ open: "/pane/b" });
+  expect(led({ heard }).at(-1)).toMatchObject({ open: "/pane/b" });
   expect(opened).toEqual([]);
 });
 
@@ -139,7 +141,7 @@ it("opens the pane in the window that is there, and never in one of today's Ovis
   await tap(shown.length - 1);
   resolve(late);
   await first;
-  expect(late.heard.map((said) => (said as { open: string }).open)).toEqual(["/pane/b", "/pane/b"]);
+  expect(led(late).map((said) => said["open"])).toEqual(["/pane/b", "/pane/b"]);
   pages.pop();
   begun = undefined;
   [opened, shown] = [["/pane/a"], shown.slice(0, 1)];
@@ -147,7 +149,7 @@ it("opens the pane in the window that is there, and never in one of today's Ovis
   await push(call("a", "2", 4));
   await tap(1);
   expect(asked).toEqual([{ path: "/v1/alerts/opened", body: { since: 4 } }]);
-  expect([opened.length, pages[0]!.heard.length, pages[1]!.heard[0]]).toEqual([1, 0, { open: "/pane/a", type: "select-pane", pane_id: "a", machine_id: "local", workspace_id: null, view: "chat" }]);
+  expect([opened.length, pages[0]!.heard.length, led(pages[1]!)[0]]).toEqual([1, 0, { open: "/pane/a", type: "select-pane", pane_id: "a", machine_id: "local", workspace_id: null, view: "chat" }]);
   // one of another PC opens and is answered there
   await push({ ...call("b a", "3"), pc: "b", pane: "a" } as Alert);
   await tap(2);

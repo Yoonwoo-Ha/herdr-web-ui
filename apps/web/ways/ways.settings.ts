@@ -978,6 +978,24 @@ export const SETTINGS_WAYS: Ways = {
     equal(await says.count(), 0);
   } },
 
+  "a size that can be written stands on a phone as large as the one beside it, at any size of the interface, and large enough for an iPhone while somebody writes it": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/settings/appearance");
+    for (const size of [9, 11, 13, 14, 17, 20]) {
+      await page.evaluate((uiFontSize) => { localStorage.setItem("ovis:settings", JSON.stringify({ uiFontSize })); }, size);
+      await page.reload();
+      const beside = sheet(page).getByRole("group", { name: "Interface font size" }).locator("output"), field = sheet(page).getByRole("textbox", { name: "Terminal font size", exact: true });
+      const drawn = (one: Locator): Promise<number> => one.evaluate((one) => parseFloat(getComputedStyle(one).fontSize));
+      await see(beside.getByText(`${size}px`));
+      const asLarge = await drawn(beside);
+      equal(await drawn(field), asLarge);
+      await field.tap();
+      await until(async () => await drawn(field) >= 16);
+      await field.blur();
+      await until(async () => await drawn(field) === asLarge);
+    }
+  } },
+
   "a dark theme brings its light twin along, unless somebody chose the light one": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     tells(pc, { theme: "dark", darkTheme: "codex", lightTheme: "codex" });

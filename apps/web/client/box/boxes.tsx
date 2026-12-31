@@ -26,7 +26,7 @@ import { withBack, withNext } from "./back.ts";
 import { change } from "./change.ts";
 import { boxesOf, boxWidth, BROWSER, type Open, type Place, SHOWN, thingAt } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
-import { frontOf, openBy as opens, isFile, tabsIn, toSide, visibleFolder, withFront } from "./with-open.ts";
+import { found, frontOf, openBy as opens, isFile, tabsIn, toSide, visibleFolder, withFront } from "./with-open.ts";
 import { Tabs } from "./rail.tsx";
 import { WebBox } from "./web.tsx";
 import { AgentBox, type Beside } from "./agent.tsx";
@@ -149,7 +149,7 @@ function OneBox({ pc, pane, workspace, box, busy, tabs, on, way, order }: { pc: 
   const more: Ends["more"] = file && !pinned ? [{ icon: SquareSplitVertical, label: t.onItsOwn, part: "", act: keep }, ...tabs && tabs.length > 1 ? [{ icon: CopyX, label: t.closeAll, part: "", ends: true as const, act: () => { for (const { id } of tabs) close(workspace, id); } }] : []] : [];
   if (!met.current) return null;
   const ends: Ends = {
-    editing, leaves: (does) => { leaves.current = does; }, show: (to, meant) => change(workspace, (all) => withNext(all, box, to, meant)),
+    editing, leaves: (does) => { leaves.current = does; }, show: (to, meant) => { change(workspace, (all) => withNext(all, box, to, meant)); found(workspace, id, { pane: box.pane, at: to }); },
     before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => withBack(all, id))}><ChevronLeft size={18} /></button>,
     pictures: tabs ? { id, bring: (id) => change(workspace, (all) => withFront(all, id)), all: tabs.flatMap((one): Neighbour[] => {
       const thing = thingAt(one.at), path = thing.startsWith("file/") ? placed(decodeURIComponent(thing.slice("file/".length))).path : "", of = one === box ? pane : paneOf(pc, one.pane);

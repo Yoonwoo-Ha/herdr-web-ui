@@ -1,17 +1,20 @@
+import { flushSync } from "react-dom";
 import { change } from "./change.ts";
 import type { Place } from "./open.ts";
-import { isFile, kindOf, withOpen } from "./with-open.ts";
+import { goBack, isFile, kindOf, opened, withOpen } from "./with-open.ts";
 
 /** What somebody closed on this page, the last one last, each with its workspace, `address|id`: so many are kept. */
 let closed: readonly (Place & { home: string })[] = [];
 const MOST_CLOSED = 10;
 export function close(home: string, id: number): void {
-  change(home, (all) => {
+  flushSync(() => change(home, (all) => {
     const box = all.find((one) => one.id === id);
     // the word of a helper is of the moment
     if (box && (isFile(box) || kindOf(box) === "web")) closed = [...closed, { home, pane: box.pane, at: box.at }].slice(-MOST_CLOSED);
     return all.filter((one) => one.id !== id);
-  });
+  }));
+  // whoever had the keyboard in it goes on where they opened it
+  if (document.activeElement === null || document.activeElement === document.body) goBack(home, id);
 }
 /** `of`: a workspace, or `address|` for all of a PC. */
 const isOf = (of: string) => ({ home }: { home: string }): boolean => of.endsWith("|") ? home.startsWith(of) : home === of;
@@ -24,7 +27,7 @@ export function reopen(of: string, there: (pane: string) => boolean, busy: reado
     closed = closed.filter((one) => one !== last);
     let isOpened = false;
     if (there(place.pane)) change(home, (all) => { const then = withOpen(all, place, { busy }); isOpened = then !== all; return then; });
-    if (isOpened) return place.pane;
+    if (isOpened) { opened(home, place); return place.pane; }
     passed = home;
   }
   // nothing is left to be opened: whoever still offers it hears of that

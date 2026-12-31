@@ -33,6 +33,7 @@
   ],
   "exclude": [
     "**/*.test.ts",
+    "client/words.fixture.ts",
     "client/vite.config.ts"
   ]
 }

@@ -161,7 +161,7 @@ try {
   await page.goto(`${APP}/`);
   await page.getByRole("heading", { name: "Connect a PC" }).waitFor();
   const html = await (await fetch(`http://127.0.0.1:${now.port}/`)).text();
-  assert.ok(html.includes('<div id="root"><div class="boot"></div></div>'), "the phone apps cover the page until that is gone");
+  assert.match(html, /<div id="root"><div class="boot">.*<\/div><\/div>/, "the phone apps cover the page until that is gone");
   assert.ok(html.includes('<meta name="ovis-next" content="1" />'), "the worker keeps the screens of a PC only where the first page says that there are some");
   assert.equal(await page.locator("#root > .boot").count(), 0);
   await shot(page, "first");

@@ -7,6 +7,7 @@ import { answerTo, type Outbox } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, type Pcs, paneOf, pcOf, questionIn, workspacesOf } from "./pcs.ts";
 import { alertsOf, settings, subscribeSettings } from "./settings.ts";
+import { followLanguage, tidy } from "./tray.ts";
 
 /** Something somebody is told of a pane they do not look at: its question, the page it handed over, or else that it finished or stopped on an error. */
 export interface Told { key: string; address: string; pane: Pane; question: Question | undefined; ends?: never }
@@ -38,7 +39,7 @@ interface Known { /** The end it rests on, where a watch ran beside it. */ end: 
 /**
  * What happened in the panes nobody looks at, since the page is looked at. What was there before is no news, nor what
  * came while the page was hidden: the list shows it, and the device's own alert told of it. An item goes away by
- * itself once its question is answered or gone, or its pane goes on.
+ * itself once its question is answered or gone, or its pane goes on, and so does the device's own alert.
  */
 export class News {
   #items: readonly Item[] = [];
@@ -84,6 +85,8 @@ export class News {
       for (const view of pcs.latest()) if (view.connection !== "live" || pcOf(view)?.problem || this.#back - (view.seen ?? 0) > SILENT_MS) this.#missed.add(view.address);
     });
     this.#add(came);
+    tidy(pcs);
+    followLanguage();
   }
 
   /** The first of them is the one to show. It stays the first until it goes. */

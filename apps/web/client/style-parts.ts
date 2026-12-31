@@ -40,9 +40,9 @@ const ONCE = /^\s*@(?:font-face|keyframes|-webkit-keyframes|property)\b/, BLOCK 
 /** Few ask for these colours, and what is drawn already has them a moment later, with the rest. */
 const SELDOM = /^\s*@media\s*\((?:prefers-contrast:\s*more|forced-colors:\s*active)\)\s*\{/;
 
-/** `code`: all that draws before the rest is here. A class that it does not name is in no picture of it. */
-export function styleParts(css: string, code: string): { first: string; rest: string } {
-  const text = code.replace(/\\(["'`])/g, "$1"), words = new Set(text.split(/[\s"'`${}\\]+/)), known = new Map<string, boolean>();
+/** `code`: all that draws before the rest is here, and `page` what is drawn before that. A class that neither names is in no picture of them. */
+export function styleParts(css: string, code: string, page = ""): { first: string; rest: string } {
+  const text = [code, ...Array.from(page.matchAll(/\bclass="([^"]*)"/g), ([, names]) => names)].join("\n").replace(/\\(["'`])/g, "$1"), words = new Set(text.split(/[\s"'`${}\\]+/)), known = new Map<string, boolean>();
   // what a name begins with that is put together
   const begun = [...words].filter((word) => /[a-z]-$/i.test(word));
   // one with a sign at which the text is cut is looked for in all of it

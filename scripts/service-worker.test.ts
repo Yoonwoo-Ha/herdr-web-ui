@@ -536,7 +536,9 @@ describe("a PC's worker in the hosted shell", () => {
     await worker.click("w1:p2");
     await worker.tap(theirs);
     expect(worker.opened).toEqual([]);
-    expect([next.told[0], next.told.at(-1)]).toMatchObject([{ type: "select-pane", pane_id: "w1:p2" }, { open: "/pane/w1%3Ap1" }]);
+    // that one came is told as well, and leads nowhere
+    const led = next.told.filter((said) => !("shown" in (said as object)));
+    expect([led[0], led.at(-1)]).toMatchObject([{ type: "select-pane", pane_id: "w1:p2" }, { open: "/pane/w1%3Ap1" }]);
   });
 
   it("answers in that worker for the pages of either screens, and never for a file, an API or the return from a sign-in", async () => {

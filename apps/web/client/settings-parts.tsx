@@ -5,6 +5,7 @@ import { Check, ChevronDown, ChevronRight, ClipboardPaste, CornerDownLeft, Histo
 import { createContext, type CSSProperties, isValidElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BTN } from "./buttons.ts";
 import type { PcView } from "./pc.ts";
+import { inWords } from "./refused.ts";
 import { isReached } from "./way.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
@@ -119,7 +120,7 @@ export const Segmented = <T extends string>({ label, value, disabled = false, op
     {options.map((opt) => <button key={opt.value} type="button" role="radio" aria-checked={opt.value === value} tabIndex={opt.value === activeTab ? 0 : -1} disabled={disabled || opt.disabled === true} onClick={() => { if (opt.value !== value) onChange(opt.value); }} className={`relative isolate inline-flex min-h-7 items-center justify-center px-3 text-sm whitespace-nowrap before:absolute before:inset-0 before:-z-1 before:rounded-sm touch:-my-2 touch:min-h-11 touch:before:inset-y-2 sheet:min-w-min sheet:grow sheet:basis-(--part) sheet:px-1 ${opt.value === value ? "font-semibold text-strong before:bg-tab before:shadow-thumb" : "font-medium text-dim hover:text-text"} disabled:opacity-50`}><span data-says={opt.label} className="sheet:after:invisible sheet:after:block sheet:after:h-0 sheet:after:overflow-hidden sheet:after:font-semibold sheet:after:content-[attr(data-says)]">{opt.label}</span></button>)}
   </div>;
 };
-/** `typed`: the number can be written too, and this is said of one that it cannot be. */
+/** `typed`: the number can be written too, and this is said of one that it cannot be. An iPhone zooms the page into a field with smaller words than `text-field`, but only as somebody begins to write there. */
 export function Stepper({ label, text, value, min, max, step = 1, dec, inc, typed, onChange }: { label: string; text: string; value: number; min: number; max: number; step?: number; dec: string; inc: string; typed?: string | undefined; onChange: (v: number) => void }) {
   // a keyboard for Japanese writes wide digits too
   const [draft, setDraft] = useState<string | null>(null), [refused, setRefused] = useState(false), why = useId(), said = draft?.normalize("NFKC").trim() ?? "", wanted = /^\d+$/.test(said) && Number(said) >= min && Number(said) <= max ? Number(said) : null, now = wanted ?? value;
@@ -130,7 +131,7 @@ export function Stepper({ label, text, value, min, max, step = 1, dec, inc, type
   const take = (): void => { if (draft === null) return; go(now); setRefused(wanted === null); };
   const all = <div role="group" aria-label={label} className="inline-flex flex-none items-center rounded-md border border-edge bg-input">
     <button type="button" aria-label={dec} aria-disabled={now <= min || undefined} onClick={() => go(clamp(now - step))} className={press}><Minus size={18} aria-hidden="true" /></button>
-    {typed ? <span className="inline-flex min-w-[3.5em] items-center justify-center font-mono text-sm text-strong"><input type="text" inputMode="numeric" aria-label={label} aria-invalid={draft !== null && wanted === null || undefined} aria-describedby={refused ? why : undefined} autoComplete="off" spellCheck={false} className="h-8 w-[2.5ch] bg-transparent text-right aria-invalid:text-blocked touch:h-11 touch:w-9 touch:text-field" value={draft ?? value} onChange={(e) => { setDraft(e.target.value); setRefused(false); }} onBlur={take}
+    {typed ? <span className="inline-flex min-w-[3.5em] items-center justify-center font-mono text-sm text-strong"><input type="text" inputMode="numeric" aria-label={label} aria-invalid={draft !== null && wanted === null || undefined} aria-describedby={refused ? why : undefined} autoComplete="off" spellCheck={false} className="h-8 w-[2.5ch] bg-transparent text-right aria-invalid:text-blocked touch:h-11 touch:w-9 touch:focus:text-field" value={draft ?? value} onChange={(e) => { setDraft(e.target.value); setRefused(false); }} onBlur={take}
       onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") take(); if (e.key === "Escape" && draft !== null) { e.stopPropagation(); setDraft(null); } }} />px</span>
       : <output className="min-w-[3.5em] text-center font-mono text-sm text-strong">{text}</output>}
     <button type="button" aria-label={inc} aria-disabled={now >= max || undefined} onClick={() => go(clamp(now + step))} className={press}><Plus size={18} aria-hidden="true" /></button>
@@ -179,6 +180,6 @@ export async function readError(res: Response, fallback: string): Promise<{ code
     const body = await res.json() as { error?: { code?: unknown; message?: unknown; reason?: unknown } };
     const code = typeof body?.error?.code === "string" ? body.error.code : null;
     const message = typeof body?.error?.reason === "string" && body.error.reason ? body.error.reason : typeof body?.error?.message === "string" && body.error.message ? body.error.message : fallback;
-    return { code, message };
+    return { code, message: await inWords(message) };
   } catch { return { code: null, message: fallback }; }
 }

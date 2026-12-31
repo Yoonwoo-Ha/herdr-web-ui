@@ -212,6 +212,37 @@ export const FILE_WAYS: Ways = {
     await files.click();
     await see(heading);
   } },
+  "whoever closes with the keys what they opened beside a chat goes on where they opened it, at a link or at the button of a menu, and at the tab in its place where that is gone": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.files.set(`${SHOP}/README.md`, "# Read me");
+    pc.files.set(`${SHOP}/plan.md`, "# A plan");
+    pc.chats.set("pay", talk({ type: "user", text: "Where?" }, { type: "text", text: "In [README.md](README.md), and in [plan.md](plan.md)." }));
+    await open("/pane/pay/chat");
+    const has = (on: Locator): Promise<void> => until(() => on.evaluate((one) => one === document.activeElement)), files = page.getByRole("navigation", { name: "Open files" });
+    const link = (name: string): Locator => page.getByRole("log").getByRole("link", { name }), title = (name: string): Locator => files.getByRole("button", { name, exact: true }), closes = async (): Promise<void> => { await files.getByRole("button", { name: "Close", exact: true }).press("Enter"); };
+    await link("README.md").press("Enter");
+    await see(title("README.md"));
+    await closes();
+    await gone(files);
+    await has(link("README.md"));
+    const more = page.getByRole("main").getByRole("button", { name: "More", exact: true }).first();
+    await more.press("Enter");
+    await page.getByRole("menuitem", { name: /^Changed files/ }).press("Enter");
+    await see(files.getByRole("button", { name: /^Changed files/ }));
+    await closes();
+    await gone(files);
+    await has(more);
+    // the words that had the link are gone by then
+    await link("README.md").press("Enter");
+    await see(title("README.md"));
+    await link("plan.md").press("Enter");
+    await see(title("plan.md"));
+    pc.another("pay", talk({ type: "user", text: "Something else" }));
+    await gone(link("plan.md"));
+    await closes();
+    await gone(title("plan.md"));
+    await has(title("README.md"));
+  } },
   "a folder that is asked for before what draws it is here has its room at once, and on the whole page nobody waits for that": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/), files = page.getByRole("link", { name: "Files", exact: true }), path = (): string => decodeURIComponent(new URL(page.url()).pathname);

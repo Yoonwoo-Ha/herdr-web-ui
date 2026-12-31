@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { MAX_PREFERENCES_BYTES, nextTabLabels, normalizeThemeChange, preferencesConflict, preferencesPutBody, sharedPreferencesBody, type PreferencesChange, type SharedPreferences } from "../../../packages/protocol/preferences.ts";
+import { MAX_PREFERENCES_BYTES, nextTabLabels, normalizeThemeChange, preferencesConflict, preferencesPutBody, sharedPreferencesBody, type PreferencesChange, type PreferencesPut, type SharedPreferences } from "../../../packages/protocol/preferences.ts";
+import { Saves } from "../../../packages/wire/preferences.ts";
 import { badRequest, isJsonObject, jsonResponse } from "../platform/http.ts";
 import { damagedCopy, readStateDocument, writeStateDocument } from "../platform/state-document.ts";
 
@@ -47,6 +48,7 @@ export class PreferenceStore {
   private readonly stateDir: string;
   private stateId: string | null | undefined;
   private readonly listeners = new Set<(preferences: SharedPreferences) => void>();
+  private readonly saves = new Saves();
   private unsettled = true;
   private mutesUnsettled = true;
   private labelsUnsettled = true;
@@ -124,7 +126,7 @@ export class PreferenceStore {
 
   get(): SharedPreferences { return this.current; }
 
-  set(change: PreferencesChange, expectedRevision?: number): SharedPreferences {
+  set(change: PreferencesChange, expectedRevision?: number, by?: PreferencesPut["by"]): SharedPreferences {
     let base = this.current;
     let keepDamaged = false;
     if (this.unsettled) {
@@ -132,7 +134,8 @@ export class PreferenceStore {
       if (held) base = held;
       keepDamaged = held === null;
     }
-    if (expectedRevision !== undefined && expectedRevision !== base.revision) {
+    const taken = by === undefined ? change.settings : this.saves.taken(change.settings, by, expectedRevision, base.revision), refused = Object.keys(taken).length < Object.keys(change.settings).length;
+    if (by === undefined ? expectedRevision !== undefined && expectedRevision !== base.revision : refused && Object.keys(taken).length === 0) {
       if (base.revision !== this.current.revision) {
         this.current = base;
         // what another server on this folder saved is now this one's too: its listeners hear of it as of a save here
@@ -143,6 +146,7 @@ export class PreferenceStore {
       }
       throw new PreferencesRevisionConflict();
     }
+    change = { ...change, settings: taken };
     let labelsUnreadable = false;
     const wasOff = base.settings.autoTabNames === false;
     if (this.labelsUnsettled && (wasOff || change.tab_labels !== undefined || change.tab_labels_removed !== undefined || change.settings.autoTabNames === false)) {
@@ -229,6 +233,7 @@ export class PreferenceStore {
     }
     this.unsettled = false;
     this.current = next;
+    this.saves.changed(Object.keys(change.settings), next.revision, by);
     // every listener hears of the saved change; the first one that fails then fails the save's caller, so a
     // change that could not be followed through (a Hub account's hide not saved, #3428) is not taken as done
     let failure: { error: unknown } | null = null;
@@ -236,6 +241,7 @@ export class PreferenceStore {
       try { listener(this.current); } catch (error) { failure ??= { error }; }
     }
     if (failure !== null) throw failure.error;
+    if (refused) throw new PreferencesRevisionConflict();
     return this.current;
   }
 
@@ -259,9 +265,9 @@ export async function handlePreferencesRequest(request: Request, store: Preferen
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return badRequest("invalid_json", "The body is not JSON"); }
   const body = preferencesPutBody(raw);
-  if (body === null) return badRequest("invalid_body", "Send { settings: object, pins?: string[], muted_panes?: string[], tab_labels?: { [pane|terminal]: string }, tab_labels_removed?: string[], expected_revision?: non-negative safe integer }");
-  const { expected_revision: expectedRevision, ...change } = body;
-  try { return reply(store.set(change, expectedRevision)); }
+  if (body === null) return badRequest("invalid_body", "Send { settings: object, pins?: string[], muted_panes?: string[], tab_labels?: { [pane|terminal]: string }, tab_labels_removed?: string[], expected_revision?: non-negative safe integer, by?: { page: string, nr: safe integer } }");
+  const { expected_revision: expectedRevision, by, ...change } = body;
+  try { return reply(store.set(change, expectedRevision, by)); }
   catch (error) {
     if (error instanceof PreferencesRevisionConflict) return reply(preferencesConflict(store.get()), 409);
     if (error instanceof PreferencesTooLarge) return tooLarge();
