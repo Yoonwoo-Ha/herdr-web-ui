@@ -310,6 +310,8 @@ export interface Records {
   sides?(record: string): Promise<Sides>;
   /** The record of the helper that one of these tasks is: `read`, and all that reads a record, takes it too. null for a task that is none, or has none yet. */
   helper?(record: string, task: string): Promise<string | null>;
+  /** The folder beside the project in which it keeps files for this conversation, and from which it names them; null where there is none. */
+  scratch?(record: string): Promise<string | null>;
   /** The model of its last answer and how many tokens that had to read, where `read` tells no `runs`. */
   ran?(record: string): Promise<Pick<Task, "model" | "tokens">>;
   /** All of an entry whose `detail` is true: what a tool was given, and what it answered. */

@@ -24,9 +24,11 @@ async function shown(...lines: Json[]): Promise<{ notes: object[]; background: u
     user([{ type: "tool_result", tool_use_id: "t1", content: "started" }], { toolUseResult: { status: "async_launched", agentId: "a1" } }),
   ];
   writeFileSync(file, start.map((value) => `${JSON.stringify(value)}\n`).join(""));
-  let { entries, after } = (await records.read(file))!;
+  let { entries, after } = (await records.read(file))!, last = start.at(-1)!["uuid"];
   for (const value of lines) {
-    appendFileSync(file, `${JSON.stringify(value)}\n`);
+    // each hangs from the one before it
+    appendFileSync(file, `${JSON.stringify(value["uuid"] ? { ...value, parentUuid: last } : value)}\n`);
+    last = value["uuid"] ?? last;
     const more = (await records.read(file, { after }))!, known = new Set(entries.map(({ id }) => id));
     entries = [...entries.map((entry) => more.entries.find(({ id }) => id === entry.id) ?? entry), ...more.entries.filter(({ id }) => !known.has(id))];
     after = more.after;
@@ -171,6 +173,10 @@ it("says how full its memory is only by the size Claude Code told for this conve
     expect(await read(line({ type: "user", message: { role: "user", content: "<local-command-stdout>Set model to `claude-opus-5-6` and saved as your default for new sessions</local-command-stdout>" } }))).toMatchObject({ model: { id: "claude-opus-5-6" }, context: null });
     // after it was shortened nobody knows until the next answer
     expect(await read(answer("claude-opus-5-6", 50_000), line({ type: "system", subtype: "compact_boundary", content: "Conversation compacted" }))).toMatchObject({ context: null });
+    // whoever comes later is told it too, though nothing but what commands for the shell printed is in sight
+    await read(answer("claude-opus-5-6", 60_000));
+    appendFileSync(file, Array.from({ length: 50 }, () => `${JSON.stringify(user(`<bash-stdout>${"a word ".repeat(1_000)}</bash-stdout><bash-stderr></bash-stderr>`))}\n`).join(""));
+    expect((await records.read(file))!.runs).toMatchObject({ model: { id: "claude-opus-5-6" }, context: { used: 61_002, window: 1_000_000 } });
   } finally { process.env[HOME] = home; }
 });
 

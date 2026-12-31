@@ -5,6 +5,7 @@ import { isAbsolute } from "node:path";
 import type { Entry, Goal, Runs, Step, Task } from "../wire/v1.ts";
 import type { About, Picture, Records, Stretch } from "./agent.ts";
 import { breathe } from "./breathe.ts";
+import { typedByCore } from "./core-notes.ts";
 import { isUndone, linesOf } from "./lines.ts";
 import { isSaid, shownOf, summaryOf } from "./summary.ts";
 import { beginsTurn, begunIn, Work } from "./work.ts";
@@ -23,16 +24,18 @@ export type Told =
    * `{ changed: path }` where that is told, with what became of its lines as linesOf takes it. Only whole paths among
    * them count, as nobody knows the folder of the others. `apart`: nobody
    * waits for what it starts, as a server. `until`: that is over by then, also where nothing says so. `hands`: what the person
-   * gets to read if it goes well.
+   * gets to read if it goes well. `stops`: what is over then, by each name that it may be told by. `late`: it was done
+   * before that, as by a script that tells its steps once it is over, and so says nothing of what the agent does by now.
    */
-  | { type: "call"; call: string; at: number | null; name: string; input: Json; purpose?: string | undefined; edits?: unknown[] | undefined; apart?: boolean | undefined; until?: number | undefined; hands?: string | undefined }
+  | { type: "call"; call: string; at: number | null; name: string; input: Json; purpose?: string | undefined; edits?: unknown[] | undefined; apart?: boolean | undefined; until?: number | undefined; hands?: string | undefined; stops?: readonly string[] | undefined; late?: boolean | undefined }
   /**
    * `background`: it started this, which goes on until it is told as `ended`. `makes`: that is a new helper with a
    * conversation of its own, and not only one it wrote to. `edits`: what it says it changed, in place of
    * what was asked for; or only that this was a file that was not there before. `maybe`: its call is told only of some,
    * as the part of a script that is a patch: where there is none it answers nothing, and no page goes back for it.
+   * `part`: more of it may come, each part by another name, as the same one may be told twice.
    */
-  | { type: "answer"; call: string; /** When it came, where the clock is to go on from there: a person was asked. */ at?: number | null; ok: boolean | null; text: string; pictures?: Picture[]; background?: string | undefined; makes?: boolean; /** The agent stopped until others have something to say to it. */ waits?: true; edits?: unknown[] | "added" | undefined; maybe?: true }
+  | { type: "answer"; call: string; /** When it came, where the clock is to go on from there: a person was asked. */ at?: number | null; ok: boolean | null; text: string; pictures?: Picture[]; background?: string | undefined; makes?: boolean; /** The agent stopped until others have something to say to it. */ waits?: true; edits?: unknown[] | "added" | undefined; maybe?: true; part?: string }
   /** It started these too. `by`: only where this call is one of that name, as the same is told of others that start nothing. */
   | { type: "began"; at: number | null; tasks: ({ id: string; title: string } & Pick<Task, "kind" | "model">)[]; by?: { call: string; name: string } }
   | { type: "edited"; edits: unknown[] }
@@ -65,9 +68,10 @@ export type Told =
 
 /**
  * Where a line stands in its conversation, for programs that go back to an earlier message and on from there in the same
- * file; or that the message `without` is out from here on, with all that came after it.
+ * file; or that the message `without` is out from here on, with all that came after it. `command`: somebody ran it in the
+ * agent's line, which may be the first thing after they went back, or stand beside a conversation that goes on without it.
  */
-export type Place = { id: string; parent: string | null; prompt: boolean } | { without: string };
+export type Place = { id: string; parent: string | null; prompt: boolean; command?: boolean } | { without: string };
 
 /** What a note is beside its words. */
 export type NoteKind = Pick<Extract<Told, { type: "note" }>, "of" | "title" | "ended" | "failed" | "limit" | "tokens">;
@@ -198,13 +202,15 @@ async function newest(record: string, file: FileHandle, from: number, size: numb
 
 /**
  * The lines of the conversation as it stands: where somebody went back to an earlier message, those after it are out.
- * null where a line from `since` on went back to one that is not among these from `since` on.
+ * null where a line from `since` on went back to one that is not among these from `since` on, or shows that nobody had.
  */
 function standing(lines: readonly Line[], place: (line: Json) => Place | null, since: number): Line[] | null {
   interface Step { line: Line; before: Step | null }
   const steps = new Map<string, Step>();
   let step: Step | null = null, last: string | undefined;
-  for (const line of lines) {
+  /** A command that hangs from an earlier line, by its number, with all that hangs from it, and where the conversation stood before it. */
+  let aside: { from: number; ids: Set<string>; step: Step | null; last: string } | null = null;
+  for (const [n, line] of lines.entries()) {
     const here = place(line.value);
     if (here && "without" in here) {
       const first = steps.get(here.without);
@@ -213,10 +219,22 @@ function standing(lines: readonly Line[], place: (line: Json) => Place | null, s
       last = undefined;
       continue;
     }
-    if (here?.prompt && last !== undefined && here.parent !== last) {
+    if (here && aside) {
+      if (here.parent !== null && aside.ids.has(here.parent)) { if (here.prompt) aside = null; else aside.ids.add(here.id); } else {
+        // the conversation goes on from where it stood before that: nobody had gone back
+        if (line.at >= since && lines[aside.from]!.at < since) return null;
+        ({ step, last } = aside);
+        for (const one of lines.slice(aside.from, n)) step = { line: one, before: step };
+        aside = null;
+      }
+    }
+    if ((here?.prompt || here?.command) && last !== undefined && here.parent !== last) {
       const back: Step | null | undefined = here.parent === null ? null : steps.get(here.parent);
       if (line.at >= since && !(back && back.line.at >= since)) return null;
-      if (back !== undefined) step = back;
+      if (back !== undefined) {
+        if (!here.prompt) aside = { from: n, ids: new Set([here.id]), step, last };
+        step = back;
+      }
     }
     step = { line, before: step };
     // a message of several lines begins with its first
@@ -239,25 +257,6 @@ export function closed(lines: readonly Line[], tell: (line: Json) => Told[]): nu
     if (loose < 0) return start;
     start = loose + 1;
   }
-}
-
-/**
- * What herdr-core types into an agent's line by itself: the report or the task of another terminal (`<hc from="t7 review">…</hc>`),
- * or its own word on terminals that cannot report, a line each. null for everything else, as somebody may quote one.
- * A report may hold such tags itself, so several of which one names a sender are none.
- */
-export function typedByCore(text: string): Pick<Extract<Told, { type: "note" }>, "of" | "title" | "text">[] | null {
-  const notes: { from: string | undefined; text: string }[] = [];
-  let depth = 0, begins = 0, after = 0, from: string | undefined;
-  for (const { 0: all, 1: closes, 2: about = "", index } of text.matchAll(/<(\/?)hc(\s[^<>]*)?>/g)) {
-    if (closes ? --depth > 0 : depth++ > 0) continue;
-    if (depth < 0 || (!closes && text.slice(after, index).trim())) return null;
-    if (closes) notes.push({ from, text: text.slice(begins, index).trim() });
-    else from = /\sfrom="([^"]*)"/.exec(about)?.[1]?.trim();
-    begins = after = index + all.length;
-  }
-  if (depth !== 0 || text.slice(after).trim() || notes.length === 0 || notes.some((note) => !note.text) || (notes.length > 1 && notes.some((note) => note.from))) return null;
-  return notes.map((note) => ({ of: "session", title: note.from || "herdr-core", text: note.text }));
 }
 
 /** A file of a patch, as `edits` has it, with what is told of its `lines`. One that moved is gone from where it was. */
@@ -614,20 +613,25 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
     size = Math.min(size, end);
     const [at, index] = entry.split(".").map(Number) as [number, number];
     if (!Number.isSafeInteger(at) || at < 0 || at >= size) return { item: undefined };
-    let item: Told | undefined;
+    let item: Told | undefined, answer: Extract<Told, { type: "answer" }> | undefined;
+    const parts = new Set<string | undefined>();
     for (let from = at, window = WINDOW; from < size;) {
       const lines = await behind(file, await linesIn(file, from, Math.min(size, from + window)));
       for (const { value } of lines) {
         const told = tell(value);
         item ??= told[index];
         if (item?.type !== "call") return { item };
-        const { call } = item, answer = told.find((item) => item.type === "answer" && item.call === call);
-        if (answer?.type === "answer") return { item, answer };
+        for (const one of told) if (one.type === "answer" && one.call === item.call && !parts.has(one.part)) {
+          answer = answer ? { ...answer, text: [answer.text, one.text].filter(Boolean).join("\n") } : one;
+          if (one.part === undefined) return { item, answer };
+          parts.add(one.part);
+        }
       }
-      if (from + window >= size) break;
+      // nothing says of a part that it was the last one
+      if (from + window >= size || (answer && from - at > LONG)) break;
       if (lines.length > 0) from = lines.at(-1)!.end; else window *= 4;
     }
-    return { item };
+    return answer ? { item, answer } : { item };
   });
   /** By record, how large it was and what was said first in it. */
   const firsts = new Map<string, { size: number; first: string | null }>();

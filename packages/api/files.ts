@@ -194,7 +194,8 @@ export class Files {
    */
   async meant(path: string, folder: string, named: string | null, ending: Named["ending"]): Promise<{ files: string[]; more: boolean }> {
     const place = placeOf(path, folder), end = named === null || isAbsolute(named) || named.startsWith("~") ? "." : normalize(named);
-    let files = await inOtherLetters(place, folder);
+    // it may be asked of a folder that is not the one where nothing was
+    let files = inside(folder, place) && await identity(place) !== null ? [place] : await inOtherLetters(place, folder);
     if (files.length === 0 && isAbsolute(folder) && inside(folder, place) && end !== "." && !end.startsWith("..")) files = (await ending(await this.reach(folder, folder), end.split(sep).join("/"))).map((one) => join(folder, one));
     const opens = await Promise.all(files.map((one) => this.#opens(one, folder)));
     files = files.filter((_, at) => opens[at]);

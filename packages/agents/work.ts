@@ -1,4 +1,5 @@
 import type { Goal, Runs, Step, Task } from "../wire/v1.ts";
+import { typedByCore } from "./core-notes.ts";
 import type { Told } from "./jsonl.ts";
 import { summaryOf } from "./summary.ts";
 import type { Worker } from "./worker.ts";
@@ -13,8 +14,8 @@ export interface GoesOn {
   over?: true;
 }
 
-/** So many steps of a plan are kept, and so many things that have ended. */
-const STEPS = 100, ENDED = 10;
+/** So many steps of a plan are kept, and so many things that have ended; and of so many others it is known that they have. */
+const STEPS = 100, ENDED = 10, ENDS = 1_000;
 
 type Call = Extract<Told, { type: "call" }>;
 type Kind = Pick<Call, "apart" | "until"> & Pick<Task, "kind" | "model">;
@@ -32,7 +33,7 @@ export class Work {
   /** By its name, with the turn that started it. The one that began or ended last stands last. */
   readonly #tasks = new Map<string, Task & Kind & { turn: number; lives?: number }>();
   /** By a call that has no answer yet, what it is about, and what it says of what it starts. */
-  readonly #calls = new Map<string, { title: string } & Pick<Call, "at" | "name"> & Kind>();
+  readonly #calls = new Map<string, { title: string } & Pick<Call, "at" | "name" | "stops"> & Kind>();
   /** What a person said that it has not read yet. */
   #queue: { text: string; began: number | null }[] = [];
   /** How many wait there in all. */
@@ -43,6 +44,8 @@ export class Work {
   readonly titles = new Map<string, string>();
   /** What it runs, as each kind of that was told last. */
   runs: Runs | undefined;
+  /** Each time that something was told to have ended of which nothing here told before, and how: it may be known elsewhere. */
+  readonly ends = new Map<string, { at: number; how: Exclude<Task["state"], "runs"> }[]>();
   /** Who else works for it, as they stood when it was last asked for. Each says itself when it goes on, so none stands in what this record tells. */
   workers: readonly Worker[] = [];
   /** Not all that they wrote could be read just now, so that nobody can say that none is at work. */
@@ -57,6 +60,8 @@ export class Work {
   #replyFailed = false;
   #plan = new Map<string, Step>();
   #turn = 0;
+  /** When the person's word came that began it. */
+  #asked = 0;
   #wakes: number | undefined;
   /** The same, whatever was said since: a message takes no wake-up back. */
   #rings = 0;
@@ -103,12 +108,12 @@ export class Work {
       this.activity = { ...item, working, prompt: this.#prompt, ...count !== undefined && { count }, ...wake && { wake }, ...failed && { failed } };
       return;
     }
-    if (item.type === "over") this.#rests = true; else if (item.type === "asked" || item.type === "call" || item.type === "text" || item.type === "thinking" || beginsTurn(item)) this.#rests = false;
+    if (item.type === "over") this.#rests = true; else if (item.type === "asked" || (item.type === "call" && !item.late) || item.type === "text" || item.type === "thinking" || beginsTurn(item)) this.#rests = false;
     if (item.type === "call" || item.type === "over" || item.type === "user" || (item.type === "ended" && item.background === null)) this.#waits = null;
     if (item.type === "ended" && item.background === null) this.#stopped = item.at ?? 0;
     if (item.type === "call") {
       this.#over = false;
-      this.#calls.set(item.call, { title: summaryOf(item), at: item.at, name: item.name, apart: item.apart, until: item.until });
+      this.#calls.set(item.call, { title: summaryOf(item), at: item.at, name: item.name, apart: item.apart, until: item.until, stops: item.stops });
     } else if (item.type === "over") this.#over = true;
     else if (item.type === "answer") this.#answered(item);
     else if (item.type === "began") { if (!item.by || this.#calls.get(item.by.call)?.name === item.by.name) for (const { id, title, ...kind } of item.tasks) this.#began(id, title, item.at, kind); }
@@ -129,9 +134,12 @@ export class Work {
     } else if (item.type === "step") this.#step(item);
     else if (beginsTurn(item) && (!this.steers || this.#over)) {
       this.#over = false;
-      this.#turn += 1;
-      this.#wakes = undefined;
-      this.begins = true;
+      if (isPersons(item)) {
+        this.#turn += 1;
+        this.#asked = this.#prompt ?? 0;
+        this.#wakes = undefined;
+        this.begins = true;
+      }
       // a call that a message follows was given up
       this.#calls.clear();
       // what waited in a program that has ended is lost, or it would have come first
@@ -164,9 +172,10 @@ export class Work {
     return at >= 0;
   }
 
-  #answered({ call, background, makes, waits }: Extract<Told, { type: "answer" }>): void {
-    const { title, at = null, name = "", ...kind } = this.#calls.get(call) ?? {};
+  #answered({ call, at: answered, ok, background, makes, waits }: Extract<Told, { type: "answer" }>): void {
+    const { title, at = null, name = "", stops = [], ...kind } = this.#calls.get(call) ?? {};
     this.#calls.delete(call);
+    if (ok) for (const id of stops) this.#ended(id, { type: "ended", background: id, at: answered ?? at, how: "cancelled" });
     if (waits) this.#waits = { began: at };
     if (background && makes) this.made.add(background);
     if (background) this.#began(background, title ?? background, at, { ...kind, ...kindOf(name) });
@@ -187,13 +196,17 @@ export class Work {
     for (const { id, title, state, began, ended, ...kind } of tasks) {
       const known = this.#tasks.get(id)?.state;
       if (!known || (known !== "runs" && state === "runs")) this.#began(id, title, began, kind);
-      if (!known && began !== null && began < (this.#prompt ?? 0)) this.#tasks.get(id)!.turn = this.#turn - 1;
+      if (!known && began !== null && began < this.#asked) this.#tasks.get(id)!.turn = this.#turn - 1;
       if (state !== "runs") this.#ended(id, { type: "ended", background: id, at: ended, how: state });
     }
   }
 
   #ended(id: string, { how = "done", at = null, rang }: Extract<Told, { type: "ended" }>): void {
     const task = this.#tasks.get(id);
+    if (!task) {
+      this.ends.set(id, [...(this.ends.get(id) ?? []).slice(1 - ENDED), { at: at ?? 0, how }]);
+      if (this.ends.size > ENDS) this.ends.delete(this.ends.keys().next().value!);
+    }
     if (task?.state !== "runs" || (rang && task.apart)) return;
     this.#tasks.delete(id);
     this.#tasks.set(id, { ...task, state: how, ended: at });
@@ -252,8 +265,10 @@ const stepped = ({ began, ended, state: was }: Step, { title, state }: Pick<Step
 
 /** A message that the turn got on its way begins none. */
 export const beginsTurn = (item: Told): boolean => item.type === "user" && !item.during;
-/** Whether a turn begins among these for sure. */
+/** What herdr-core types into it, as the report of another terminal, begins one that goes on with the one before: what that has started still counts. */
+const isPersons = (item: Told): boolean => item.type !== "user" || !typedByCore(item.text);
+/** Whether somebody begins a turn among these for sure. */
 export function begunIn(told: readonly Told[], steers: boolean): boolean {
   let over = !steers;
-  return told.some((item) => { if (item.type === "over") over = true; return over && beginsTurn(item); });
+  return told.some((item) => { if (item.type === "over") over = true; return over && beginsTurn(item) && isPersons(item); });
 }

@@ -279,7 +279,12 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         const read = (path: string): Promise<Response> => there ? there.read(asked, folder, { range, known, until }) : asked.has("page") ? files.page(path, folder, known) : files.read(path, folder, { range, known, download: asked.has("download"), anyLetters: asked.has("letters"), until });
         const answer = await read(path).catch(async (error: unknown) => {
           if (folder === null || !isMissing(error)) throw error;
-          const meant = await files.meant(path, folder, asked.get("named"), (below, end) => named.ending(below, end)), [one] = meant.files;
+          const written = asked.get("named"), ending = (below: string, end: string): Promise<string[]> => named.ending(below, end);
+          let meant = await files.meant(path, folder, written, ending);
+          // an agent names what it keeps beside the project from there
+          const beside = meant.files.length === 0 && pane !== null && written !== null ? await chats.scratch(pane).catch(() => null) : null;
+          if (beside !== null) meant = await files.meant(written!, beside, written, ending);
+          const [one] = meant.files;
           // it may have been written while the others were looked for
           return await read(one !== undefined && meant.files.length === 1 && asked.has("meant") ? one : path).catch((error: unknown) => {
             if (!isMissing(error)) throw error;
