@@ -1,22 +1,19 @@
 import { Pin } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Workspace } from "../../../../packages/wire/v1.ts";
-import { familiesOf, inOrder, isOrdered, type Order } from "../agent-order.ts";
+import { familiesIn, inOrder, isOrdered, type Order } from "../agent-order.ts";
 import { More } from "../more.tsx";
 import { joins } from "../moves.ts";
 import { Mark } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkToAsked } from "../pcs.ts";
 import { PullMark } from "../pull.tsx";
-import { saved, subscribeSettings } from "../settings.ts";
 import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf } from "../workspaces.ts";
 import { AgentRow, type Given, type Group, rankIn, urgentIn, useRows } from "./agent-row.tsx";
 import { BRANCH, keyOf, type Place, STEP } from "./rows.tsx";
+import { agentKey, workspaceKey } from "./tree-now.ts";
 
-/** Whether the agents stand under their workspaces on this device: beside the list of all of them, or alone. */
-export const treeNow = (): "beside" | "alone" | null => saved("ovis:sidebar-agent-tree") !== true ? null : saved("ovis:sidebar-hide-agents-list") === true ? "alone" : "beside";
-export const onTree = subscribeSettings;
 /** Alone they go by the order somebody chose, and until then as their tabs stand, as in today's Ovis. */
 export const orderIn = (tree: "beside" | "alone", order: Order): Order => tree === "alone" && isOrdered() ? order : { ...order, by: "workspace" };
 
@@ -31,8 +28,6 @@ interface Seen {
   agentsOf: (workspace: Workspace) => readonly Place[]; groupOf: (place: Place) => Group; order: Order; /** By their keys: those stand first. */ pinned: readonly string[];
   chosen: string | undefined; held: Held | null; /** Whether what stands under this one shows. */ isOpen: (workspace: Workspace) => boolean; /** The same of an agent's helpers. */ unfolds: (agent: Place) => boolean;
 }
-export const agentKey = (place: Place): string => `agent:${keyOf(place)}`;
-export const workspaceKey = (pc: PcView, { id }: Workspace): string => `workspace:${pc.address}|${id}`;
 
 /** What stands under a workspace now, and the agents that have no row there: the workspace speaks for them. */
 export function twigsOf(pc: PcView, { workspace, under }: Branch, { agentsOf, groupOf, order, pinned, chosen, held, isOpen, unfolds }: Seen): { twigs: Twig[]; /** All that there would be, folded or not, in their order. */ keys: readonly string[]; hidden: Place[] } {
@@ -40,7 +35,7 @@ export function twigsOf(pc: PcView, { workspace, under }: Branch, { agentsOf, gr
   // whoever comes while a pointer is over the rows has a row once it is gone
   const isLate = (place: Place): boolean => held !== null && !held.known.has(agentKey(place)) && !isHere(place), asks = (place: Place): boolean => held ? held.asking.has(agentKey(place)) : groupOf(place) === "blocked";
   // a helper that somebody pinned stands by itself, as in the list of the agents
-  const familiesIn = (one: Workspace): Place[][] => { const all = agentsOf(one); return familiesOf(all, (place) => pinned.includes(keyOf(place)) ? undefined : all.find(({ pane }) => pane.id === place.pane.parent)); };
+  const familiesOf = (one: Workspace): Place[][] => familiesIn(agentsOf(one), (place) => pinned.includes(keyOf(place)));
   const seenOf = (families: readonly Place[][], shows: boolean): Family[] => families.flatMap(([first, ...helpers]) => {
     const agent = first!, seen = helpers.filter((place) => isHere(place) || (shows && !isLate(place) && (asks(place) || unfolds(agent))));
     return (shows && !isLate(agent)) || isHere(agent) || seen.length > 0 ? [{ agent, helpers, seen, open: unfolds(agent) }] : [];
@@ -59,9 +54,9 @@ export function twigsOf(pc: PcView, { workspace, under }: Branch, { agentsOf, gr
     }));
     return those.toSorted((a, b) => { const [one, other] = [stands.get(a)!, stands.get(b)!]; return held ? at(a) - at(b) : one.rank - other.rank || compare(one.ranked, other.ranked); });
   };
-  const own = familiesIn(workspace), ownSeen = own.map((family) => { const families = seenOf([family], open); return { key: agentKey(family[0]!), all: family, families, hidden: [] as Place[], open: true, shows: families.length > 0, several: false, within: [] as string[] }; });
+  const own = familiesOf(workspace), ownSeen = own.map((family) => { const families = seenOf([family], open); return { key: agentKey(family[0]!), all: family, families, hidden: [] as Place[], open: true, shows: families.length > 0, several: false, within: [] as string[] }; });
   const worktrees = under.map((one) => {
-    const families = sort(familiesIn(one).map((all) => ({ key: agentKey(all[0]!), all }))).map(({ all }) => all), known = families.filter((family) => !family.every(isLate)), several = known.length > 1, key = workspaceKey(pc, one);
+    const families = sort(familiesOf(one).map((all) => ({ key: agentKey(all[0]!), all }))).map(({ all }) => all), known = families.filter((family) => !family.every(isLate)), several = known.length > 1, key = workspaceKey(pc, one);
     const isNew = held !== null && !held.known.has(key), here = one.panes.some((pane) => chosen === `${pc.address}|${pane}`), shows = several ? open && isOpen(one) : open || here, seen = seenOf(families, shows);
     // in one row with its agent it cannot speak for another one
     return { key, workspace: one, all: families.flat(), families: seen, hidden: several ? hiddenIn(families, seen, shows) : [], open: shows, shows: here || (open && !isNew), several, name: several ? nameOf(one) : undefined, within: families.map(([agent]) => agentKey(agent!)) };

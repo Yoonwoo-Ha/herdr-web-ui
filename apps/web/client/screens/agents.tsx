@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, Clock } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { Status } from "../../../../packages/wire/v1.ts";
-import { familiesOf, inOrder, keepOrder, type Order, orderNow } from "../agent-order.ts";
+import { familiesIn, inOrder, keepOrder, type Order, orderNow } from "../agent-order.ts";
 import { settingsVersion, subscribeSettings } from "../settings.ts";
 import { FOLDED, foldedGroups, groupNameOf, groupsNow, REGROUPED } from "../groups.ts";
 import { later } from "../later.ts";
@@ -30,6 +30,8 @@ const NEW = "new";
 const PINNED = "pinned";
 /** Before the name of a group that somebody made, or before nothing for the agents in none. */
 const NAMED = "group:";
+/** Terminals that somebody looks for stand here: nobody knows how one does. */
+const TERMINALS = "terminals";
 /** Where an agent stood, and whether its row was there to be seen. */
 interface Stood { part: string; at: number; seen: boolean }
 /** The rows as they stood when the pointer or a finger came, and what somebody has unfolded since: where each agent stood, whom there was, and who showed though it was folded away. */
@@ -54,14 +56,13 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
   useEffect(() => drop, []);
   const { held, free, part, over } = useHold((): Held => ({
     at: new Map(parts.flatMap(({ part, those }) => those.map((family, at) => [keyOf(family.agent), { part, at, seen: isSeen(part, family) }] as const))), next: places.length, heads: new Set(parts.map(({ part }) => part)),
-    known: new Set(byKey.keys()), asking: new Set(places.filter((place) => groupOf(place) === "blocked").map(keyOf)), chosen,
+    known: new Set(places.map(keyOf)), asking: new Set(places.filter((place) => groupOf(place) === "blocked").map(keyOf)), chosen,
   }));
   // what was found is not all that there is
   useLayoutEffect(() => { free(); }, [searching]);
   const groupOf = groupIn(statusOf);
-  const byKey = new Map(places.map((place) => [keyOf(place), place])), isPinned = (place: Place): boolean => pinned.includes(keyOf(place));
-  const families = familiesOf(places, (place) => place.pane.parent === undefined || isPinned(place) ? undefined : byKey.get(`${place.pc.address}|${place.pane.parent}`))
-    .map(([agent, ...helpers]): Family => ({ agent: agent!, helpers, now: urgentIn([agent!, ...helpers], groupOf) }));
+  const isPinned = (place: Place): boolean => pinned.includes(keyOf(place));
+  const families = familiesIn(places, isPinned).map(([agent, ...helpers]): Family => ({ agent: agent!, helpers, now: urgentIn([agent!, ...helpers], groupOf) }));
   const asking = places.filter((place) => groupOf(place) === "blocked").length;
   /** A helper that begins to ask while the rows are held has no row before that is over, and in this choice no workspace speaks for it: the head does. */
   const isLateAsking = herdr && held !== null && places.some((place) => place.pane.parent !== undefined && groupOf(place) === "blocked" && !held.asking.has(keyOf(place)));
@@ -73,7 +74,7 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
   /** The heads are those of the groups once one of them has an agent, and the order holds within each. */
   const named = [...inGroup.values()].some((name) => name !== null) ? groups!.names : null, by = named ? null : order.by;
   /** Under which head an agent stands; without a name there is none. */
-  const partOf = (family: Family): string => named ? NAMED + (inGroup.get(family) ?? "") : ofOrder(family);
+  const partOf = (family: Family): string => !family.agent.pane.agent ? TERMINALS : named ? NAMED + (inGroup.get(family) ?? "") : ofOrder(family);
   const ofOrder = ({ agent, now }: Family): string => order.by === "state" ? now : order.by === "workspace" ? `${agent.pc.address}|${agent.workspace.id}` : order.by === "waiting" && now === "idle" ? now : "";
   const isPartOpen = (part: string): boolean => searching || (part === "idle" ? isOpen("ready", false) : part.startsWith(NAMED) ? !folded.includes(part.slice(NAMED.length)) : isOpen(`agents:${part}`));
   const compare = inOrder(order), ranked = ({ agent: { pane }, now }: Family) => ({ title: pane.title, since: pane.since, asks: now === "blocked" });
@@ -115,7 +116,7 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
   const Arrow = shown ? ChevronDown : ChevronRight;
   return <section ref={part} className={`agents flex flex-col ${shown ? "min-h-22.5 flex-1 basis-0" : "flex-none"}`} {...over}>
     <div className="flex h-9 flex-none items-center px-2 text-dim touch:h-12">
-      <h2 className="min-w-0 flex-1"><button type="button" className={`group h-7 hover:bg-row-hover touch:h-11 ${ROW} ${SMALL}`} aria-expanded={shown} onClick={turn}>{t.agents}<span className="text-faint tabular-nums">{families.length}</span>
+      <h2 className="min-w-0 flex-1"><button type="button" className={`group h-7 hover:bg-row-hover touch:h-11 ${ROW} ${SMALL}`} aria-expanded={shown} onClick={turn}>{t.agents}<span className="text-faint tabular-nums">{families.filter(({ agent }) => agent.pane.agent).length}</span>
         {/* folded, it still says at once that somebody asks, and where they do not stand on top */}
         {shown && asking > 0 && (isLateAsking || (by !== "state" && by !== "waiting")) && <span className="text-blocked">{t.needYou(asking)}</span>}
         <Arrow size={14} className={shown ? "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""} />
@@ -124,7 +125,7 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
     </div>
     {/* Chrome would scroll all rows up for one that comes below them */}
     {shown && <div className={`scrolls min-h-0 flex-1 pb-2 pl-2 ${held ? "[overflow-anchor:none]" : ""}`}>{parts.map(({ part, those }) => {
-      const open = part === NEW || isPartOpen(part), group = GROUPS.find((one) => one === part), name = part.startsWith(NAMED) ? part.slice(NAMED.length) : null, space = by === "workspace" && name === null && part !== NEW && part !== PINNED ? those[0]?.agent : undefined, title = name === null ? space && nameOf(space.workspace) : name || t.noGroup, Arrow = open ? ChevronDown : ChevronRight;
+      const open = part === NEW || isPartOpen(part), group = GROUPS.find((one) => one === part), name = part.startsWith(NAMED) ? part.slice(NAMED.length) : null, space = by === "workspace" && name === null && ![NEW, PINNED, TERMINALS].includes(part) ? those[0]?.agent : undefined, title = part === TERMINALS ? t.terminal : name === null ? space && nameOf(space.workspace) : name || t.noGroup, Arrow = open ? ChevronDown : ChevronRight;
       const urgent = those.flatMap(({ agent, helpers }) => [agent, ...helpers]).sort((a, b) => URGENCY.indexOf(groupOf(a)) - URGENCY.indexOf(groupOf(b)))[0]!, count = <span className="text-faint tabular-nums">{those.length}</span>;
       const head = `min-h-6.5 hover:bg-row-hover touch:min-h-11 ${ROW} ${SMALL} text-dim`;
       return <section key={part} {...part === PINNED && those.some(({ agent }) => isOwn(agent.pc.address)) && shows("agent_pinned")} className={`not-first:pt-1 ${part === "" ? "not-first:mt-1 not-first:border-t not-first:border-hair" : ""}`} aria-label={group ? t.groups[group] : part === PINNED ? t.pinned : title ?? t.agents}>

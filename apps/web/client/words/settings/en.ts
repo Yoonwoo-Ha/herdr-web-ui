@@ -43,7 +43,7 @@ export const words = {
       waiting: "Open next waiting pane", search: "Command palette", face: "Switch chat / terminal", quote: "Quote it in your message", find: "Find in terminal", mine: "Jump to my message",
       write: "Focus pane input", up: "Scroll pane up", down: "Scroll pane down", list: "Toggle sidebar", begin: "New workspace", settings: "Settings", tabBefore: "Previous tab", tabAfter: "Next tab",
       paneBefore: "Previous pane", paneAfter: "Next pane", workspaceBefore: "Previous workspace", workspaceAfter: "Next workspace", agentBefore: "Previous agent", agentAfter: "Next agent",
-      newTab: "New tab", renameTab: "Rename tab", splitRight: "Split pane right", splitDown: "Split pane down", zoom: "Zoom or unzoom pane", closePane: "Close pane", closeTab: "Close tab", reopen: "Reopen closed panel",
+      newTab: "New tab", renameTab: "Rename tab", splitRight: "Split pane right", splitDown: "Split pane down", zoom: "Zoom or unzoom pane", closePane: "Close pane", closeTab: "Close tab", reopen: "Reopen closed panel", hold: "Hold message in chat",
     },
   },
   about: {

@@ -58,7 +58,7 @@ export const words: SettingsWords = {
       waiting: "打开下一个需回应的窗格", search: "搜索窗格和命令", face: "切换聊天／终端", quote: "引用到消息中", find: "在终端中查找", mine: "跳转到我的消息",
       write: "聚焦窗格输入框", up: "向上滚动窗格", down: "向下滚动窗格", list: "打开或关闭侧边栏", begin: "新建工作区", settings: "设置", tabBefore: "上一个标签页", tabAfter: "下一个标签页",
       paneBefore: "上一个窗格", paneAfter: "下一个窗格", workspaceBefore: "上一个工作区", workspaceAfter: "下一个工作区", agentBefore: "上一个 Agent", agentAfter: "下一个 Agent",
-      newTab: "新建标签页", renameTab: "重命名标签页", splitRight: "向右拆分窗格", splitDown: "向下拆分窗格", zoom: "放大或还原窗格", closePane: "关闭窗格", closeTab: "关闭标签页", reopen: "重新打开关闭的窗格",
+      newTab: "新建标签页", renameTab: "重命名标签页", splitRight: "向右拆分窗格", splitDown: "向下拆分窗格", zoom: "放大或还原窗格", closePane: "关闭窗格", closeTab: "关闭标签页", reopen: "重新打开关闭的窗格", hold: "在聊天中暂存消息",
     },
   },
   about: {

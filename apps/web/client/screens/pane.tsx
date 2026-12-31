@@ -230,7 +230,7 @@ export function PaneScreen(props: ScreenProps) {
     choices={[
       ...elsewhere[0] ? [{ icon: CircleHelp, label: t.nextWaiting, hint: String(elsewhere.length), keys: written("waiting"), href: elsewhere[0] }] : [],
       // the list's search field is out of sight
-      ...narrow || folded ? [{ icon: Search, label: t.search, keys: written("search"), act: () => { /* the list of a phone may still be on its way */ if (!press("search", narrow) && narrow) go(`${HOME}/`); } }] : [],
+      ...narrow || folded ? [{ icon: Search, label: t.search, keys: written("search"), act: () => { /* the list of a phone may still be on its way */ if (!press("search", narrow ? () => true : undefined) && narrow) go(`${HOME}/`); } }] : [],
       ...offered.filter(({ id }) => id === "find"),
       ...narrow && files ? [files] : [],
       ...narrow ? [] : changesOf,

@@ -35,6 +35,11 @@ function classesOf(selector: string): string[] {
 /** At its commas, but for those in parentheses and in names. */
 const selectorsOf = (head: string): string[] => head.match(/(?:\\.|\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)|[^\\,])+/gs) ?? [];
 
+/** What is told once, and what has others within it. */
+const ONCE = /^\s*@(?:font-face|keyframes|-webkit-keyframes|property)\b/, BLOCK = /^\s*@(?:media|supports|container|layer)\b[^{]*\{/;
+/** Few ask for these colours, and what is drawn already has them a moment later, with the rest. */
+const SELDOM = /^\s*@media\s*\((?:prefers-contrast:\s*more|forced-colors:\s*active)\)\s*\{/;
+
 /** `code`: all that draws before the rest is here. A class that it does not name is in no picture of it. */
 export function styleParts(css: string, code: string): { first: string; rest: string } {
   const text = code.replace(/\\(["'`])/g, "$1"), words = new Set(text.split(/[\s"'`${}\\]+/)), known = new Map<string, boolean>();
@@ -58,19 +63,16 @@ export function styleParts(css: string, code: string): { first: string; rest: st
   const sort = (text: string, within = (one: string): string => one): void => {
     for (const one of statements(text)) {
       const at = one.indexOf("{"), head = one.slice(0, at);
-      if (/^\s*@(?:font-face|keyframes|-webkit-keyframes|property)\b/.test(one)) once += within(one);
-      else if (/^\s*@(?:media|supports|container|layer)\b/.test(one) && at >= 0) {
+      if (ONCE.test(one)) once += within(one);
+      else if (BLOCK.test(one)) {
         const inner = one.slice(at + 1, -1), wrapped = (piece: string): string => within(`${head}{${piece}}`);
-        if (!isWanted(inner)) { add(one, false); continue; }
+        if (!isWanted(one)) { add(one, false); continue; }
         add(`${head}{`, true); sort(inner, wrapped); add("}", true);
       } else add(one, isFirst(one));
     }
   };
   /** Whether something in it is of the first part, as what is told once always is. */
-  const isWanted = (text: string): boolean => statements(text).some((one) => {
-    const at = one.indexOf("{");
-    return /^\s*@(?:media|supports|container|layer)\b/.test(one) && at >= 0 ? isWanted(one.slice(at + 1, -1)) : isFirst(one);
-  });
+  const isWanted = (one: string, seldom = false): boolean => BLOCK.test(one) ? statements(one.slice(one.indexOf("{") + 1, -1)).some((inner) => isWanted(inner, seldom || SELDOM.test(one))) : ONCE.test(one) || (!seldom && isFirst(one));
   sort(css);
   return { first: once + first, rest: `/*${JSON.stringify([once.length, ...later.flatMap(([at, piece]) => [at, piece.length])])}*/${later.map(([, piece]) => piece).join("")}` };
 }

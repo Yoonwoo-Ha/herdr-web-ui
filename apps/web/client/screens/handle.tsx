@@ -3,6 +3,7 @@ import { fair } from "../../../../packages/wire/shape.ts";
 import { t } from "../words.ts";
 import type { Divider } from "../tiles/around.ts";
 import { css } from "./split.tsx";
+import "./handle.css";
 
 /** An arrow key is let go of by then. */
 const RESTS_MS = 250;

@@ -127,6 +127,23 @@ describe("the list of a real runtime", () => {
     expect([(await runtime.state(omo))?.agent, (await runtime.state(pi))?.agent]).toEqual(["omo", "pi"]);
   }, 60_000);
 
+  it.skipIf(!herdr!.here)("herdr: tells what its plugins attach to a pane, as they change it and take it back", async () => {
+    await using live = await herdr!.start();
+    await furnish(live);
+    const runtime = connect(live.socket, undefined, undefined, null, null, (_agent, tokens) => Object.values(tokens).map(String));
+    const notes = async (): Promise<unknown> => (await runtime.read()).panes.map(({ notes }) => notes ?? null), pane_id = (await runtime.read()).panes.find(({ agent }) => agent)!.id;
+    const comes = (wanted: string[] | null): Promise<unknown> => until(notes, (all) => JSON.stringify(all) === JSON.stringify([wanted, null]));
+    const attach = (what: object): Promise<unknown> => ask(live.socket, "pane.report_metadata", { pane_id, source: "plugin:quota", ...what });
+    await comes(null);
+    await attach({ tokens: { quota: "5h 95% · Wk 67%" } });
+    await comes(["5h 95% · Wk 67%"]);
+    // the line that stands for the agent goes first, and only with what told of that agent
+    await attach({ applies_to_source: "test", display_agent: "needs a login" });
+    await comes(["needs a login", "5h 95% · Wk 67%"]);
+    await attach({ tokens: { quota: null } });
+    await comes(["needs a login"]);
+  }, 60_000);
+
   it.skipIf(!herdr!.here)("herdr: tells how one agent is without a word of all others, also of one that has just gone to another workspace", async () => {
     await using live = await herdr!.start();
     await furnish(live);

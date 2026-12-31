@@ -58,7 +58,7 @@ export const words: SettingsWords = {
       waiting: "다음 응답 필요 패널 열기", search: "패널과 명령 검색", face: "채팅 / 터미널 전환", quote: "메시지에 인용", find: "터미널에서 찾기", mine: "위의 내 말로",
       write: "패널 입력창으로 이동", up: "패널 위로 스크롤", down: "패널 아래로 스크롤", list: "사이드바 열기·닫기", begin: "새 워크스페이스", settings: "설정", tabBefore: "이전 탭", tabAfter: "다음 탭",
       paneBefore: "이전 패널", paneAfter: "다음 패널", workspaceBefore: "이전 워크스페이스", workspaceAfter: "다음 워크스페이스", agentBefore: "이전 에이전트", agentAfter: "다음 에이전트",
-      newTab: "새 탭", renameTab: "탭 이름 바꾸기", splitRight: "패널을 오른쪽으로 분할", splitDown: "패널을 아래로 분할", zoom: "패널 확대 또는 해제", closePane: "패널 닫기", closeTab: "탭 닫기", reopen: "닫은 패널 다시 열기",
+      newTab: "새 탭", renameTab: "탭 이름 바꾸기", splitRight: "패널을 오른쪽으로 분할", splitDown: "패널을 아래로 분할", zoom: "패널 확대 또는 해제", closePane: "패널 닫기", closeTab: "탭 닫기", reopen: "닫은 패널 다시 열기", hold: "채팅에서 메시지 보류",
     },
   },
   about: {

@@ -58,7 +58,7 @@ export const words: SettingsWords = {
       waiting: "次の応答待ちのペインを開く", search: "ペインとコマンドを検索", face: "チャット／ターミナルを切り替え", quote: "メッセージに引用", find: "ターミナル内を検索", mine: "自分のメッセージに移動",
       write: "ペインの入力欄にフォーカス", up: "ペインを上にスクロール", down: "ペインを下にスクロール", list: "サイドバーを開閉", begin: "新しいワークスペース", settings: "設定", tabBefore: "前のタブ", tabAfter: "次のタブ",
       paneBefore: "前のペイン", paneAfter: "次のペイン", workspaceBefore: "前のワークスペース", workspaceAfter: "次のワークスペース", agentBefore: "前のエージェント", agentAfter: "次のエージェント",
-      newTab: "新しいタブ", renameTab: "タブの名前を変更", splitRight: "ペインを右に分割", splitDown: "ペインを下に分割", zoom: "ペインを拡大／元に戻す", closePane: "ペインを閉じる", closeTab: "タブを閉じる", reopen: "閉じたペインをもう一度開く",
+      newTab: "新しいタブ", renameTab: "タブの名前を変更", splitRight: "ペインを右に分割", splitDown: "ペインを下に分割", zoom: "ペインを拡大／元に戻す", closePane: "ペインを閉じる", closeTab: "タブを閉じる", reopen: "閉じたペインをもう一度開く", hold: "チャットでメッセージを保留",
     },
   },
   about: {

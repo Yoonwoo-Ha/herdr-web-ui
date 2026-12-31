@@ -218,6 +218,8 @@ export const Pane = z.object({
   context: z.optional(z.object({ used: z.number(), window: z.number() })),
   /** How many of the steps of its agent's plan are done, and what it says of the one it is at. */
   plan: z.optional(z.object({ done: z.number(), total: z.number(), current: z.optional(z.string()) })),
+  /** What plugins of herdr attached to it, each a few words such as "5h 95%", as far as herdr's own list shows them and in that order. */
+  notes: z.optional(z.array(z.string())),
   /** The page that its agent opened last and that is still open, and when it did that. `driven`: one that it presses and types in now, since then, in a browser of its own, as /v1/panes/:pane/browser shows it, and today's Ovis beside the pane with this id there. */
   page: z.optional(z.object({ url: z.string(), at: time, driven: z.optional(id), /** In the person's own Chrome, on the computer of that name; another `browser` than Chrome by its name. */ chrome: z.optional(z.string()), browser: z.optional(z.string()) })),
   /** Its agent handed a page beside it to a person at a computer, for this `reason` in words of its own, and hears nothing of that page until it has it back: the pane is `blocked` for so long, whether its turn goes on or has ended, and `since` then, unless its screen asks something too. */

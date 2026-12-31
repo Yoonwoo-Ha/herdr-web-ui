@@ -1,3 +1,5 @@
+import type { Key } from "./keys.ts";
+
 /**
  * Which keys somebody may give to an action. Both clients keep them in one place, and today's Ovis drops a key that it
  * does not allow, so these are its rules (shortcutRecorder.test.ts of the old client holds the two together).
@@ -6,6 +8,9 @@ const SIGNS = Array.from("abcdefghijklmnopqrstuvwxyz0123456789,"), MOVES = ["Arr
 const KEYS: ReadonlySet<string> = new Set([...SIGNS, ...Array.from("-=[];'\\./`§"), ...MOVES, "Home", "End"]);
 /** What the list offers, each with Ctrl or ⌘ and Shift. The other signs are known by their place on the keyboard, so there they would name another key on most. */
 export const LISTED: readonly string[] = [...SIGNS, ...MOVES];
+
+/** The rows of the settings, in the order of today's, and then what only these screens do. */
+export const ROWS: readonly (Key | "hold")[] = ["search", "find", "face", "write", "quote", "up", "down", "list", "begin", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "reopen", "paneBefore", "paneAfter", "tabBefore", "tabAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter", "settings", "hold", "waiting", "mine"];
 
 /** Whether a browser or the system usually keeps this key for itself, pressed with Ctrl or ⌘ and Shift. */
 const isKept = (key: string, mac: boolean): boolean => (mac ? /^(?:[ntbpw345q[\]])$/ : /^(?:[ntbpwcijo]|Page(?:Up|Down))$/).test(key);

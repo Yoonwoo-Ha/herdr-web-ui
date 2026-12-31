@@ -5,9 +5,9 @@ import type { Change, Cuts, Pane, Pc, Tab, Workspace } from "../../../../package
 import { useBackMeanwhile } from "../back.ts";
 import { tellClosed } from "../closed.ts";
 import type { Drafts } from "../drafts.ts";
-import { go } from "../go.ts";
+import { go, isPlain } from "../go.ts";
 import { useNeedsList } from "../list-live.ts";
-import { composes, written } from "../keys.ts";
+import { composes, press, written } from "../keys.ts";
 import { later } from "../later.ts";
 import { bringKeys, isPassed, leadTo, letGo, typeAhead } from "../keys-ahead.ts";
 import { change as ask, type Outcome } from "../layout.ts";
@@ -277,9 +277,39 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
     const ids = panesIn(tab.shape), on = ids.includes(pane.id), panes = ids.flatMap((id) => paneOf(pc, id) ?? []), front = on ? pane : paneOf(pc, lastOf(pc.address, ids, were)!);
     if (!front) return [];
     const states = panes.filter(({ agent }) => agent).map((one) => standOf(seen, `${pc.address}|${one.id}`, one));
-    const agent = front.agent ? front : panes.find((one) => one.agent), background = panes.every((one) => one.status !== "working" || one.background);
+    // a phone shows but the open pane of it, and calls it by that one
+    const agent = front.agent || (narrow && on && ids.length > 1) ? front : panes.find((one) => one.agent), background = panes.every((one) => one.status !== "working" || one.background);
     return [{ tab, ids, on, panes, front, agent, pinned: isPinned(pc, tab), label: nameOfTab(pc, tab, counted.indexOf(tab), agent), sign: away || states.length === 0 ? null : <StatusSign {...panes.find((one) => one.backgroundCount)} status={PRESSING.find((state) => states.includes(state)) ?? (states.includes("idle") ? "idle" : "unknown")} failed={panes.some((one) => one.failed)} background={background} /> }];
   });
+  /** On a phone, the pane in which somebody wrote as they pressed a tab, for as long as they press nothing but what that lists. */
+  const wrote = useRef<string>(undefined);
+  useEffect(() => {
+    if (!narrow) return;
+    const over = new AbortController();
+    addEventListener("pointerdown", ({ target }) => {
+      const isHere = row.current?.contains(target as Node);
+      // the list of a phone is a dialog too
+      if (isHere || !(target as Element).closest("[role=menu], [role=dialog]:not(:has(.list))")) wrote.current = isHere && document.activeElement?.matches("[data-pane] :is(textarea, input)") ? pane.id : undefined;
+    }, { capture: true, signal: over.signal });
+    return () => over.abort();
+  }, [narrow, pane.id]);
+  useLayoutEffect(() => {
+    // whoever chooses another pane of the tab from there goes on writing in that one
+    const goesOn = wrote.current !== pane.id && tabs.some(({ on, ids }) => on && ids.includes(wrote.current!));
+    wrote.current = undefined;
+    if (!goesOn) return;
+    const over = new AbortController(), { signal } = over, had = document.activeElement;
+    // it may have no place to write yet, and by the time it has one something else may have the keyboard, as what a key has opened: that keeps it then
+    const goOn = (): boolean => press("write", () => !signal.aborted && [document.body, had].includes(document.activeElement));
+    // as it comes, for a moment later the phone has taken its keyboard away
+    goOn();
+    // what it was chosen in may still hand the keyboard back to its button, late on a slow phone, and the next space would press that
+    row.current!.addEventListener("focusin", ({ target }) => { if ((target as Element).matches("button") && !goOn()) (target as HTMLElement).blur(); }, { signal });
+    // whoever goes on to something else is not brought back, and whoever types there has arrived
+    window.addEventListener("pointerdown", () => over.abort(), { capture: true, signal });
+    window.addEventListener("keydown", ({ key, target }) => { if (key === "Tab" || target !== document.body) over.abort(); }, { capture: true, signal });
+    return () => over.abort();
+  }, [pane.id]);
   /** The tab that the middle button closes, which took the focus, and those beside it, the next one first: that has it once this one is gone. */
   const leaves = useRef<{ tab: string; to: readonly string[] } | null>(null);
   useLayoutEffect(() => {
@@ -379,7 +409,9 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
               onAuxClick={layout.may && !named ? (event) => { if (event.button !== 1 || /* its menu is drawn elsewhere */ !event.currentTarget.contains(event.target as Node)) return; event.preventDefault(); if (event.detail < 2) { leaves.current = { tab: tab.id, to: [...tabs.slice(index + 1), ...tabs.slice(0, index).reverse()].map(({ tab }) => tab.id) }; layout.close(tab); } } : undefined}
               className={`group relative flex h-11 max-w-56 flex-none items-center text-sm text-dim data-drawn:opacity-55 data-on:bg-tab data-on:font-semibold data-on:text-strong data-line:before:absolute data-line:before:inset-y-1 data-line:before:w-0.5 data-line:before:bg-accent data-[line=after]:before:right-0 data-[line=before]:before:left-0 wide:h-7.25 wide:rounded-sm wide:border wide:border-transparent wide:tracking-tight wide:hover:bg-row-hover wide:data-on:border-hair-strong wide:data-on:shadow-edge ${small ? "min-w-11" : `wide:min-w-30 ${named ? "" : "wide:shrink"}`}`}>
               {named ? <span className="flex w-40 px-1.5"><Naming label={t.renameTab} name={label} onName={(name) => { layout.name(null); if (name) void layout.change({ do: "name_tab", tab: tab.id, name }); }} /></span> : <>
-                <a href={linkTo(pc, front.id)} data-replace title={narrow ? undefined : label} aria-description={pinned ? t.pinned : undefined} aria-current={on ? "page" : undefined} aria-keyshortcuts={!dots && choices.length > 0 ? "Shift+F10" : undefined} onMouseDown={(event) => { if (event.button !== 1) event.preventDefault(); }} onDoubleClick={layout.may ? () => layout.name(key) : undefined} className={`flex h-full min-w-0 flex-1 items-center gap-1 wide:gap-1.5 ${small ? "justify-center px-2" : "pl-2"}`}>
+                <a href={linkTo(pc, front.id)} data-replace title={narrow ? undefined : label} aria-description={pinned ? t.pinned : undefined} aria-current={on ? "page" : undefined} aria-keyshortcuts={!dots && choices.length > 0 ? "Shift+F10" : undefined} onMouseDown={(event) => { if (event.button !== 1) event.preventDefault(); }} onDoubleClick={layout.may ? () => layout.name(key) : undefined}
+                  // on a phone a tap on it lists its panes, as the dots beside it do. Those keep a press for which the menu is not here yet
+                  onClick={narrow && on && panes.length > 1 ? (event) => { if (!isPlain(event)) return; event.preventDefault(); event.currentTarget.nextElementSibling!.firstElementChild!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); } : undefined} className={`flex h-full min-w-0 flex-1 items-center gap-1 wide:gap-1.5 ${small ? "justify-center px-2" : "pl-2"}`}>
                   {agent ? <Mark agent={agent.agent} size={14} /> : (!narrow || small) && <Terminal size={14} className="flex-none" aria-hidden />}<span className={small ? "sr-only" : "truncate"}>{label}</span>
                   {panes.length > 1 && !small && <small className="flex-none text-xs font-normal text-dim tabular-nums">{ids.indexOf(front.id) + 1}/{ids.length}</small>}
                   <span className={`grid flex-none place-items-center empty:hidden ${small ? "" : "wide:ml-auto"}`}>{sign}</span>

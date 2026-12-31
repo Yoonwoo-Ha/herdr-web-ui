@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { HERDR_PREFIX_ACTIONS } from "./herdr-binding.ts";
+import { HOLD } from "./hold-key.ts";
 import { nameOf } from "./key-name.ts";
 import { choosing, composes, type Key, KEYS, MAC, ownKey, usualOf, whole, withChord, written } from "./keys.ts";
 import { BTN, Card, Choice, Fold, Row, SwitchRow } from "./settings-parts.tsx";
 import { set, settings } from "./settings.ts";
-import { keptAs, LISTED, riskOf } from "./shortcut-rules.ts";
+import { keptAs, LISTED, riskOf, ROWS } from "./shortcut-rules.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
-/** In the order of today's settings, and then what only these screens do. */
-const ORDER: readonly Key[] = ["search", "find", "face", "write", "quote", "up", "down", "list", "begin", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "reopen", "paneBefore", "paneAfter", "tabBefore", "tabAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter", "settings", "waiting", "mine"];
 const NAMES: Readonly<Record<string, string>> = MAC ? { ctrl: "⌃", alt: "⌥", meta: "⌘", shift: "Shift" } : { ctrl: "Ctrl", alt: "Alt", meta: "Meta", shift: "Shift" };
 const SHORT: Readonly<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Shift: "⇧" };
 /** The keys of a chord as they are written, ⌘ before Shift. */
@@ -23,11 +22,12 @@ const isTaken = (key: Key, chord: string): boolean => { const by = withChord(cho
 /** Settings → Shortcuts. The keys are kept on this device, for both clients. */
 export function ShortcutsPage({ w }: { w: SettingsWords }) {
   const o = w.old, s = w.shortcuts, [asks, setAsks] = useState<{ key: Key; problem?: string } | null>(null), [sure, setSure] = useState<{ key: Key; value: string } | null>(null), buttons = useRef(new Map<Key, HTMLButtonElement>());
-  /** `undefined` is the usual one again. */
-  const choose = (key: Key, value: string | null | undefined): void => {
-    const { [KEYS[key][1]!]: _, ...others } = settings.keys;
-    set("shortcutOverrides", value === undefined ? others : { ...others, [KEYS[key][1]!]: value });
+  /** Keeps it by the name that both clients have for what it does. `undefined` is the usual one again. */
+  const keep = (name: string, value: string | null | undefined): void => {
+    const { [name]: _, ...others } = settings.keys;
+    set("shortcutOverrides", value === undefined ? others : { ...others, [name]: value });
   };
+  const choose = (key: Key, value: string | null | undefined): void => keep(KEYS[key][1]!, value);
   const settle = (key: Key): void => { setSure(null); buttons.current.get(key)?.focus(); };
   /** Another window may have given it to something else since it was pressed: then it is asked for once more. */
   const sureOf = (key: Key, value: string): void => { settle(key); if (isTaken(key, whole(value))) setAsks({ key, problem: s.taken }); else choose(key, value); };
@@ -52,6 +52,12 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
     return () => { choosing.now = false; window.removeEventListener("keydown", hear, true); document.removeEventListener("focusin", leave); };
   }, [asked]);
   const warns = (key: Key, value: string): string | undefined => { const risk = riskFor(key, value); return risk ? s[risk](short(whole(value))) : undefined; };
+  /** It has no other key than its own. */
+  const hold = () => {
+    const isOff = settings.keys[HOLD.name] === null;
+    return <Row key="hold" label={s.names.hold} wide undo={isOff && (() => keep(HOLD.name, undefined))}><span data-whole="" className="flex min-w-0 items-center gap-2 sheet:w-full sheet:flex-wrap">{!isOff && <Caps chord={HOLD.chord} />}
+      <span className="w-38 sheet:flex-1"><Choice label={s.names.hold} value={isOff ? "off" : "default"} options={[{ value: "default", label: short(HOLD.chord) }, { value: "off", label: w.off }]} stretch onChange={(value) => keep(HOLD.name, value === "off" ? null : undefined)} /></span></span></Row>;
+  };
   const row = (key: Key) => {
     const own = ownKey(key), usual = usualOf(key), its = written(key) === undefined ? null : own ? whole(own) : usual, lost = usual !== null && isTaken(key, usual), label = s.names[key];
     const on = asks?.key === key, waits = sure?.key === key ? sure.value : null, caps = its === null || waits !== null ? null : <Caps chord={its} />;
@@ -72,7 +78,7 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
     </Row>;
   };
   return <>
-    <Card>{ORDER.map(row)}</Card>
+    <Card>{ROWS.map((key) => key === "hold" ? hold() : row(key))}</Card>
     <div><button type="button" className={BTN} onClick={() => { setSure(null); setAsks(null); set("shortcutOverrides", {}); }}>{o.resetShortcuts}</button></div>
     <Fold title={w.more}><HerdrKeys w={w} /></Fold>
   </>;

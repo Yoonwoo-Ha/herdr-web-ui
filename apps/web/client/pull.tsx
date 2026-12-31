@@ -2,6 +2,7 @@ import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ty
 import { createContext, type CSSProperties, memo, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useState } from "react";
 import type { Workspace } from "../../../packages/wire/v1.ts";
 import type { Drafts } from "./drafts.ts";
+import { isPlain } from "./go.ts";
 import { later } from "./later.ts";
 import { type Choice, useEarly, usePressed } from "./more.tsx";
 import { matching } from "./parts.tsx";
@@ -29,7 +30,7 @@ export function PullsHere({ pcs, drafts, children }: { pcs: readonly PcView[]; d
 export function usePress(of: string | undefined, then?: () => void): (url?: string) => (event: MouseEvent) => void {
   const opens = useOpens();
   return (url) => (event) => {
-    if (of === undefined || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (of === undefined || !isPlain(event)) return;
     event.preventDefault();
     then?.();
     if (isOwn(of.split("|")[0]!)) used("pull_requests_open");

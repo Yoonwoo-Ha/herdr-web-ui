@@ -17,6 +17,8 @@ import { type Untold, Untolds } from "./untold.ts";
 import { leavesNobody } from "./worktrees.ts";
 
 const text = z.nullish(z.string());
+/** What plugins attached to a pane or its agent: values by their names, and a line in place of the agent's name. */
+const Attached = { display_agent: text, tokens: z.nullish(z.record(z.string(), z.unknown())) };
 /** The conversation, where the agent has a hook that tells herdr. */
 const Session = z.nullish(z.object({ value: z.string(), agent: text, source: text, kind: text }));
 
@@ -35,10 +37,10 @@ const Snapshot = z.object({
     })),
     panes: z.array(z.object({
       pane_id: z.string(), terminal_id: z.string(), workspace_id: z.string(), tab_id: z.string(), agent: text, agent_status: z.catch(Status, "unknown"),
-      label: text, title: text, terminal_title: text, foreground_cwd: text, cwd: text, restore_error: text,
+      label: text, title: text, terminal_title: text, foreground_cwd: text, cwd: text, restore_error: text, ...Attached,
       scroll: z.nullish(z.object({ max_offset_from_bottom: z.number() })),
     })),
-    agents: z._default(z.array(z.object({ pane_id: z.string(), terminal_id: z.string(), agent_status: z.catch(Status, "unknown"), state_change_seq: z._default(z.number(), 0), completion_seq: z.nullish(z.number()), agent_session: Session })), []),
+    agents: z._default(z.array(z.object({ pane_id: z.string(), terminal_id: z.string(), agent_status: z.catch(Status, "unknown"), state_change_seq: z._default(z.number(), 0), completion_seq: z.nullish(z.number()), agent_session: Session, ...Attached })), []),
   }),
 });
 
@@ -102,8 +104,8 @@ const hasWindow = ({ width, height }: { width: number; height: number }): boolea
 /** So long what runs in a pane counts as known, where only its title told whom to ask for. */
 const PROVEN_MS = 2_000;
 
-/** herdr 1, over its socket. `command`: how its program is started, which alone opens a terminal, on Windows in a way of its own. `moved` and `finished`: the files that say which panes went to another workspace, and what is known of the ends of its agents. */
-export function herdr(socket: string, command: readonly string[] = [process.env["OVIS_HERDR_BIN"] || "herdr"], windows = process.platform === "win32", moved: string | null = null, finished: string | null = null): Runtime {
+/** herdr 1, over its socket. `command`: how its program is started, which alone opens a terminal, on Windows in a way of its own. `moved` and `finished`: the files that say which panes went to another workspace, and what is known of the ends of its agents. `shows`: which of the values that plugins attached herdr's own list has of an agent, in its order. */
+export function herdr(socket: string, command: readonly string[] = [process.env["OVIS_HERDR_BIN"] || "herdr"], windows = process.platform === "win32", moved: string | null = null, finished: string | null = null, shows: (agent: string | null, tokens: Readonly<Record<string, unknown>>) => readonly string[] = () => []): Runtime {
   const ids = new PaneIds(moved), ends = new Ends(finished);
   let last: Promise<unknown> = Promise.resolve();
   /** One after the other, 1 ms each: of calls that come together herdr lets some wait for its next look, 100 ms later. */
@@ -186,10 +188,11 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
         panes: await Promise.all(panes.map(async (pane) => {
           const its = untold.get(pane.pane_id), agent = pane.agent ? agentNamed(await named(pane.pane_id, pane.agent)) : its ? agentNamed(its.agent) : null;
           const own = ids.own(pane.pane_id), folder = pane.foreground_cwd || pane.cwd || "", runs = agents.find(({ pane_id }) => pane_id === pane.pane_id);
+          const line = (runs?.display_agent || pane.display_agent)?.trim(), notes = [...line ? [line] : [], ...shows(pane.agent || null, pane.tokens ?? runs?.tokens ?? {})];
           return {
             kind: "pane", id: pane.pane_id, ...own !== pane.pane_id ? { own } : {}, term: pane.terminal_id, agent, status: its ? its.untold.status : ended.has(pane.pane_id) ? "done" : pane.agent_status, folder, ...its ? { since: its.untold.since } : {},
             given: pane.label || null, ...pane.label ? { named: true as const } : {}, titled: pane.title || pane.terminal_title || null, terminal: `${runs?.terminal_id}.${runs?.agent_session?.value}`, shellIn: pane.cwd ?? undefined,
-            ...agent && pane.scroll?.max_offset_from_bottom === 0 ? { whole: true } : {}, ...pane.restore_error ? { unrestored: pane.restore_error } : {},
+            ...agent && pane.scroll?.max_offset_from_bottom === 0 ? { whole: true } : {}, ...notes.length > 0 ? { notes } : {}, ...pane.restore_error ? { unrestored: pane.restore_error } : {},
           };
         })),
       };

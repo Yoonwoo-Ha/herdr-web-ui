@@ -195,7 +195,7 @@ function OneHunk({ hunk: { from, was, lines }, before, now, old, whole, beside, 
       const at = { now: isNow, old: wasOld };
       if (line.sign !== "-") isNow++;
       if (line.sign !== "+") wasOld++;
-      return { ...line, text: (line.sign === "-" ? old?.[at.old] : now?.[at.now]) ?? text, mark: found?.line === i ? [found.from, found.to] : marks.get(i) };
+      return { ...line, text: (line.sign === "-" ? old?.[at.old] : now?.[at.now]) ?? text, mark: found?.line === i ? [found.from, found.to] : marks.get(i), sought: found?.line === i };
     });
     if (!pairs) return (at: number) => all[at]!;
     // what did not change has another number at the left, by how many lines came and went before it

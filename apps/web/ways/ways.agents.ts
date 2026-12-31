@@ -151,8 +151,10 @@ export const AGENT_WAYS: Ways = {
     await see(stop);
     await see(line);
     await draws(row, ["Working: turns"]);
+    pc.change("pay", { status: "idle", since: Date.now() });
+    await draws(row, ["Background: ring behind"]);
     // the last of them has ended
-    pc.change("pay", { status: "idle", since: Date.now(), backgroundCount: undefined });
+    pc.change("pay", { backgroundCount: undefined });
     await draws(row, ["-: ring faint"]);
     // the list folded to its marks has the ring too
     pc.change("pay", { backgroundCount: 1 });

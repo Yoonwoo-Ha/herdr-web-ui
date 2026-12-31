@@ -30,7 +30,7 @@ export const SMALL = "relative grid size-6.5 flex-none place-items-center rounde
 /** On a PC each pane, and each box beside them, is a card. */
 export const CARD = "flex min-h-0 flex-1 flex-col border-hair bg-panel wide:overflow-hidden wide:rounded-md wide:border data-on:border-accent/60";
 
-export const SettingsLink = ({ size }: { size: number; on?: boolean }) => <a className={`${TOOL} text-dim`} {...use("settings_by_button")} aria-label={t.settings} title={t.settings} href={`${HOME}/settings`}><Settings size={size} /></a>;
+export const SettingsLink = ({ size }: { size: number }) => <a className={`${TOOL} text-dim`} {...use("settings_by_button")} aria-label={t.settings} title={t.settings} href={`${HOME}/settings`}><Settings size={size} /></a>;
 
 /** Where a phone's header ends. */
 export const UNDER = "top-[calc(3.25rem+var(--top))]";
@@ -48,14 +48,10 @@ export const useUpdates = later(() => import("./updates.tsx"));
 
 /** The agent's mark; an unknown one has its first letter in a circle, a plain terminal its icon. */
 export function Mark({ agent, size = 18, tint = "" }: { agent: { id: string; name: string } | null; size?: number; tint?: string }) {
-  const usual = agent && MARKS.get(agent.id), others = useMarks(agent !== null && !usual), svg = usual || (agent && others && others.MARKS.get(agent.id.startsWith("collie-") && !others.MARKS.has(agent.id) ? "collie" : agent.id));
+  const usual = agent && MARKS.get(agent.id), others = useMarks(agent !== null && !usual), drawn = usual || (agent && others?.markOf(agent));
   const given = { className: `mark grid flex-none place-items-center overflow-hidden not-italic ${tint}`, style: { width: size, height: size }, "aria-hidden": true };
-  if (svg) return <i {...given} dangerouslySetInnerHTML={{ __html: svg }} />;
-  if (agent && !others) return <i {...given} />;
-  return <i {...given}>{agent ? <b className="grid size-full place-items-center rounded-full border border-current bg-raised text-2xs" style={{ color: `oklch(0.65 0.13 ${hueOf(agent.id)})` }}>{agent.name.slice(0, 1).toUpperCase()}</b> : <SquareTerminal size={size} />}</i>;
+  return drawn ? <i {...given} dangerouslySetInnerHTML={{ __html: drawn }} /> : <i {...given}>{!agent && <SquareTerminal size={size} />}</i>;
 }
-/** Always the same colour for one name, and mostly another for another. */
-const hueOf = (name: string): number => Array.from(name).reduce((hash, char) => (hash * 31 + char.codePointAt(0)!) % 360, 0);
 
 export const useSigns = (): Signs => useSyncExternalStore(subscribeSettings, () => settings.signs);
 type Stands = Status | "failed" | "background";

@@ -739,7 +739,7 @@ export function createServer(
   const services: RequestServices = {
     chromes: chromes ?? null,
     next: next = nextOvis(stateDir, {
-      proving,
+      proving, shows: herdrSidebar.shows,
       usage() {
         const { showUsage } = preferences.get().settings;
         return typeof showUsage === "boolean" ? showUsage : null;

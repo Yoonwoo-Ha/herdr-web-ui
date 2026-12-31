@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MachineEvent } from "../../packages/protocol/machines.ts";
+import type { Event } from "../../packages/wire/v1.ts";
 import { herdrRpc, workspaceCreate } from "./herdr/client.ts";
 import { createServer } from "./index.ts";
 import { authenticatedWebSocket } from "./platform/remote-websocket.ts";
@@ -109,6 +110,23 @@ describe("a browser's own snapshots", () => {
       return tokensIn(((await response.json()) as { snapshot: Snapshot }).snapshot);
     };
     for (const path of ["/api/session", "/api/machines/local/session"]) expect(await session(path)).toEqual({ eta: "soon" });
+  }, 60_000);
+
+  it("leaves them out of the list of the new screens, which has the others", async () => {
+    const abort = new AbortController(), response = await fetch(`http://127.0.0.1:${server.port}/v1/events`, { headers: { authorization: "Bearer test-token" }, signal: abort.signal });
+    expect(response.status).toBe(200);
+    try {
+      let buffer = "", notes: unknown;
+      for await (const part of response.body!.pipeThrough(new TextDecoderStream())) {
+        buffer += part;
+        const events = buffer.split("\n\n").slice(0, -1).flatMap((frame) => frame.startsWith("data: ") ? [JSON.parse(frame.slice(6)) as Event] : []);
+        const pane = events.flatMap((event) => event.type === "all" ? event.entities : []).find((one) => one.kind === "pane" && one.id === paneId);
+        if (pane?.kind === "pane") { notes = pane.notes; break; }
+      }
+      expect(notes).toEqual(["soon"]);
+    } finally {
+      abort.abort();
+    }
   }, 60_000);
 
   it("leaves them in every snapshot of a bridge this app starts on a PC, whose only client is its connection server", async () => {

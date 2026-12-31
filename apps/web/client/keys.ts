@@ -147,18 +147,18 @@ export function useKey(key: Key, act: (() => void) | undefined): void {
   useLayoutEffect(() => {
     if (!act) return;
     acts.set(key, act);
-    if (awaited === key) { awaited = undefined; act(); }
+    if (awaited?.key === key) { const { isMeant } = awaited; awaited = undefined; if (isMeant()) act(); }
     return () => { if (acts.get(key) === act) acts.delete(key); };
   });
 }
 /** Leads to that tab of the row, counted from 1. A key of one's own there is none for it. */
 export const toTab: { now?: ((number: number) => void) | undefined } = {};
 /** What was pressed before what does it was here. */
-let awaited: Key | undefined;
-/** Does what the key does; false where nothing does it now. With `waits` that does it as it comes. */
-export function press(key: Key, waits = false): boolean {
+let awaited: { key: Key; isMeant: () => boolean } | undefined;
+/** Does what the key does; false where nothing does it now. With `waits` that does it as it comes, if that says then that it is still meant. */
+export function press(key: Key, waits?: () => boolean): boolean {
   const act = acts.get(key);
-  awaited = act || !waits ? undefined : key;
+  awaited = act || !waits ? undefined : { key, isMeant: waits };
   act?.();
   return act !== undefined;
 }

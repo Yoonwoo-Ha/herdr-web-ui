@@ -29,6 +29,17 @@ it("leaves out only what nothing of the first picture can have", () => {
   expect(styleParts(String.raw`.before\:content-\[\'·\'\]{x:y}`, String.raw`'before:content-[\'·\']'`).first).not.toBe("");
 });
 
+it("leaves what only more contrast or the colours of the system ask for to the rest, whatever it is for, and no rule for everybody else", () => {
+  for (const asks of ["(prefers-contrast:more)", "(prefers-contrast: more)", "(forced-colors:active)"]) {
+    const sheet = `.a{x:y}@media ${asks}{:root{x:z}.a{x:z}}@media (width<40rem){.a{x:w}@media ${asks}{.a{x:z}}}.b{x:y}`, { first, rest } = styleParts(sheet, "a b");
+    expect(first).toBe(".a{x:y}@media (width<40rem){.a{x:w}}.b{x:y}");
+    expect(joinedStyle(first, rest)).toBe(sheet);
+    // but for what is told once
+    expect(styleParts(`@media ${asks}{${SPIN}.a{x:y}}`, "a").first).toContain(SPIN);
+  }
+  for (const css of ["@media not (forced-colors:active){.a{x:y}}", "@media (forced-colors:none){.a{x:y}}", "@media (prefers-contrast:less){.a{x:y}}", "@media (forced-colors:active) or (width>=40rem){.a{x:y}}", "@media (prefers-reduced-motion:reduce){.a{x:y}}"]) expect(styleParts(css, "a").first).toBe(css);
+});
+
 it("takes no sheet that ends in the middle of something", () => {
   expect(() => styleParts(".a{x:y", "a")).toThrow();
 });

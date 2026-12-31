@@ -18,12 +18,13 @@ import { use } from "./used.ts";
 import { HOME } from "./way.ts";
 import { t } from "./words.ts";
 import { nameOf, tagOf } from "./workspaces.ts";
+import type { Standing } from "./screens/pauses.ts";
 import type { NewSpace } from "./screens/plus.tsx";
 
 /** Only who chose that the list comes to the mouse has it. */
 const usePeek = later(() => import("./peek.tsx"));
 
-interface StripProps { pcs: readonly PcView[]; read: ReadMarks; chosen: string | undefined }
+interface StripProps { pcs: readonly PcView[]; stand: Standing; read: ReadMarks; chosen: string | undefined }
 
 /** The list beside the screen on a PC: as wide as somebody wants it, or folded to a strip of marks. Without a list the screen has all of it. */
 export function Beside({ list, toList, folded, fold, under, newSpace, children, ...strip }: StripProps & { /** The settings or new work lie over all of it: it stays in sight, and nobody gets there. */ under: boolean; /** Where there is no room beside the screen: opens the list over it, or closes it. */ toList: () => void; folded: boolean; fold: (now: boolean) => () => void; newSpace: NewSpace; /** With `hide` it has the button that folds it away. */ list: ((hide?: () => void) => ReactNode) | null; children: ReactNode }) {
@@ -57,7 +58,7 @@ export function Beside({ list, toList, folded, fold, under, newSpace, children, 
 }
 
 /** Every pane as its mark, grouped by project, one press away. */
-function Strip({ pcs, read, chosen, open, plus, unfold, peeks }: StripProps & { open: ReactNode; plus: ReactNode; unfold: () => void; /** The list is there too, and has a field to look in. */ peeks: boolean }) {
+function Strip({ pcs, stand, read, chosen, open, plus, unfold, peeks }: StripProps & { open: ReactNode; plus: ReactNode; unfold: () => void; /** The list is there too, and has a field to look in. */ peeks: boolean }) {
   const seen = useSyncExternalStore(read.subscribe, read.panes);
   useSyncExternalStore(placings.subscribe, placings.now);
   // the list knows how to look for something, once it is there
@@ -91,13 +92,13 @@ function Strip({ pcs, read, chosen, open, plus, unfold, peeks }: StripProps & { 
                   </div>
                   <ul className="flex w-full flex-col items-center gap-0.5">
                     {items.map(({ workspace: own, pane, key }) => {
-                      const name = [...new Set([pane.title, pane.topic, nameOf(own), title, pc.name])].filter(Boolean).join(" · ");
+                      const name = [...new Set([pane.title, pane.topic, nameOf(own), title, pc.name])].filter(Boolean).join(" · "), { shown } = stand.get(key)!;
                       return (
                         <li key={key}>
                           <a href={linkTo(pc, pane.id)} title={name} aria-current={chosen === key ? "page" : undefined} className="group/pane relative grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-strong aria-[current]:bg-row aria-[current]:text-strong aria-[current]:shadow-control aria-[current]:hover:bg-row touch:size-11">
                             {pane.agent ? <Mark agent={pane.agent} size={16} tint="text-text" /> : <Terminal size={16} />}
                             <span className="sr-only">{name}</span>
-                            {pane.agent && !isAway(pcs, pc) && <span className="absolute right-0.5 bottom-0.5 grid h-3 min-w-3 place-items-center rounded-full bg-chrome bg-[linear-gradient(var(--row-hover),var(--row-hover))] group-hover/pane:bg-hover group-hover/pane:bg-none group-aria-[current]/pane:bg-row group-aria-[current]/pane:bg-none group-aria-[current]/pane:group-hover/pane:bg-row empty:hidden"><StatusSign {...pane} status={standOf(seen, key, pane)} /></span>}
+                            {pane.agent && !isAway(pcs, pc) && <span className="absolute right-0.5 bottom-0.5 grid h-3 min-w-3 place-items-center rounded-full bg-chrome bg-[linear-gradient(var(--row-hover),var(--row-hover))] group-hover/pane:bg-hover group-hover/pane:bg-none group-aria-[current]/pane:bg-row group-aria-[current]/pane:bg-none group-aria-[current]/pane:group-hover/pane:bg-row empty:hidden"><StatusSign {...shown} status={standOf(seen, key, shown)} /></span>}
                           </a>
                         </li>
                       );
@@ -111,7 +112,7 @@ function Strip({ pcs, read, chosen, open, plus, unfold, peeks }: StripProps & { 
       </div>
       {line}
       <button type="button" className={`${TOOL} text-dim`} aria-label={t.search} title={written("search", t.search)} onClick={find}><Search size={16} /></button>
-      <SettingsLink size={16} on={pcs.some(({ connection }) => connection === "live")} />
+      <SettingsLink size={16} />
     </nav>
   );
 }

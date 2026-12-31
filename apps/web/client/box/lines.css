@@ -17,4 +17,4 @@
 .lines .numbered[data-old]::before { content: attr(data-old); }
 .lines .none { background: color-mix(in srgb, var(--dim) 7%, transparent); }
 /* the words that somebody looks for */
-.lines [data-mark] mark { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.lines mark[data-sought] { background: color-mix(in srgb, var(--accent) 45%, transparent); }

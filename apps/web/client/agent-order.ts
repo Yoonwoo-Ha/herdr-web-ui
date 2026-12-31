@@ -1,4 +1,5 @@
 import { recall, remember } from "./remember.ts";
+import type { Place } from "./screens/rows.tsx";
 import { saved } from "./settings.ts";
 
 /** How the agents of the list stand: in groups by how they do or by their workspace, or in one row by who waits, what changed or their names. */
@@ -61,4 +62,9 @@ export function familiesOf<T>(all: readonly T[], starterOf: (one: T) => T | unde
   const families = new Map(all.filter((one) => rootOf(one) === one).map((one) => [one, [one]]));
   for (const one of all) { const root = rootOf(one); if (root !== one) families.get(root)?.push(one); }
   return [...families.values()];
+}
+/** The agents that the list has, each with its helpers, but for one that somebody pinned. A terminal, which is there while somebody looks for it, stands by itself and has none: an agent that was started in one is nobody's helper. */
+export function familiesIn(places: readonly Place[], isPinned: (place: Place) => boolean): Place[][] {
+  const agents = new Map(places.flatMap((place) => place.pane.agent ? [[`${place.pc.address}|${place.pane.id}`, place] as const] : []));
+  return familiesOf(places, (place) => !place.pane.agent || isPinned(place) ? undefined : agents.get(`${place.pc.address}|${place.pane.parent}`));
 }

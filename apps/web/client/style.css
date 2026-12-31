@@ -123,7 +123,8 @@ textarea::placeholder { transform: translateZ(0); }
 .shines { position: relative; overflow: hidden; }
 .shines::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 36%, color-mix(in srgb, var(--panel) 72%, transparent) 50%, transparent 64%); transform: translateX(-100%); animation: shine 2.8s steps(24) infinite; }
 @keyframes shine { 60%, 100% { transform: translateX(100%); } }
-@media (forced-colors: active) { .shines::after { display: none; } }
+/* these have no grounds, and what is open would be told from the rest by its thicker letters alone */
+@media (forced-colors: active) { .shines::after { display: none; } [aria-current] { border-left: 2px solid Highlight; } }
 /* a face of a pane that the other one covers */
 .invisible *, .invisible ::after { animation-play-state: paused; }
 

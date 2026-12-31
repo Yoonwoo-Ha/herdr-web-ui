@@ -1,0 +1,2 @@
+/* The line of a split lies half its width over the panes beside it. The buttons in their heads stay above it, so that a press on the edge of one is its own; the rest of a head is still the line's. */
+[data-pane] header :is(button, a:not(.flex-1)) { position: relative; z-index: 11; }

@@ -5,7 +5,7 @@ import "../chat/code.css";
 import "./lines.css";
 
 /** A line as it is drawn: its number, its text or that in its colours, whether it came or went, and which part of it changed. */
-export interface Line { n: number; text: string | readonly Token[]; sign?: "+" | "-"; mark?: Mark | undefined; /** `n` is its number in the file as it was. */ old?: boolean }
+export interface Line { n: number; text: string | readonly Token[]; sign?: "+" | "-"; mark?: Mark | undefined; /** That part is what somebody looks for. */ sought?: boolean; /** `n` is its number in the file as it was. */ old?: boolean }
 /** Two stand beside each other: as it was and as it is, or nothing. */
 type Row = Line | readonly [Line | null, Line | null];
 
@@ -37,7 +37,12 @@ export function Lines({ own, most, mark = null, go: to = mark, wrap, label, chil
   useEffect(() => {
     const host = own.current, row = to === null ? null : host?.querySelector<HTMLElement>("[data-mark]");
     if (!host || !row) return;
-    const go = (): number => { row.scrollIntoView({ block: row.offsetHeight > host.clientHeight ? "start" : "center" }); return host.scrollTop; };
+    const go = (): number => {
+      // of a line that is higher than the box it is what somebody looks for that has to be seen
+      const isHigh = row.offsetHeight > host.clientHeight, sought = isHigh && host.querySelector("[data-sought]");
+      (sought || row).scrollIntoView({ block: isHigh && !sought ? "start" : "center" });
+      return host.scrollTop;
+    };
     // what stands above it gets higher as it is drawn, and all of it as the letters come. Until somebody scrolls the line is brought back here:
     // a browser that moves the box by itself, as WebKit by too much now and then, would look like that somebody
     host.style.overflowAnchor = "none";
@@ -79,4 +84,4 @@ const Part = memo(function Part({ from, to, line, late, mark }: { from: number; 
     return "n" in one ? <OneLine key={i} {...one} marked={marked} /> : <div key={i} className="beside">{one.map((half, side) => half ? <OneLine key={side} {...half} marked={marked} /> : <div key={side} className="none" />)}</div>;
   })}</div>;
 });
-const OneLine = ({ n, text, sign, mark, old, marked }: Line & { marked: boolean }) => <div {...old && !sign ? { "data-old": n } : { "data-n": n }} data-s={sign} data-mark={marked || undefined} className={`numbered ${marked ? "bg-accent-soft" : ""}`}>{mark ? <>{drawn(between(text, 0, mark[0]))}<mark>{drawn(between(text, ...mark))}</mark>{drawn(between(text, mark[1], Infinity))}</> : drawn(text)}{"\n"}</div>;
+const OneLine = ({ n, text, sign, mark, sought, old, marked }: Line & { marked: boolean }) => <div {...old && !sign ? { "data-old": n } : { "data-n": n }} data-s={sign} data-mark={marked || undefined} className={`numbered ${marked ? "bg-accent-soft" : ""}`}>{mark ? <>{drawn(between(text, 0, mark[0]))}<mark data-sought={sought || undefined}>{drawn(between(text, ...mark))}</mark>{drawn(between(text, mark[1], Infinity))}</> : drawn(text)}{"\n"}</div>;

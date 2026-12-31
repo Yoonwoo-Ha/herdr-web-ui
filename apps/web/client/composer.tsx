@@ -9,6 +9,7 @@ import { isPicture } from "./chat/rows.ts";
 import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "./coming.ts";
 import { askUnsent, type Drafts, isSame, useLeft } from "./drafts.ts";
 import { go, isFree } from "./go.ts";
+import { isHold } from "./hold-key.ts";
 import { composes, useKey } from "./keys.ts";
 import { onceWhole } from "./once-whole.ts";
 import { Kind } from "./kind.tsx";
@@ -23,7 +24,6 @@ import { shortOf, TOOL } from "./parts.tsx";
 import { leftIn } from "./remember.ts";
 import { isHeic } from "./photo.ts";
 import { chatSettings as settings, useOffers } from "./chat/settings.ts";
-import { settings as app } from "./settings.ts";
 import { swipeTakes } from "./swipe-takes.ts";
 import { fitting } from "./upload.ts";
 import { shows, use, used } from "./used.ts";
@@ -509,7 +509,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const sends = event.key === "Enter" && !event.shiftKey && !event.altKey && (settings.enterSends || event.metaKey || event.ctrlKey);
-    const holds = event.key === "Enter" && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && !asked && typing.matches && app.keys["hold-message"] !== null;
+    const holds = isHold(event) && !asked && typing.matches;
     if (composes(event.nativeEvent)) {
       if ((sends || holds) && onceWhole(event.nativeEvent)) event.preventDefault();
       return;

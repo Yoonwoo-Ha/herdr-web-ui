@@ -3,7 +3,7 @@
  * from those is mixed here as there (apps/web/src/styles.css). themes.css has the same names worked out for the five.
  */
 [data-palette^="own-"] {
-  --bg: var(--own-bg); --panel: var(--own-bg-panel); --raised: var(--own-bg-elevated); --hover: var(--own-bg-hover); --input: var(--own-bg-input); --line: var(--own-border); --line-strong: var(--own-border-strong); --edge: color-mix(in srgb, var(--dim) 78%, var(--line-strong));
+  --bg: var(--own-bg); --panel: var(--own-bg-panel); --raised: var(--own-bg-elevated); --hover: var(--own-bg-hover); --input: var(--own-bg-input); --line: var(--own-border); --line-strong: var(--own-border-strong); --edge: color-mix(in srgb, var(--dim) 78%, var(--own-border-strong));
   --text: var(--own-text); --dim: var(--own-text-dim); --strong: var(--own-text-strong); --accent: var(--own-accent); --accent-soft: var(--own-accent-tint); --primary: var(--own-primary); --on-primary: var(--own-primary-text);
   --working: var(--notice); --behind: var(--own-status-working); --ring: var(--own-ring); --breath: var(--own-breath); --blocked: var(--own-status-blocked); --done: var(--own-status-done); --notice: var(--own-notice); --merged: var(--own-syntax-meta); --file: color-mix(in srgb, var(--own-syntax-type) 70%, var(--strong));
   --working-soft: var(--notice-soft); --blocked-soft: var(--own-status-blocked-tint); --done-soft: var(--own-status-done-tint);
