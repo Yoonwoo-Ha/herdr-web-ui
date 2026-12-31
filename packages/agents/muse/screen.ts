@@ -35,10 +35,14 @@ export function input(screen: Screen): "empty" | "draft" | null {
   return !on || on.away || isBeside(screen) ? null : on.sign.char !== "!" && !on.rows.some((row) => row.trim()) ? "empty" : screen.includes("\x1b[") ? "draft" : null;
 }
 
+export function typed(screen: Screen): string | null {
+  const on = composerOn(screen);
+  return on && !on.away ? `${on.sign.char === "!" ? "!" : ""}${on.rows.join("\n").trim()}` : null;
+}
 /** Null also for several lines: Ctrl+U takes out one, and stays at its beginning. */
 export function written(screen: Screen): string | null {
   const on = composerOn(screen);
-  return on && !on.away && unwrapped(on.rows, on.pane - 2).length === 1 ? `${on.sign.char === "!" ? "!" : ""}${on.rows.join("\n").trim()}` : null;
+  return on && unwrapped(on.rows, on.pane - 2).length === 1 ? typed(screen) : null;
 }
 
 /** A person's words in the conversation have the sign of the line before them: with a dialog in the place of that nobody can tell. */

@@ -7,7 +7,7 @@ import { UNSEEN } from "../pi/records.ts";
 import { queued } from "../pi/screen.ts";
 import { commandIn } from "../program.ts";
 import { records } from "./records.ts";
-import { activity, fails, input, press, question, unsaid, written } from "./screen.ts";
+import { activity, fails, input, press, question, typed, unsaid, written } from "./screen.ts";
 
 /** The engine that OmO shares with pi, by what OmO puts into it. */
 const isIt = (argv: readonly string[]): boolean => { const { path, own } = commandIn(argv); return /(?:^|\/)senpi(?:\/|$)/.test(path) && own.some((word, at) => own[at - 1] === "--extension" && word.includes("/omo-ai/")); };
@@ -17,5 +17,5 @@ export const omo: Agent = {
   start: ({ model, resume }) => ["omo", ...model ? ["--model", model] : [], ...resume ? ["--session-id", resume] : []],
   first: [],
   permissions: option("--permission-preset", "ask", "read-only", "auto", "accept-edits", "workspace", "full-access"),
-  shell: UNSEEN, question, press, input, unsaid, namesAtOnce: true, fails, written, activity, queued, commands, queueKey: "alt+enter", topic, aside, records, models, runs: ran,
+  shell: UNSEEN, question, press, input, unsaid, namesAtOnce: true, fails, written, typed, activity, queued, commands, queueKey: "alt+enter", topic, aside, records, models, runs: ran,
 };

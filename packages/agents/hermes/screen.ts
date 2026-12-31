@@ -7,18 +7,25 @@ const LINE = /^(?:([☤⚠?✎]) (?:❯ |❯$)?|[☤⚠?✎]$|(?:[\w-]+ )?❯(?:
 
 interface Foot { above: string[]; status: boolean; sign: string; own: Cell[][] }
 
-/** Hermes's last lines: its status, over the line to write on or since 0.23 under it, between rules where there is room. */
+/**
+ * Hermes's last lines: its status, over the line to write on or since 0.23 under it, between rules where there is room. A
+ * long text shows its last rows only, without the sign before the first.
+ */
 function footOf(screen: Screen): Foot | null {
   const lines = linesOf(screen), raw = screen.split(/\r?\n/);
   let end = lines.findLastIndex(Boolean);
   const under = lines[end]?.startsWith(STATUS) ?? false;
   if (under) end--;
+  // its own rules and signs have a colour, and what somebody writes has none
+  const hasColor = (at: number): boolean => Boolean(cells(raw[at] ?? "")[0]?.color), isOwn = (at: number): boolean => lines[at]?.startsWith("──") === true && hasColor(at), isColored = isOwn(end);
   if (RULE.test(lines[end] ?? "")) end--;
-  const first = lines.findLastIndex((line, at) => at <= end && LINE.test(line) && lines[at - 1]?.startsWith("──"));
-  if (first < 0) return null;
-  const [mark, sign] = LINE.exec(lines[first]!)!, over = lines[first - 2]?.startsWith(STATUS) ?? false;
-  const own = raw.slice(first, end + 1).map(cells);
-  own[0]!.splice(0, mark.length);
+  const first = isColored ? lines.findLastIndex((_, at) => at < end && isOwn(at)) + 1 : lines.findLastIndex((line, at) => at <= end && LINE.test(line) && lines[at - 1]?.startsWith("──"));
+  const [mark, sign] = (!isColored || hasColor(first) ? LINE.exec(lines[first] ?? "") : null) ?? [""], over = lines[first - 2]?.startsWith(STATUS) ?? false;
+  if (first < 0 || (!mark && (!isColored || first === 0 || end < first + 2))) return null;
+  const rows = raw.slice(first, end + 1).map(cells), isDrawn = (row: readonly Cell[]): boolean => row.every(({ char, color, back }) => char === " " || color !== "" || back !== "");
+  rows[0]!.splice(0, mark.length);
+  // commands may be listed under the name of one. They have a look, as the rules have, and of what somebody typed only a tab has one
+  const own = /^\/\S*$/.test(lines[first]!.slice(mark.length)) && rows.slice(1).every(isDrawn) ? rows.slice(0, 1) : rows;
   return { above: lines.slice(0, first - (over ? 2 : 1)), status: under || over, sign: sign ?? (/^[☤⚠?✎]$/.test(mark) ? mark : ""), own };
 }
 
@@ -32,6 +39,9 @@ export function input(screen: Screen): "empty" | "draft" | null {
   if (!foot?.status || (foot.sign && foot.sign !== "☤")) return null;
   return !wordsOf(foot.own).some(Boolean) ? null : proposed(foot.own) ? "empty" : "draft";
 }
+
+/** A tab reads `^I` there. */
+export const typed = (screen: Screen): string | null => { const foot = footOf(screen); return !foot ? null : proposed(foot.own) ? "" : wordsOf(foot.own).join("\n"); };
 
 /**
  * Ctrl+C, which quits a Hermes at rest: only while its empty line says that it works, in the words of 0.21 or of 0.23.

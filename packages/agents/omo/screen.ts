@@ -5,8 +5,8 @@ import { asProse, joined, linesOf, paragraphs, placed, SENDS } from "../screen.t
 /** OmO is pi with a form of its own for what it asks: a page for each question, and one to hand all answers in. */
 interface Form { asked: Asked; ticks: boolean[]; cursor: number; /** The words in its open line, and those it was answered with before. */ own: string | null; left: string; page: string; columns: number }
 
-/** While OmO works, it says so in the upper one. */
-const RULE = /^──(?:─{6,}| .* ─+)$/;
+/** While OmO works, it says so in the upper one. Of a long text either says how many rows stand beyond it. */
+const RULE = /^──(?:─{6,}|─? .* ─+)$/, MORE = / [↑↓] \d+ more ─+$/;
 const PICK = /^↑↓ move +1-9 select +space (select|toggle) /, WRITE = /^enter save and next +↑↓ back to options /, REVIEW = /^enter submit +↑ review answers /;
 const OWN = "Type your own answer...";
 
@@ -79,13 +79,20 @@ export function press(screen: Screen, answer: Choice): Press | null {
   return many ? { at, key: "tab", last: true } : { at, key: String(chosen[0]! + 1), last: true };
 }
 
-/** All that stands in its line; null where that is not on the screen, or answers a question that waits above it. */
-export const written = (screen: Screen): string | null => /^\? Question pending \(/m.test(Bun.stripANSI(screen)) ? null : input(screen) && slot(screen).join("\n").slice(1).trim();
+/** Whether rows of its line are out of sight, and with those at its top its sign. */
+function cutOn(screen: Screen): { top: boolean; end: boolean } {
+  const [end, top] = linesOf(screen).filter((line) => RULE.test(line)).reverse().map((line) => MORE.test(line));
+  return { top: top === true, end: end === true };
+}
+/** What stands in its line, as far as it is in sight; null where that is not on the screen, or answers a question that waits above it. */
+export const typed = (screen: Screen): string | null => /^\? Question pending \(/m.test(Bun.stripANSI(screen)) ? null : input(screen) && slot(screen).join("\n").slice(1).trim();
+/** The same, where that is all of it. */
+export const written = (screen: Screen): string | null => Object.values(cutOn(screen)).includes(true) ? null : typed(screen);
 
 /** OmO's line begins with `❯`. */
 export function input(screen: Screen): "empty" | "draft" | null {
   const inner = slot(screen);
-  return !/^❯(?: |$)/.test(inner[0] ?? "") || question(screen) ? null : inner.join("").trim() === "❯" ? "empty" : "draft";
+  return !(cutOn(screen).top || /^❯(?: |$)/.test(inner[0] ?? "")) || question(screen) ? null : inner.join("").trim() === "❯" ? "empty" : "draft";
 }
 
 /** The interrupt hint belongs to the rule above the prompt. A memory spinner below it is independent. */

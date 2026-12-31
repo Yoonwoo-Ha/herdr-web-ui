@@ -10,7 +10,7 @@ export const devin: Agent = {
   first: ["--"],
   permissions: option("--permission-mode", "auto", "accept-edits", "smart", "dangerous"),
   signIn: ["devin", "auth", "login"],
-  question, press, input, written, stop, queued, waiting, compacts, unsaid, leaves, runs, commands, records, limits, background: {}, forgets: 3_000,
+  question, press, input, typed: written, written, stop, queued, waiting, compacts, unsaid, leaves, runs, commands, records, limits, background: {}, forgets: 3_000,
   // Enter has it read a message at once, and what it runs goes on in the background
   queueKey: "ctrl+enter",
   // a message that is pasted is words: only `!` as a key of its own begins bash mode, and `&` the one that hands a task to the cloud

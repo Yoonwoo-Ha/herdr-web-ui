@@ -246,16 +246,18 @@ function lineOn(screen: Screen): Line | null {
 
 /** Of a longer draft its line shows ten rows, and nothing says so. */
 const ROWS = 10;
-/** All that stands in its line; null where that is not on the screen, or it is one for the shell or to look for an earlier message: Esc closes either. */
-export function written(screen: Screen): string | null {
+/** What stands in its line, as far as it is in sight; null where that is not on the screen, or it is one for the shell or to look for an earlier message: Esc closes either. */
+export function typed(screen: Screen): string | null {
   const line = lineOn(screen);
-  if (!line || !/^[>*]$/.test(line.sign) || line.rows.length >= ROWS) return null;
+  if (!line || !/^[>*]$/.test(line.sign)) return null;
   return EMPTY.test(joined(line.rows)) && isHint(line.raw, line.grey) ? "" : line.rows.join("\n").trimEnd();
 }
+/** The same, where that is all of it. */
+export const written = (screen: Screen): string | null => (lineOn(screen)?.rows.length ?? 0) >= ROWS ? null : typed(screen);
 export function input(screen: Screen): "empty" | "draft" | null {
   if (dialogOn(screen)) return null;
-  const line = lineOn(screen), typed = written(screen);
-  return typed === null ? line && /^[>*]$/.test(line.sign) ? "draft" : null : typed ? "draft" : "empty";
+  const line = lineOn(screen), text = written(screen);
+  return text === null ? line && /^[>*]$/.test(line.sign) ? "draft" : null : text ? "draft" : "empty";
 }
 
 /** The row in which it says that it works, over that of its mode. A long word on what it does may push the end of that out. */

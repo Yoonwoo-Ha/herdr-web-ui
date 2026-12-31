@@ -47,7 +47,7 @@ function trial(agent: Agent, count: number) {
   // Use the real record selection and delivery paths with deterministic controls.
   // The programs' individual escape sequences are tested with their recordings.
   Object.assign(agent, {
-    records: files, input: (screen) => screen === "Loading" ? null : draft ? "draft" : "empty", written: () => draft, stop: () => "esc",
+    records: files, input: (screen) => screen === "Loading" ? null : draft ? "draft" : "empty", typed: () => draft, written: () => draft, stop: () => "esc",
     question: () => status === "blocked" ? { text: "Proceed?", about: null, many: false, write: false, options: [{ id: "yes", label: "Yes", detail: null }] } : null,
     press: () => ({ at: "yes", key: "y", last: true }),
     models: { list: async () => [{ id: "small", name: "Small", usual: null, efforts: [] }], change: () => ({ words: "/model small", done: /Model: small/ }) },
@@ -56,7 +56,7 @@ function trial(agent: Agent, count: number) {
     a, b, typed, runtime, calls: () => calls, state: (next: Status) => { status = next; }, prove: (file?: Claim) => { proof = file; },
     quote: () => { terminal = [...shown(a), ...all.slice(1).flatMap(paths)]; },
     shows: (text: string) => { terminal = text.split("\n"); }, resume: () => { terminal = shown(b); }, restart: () => { pid++; }, restore: () => {
-      for (const key of ["question", "press", "input", "written", "models", "stop"] as const) if (!(key in original)) delete agent[key];
+      for (const key of ["question", "press", "input", "typed", "written", "models", "stop"] as const) if (!(key in original)) delete agent[key];
       Object.assign(agent, original);
     },
   };

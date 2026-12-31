@@ -5,7 +5,7 @@ import { commands } from "./commands.ts";
 import { limits } from "./limits.ts";
 import { models, runs } from "./models.ts";
 import { records } from "./records.ts";
-import { asides, covers, input, isBeside, isUp, leaves, press, question, recap, said, since, unsaid, waiting, WORKS, written } from "./screen.ts";
+import { asides, covers, input, isBeside, isUp, leaves, press, question, recap, said, since, typed, unsaid, waiting, WORKS, written } from "./screen.ts";
 import { tells } from "./tells.ts";
 
 export const codex: Agent = {
@@ -19,8 +19,10 @@ export const codex: Agent = {
   },
   efforts: Object.fromEntries(["low", "medium", "high", "xhigh", "max", "ultra"].map((effort) => [effort, ["-c", `model_reasoning_effort=${effort}`]])),
   signIn: ["codex", "login"],
-  question, press, input, asides, unsaid, since, said, isUp, isBeside, leaves, written, compacts: says(/^[•◦] Compacting context \(.* • esc to interrupt\)/), turn: turnOn(WORKS, /^(?:■ Conversation|• Model) interrupted /, covers), steady: steadyOn(WORKS),
+  question, press, input, asides, unsaid, since, said, isUp, isBeside, leaves, written, typed, compacts: says(/^[•◦] Compacting context \(.* • esc to interrupt\)/), turn: turnOn(WORKS, /^(?:■ Conversation|• Model) interrupted /, covers), steady: steadyOn(WORKS),
   runs: (screen, recorded) => ({ ...runs(screen, recorded), recap: recap(screen) }), models, shell: " ", commands, limits, aside, records, tells, staysAtWork: true,
+  // measured with 0.179.0: a key takes 3.4 ms, and an Enter within 120 ms of the last is a line break
+  asKeys: { each: 10, after: 150 },
   queueKey: "tab", waiting, clears: (words) => /^\/(?:new|clear)(?:\s|$)/.test(words),
   // "<name> | <folder>", or the folder alone; and in turns "[ ! ] Action Required" and "[ . ] Action Required"
   topic(title) {

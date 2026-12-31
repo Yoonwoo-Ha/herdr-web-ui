@@ -298,10 +298,10 @@ it("presses Enter for Hermes only a moment after the words, as it loses one that
 
 it("presses no Enter where somebody typed into the line just before the words went in", async () => {
   const [start, draft] = await Promise.all(["start", "draft"].map((name) => recorded(`opencode/recordings/2.2.2-${name}.ansi`)));
-  const list = "---\nnext", rowed = (first: string): string => `${first}\n  ┃  next`;
+  const list = "---\nnext", rowed = (first: string): string => `${first}\n  ┃  next`, five = "Fix these:\n1\n2\n3\n4";
   for (const [words, stands, result] of [
-    ["Fix the login", "Fix the login", "delivered"], ["Fix the login", "[Pasted ~5 lines]", "delivered"], [list, rowed("---"), "delivered"],
-    ["Fix the login", "half a thouFix the login", "unclear"], ["Fix the login", "half a thou[Pasted ~5 lines]", "unclear"], [list, rowed("half a thou---"), "unclear"],
+    ["Fix the login", "Fix the login", "delivered"], [five, "[Pasted ~5 lines]", "delivered"], [list, rowed("---"), "delivered"],
+    ["Fix the login", "half a thouFix the login", "unclear"], [five, "half a thou[Pasted ~5 lines]", "unclear"], [list, rowed("half a thou---"), "unclear"],
   ] as const) {
     const { message, typed } = pane("opencode", (after) => after === 1 ? draft!.replace("a draft", stands) : start!, (after) => ({ mark: after > 1 ? "3" : "1" }));
     expect([stands, await message(words)]).toEqual([stands, result]);

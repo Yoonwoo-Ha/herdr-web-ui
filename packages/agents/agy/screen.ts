@@ -125,13 +125,16 @@ const MODE = /^(?:Auto|Accept-edits|Plan|Best-of-N) mode: /;
 
 const RULE = /^─{8,}$/;
 const SIGN = /^[>!](?: |$)/;
+/** What takes from the commands that it lists under its line while one is written: no dialog has these keys. */
+const TAKES = /^ *↑\/↓ Navigate · enter Select · tab C/;
 /**
  * Where the line stands, between two rules as wide as the pane: its first row, and the one behind its last. What goes on besides,
  * as commands in the background or a swarm, stands under it in parts of indented rows (`more`), each with a rule of its own,
- * whatever they say. `away`: the pointer is at one of those, which then has the sign and the keys. Anything else down there lies over the line.
+ * whatever they say. `away`: the pointer is at one of those, which then has the sign and the keys. `lists`: commands stand right under
+ * the line that may be meant there. Anything else down there lies over the line.
  */
-function place(lines: readonly string[]): { from: number; end: number; more: boolean; away: boolean } | null {
-  const last = lines.findLastIndex((line) => RULE.test(line)), under = lines.slice(last + 1).filter(Boolean);
+function place(lines: readonly string[]): { from: number; end: number; more: boolean; away: boolean; lists: boolean } | null {
+  const last = lines.findLastIndex((line) => RULE.test(line)), below = lines.slice(last + 1).filter(Boolean), takes = below.findIndex((line) => TAKES.test(line)), lists = takes >= 0, under = below.slice(takes + 1);
   if (last < 0 || under.length === 0 || under.length > 3 || areKeys(under[0]!, Bun.stringWidth(lines[last]!))) return null;
   // the rule over what somebody said is a little shorter
   const rules = lines.flatMap((line, at) => line === lines[last] ? [at] : []), parts = rules.slice(1).map((end, at) => lines.slice(rules[at]! + 1, end));
@@ -140,7 +143,7 @@ function place(lines: readonly string[]): { from: number; end: number; more: boo
   for (let at = parts.length - 1; at >= 0; at--) {
     const rows = parts[at]!, over = parts.slice(0, at).findLast((rows) => !isMore(rows) || SIGN.test(rows[0] ?? ""));
     // one with the pointer at it has a line over it, and is never empty
-    if (SIGN.test(rows[0] ?? "") && (rows[0]!.length === 1 || !SIGN.test(over?.[0] ?? ""))) return { from: rules[at]! + 1, end: rules[at + 1]!, more: at < parts.length - 1, away };
+    if (SIGN.test(rows[0] ?? "") && (rows[0]!.length === 1 || lists || !SIGN.test(over?.[0] ?? ""))) return { from: rules[at]! + 1, end: rules[at + 1]!, more: at < parts.length - 1, away, lists };
     if (!isMore(rows)) return null;
     away ||= rows.some((line) => line.startsWith(">"));
   }
@@ -175,6 +178,9 @@ export function pasted(before: Screen, screen: Screen, words: string): boolean |
   // A paste can fill the pane. With a rule still visible, a matching suffix
   // could just be the model or effort in the footer.
   if (!now.some(line => RULE.test(line))) return undefined;
+  // or leave the lower rule alone in it, with nothing but its rows over that
+  const lowest = now.findIndex(line => RULE.test(line));
+  if (now.findLastIndex(line => RULE.test(line)) === lowest && now.slice(0, lowest).every((line, at) => /^(?: {2}|$)/.test(line) || (at === 0 && line.startsWith("> ")))) return undefined;
   const prior = linesOf(before), at = place(prior);
   if (!at || at.away || at.end !== at.from + 1 || prior[at.from] !== ">") return false;
   if (!prior.slice(0, at.from).every((line, i) => line === now[i])) return false;
@@ -191,8 +197,8 @@ export function pasted(before: Screen, screen: Screen, words: string): boolean |
 }
 
 export function input(screen: Screen): "empty" | "draft" | null {
-  const typed = written(screen);
-  return typed === null ? null : typed === "" ? "empty" : "draft";
+  const text = typed(screen);
+  return text === null ? null : text === "" ? "empty" : "draft";
 }
 
 /** What it says once somebody has stopped it, in several rows where a pane is narrow. */
@@ -222,7 +228,7 @@ export function queued(screen: Screen): number {
 }
 
 /** All that somebody typed into its line; null where that is not on the screen. */
-export function written(screen: Screen): string | null {
+export function typed(screen: Screen): string | null {
   const lines = linesOf(screen), at = place(lines);
   if (!at || at.away) return null;
   const typed = lines.slice(at.from, at.end).join("\n");
@@ -231,6 +237,9 @@ export function written(screen: Screen): string | null {
   const isMode = MODE.test(words) && screen.split(/\r?\n/).slice(at.from, at.end).flatMap(cells).filter(({ char }) => char.trim()).slice(1).every(({ color }) => under.has(color));
   return isMode ? "" : words;
 }
+
+/** The same, where no list is open: with one nobody has tried the keys that take it out. */
+export const written = (screen: Screen): string | null => place(linesOf(screen))?.lists ? null : typed(screen);
 
 /** Where something goes on under the line, somebody has asked for that. */
 export const unsaid = (terminal: string): string | null => written(terminal) === null || place(linesOf(terminal))!.more ? null : unsaidUnder(terminal, /^(?: *[▄▀]+)* *Antigravity CLI \d[\d.]*$/, /^ *(?:>(?! *\/)(?: |$)|[✦●■] )/);

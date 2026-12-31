@@ -326,6 +326,13 @@ it.skipIf(process.platform === "win32")("calls a change of the model done only b
   } finally { process.env["PATH"] = path; rmSync(folder, { recursive: true }); }
 }, 20_000);
 
+it("types a message without what no terminal hands on, and knows it by the rest: a log with its colours", async () => {
+  const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), line = (words: string): string => draft.replace("leftover 글", words), text = "[31mred[0m alert";
+  // at work already, so that no turn begins with it
+  const { message, typed } = pane("claude", (after) => after === 1 ? line(text) : (after > 1 ? `❯ ${text}\n` : "") + line(""), () => ({ status: "working" }));
+  expect([await message("\x1b[31mred\x1b[0m alert\x07"), ...typed]).toEqual(["delivered", { text }, { key: "enter" }]);
+});
+
 it("knows a message again that the agent draws without its signs, or shows the first line of while it waits", async () => {
   const [claude, pi, codex] = await Promise.all(["claude/recordings/2.1.354-input-draft.ansi", "pi/recordings/1.4.0-draft.ansi", "codex/recordings/0.179.0-input-idle.ansi"].map(recorded));
   const sends = async (agent: string, line: (words: string) => string, text: string, drawn: string): Promise<string> => {

@@ -13,7 +13,26 @@ export const option = (name: string, ...values: string[]): Readonly<Record<strin
  * this shape, and does without what an agent leaves out: its terminal's text is the chat, and a question is answered in
  * the terminal. Everything here only reads. Who reads the terminal, and who types into it, is the server.
  */
-export interface Agent {
+export type Agent = Known & Line;
+/** What the line tells that an agent takes messages in: each that says whether something stands there says what, too. A message gets its Enter only where it is known again. */
+type Line = { input?: undefined; typed?: undefined; written?: undefined } | {
+  /**
+   * What it holds now: nothing (its own grey words are nothing), or something typed. null where that cannot be told, or the line
+   * is not on the screen: nothing may be typed then. Without this function nobody knows, and a message is typed without a look.
+   */
+  input(screen: Screen): "empty" | "draft" | null;
+  /**
+   * What stands there row by row, as far as it is in sight, without the list of commands that may be open meanwhile: to know words
+   * again that were just typed, and to take none there for the conversation's. A long paste reads `[paste #1 +30 lines]`, whatever its sign.
+   */
+  typed(screen: Screen): string | null;
+  /**
+   * All that stands there, without the sign before it; null where it is not on the screen, has more rows than are in sight, or takes an answer.
+   * Ctrl+U takes out what stands before its cursor and Ctrl+K what stands behind it, a row for one or two of either: only where somebody has tried that.
+   */
+  written?(screen: Screen): string | null;
+};
+interface Known {
   /** The folder's name, which the protocol carries. */
   id: string;
   /** What a person reads. */
@@ -63,12 +82,6 @@ export interface Agent {
    * press again means that the last one has not arrived yet. null where this dialog does not take that answer.
    */
   press?(screen: Screen, answer: Choice): Press | null;
-  /**
-   * What the line it takes messages in holds now: nothing (its own grey words are nothing), or something typed. null
-   * where that cannot be told, or the line is not on the screen: nothing may be typed then. Without this function
-   * nobody knows, and a message is typed without a look.
-   */
-  input?(screen: Screen): "empty" | "draft" | null;
   /** The key that keeps it from going on by itself once a limit is over; null where its screen does not say that it will. */
   staysPut?(screen: Screen): string | null;
   /**
@@ -85,11 +98,6 @@ export interface Agent {
    * alone has to read it first, and may not. Without this that is all it gets.
    */
   names?(path: string): string;
-  /**
-   * All that stands in that line, without the sign before it; null where it is not on the screen, or takes an answer.
-   * Ctrl+U takes out what stands before its cursor and Ctrl+K what stands behind it, a row for one or two of either.
-   */
-  written?(screen: Screen): string | null;
   /** When the new screen alone cannot identify the input, does the change from the empty line prove this exact paste?
    * Return false to withhold Enter, undefined to use the ordinary check for a paste that filled the terminal. */
   pasted?(before: Screen, screen: Screen, words: string): boolean | undefined;
@@ -178,6 +186,8 @@ export interface Agent {
 
   /** It loses an Enter that comes sooner after the words than this, in ms, though it shows them already. */
   entersAfter?: number;
+  /** On Windows it gets a paste as keys, one after the other: so long each may take, and so long after the last one an Enter is a line break to it, in ms. */
+  asKeys?: { each: number; after: number };
 
   /** What makes words of a message that starts with "!", which many run in the shell of their pane and ask nobody; "" where it is words by itself. Tried with the program: without this nobody knows, and none is sent. */
   shell?: string;

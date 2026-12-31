@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { sameQuestion } from "../index.ts";
-import { press, question, stop } from "./screen.ts";
+import { press, question, queued, stop } from "./screen.ts";
 
 const recorded = (name: string): string => readFileSync(new URL(`recordings/1.0.92-${name}.ansi`, import.meta.url), "utf8");
 const option = (...ids: string[]): Choice => ({ options: ids, text: null });
@@ -43,6 +43,11 @@ it("knows the question again when the pointer has left an answer and its end is 
 it("reads no question without colours, which alone tell that answers are out of sight", () => {
   expect(question(Bun.stripANSI(recorded("question-parked")))).toBeNull();
   expect(question(Bun.stripANSI(recorded("approve")))).not.toBeNull();
+});
+
+it("counts the messages that wait where it draws no box, by its last line", () => {
+  const minimal = (name: string): string => readFileSync(new URL(`recordings/${name}`, import.meta.url), "utf8");
+  expect(["1.0.77-minimal-queued.txt", "1.0.116-minimal-idle.ansi", "1.0.116-minimal-pasted-cancel.ansi"].map((name) => queued(minimal(name)))).toEqual([2, 0, 0]);
 });
 
 it("stops Grok only while it works, as the key quits it at rest", () => {

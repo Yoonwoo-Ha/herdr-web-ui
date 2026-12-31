@@ -118,9 +118,10 @@ export interface Runtime {
   seen(pane: string, since: number | null): Promise<boolean>;
 }
 
-/** Text as a terminal hands on a paste: in its marks, a CR for each line break, and no control character that could end the paste or be a key. */
-export const pasted = (text: string): string =>
-  `\x1b[200~${text.replace(/\r\n?|\n/g, "\r").replace(/[^\P{Cc}\t\r]/gu, "")}\x1b[201~`;
+/** What of a text can be pasted: no control character that could end the paste or be a key. */
+export const typable = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\t\n]/gu, "");
+/** Text as a terminal hands on a paste: in its marks, and a CR for each line break. */
+export const pasted = (text: string): string => `\x1b[200~${typable(text).replaceAll("\n", "\r")}\x1b[201~`;
 
 /** Which terminal is in a pane. herdr-core counts its terminals anew once it was started anew, so that when it was made tells which one is meant. */
 export const termOf = ({ id, term, made }: Pick<Found, "id" | "term" | "made">): string => `${term ?? id}${made === undefined ? "" : ` ${made}`}`;

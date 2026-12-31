@@ -42,7 +42,8 @@ it("only a single new user entry in the same proven record can confirm a repeat"
 
 it.each(["one", "both", "both with a !", "second lost", "first late", "switch", "terminal first"])("a long text on an unchanged screen is sent once per request (%s)", async (which) => {
   const box = await Bun.file(new URL("../agents/claude/recordings/2.1.354-input-paste.ansi", import.meta.url)).text();
-  const empty = box.replace("[Pasted text #1 +12 lines]", ""), paste = box.replace("[Pasted text #1 +12 lines]", `[Pasted Content ${text.length} chars]`);
+  const bang = which === "both with a !", goes = bang ? `\u200b!${text}` : text;
+  const empty = box.replace("[Pasted text #1 +12 lines]", ""), paste = box.replace("[Pasted text #1 +12 lines]", `[Pasted Content ${goes.length} chars]`);
   const typed: Input[] = [], entries: Entry[] = [answer];
   let draft = false, turns = 0, proof = record;
   const pc = runtime(() => proof);
@@ -64,7 +65,7 @@ it.each(["one", "both", "both with a !", "second lost", "first late", "switch", 
   using _read = reading(entries);
   const chats = new Chats(pc), talk = new Talk(pc, new Questions(pc, chats), chats, new Receipts(null), new Turns());
   // as an agent has it whose record tells such a message without the sign that made words of it
-  const claude = agentOf("claude")!, { shell } = claude, bang = which === "both with a !", sent = bang ? `!${text}` : text, goes = bang ? `\u200b!${text}` : text;
+  const claude = agentOf("claude")!, { shell } = claude, sent = bang ? `!${text}` : text;
   if (bang) claude.shell = "\u200b";
   const send = (request: string) => talk.message("p", { request, conversation, text: sent, files: [] });
   // Only the polling delay moves this clock. There is no new status to wait for.

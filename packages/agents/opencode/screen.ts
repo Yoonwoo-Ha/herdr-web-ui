@@ -1,5 +1,5 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
-import { asProse, beginsText, type Cell, cells, joined, linesOf, numbered, paragraphs, placed, SENDS, showsText, tabsIn, unwrapped } from "../screen.ts";
+import { asProse, beginsText, type Cell, cells, joined, linesOf, numbered, paragraphs, parted, placed, SENDS, showsText, tabsIn, unwrapped } from "../screen.ts";
 
 /** A question, and how it stands. `null` in the place of a key: this answer cannot be given with keys. `had`: own words that it was answered with before, and whether they still count. */
 interface Dialog { asked: Asked; ticks: boolean[]; own: string[] | null; had?: { words: string; taken: boolean } | null; /** The words there have several lines, of which no key takes out more than one. */ lines?: boolean; page: string; keys: (string | null)[] }
@@ -133,18 +133,26 @@ export function press(screen: Screen, { options: ids, text, over: was }: Choice)
 const isLaidOver = (lines: readonly string[]): boolean => lines.some((line) => /\S {3,}esc(?: {3}|$)/.test(line));
 
 /** The line to write on: a box closed by `╹▀▀▀`, its last line saying who works with which model. */
-export function input(screen: Screen): "empty" | "draft" | null {
-  const lines = linesOf(screen), end = lines.findLastIndex((line) => /^ *╹▀{8,}/.test(line));
-  if (end < 0 || isLaidOver(lines)) return null;
-  const box = boxOn(screen.split(/\r?\n/).slice(0, end).join("\n")), who = box.pop() ?? [], dot = who.find(({ char }) => char === "·");
+function lineOn(screen: Screen): { box: Cell[][]; who: Cell[] } | null {
+  const lines = linesOf(screen), end = lines.findLastIndex((line) => /^ *╹▀{8,}/.test(line)), edge = Bun.stringWidth(/^ *╹▀+/.exec(lines[end] ?? "")?.[0] ?? "") - 1;
+  // what may be written there is listed over it, in the same box with a line at its right too, where no word of a text comes
+  const isListed = (line: string): boolean => parted(line, edge)[1].startsWith("┃"), from = lines.findLastIndex((line, at) => at < end && isListed(line)) + 1;
+  const box = end < 0 ? [] : boxOn([...from > 0 ? [""] : [], ...screen.split(/\r?\n/).slice(from, end)].join("\n"));
+  // what somebody writes there may read as the corner of a list
+  if (box.length < 2 || isLaidOver(lines.toSpliced(end - box.length, box.length).filter((line) => !isListed(line)))) return null;
+  const who = box.pop()!;
   // behind `!` a message would be a command for the shell
-  if (box.length === 0 || /^ *(?:Shell)?$/.test(words(who))) return null;
-  const typed = box.flat().filter(({ char }) => char !== " ");
+  return /^ *(?:Shell)?$/.test(words(who)) ? null : { box, who };
+}
+export function input(screen: Screen): "empty" | "draft" | null {
+  const line = lineOn(screen), typed = line?.box.flat().filter(({ char }) => char !== " "), dot = line?.who.find(({ char }) => char === "·");
+  if (!line || !typed) return null;
   if (typed.length === 0) return "empty";
   // its own example is as grey as that dot
   if (dot?.color) return typed.every(({ color }) => color === dot.color) ? "empty" : "draft";
-  return /^Ask anything…/.test(box.map(words).join("").trim()) ? null : "draft";
+  return /^Ask anything…/.test(line.box.map(words).join("").trim()) ? null : "draft";
 }
+export const typed = (screen: Screen): string | null => lineOn(screen)?.box.map(words).join("\n") ?? null;
 
 /** "2 queued · Fix the login": of several it shows the first one only. The lowest, as a message further up may say the same. */
 export const queued = (screen: Screen): number => Number([...Bun.stripANSI(screen).matchAll(/^\s*┃\s+(\d+) queued · /gm)].at(-1)?.[1] ?? 0);

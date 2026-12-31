@@ -1,0 +1,14 @@
+
+  ⎋ Working…
+ ⠧ 25s > ⬢ fake-1 > 🗑 ok4-box ▶─6%───────────────╎─┃───128K─
+╰─ double  space word8
+   4: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   5: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   6: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   7: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   8: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8

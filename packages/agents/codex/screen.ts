@@ -167,10 +167,14 @@ export function input(given: Screen): "empty" | "draft" | null {
   return typed.every(({ dim }) => dim) ? "empty" : screen.includes("\x1b[") ? "draft" : null;
 }
 
-export function written(screen: Screen): string | null {
+export function typed(screen: Screen): string | null {
   const lines = linesOf(withoutDots(screen)), at = composer(lines);
-  return at && lines.slice(...at).join("\n").replace(/^[^!]/, "").trim();
+  if (!at) return null;
+  const [first = "", ...more] = lines.slice(...at);
+  return [cutTo(lines, at[0]) === null ? first : first.slice(0, -1), ...more].join("\n").replace(/^[^!]/, "").trim();
 }
+/** The same, where that is all of it. */
+export const written = (screen: Screen): string | null => { const lines = linesOf(withoutDots(screen)), at = composer(lines)?.[0]; return at === undefined || cutTo(lines, at) !== null ? null : typed(screen); };
 
 /** Whether a recognised list or view covers part of the screen and takes the first Esc. */
 export function covers(given: Screen): boolean {
@@ -191,15 +195,23 @@ export function recap(terminal: string): string | null {
   return first === undefined ? null : joined([first, ...more.split("\n")].filter(Boolean));
 }
 
+const isRule = (line: string | undefined): boolean => /^─+$/.test(line ?? "");
+/** Where a line ends of which more rows stand over the first one, as a sign at the edge of the pane tells: it leaves nothing under it. null for any other. */
+function cutTo(lines: readonly string[], at: number): number | null {
+  const last = lines.findLastIndex(Boolean), end = isRule(lines[at - 1]) && isRule(lines[last]) ? last : last + 1, edge = Bun.stringWidth(lines[at]!);
+  return / ↑$/.test(lines[at]!) && lines.every((line) => Bun.stringWidth(line) <= edge) && lines.slice(at + 1, end).every((line) => /^(?: {2}|$)/.test(line)) ? end : null;
+}
 /** Where the composer begins and ends. */
 function composer(lines: readonly string[]): [from: number, to: number] | null {
-  const isRule = (line: string | undefined): boolean => /^─+$/.test(line ?? "");
   const at = lines.findLastIndex((line) => /^[›»!](?: |$)/.test(line));
   if (at < 0) return null;
-  const end = lines.findIndex((line, row) => row > at && (isRule(lines[at - 1]) ? isRule(line) : !line));
+  const cut = cutTo(lines, at);
+  if (cut !== null) return [at, cut];
+  // without rules an empty row may be somebody's: only the last one stands over the line with the model
+  const last = lines.findLastIndex(Boolean), end = isRule(lines[at - 1]) ? lines.findIndex((line, row) => row > at && isRule(line)) : lines.findLastIndex((line, row) => row > at && row < last && !line);
   const under = end < 0 ? [] : lines.slice(end + 1).filter(Boolean);
-  // a list of Codex's has its keys there
-  if (under.length === 0 || under.length > 5 || under.some((line) => /\b(?:esc|q) (?:to )?(?:back|cancel|close|exit|dismiss|skip)\b|│/.test(line))) return null;
+  // a list of Codex's has its keys there, and nothing of its own begins at the edge between a line and its end
+  if (under.length === 0 || under.length > 5 || lines.slice(at + 1, end).some((line) => /^\S/.test(line)) || KEYS.test(joined(under)) || under.some((line) => /\b(?:esc|q) (?:to )?(?:back|cancel|close|exit|dismiss|skip)\b|│/.test(line))) return null;
   return [at, end];
 }
 

@@ -222,7 +222,8 @@ export function input(screen: Screen): "empty" | "draft" | null {
   const line = composerOn(screen);
   return !line || line.sign === "!" || line.beside ? null : typedIn(line).trim() ? "draft" : "empty";
 }
-export const written = (screen: Screen): string | null => { const line = composerOn(screen); return line && !line.beside && !line.cut ? `${line.sign === "!" ? "!" : ""}${typedIn(line)}`.trim() : null; };
+export const typed = (screen: Screen): string | null => { const line = composerOn(screen); return line && !line.beside ? `${line.sign === "!" ? "!" : ""}${typedIn(line)}`.trim() : null; };
+export const written = (screen: Screen): string | null => composerOn(screen)?.cut ? null : typed(screen);
 
 /** Whether a talk beside the conversation stands over its line, or a list of names under it: those take the key that stops it. */
 const covers = (screen: Screen): boolean => { const line = composerOn(screen); return !line || line.beside || line.under.length > 2; };

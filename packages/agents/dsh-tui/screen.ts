@@ -83,14 +83,25 @@ function boxOn(lines: readonly string[]): [top: number, end: number] | null {
   return top >= 0 && lines.slice(top + 1, end).every((line) => /^ *│.*│$/.test(line)) ? [top, end] : null;
 }
 
+/** Its line in that box, and the sign before it: a `/` takes the place of `❯`, and begins a command. */
+function lineOn(screen: Screen): { lines: string[]; top: number; end: number; sign: string } | null {
+  const lines = linesOf(screen), [top, end] = boxOn(lines) ?? [0, 0], [, sign] = /^ *│ ([❯⌘])(?: |$)/.exec(lines[top + 1] ?? "") ?? [];
+  return !sign || formOn(screen) !== undefined ? null : { lines, top, end, sign };
+}
+
 /** What it says there by itself is as grey as the end of the line under the box. Of each row only the first letter and the last are the box's own. */
 export function input(screen: Screen): "empty" | "draft" | null {
-  const raw = screen.split(/\r?\n/), lines = linesOf(screen), [top, end] = boxOn(lines) ?? [0, 0], [, sign] = /^ *│ ([❯⌘])(?: |$)/.exec(lines[top + 1] ?? "") ?? [];
-  if (!sign || formOn(screen) !== undefined) return null;
-  const grey = cells(raw[end + 1] ?? "").findLast(({ char }) => char.trim())?.color, typed = raw.slice(top + 1, end).flatMap((row, at) => cells(row).filter(({ char }) => char.trim()).slice(at === 0 ? 2 : 1, -1));
-  // a `/` takes the place of the sign, and begins a command
+  const raw = screen.split(/\r?\n/), line = lineOn(screen);
+  if (!line) return null;
+  const { top, end, sign } = line, grey = cells(raw[end + 1] ?? "").findLast(({ char }) => char.trim())?.color, typed = raw.slice(top + 1, end).flatMap((row, at) => cells(row).filter(({ char }) => char.trim()).slice(at === 0 ? 2 : 1, -1));
   if (sign === "❯" && typed.every(({ color }) => grey && color === grey)) return "empty";
   return screen.includes("\x1b[") ? "draft" : null;
+}
+
+/** Its rows, each without the sides of the box and what stands before the first. */
+export function typed(screen: Screen): string | null {
+  const line = lineOn(screen);
+  return line && (input(screen) === "empty" ? "" : line.lines.slice(line.top + 1, line.end).map((row) => row.replace(/^ *│ (?:[❯⌘] ?| {2})?|│$/g, "").trimEnd()).join("\n"));
 }
 
 /** Its first screen has the box in its midst, and its own version under that. Later the box stands lowest, over a foot that says none. */

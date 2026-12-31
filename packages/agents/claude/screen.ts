@@ -284,6 +284,12 @@ function within(line: string, width: number): Cell[] {
 const SIGN = /^❯\s?(?:\[⧉ [^\]]+\])?/;
 export const written = (screen: Screen): string | null => box(screen)?.map((row) => row.map(({ char }) => char).join("")).join("\n").replace(SIGN, "").trim() ?? null;
 
+/** For a long paste it has a sign with the number of its breaks, and with none for one row. Those of pictures may stand beside that. */
+export function typed(screen: Screen): string | null {
+  const text = written(screen), [, before = "", breaks, behind = ""] = /^((?:\[Image#\d+\])*)\[(?:Pasted|\.{3}Truncated)text#\d+\+(\d+)lines?(?:\.{3})?\]((?:\[Image#\d+\])*)$/.exec(text?.replace(/\s+/g, "") ?? "") ?? [];
+  return breaks === undefined ? text : `${before}[paste #1 +${Number(breaks) + 1} lines]${behind}`;
+}
+
 /** Its tip for a new conversation, and how to get at the messages that wait. */
 const HINT = /^(?:Try "[^"]*"$|Press\s+up\s+to\s+edit\b)/;
 /** Claude's own words in the empty box, null when somebody typed there; undefined where that cannot be told. */

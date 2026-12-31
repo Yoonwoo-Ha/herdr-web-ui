@@ -63,7 +63,7 @@ const SHAPES: Readonly<Record<string, (line: Line) => string[]>> = {
 const shape = fc.constantFrom(...Object.keys(SHAPES));
 /** What it draws in place of these signs, by the setting `symbolPreset`: those of a Nerd Font, or plain ones for the frame of a box, the rules and all in the status, by which a later one parts that as well. The signs before a line are ever the same. */
 const PLAIN = { "─": "-", "│": "|", "╭": "+", "╮": "+", "╰": "+", "╯": "+", "╎": ":", "┃": "|", "▶": ">", "◀": "<", "◫": "ctx:", "⟲": "[A]", "π": "pi", "⬢": "[M]", "📁": "[D]", "👻": "@" };
-const SIGNS: Readonly<Record<string, Readonly<Record<string, string>>>> = { usual: {}, nerd: { "╎": "\u{f055d}", "┃": "\u{f0068}", "▶": "\ue0b0", "◀": "\ue0b2", "◫": "\ue70f", "⟲": "\u{f0068}", "⬢": "\uec19", "📁": "\uf115", "👻": "\u{f02a0}" }, plain: PLAIN, later: { ...PLAIN, "·": "-" } };
+const SIGNS: Readonly<Record<string, Readonly<Record<string, string>>>> = { usual: {}, nerd: { "╎": "\u{f055d}", "┃": "\u{f0068}", "▶": "\ue0b0", "◀": "\ue0b2", "◫": "\ue70f", "⟲": "\u{f0068}", "⬢": "\uec19", "📁": "\uf115", "👻": "\u{f02a0}", "π": "\u{f0d57}" }, plain: PLAIN, later: { ...PLAIN, "·": "-" } };
 const signs = fc.constantFrom(...Object.keys(SIGNS));
 const drawn = (shape: string, line: Line, signs = "usual"): string[] => SHAPES[shape]!(line).map((row, at) => (shape === "band" && at > 0 ? row : row.replace(/./gu, (sign) => SIGNS[signs]![sign] ?? sign)).trimEnd());
 
@@ -183,10 +183,13 @@ test("a message goes to an omp in each shape of its line, drawn with any signs a
   fc.assert(fc.property(shape, fc.integer({ min: 46, max: 160 }), draft, fc.boolean(), fc.oneof(signs, fc.constant("bare")), full, fc.option(name, { nil: undefined }), (shape, columns, draft, docked, signs, full, name) => {
     // a theme may have no sign for how full it is, which then is known by the percent alone
     if (signs === "bare") fc.pre(full.percent !== null && full.window > 0);
-    const line = { rows: draft, columns, docked, full, ...name !== undefined && { name } }, rows = signs === "bare" ? drawn(shape, line).map((row) => row.replace("◫ ", "")) : drawn(shape, line, signs);
+    const line = { rows: draft, columns, docked, full, ...name !== undefined && { name } }, inSigns = (line: Line): string[] => signs === "bare" ? drawn(shape, line).map((row) => row.replace("◫ ", "")) : drawn(shape, line, signs), rows = inSigns(line);
     // without the room for it there, nothing in a status that is no part of a frame says whose it is
     fc.pre(/^b(?:and|ox)$/.test(shape) || SHAPES[shape]!(line).some((row) => row.includes(chip(line))));
     expect(input(rows)).toBe(draft.some((row) => row.trim()) ? "draft" : "empty");
+    // what omp proposes to say there, in the faint colour of its sign, nobody has typed
+    const hint = "\x1b[38;2;141;148;163m";
+    expect(input(inSigns({ ...line, hint, rows: [`${hint}open the PR\x1b[0m`] }))).toBe("empty");
   }), { examples: [
     ["box", 119, [], false, "plain", FULL, undefined], ["claude", 119, [], true, "plain", FULL, undefined], ["pi", 119, ["fix the cart"], false, "plain", FULL, undefined], ["field", 119, ["", "fix the cart"], false, "usual", FULL, undefined], ["rail", 119, ["", `${" ".repeat(10)}fix the cart`], false, "usual", FULL, undefined],
     ["claude", 119, [], false, "bare", FULL, undefined], ["claude", 119, [], true, "bare", FULL, undefined],

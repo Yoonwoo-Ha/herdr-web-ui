@@ -7,6 +7,12 @@ const OVER = /^─.*─$/, UNDER = /^─{8,}$/;
 /** `!` where it runs in the shell what is written there, and `&` where it hands that over to Devin's cloud. */
 const LINE = /^[❭!&](?: |$)/;
 
+/** The beginning of a command's name, without the rest that it proposes: nothing that somebody typed has a colour. */
+function begunIn(line: string): string {
+  const row = cells(line), rest = row.findIndex(({ color }, at) => at > 2 && color !== "");
+  return row.slice(0, rest < 0 ? undefined : rest).map(({ char }) => char).join("").trimEnd();
+}
+
 /** Its line: the rows of it, the one its rule stands on, and what stands under it, its status or a list of commands. */
 interface Box { top: number; rows: { text: string; own: boolean }[]; under: string[] }
 function boxOn(screen: Screen): Box | null {
@@ -14,7 +20,7 @@ function boxOn(screen: Screen): Box | null {
   // what else it puts there, a list or a talk beside the conversation, has no such sign right under the rule
   if (top < 0 || !LINE.test(lines[top + 1] ?? "")) return null;
   const raw = screen.split(/\r?\n/).slice(top + 1, end);
-  return { top, rows: raw.map((line, at) => ({ text: lines[top + 1 + at]!, own: cells(line).slice(2).every(({ char, color }) => char === " " || color !== "") })), under: lines.slice(end + 1).filter(Boolean) };
+  return { top, rows: raw.map((line, at) => ({ text: at === 0 && /^. \/\S*$/.test(lines[top + 1]!) ? begunIn(line) : lines[top + 1 + at]!, own: cells(line).slice(2).every(({ char, color }) => char === " " || color !== "") })), under: lines.slice(end + 1).filter(Boolean) };
 }
 
 /** What it says itself on an empty line, for a terminal that tells no colours: there it is grey. */

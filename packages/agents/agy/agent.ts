@@ -4,7 +4,7 @@ import { commands } from "./commands.ts";
 import { limits } from "./limits.ts";
 import { models, runs } from "./models.ts";
 import { records } from "./records.ts";
-import { activity, input, pasted, press, question, queued, unsaid, written } from "./screen.ts";
+import { activity, input, pasted, press, question, queued, typed, unsaid, written } from "./screen.ts";
 
 export const agy: Agent = {
   id: "agy", name: "Antigravity", reportedAs: ["antigravity"],
@@ -12,7 +12,7 @@ export const agy: Agent = {
   first: ["--prompt-interactive"],
   permissions: { on: ["--dangerously-skip-permissions"] },
   efforts: option("--effort", "low", "medium", "high", "xhigh", "max"),
-  shell: " ", question, press, input, pasted, queued, unsaid, written, activity, commands, aside, records, limits, models, runs,
+  shell: " ", question, press, input, pasted, queued, unsaid, typed, written, activity, commands, aside, records, limits, models, runs,
   // "Antigravity CLI · <name>", and before that how many of its conversations need somebody
   topic(title) {
     const own = title.replace(/^\d+ needs? you(?: · |$)/, ""), name = own.replace(/^Antigravity CLI(?: · |$)/, "");

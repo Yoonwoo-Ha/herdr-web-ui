@@ -262,8 +262,11 @@ const askedAt = ({ what, made }: Sent): number => what.kind === "answer" ? what.
 type Message = Extract<Sent["what"], { kind: "message" }>;
 const row = (sent: Sent): SentRow => ({ kind: "sent", id: sent.request, sent });
 
-/** Claude's record has a blank after the `!` of a command for the shell, and Antigravity's none of the icons that a font brings along, as those of a prompt. */
-const words = (text: string): string => text.replace(/\p{Co}/gu, "").replace(/\s+/g, " ").trim().replace(/^! ?/, "! ");
+/**
+ * Claude's record has a blank after the `!` of a command for the shell, and Antigravity's none of the icons that a font brings along, as those
+ * of a prompt. Nobody's has a control character: a terminal is given none (`typable`).
+ */
+const words = (text: string): string => text.replace(/[^\P{Cc}\t\n\r]|\p{Co}/gu, "").replace(/\s+/g, " ").trim().replace(/^! ?/, "! ");
 
 /** What stands in a chat for an agent of which no record is found: it is no conversation yet. */
 const SCREEN = "terminal";
