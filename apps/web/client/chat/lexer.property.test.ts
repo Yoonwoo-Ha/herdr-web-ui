@@ -6,7 +6,7 @@ import { reader, takenOf, tokensOf } from "./lexer.ts";
 import { pathsIn } from "./paths.ts";
 
 /** What means something in Markdown, in an address or in a path, and what stands between two of them. */
-const SIGNS = ["*", "**", "_", "__", "~", "~~", "`", "``", "```", "[", "]", "](", "(", ")", "![", "<", ">", "\\", "&amp;", "$", "$$", "\\(", "\\)", "\\[", "\\]", "[^", "[^1]", "[^1]: ", "|", "|---|", "| a |", "#", "# ", "+", "- ", "* ", "1. ", "===", "---", "> ", "~~~", "```text\n", "<a ", "<a>", "<!--", "-->", "[a]: b\n", "[a](b)", "https://", "http://a.b", "www.", "a@b.c", "@", "/", ".", ":", "{", "}", "\"", "\uE200visualize\uE202", ":codex-file-citation{", ":codex-file-citation{path=\"/a.b\" purpose=\"output\"}", "a", "b ", "1", "한", "。", "é", "😀", " ", "  ", "    ", "\t", "\n", "\n", "\n\n", "\u3000"];
+const SIGNS = ["*", "**", "_", "__", "~", "~~", "`", "``", "```", "[", "]", "](", "(", ")", "![", "<", ">", "\\", "&amp;", "$", "$$", "\\(", "\\)", "\\[", "\\]", "[^", "[^1]", "[^1]: ", "|", "|---|", "| a |", "#", "# ", "+", "- ", "* ", "1. ", "===", "---", "> ", "~~~", "```text\n", "<a ", "<a>", "</a>", "<div>", "<pre>", "<?", "<!--", "-->", "[a]: b\n", "[a](b)", "https://", "http://a.b", "www.", "a@b.c", "@", "/", ".", ":", "{", "}", "\"", "'", "\uE200visualize\uE202", ":codex-file-citation{", ":codex-file-citation{path=\"/a.b\" purpose=\"output\"}", "a", "b ", "1", "한", "。", "é", "😀", " ", "  ", "    ", "\t", "\n", "\n", "\n\n", "\u3000"];
 const few = (least: number, most: number) => fc.array(fc.constantFrom(...SIGNS), { minLength: least, maxLength: most }).map((all) => all.join(""));
 /** Lines with what may stand before each of them, as somebody quotes a list. */
 const lines = fc.array(fc.tuple(fc.array(fc.constantFrom("> ", "> ", "- ", "1. ", "  ", "# "), { maxLength: 4 }), fc.constantFrom("a", "b", "---", "```", "| a |", "")).map(([before, word]) => `${before.join("")}${word}\n`), { minLength: 1, maxLength: 4 }).map((all) => all.join(""));
@@ -15,8 +15,8 @@ const lines = fc.array(fc.tuple(fc.array(fc.constantFrom("> ", "> ", "- ", "1. "
 const shown = (tokens: readonly Tokens.Generic[]): string => tokens.map((token) => token.type in { em: 1, strong: 1, del: 1 } ? `<${token.type}>${shown(token.tokens!)}</>` : token.tokens ? shown(token.tokens) : token["text"] ?? token.raw).join("");
 
 it("reads a text in the time that its length says, whatever few signs it has over and over (#547, #574)", () => {
-  /** About so many signs: `body` as often as it goes, `more` as often behind it, and an end. */
-  const made = ([body, more, end]: readonly [string, string, string], length: number): string => { const half = more ? length / 2 : length; return body.repeat(half / body.length) + (more && more.repeat(half / more.length)) + end; };
+  /** About so many signs: a beginning, `body` as often as it goes, `more` as often behind it, and an end. */
+  const made = ([start, body, more, end]: readonly [string, string, string, string], length: number): string => { const half = more ? length / 2 : length; return start + body.repeat(half / body.length) + (more && more.repeat(half / more.length)) + end; };
   const took = (text: string): number => {
     const from = performance.now(), tokens = tokensOf(text);
     numbersOf((each) => { void reader.walkTokens(tokens, each); });
@@ -24,15 +24,15 @@ it("reads a text in the time that its length says, whatever few signs it has ove
     void reader.walkTokens(tokens, (token: Token) => { if (token.type === "text") pathsIn(token["text"]); });
     return performance.now() - from;
   };
-  fc.assert(fc.property(fc.oneof(few(1, 4), lines), fc.oneof({ weight: 2, arbitrary: fc.constant("") }, few(1, 3)), fc.oneof(fc.constant(""), few(1, 4)), (...shape) => {
-    const [short, long] = [made(shape, 2_000), made(shape, 16_000)], most = 8 * 4 * Math.max(1, Math.min(took(short), took(short), took(short)));
-    // eight times as long is eight times as much, and 64 times where each sign looks through all that is behind it. A machine that has other work gets some more tries
+  fc.assert(fc.property(fc.oneof({ weight: 2, arbitrary: fc.constant("") }, few(1, 2)), fc.oneof(few(1, 4), lines), fc.oneof({ weight: 2, arbitrary: fc.constant("") }, few(1, 3)), fc.oneof(fc.constant(""), few(1, 4)), (...shape) => {
+    const [short, long] = [made(shape, 2_000), made(shape, 24_000)], most = 12 * 4 * Math.max(1, Math.min(took(short), took(short), took(short)));
+    // 12 times as long is 12 times as much, and 144 times where each sign looks through all that is behind it. A machine that has other work gets some more tries
     let ms = Infinity;
     for (let tries = 0; tries < 5 && ms > most; tries++) ms = took(long);
     expect(ms).toBeLessThan(most);
   }), {
-    numRuns: 60, endOnFailure: true,
-    examples: [["\\[\n", "", ""], ["- a\n", "  x\n", ""], ["~~a ", "", ""], ["__a b_ ", "", ""], ["**a ", "", "b**"], ["*a ", "b* ", ""], ["_", "", " x"], ["$", "", ""], ["- ", "", "a\nb"], [">", "", "\na"], ["{\n>```\n", "", ""], ["\\```\n", "", ""], ["[a](b", "", ")"], ["https://a.b", "", ""], ["http://a.b", "&amp;]", ""], ["www._", "", ""], ["\\[", "", "]"], ["@/a.b", "", ""], ["  ", "", "a"], ["```text\n```bash\n```\n", "", ""], ["[^1]: ", "", ""], ["a\n\n", "", ""], ["> - a\nb\n> # a\n", "", ""], ["> > 1. a\nb\n> > ---\n", "", ""], ["> - a\nb\n> ```\n> ```\n", "", ""], [`${">".repeat(50)} a\n`, "", ""]],
+    numRuns: 40, endOnFailure: true,
+    examples: [["", "\\[\n", "", ""], ["", "- a\n", "  x\n", ""], ["", "~~a ", "", ""], ["", "__a b_ ", "", ""], ["", "**a ", "", "b**"], ["", "*a ", "b* ", ""], ["", "_", "", " x"], ["", "$", "", ""], ["", "- ", "", "a\nb"], ["", ">", "", "\na"], ["", "{\n>```\n", "", ""], ["", "\\```\n", "", ""], ["", "[a](b", "", ")"], ["", "https://a.b", "", ""], ["", "http://a.b/", "&amp;]", ""], ["", "===http://a.b。", "a@b.c~~~", ""], ["", "\\[", "", "]"], ["", "\\``", "", ""], ["", "@/a.b", "", ""], ["", "  ", "", "a"], ["", "```text\n```bash\n```\n", "", ""], ["", "[^1]: ", "", ""], ["", "a\n\n", "", ""], ["", "> - a\nb\n> # a\n", "", ""], ["", "> > 1. a\nb\n> > ---\n", "", ""], ["", "> - a\nb\n> ```\n> ```\n", "", ""], ["", `${">".repeat(50)} a\n`, "", ""], ["- a\n", "<a>\n", "", ""]],
   });
 }, 60_000);
 

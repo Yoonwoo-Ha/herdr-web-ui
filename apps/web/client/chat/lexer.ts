@@ -121,6 +121,8 @@ export const reader = Object.assign(new Marked({ breaks: true, extensions: [...f
   def(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.def.call(this, from); return token && { ...token, href: pageIn(token.href) }; },
   link(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.link.call(this, from); return token && { ...token, href: pageIn(token.href) }; },
   fences(src) { return holding(this.lexer, src) ?? false; },
+  // a tag alone on its line ends no paragraph: by its own rule the reader goes through all lines behind it first, and that at each of them
+  html(src) { return /^(?:paragraph|text)$/.test(this.lexer.state.lastToken?.type ?? "") && !this.rules.other.htmlBeginRegex(4).test(src) ? undefined : false; },
   blockquote(src) { return within(this.rules.block.blockquote, src, () => quote(this, src)); },
   list(src) { return within(this.rules.block.list, src, () => Tokenizer.prototype.list.call(this, src)); },
   // each line of a point asks anew whether one far below makes a heading of them all
