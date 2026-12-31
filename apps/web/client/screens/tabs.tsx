@@ -7,7 +7,7 @@ import { tellClosed } from "../closed.ts";
 import type { Drafts } from "../drafts.ts";
 import { go, isPlain } from "../go.ts";
 import { useNeedsList } from "../list-live.ts";
-import { composes, press, written } from "../keys.ts";
+import { composes, written } from "../keys.ts";
 import { later } from "../later.ts";
 import { bringKeys, isPassed, leadTo, letGo, typeAhead } from "../keys-ahead.ts";
 import { change as ask, type Outcome } from "../layout.ts";
@@ -281,35 +281,6 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
     const agent = front.agent || (narrow && on && ids.length > 1) ? front : panes.find((one) => one.agent), background = panes.every((one) => one.status !== "working" || one.background);
     return [{ tab, ids, on, panes, front, agent, pinned: isPinned(pc, tab), label: nameOfTab(pc, tab, counted.indexOf(tab), agent), sign: away || states.length === 0 ? null : <StatusSign {...panes.find((one) => one.backgroundCount)} status={PRESSING.find((state) => states.includes(state)) ?? (states.includes("idle") ? "idle" : "unknown")} failed={panes.some((one) => one.failed)} background={background} /> }];
   });
-  /** On a phone, the pane in which somebody wrote as they pressed a tab, for as long as they press nothing but what that lists. */
-  const wrote = useRef<string>(undefined);
-  useEffect(() => {
-    if (!narrow) return;
-    const over = new AbortController();
-    addEventListener("pointerdown", ({ target }) => {
-      const isHere = row.current?.contains(target as Node);
-      // the list of a phone is a dialog too
-      if (isHere || !(target as Element).closest("[role=menu], [role=dialog]:not(:has(.list))")) wrote.current = isHere && document.activeElement?.matches("[data-pane] :is(textarea, input)") ? pane.id : undefined;
-    }, { capture: true, signal: over.signal });
-    return () => over.abort();
-  }, [narrow, pane.id]);
-  useLayoutEffect(() => {
-    // whoever chooses another pane of the tab from there goes on writing in that one
-    const goesOn = wrote.current !== pane.id && tabs.some(({ on, ids }) => on && ids.includes(wrote.current!));
-    wrote.current = undefined;
-    if (!goesOn) return;
-    const over = new AbortController(), { signal } = over, had = document.activeElement;
-    // it may have no place to write yet, and by the time it has one something else may have the keyboard, as what a key has opened: that keeps it then
-    const goOn = (): boolean => press("write", () => !signal.aborted && [document.body, had].includes(document.activeElement));
-    // as it comes, for a moment later the phone has taken its keyboard away
-    goOn();
-    // what it was chosen in may still hand the keyboard back to its button, late on a slow phone, and the next space would press that
-    row.current!.addEventListener("focusin", ({ target }) => { if ((target as Element).matches("button") && !goOn()) (target as HTMLElement).blur(); }, { signal });
-    // whoever goes on to something else is not brought back, and whoever types there has arrived
-    window.addEventListener("pointerdown", () => over.abort(), { capture: true, signal });
-    window.addEventListener("keydown", ({ key, target }) => { if (key === "Tab" || target !== document.body) over.abort(); }, { capture: true, signal });
-    return () => over.abort();
-  }, [pane.id]);
   /** The tab that the middle button closes, which took the focus, and those beside it, the next one first: that has it once this one is gone. */
   const leaves = useRef<{ tab: string; to: readonly string[] } | null>(null);
   useLayoutEffect(() => {

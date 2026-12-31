@@ -250,6 +250,30 @@ export const LIST_WAYS: Ways = {
   "whoever wrote and chose another pane of the tab has the keyboard there once it has a place to write, whatever they typed until then, but not where they went on to something else with a key (#8891)": { ...NARROW, walk: goesOn([["late", "Space", "l"], true], [["Control+Shift+K"], false]) },
   "so it is on a phone with a keyboard of its own (#8891)": { walk: goesOn([["l", "Space", "Shift+I", "Backspace", "ArrowUp"], true], [["Tab", "Tab"], false]) },
 
+  "whoever wrote on a phone that is too low for the row of the only tab goes on writing in the pane that they choose by the menu of the page (#4145, #8924)": { size: { width: 390, height: 600 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const space = pc.entities.get("workspace:checkout") as Workspace, sheet = page.getByRole("dialog").filter({ hasText: "Cancel" }), entry = (name: string | RegExp): Locator => sheet.getByRole("button", { name }).or(sheet.getByRole("link", { name })).first();
+    const writes = (id: string): Promise<boolean> => page.evaluate((id) => document.activeElement!.matches(`[data-pane="${id}"] textarea`), id);
+    split(pc, ["pay", "retry"]);
+    pc.put({ ...space, panes: ["pay", "retry"], tabs: ["pay-tab"] });
+    await open("/pane/pay/chat");
+    for (const [from, to, name] of [["pay", "retry", "재시도 테스트"], ["retry", "pay", "결제 중복 막기"]] as const) {
+      await until(async () => { await box(page).focus(); return writes(from); });
+      equal(await page.getByRole("navigation", { name: space.name }).count(), 0);
+      await page.locator("main > header").getByRole("button", { name: "More" }).tap();
+      await see(entry("Copy link"));
+      // what comes up from below chooses nothing under a finger that is still on its way
+      await page.waitForTimeout(650);
+      await entry(/^Tab 1/).tap();
+      await see(entry(name));
+      await page.waitForTimeout(650);
+      await entry(name).tap();
+      await until(() => path(page).startsWith(`/pane/${to}`));
+      await gone(sheet);
+      await until(() => writes(to)).catch(async () => { throw new Error(`${to} does not take the keyboard along: ${await page.evaluate<string>("document.activeElement.outerHTML.slice(0, 160)")}`); });
+    }
+  } },
+
   "a click on a tab with a key held is left to the browser, which opens it in a tab or a window of its own, also on the open split tab of a narrow window, where one without lists its panes (#8891)": { ...NARROW, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     split(pc, ["pay", "retry"]);
