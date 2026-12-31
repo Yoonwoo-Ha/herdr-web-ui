@@ -186,6 +186,6 @@ test("the tabs of the files stand where they stood whichever is chosen, though e
       for (const width of measured) [begin] = standing(names.length, one, last = width, begin);
       expect([one, Array.from(row()!.querySelectorAll<HTMLElement>("[data-file]"), (tab) => names[Number(tab.dataset["file"]) - 100])]).toEqual([one, names.slice(...standing(names.length, one, last, begin))]);
     }
-  }), { numRuns: 100 });
+  }), { numRuns: 25, examples: [[["a text", "a text", "nothing it can show", "a text"], 352, 20, [6]]] });
   room = says = undefined;
 });

@@ -844,6 +844,24 @@ export const FILE_WAYS: Ways = {
     await page.mouse.move(200, 400);
     await until(async () => await keeps() !== "none");
   } },
+  "a swipe leads on by how far the fingers went, also where a busy page draws nothing of it until they have left (#8965)": { size: { width: 1700, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk(given) {
+    const { page } = given, { box, goes } = await pictures(given);
+    await goes("b.svg");
+    await see(box.getByRole("img", { name: "b.svg" }));
+    const at = (await box.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.evaluate(() => {
+      const frame = requestAnimationFrame;
+      let busy = true;
+      globalThis.requestAnimationFrame = (next) => frame((now) => { if (busy) requestAnimationFrame(next); else next(now); });
+      // the carousel is told of the fingers as of a mouse
+      addEventListener("mouseup", () => { busy = false; document.body.dataset["left"] = ""; }, { once: true });
+    });
+    await page.mouse.wheel(-150, 0);
+    await page.locator("[data-left]").waitFor({ state: "attached" });
+    await rests(page);
+    await see(box.getByRole("img", { name: "a.svg" }));
+  } },
   "a picture in a file box that is none says so, and a very long one is seen whole": { async walk({ page, pc, open }) {
     pc.files.set(`${SHOP}/broken.png`, "no picture");
     pc.files.set(`${SHOP}/long.svg`, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100000"><rect width="100" height="100000" fill="teal"/></svg>');

@@ -242,6 +242,7 @@ export const ACCESS_WAYS: Ways = {
     pc.signInRefusal = { code: "cli_unavailable", message: "Claude Code is not installed on this PC" };
     const again = page.getByRole("button", { name: "Sign in again to Claude · work@example.com" }), dialog = page.getByRole("dialog", { name: "Sign in to Claude Code" });
     await open("/settings/usage");
+    await see(again);
     await again.click();
     await see(dialog.getByText("Claude Code is not installed on this PC"));
     await dialog.getByRole("button", { name: "Done" }).click();
