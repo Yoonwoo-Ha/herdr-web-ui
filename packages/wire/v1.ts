@@ -823,6 +823,15 @@ export type Changes = z.infer<typeof Changes>;
 export const Branches = z.object({ branches: z.array(z.string()) });
 export type Branches = z.infer<typeof Branches>;
 
+/**
+ * GET /v1/awake: whether this PC is kept from falling asleep by itself while an agent works there or somebody uses Ovis on a
+ * device, as the settings `keepAwake` and `keepAwakeOnBattery` have it. 404: nothing does that on a PC of this kind.
+ * `battery`: it has one. `is`: it `holds` now, it `rests` as nobody needs it, it sleeps as usual on `battery`, or its system
+ * `refused` it. `working`: so many agents are at work.
+ */
+export const Awake = z.object({ battery: z.boolean(), is: word(["off", "rests", "holds", "battery", "refused"], "rests"), working: z.number() });
+export type Awake = z.infer<typeof Awake>;
+
 /** GET /v1/load: what the PC has to do now, null for what it cannot tell. Sizes are in bytes, `cpu` is from 0 to 1. */
 export const Load = z.object({
   cpu: z.nullable(z.number()), cores: z.number(),

@@ -3,6 +3,12 @@ import { ja } from "./settings-devices-words-ja.ts";
 import { zh } from "./settings-devices-words-zh.ts";
 
 const EN = {
+  awake: {
+    keep: "Keep this PC awake while agents work", keepNote: "It does not fall asleep by itself while an agent works or a device uses Ovis. The screen still turns off, and closing the lid still puts it to sleep.",
+    onBattery: "Also on battery", onBatteryNote: "Below 20% it sleeps as usual.",
+    holds: (agents: number) => agents === 0 ? "Awake now." : agents === 1 ? "Awake now: 1 agent is at work." : `Awake now: ${agents} agents are at work.`,
+    sleeps: "On battery now: it sleeps as usual.", refused: "This PC's system does not let Ovis hold off sleep.",
+  },
   account: {
     title: "Account",
     signIn: "Sign in to Ovis", manage: "Manage account",
@@ -103,6 +109,12 @@ const EN = {
 export type Words = typeof EN;
 
 const KO: Words = {
+  awake: {
+    keep: "에이전트가 일하는 동안 이 PC 깨워 두기", keepNote: "에이전트가 일하거나 기기에서 Ovis를 쓰는 동안에는 저절로 잠들지 않습니다. 화면은 평소처럼 꺼지고, 덮개를 닫으면 잠듭니다.",
+    onBattery: "배터리로 쓸 때도", onBatteryNote: "20% 아래로 내려가면 평소처럼 잠듭니다.",
+    holds: (agents) => agents === 0 ? "지금 깨워 두는 중입니다." : `지금 깨워 두는 중: 에이전트 ${agents}개가 일하고 있습니다.`,
+    sleeps: "지금은 배터리로 쓰고 있어 평소처럼 잠듭니다.", refused: "이 PC의 시스템이 절전 방지를 허용하지 않습니다.",
+  },
   account: {
     title: "계정",
     signIn: "Ovis에 로그인", manage: "계정 관리",

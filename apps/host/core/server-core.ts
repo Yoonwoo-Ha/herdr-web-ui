@@ -1,6 +1,6 @@
 import type { WebSocketHandler } from "bun";
 import { setImmediate } from "node:timers/promises";
-import type { PaneContext, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { PaneContext, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { paneRead, ping, HerdrError } from "../herdr/client.ts";
 import { windowsControlBinary } from "../terminal/windows-control.ts";
@@ -156,12 +156,12 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     },
   });
   pendingFrames.tasks.watch((receipt, key) => delegations.receipt(receipt, key));
-  const endings = new Set<(pane: string) => void>();
+  const endings = new Set<(pane: string) => void>(), told = new Set<(message: ServerMessage) => void>();
   const status = createStatusHub({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, usage, usageLogin,
     handedOver: options.handedOver,
     // the messages first: the old ID's terminal closing holds what it still leases
     paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); },
-    observed: (message) => { if (message.type === "pane-exited") for (const hear of endings) hear(message.pane_id); delegations.observe(message); workers.observe(message); started.observe(message); },
+    observed: (message) => { if (message.type === "pane-exited") for (const hear of endings) hear(message.pane_id); delegations.observe(message); workers.observe(message); started.observe(message); for (const hear of told) hear(message); },
     paneGone: (paneId) => { delegations.paneGone(paneId); workers.left(paneId); started.gone(paneId); }, workers });
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
   sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); delegations.runtimeReplaced(); workers.clear(); started.clear(); });
@@ -223,7 +223,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
 
   return {
     readPaneServices: () => { sessions.lifetime.observe(); return status; },
-    sessions, agents, delegations, workers, started, nativeTasks, jobs, sidecar, serialize, settleAfterTyping, personTyped, push, finishRead, inUse, usedTill, lostAt, onEnded: (hear: (pane: string) => void): void => { endings.add(hear); }, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, contextOf, planOf, countVisit, queueFirstMessage, askFirstMessage, hookTurn, handedChanged,
+    sessions, agents, delegations, workers, started, nativeTasks, jobs, sidecar, serialize, settleAfterTyping, personTyped, push, finishRead, inUse, usedTill, lostAt, onEnded: (hear: (pane: string) => void): void => { endings.add(hear); }, /** What every page is told of the panes of this PC. */ onTold: (hear: (message: ServerMessage) => void): void => { told.add(hear); }, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, contextOf, planOf, countVisit, queueFirstMessage, askFirstMessage, hookTurn, handedChanged,
     /**
      * Readies an agent's input box before typing a command (such as Claude Code's `/model` switch).
      */

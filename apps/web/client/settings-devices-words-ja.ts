@@ -1,6 +1,12 @@
 import type { Words } from "./settings-devices-words.ts";
 
 export const ja: Words = {
+  awake: {
+    keep: "エージェントの作業中はこの PC をスリープさせない", keepNote: "エージェントが作業しているか、デバイスで Ovis を使っている間は、自動でスリープしません。画面はいつもどおり消え、ふたを閉じるとスリープします。",
+    onBattery: "バッテリー使用時も", onBatteryNote: "20% を下回ると、いつもどおりスリープします。",
+    holds: (agents) => agents === 0 ? "スリープを止めています。" : `スリープを止めています: ${agents} 件のエージェントが作業中です。`,
+    sleeps: "バッテリーで動作中のため、いつもどおりスリープします。", refused: "この PC のシステムは、Ovis がスリープを止めることを許可していません。",
+  },
   account: {
     title: "アカウント",
     signIn: "Ovis にサインイン", manage: "アカウント管理",

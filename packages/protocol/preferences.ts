@@ -13,9 +13,12 @@ export const SHARED_SETTING_KEYS = [
   "usageGlance", "usageSort", "usageSource", "usageOrder", "usageHidden", "claudeLaunchMode", "codexLaunchMode",
   "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort",
   "piApprovals", "agentPermissions", "agentModels",
-  "restoreLostScreen", "pressLastMyself", "goOnAfterLimit",
+  "restoreLostScreen", "pressLastMyself", "goOnAfterLimit", "keepAwake", "keepAwakeOnBattery",
 ] as const;
 export type SharedSettingKey = (typeof SHARED_SETTING_KEYS)[number];
+
+/** Whether this PC is kept awake while an agent works there (services/power/keep-awake.ts): on where nobody said otherwise, and on battery only where somebody chose that. */
+export const awakeOf = ({ keepAwake, keepAwakeOnBattery }: SharedPreferences["settings"]): { on: boolean; onBattery: boolean } => ({ on: keepAwake !== false, onBattery: keepAwakeOnBattery === true });
 
 /** Who does the last press on a web page (browser-control.ts HAND_OVER): the agent that was given the task, until the person keeps it for themselves. */
 export const lastPressOf = ({ pressLastMyself }: SharedPreferences["settings"]): "person" | "agent" => pressLastMyself === true ? "person" : "agent";

@@ -300,7 +300,7 @@ jobs:
               if ($LASTEXITCODE -ne 0) { $bunExit = $LASTEXITCODE }
             }
             if ($bunExit -eq 0) {
-              & bun ./scripts/ci-parallel-test.ts --workers 4 ./scripts/windows-plugin.test.ts ./scripts/plugin-stop-forms.test.ts ./scripts/plugin-stop-identity.test.ts ./apps/cli/plugin-runtime.test.ts ./scripts/phone-setup.test.ts ./apps/host/services/machines/windows-native.test.ts ./apps/host/agents/omp/omp-images.test.ts ./apps/host/agents/claude/claude-command-history.test.ts ./apps/host/herdr-core/runtime.test.ts ./apps/host/herdr-core/core-lock.test.ts
+              & bun ./scripts/ci-parallel-test.ts --workers 4 ./scripts/windows-plugin.test.ts ./scripts/plugin-stop-forms.test.ts ./scripts/plugin-stop-identity.test.ts ./apps/cli/plugin-runtime.test.ts ./scripts/phone-setup.test.ts ./apps/host/services/machines/windows-native.test.ts ./apps/host/agents/omp/omp-images.test.ts ./apps/host/agents/claude/claude-command-history.test.ts ./apps/host/herdr-core/runtime.test.ts ./apps/host/herdr-core/core-lock.test.ts ./apps/host/platform/awake-hold.test.ts ./apps/host/platform/power-source.test.ts
               if ($LASTEXITCODE -ne 0) { $bunExit = $LASTEXITCODE }
             }
           } finally {
@@ -349,7 +349,7 @@ jobs:
           exit 0
       - run: bun install --frozen-lockfile
         if: needs.changes.outputs.draft != 'true'
-      - run: bun ./scripts/ci-parallel-test.ts --workers 4 ./apps/host/agents/claude/claude-store.test.ts ./apps/host/platform/process-start.test.ts ./apps/host/platform/darwin-process.test.ts ./apps/host/herdr-core/core-lock.test.ts ./apps/host/herdr-host/herdr-discovery.test.ts ./apps/host/agents/grok/grok.test.ts ./apps/host/agents/omp/omp-images.test.ts ./scripts/install-herdr-core.test.ts ./scripts/install-herdr-service.test.ts
+      - run: bun ./scripts/ci-parallel-test.ts --workers 4 ./apps/host/agents/claude/claude-store.test.ts ./apps/host/platform/process-start.test.ts ./apps/host/platform/darwin-process.test.ts ./apps/host/platform/awake-hold.test.ts ./apps/host/platform/power-source.test.ts ./apps/host/herdr-core/core-lock.test.ts ./apps/host/herdr-host/herdr-discovery.test.ts ./apps/host/agents/grok/grok.test.ts ./apps/host/agents/omp/omp-images.test.ts ./scripts/install-herdr-core.test.ts ./scripts/install-herdr-service.test.ts
         if: needs.changes.outputs.draft != 'true'
       # A runner's job-started.sh (scripts/self-hosted-runner/README.md "Security model") under macOS's bash and
       # jq: the job it allows, alone. Its refusals may kill and run only isolated, never on this host: in the Linux

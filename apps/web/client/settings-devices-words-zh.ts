@@ -1,6 +1,12 @@
 import type { Words } from "./settings-devices-words.ts";
 
 export const zh: Words = {
+  awake: {
+    keep: "Agent 工作时让此电脑保持唤醒", keepNote: "Agent 工作期间，或有设备在使用 Ovis 时，电脑不会自动睡眠。屏幕照常关闭，合上盖子仍会睡眠。",
+    onBattery: "使用电池时也保持", onBatteryNote: "电量低于 20% 时照常睡眠。",
+    holds: (agents) => agents === 0 ? "正在保持唤醒。" : `正在保持唤醒：${agents} 个 Agent 正在工作。`,
+    sleeps: "正在使用电池，照常睡眠。", refused: "此电脑的系统不允许 Ovis 阻止睡眠。",
+  },
   account: {
     title: "账号",
     signIn: "登录 Ovis", manage: "管理账号",

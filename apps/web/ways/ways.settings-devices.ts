@@ -1,5 +1,6 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
+import { projectNextSettings } from "../../../packages/wire/preferences.ts";
 import type { Pc } from "../../../packages/wire/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { acts, blocks, gone, letsGo, see, until, type Ways } from "./ways.ts";
@@ -39,6 +40,35 @@ async function withAlerts(page: Page): Promise<{ told: string[]; signOut: () => 
 }
 
 export const SETTINGS_DEVICES_WAYS: Ways = {
+  "a PC stays awake while agents work until somebody turns that off, and on battery only where they chose that too": { ...DESKTOP, async walk({ page, pc, open }) {
+    const more = page.locator("summary", { hasText: "More" }), keeps = page.getByRole("switch", { name: "Keep this PC awake while agents work" }), battery = page.getByRole("switch", { name: "Also on battery" });
+    // one that knows no way to do it offers none
+    await open("/settings/devices");
+    await more.click();
+    await see(page.getByText("Remote action log"));
+    equal(await keeps.count(), 0);
+    pc.awake = { battery: false, is: "holds", working: 2 };
+    await open("/settings/devices");
+    await more.click();
+    equal(await keeps.getAttribute("aria-checked"), "true");
+    await see(page.getByText("Awake now: 2 agents are at work."));
+    // it has no battery
+    equal(await battery.count(), 0);
+    pc.awake = { battery: true, is: "battery", working: 2 };
+    await see(page.getByText("On battery now: it sleeps as usual."));
+    equal(await battery.getAttribute("aria-checked"), "false");
+    await battery.click();
+    await until(() => pc.preferences["keepAwakeOnBattery"] === true);
+    // another device turns it off while this page is open
+    pc.preferences["keepAwakeOnBattery"] = false;
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: projectNextSettings(pc.preferences) });
+    await until(async () => (await battery.getAttribute("aria-checked")) === "false");
+    await keeps.click();
+    await until(() => pc.preferences["keepAwake"] === false);
+    await gone(battery);
+    await gone(page.getByText("On battery now: it sleeps as usual."));
+  } },
+
   "whoever is let in no more stands at the door, and is where they were once a code of the PC lets them in": { ...PHONE, async walk({ page, pc, open }) {
     await open("/pane/count?ws=stock&settings=terminal");
     await see(page.getByRole("heading", { name: "Terminal", level: 1 }));

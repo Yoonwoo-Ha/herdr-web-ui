@@ -252,6 +252,9 @@ Copyright (c) 2026 goat-si contributors
 - `packages/wire/secrets.fixture.json` <- `packages/secret-redaction/fixtures.json`
 - `packages/api/goes-on.ts` <- `crates/goat2-host-ports/src/thread_actions/timers_state.rs`,
   `crates/goat2-host-core/src/thread_actions/timers.rs`
+- `apps/host/services/power/keep-awake.ts`, `apps/host/platform/awake-hold.ts` <-
+  `crates/goat2-host-kit/src/keep_awake.rs`, `crates/goat2-host-kit/src/keep_awake/`
+- `apps/host/platform/power-source.ts` <- `crates/goat2-host-kit/src/power.rs`
 
 ## T3 Code
 

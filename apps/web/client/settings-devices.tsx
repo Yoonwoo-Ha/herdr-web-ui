@@ -13,6 +13,7 @@ import { ProviderIcon } from "./provider-icon.tsx";
 import { LAST, recall, remember } from "./remember.ts";
 import { Rename } from "./rename.tsx";
 import { AccountCard } from "./settings-account.tsx";
+import { AwakeCard } from "./settings-awake.tsx";
 import { damagedText, type DamagedLists, endAtPc, hostOf, isStep, MACHINE_HEADERS, MUTATE_HEADERS, type PairedDevice, type PairingCode, phoneAddress, type RelayStatus, relayText, UPDATE_HEADERS, useAccess, whyNot } from "./settings-connect.tsx";
 import { ConnectDialog, type Opening } from "./settings-connect-dialog.tsx";
 import { dw } from "./settings-devices-words.ts";
@@ -487,6 +488,7 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
     </Card>}
 
     <Fold title={dw.devices.moreSettings} brief={[relay?.direct?.on && relay.phase !== "off" ? dw.devices.directShort : null, audit?.last_error?.code ? `${dw.devices.auditShort}: ${dw.devices.auditNotWriting}` : dw.devices.auditShort, week > 0 ? formatBytes(week) : null].filter(Boolean).join(" · ")}>
+      <AwakeCard own={own} watchOnly={watchOnly} />
       {load}
       {allPcs.length >= 2 && (
         <Card group="sidebar-pcs" title={dw.devices.showInSidebar} note={dw.devices.showInSidebarNote}>

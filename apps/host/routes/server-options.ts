@@ -17,6 +17,8 @@ import type { AlertTiming } from "../services/notify/push-payload.ts";
 import type { BackgroundAgentDeps } from "../panes/background-agent.ts";
 import type { ShellAgentLocator } from "../agents/shell-agents.ts";
 import type { AgentDetector } from "../panes/agent-catalog-detect.ts";
+import type { AwakeHold } from "../platform/awake-hold.ts";
+import type { PowerSource } from "../platform/power-source.ts";
 import type { StateFolderHold } from "../platform/state-folder.ts";
 
 export type ServerOptions = {
@@ -69,6 +71,8 @@ export type ServerOptions = {
   telemetry?: Telemetry;
   usage?: UsageService;
   system?: SystemSampler | null;
+  /** What keeps this PC awake while an agent works (platform/awake-hold.ts), and what it runs on; unset, nothing does. Only the server of a person holds it, and no test that has none of its own. */
+  awake?: { take: () => Promise<AwakeHold>; power: () => Promise<PowerSource> } | undefined;
   /** Tests supply an isolated proxy service, never a user's configured instance. */
   cliProxy?: CLIProxyService;
   /** Tests use a disposable credential home and stand-in CLI binaries. */
