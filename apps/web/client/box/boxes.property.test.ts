@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { fc } from "../../../../packages/protocol/property.test-helpers.ts";
 import type { Entity, Pane } from "../../../../packages/wire/v1.ts";
 import type { PcView } from "../pc.ts";
+import { inRow as standing } from "./rail-fits.ts";
 
 const page = new Window({ url: "http://127.0.0.1/pane/pay/chat" }), document = page.document as unknown as Document, HOME = "|checkout";
 const pane: Pane = { kind: "pane", id: "pay", title: "pay", folder: "/home/me/shop", agent: { id: "claude", name: "Claude" }, status: "idle", since: 1 };
@@ -12,18 +13,22 @@ const pc = { id: null, address: "", name: "PC", connection: "live", brief: false
 
 /** Whether a finger is what this device is pressed with: a field that gets the keyboard brings up one on the screen then. */
 const finger = { matches: false, addEventListener() {}, removeEventListener() {} };
+/** What the PC says of a file, where that is of matter. */
+let says: ((url: string) => Promise<Response>) | undefined;
+/** The room that a row of tabs has, where that is of matter. */
+let room: ((row: HTMLElement) => number) | undefined;
 const stands: Record<string, unknown> = {
   ...Object.fromEntries((["document", "navigator", "localStorage", "sessionStorage", "location", "history", "screen", "CSS", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLIFrameElement", "SVGElement", "ResizeObserver", "MutationObserver", "IntersectionObserver", "DOMRect"] as const).map((name) => [name, page[name]])),
   window: page, matchMedia: (asks: string) => asks === "(pointer: coarse)" ? finger : page.matchMedia(asks), getComputedStyle: page.getComputedStyle.bind(page), requestAnimationFrame: () => 0, cancelAnimationFrame() {}, IS_REACT_ACT_ENVIRONMENT: true,
   // what is in a file is of no matter here. An agent leaves out folders, and the PC finds which file its name stands for
-  fetch: async (url: string) => Response.json({ error: { code: "not_found", message: "There is no such file", ...url.includes("named=") && { files: [`${pane.folder}/README.md`] } } }, { status: 404 }),
+  fetch: async (url: string) => await says?.(url) ?? Response.json({ error: { code: "not_found", message: "There is no such file", ...url.includes("named=") && { files: [`${pane.folder}/README.md`] } } }, { status: 404 }),
 };
 let had: (readonly [string, PropertyDescriptor | undefined])[] = [], root: Root, boxes: typeof import("./boxes.tsx"), put: typeof import("./change.ts").change, inPlace: () => readonly { id: number; at: string }[];
 const all = page.HTMLElement.prototype as unknown as { focus: (this: HTMLElement, how?: FocusOptions) => void }, { focus } = all;
 beforeAll(async () => {
   had = Object.keys(stands).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   for (const [name, value] of Object.entries(stands)) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-  Object.defineProperty(page.HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1_000 });
+  Object.defineProperty(page.HTMLElement.prototype, "clientWidth", { configurable: true, get(this: HTMLElement) { return room && this.matches("[role=navigation]") ? room(this) : 1_000; } });
   // as in a browser: what is out of sight takes no keyboard
   all.focus = function (how) { if (!this.closest("[hidden]")) focus.call(this, how); };
   await (await import("../words.ts")).learn();
@@ -133,4 +138,54 @@ test("whoever closes what they opened beside a pane has the keyboard where they 
     // while another one stands there: opened by nobody who had the keyboard, and out of a file that is closed by then
     ["a computer", [opens(README, "the terminal", "the mouse in Safari"), opens("changes", "link 0"), behind]], ["a computer", [opens(README, "link 0"), opens("changes", "a tab"), opens("file/main.ts", "link 1"), behind, behind]],
   ] });
+});
+
+/** What can stand at a path: each is drawn by a part of its own, with a head of its own. */
+const CONTENTS: Record<string, () => Response> = {
+  "a text": () => new Response("Words\n", { headers: { "content-type": "text/plain", etag: '"1"', allow: "GET, PUT" } }), "a text nobody may change": () => new Response("Words\n", { headers: { "content-type": "text/plain", etag: '"1"' } }),
+  "a picture": () => new Response("", { headers: { "content-type": "image/png", etag: '"1"' } }), "nothing it can show": () => new Response("", { headers: { "content-type": "application/zip", etag: '"1"' } }),
+  "a folder": () => Response.json({ path: `${pane.folder}/README.md`, entries: [{ name: "main.ts", folder: false, size: 1 }] }, { headers: { etag: '"1"' } }), "nothing": () => Response.json({ error: { code: "not_found", message: "There is no such file" } }, { status: 404 }),
+};
+test("whoever has come to a button over what they opened has the keyboard there still once the PC has said what that is (#8956)", async () => {
+  /** Which button that is: which one of which tab, for two files may have one name. */
+  const buttonOf = (one: Element | null): string => { const tabs = Array.from(row()!.children), nth = tabs.findIndex((tab) => tab.contains(one)); return one === null || one === document.body ? "nowhere" : nth < 0 ? one.getAttribute("aria-label") ?? one.textContent : `button ${Array.from(tabs[nth]!.querySelectorAll("button")).indexOf(one as HTMLButtonElement)} of tab ${nth}`; };
+  const open = (thing: string): Promise<void> => act(async () => { boxes.openBy(document.getElementById("link 0")!, pc, HOME, { pane: "pay", at: thing }, new Set(), false, true); });
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...Object.keys(CONTENTS)), fc.subarray(["file/main.ts", "changes", "file/docs%2FREADME.md"]), fc.nat({ max: 9 }), async (what, others, nth) => {
+    says = undefined;
+    await act(async () => { put(HOME, () => []); boxes.reopen(HOME, () => false); });
+    for (const one of others) await open(one);
+    const comes = Promise.withResolvers<void>();
+    says = async () => { await comes.promise; return CONTENTS[what]!(); };
+    await open("file/README.md");
+    const buttons = front()!.querySelectorAll<HTMLElement>("header button"), on = buttons[nth % buttons.length]!, which = buttonOf(on);
+    on.focus();
+    await act(async () => { comes.resolve(); for (let turn = 0; turn < 40; turn++) await Promise.resolve(); });
+    expect([buttonOf(at()), front()!.contains(at())]).toEqual([which, true]);
+  }), { numRuns: 60, examples: [...Object.keys(CONTENTS).map((what): [string, string[], number] => [what, [], 1]), ["a text", ["file/docs%2FREADME.md"], 2]] });
+  says = undefined;
+});
+
+test("the tabs of the files stand where they stood whichever is chosen, though each has a row of its own, as wide as its own buttons leave it (#8956)", async () => {
+  const { withFront } = await import("./with-open.ts"), KINDS = ["a text", "a text nobody may change", "a picture", "nothing it can show"];
+  await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom(...KINDS), { minLength: 4, maxLength: 9 }), fc.integer({ min: 300, max: 900 }), fc.integer({ min: 20, max: 90 }), fc.array(fc.nat({ max: 8 }), { minLength: 1, maxLength: 7 }), async (kinds, wide, button, chosen) => {
+    /** How wide the row in sight has been, one after the other: until its file has come it has no buttons of its own. */
+    const measured: number[] = [], names = kinds.map((_, n) => `f${n}.ts`), settles = (): Promise<void> => act(async () => { for (let turn = 0; turn < 40; turn++) await Promise.resolve(); });
+    room = (of) => {
+      if (of.closest("[hidden]")) return 0;
+      const now = wide - button * (of.closest("header")!.querySelectorAll("button").length - of.querySelectorAll("button").length);
+      if (measured.at(-1) !== now) measured.push(now);
+      return now;
+    };
+    says = async (url) => CONTENTS[kinds[Number(/f(\d)\.ts/.exec(decodeURIComponent(url))![1])]!]!();
+    await act(async () => { put(HOME, () => []); });
+    let begin = 0, last = wide;
+    for (const one of [0, ...chosen.map((n) => n % kinds.length)]) {
+      measured.length = 0;
+      await act(async () => { put(HOME, (boxes) => boxes.length > 0 ? withFront(boxes, 100 + one) : names.map((name, n) => ({ id: 100 + n, pane: "pay", at: `file/${name}`, was: [], seen: n === 0 ? 1 : 0 }))); });
+      await settles();
+      for (const width of measured) [begin] = standing(names.length, one, last = width, begin);
+      expect([one, Array.from(row()!.querySelectorAll<HTMLElement>("[data-file]"), (tab) => names[Number(tab.dataset["file"]) - 100])]).toEqual([one, names.slice(...standing(names.length, one, last, begin))]);
+    }
+  }), { numRuns: 100 });
+  room = says = undefined;
 });

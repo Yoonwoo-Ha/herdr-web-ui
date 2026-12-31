@@ -259,7 +259,7 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   const isHere = pc.id === null, which = chromes && (isHere || chromes.length > 0) && !touch && <More label={t.whichBrowser} look={`${sign} ${inOwn ? "bg-accent-soft text-accent" : "text-text hover:bg-hover"}`} trigger={<>{inOwn ? <AppWindow size={14} aria-hidden /> : <Globe size={14} aria-hidden />}{inOwn ? named(inOwn.browser, () => t.ownChrome) : t.ovisBrowser}<ChevronDown size={13} aria-hidden /></>} choices={[
     { icon: Globe, label: t.ovisBrowser, hint: pc.name, on: !inOwn, part: t.opensIn, off: stays, act: opensIn(null) },
     ...chromes.map((one) => ({ id: one.id, icon: AppWindow, label: named(one.browser, () => t.ownChrome), hint: one.is === "ready" ? one.name : t.awayNow(one.name), on: isIt(one), off: stays || (one.is !== "ready" && one.is !== "away"), act: opensIn(one.id) })),
-    ...isHere ? [{ icon: chromes.length ? Settings : Plus, label: chromes.length ? t.chromeSettings : t.connectChrome, part: "", href: `${HOME}/settings/browser` }] : [],
+    ...isHere ? [{ id: "settings", icon: chromes.length ? Settings : Plus, label: chromes.length ? t.chromeSettings : t.connectChrome, part: "", href: `${HOME}/settings/browser` }] : [],
   ]} />;
   /** One more opens in the browser that this one is in, unless they choose another. */
   const opensNew = (): void => { setChosen(chromes?.find((one) => one.name === page?.chrome?.name && one.browser === page.chrome.browser)?.id ?? null); line.fails(null); setFresh(true); };

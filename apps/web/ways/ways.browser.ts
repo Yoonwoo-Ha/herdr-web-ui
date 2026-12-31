@@ -466,6 +466,26 @@ export const BROWSER_WAYS: Ways = {
     await see(page.frameLocator("iframe").getByRole("heading", { name: "Payments" }));
   } },
 
+  "a web page beside a chat: whoever writes an address keeps the keyboard as the terminal beside it comes later, which hears nothing of that (#8956)": { ...PC, async walk({ page, pc, open }) {
+    const field = address(page), terminal = page.getByRole("textbox", { name: "Terminal input" }), has = (one: Locator): Promise<boolean> => one.evaluate((one) => one === one.ownerDocument.activeElement);
+    pc.browser("pay");
+    browses(pc);
+    pc.gone("question:q1");
+    const comes = pc.hold(/\/face-/);
+    await open(PLACE);
+    await until(() => has(field));
+    await page.keyboard.type("example.com/");
+    comes();
+    await until(async () => await terminal.count() > 0);
+    // it would take it a moment later
+    await Bun.sleep(500);
+    await page.keyboard.type("apply");
+    deepEqual([await field.inputValue(), pc.terminal("pay").typed], ["example.com/apply", ""]);
+    // whoever goes to another pane from there types in that one
+    await page.locator(".agents").getByRole("link", { name: "내보내기 버튼" }).click();
+    await until(async () => new URL(page.url()).pathname.startsWith("/pane/export") && await terminal.count() === 1 && await has(terminal));
+  } },
+
   "a web page beside a chat: what its agent does there is shown over it, of a secret field only that, and nothing of it stays as a person takes the page": { ...PC, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc), at = { front: "page", document: "d1" }, step = (n: number, more: object): void => { browser.act({ n, at: Date.now(), kind: "click", ...at, ...more } as Parameters<typeof browser.act>[0]); };
     browser.put({ document: "d1" });

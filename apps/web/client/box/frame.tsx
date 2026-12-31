@@ -1,5 +1,5 @@
 import { Ellipsis, type LucideIcon } from "lucide-react";
-import { createContext, type PointerEventHandler, type ReactNode } from "react";
+import { createContext, type PointerEventHandler, type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
 import { type Choice, More } from "../more.tsx";
 import { CARD, SMALL } from "../parts.tsx";
@@ -56,9 +56,36 @@ export const Rail = ({ before, tabs, tools, after }: Pick<Ends, "before" | "afte
   </div>
 </header>;
 
+/** The button of a head that had the keyboard as that went, and where its box stood. */
+let left: { place: Element | null; button: string } | null = null;
+/** Which button of a head it is: by its tab and its place in that, as two files may have one name, and any other by its words. */
+function buttonOf(one: Element): string {
+  const tab = one.closest<HTMLElement>("[data-file]");
+  return tab ? `${tab.dataset["file"]} ${Array.from(tab.querySelectorAll("button")).indexOf(one as HTMLButtonElement)}` : one.getAttribute("aria-label") ?? one.textContent;
+}
+/**
+ * What a box shows is drawn by another part as soon as it is known, with a head of its own: whoever had the keyboard at a button there has it at the same one of the new head.
+ * That is as it is drawn: a folder takes the keyboard next, unless somebody has gone elsewhere.
+ */
+function useSameButton(): RefObject<HTMLElement | null> {
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const own = box.current!, place = own.parentElement, had = left?.place === place ? left.button : null;
+    if (had !== null && document.activeElement === document.body) [...own.querySelectorAll<HTMLElement>("header button")].find((one) => buttonOf(one) === had)?.focus({ preventScroll: true });
+    return () => {
+      const has = document.activeElement;
+      if (!has?.closest("header button") || !own.contains(has)) return;
+      left = { place, button: buttonOf(has) };
+      // the new one is drawn in this very moment, or none is
+      queueMicrotask(() => { left = null; });
+    };
+  }, []);
+  return box;
+}
+
 /** A box that hangs on a pane: what it shows, by name and place, and its tools. On a phone a place without room beside the name is left out, and no crumb of it stays. */
-export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, before, after, rail, onPointerDown, children }: Pick<Ends, "before" | "after" | "rail"> & { icon: LucideIcon; name: string; /** Whether somebody is in it: one of which nobody asks that is lit as it is. */ on?: boolean; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; /** They stand where its name and its sign would, which one of them says already. */ tabs?: ReactNode; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => rail ? (
-  <section className="box flex h-full min-h-0 min-w-0 flex-1 flex-col" aria-label={name} onPointerDown={onPointerDown}>
+export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, before, after, rail, onPointerDown, children }: Pick<Ends, "before" | "after" | "rail"> & { icon: LucideIcon; name: string; /** Whether somebody is in it: one of which nobody asks that is lit as it is. */ on?: boolean; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; /** They stand where its name and its sign would, which one of them says already. */ tabs?: ReactNode; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => { const box = useSameButton(); return rail ? (
+  <section ref={box} className="box flex h-full min-h-0 min-w-0 flex-1 flex-col" aria-label={name} onPointerDown={onPointerDown}>
     <Rail before={before} tabs={rail({ name, icon: Icon, title: whole, count: whole === undefined && place })} tools={tools} after={after} />
     <div data-card className={CARD}>
       <p role="status" className="flex-none border-b border-hair px-safe-3 py-2 text-xs text-dim empty:hidden">{said}</p>
@@ -66,7 +93,7 @@ export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, b
     </div>
   </section>
 ) : (
-  <section data-on={on || undefined} className={`box h-full min-h-0 min-w-0 flex-1 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
+  <section ref={box} data-on={on || undefined} className={`box h-full min-h-0 min-w-0 flex-1 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
     <header className={`@container flex-none border-b border-hair pt-safe wide:pt-0 ${on ? "bg-tab" : "bg-chrome"}`}>
       {/* where a switch would leave no room for the name or the cross it stands below, on a small phone or in a narrow box */}
       <div className="flex h-12.75 items-center gap-1 px-safe-3 @max-[389px]:has-[>nav]:h-auto! @max-[389px]:has-[>nav]:flex-wrap @max-[389px]:has-[>nav]:gap-y-1.5 @max-[389px]:has-[>nav]:py-2 @max-[389px]:[&>nav]:order-last @max-[389px]:[&>nav]:basis-full @max-[389px]:[&>nav>*]:flex-1 @max-[389px]:[&>nav>*]:justify-center wide:h-8 wide:pr-0.75 wide:pl-2.5 wide:text-xs wide:touch:h-11">
@@ -78,7 +105,7 @@ export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, b
     <p role="status" className="flex-none border-b border-hair px-safe-3 py-2 text-xs text-dim empty:hidden">{said}</p>
     {children}
   </section>
-);
+); };
 
 export const Note = ({ children }: { children: ReactNode }) => <p className="m-auto min-h-0 max-w-full overflow-y-auto p-8 text-center text-dim">{children}</p>;
 /** The two or more faces of one box, one tap apart. */

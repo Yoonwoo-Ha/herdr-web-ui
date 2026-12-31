@@ -156,6 +156,8 @@ let alone = false;
 /** What had the keyboard as this screen was asked for, and whether something was pressed since that does something: its menu may be on its way, and Safari gives a button no keyboard. */
 let asker: Element | null = null, isPressed = false;
 const asks = (): void => { asker = document.activeElement; isPressed = false; };
+/** What had the keyboard as this screen was asked for: what comes here may take it from there. */
+export const askedBy = (): Element | null => asker;
 const DOES = "a, button, input, textarea, select, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]", pressed = ({ button, target }: MouseEvent): void => { if (button === 2 || (target instanceof Element && target.closest(DOES))) isPressed = true; };
 addEventListener("pointerdown", pressed, true);
 addEventListener("popstate", asks);

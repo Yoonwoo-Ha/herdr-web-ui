@@ -13,7 +13,7 @@ import { draftBehind, isCommand, MOST } from "../chat/comments.ts";
 import { GONE_MS } from "../chat/rows.ts";
 import { useShown } from "../chat/task.tsx";
 import { copyTold } from "../copy.ts";
-import { cameAlone, lead, overlays } from "../go.ts";
+import { askedBy, cameAlone, lead, overlays } from "../go.ts";
 import { useHanded } from "../handed.ts";
 import { useKey, written } from "../keys.ts";
 import { type Attached, openedIn } from "../outbox.ts";
@@ -41,6 +41,7 @@ import { HiddenLine, InputLine, type Line as TypedLine } from "./lines.tsx";
 import { Marks, PlainText } from "./marks.tsx";
 import { quoted } from "./quote.ts";
 import { colorsNow, keepLine, terminalSettings as settings } from "./settings.ts";
+import { takesFrom } from "./takes.ts";
 import "./terminal.css";
 
 export { fontsReady, forget } from "./box.ts";
@@ -197,8 +198,8 @@ function Offers({ box, offer, find, front }: { box: TerminalBox; offer: NonNulla
   useEffect(() => {
     offer([
       ...find ? [{ id: "find", icon: Search, label: t.findInTerminal, keys: front ? written("find") : undefined, act: find }] : [],
-      ...touch && types && !theirs && (foreign || asked) ? [asked ? { icon: Minimize2, label: t.ownSize, act: () => box.ownSize() } : { icon: Maximize2, label: t.fitHere, hint: t.forAll, act: () => box.fitHere() }] : [],
-      ...touch && foreign ? [{ icon: wraps ? MoveHorizontal : WrapText, label: wraps ? t.ownWidth : t.wraps, act: () => box.wrap(!wraps) }] : [],
+      ...touch && types && !theirs && (foreign || asked) ? [{ id: "size", ...asked ? { icon: Minimize2, label: t.ownSize, act: () => box.ownSize() } : { icon: Maximize2, label: t.fitHere, hint: t.forAll, act: () => box.fitHere() } }] : [],
+      ...touch && foreign ? [{ id: "wraps", icon: wraps ? MoveHorizontal : WrapText, label: wraps ? t.ownWidth : t.wraps, act: () => box.wrap(!wraps) }] : [],
     ]);
     return () => offer([]);
   }, [box, offer, find, front, foreign, theirs, asked, wraps, types]);
@@ -373,10 +374,7 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
     sought.current = finding;
   }, [finding]);
   useEffect(() => {
-    const { activeElement: has } = document;
-    // who was led here by a link still has the keyboard there. Who opened a menu or a window while this was on its way keeps it
-    const isBusy = has?.closest("[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-haspopup][aria-expanded=true]") != null;
-    return front && box && !cameAlone() && (typesAhead(at) || (!touch && !isBusy && [document.body, before.current].includes(has))) ? take() : undefined;
+    return front && box && !cameAlone() && (typesAhead(at) || (!touch && takesFrom(document.activeElement, askedBy(), before.current))) ? take() : undefined;
   }, [box]);
 
   // ── What is put there ──
