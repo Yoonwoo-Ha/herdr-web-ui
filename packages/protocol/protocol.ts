@@ -269,7 +269,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         installed here, at which version, read from its version flag's stdout when the flag exits
  *         0 (5 s limit, longer where the entry sets detect.version_timeout_ms; kept until the
  *         executable file changes; a flag that fails, version_error "failed", or hangs, "timeout", is
- *         asked again after a minute, and such an agent does not run: agentRuns). Installed
+ *         asked again after a minute, and such an agent does not run: agentRuns). `installs` names
+ *         the pane of each install begun here in the last 30 min and whether it has ended. Installed
  *         Antigravity may report state.auth_mode "gemini-api-key" from its settings. Read only,
  *         no-store; a watch device may read it. `providers` (below) controls `sign_in.provider`,
  *         which is null for providers the client does not know. A remote PC
@@ -282,8 +283,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         tab's), shell_unknown (Windows: herdr names no PowerShell or cmd.exe in the tab within 10 s);
  *         both type nothing and close the tab, as any failure after the tab opened does;
  *         install_running (one install per agent per PC while its installer runs in its tab: until
- *         the tab is back at its shell, the tab closes, no installer was seen within 2 min, or 30
- *         min pass; finding the agent installed does not end it), platform_unsupported).
+ *         the tab is back at its shell, the tab closes, no installer was seen within 15 s (2 min on
+ *         Windows), or 30 min pass; finding the agent installed does not end it), platform_unsupported).
  *         Mutation: a watch device gets 403 read_only; another PC's goes through the PC proxy
  *  GET    /api/integrations              -> IntegrationsResponse (herdr's `integration.list`, in
  *         herdr's order; read only: nothing here installs or removes one, Settings shows the
@@ -568,6 +569,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *  GET    /api/usage/login              -> usage provider discovery
  *         `providers` is a comma-separated list of usage provider IDs the client knows. These routes
  *         only report IDs in that list that the server knows. Absent means every one.
+ *         For devices that can sign in, discovery and sign-in both check the agent catalog's install
+ *         locations and shell PATH if the server PATH lacks the CLI. Watchers use the server PATH alone.
  *  DELETE /api/usage/accounts { account } -> 204 (removed from Ovis, CLI sign-in untouched) | 404 account_not_found
  *  POST   /api/usage/accounts { account } -> 204 (a removed account listed again)
  *  Errors: non-2xx with { error: { code, message } }

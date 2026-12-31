@@ -11,6 +11,7 @@
     "apps/host/services/machines/ssh-candidates.other1.property.test.ts": "/api/machines/ssh-candidates",
     "apps/host/services/machines/ssh-pc.property.test.ts": "/api/machines/ssh",
     "apps/host/services/preferences.property.test.ts": "/api/preferences",
+    "apps/host/services/usage/usage-login.property.test.ts": "/api/usage/login",
     "apps/host/terminal/attach-output.property.test.ts": null,
     "packages/protocol/herdr-keys.config.property.test.ts": "/api/herdr-ui",
     "packages/protocol/markdown.paths.property.test.ts": null,

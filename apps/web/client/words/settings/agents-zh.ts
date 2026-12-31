@@ -23,7 +23,7 @@ export const agentsWords: AgentsSettingsWords = {
     otherIntegrations: (n) => `herdr 支持的其他 Agent（${n}）`, installFirst: (n) => `安装 Agent（${n}）`, installAnother: (n) => `安装其他 Agent（${n}）`,
     install: "安装", installOne: (agent) => `安装 ${agent}`, installAgain: (agent) => `重新安装 ${agent}`, installing: (agent) => `正在安装 ${agent}…`, installingOpen: (agent) => `正在安装 ${agent}… 打开终端`,
     notCome: (agent, why) => `${agent} 未能安装。${why}`, unsure: (agent, why) => `无法确定 ${agent} 是否已安装。${why}`,
-    tooLong: "耗时过长。重试之前请先查看它的终端。", elsewhere: "此电脑上已经在安装它了。", noStart: "它在此电脑上，但无法启动。", openTerminal: "打开终端",
+    tooLong: "耗时过长。重试之前请先查看它的终端。", elsewhere: "此电脑上已经在安装它了。", noStart: "它在此电脑上，但无法启动。", ended: "安装程序已结束。请在终端中查看详情。", openTerminal: "打开终端",
     limitsOff: "开启套餐用量显示后会列出账号。", skills: "Agent 技能",
     skillsDesc: "Ovis 会在 ~/.agents/skills 和已有的 Claude Code 及 Antigravity 技能文件夹中更新这些技能。你修改或链接的副本保持不变。",
     skillsRemoved: "已移除：在你重新安装前，Ovis 不会安装。", skillsInstall: "安装", skillsUpdate: (v) => `更新到 ${v}`, skillsRemove: "移除",

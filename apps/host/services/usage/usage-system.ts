@@ -59,12 +59,15 @@ export async function runCommand(argv: string[], timeoutMs = COMMAND_TIMEOUT_MS)
   }
 }
 
-const antigravityDetection = AGENT_CATALOG.find((entry) => entry.id === "agy")?.detect;
-
-export function systemUsageContext(): UsageContext {
-  const detector = new AgentDetector({ locate: catalogLocator({ probe: defaultLoginProbe() }) });
+export function systemUsageContext(detector = new AgentDetector({ locate: catalogLocator({ probe: defaultLoginProbe() }) })): UsageContext {
   const platform = catalogPlatform(process.platform);
-  const agyDirs = platform === null ? [] : antigravityDetection?.install_dirs?.[platform] ?? [];
+  const find = async (command: string): Promise<{ executable: string; path: string } | null> => {
+    // Only look beyond the service PATH for known CLIs. Several unrelated programs are called `agent`.
+    const entry = AGENT_CATALOG.find(({ detect }) => detect.binaries.includes(command));
+    if (entry === undefined && command !== "cursor-agent") return null;
+    const executable = await detector.executable(command, platform === null ? [] : entry?.detect.install_dirs?.[platform] ?? [], platform);
+    return executable === null || !isAbsolute(executable) ? null : { executable, path: detector.commandPath(executable).split(delimiter).filter(isAbsolute).join(delimiter) };
+  };
   return {
     home: homedir(),
     env: process.env,
@@ -73,13 +76,13 @@ export function systemUsageContext(): UsageContext {
     keychain: readKeychain,
     async run(argv, timeoutMs = COMMAND_TIMEOUT_MS, signal) {
       if (argv[0] !== "agy") return runCommand(argv, timeoutMs);
-      const executable = await detector.executable("agy", agyDirs, platform);
-      if (executable === null || !isAbsolute(executable) || signal?.aborted) return null;
-      const path = detector.commandPath(executable).split(delimiter).filter(isAbsolute).join(delimiter);
-      const { stdout, exitCode, timedOut } = await captureAgentCommand(executable, argv.slice(1), { timeoutMs, path, signal, stdoutBytes: MAX_READ_BYTES + 1 });
+      const found = await find("agy");
+      if (found === null || signal?.aborted) return null;
+      const { stdout, exitCode, timedOut } = await captureAgentCommand(found.executable, argv.slice(1), { timeoutMs, path: found.path, signal, stdoutBytes: MAX_READ_BYTES + 1 });
       return !timedOut && exitCode === 0 && Buffer.byteLength(stdout) <= MAX_READ_BYTES ? stdout.trim() : null;
     },
     has: (command) => Bun.which(command) !== null,
+    find,
     now: Date.now,
   };
 }

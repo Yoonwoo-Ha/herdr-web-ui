@@ -22,7 +22,7 @@ export const agentsWords = {
     otherIntegrations: (n: number) => `Other agents herdr knows (${n})`, installFirst: (n: number) => `Install an agent (${n})`, installAnother: (n: number) => `Install another agent (${n})`,
     install: "Install", installOne: (agent: string) => `Install ${agent}`, installAgain: (agent: string) => `Try installing ${agent} again`, installing: (agent: string) => `Installing ${agent}…`, installingOpen: (agent: string) => `Installing ${agent}… Open terminal`,
     notCome: (agent: string, why: string) => `${agent} did not install. ${why}`, unsure: (agent: string, why: string) => `It is not certain whether ${agent} is installed. ${why}`,
-    tooLong: "It takes too long. Look at its terminal before you try again.", elsewhere: "An install of it was running on this PC already.", noStart: "It is on this PC, but it does not start.", openTerminal: "Open terminal",
+    tooLong: "It takes too long. Look at its terminal before you try again.", elsewhere: "An install of it was running on this PC already.", noStart: "It is on this PC, but it does not start.", ended: "The installer stopped. Check the terminal for details.", openTerminal: "Open terminal",
     limitsOff: "Turn on plan limits to see accounts.", skills: "Agent skills",
     skillsDesc: "Ovis updates these skills in ~/.agents/skills and in the skills folders of Claude Code and Antigravity when present. Copies you edited or linked stay as they are.",
     skillsRemoved: "Removed: Ovis installs none until you install them again.", skillsInstall: "Install", skillsUpdate: (v: string) => `Update to ${v}`, skillsRemove: "Remove",

@@ -408,8 +408,21 @@ export class UsageLoginService {
     }
   }
 
-  async handle(request: Request, trackPane?: (paneId: string) => void, owner: string | null = null): Promise<Response> {
-    const executableFor = (id: UsageProviderId) => LOGIN[id].binaries.map((cli) => Bun.which(cli, { PATH: this.env["PATH"] ?? "" })).find(Boolean);
+  /** Prefer the server's PATH. Only a device that can sign in may ask the user's shell for a newer one. */
+  private async program(id: UsageProviderId, readOnly: boolean): Promise<{ executable: string; path?: string } | null> {
+    for (const cli of LOGIN[id].binaries) {
+      const executable = Bun.which(cli, { PATH: this.env["PATH"] ?? "" });
+      if (executable) return { executable };
+    }
+    if (readOnly || !this.context.find) return null;
+    for (const cli of LOGIN[id].binaries) {
+      const found = await this.context.find(cli);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  async handle(request: Request, trackPane?: (paneId: string) => void, owner: string | null = null, readOnly = false): Promise<Response> {
     if (request.method === "GET") {
       const { searchParams } = new URL(request.url);
       const id = searchParams.get("provider");
@@ -422,10 +435,10 @@ export class UsageLoginService {
         } catch (error) { return errorResponse(error); }
       }
       const known = knownUsageProviders(searchParams);
-      return jsonResponse({ providers: USAGE_PROVIDERS.filter(({ id }) => known.has(id)).map(({ id }) => ({
-        id, cli: LOGIN[id].cli, installed: Boolean(executableFor(id)), local: LOGIN[id].args !== null,
+      return jsonResponse({ providers: await Promise.all(USAGE_PROVIDERS.filter(({ id }) => known.has(id)).map(async ({ id }) => ({
+        id, cli: LOGIN[id].cli, installed: await this.program(id, readOnly) !== null, local: LOGIN[id].args !== null,
         separate_home: id === "claude" || id === "codex",
-      })) });
+      }))) });
     }
     if (request.method !== "POST") return badRequest("method_not_allowed", "Use GET or POST");
     let body: unknown;
@@ -459,8 +472,10 @@ export class UsageLoginService {
     const login = LOGIN[id];
     if (login.args === null) return conflictResponse("login_not_supported", "Sign in interactively in Antigravity on the server PC");
     // POSIX exec lets herdr's pane-ended event identify completion, without a second watcher.
-    const executable = executableFor(id);
-    if (!executable) return conflictResponse("cli_unavailable", "Install the official CLI on this PC before signing in");
+    const program = await this.program(id, readOnly);
+    if (!program) return conflictResponse("cli_unavailable", "Install the official CLI on this PC before signing in");
+    const { executable, path } = program;
+    const given = path ? { ...this.env, PATH: path } : this.env;
     let unusedCredentialHome: string | null = null;
     let reserved: string | null = null;
     let holding: Holder | null = null;
@@ -503,11 +518,11 @@ export class UsageLoginService {
       }
       reserved = loginHome;
       const cliEnv: Record<string, string> = { HOME: this.home, ...(process.platform === "win32" ? { USERPROFILE: this.home } : {}) };
-      for (const [name, value] of Object.entries(this.env)) {
+      for (const [name, value] of Object.entries(given)) {
         if (value !== undefined && /^(PATH|PATHEXT|SystemRoot|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|LANG|LC_.*|TERM|COLORTERM|TZ|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|https?_proxy|all_proxy|no_proxy|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME|XDG_STATE_HOME)$/.test(name)) cliEnv[name] = value;
       }
       const help = Bun.spawn([executable, ...(id === "claude" ? ["auth"] : login.args), "--help"], {
-        env: follow ? cliEnv : this.env, stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(10_000),
+        env: follow ? cliEnv : given, stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(10_000),
       });
       const text = await new Response(help.stdout).text();
       const success = await help.exited === 0;
@@ -516,7 +531,8 @@ export class UsageLoginService {
       const args = manual ? [] : [...login.args, ...(device ? ["--device-auth"] : [])];
       // the browser that asked has gone (it gives up after 30 s): open no tab it would not see
       if (request.signal.aborted || (follow && this.stopped)) return conflictResponse("request_cancelled", "The sign-in request was cancelled");
-      const env: Record<string, string> = { HOME: this.home };
+      // The login tab and the private terminal need the same interpreter that ran --help.
+      const env: Record<string, string> = { HOME: this.home, ...(path ? { PATH: path } : {}) };
       if (process.platform === "win32") env["USERPROFILE"] = this.home;
       const homeVariable = id === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
       const againHome = place?.home.kind === "dir" ? place.home.dir : null;

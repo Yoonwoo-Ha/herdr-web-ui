@@ -103,7 +103,7 @@ const useSplit = matching("(min-width: 900px)"), SUMMARY = "flex min-h-11 min-w-
 function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: PcView; watchOnly: boolean; w: AgentsSettingsWords }) {
   const [pcAddr, setPcAddr] = useState(own.address), target = pcs.find((p) => p.address === pcAddr) ?? own, isLocal = target.address === own.address;
   const { catalog, failed, checking, recheck, take } = useCatalog(target, watchOnly), checks = useRef<HTMLButtonElement>(null);
-  const installs = useInstalls(target, (found, id) => {
+  const installs = useInstalls(target, catalog, (found, id) => {
     const lost = document.activeElement?.getAttribute("data-agent") === id;
     take(found);
     // its button goes, and the keyboard that was on it would go with it

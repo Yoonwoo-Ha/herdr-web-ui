@@ -64,7 +64,8 @@ export interface AgentInstallState { auth_mode?: "gemini-api-key"; installed: bo
 export interface AgentCatalogRow { id: string; name: string; detect: { binaries: readonly string[] }; sign_in: { provider: string | null; in_agent: string | null } | null; install: { primary: { command: string } } | null; no_install: string | null; min_version: { version: string; reason: string } | null; state: AgentInstallState }
 /** What an install that has begun answers: the terminal it runs in. */
 export interface AgentTabStarted { pane_id: string; workspace_id: string; command: string; shell: "posix" | "powershell" | "cmd" }
-export interface AgentCatalogResponse { platform: "macos" | "linux" | "windows" | null; agents: AgentCatalogRow[]; path_problem?: string }
+/** Recent install terminals by agent ID. Older hosts omit `installs`. */
+export interface AgentCatalogResponse { platform: "macos" | "linux" | "windows" | null; agents: AgentCatalogRow[]; path_problem?: string; installs?: Record<string, { pane_id: string; ended: boolean }> }
 export interface AgentIntegration { target: string; label: string; command: string; available: boolean; state: "not_installed" | "current" | "outdated" | (string & {}) }
 export interface IntegrationsResponse { integrations: AgentIntegration[] }
 export type AgentSkillPlace = "agents" | "claude" | "agy";

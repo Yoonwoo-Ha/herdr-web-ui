@@ -43,10 +43,17 @@ const listen = (read: () => void): (() => void) => { readers.add(read); return (
 const read = (pc: PcView, over?: AbortSignal): Promise<AgentCatalogResponse | null> => fetch(pcApi(pc, "agent-catalog"), { signal: within(ANSWER_MS, over) }).then((r) => r.ok ? r.json() as Promise<AgentCatalogResponse> : null).catch(() => null);
 
 /** The installs of one PC. `there`: what the PC has now, with the agent that has come. */
-export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, agent: string) => void): { of: (agent: string) => Install | undefined; begin: (agent: string) => void } {
+export function useInstalls(pc: PcView, catalog: AgentCatalogResponse | null, there: (found: AgentCatalogResponse, agent: string) => void): { of: (agent: string) => Install | undefined; begin: (agent: string) => void } {
   useSyncExternalStore(listen, () => version);
-  const latest = useRef({ there, address: pc.address }), at = (agent: string): string => `${pc.address}|${agent}`, mine = (): [string, Install][] => [...installs].filter(([key]) => key.startsWith(at("")));
-  latest.current = { there, address: pc.address };
+  const latest = useRef({ there, pc }), at = (agent: string): string => `${pc.address}|${agent}`, mine = (): [string, Install][] => [...installs].filter(([key]) => key.startsWith(at("")));
+  latest.current = { there, pc };
+  // Failed attempts no longer poll. Check again can find an agent the user finished installing by hand.
+  useEffect(() => {
+    for (const row of catalog?.agents ?? []) {
+      const key = at(row.id);
+      if (installs.get(key)?.is === "failed" && agentRuns(row)) keep(key, null);
+    }
+  }, [pc.address, catalog]);
   const looks = pc.connection === "live" && mine().some(([, { is }]) => is === "runs" || is === "unsure");
   useEffect(() => {
     if (!looks) return;
@@ -55,13 +62,20 @@ export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, age
     const look = async (): Promise<void> => {
       if (document.hidden || asking) return;
       asking = true;
-      const found = await read(pc, over.signal);
+      const watching = mine(), found = await read(pc, over.signal);
       asking = false;
       if (over.signal.aborted) return;
-      for (const [key, on] of mine()) {
-        if (on.is !== "runs" && on.is !== "unsure") continue;
+      for (const [key, on] of watching) {
+        // A retry may have replaced this attempt while the PC was answering.
+        if (installs.get(key) !== on || (on.is !== "runs" && on.is !== "unsure")) continue;
         const agent = key.slice(at("").length), row = found?.agents.find(({ id }) => id === agent);
+        const installer = found?.installs?.[agent];
         if (found && row && agentRuns(row)) { keep(key, null); latest.current.there(found, agent); }
+        else if (row && installer?.ended && installer.pane_id === on.pane) {
+          keep(key, { ...on, is: "failed", why: (w) => row.state.installed ? w.agents.noStart : w.agents.ended });
+        }
+        // A closed terminal is absent from both lists. Older PCs omit installs altogether.
+        else if (found?.installs && !installer && on.pane && !paneOf(latest.current.pc, on.pane)) keep(key, null);
         // while nobody looked at the page nothing was asked: the first answer after that decides
         else if (on.is === "runs" && Date.now() - on.since >= LONGEST_MS + (found ? 0 : ANSWER_MS)) keep(key, row?.state.installed ? { ...on, is: "failed", why: (w) => w.agents.noStart } : { ...on, is: "unsure", why: (w) => w.agents.tooLong });
       }
@@ -83,7 +97,7 @@ export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, age
     if (row && agentRuns(row)) {
       keep(key, null);
       // another PC may be looked at by now
-      if (latest.current.address === pc.address) latest.current.there(found, agent);
+      if (latest.current.pc.address === pc.address) latest.current.there(found, agent);
       return;
     }
     try {

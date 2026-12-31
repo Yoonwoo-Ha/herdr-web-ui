@@ -19,6 +19,8 @@ export interface UsageContext {
   keychain(service: string, account?: string): Promise<KeychainRead>;
   run(argv: string[], timeoutMs?: number, signal?: AbortSignal): Promise<string | null>;
   has(command: string): boolean;
+  /** Resolve a newly installed CLI and the PATH required by its interpreter. */
+  find?(command: string): Promise<{ executable: string; path: string } | null>;
   now(): number;
 }
 

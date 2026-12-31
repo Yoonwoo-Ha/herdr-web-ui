@@ -24,7 +24,7 @@ export const agentsWords: AgentsSettingsWords = {
     otherIntegrations: (n) => `herdr가 아는 다른 에이전트 (${n})`, installFirst: (n) => `에이전트 설치 (${n})`, installAnother: (n) => `다른 에이전트 설치 (${n})`,
     install: "설치", installOne: (agent) => `${agent} 설치`, installAgain: (agent) => `${agent} 다시 설치하기`, installing: (agent) => `${agent} 설치 중…`, installingOpen: (agent) => `${agent} 설치 중… 터미널 열기`,
     notCome: (agent, why) => `${agent} 설치를 마치지 못했어요. ${why}`, unsure: (agent, why) => `${agent} 설치가 끝났는지 알 수 없어요. ${why}`,
-    tooLong: "너무 오래 걸려요. 다시 시도하기 전에 터미널을 확인해 주세요.", elsewhere: "이 PC에서 이미 설치하고 있었어요.", noStart: "이 PC에 있지만 실행되지 않아요.", openTerminal: "터미널 열기",
+    tooLong: "너무 오래 걸려요. 다시 시도하기 전에 터미널을 확인해 주세요.", elsewhere: "이 PC에서 이미 설치하고 있었어요.", noStart: "이 PC에 있지만 실행되지 않아요.", ended: "설치 프로그램이 종료됐어요. 터미널에서 원인을 확인해 주세요.", openTerminal: "터미널 열기",
     limitsOff: "사용량 표시를 켜면 계정도 표시", skills: "에이전트 스킬",
     skillsDesc: "Ovis는 ~/.agents/skills와 Claude Code, Antigravity가 사용하는 스킬 폴더에 이 스킬을 업데이트합니다. 직접 수정하거나 링크한 사본은 그대로 둡니다.",
     skillsRemoved: "제거됨: 다시 설치할 때까지 Ovis가 설치하지 않습니다.", skillsInstall: "설치", skillsUpdate: (v) => `${v} 버전으로 업데이트`, skillsRemove: "제거",

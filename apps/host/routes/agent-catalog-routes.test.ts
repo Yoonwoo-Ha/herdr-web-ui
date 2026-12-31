@@ -49,6 +49,27 @@ describe("GET /api/agent-catalog", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it.skipIf(process.platform === "win32")("discovers a newly installed CLI for sign-in on the same server as Settings (#8729)", async () => {
+    const dir = join(root, "home", ".local", "bin"), cli = join(dir, "codex");
+    process.env["PATH"] = bin;
+    const installed = async (headers: Record<string, string>) => {
+      const answer = await fetch(url("/api/usage/login?providers=codex"), { headers });
+      expect(answer.status).toBe(200);
+      return (await answer.json()).providers[0].installed;
+    };
+    expect(await installed(bearer(BROWSER_TOKEN))).toBe(false);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(cli, "#!/bin/sh\necho 'codex-cli 0.163.0'\n", { mode: 0o755 });
+    try {
+      const catalog: AgentCatalogResponse = await (await fetch(url("/api/agent-catalog"), { headers: bearer(BROWSER_TOKEN) })).json();
+      expect(catalog.agents.find((row) => row.id === "codex")?.state).toMatchObject({ installed: true, on_path: false });
+      expect(await installed(bearer(BROWSER_TOKEN))).toBe(true);
+      const before = profileChecks;
+      expect(await installed({ cookie: `ovis_device=${WATCH_TOKEN}`, "x-forwarded-for": "100.64.0.9" })).toBe(false);
+      expect(profileChecks).toBe(before);
+    } finally { rmSync(cli); }
+  });
+
   it.skipIf(process.platform === "win32")("lists every catalog agent with this platform's commands and what is installed here", async () => {
     writeFileSync(join(bin, "claude"), "#!/bin/sh\necho '2.1.311 (Claude Code)'\n");
     chmodSync(join(bin, "claude"), 0o755);
@@ -299,6 +320,25 @@ it("runs and looks up nothing for a device that only watches, which gets what is
     expect(state(await read(false))).toMatchObject({ version: "2.1.2" });
     expect(state(await read(true))).toMatchObject({ version: "2.1.2" });
   });
+});
+
+it("checks installer state before looking for agents and omits it for watchers", async () => {
+  const steps: string[] = [], installs = { claude: { pane_id: "w1:p9", ended: true } };
+  const detector = new AgentDetector({ home: "/nonexistent", env: {}, locate: async (binary) => { if (binary === "claude") steps.push("agents"); return null; } });
+  const read = async (readOnly: boolean, looks?: boolean, begun = async (): Promise<AgentCatalogResponse["installs"]> => { await Promise.resolve(); steps.push("installs"); return installs; }): Promise<AgentCatalogResponse> => {
+    steps.length = 0;
+    return (await handleAgentCatalogRequest(new Request("http://ovis/api/agent-catalog"), "/api/agent-catalog", detector, "linux", readOnly, looks, begun))!.json() as Promise<AgentCatalogResponse>;
+  };
+  expect((await read(false)).installs).toEqual(installs);
+  // an installer that has ended has put its agent in place by then
+  expect(steps).toEqual(["installs", "agents"]);
+  for (const [readOnly, looks] of [[true, undefined], [false, false]] as const) {
+    expect(Object.hasOwn(await read(readOnly, looks), "installs")).toBe(false);
+    expect(steps).toEqual([]);
+  }
+  // a runtime that does not answer takes nothing else away
+  const without = await read(false, undefined, async () => { throw new Error("herdr did not answer"); });
+  expect([Object.hasOwn(without, "installs"), without.agents.length]).toEqual([false, AGENT_CATALOG.length]);
 });
 
 it("logs a failed startup catalog warm-up and keeps serving requests", async () => {

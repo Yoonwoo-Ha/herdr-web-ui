@@ -158,6 +158,12 @@ export interface AgentCatalogResponse {
    * PATH reads as not installed. Absent when it was read, and from an older server.
    */
   path_problem?: string;
+  /**
+   * Recent installs keyed by agent ID. Each entry lasts up to 30 minutes while its terminal is open.
+   * Windows cannot confirm that a script running inside the shell has ended. Older servers, watch-only
+   * devices, other machines of the core and unavailable runtimes omit this field.
+   */
+  installs?: Record<string, { pane_id: string; ended: boolean }>;
 }
 
 export function catalogRow({ install, no_install, ...entry }: AgentCatalogEntry, platform: CatalogPlatform | null, state: AgentInstallState): AgentCatalogRow {

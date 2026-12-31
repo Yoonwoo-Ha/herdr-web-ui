@@ -23,7 +23,7 @@ export const agentsWords: AgentsSettingsWords = {
     otherIntegrations: (n) => `herdr が対応するほかのエージェント（${n}）`, installFirst: (n) => `エージェントをインストール（${n}）`, installAnother: (n) => `ほかのエージェントをインストール（${n}）`,
     install: "インストール", installOne: (agent) => `${agent} をインストール`, installAgain: (agent) => `${agent} をもう一度インストール`, installing: (agent) => `${agent} をインストール中…`, installingOpen: (agent) => `${agent} をインストール中… ターミナルを開く`,
     notCome: (agent, why) => `${agent} をインストールできませんでした。${why}`, unsure: (agent, why) => `${agent} がインストールされたかどうかわかりません。${why}`,
-    tooLong: "時間がかかりすぎています。もう一度試す前に、ターミナルを確認してください。", elsewhere: "この PC では、すでにインストールが進んでいました。", noStart: "この PC にはありますが、起動しません。", openTerminal: "ターミナルを開く",
+    tooLong: "時間がかかりすぎています。もう一度試す前に、ターミナルを確認してください。", elsewhere: "この PC では、すでにインストールが進んでいました。", noStart: "この PC にはありますが、起動しません。", ended: "インストーラーが終了しました。詳細はターミナルで確認してください。", openTerminal: "ターミナルを開く",
     limitsOff: "プランの使用量の表示をオンにすると、アカウントも表示されます。", skills: "エージェントスキル",
     skillsDesc: "Ovis は ~/.agents/skills と、Claude Code や Antigravity のスキルフォルダーがあればそこでもスキルを更新します。編集またはリンクしたコピーはそのままです。",
     skillsRemoved: "削除済み: もう一度インストールするまで Ovis はインストールしません。", skillsInstall: "インストール", skillsUpdate: (v) => `${v} に更新`, skillsRemove: "削除",

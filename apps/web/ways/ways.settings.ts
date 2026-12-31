@@ -459,6 +459,69 @@ export const SETTINGS_WAYS: Ways = {
     await gone(sheet(page).getByText("It is on this PC, but it does not start."));
   } },
 
+  "an installer that ended without the agent leaves its terminal and a retry button (#8730, #8979)": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const report = (pane_id: string, installed = false): void => {
+      pc.catalog = { ...catalogOf(installed ? ["claude", "codex"] : ["claude"]), installs: { codex: { pane_id, ended: true } } };
+    };
+    report("earlier");
+    await page.clock.install();
+    await open("/settings/agents");
+    const press = (name: string) => sheet(page).getByRole("button", { name, exact: true });
+    await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
+    await press("Install Codex").click();
+    await see(press("Installing Codex… Open terminal"));
+    // A report from the previous terminal cannot end this attempt.
+    await page.clock.fastForward(6_000);
+    await see(press("Installing Codex… Open terminal"));
+    report("count");
+    await page.clock.fastForward(15_000);
+    await see(sheet(page).getByRole("alert").getByText("Codex did not install. The installer stopped. Check the terminal for details."));
+    await press("Open terminal").click();
+    await until(() => page.url().includes("/count"));
+    await page.goBack();
+    await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
+    report("earlier");
+    await press("Try installing Codex again").click();
+    await see(press("Installing Codex… Open terminal"));
+    deepEqual(pc.installs, ["codex", "codex"]);
+    report("count", true);
+    await page.clock.fastForward(6_000);
+    await see(sheet(page).getByText("Install another agent (1)", { exact: true }));
+    await gone(press("Try installing Codex again"));
+  } },
+
+  "checking again after a manual install clears the earlier failure (#8730, #8979)": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.catalog = { ...catalogOf(["claude"]), installs: { codex: { pane_id: "count", ended: true } } };
+    await open("/settings/agents");
+    const press = (name: string) => sheet(page).getByRole("button", { name, exact: true });
+    await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
+    await press("Install Codex").click();
+    await see(press("Try installing Codex again"));
+    const failure = sheet(page).getByRole("alert").getByText(/Codex did not install/);
+    await see(failure);
+    pc.catalog = catalogOf(["claude", "codex"]);
+    await press("Check again").click();
+    await see(sheet(page).getByText("Install another agent (1)", { exact: true }));
+    await gone(failure);
+    deepEqual(pc.installs, ["codex"]);
+  } },
+
+  "closing an install terminal lets the user start over (#8730, #8979)": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.catalog = { ...catalogOf(["claude"]), installs: { codex: { pane_id: "count", ended: false } } };
+    await open("/settings/agents");
+    const press = (name: string) => sheet(page).getByRole("button", { name, exact: true });
+    await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
+    await press("Install Codex").click();
+    await see(press("Installing Codex… Open terminal"));
+    pc.gone("pane:count");
+    pc.catalog = { ...catalogOf(["claude"]), installs: {} };
+    await see(press("Install Codex"));
+    deepEqual(pc.installs, ["codex"]);
+  } },
+
   "an install that takes long keeps the way to its terminal": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.catalog = catalogOf(["claude"]);
