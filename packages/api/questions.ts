@@ -182,7 +182,7 @@ export class Questions {
       const blocked = state.status === "blocked", line = blocked && told !== false && !told && Boolean(agent?.input?.(screen)), early = this.#isEarly(pane, line && !state.otherwise ? state.mark : null);
       const read = told ?? (blocked && !early && !(line && state.otherwise) ? UNREADABLE : null);
       // the shell's own lines under it may hide what it asked from the reader: then the runtime alone tells one that was stopped from one that was answered
-      const wasStopped = this.stopped.has(pane), left = read || had || wasStopped ? await this.#hasLeft(pane, state) : false;
+      const wasStopped = this.stopped.has(pane), left = read || had || wasStopped || early ? await this.#hasLeft(pane, state) : false;
       if (left) return this.stopped.add(pane), null;
       if (left === null && (read || wasStopped)) throw new Error(`Nobody can tell what has the terminal of ${pane}`);
       if (left === false) {
