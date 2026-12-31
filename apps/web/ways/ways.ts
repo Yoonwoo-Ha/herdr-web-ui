@@ -3794,6 +3794,8 @@ export const WAYS: Ways = {
     // one that it comes to while nobody looks stands further up than what is read then: the record is read back to there, and tells it from the one that waits
     await write(page, "Nor to this");
     await until(async () => await waits.count() === 2);
+    // it goes once the device has written it down, which may take a while, and no page after this one would know of it before
+    await until(() => pc.typed.at(-1) === "pay gets Nor to this");
     // the device keeps one page of a chat, and what goes on after that only while no more of it was read
     pc.say("pay", { type: "text", id: "more", at: Date.now(), text: "Still at it." });
     await see(page.getByText("Still at it."));
