@@ -2765,6 +2765,23 @@ export const MENU_WAYS: Ways = {
     equal(await marks(), usual);
   } },
 
+  "Escape in the field for a name leaves the old one at once, also while the pointer rests on the pull requests of another row (#8960)": { ...PC, async walk({ page, pc, open }) {
+    const written = page.locator(".list").getByRole("textbox", { name: "Workspace name" }), card = page.getByRole("link", { name: /^#471 / });
+    await open("/pane/pay/terminal");
+    await menuOf(page, row(page, "workspace", "|checkout"));
+    await entry(page, "Rename workspace").click();
+    await until(() => written.evaluate((field) => field === document.activeElement));
+    await written.fill("till");
+    await row(page, "workspace", "|stock").locator("small").hover();
+    await see(card);
+    await page.keyboard.press("Escape");
+    await gone(written);
+    await gone(card);
+    // the name is as it was, and the PC was asked for no other one
+    await see(row(page, "workspace", "|checkout").getByText("checkout-api"));
+    deepEqual(pc.layouts, []);
+  } },
+
   "a pointer that rests on the mark of the pull requests sees each of them, and a press on it lists them": { ...PC, async walk({ page, open }) {
     await open("/pane/refund");
     const mark = row(page, "workspace", "|checkout").locator("small"), foot = page.locator("main footer"), link = (name: string): Locator => page.getByRole("link", { name, exact: true });

@@ -33,15 +33,17 @@ export function PullCard({ pulls, of, side, mark, listed }: { pulls: Pulls; of: 
   const shown = open && !listed;
   // the preview leaves in the same render the list opens, so both are never in the page at once
   useEffect(() => { if (listed) { setOpen(false); card.current?.unmount(); } }, [listed]);
-  // Escape closes this and stops no agent, and in a terminal it is the program's
+  // Escape closes this and stops no agent, and in a terminal it is the program's. In a field of one line, as for a name, it is that one's as well
   useEffect(() => {
     if (!shown) return;
     const heard = new AbortController();
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || (event.target as Element).closest(".terminal")) return;
+      const at = event.target as Element;
+      if (event.key !== "Escape" || at.closest(".terminal")) return;
+      close();
+      if (at.matches("input")) return;
       event.preventDefault();
       event.stopPropagation();
-      close();
     }, { signal: heard.signal, capture: true });
     return () => heard.abort();
   }, [shown]);
