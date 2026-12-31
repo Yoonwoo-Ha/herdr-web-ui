@@ -55,3 +55,32 @@ it("takes a mark for the agent's only by its colour", () => {
   expect(grey).not.toBe(look);
   expect(writes()(grey)).toBeNull();
 });
+
+it("tells nothing of an earlier answer that is made shorter", () => {
+  const [before, look] = recorded("tools") as [string, string], short = look.replace("돌려 보겠습니다.", "돌려 보겠습니다. \x1b[0m\x1b[38;2;168;168;168m·\u00a0summary\x1b[0m");
+  const read = writes();
+  read(before);
+  expect(read(short)).toBeNull();
+  expect(read(look)).not.toBeNull();
+});
+
+it.each([true, false])("takes the same words after a repeated message for another answer (intermediate frame seen: %s)", (sampled) => {
+  const [before, on] = recorded("tools") as [string, string], lines = on.split("\n");
+  const message = lines.findIndex((line) => Bun.stripANSI(line).startsWith("❯ ")), answer = lines.findIndex((line) => Bun.stripANSI(line).startsWith("● "));
+  // the same message was sent once more: it stands under the first answer, and then over the next one
+  const sent = lines.toSpliced(answer + 1, 0, "", lines[message]!).join("\n");
+  const next = lines.toSpliced(answer + 1, 0, "", lines[message]!, "", lines[answer]!, "", "  And one more thing.").join("\n");
+  const read = writes();
+  read(before);
+  const first = read(on);
+  if (sampled) expect(read(sent)).toBeNull();
+  const second = read(next);
+  expect(second?.text).toBe(`${first!.text}\n\nAnd one more thing.`);
+  expect(second!.part).toBeGreaterThan(first!.part);
+});
+
+it("tells an answer whose own words end as the mark of a shortened one", () => {
+  const [before, look] = recorded("tools") as [string, string], read = writes();
+  read(before);
+  expect(read(look.replace("돌려 보겠습니다.", "돌려 보겠습니다. ·\u00a0summary"))?.text).toEndWith("·\u00a0summary");
+});

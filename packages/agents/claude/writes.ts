@@ -11,6 +11,8 @@ const isDot = (text: string | undefined): boolean => text === "●" || /* on a M
 const WORDS = new Set(["38;2;255;255;255", "38;2;0;0;0", "38;5;15", "38;5;0"]);
 /** What wakes Claude and has not ended, as what a watch has seen: Claude Code draws it with the dot of Claude's own words. An answer that begins so comes from the record. */
 const NEWS = /^[●⏺] (?:Monitor event: |(?:Goal|Worker) check-in: |Agent "[^]*" was resumed by |Claude Code (?:cannot follow|has stopped checking on) a background )/;
+/** What Claude Code shows of an earlier answer in place of all of it, with this in grey behind it. */
+const SUMMARY = /·\u00a0summary$/;
 /** What is no word of its own is grey: a tool that has run, thinking, a hint. In code a comment is so too, but in one of the 16 colours, which only the themes of these use for all else. */
 const GREY = /^38;2;(\d+);\1;\1$/, GREY16 = /^38;5;[78]$/;
 const RULE = /^─{8,}$/;
@@ -22,29 +24,34 @@ const SCROLLED = /(?:^|\s{2,})(?:Jump to bottom · \S+ to scroll|\d+ new message
 
 interface Row { text: string; cells: Cell[] }
 /** The lines of the answer that are there: `whole` from the first one with its dot on; `over`, something stands under them that comes only after an answer; `answered`, a message that was sent does. */
-interface Glimpse { rows: Row[]; whole: boolean; over: boolean; answered: boolean; columns: number; sixteen: boolean }
+interface Glimpse { rows: Row[]; /** The two preceding nonempty lines, to distinguish repeated prompts. */ above: string; whole: boolean; over: boolean; answered: boolean; columns: number; sixteen: boolean }
 
 /** Reads one screen after the other, as an answer that is longer than the screen leaves it at the top. */
 export function writes(): (screen: Screen) => Written | null {
-  /** `old`: it was over when it was first seen, and nobody knows since when. */
-  let part = 0, rows: Row[] = [], top = 0, columns = 0, over = false, old = true, looked = false, lost = false;
+  /** `old`: it was over when it was first seen, and nobody knows since when. `sent`: a message stood under it, so what comes next is another one. */
+  let part = 0, rows: Row[] = [], above: string | undefined, top = 0, columns = 0, over = false, old = true, looked = false, lost = false, sent = false;
   return (screen) => {
     const now = glimpse(screen);
     if (!now) return null;
+    // the same words again under another line are another answer
+    if (over && !sent && now.whole && now.columns === columns && now.above === above && isWithTool(rows, now.rows)) Object.assign(now, { rows, over });
     if (now.rows.length > 0 && now.whole) {
       // one that is over stays as it is: what only begins like it is another one
-      const stays = part > 0 && (over ? now.columns !== columns || alike(rows, now.rows) : now.rows[0]!.text.startsWith(rows[0]!.text) || rows[0]!.text.startsWith(now.rows[0]!.text));
+      const stays = part > 0 && (!sent || now.answered) && (over ? now.columns !== columns || alike(rows, now.rows) : now.rows[0]!.text.startsWith(rows[0]!.text) || rows[0]!.text.startsWith(now.rows[0]!.text));
       if (!stays) [part, old, over] = [part + 1, now.over && !looked, false];
-      [rows, top, columns, lost] = [now.rows, 0, now.columns, false];
+      [rows, above, top, columns, lost] = [now.rows, now.above, 0, now.columns, false];
     } else if (now.rows.length > 0 && part > 0 && !over && !lost) {
       const from = now.columns === columns ? joint(rows, now.rows, top) : null;
       // what came between two looks is nowhere, and in another width the lines are others: no more is told of this part
       if (from === null) lost = true; else [rows, top] = [[...rows.slice(0, from), ...now.rows], from];
     }
+    if (now.answered || now.rows.length > 0) sent = now.answered;
     [over, looked] = [over || now.over || now.rows.length === 0, true];
     return part > 0 && now.rows.length > 0 && !old && !now.answered ? { part, text: markdown(rows, columns, now.sixteen), ...over ? { over } : {} } : null;
   };
 }
+/** Whether one more block stands under an answer that was over: a tool's line, which has no colour while its dot blinks. */
+const isWithTool = (rows: readonly Row[], now: readonly Row[]): boolean => now.length > rows.length + 1 && alike(rows, now.slice(0, rows.length)) && !now[rows.length]!.text && now.slice(rows.length + 1).every(({ text }) => text);
 const alike = (some: readonly Row[], others: readonly Row[]): boolean => some.length === others.length && some.every(({ text }, at) => text === others[at]!.text);
 
 function glimpse(screen: Screen): Glimpse | null {
@@ -61,10 +68,16 @@ function glimpse(screen: Screen): Glimpse | null {
   const own = ({ cells: row, text }: Row, at: number): boolean => at === dot || !text
     || (row.slice(0, 2).every(({ char, color, back }) => char === " " && !color && !back) && row.some(({ char, color }) => char.trim() && !grey.test(color)));
   const end = all.findIndex((row, at) => at >= start && !own(row, at)), next = all.slice(end < 0 ? all.length : end).find(({ text }) => text);
-  const rows = all.slice(start, all.slice(0, end < 0 ? all.length : end).findLastIndex(({ text }) => text) + 1);
+  // Even on the first blink, a grey output rail immediately below a plain block identifies the tool title.
+  // Preserve any preceding paragraphs of the answer, including their blank separators.
+  const output = next?.text.startsWith("  ⎿") && grey.test(next.cells[2]!.color) && end > start && all[end - 1]!.text;
+  const gap = output ? all.findLastIndex(({ text }, at) => at > start && at < end && !text) : -1;
+  const stop = gap >= 0 ? gap : end < 0 ? all.length : end;
+  const rows = all.slice(start, all.slice(0, stop).findLastIndex(({ text }) => text) + 1);
   return {
     // the dot is there before the first word is
-    rows: isDot(rows[0]?.text) || NEWS.test(rows[0]?.text ?? "") ? [] : rows, whole: dot >= 0, columns, sixteen,
+    rows: isDot(rows[0]?.text) || NEWS.test(rows[0]?.text ?? "") || rows.some(({ text, cells: row }) => SUMMARY.test(text) && grey.test(row.findLast(({ char }) => char === "·")!.color)) ? [] : rows, whole: dot >= 0, columns, sixteen,
+    above: all.slice(0, start).filter(({ text }) => text).slice(-2).map(({ text }) => text).join("\n"),
     over: next !== undefined && !WORKS.test(next.text) && !(isMessage(next) && waits(next)),
     answered: end >= 0 && all.slice(end).some((row) => isMessage(row) && !waits(row)),
   };
