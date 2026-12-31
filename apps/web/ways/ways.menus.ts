@@ -1605,6 +1605,8 @@ export const MENU_WAYS: Ways = {
     await open("/pane/pay/chat");
     await more.click();
     await see(entry(page, "Web page"));
+    // how many there are the PC says in its own time, and only what the chat brings is looked at here
+    await see(entry(page, "Changed files 3"));
     await until(() => menu(page).evaluate((menu) => menu.getAnimations({ subtree: true }).length === 0 && menu.contains(document.activeElement)));
     const before = await rows();
     await letGo();

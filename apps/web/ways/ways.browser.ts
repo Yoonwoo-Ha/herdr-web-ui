@@ -2,6 +2,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { BrowserInput, Pane, Pc } from "../../../packages/wire/v1.ts";
 import type { ScriptedBrowser } from "./browser.ts";
+import type { Way } from "./run.ts";
 import type { ScriptedPc } from "./server.ts";
 import { push } from "./shop.ts";
 import { box, gone, see, tap, until, type Ways } from "./ways.ts";
@@ -41,6 +42,14 @@ async function clipboard(page: Page): Promise<(text: string) => Promise<void>> {
 }
 /** What an input method says as somebody writes a word with it. */
 const composes = (page: Page, what: "start" | "update" | "end", data: string): Promise<void> => field(page).evaluate((field, [what, data]) => { field.dispatchEvent(new CompositionEvent(`composition${what}`, { bubbles: true, data: data! })); }, [what, data]);
+/** Opens the box while there is no page, beside a terminal that has the keyboard by then: as that comes, it takes it also from whoever has begun to write an address. */
+async function opensEmpty({ page, pc, open }: Pick<Way, "page" | "pc" | "open">): Promise<void> {
+  const comes = pc.hold(/\/browser-/);
+  await open(PLACE);
+  await until(() => page.getByRole("textbox", { name: "Terminal input" }).evaluateAll(([field]) => field !== undefined && field === field.ownerDocument.activeElement));
+  comes();
+  await see(page.getByText("No page is open here yet"));
+}
 /** The agent of a pane has a page there, and is at work on it. */
 async function atWork(page: Page, pc: ScriptedPc, pane = "pay"): Promise<ScriptedBrowser> {
   const browser = pc.browser(pane);
@@ -334,10 +343,7 @@ export const BROWSER_WAYS: Ways = {
     browses(pc);
     pc.gone("question:q1");
     browser.tabs = [];
-    await open(PLACE);
-    await see(page.getByText("No page is open here yet"));
-    // the terminal takes the keyboard once it has come, which may be late
-    await until(async () => await page.getByRole("textbox", { name: "Terminal input" }).evaluateAll(([field]) => field !== undefined && field === field.ownerDocument.activeElement) || await field.evaluate((field) => field === field.ownerDocument.activeElement) && await page.getByRole("textbox", { name: "Terminal input" }).count() > 0);
+    await opensEmpty({ page, pc, open });
     browser.tabs = [{ id: "one", url: "https://duckduckgo.com/?q=aside", title: "aside at DuckDuckGo", on: true }, { id: "two", url: SITE, title: "Apply for the job", agent: true }];
     await field.fill("aside");
     await page.keyboard.press("Enter");
@@ -395,8 +401,7 @@ export const BROWSER_WAYS: Ways = {
     const browser = pc.browser("pay"), did = news(browser), field = address(page);
     browses(pc);
     pc.gone("question:q1");
-    await open(PLACE);
-    await see(page.getByText("No page is open here yet"));
+    await opensEmpty({ page, pc, open });
     await see(page.getByText("A page that Claude Code opens shows here, too."));
     // nothing to press but where to write
     equal(await button(page, "Previous page").count() + await button(page, "Load again").count() + await button(page, "Take over").count(), 0);
@@ -434,6 +439,8 @@ export const BROWSER_WAYS: Ways = {
     // what they named was a file, and the page stays: so does its address, but not before it has begun to go, also where it still loaded what was there
     for (const loading of [false, true]) {
       browser.put({ loading });
+      // the page has heard of that by then: what it is told only after they named theirs is the beginning of that one
+      await until(async () => await button(page, "Load again").locator(".animate-spin").count() === Number(loading));
       await field.fill("example.com/cv.zip");
       await page.keyboard.press("Enter");
       await did("open");

@@ -9198,6 +9198,8 @@ export const WAYS: Ways = {
     pc.chats.set("pay", talk(...Array.from({ length: 300 }, (_, i) => ({ type: i % 5 ? "text" as const : "user" as const, text: `Line ${i}. ${"More words of it. ".repeat(i * 7 % 60)}` }))));
     await open();
     await see(page.getByText("Line 299."));
+    // with the page's letters all that is written gets another height
+    await page.evaluate("document.fonts.ready.then(() => {})");
     const goes = await watched(page);
     const rows = (): Promise<number> => page.locator(".row").count(), before = await rows();
     await page.mouse.move(550, 400);
@@ -17510,10 +17512,13 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     });
     await context.addInitScript(played);
     await open("/pane/export");
+    // the second one opens what was looked at last, which is this chat only once it is there
+    await see(page.locator("[role=log]"));
     const other = await context.newPage();
     await other.goto(new URL("/", page.url()).href);
-    for (const each of [page, other]) { await see(each.locator("body")); await wakes(each); }
-    // it opens in the chat of the first one, and somebody goes to the list there
+    // it opens in the chat of the first one, and would stay on the list for a key that is pressed before
+    await see(other.locator("a.back"));
+    for (const each of [page, other]) await wakes(each);
     await other.locator("a.back").click();
     await see(other.getByText("landing"));
     asks(pcs.get("mini")!, "flag");
@@ -19401,10 +19406,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.agentUpdatesFail = true;
     pc.agentUpdates = [{ id: "claude", name: "Claude Code", installed: "2.1.350", latest: "2.1.357" }];
     await page.addInitScript(() => {
-      const w = window as unknown as { __clockOffset?: number; __hidden?: boolean };
+      const w = window as unknown as { __clockOffset?: number; __hidden?: boolean; __askedHidden: number };
       w.__clockOffset = 0;
       w.__hidden = false;
-      const realNow = Date.now.bind(Date), realSetInterval = window.setInterval.bind(window);
+      w.__askedHidden = 0;
+      const realNow = Date.now.bind(Date), realSetInterval = window.setInterval.bind(window), realFetch = window.fetch.bind(window);
+      window.fetch = ((...given: Parameters<typeof realFetch>) => { if (w.__hidden && typeof given[0] === "string" && given[0].endsWith("/v1/updates")) w.__askedHidden += 1; return realFetch(...given); }) as typeof window.fetch;
       Date.now = () => realNow() + (w.__clockOffset ?? 0);
       window.setInterval = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => realSetInterval(handler, typeof timeout === "number" && timeout >= 60_000 ? 150 : timeout, ...args)) as typeof window.setInterval;
       Object.defineProperty(document, "hidden", { configurable: true, get: () => Boolean(w.__hidden) });
@@ -19432,9 +19439,9 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
       document.dispatchEvent(new Event("visibilitychange"));
       w.__clockOffset = 15 * 60_000;
     });
-    const whileHidden = pc.agentUpdatesAsked.length;
-    await Bun.sleep(400);
-    equal(pc.agentUpdatesAsked.length, whileHidden);
+    // by the page's own clock, as a busy one is late with its timers. And it counts itself: what it asked for just before may come to the PC only now
+    await page.evaluate("new Promise((done) => { let beats = 0; const timer = setInterval(() => { beats += 1; if (beats === 4) { clearInterval(timer); done(); } }, 150); })");
+    equal(await page.evaluate("__askedHidden"), 0);
     // once visible again after 15 minutes (well under 6 hours), it asks right away
     pc.agentUpdates = [
       { id: "claude", name: "Claude Code", installed: "2.1.350", latest: "2.1.357" },
@@ -21101,7 +21108,7 @@ async function listens(page: Page): Promise<() => Promise<string[]>> {
   return async () => (await page.evaluate("heard.splice(0)") as string[]).filter(Boolean);
 }
 
-/** Asked later, by how much what stood in the middle of a chat went down from each frame to the next since. */
+/** Asked later, by how much what stood in the middle of a chat went down from each picture to the next since. */
 async function watched(page: Page): Promise<() => Promise<number[]>> {
   await page.evaluate(() => {
     const box = document.querySelector(".scroller")!, went: number[] = (window as unknown as { went: number[] }).went = [], middle = box.getBoundingClientRect().top + box.clientHeight / 2;
@@ -21110,9 +21117,10 @@ async function watched(page: Page): Promise<() => Promise<number[]>> {
       if (row?.isConnected) went.push(row.getBoundingClientRect().top - top);
       row = Array.from(box.querySelectorAll(".row")).find((row) => row.getBoundingClientRect().bottom > middle);
       top = row?.getBoundingClientRect().top ?? 0;
-      requestAnimationFrame(look);
     };
-    requestAnimationFrame(look);
+    // what gets another height the chat makes up for within a frame, before that is drawn. A new observer is told after the chat's own
+    const frame = (): void => { const drawn = new ResizeObserver(() => { drawn.disconnect(); look(); }); drawn.observe(box); requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
   });
   return () => page.evaluate(() => (window as unknown as { went: number[] }).went.map(Math.round));
 }
