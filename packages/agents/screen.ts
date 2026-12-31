@@ -204,8 +204,8 @@ export function cells(line: string): Cell[] {
   });
 }
 
-/** The colours under the last rule across the screen, where a program that takes messages between two of them says what its keys do. */
-export function colorsUnder(screen: Screen): ReadonlySet<string> {
+/** The colours under the last rule across the screen, where a program that takes messages between two of them says what its keys do. `part`: what of a line is the program's, where something may stand beside that. */
+export function colorsUnder(screen: Screen, part: (line: string) => readonly Cell[] = cells): ReadonlySet<string> {
   const lines = screen.split(/\r?\n/), end = lines.findLastIndex((line) => /^─{8,}/.test(Bun.stripANSI(line)));
-  return new Set(lines.slice(end + 1).flatMap(cells).flatMap(({ char, color }) => char.trim() && color ? [color] : []));
+  return new Set(lines.slice(end + 1).flatMap((line) => part(line)).flatMap(({ char, color }) => char.trim() && color ? [color] : []));
 }
