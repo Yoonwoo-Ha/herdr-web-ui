@@ -13,7 +13,7 @@ const ALL = parts.flatMap(({ name, at }) => {
   return [...first.keys()].map((key) => ({ where: `${name}: ${key}`, says: (language: typeof LANGUAGES[number]): string => all[language]?.get(key) ?? "" }));
 });
 /** What somebody says there by a button is no state. */
-const BUTTONS = ["client/limits-words.ts: finish", "client/box/browser-words.ts: handDone"];
+const BUTTONS = ["client/limits-words.ts: finish"];
 /** Without what says that it goes on. */
 const bare = (words: string): string => words.replace(/…$/, "");
 /** What is called in English as the state of an agent is. */

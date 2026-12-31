@@ -393,7 +393,8 @@ page stays where it was.
 `browser.hand_over` gives the page to the person for what is theirs to do there, with a `reason`: one line of plain text of
 up to 160 characters, without an address. The page is theirs as if they had taken it, until they give it back or close it.
 Meanwhile the agent's pane waits for them as with a question: in the list, in its count and in their devices' alerts, which
-show the reason and never the page's address or title. Where Ovis knows no agent in that pane, as beside a script, only the
+show the reason and never the page's address or title. While it works on what they said to it since, it shows as working,
+and it waits for them again once that turn is over. Where Ovis knows no agent in that pane, as beside a script, only the
 pane itself shows it. `ovis sdk follow PANEL_ID` waits for the page without a limit, and in a program `browser.state` with
 `after`, the `seq` of the last answer, for up to 25 seconds: while the person has the page nothing is told of what they do
 there, not even that something changed.

@@ -3,7 +3,7 @@ import type { Words } from "./browser-words.ts";
 export const zh: Words = {
   address: "地址", addressSuch: "搜索或输入地址", pageBack: "上一页", pageForward: "下一页", anAgent: "Agent",
   uses: (agent) => `${agent} 正在使用`, used: (agent) => `${agent} 之前在使用`, takeOver: "接管",
-  youHave: "你正在使用此页面", cannotSee: (agent) => `期间 ${agent} 看不到此画面`, giveBack: "交还", handDone: "完成",
+  youHave: "你正在使用此页面", cannotSee: (agent) => `期间 ${agent} 看不到此画面`, giveBack: "交还",
   handTo: (agent) => `交给 ${agent}`,
   nobodyUses: "现在没有人在使用", goesOn: (agent) => `在聊天中提出要求，${agent} 就会继续使用它`, useIt: "自己使用", closePage: "关闭页面",
   closeWindow: "关闭窗口", backToPage: "这是页面打开的窗口。关闭后会回到原页面",

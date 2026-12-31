@@ -324,7 +324,7 @@ export const BROWSER_WAYS: Ways = {
     await gone(asks);
     await page.keyboard.press("Escape");
     await sign.click();
-    await button(page, "Done").click();
+    await button(page, "Hand it to Claude Code").click();
     await did("give");
     deepEqual(await now(), before);
   } },
@@ -547,11 +547,21 @@ export const BROWSER_WAYS: Ways = {
     equal(await line(page).count(), 0);
     await page.getByRole("link", { name: "Chat", exact: true }).first().click();
     await see(line(page).getByText(quoted));
+    // it works on what somebody says to it meanwhile, and the page is told of all the while (#8250)
+    const says = page.locator(".chat").getByText(/^Needs you/);
+    await see(says);
+    pc.change("pay", { status: "working", since: Date.now() });
+    await gone(waits(page));
+    await gone(says);
+    await see(line(page).getByText(quoted));
+    pc.change("pay", { status: "blocked" });
+    await see(waits(page));
+    await see(says);
     equal(await line(page).getByRole("button").count(), 0);
     await line(page).getByRole("link", { name: "Show it" }).click();
     await see(picture(page));
     await did();
-    await button(page, "Done").click();
+    await button(page, "Hand it to Claude Code").click();
     await did("give");
     await gone(box.getByText(quoted));
     hasBack(pc, browser);
@@ -1406,6 +1416,15 @@ export const BROWSER_WAYS: Ways = {
     equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await button(page, "Give back").tap();
     await see(page.getByText("Claude Code is using it"));
+    // where the agent asks for something there, all of the button that hands it back is on the screen
+    handsOver(pc, browser, REASON);
+    const hands = button(page, "Hand it to Claude Code");
+    await see(hands);
+    const all = (await hands.boundingBox())!;
+    ok(all.x >= 0 && all.x + all.width <= 390, JSON.stringify(all));
+    await hands.tap();
+    await until(() => browser.did.at(-1)?.type === "give");
+    hasBack(pc, browser);
     // of a terminal without an agent nobody would have it back, and they write there all the same
     browser.put({ taken: true, driven: false });
     pc.put({ ...pc.entities.get("pane:pay") as Pane, agent: null });

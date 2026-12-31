@@ -71,7 +71,7 @@ const Told = ({ says, more, asks, folds, does }: { says: string; more?: string |
       <p role="status" className="max-h-40 min-w-0 flex-1 overflow-y-auto font-medium wrap-anywhere text-strong">{says}</p>
       <button type="button" className={`${SMALL} -mt-1 -mr-1 flex-none`} aria-label={t.foldAway} title={t.foldAway} onClick={folds}><ChevronUp size={15} aria-hidden /></button>
     </div>
-    <div className="mt-2 flex items-center gap-2"><p className="min-w-0 flex-1 text-dim">{more}</p>{does}</div>
+    <div className="mt-2 flex flex-wrap justify-end gap-2">{more && <p className="basis-full text-dim">{more}</p>}{does}</div>
   </div>
 );
 
@@ -265,7 +265,7 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   const opensNew = (): void => { setChosen(chromes?.find((one) => one.name === page?.chrome?.name && one.browser === page.chrome.browser)?.id ?? null); line.fails(null); setFresh(true); };
   const strip = uses && page !== undefined && (!touch || fresh || (tabs && (mine || tabs.length > 1))) && <PageTabs place={inOwn && named(inOwn.browser, (keep) => t.inOwnChrome(keep(inOwn.name)))} agent={pane.agent} tabs={page ? tabs ?? [{ id: "", url: page.url ?? "", title: page.title ?? "", on: true }] : []} fresh={fresh || !page} lost={lost} opens={page && tabs && !isLeft ? opensNew : undefined} shows={(tab) => { setFresh(false); toPage(); if (tabs) line.ask({ type: "show", tab }); }} closes={page && tabs ? (tab) => { if (tab === null) setFresh(false); else line.ask({ type: "close_tab", tab }); } : undefined} />;
   /** What they are to read there: that the page waits for them, or for nobody any more. It hangs from the sign of the agent until they go on in the page: that says then that it is there still. */
-  const asks = mine && page.driven && page.reason !== undefined, told = !page || fresh || !(isLeft || asks) ? null : isLeft ? { says: t.terminalClosed, does: act(t.closePage, "close", `${PLAIN} touch:h-9!`) } : { says: `“${page.reason}”`, more: t.cannotSee(agent ?? t.anAgent), does: act(t.handDone, "give", `${FIRST} touch:h-9!`) };
+  const asks = mine && page.driven && page.reason !== undefined, told = !page || fresh || !(isLeft || asks) ? null : isLeft ? { says: t.terminalClosed, does: act(t.closePage, "close", `${PLAIN} touch:h-9!`) } : { says: `“${page.reason}”`, more: t.cannotSee(agent ?? t.anAgent), does: act(t.handTo(agent ?? t.anAgent), "give", `${FIRST} touch:h-9!`) };
   const tells = told && !folded, about = told ? `${asks ? "asks" : "left"} ${page?.front} ${told.says}` : null;
   useEffect(() => setFolded(false), [about]);
   const gives = !told && (page?.driven ? t.giveBack : agent && t.handTo(agent));

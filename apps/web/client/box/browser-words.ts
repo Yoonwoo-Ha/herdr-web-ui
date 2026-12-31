@@ -11,7 +11,7 @@ interface Did { name: string; folder: string; most: number; pc: string }
 const en = {
   address: "Address", addressSuch: "Search or type an address", pageBack: "Previous page", pageForward: "Next page", anAgent: "An agent",
   uses: (agent: string) => `${agent} is using it`, used: (agent: string) => `${agent} was using it`, takeOver: "Take over",
-  youHave: "You have this page", cannotSee: (agent: string) => `${agent} cannot see it meanwhile`, giveBack: "Give back", handDone: "Done",
+  youHave: "You have this page", cannotSee: (agent: string) => `${agent} cannot see it meanwhile`, giveBack: "Give back",
   handTo: (agent: string) => `Hand it to ${agent}`,
   nobodyUses: "Nobody uses it now", goesOn: (agent: string) => `Ask in the chat, and ${agent} goes on with it`, useIt: "Use it", closePage: "Close page",
   closeWindow: "Close window", backToPage: "The page opened this window. Closing it leads back there",
@@ -63,8 +63,8 @@ const does = (name: string): string => name + (closes(name) ? "이" : "가"), is
 const ko: Words = {
   address: "주소", addressSuch: "검색어나 주소", pageBack: "이전 페이지", pageForward: "다음 페이지", anAgent: "에이전트",
   uses: (agent) => `${does(agent)} 쓰는 중`, used: (agent) => `${does(agent)} 쓰던 페이지예요`, takeOver: "넘겨받기",
-  youHave: "내가 쓰고 있어요", cannotSee: (agent) => `그동안 ${is(agent)} 이 화면을 보지 못해요`, giveBack: "돌려주기", handDone: "다 했어요",
-  handTo: (agent) => `${agent}에게 맡기기`,
+  youHave: "내가 쓰고 있어요", cannotSee: (agent) => `그동안 ${is(agent)} 이 화면을 보지 못해요`, giveBack: "돌려주기",
+  handTo: (agent) => `${agent}에게 넘기기`,
   nobodyUses: "지금은 아무도 안 써요", goesOn: (agent) => `대화에서 시키면 ${does(agent)} 이어서 써요`, useIt: "직접 쓰기", closePage: "페이지 닫기",
   closeWindow: "창 닫기", backToPage: "페이지가 연 창이에요. 닫으면 원래 페이지로 돌아가요",
   says: (site) => `${site}의 메시지`, thisPage: "이 페이지", yourAnswer: "답", ok: "확인",

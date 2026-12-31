@@ -108,7 +108,7 @@ const button = (page: Page, name: string): Locator => page.getByRole("button", {
 async function handsBack(page: Page): Promise<void> {
   const sign = button(page, "내 답을 기다려요");
   if (await sign.getAttribute("aria-expanded") === "false") await sign.click();
-  await button(page, "다 했어요").click();
+  await page.getByRole("button", { name: /에게 넘기기$/ }).click();
 }
 /** The page and the windows that it has opened, side by side. */
 const TABS = "열린 페이지";

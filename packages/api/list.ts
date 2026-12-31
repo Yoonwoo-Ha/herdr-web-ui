@@ -24,6 +24,8 @@ const ENDED_MS = 60_000;
 /** So long after a pane is gone it may be heard that it ended by itself. */
 const LEFT_MS = 10_000;
 
+/** At work in a turn of its own, and not only on what it started in the background. */
+const inTurn = ({ status, background }: Pane): boolean => status === "working" && !background;
 /** An agent that handed a page over waits for a person as one that asks on its screen does, and longer than its turn may last. So does one for which the host asks: `since` then. */
 const waiting = (entity: Entity, since = entity.kind === "pane" ? entity.handed?.at : undefined): Entity => entity.kind !== "pane" || since === undefined || entity.status === "blocked" ? entity : { ...entity, status: "blocked", since, background: undefined, failed: undefined };
 const isOwn = (entity: Entity): entity is Question => entity.kind === "question" && entity.tool === OWN_CHROME;
@@ -44,6 +46,8 @@ export class List {
   #watching = false;
   /** By pane, the agent that was at rest there and asked nothing at the last reading. */
   #resting: Map<string, string> | undefined;
+  /** The panes whose agent works on what somebody has said to it since it handed its page over: it waits again once that is done. */
+  #talks: ReadonlySet<string> = new Set();
   /** By pane, the questions of the last reading. */
   #asking = new Map<string, Question>();
   /** When those were read. */
@@ -195,6 +199,7 @@ export class List {
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
       const here = new Set(found.map(({ id }) => id));
       const heard = new Map(rested.map(({ id }) => [id, this.#hears(id)]));
+      this.#talks = await this.#talking(rested, heard);
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
       const known = (pane: Pane): Partial<Pane> => {
         const { id, parent } = pane, { parent: opened, asks: _, ...all } = heard.get(id)!;
@@ -211,6 +216,17 @@ export class List {
       const before = [...this.#entities.values()].map(({ entity }) => entity).filter((entity) => entity.kind !== "pc" && entity.kind !== "limit" && !isOwn(entity));
       this.#take([this.#pc, ...before.map((entity) => entity.kind === "pane" ? now(entity) : entity), ...this.#own(new Map(before.flatMap(({ kind, id }) => kind === "pane" ? [[id, this.#hears(id)]] : []))), ...this.limits?.now() ?? []]);
     }
+  }
+  /** Of the agents that handed a page over, those that somebody has written to since and that work on that now: a turn that ended after it leaves a later one to what woke the agent. Where that cannot be read just now, as before. */
+  async #talking(panes: readonly Pane[], heard: ReadonlyMap<string, ReturnType<List["known"]>>): Promise<Set<string>> {
+    const talks = await Promise.all(panes.map(async (pane) => {
+      const { id } = pane, at = heard.get(id)?.handed?.at;
+      if (at === undefined || !inTurn(pane)) return [];
+      const { entries, wrote } = await this.chats.last(id, false).catch(() => ({ entries: [], wrote: undefined })), last = entries.findLastIndex(({ type }) => type === "user"), said = entries[last]?.at ?? wrote;
+      const isOver = entries.slice(last + 1).some((entry) => entry.type === "text" && entry.ends);
+      return (entries.length === 0 ? this.#talks.has(id) : !isOver && (said ?? 0) > at) ? [id] : [];
+    }));
+    return new Set(talks.flat());
   }
   /** What the host asks for an agent whose own screen asks nothing. */
   #own(heard: ReadonlyMap<string, ReturnType<List["known"]>>): Question[] { return [...heard].flatMap(([id, { asks }]) => asks && !this.#asking.has(id) ? [asks] : []); }
@@ -258,7 +274,7 @@ export class List {
   /** `first`: the runtime has answered for the first time, so whoever kept a list from before is told all that is there, and with it what is not. */
   #take(entities: readonly Entity[], first = false): void {
     const asked = new Map(entities.filter(isOwn).map(({ pane, asked }) => [pane, asked]));
-    const now = new Map(entities.map((entity) => { const told = waiting(entity, entity.kind === "pane" ? asked.get(entity.id) : undefined); return [keyOf(entity), { entity, told, json: JSON.stringify(told) }]; }));
+    const now = new Map(entities.map((entity) => { const since = entity.kind === "pane" ? asked.get(entity.id) : undefined, told = since === undefined && entity.kind === "pane" && inTurn(entity) && this.#talks.has(entity.id) ? entity : waiting(entity, since); return [keyOf(entity), { entity, told, json: JSON.stringify(told) }]; }));
     const put = [...now].filter(([key, { json }]) => this.#entities.get(key)?.json !== json).map(([, { told }]) => told);
     const gone = [...this.#entities.keys()].filter((key) => !now.has(key)), at = Date.now();
     for (const [id, left] of this.#left) if (at - left.at > LEFT_MS) this.#left.delete(id);
