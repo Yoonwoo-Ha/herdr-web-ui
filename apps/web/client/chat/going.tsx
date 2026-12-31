@@ -152,12 +152,12 @@ function All({ ref, tasks, plan, goal, handed, spent: long, at, again, watch, pa
   );
 }
 
-/** A press on a helper opens what it says. */
+/** A press on a helper opens what it says. Of one that is over nobody may say how it came to that. */
 function Row({ title, state, began, ended, step, kind, model, tokens, talk }: Pick<Task, "title" | "began" | "ended" | "step" | "kind" | "model" | "tokens"> & { state: State; talk?: { href: string; close: () => void } | undefined }) {
-  const [Sign, tint] = SIGNS[state], look = "flex gap-2 px-2 py-1", about = [...kind ? [more.kinds[kind]] : [], ...model ? [model] : [], ...tokens ? [more.tokens(short(tokens))] : []];
+  const [Sign, tint] = SIGNS[state], stands = state === "unknown" && ended !== null ? "over" : state, look = "flex gap-2 px-2 py-1", about = [...kind ? [more.kinds[kind]] : [], ...model ? [model] : [], ...tokens ? [more.tokens(short(tokens))] : []];
   const said = <><Sign size={14} className={`mt-0.75 flex-none ${tint}`} aria-hidden />
     <span className="flex min-w-0 flex-1 flex-col text-sm"><span className={`wrap-anywhere ${state === "open" ? "text-dim" : ""}`}>{title}</span>
-      <span className="flex text-xs text-dim tabular-nums max-wide:flex-wrap"><span className="min-w-0"><Stands of={{ state, began, ended }} />{about.map((part) => ` · ${part}`)}</span>{step && <span className="min-w-0 truncate whitespace-pre"> · {step}</span>}</span></span></>;
+      <span className="flex text-xs text-dim tabular-nums max-wide:flex-wrap"><span className="min-w-0"><Stands of={{ state: stands, began, ended }} />{about.map((part) => ` · ${part}`)}</span>{step && <span className="min-w-0 truncate whitespace-pre"> · {step}</span>}</span></span></>;
   return <li data-state={state} className={talk ? "" : look}>{talk ? <a href={talk.href} className={`${look} rounded-md hover:bg-hover touch:min-h-11`} onClick={talk.close}>{said}<ChevronRight size={14} className="flex-none self-center text-dim" aria-hidden /></a> : said}</li>;
 }
 

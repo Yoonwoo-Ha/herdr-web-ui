@@ -9,9 +9,9 @@ import { Chats, nameOf } from "./chats.ts";
 import type { Runtime } from "./runtime.ts";
 
 const HELD = "/shop/held.jsonl", OTHER = "/shop/other.jsonl";
-/** Looks at a pane whose program holds one of two records of its folder open, over any terminal. */
-async function looking<Result>(agent: Agent, said: readonly string[], others: readonly string[], terminal: string, status: Status, look: (chats: Chats) => Promise<Result>): Promise<Result> {
-  const original = agent.records!, shown = (path: string): string[] => [...path === HELD ? said : others];
+/** Looks at a pane whose program holds one of two records of its folder open, over any terminal, that may change. */
+async function looking<Result>(agent: Agent, said: readonly string[], others: readonly string[], terminal: string | (() => string), status: Status, look: (chats: Chats) => Promise<Result>): Promise<Result> {
+  const original = agent.records!, shown = (path: string): string[] => [...path === HELD ? said : others], screen = async () => typeof terminal === "string" ? terminal : terminal();
   Object.assign(agent, { records: {
     of: async () => [OTHER, HELD], mark: async () => "1", detail: async () => null, about: async () => null,
     read: async (path: string) => ({ entries: shown(path).map((text, at) => ({ type: "text", id: String(at), at: null, text })), shown: shown(path), before: null, after: "1" }),
@@ -20,7 +20,7 @@ async function looking<Result>(agent: Agent, said: readonly string[], others: re
   } });
   try {
     return await look(new Chats({
-      kind: "herdr", history: async () => terminal, screen: async () => terminal, state: async () => ({ agent: agent.id, status, mark: "1", since: null }),
+      kind: "herdr", history: screen, screen, state: async () => ({ agent: agent.id, status, mark: "1", since: null }),
       running: async () => ({ folder: "/shop", processes: [{ pid: 2 ** 30, argv: [agent.id] }], session: null, held: async () => HELD }),
     } as unknown as Runtime));
   } finally { Object.assign(agent, { records: original }); }
@@ -60,4 +60,17 @@ test("over each recorded screen of a new conversation the one before is gone, th
     const { conversation, entries } = await looking(agent, ["Look at the login page", "It has two forms now"], ["Another one"], terminal, status, (chats) => chats.read("p"));
     expect([agent.id, conversation, entries]).toEqual([agent.id, null, []]);
   }
+});
+
+test("an open chat hears of all that a screen says of what its program runs, also while the record stays as it was (#4794)", async () => {
+  const screens = AGENTS.filter((agent) => agent.runs && agent.records).map(({ id }) => [id, recordings().flatMap(({ file, agent }) => agent.id === id && !file.endsWith(".jsonl") ? [Bun.stripANSI(readFileSync(file, "utf8"))] : [])] as const);
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...screens), fc.nat(99), fc.nat(99), async ([id, all], one, two) => {
+    let terminal = all[one % all.length]!;
+    const [before, now] = await looking(agentOf(id)!, ["Look at the login page"], ["Another one"], () => terminal, "idle", async (chats) => {
+      const look = async (): Promise<[runs: string, mark: string | undefined]> => [JSON.stringify((await chats.read("p")).runs), (await chats.marks(["p"])).get("p")], before = await look();
+      terminal = all[two % all.length]!;
+      return [before, await look()];
+    });
+    if (before[0] !== now[0]) expect([id, before, now[1] !== before[1]]).toEqual([id, before, true]);
+  }));
 });

@@ -3404,6 +3404,29 @@ export const TERMINAL_WAYS: Ways = {
     await see(right);
   } },
 
+  "a tab says which of its panes is shown, and does not count the one in which a plugin draws the graph of an OmO beside it (#447)": { async walk({ page, pc, open }) {
+    const graph = { kind: "pane", id: "graph", agent: null, status: "unknown", title: "DAG · 01a10998", named: true, folder: "/home/me/shop" } as const, right = { split: "right", share: 0.65 } as const;
+    pc.gone("question:q1", "tab:export-tab");
+    pc.put(graph, { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "graph", "export", "retry"], tabs: ["pay-tab", "retry-tab"] }, { kind: "tab", id: "pay-tab", name: null, shape: { ...right, first: { pane: "pay" }, second: { pane: "graph" } }, alone: null });
+    await open(TERMINAL);
+    const tab = page.locator("[data-tab='pay-tab']"), count = tab.getByText(/^\d\/\d$/);
+    await see(tab.getByText("결제 중복 막기"));
+    equal(await count.count(), 0);
+    // a phone has it in the menu of the tab, and says where one is while that is it
+    await tab.getByRole("button").tap();
+    await tap(page.getByRole("dialog").getByText("DAG · 01a10998", { exact: true }));
+    await until(() => page.url().includes("/pane/graph"));
+    await until(async () => await count.count() === 1 && await count.innerText() === "2/2");
+    // another terminal beside them is one more
+    pc.put({ kind: "tab", id: "pay-tab", name: null, shape: { ...right, first: { split: "down", share: 0.5, first: { pane: "pay" }, second: { pane: "export" } }, second: { pane: "graph" } }, alone: null });
+    await until(async () => await count.innerText() === "3/3");
+    await open(TERMINAL);
+    await until(async () => await count.count() === 1 && await count.innerText() === "1/2");
+    // and so is one that somebody only calls nearly the same
+    pc.change("graph", { title: "DAG · notes" });
+    await until(async () => await count.innerText() === "1/3");
+  } },
+
   "over several panes the switch in the bar changes the one somebody is in, and is one sign where the bar is tight": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1", "tab:export-tab");
     pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "retry-tab"] },

@@ -641,7 +641,7 @@ export class Chats {
           const display = evidence && await this.#agyDisplay(pane, async (records, record, name) => `${name}.${await records.mark(record)}`, evidence);
           if (display) return display;
         } else this.#agyPages.delete(pane);
-        return chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), clearing(agent, endOf(terminal)), ...agent?.models ? [program, JSON.stringify(ran(agent, terminal))] : []].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".");
+        return chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), clearing(agent, endOf(terminal)), ...agent?.models ? [program] : [], JSON.stringify(ran(agent, terminal))].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".");
       }).catch(() => null);
       return mark === null ? [] : [[pane, mark] as const];
     }));

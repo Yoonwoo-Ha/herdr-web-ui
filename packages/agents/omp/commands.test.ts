@@ -37,12 +37,13 @@ it("offers nothing that the settings turn off", () => withHome(async ({ put, ski
   expect(await offered()).toEqual(all);
 }));
 
-it("looks in the folders of the profile it runs with, in those it was moved to, and in those that somebody names", () => withHome(async ({ skill, settings, offered }) => {
+it("looks in the folders of the profile it runs with, in those it was moved to, and in those that somebody names", () => withHome(async ({ home, skill, settings, offered }) => {
   for (const at of [`${AGENT}/skills/usual`, ".omp/profiles/work/agent/skills/at-work", "moved/skills/moved", "more/added", "claude/skills/of-claude"]) skill(at);
   expect(await offered()).toEqual(skills("usual"));
   expect(await offered({ OMP_PROFILE: "work" })).toEqual(skills("at-work"));
   expect(await offered({ OMP_PROFILE: "../../elsewhere" })).toEqual(skills("usual"));
-  expect(await offered({ PI_CODING_AGENT_DIR: "~/moved", CLAUDE_CONFIG_DIR: "~/claude" })).toEqual(skills("moved", "of-claude"));
+  // of its own folder omp takes the name as it stands
+  expect(await offered({ PI_CODING_AGENT_DIR: join(home, "moved"), CLAUDE_CONFIG_DIR: "~/claude" })).toEqual(skills("moved", "of-claude"));
   settings("skills: {customDirectories: ['~/more']}");
   expect(await offered()).toEqual(skills("added", "usual"));
   settings("profile: work");

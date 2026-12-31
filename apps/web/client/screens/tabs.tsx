@@ -19,7 +19,7 @@ import { Mark, SMALL, StatusSign, TOOL, useNarrow } from "../parts.tsx";
 import { lastAgent } from "../last-agent.ts";
 import { isLocked, lock, lockedBy, useLocks } from "../locks.ts";
 import type { PcView } from "../pc.ts";
-import { agentsFace, beginsIn, linkTo, linkToNew, orderOf, paneOf, pcOf, tabsOf } from "../pcs.ts";
+import { agentsFace, beginsIn, isGraph, linkTo, linkToNew, orderOf, paneOf, pcOf, tabsOf } from "../pcs.ts";
 import { place, placings } from "../placing.ts";
 import { standOf } from "../read.ts";
 import { countOf } from "../run.ts";
@@ -361,8 +361,8 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
         // the menu of a tab is drawn elsewhere. A finger is told only once it has pressed: what comes for it would move the tabs from under it
         onPointerOver={({ pointerType, currentTarget, target }) => { if (!currentTarget.contains(target as Node)) return; byFinger.current = pointerType !== "mouse"; if (!byFinger.current) setFinger(false); }}
         onClickCapture={() => setFinger(byFinger.current)} className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] max-wide:px-safe-3">
-        {tabs.map(({ tab, ids, on, panes, front, agent, pinned, label, sign }, index) => {
-          const key = `tab:${tab.id}`, named = layout.naming === key, /** Its sign and how it stands, and no more. */ small = pinned && !named, locked = panes.find((one) => isLocked(pc, one));
+        {tabs.map(({ tab, on, panes, front, agent, pinned, label, sign }, index) => {
+          const key = `tab:${tab.id}`, named = layout.naming === key, /** Its sign and how it stands, and no more. */ small = pinned && !named, /** Those that it counts: one with the graph of an OmO only for who is in it. */ its = panes.filter((one) => one === front || !isGraph(one)), locked = panes.find((one) => isLocked(pc, one));
           const choices: Choice[] = [
             ...narrow && panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: SquareTerminal, label: one.title, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
             ...layout.may ? [
@@ -384,7 +384,7 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
                   // on a phone a tap on it lists its panes, as the dots beside it do. Those keep a press for which the menu is not here yet
                   onClick={narrow && on && panes.length > 1 ? (event) => { if (!isPlain(event)) return; event.preventDefault(); event.currentTarget.nextElementSibling!.firstElementChild!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); } : undefined} className={`flex h-full min-w-0 flex-1 items-center gap-1 wide:gap-1.5 ${small ? "justify-center px-2" : "pl-2"}`}>
                   {agent ? <Mark agent={agent.agent} size={14} /> : (!narrow || small) && <Terminal size={14} className="flex-none" aria-hidden />}<span className={small ? "sr-only" : "truncate"}>{label}</span>
-                  {panes.length > 1 && !small && <small className="flex-none text-xs font-normal text-dim tabular-nums">{ids.indexOf(front.id) + 1}/{ids.length}</small>}
+                  {its.length > 1 && !small && <small className="flex-none text-xs font-normal text-dim tabular-nums">{its.indexOf(front) + 1}/{its.length}</small>}
                   <span className={`grid flex-none place-items-center empty:hidden ${small ? "" : "wide:ml-auto"}`}>{sign}</span>
                 </a>
                 {choices.length > 0 && (!(narrow || small) || on) && (dots || !on) && <span className={`flex-none ${small ? "" : /* over the end of the name: a tab that got wider under the mouse would push the next one from under it */ `wide:absolute wide:inset-y-0 wide:flex wide:w-0 wide:items-center wide:overflow-hidden wide:group-hover:w-auto wide:focus-within:w-auto wide:has-aria-expanded:w-auto ${on ? "wide:right-6.5 wide:bg-tab" : "wide:right-0 wide:rounded-sm wide:bg-chrome wide:bg-linear-to-r wide:from-row-hover wide:to-row-hover"}`}`}>{dots && (whole && layout.may ? <button type="button" data-asks className={SMALL} aria-label={t.tabActions(label)} aria-haspopup="menu" onMouseDown={(event) => event.preventDefault()}><Ellipsis size={14} /></button> : <More label={t.tabActions(label)} head={narrow ? label : undefined} choices={choices} trigger={<Ellipsis size={14} />} look={SMALL} />)}

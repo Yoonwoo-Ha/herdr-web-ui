@@ -134,10 +134,10 @@ export async function files(root: string, { between = ":", deep = 4, named = fal
   return found;
 }
 
-/** The folder and those above it, up to its repository or the home folder. */
-export async function upwards(folder: string): Promise<string[]> {
+/** The folder and those above it, up to its repository or the person's folder, as the program that looks there finds that. */
+export async function upwards(folder: string, home = homedir()): Promise<string[]> {
   const all: string[] = [];
-  for (let at = folder; at !== homedir() && at !== dirname(at); at = dirname(at)) {
+  for (let at = folder; at !== home && at !== dirname(at); at = dirname(at)) {
     all.push(at);
     if (await stat(join(at, ".git")).then(() => true, () => false)) break;
   }

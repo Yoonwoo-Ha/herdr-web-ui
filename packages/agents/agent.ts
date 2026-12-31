@@ -303,7 +303,7 @@ export interface Records {
    */
   read(record: string, from?: ({ before?: string; retained?: true } | { after: string }) & { files?: boolean }): Promise<Stretch | null>;
   /** What goes on beside its answers, since its last turn began, or with `far` as far back as somebody looks. It may be asked every few seconds: who is asked again reads only what is new. */
-  work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made" | "calls" | "queue" | "rings" | "goal" | "worked" | "whole" | "activity">>;
+  work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made" | "titles" | "calls" | "queue" | "rings" | "goal" | "worked" | "whole" | "activity">>;
   /** For one that stays in its conversation while it works: whether a turn goes on there, by its own lines. One that was open while the pane rested, at `since`, and has written nothing after that ended with its program, which nobody writes down. */
   inTurn?(record: string, since?: number): Promise<boolean>;
   /** Whether it left commands running, since then, whose end it does not tell: only that nobody knows. */

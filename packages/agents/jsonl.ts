@@ -14,6 +14,9 @@ export type Json = Record<string, any>;
 type Without<Kind, Key extends string> = Kind extends unknown ? Omit<Kind, Key> : never;
 type Tool = Extract<Entry, { type: "tool" }>;
 
+/** How something that went on in the background ended. */
+type Over = Exclude<Task["state"], "runs"> | undefined;
+
 /** What one line of a record tells: an entry, a call of a tool, or the answer to an earlier call. */
 export type Told =
   // `during`: it begins no turn, as one got it on its way or nothing is done for it. `call`: a call that is told as its words
@@ -25,17 +28,19 @@ export type Told =
    * them count, as nobody knows the folder of the others. `apart`: nobody
    * waits for what it starts, as a server. `until`: that is over by then, also where nothing says so. `hands`: what the person
    * gets to read if it goes well. `stops`: what is over then, by each name that it may be told by. `late`: it was done
-   * before that, as by a script that tells its steps once it is over, and so says nothing of what the agent does by now.
+   * before that, as by a script that tells its steps once it is over, and so says nothing of what the agent does by now. `about`: what goes on
+   * in the background that it asks after.
    */
-  | { type: "call"; call: string; at: number | null; name: string; input: Json; purpose?: string | undefined; edits?: unknown[] | undefined; apart?: boolean | undefined; until?: number | undefined; hands?: string | undefined; stops?: readonly string[] | undefined; late?: boolean | undefined }
+  | { type: "call"; call: string; at: number | null; name: string; input: Json; purpose?: string | undefined; edits?: unknown[] | undefined; apart?: boolean | undefined; until?: number | undefined; hands?: string | undefined; stops?: readonly string[] | undefined; late?: boolean | undefined; about?: string | undefined }
   /**
    * `background`: it started this, which goes on until it is told as `ended`. `makes`: that is a new helper with a
    * conversation of its own, and not only one it wrote to. `edits`: what it says it changed, in place of
    * what was asked for; or only that this was a file that was not there before. `maybe`: its call is told only of some,
    * as the part of a script that is a patch: where there is none it answers nothing, and no page goes back for it.
    * `part`: more of it may come, each part by another name, as the same one may be told twice.
+   * `ended`: how what its call is `about` has ended.
    */
-  | { type: "answer"; call: string; /** When it came, where the clock is to go on from there: a person was asked. */ at?: number | null; ok: boolean | null; text: string; pictures?: Picture[]; background?: string | undefined; makes?: boolean; /** The agent stopped until others have something to say to it. */ waits?: true; edits?: unknown[] | "added" | undefined; maybe?: true; part?: string }
+  | { type: "answer"; call: string; /** When it came, where the clock is to go on from there: a person was asked. */ at?: number | null; ok: boolean | null; text: string; pictures?: Picture[]; background?: string | undefined; makes?: boolean; /** The agent stopped until others have something to say to it. */ waits?: true; edits?: unknown[] | "added" | undefined; maybe?: true; part?: string; ended?: Over }
   /** It started these too. `by`: only where this call is one of that name, as the same is told of others that start nothing. */
   | { type: "began"; at: number | null; tasks: ({ id: string; title: string } & Pick<Task, "kind" | "model">)[]; by?: { call: string; name: string } }
   | { type: "edited"; edits: unknown[] }
@@ -45,12 +50,16 @@ export type Told =
   | { type: "over"; /** Where the last that was said in it tells only when that began. */ at?: number }
   /** Its model is asked something, which may stand nowhere else in what is told: where the turn was over one begins. */
   | { type: "asked" }
-  /** The agent reports the foreground turn separately from its background jobs. */
-  | { type: "activity"; working: boolean; at: number | null; count?: number; failed?: boolean; wake?: boolean; /** A lifecycle snapshot, or a reply that can end a turn only without such snapshots. */ source?: "lifecycle" | "waiting" | "reply" | "checkpoint" }
-  /** That, or all of it, and how, where not well. */
-  | { type: "ended"; background: string | null; at?: number | null; how?: Exclude<Task["state"], "runs"> | undefined; /** Only a timer that rang: one that comes back goes on. */ rang?: true }
+  /** The agent reports the foreground turn separately from its background jobs. `by`: the conversation that this is about. */
+  | { type: "activity"; by?: string | undefined; working: boolean; at: number | null; count?: number; failed?: boolean; wake?: boolean; /** A lifecycle snapshot, or a reply that can end a turn only without such snapshots. */ source?: "lifecycle" | "waiting" | "reply" | "checkpoint" }
+  /** That, or all of it, and how, where not well. `called`: by which alone it is known where it goes by another name there. */
+  | { type: "ended"; background: string | null; called?: Pick<Task, "title" | "kind">; at?: number | null; how?: Over; /** Only a timer that rang: one that comes back goes on. */ rang?: true }
   /** All that goes on behind it, and what of it is over, as that stands then. What it does not name goes on no more, and nobody says how it ended. */
   | { type: "tasks"; at: number | null; tasks: Pick<Task, "id" | "title" | "state" | "began" | "ended" | "kind">[] }
+  /** The conversation that the record is of and when it began, as its first line says. A copy of another one may stand behind that, with the times of then. */
+  | { type: "own"; id: string; at: number | null }
+  /** All that goes on behind the conversation `by`, in the lists `of` its program's own. What stood in one of these before and does not any more has ended, where that one names all, and nobody says how. */
+  | { type: "listed"; by: string | undefined; at: number | null; lists: { of: string; kind: Task["kind"]; isWhole: boolean; tasks: Pick<Task, "id" | "title" | "began">[] }[] }
   /** All of its plan. */
   | { type: "plan"; at: number | null; steps: Pick<Step, "title" | "state">[] }
   /** What it goes on for by itself, or only how it stands with that; null where that was taken back. */
@@ -352,7 +361,7 @@ export function stretch(lines: readonly Line[], tell: (line: Json) => Told[], be
       if (item.type === "over" && words) words.ends = true;
       if (item.type === "queued" && item.text) if (item.out) leaves(item.text); else waits.push(item.text);
       if (item.type === "failed") { const asked = open.get(item.what) ?? [...open.values()].at(-1); if (asked) asked.failed = true; continue; }
-      if (item.type === "activity" || item.type === "over" || item.type === "asked" || item.type === "edited" || item.type === "ended" || item.type === "wakes" || item.type === "schedule" || item.type === "queued" || item.type === "began" || item.type === "tasks" || item.type === "plan" || item.type === "step" || item.type === "goal") continue;
+      if (item.type === "activity" || item.type === "over" || item.type === "asked" || item.type === "edited" || item.type === "ended" || item.type === "wakes" || item.type === "schedule" || item.type === "queued" || item.type === "began" || item.type === "tasks" || item.type === "own" || item.type === "listed" || item.type === "plan" || item.type === "step" || item.type === "goal") continue;
       // its place is there before its words are
       if (item.type === "text" && !item.text.trim() && !item.pictures) continue;
       if (item.type === "answer") {
@@ -408,7 +417,13 @@ function goesBack({ work, ran }: Followed, here: Place | null): void {
 const FOLLOWED = 200;
 /** What a record tells from where its last turn began, if that is not too far back. `far`: whoever follows it reads all of it, a piece at a time. */
 async function started(linesIn: (from: number, to: number) => Promise<readonly Line[]>, size: number, tell: (line: Json) => Told[], steers: boolean, far: boolean): Promise<Followed> {
-  if (far) { const end = Math.max(0, size - LONG); return { work: new Work(end === 0, steers), end, size, far, ran: new Map() }; }
+  /** `whole`: it is told all from the first line on. Whoever begins further down has to know as well whose record it is. */
+  const begin = async (whole: boolean): Promise<Work> => {
+    const work = new Work(whole, steers), [first] = whole ? [] : await linesIn(0, Math.min(size, WINDOW / 16));
+    for (const item of first ? tell(first.value) : []) if (item.type === "own") work.take(item);
+    return work;
+  };
+  if (far) { const end = Math.max(0, size - LONG); return { work: await begin(end === 0), end, size, far, ran: new Map() }; }
   let told: Told[] = [], end: number | undefined, start = size;
   for (let window = WINDOW, to = size; start > Math.max(0, size - LONG) && !begunIn(told, steers); window = Math.min(window * 4, WIDE)) {
     start = Math.max(0, start - window);
@@ -418,7 +433,7 @@ async function started(linesIn: (from: number, to: number) => Promise<readonly L
     // the line in whose midst this began comes whole with the next ones
     to = lines[0]?.at ?? to;
   }
-  const work = new Work(start === 0, steers);
+  const work = await begin(start === 0);
   for (const item of told) work.take(item);
   return { work, end: end ?? start, size, far, ran: new Map() };
 }

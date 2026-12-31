@@ -1,11 +1,11 @@
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Records, Running } from "../agent.ts";
 import type { Runs } from "../../wire/v1.ts";
-import { homedir, homeIn, toldTo } from "../homes.ts";
+import { homedir } from "../homes.ts";
 import { type Json, jsonlRecords, endedOf, type NoteKind, patched, picturesOf, planOf, shortenedBy, type Told } from "../jsonl.ts";
 import { modelOf } from "./models.ts";
+import { placeOf } from "./store.ts";
 
 /** A file's folder is named after the one pi ran in, `/` as `-`: whole in pi's own, from the home folder on in omp's. */
 const inFolder = (name: string, folder: string): boolean =>
@@ -170,13 +170,4 @@ export const piRecords = (home: string, own: (line: Json) => Told[] = tell, stor
   },
 });
 
-/** Pi goes by the folder that it was given, which may begin with `~` or be an address as a browser has one. */
-export const records = piRecords(".pi", tell, async ({ folder, processes: [front] }) => {
-  const told = await toldTo(front), home = homeIn(told), sessions = told("PI_CODING_AGENT_SESSION_DIR");
-  const at = (given: string): string => {
-    let path = given.replace(/^~(?=[\\/]|$)/, () => home);
-    if (/^file:\/\//.test(path)) try { path = fileURLToPath(path); } catch { /* Pi starts with no address of another PC */ }
-    return resolve(folder, path);
-  };
-  return sessions ? at(sessions) : join(at(told("PI_CODING_AGENT_DIR") || join(home, ".pi", "agent")), "sessions");
-});
+export const records = piRecords(".pi", tell, async (running) => (await placeOf(running)).sessions);

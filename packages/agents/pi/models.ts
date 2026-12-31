@@ -17,7 +17,12 @@ export function withFooter(recorded: Runs, provider: string | undefined, id: str
 
 /** In so many lines at the end stands what it says of itself, with those of its extensions. */
 const FOOT = 6;
-const SIZES: Readonly<Record<string, number>> = { "": 1, k: 1e3, M: 1e6 };
+const SIZES: Readonly<Record<string, number>> = { "": 1, K: 1e3, M: 1e6, B: 1e9 };
+/** How full a conversation is that has so many percent of a window of `128k`, `1.5M` or, in OmO and omp, `128K`; null where one of the two is not known. */
+export function fullOf(percent: string | undefined, window = ""): Runs["context"] {
+  const size = Math.round(parseFloat(window) * SIZES[window.replace(/[\d.]+/, "").toUpperCase()]!);
+  return percent !== undefined && size > 0 ? { used: Math.round(Number(percent) / 100 * size), window: size } : null;
+}
 /**
  * Its record says the model and the effort, but only once there is an answer. Under its box stands `1.0%/200k (auto)`, with a `?`
  * for what is used until it knows that, and `(stub) stub-large • medium`, or without whom it is from; a model that does not
@@ -25,9 +30,8 @@ const SIZES: Readonly<Record<string, number>> = { "": 1, k: 1e3, M: 1e6 };
  */
 export function runs(screen: Screen, recorded: Runs | null): Runs {
   const foot = Bun.stripANSI(screen).trimEnd().split("\n").slice(-FOOT).join("\n");
-  const [, used = "?", window, unit = ""] = [...foot.matchAll(/^(?:.* )?([\d.]+%|\?)\/([\d.]+)([kM]?)(?: |$)/gm)].at(-1) ?? [], size = Number(window) * SIZES[unit]!;
   // what cannot be read any more is not what it was
-  const context = used === "?" || !(size > 0) ? null : { used: Math.round(parseFloat(used) / 100 * size), window: size };
+  const [, used, window] = [...foot.matchAll(/^(?:.* )?(?:([\d.]+)%|\?)\/([\d.]+[kM]?)(?: |$)/gm)].at(-1) ?? [], context = fullOf(used, window);
   const [, provider, id, level] = [...foot.matchAll(/^(?:.* )?(?:[\d.]+%|\?)\/[\d.]+[kM]? .* {2,}(?:\(([^() ]+)\) )?(\S+)(?: • (?:thinking )?(off|minimal|low|medium|high|xhigh|max))?\s*$/gm)].at(-1) ?? [];
   return { ...id && recorded ? withFooter(recorded, provider, id, level) : recorded, context };
 }

@@ -13,7 +13,7 @@ export const zh: Words = {
   pages: "Artifact", pagesOf: (n) => `${n} 个 Artifact`,
   sides: "旁支对话", sidesOf: (n) => `${n} 个旁支对话`, followUps: (n) => `${n} 个追问`, sideIs: { running: "回答中", cancelled: "已取消", interrupted: "已中断", error: "失败" }, sidesLeft: "部分旁支对话未显示。终端中可查看全部。",
   plan: "计划", behind: "后台任务", planAndBehind: "计划和后台任务", doneOf: (done, all) => `已完成 ${done}/${all}`, run: (n) => `${n} 个后台任务`,
-  noneRuns: "当前没有正在运行的任务", ended: (n) => `最近结束 ${n} 个`, states: { runs: "运行中", now: "进行中", open: "等待中", done: "完成", failed: "失败", cancelled: "已取消", lost: "已丢失", unknown: "状态未知" },
+  noneRuns: "当前没有正在运行的任务", ended: (n) => `最近结束 ${n} 个`, states: { runs: "运行中", now: "进行中", open: "等待中", done: "完成", failed: "失败", cancelled: "已取消", lost: "已丢失", unknown: "状态未知", over: "已结束" },
   goal: "目标", goalIs: { active: "进行中", paused: "已暂停", blocked: "受阻", limited: "已达上限", done: "已达成", unknown: "状态未知" }, kinds: { helper: "助手", command: "命令", monitor: "监视", workflow: "工作流" }, tokens: (n) => `${n} Token`,
   worked: (time, whole) => whole ? `已工作 ${time}` : `至少工作 ${time}`, transcript: (size) => `记录 ${size}`,
   handed: "委派的任务", handedMany: (open, over) => [open > 0 && `委派 ${open} 个`, over > 0 && `已结束 ${over} 个`].filter(Boolean).join("，"), handedTo: (agent) => `委派给 ${agent}`, handedBy: (agent) => `来自 ${agent} 的任务`, anAgent: "Agent",

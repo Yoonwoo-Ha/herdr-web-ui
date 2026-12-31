@@ -2,8 +2,9 @@ import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Command, Running } from "../agent.ts";
 import { json, listed, own } from "../commands.ts";
-import { homedir, locate, settingsOf } from "../homes.ts";
+import { locate } from "../homes.ts";
 import { skillsOf } from "../pi/commands.ts";
+import { placeOf } from "./store.ts";
 
 const OWN = {
   account: "Manage the accounts of any provider", btw: "Ask something aside while it works", clone: "Go on with a copy of the conversation", compact: "Summarize the conversation to free context", computer: "Turn the use of the computer on or off",
@@ -31,8 +32,8 @@ async function brought(folder: string, processes: Running["processes"]): Promise
 }
 
 /** Those that somebody turned off, by their folder: in their own settings, and in those of the folder and of each above it, by the profile it runs with as well. */
-async function turnedOff(folder: string, processes: Running["processes"]): Promise<Set<string>> {
-  const home = homedir(), real = (path: string): Promise<string> => realpath(path).catch(() => path), top = await real(home), files: string[] = [];
+async function turnedOff(folder: string, { home, told }: Awaited<ReturnType<typeof placeOf>>): Promise<Set<string>> {
+  const real = (path: string): Promise<string> => realpath(path).catch(() => path), top = await real(home), files: string[] = [];
   const there = (path: string): Promise<"link" | "file" | null> => lstat(path).then((is) => is.isSymbolicLink() ? "link" : "file", () => null);
   // a link may lead into the person's folder: what lies above that is nobody's project
   for (let at = resolve(folder); at !== home && await real(at) !== top; at = dirname(at)) {
@@ -41,8 +42,7 @@ async function turnedOff(folder: string, processes: Running["processes"]): Promi
     if (await there(own) === "file") files.push(join(own, await there(join(own, "omo.jsonc")) === "file" ? "omo.jsonc" : "omo.json"));
     if (at === dirname(at)) break;
   }
-  const given = (await Promise.all(processes.map(({ pid, argv }) => settingsOf(pid, argv)))).find((one) => one), told = (name: string): string => given?.(name) || "";
-  const profile = told("OMO_PROFILE") || told("OCX_PROFILE") || /(?:^|[\\/])profiles[\\/]([^\\/]+)[\\/]*$/.exec(told("OPENCODE_CONFIG_DIR"))?.[1];
+  const profile = told("OMO_PROFILE") || told("OCX_PROFILE") || /(?:^|[\\/])profiles[\\/]([^\\/]+)[\\/]*$/.exec(told("OPENCODE_CONFIG_DIR") ?? "")?.[1];
   const linked = await Promise.all(files.map(async (file) => await there(file) === "file" ? json(file) : {})), mine = join(home, ".omo", "omo.jsonc");
   const all = [await json(await stat(mine).then(() => true, () => false) ? mine : join(home, ".omo", "omo.json")), ...linked], of = (settings: unknown, name: string): object => Object((settings as Record<string, unknown>)[name]) as object;
   return new Set(all.flatMap((settings) => [settings, ...profile ? [of(of(settings, "profiles"), profile)] : []]).flatMap((one) => [one, of(one, "[native]"), of(one, "[senpi]")])
@@ -51,6 +51,6 @@ async function turnedOff(folder: string, processes: Running["processes"]): Promi
 
 /** Its own, those of the person, and those that come with it. */
 export async function commands(folder: string, processes: Running["processes"] = []): Promise<Command[]> {
-  const [root, off] = await Promise.all([brought(folder, processes), turnedOff(folder, processes)]);
-  return listed(own(OWN), await skillsOf([join(process.env["PI_CODING_AGENT_DIR"] || join(homedir(), ".omo", "agent"), "skills"), join(homedir(), ".agents", "skills")]), root ? await skillsOf([root], (at) => off.has(basename(at))) : []);
+  const place = await placeOf({ folder, processes }), [root, off] = await Promise.all([brought(folder, processes), turnedOff(folder, place)]);
+  return listed(own(OWN), await skillsOf([place.agent, join(place.home, ".agents")].map((at) => join(at, "skills"))), root ? await skillsOf([root], (at) => off.has(basename(at))) : []);
 }

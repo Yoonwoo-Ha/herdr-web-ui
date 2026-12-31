@@ -65,7 +65,7 @@ function Strip({ pcs, stand, read, chosen, open, plus, unfold, peeks }: StripPro
   const find = (): void => { flushSync(unfold); press("search"); };
   useKey("search", peeks ? undefined : find);
   const line = <hr className="my-1 h-px w-5 flex-none border-0 bg-hair" />;
-  const groups = stripPcs(pcs), many = groups.length > 1 || (groups[0] !== undefined && groups[0].pc.id !== null);
+  const groups = stripPcs(pcs, chosen), many = groups.length > 1 || (groups[0] !== undefined && groups[0].pc.id !== null);
   return (
     <nav className="box-content flex w-13 flex-none flex-col items-center gap-1 border-r border-hair bg-chrome pt-[calc(.5rem+var(--top))] pb-2 pl-safe touch:w-15" aria-label={t.workspaces}>
       {open}

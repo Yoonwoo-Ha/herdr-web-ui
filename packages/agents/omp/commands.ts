@@ -2,7 +2,7 @@ import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Command, Running } from "../agent.ts";
 import { folders, inside, json, listed, own, text, upwards, yaml } from "../commands.ts";
-import { homedir, settingsOf } from "../homes.ts";
+import { placeOf } from "./store.ts";
 
 const OWN = {
   "add-dir": "Add a folder to this session", advisor: "Have a second model look at each turn", browser: "Show or hide the browser it uses", btw: "Ask something aside while it works", compact: "Summarize the conversation to free context",
@@ -105,17 +105,15 @@ const OTHERS = new Set(["codex", "claude", "claude-plugins", "opencode"]);
 
 /** Its own, and the skills, command files and prompts that it finds as its settings have it: in its own folders, in those of other programs, and in plugins. */
 export async function commands(folder: string, processes: Running["processes"] = []): Promise<Command[]> {
-  const person = homedir(), given = (await Promise.all(processes.map(({ pid, argv }) => settingsOf(pid, argv)))).find((one) => one), told = (name: string): string => (given ? given(name) : process.env[name]) || "";
-  const expand = (path: string): string => resolve(folder, path.replace(/^~(?=\/|$)/, () => person)), root = join(person, told("PI_CONFIG_DIR") || ".omp");
-  const first = (await yaml(join(root, "agent", "config.yml")))["profile"], profile = told("OMP_PROFILE") || told("PI_PROFILE") || (typeof first === "string" ? first : "");
-  const agent = profile !== "default" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(profile) ? join(root, "profiles", profile, "agent") : told("PI_CODING_AGENT_DIR") ? expand(told("PI_CODING_AGENT_DIR")) : join(root, "agent");
-  const [theirs, ours, project] = await Promise.all([yaml(join(agent, "config.yml")), yaml(join(folder, ".omp", "config.yml")), upwards(folder)]);
+  const { told, home: person, root, agent } = await placeOf({ folder, processes }, async (root) => { const { profile } = await yaml(join(root, "agent", "config.yml")); return typeof profile === "string" ? profile : undefined; });
+  const expand = (path: string): string => resolve(folder, path.replace(/^~(?=\/|$)/, () => person));
+  const [theirs, ours, project] = await Promise.all([yaml(join(agent, "config.yml")), yaml(join(folder, ".omp", "config.yml")), upwards(folder, person)]);
   const said = { ...object(theirs["skills"]), ...object(ours["skills"]) }, files = { ...object(theirs["commands"]), ...object(ours["commands"]) }, either = (key: string): string[] => strings(Array.isArray(ours[key]) ? ours[key] : theirs[key]);
 
   const user = (at: string, of: string): Place => ({ at, level: "User", of }), near = (at: string, of: string): Place => ({ at, level: "Project", of }), above = (dir: string, of: string): Place[] => project.map((at) => near(join(at, dir), of));
   // the person's folder is a project as well where somebody works in it, outside of any other
   const top = project.at(-1), last = top === undefined ? person : await isThere(join(top, ".git")) ? null : dirname(top), all = last === person ? [...project, person] : project;
-  const mine = user(agent, "native"), here = near(join(folder, ".omp"), "native"), claudes = told("CLAUDE_CONFIG_DIR") ? expand(told("CLAUDE_CONFIG_DIR")) : join(person, ".claude");
+  const mine = user(agent, "native"), here = near(join(folder, ".omp"), "native"), claudes = expand(told("CLAUDE_CONFIG_DIR") || join(person, ".claude"));
   const agents = [...project.flatMap((at) => [near(join(at, ".agent"), "agents"), near(join(at, ".agents"), "agents")]), user(join(person, ".agent"), "agents"), user(join(person, ".agents"), "agents")];
   const codex = [user(join(person, ".codex"), "codex"), near(join(folder, ".codex"), "codex")], opencode = [user(join(person, ".config", "opencode"), "opencode"), near(join(folder, ".opencode"), "opencode")], github = near(join(folder, ".github"), "github");
 
