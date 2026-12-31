@@ -97,6 +97,10 @@ GitHub, Google, Apple 중 하나로 Ovis 계정에 로그인하세요(처음 로
 
 [herdr](https://github.com/herdrdev/herdr) 위에서 만들었고, [chatmux](https://github.com/devswha/chatmux)에서 영감을 받았으며, [libghostty](https://github.com/ghostty-org/ghostty), [React](https://react.dev), [Bun](https://bun.sh), [Lucide](https://lucide.dev)를 사용합니다. 기여해 주신 모든 분께 감사드립니다. 특히 [@Yoonwoo-Ha](https://github.com/Yoonwoo-Ha)님께 감사드립니다. 아이콘과 홈페이지 디자인을 도와주신 [@sanguneo](https://github.com/sanguneo)님께도 감사드립니다.
 
+## 코드 서명 정책 (Code signing policy)
+
+[SignPath.io](https://about.signpath.io)의 무료 코드 서명과 [SignPath Foundation](https://signpath.org)의 인증서를 신청하고 있으며, Windows 프로그램에는 아직 서명이 없습니다. 무엇에 서명하고 누가 승인하는지, Ovis가 무엇을 보내는지는 [정책](docs/code-signing.md)에 있습니다.
+
 ## 라이선스
 
 [MIT](LICENSE). Copyright © 2026 devswha.

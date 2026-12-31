@@ -93,6 +93,10 @@ Sign in to your Ovis account with GitHub, Google or Apple (your first sign-in ma
 
 Built on [herdr](https://github.com/herdrdev/herdr), with inspiration from [chatmux](https://github.com/devswha/chatmux), and powered by [libghostty](https://github.com/ghostty-org/ghostty), [React](https://react.dev), [Bun](https://bun.sh) and [Lucide](https://lucide.dev). Thanks to everyone who has contributed, including [@Yoonwoo-Ha](https://github.com/Yoonwoo-Ha), and to [@sanguneo](https://github.com/sanguneo), who helped design the icon and the website.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Ovis is applying for it, so the Windows programs are not signed yet. [The policy](docs/code-signing.md) says what is signed, who approves it and what Ovis sends.
+
 ## License
 
 [MIT](LICENSE). Copyright © 2026 devswha.

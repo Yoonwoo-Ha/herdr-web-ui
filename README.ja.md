@@ -97,6 +97,10 @@ GitHub、Google、Apple のいずれかで Ovis アカウントにサインイ�
 
 [herdr](https://github.com/herdrdev/herdr) を基盤とし、[chatmux](https://github.com/devswha/chatmux) から着想を得て、[libghostty](https://github.com/ghostty-org/ghostty)、[React](https://react.dev)、[Bun](https://bun.sh)、[Lucide](https://lucide.dev) を使用しています。[@Yoonwoo-Ha](https://github.com/Yoonwoo-Ha) をはじめ、貢献してくださったすべての方に感謝します。アイコンとウェブサイトのデザインを手伝ってくださった [@sanguneo](https://github.com/sanguneo) にも感謝します。
 
+## コード署名ポリシー (Code signing policy)
+
+[SignPath.io](https://about.signpath.io) の無料コード署名と [SignPath Foundation](https://signpath.org) の証明書を申請中で、Windows 用プログラムにはまだ署名がありません。署名の対象、承認する人、Ovis が送信する内容は[ポリシー](docs/code-signing.md)にあります。
+
 ## ライセンス
 
 [MIT](LICENSE). Copyright © 2026 devswha.

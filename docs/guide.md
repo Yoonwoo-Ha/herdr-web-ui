@@ -153,6 +153,8 @@ Its PID and log live under `HERDR_PLUGIN_STATE_DIR`. For persistent settings (se
 
 ### Uninstall
 
+This takes off an install on herdr. For one on herdr-core, with no herdr, follow [INSTALL.md](../INSTALL.md#uninstall).
+
 On Windows the actions end in `-windows` (`devswha.ovis.stop-windows`). Where `install.ps1` set herdr to start at your sign-in, remove that too, only when it is the installer's (the Ovis app's **Remove** takes away its own); herdr keeps running: `$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; if ("$((Get-ItemProperty $run -Name Ovis -ErrorAction SilentlyContinue).Ovis)" -like '*\ovis\start-herdr.ps1"') { Remove-ItemProperty $run -Name Ovis }`.
 
 ```bash

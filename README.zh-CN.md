@@ -97,6 +97,10 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 
 本项目基于 [herdr](https://github.com/herdrdev/herdr) 构建，灵感来自 [chatmux](https://github.com/devswha/chatmux)，并使用了 [libghostty](https://github.com/ghostty-org/ghostty)、[React](https://react.dev)、[Bun](https://bun.sh) 和 [Lucide](https://lucide.dev)。感谢所有贡献者，包括 [@Yoonwoo-Ha](https://github.com/Yoonwoo-Ha)，也感谢帮助设计图标和网站的 [@sanguneo](https://github.com/sanguneo)。
 
+## 代码签名政策 (Code signing policy)
+
+正在申请由 [SignPath.io](https://about.signpath.io) 提供的免费代码签名和 [SignPath Foundation](https://signpath.org) 的证书，Windows 程序目前尚未签名。签名哪些程序、由谁批准、Ovis 会发送什么，见[政策](docs/code-signing.md)。
+
 ## 许可证
 
 [MIT](LICENSE). Copyright © 2026 devswha.
