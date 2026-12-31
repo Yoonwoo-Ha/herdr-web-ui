@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { check, DEPLOYED_FILE, gatesAt, WORKER_SOURCES, workerFingerprint, workerProblems } from "./release-guards.ts";
+import { check, DEPLOYED_FILE, gatesAt, siteFileProblems, WORKER_SOURCES, workerFingerprint, workerProblems } from "./release-guards.ts";
 import { ARTIFACT_KINDS, gateProblems, GATES_FILE, readArtifactKinds, readGates, treeGateProblems } from "./release-gates.ts";
 
 const made: string[] = [];
@@ -38,6 +38,24 @@ describe("workerProblems", () => {
     expect(workerFingerprint([answers("./old/"), "s"])).not.toBe(workerFingerprint([answers("./new/"), "s"]));
     // a package import is code, not a place: it is kept as written
     expect(workerFingerprint([worker("../packages/protocol/").replace('"../packages/protocol/telemetry.ts"', '"telemetry.ts"'), "export const schema = 1;"])).not.toBe(before);
+  });
+});
+
+describe("siteFileProblems", () => {
+  const link = (name: string) => `/${name} https://github.com/ovis-sh/ovis/releases/latest/download/${name} 302\n`;
+  const tree = (redirects: string | null) => (path: string) =>
+    ({ "ovis-site/_redirects": redirects, ".github/workflows/release.yml": "server_files=(ovis-server-linux-x64 ovis-server-windows-x64.exe)" })[path] ?? null;
+
+  it("refuses a release without a file that ovis.sh hands out of the latest one, naming each once", () => {
+    const [problem, ...rest] = siteFileProblems(tree(link("Ovis-mac-arm64.dmg") + link("ovis-server-linux-x64") + link("Ovis-win-x64.exe") + "/Ovis.exe https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-win-x64.exe 302\n"));
+    expect(rest).toEqual([]);
+    expect(problem).toContain("hands out Ovis-mac-arm64.dmg, Ovis-win-x64.exe of");
+  });
+
+  it("passes a site that hands out only what the release attaches, a page, or nothing", () => {
+    expect(siteFileProblems(tree(link("ovis-server-windows-x64.exe")))).toEqual([]);
+    expect(siteFileProblems(tree("/Ovis-mac-arm64.dmg / 302\n"))).toEqual([]);
+    expect(siteFileProblems(tree(null))).toEqual([]);
   });
 });
 

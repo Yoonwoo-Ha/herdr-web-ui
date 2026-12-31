@@ -64,6 +64,17 @@ export function metadataProblems(read: (path: string) => string, version: string
   }
 }
 
+/**
+ * The files of GitHub's latest release that ovis.sh hands out (ovis-site/_redirects) and that release.yml attaches to no
+ * release. A release becomes the latest as it is published, and from then on such a link ends in a 404.
+ */
+export function siteFileProblems(read: (path: string) => string | null): string[] {
+  const attached = read(".github/workflows/release.yml") ?? "";
+  const linked = [...(read("ovis-site/_redirects") ?? "").matchAll(/\/releases\/latest\/download\/([\w.-]+)/g)].map(([, name]) => name!);
+  const missing = [...new Set(linked)].filter((name) => !attached.includes(name));
+  return missing.length ? [`ovis-site/_redirects hands out ${missing.join(", ")} of GitHub's latest release, which this release becomes, and .github/workflows/release.yml attaches no such file. Take them off the site first: #8916 does so for the desktop app.`] : [];
+}
+
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
   const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stderr: "pipe" });
   return { ok: result.exitCode === 0, out: result.stdout.toString() };
@@ -140,6 +151,7 @@ export function check(cwd: string, publishing: boolean, base?: string, tagSource
       ...metadataProblems(read, version),
       ...workerProblems(workerFingerprint(WORKER_SOURCES.map(read)), deployed),
       ...gateProblems(readOrNull, existsSync(join(cwd, GATES_FILE)) ? readGates(read(GATES_FILE)) : publishing ? missingGates() : []),
+      ...(publishing ? siteFileProblems(readOrNull) : []),
     ],
   };
 }
