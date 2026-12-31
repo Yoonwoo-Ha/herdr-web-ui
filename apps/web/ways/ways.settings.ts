@@ -218,8 +218,9 @@ export const SETTINGS_WAYS: Ways = {
     pc.put({ ...pc.entities.get("pc") as Pc });
     await leaves(page, pc);
     equal(settingsTold().length, 1);
-    pc.put({ ...pc.entities.get("pc") as Pc, settings: { theme: "light" } });
-    await see(page.locator("html[data-theme=light]"));
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: { theme: "dark" } });
+    // a page is light by itself here, and would not show that it has heard of that
+    await see(page.locator("html[data-theme=dark]"));
     await leaves(page, pc);
     equal(settingsTold().length, 2);
     // a shortcut, a field however much is written in it, a menu of a row and what is chosen there
