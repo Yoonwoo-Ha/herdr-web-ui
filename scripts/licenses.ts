@@ -23,8 +23,8 @@ export interface Tree {
   notices: string;
 }
 
-/** The manifests whose installs ship: the web and server root and the mobile shell. */
-export const MANIFESTS = ["package.json", "apps/mobile/package.json"];
+/** The manifests whose installs ship: the web and server root, the mobile shell and the desktop app. */
+export const MANIFESTS = ["package.json", "apps/mobile/package.json", "apps/desktop/package.json"];
 
 /** Every package under the node_modules folders given, read from its package.json; one row per name and version. */
 export function installedPackages(roots: readonly string[]): Installed[] {

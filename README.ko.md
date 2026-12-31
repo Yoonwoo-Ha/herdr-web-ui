@@ -37,6 +37,8 @@ Ovis는 에이전트가 돌아가는 바로 그 컴퓨터에서 실행되고, �
 
 ## 설치
 
+**앱으로:** [Apple Silicon Mac](https://ovis.sh/Ovis-mac-arm64.dmg), [Intel Mac](https://ovis.sh/Ovis-mac-x64.dmg), [Windows](https://ovis.sh/Ovis-win-x64.exe), Linux([.deb](https://ovis.sh/Ovis-linux-x64.deb), [AppImage](https://ovis.sh/Ovis-linux-x64.AppImage))용을 내려받아 열고 **이 컴퓨터**를 고르세요. Ovis를 알아서 준비하고, 트레이에서 바로 에이전트에게 답할 수 있습니다. 이미 Ovis가 설치된 PC에서는 그 Ovis를 엽니다. [데스크톱 앱 →](docs/guide.md#the-desktop-app)
+
 **터미널에서,** 세 단계로:
 
 1. **설치:** Linux나 macOS에서는 `curl -fsSL https://ovis.sh/install.sh | sh`, Windows에서는 PowerShell에서 `irm https://ovis.sh/install.ps1 | iex`.

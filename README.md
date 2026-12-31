@@ -35,6 +35,8 @@ Ovis runs on the computer where your agents work, and your phone or any browser 
 
 ## Install
 
+**With the app:** download it for [Mac with Apple silicon](https://ovis.sh/Ovis-mac-arm64.dmg), [Mac with Intel](https://ovis.sh/Ovis-mac-x64.dmg), [Windows](https://ovis.sh/Ovis-win-x64.exe) or Linux ([.deb](https://ovis.sh/Ovis-linux-x64.deb), [AppImage](https://ovis.sh/Ovis-linux-x64.AppImage)), open it and choose **This computer**. It sets Ovis up, and answers your agents from the tray. Where Ovis is installed already, it opens that one. [The desktop app →](docs/guide.md#the-desktop-app)
+
 **In a terminal,** in three steps:
 
 1. **Install:** `curl -fsSL https://ovis.sh/install.sh | sh` on Linux or macOS, or `irm https://ovis.sh/install.ps1 | iex` in PowerShell on Windows.

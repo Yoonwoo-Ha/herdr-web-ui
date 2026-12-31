@@ -3,6 +3,7 @@
     "packages/protocol"
   ],
   "bundled": [
+    "apps/desktop",
     "apps/mobile"
   ],
   "leaves": [
@@ -13,6 +14,15 @@
     "apps/cli": {
       "apps/host": [
         "**"
+      ]
+    },
+    "apps/desktop": {
+      "apps/cli": [
+        "setup.ts",
+        "setup/**"
+      ],
+      "apps/host": [
+        "herdr-core/install.ts"
       ]
     }
   },

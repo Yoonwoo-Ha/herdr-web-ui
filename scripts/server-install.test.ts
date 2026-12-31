@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DIST_ARCHIVE, generateKeyPair, MANIFEST, releaseFile, PTY_ASSETS, ptyFile, SERVER_PLATFORMS, signManifest, writeManifest } from "./server-manifest.ts";
 import { download, installServer, NoBinaryRelease, releasesBase, verifiedInstall } from "./server-install.ts";
+import { tarProgram } from "./server-release-files.ts";
 import { release, SOURCES as sources } from "./server-release.test-helpers.ts";
 
 /**
@@ -22,6 +23,14 @@ const scratch = (): string => {
 };
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const PLATFORM = "linux-x64";
+
+it("unpacks with the tar of Windows itself, whatever comes first on the PATH, and with the one on the PATH elsewhere", () => {
+  const root = scratch(), own = join(root, "System32", "tar.exe");
+  expect(tarProgram("win32", root)).toBe("tar");
+  mkdirSync(join(root, "System32"));
+  writeFileSync(own, "");
+  expect([tarProgram("win32", root), tarProgram("linux", root), tarProgram("darwin", root)]).toEqual([own, "tar", "tar"]);
+});
 
 function oldShape(base: string, version: string, privateKeyPem: string, edit: (manifest: Record<string, unknown>) => void = () => {}): string {
   const dir = join(base, `v${version}`);

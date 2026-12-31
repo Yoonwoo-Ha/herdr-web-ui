@@ -12,6 +12,7 @@ import { Drafts } from "./drafts.ts";
 import { cameAlone, drawn, go, isLeaving, isShown, lead, led, meant, onNavigate, placeNow, removed } from "./go.ts";
 import "./app-offer.ts";
 import { ON_HOME } from "./home.ts";
+import { desktop, inTray } from "./desktop.ts";
 import { Broke, Held, useBroken } from "./held.tsx";
 import { arrive, isHere, tellHere } from "./here.ts";
 import { takeKey } from "./key.ts";
@@ -366,6 +367,7 @@ async function start(): Promise<void> {
   } };
   meant.now = (path, ws) => { lead(path, ws); };
   navigator.serviceWorker?.addEventListener("message", ({ data }: MessageEvent<{ open?: string }>) => { if (data.open) void tapped(); toAlert(data.open); });
+  if (SERVED) desktop?.onOpen(toAlert);
   // and a phone app that shows this page says it so, as it does to today's. Whoever hands in the way hears it themselves
   const select = (event: Event): void => {
     const { type, pane_id: pane, machine_id: pc, workspace_id: ws } = ((event as MessageEvent<{ type?: string; pane_id?: string; machine_id?: string; workspace_id?: string } | null>).data ?? {});
@@ -433,7 +435,8 @@ async function start(): Promise<void> {
     // the icon of the installed app says the same. Other windows write it too: one that has no list yet does not
     if (waiting !== onIcon && (now || onIcon !== undefined)) {
       onIcon = waiting;
-      void (waiting > 0 ? navigator.setAppBadge?.(waiting) : navigator.clearAppBadge?.())?.catch(() => {});
+      // the desktop app hears it from the small window of its tray, where the PC of this page has handed that out
+      if (desktop) { if (!SERVED) desktop.tell(waiting); } else void (waiting > 0 ? navigator.setAppBadge?.(waiting) : navigator.clearAppBadge?.())?.catch(() => {});
     }
   });
   shows?.(all.views());
@@ -465,6 +468,8 @@ async function start(): Promise<void> {
   const look = (): void => { if (alertsNow() === "page") Promise.all([import("./alone.ts"), useNews.get()]).then(([{ begin }, news]) => { begin(news, all); }).catch(warn); };
   for (const type of ["storage", TURNED]) window.addEventListener(type, look);
   look();
+  // in the desktop app its tray does, where the PC of this page has handed that out, and else its one large window
+  if (desktop?.window === "main" && !SERVED) Promise.all([import("./app-alerts.ts"), useNews.get()]).then(([{ bringByApp }, news]) => { bringByApp(news, all, desktop!); }).catch(warn);
   // the bell is not to say that they come where the last one was refused
   const ask = (): void => { if (SERVED && !document.hidden) alertTrouble().catch(warn); };
   // where the PC did not hand out this page, whoever did looks after them once somebody has seen what they came for
@@ -479,12 +484,18 @@ const at = screenAt(location.href).slice(HOME.length), opened = match("/pane/:pa
 if (opened) askAhead(opened["pc"]!, opened["pane"]!);
 /** Opened at the settings: they come first, and all that lies under them after. */
 const settingsFirst = /^\/settings(?:\/|$)/.test(at) && !leaving ? firstThat() : undefined;
-/** What draws the chat or the terminal that was opened has the line to itself, for so long at most: all that nobody waits for comes after it, and never on a page that begins nothing (arrival.ts). */
-const first = leaving ? new Promise<never>(() => {}) : learned.then(() => {
+/** What draws the chat or the terminal that was opened has the line to itself, for so long at most: all that nobody waits for comes after it, and never on a page that begins nothing (arrival.ts) or little. */
+const first = leaving || inTray ? new Promise<never>(() => {}) : learned.then(() => {
   const drawn = opened ? useChat.get() : match("/pane/:pane/terminal", at) && useTerminal.get().then(({ engine }) => engine);
   return drawn ? Promise.race([drawn.catch(() => {}), wait(10_000)]) : settingsFirst?.stood;
 });
-if (!leaving) start().catch(async (error: unknown) => { console.error(error); await learned; root.render(<Broke as="page" error={error} />); });
+const begin = async (): Promise<void> => {
+  if (!desktop?.tray) return start();
+  document.documentElement.lang = language;
+  const [{ begin }] = await Promise.all([import("./tray-window.tsx"), learned, followTheme()]);
+  await begin(root, desktop, desktop.tray);
+};
+if (!leaving) begin().catch(async (error: unknown) => { console.error(error); await learned; root.render(<Broke as="page" error={error} />); });
 /** What the settings need as well comes beside them. */
 const beside = settingsFirst ? learned : first;
 // they come beside a chat. Until they are here, or without a connection, the browser draws them with the device's own
@@ -503,7 +514,7 @@ void first.then(async () => {
   for (const part of [useNote, useListMenu, useSpaces, useUsage, usePaneMenu, useArrange, useBroken, useBoxes, useNotice, useMarks]) await part.get().catch(part.want);
 });
 // it keeps this page for a time without a connection, but none that broke; after the fonts, lest they share a slow line
-if (import.meta.env.PROD && SERVED && !leaving && "serviceWorker" in navigator) void worker().then(async ({ active }) => {
+if (import.meta.env.PROD && SERVED && !leaving && !inTray && "serviceWorker" in navigator) void worker().then(async ({ active }) => {
   await standing; await first;
   // one frame lets the drawn screen begin its font files before fonts.ready settles; a hanging sheet does not hold caching for ever
   await Promise.race([typed.then<unknown>(() => document.hidden || new Promise<number>(requestAnimationFrame)).then(() => { void document.body.offsetWidth; return document.fonts.ready; }), wait(10_000)]);

@@ -29,7 +29,7 @@ export const asksMenu = ({ button, ctrlKey }: { button: number; ctrlKey: boolean
 const NAMES: Readonly<Record<string, string>> = MAC ? { ctrl: "⌃", alt: "⌥", shift: "⇧", meta: "⌘" } : { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Meta" };
 
 /** On a Mac a browser takes ⇧⌘[ and ⇧⌘] for its own tabs before the page hears of them; its own app has none. */
-const APP = /\bOvisMac\//.test(navigator.userAgent), TABS = MAC && !APP;
+const APP = /\bOvis(?:Mac|App)\//.test(navigator.userAgent), TABS = MAC && !APP;
 /** What `wanted` is all of, as the old client keeps a key somebody chose: `k` goes with Ctrl or ⌘ and Shift, `ctrl+alt+k` is all of it. */
 export const whole = (wanted: string): string => wanted.includes("+") ? wanted : `${MAC ? "shift+meta" : "ctrl+shift"}+${wanted}`;
 /** The key it has where nobody chose one. */

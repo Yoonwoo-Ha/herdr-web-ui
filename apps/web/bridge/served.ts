@@ -1,5 +1,6 @@
 import type { Handed, Way } from "../client/way.ts";
 import type { Pc } from "../../../packages/wire/v1.ts";
+import { appAlerts, desktopApp } from "./desktop.ts";
 import type { PhonePcs } from "./pcs.ts";
 import { ITSELF, looks, says, Shown, until } from "./shown.ts";
 import { alertSwitch } from "./switch.ts";
@@ -50,6 +51,8 @@ const bring = async (): Promise<NonNullable<typeof far>> => {
 const inApp = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() === true, onHome = (navigator as { standalone?: boolean }).standalone === true, linksSave = !inApp && !onHome;
 if (onHome) import("./safari.ts").then(({ linksToSafari }) => { linksToSafari(); }).catch(failed);
 const app = inApp ? import("./app.ts") : undefined;
+/** The desktop app, and whether this is the small window of its tray: that is for the page's PC and those behind it, and takes no place at another one from the large window. */
+const desktop = desktopApp(), inTray = desktop?.tray !== undefined;
 app?.then(({ lookAfterAlerts, startsAnew, useAppsClipboard }) => { startsAnew(); useAppsClipboard(); lookAfterAlerts(); }).catch(failed);
 
 /** The page with every PC of this browser: this PC may name another one than ours for it. One that says nothing keeps nobody here. */
@@ -68,7 +71,7 @@ function none(): WebSocket {
 }
 
 async function seek(): Promise<void> {
-  if (far || document.hidden) return;
+  if (far || inTray || document.hidden) return;
   if (shown.list().length > 1 || await (await import("./reaches.ts")).reachesAny()) await bring();
 }
 if (!returns) {
@@ -84,7 +87,8 @@ if (!returns) {
 // a way that somebody handed in before goes first
 (globalThis as { ovisWay?: Handed }).ovisWay ??= (near) => ({
   ...near,
-  pcs: shown,
+  ...!inTray && { pcs: shown },
+  ...desktop && appAlerts(desktop),
   ...app ? { shows: (now) => { shows(now); app.then(({ appHears }) => { appHears(now); }).catch(failed); }, troubled: async () => (await app).troubledHere(), alerts: alertSwitch(true, async () => (await app).pcHere(), async () => (await app).stayAnew()), choosePc: () => { app.then(({ chooseAnotherPc }) => chooseAnotherPc()).catch(failed); }, elsewhere: async () => (await import("./elsewhere.ts")).savedInApp(true) } : { shows, allPcs: () => allPcs(near) },
   fetch: async (url, init = {}) => {
     if (!isItself(url)) return await near.fetch(url, init);

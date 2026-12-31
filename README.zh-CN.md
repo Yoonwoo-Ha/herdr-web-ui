@@ -37,6 +37,8 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 
 ## 安装
 
+**用应用安装：** 下载适用于 [Apple 芯片 Mac](https://ovis.sh/Ovis-mac-arm64.dmg), [Intel Mac](https://ovis.sh/Ovis-mac-x64.dmg), [Windows](https://ovis.sh/Ovis-win-x64.exe) 或 Linux（[.deb](https://ovis.sh/Ovis-linux-x64.deb)、[AppImage](https://ovis.sh/Ovis-linux-x64.AppImage)）的版本，打开后选择 **这台电脑**。应用会准备好 Ovis，你可以直接在托盘里回答 Agent。已经装有 Ovis 的电脑，应用会直接打开它。[桌面应用 →](docs/guide.md#the-desktop-app)
+
 **在终端里，** 三步：
 
 1. **安装：** Linux 或 macOS 上运行 `curl -fsSL https://ovis.sh/install.sh | sh`，Windows 上在 PowerShell 里运行 `irm https://ovis.sh/install.ps1 | iex`。

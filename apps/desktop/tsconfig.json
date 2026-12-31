@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["bun"]
+  },
+  "files": ["../host/integrations/pi-ai.d.ts"],
+  "include": ["src", "scripts"],
+  "exclude": ["dist", "out"],
+  "references": []
+}

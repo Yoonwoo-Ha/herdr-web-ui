@@ -8,7 +8,7 @@
  * target="_blank" and window.open.
  */
 import { isWebLink } from "../../../../packages/protocol/terminal-links.ts";
-import { inMacApp, inNativeApp } from "./nativeApp.ts";
+import { inDesktopApp, inNativeApp } from "./nativeApp.ts";
 import { safariAddress } from "./safariLinks.ts";
 
 export type ExternalLinkKind = "link" | "sign-in" | "ovis";
@@ -39,11 +39,11 @@ export function linkBrowsers(): LinkBrowsers | null {
 }
 
 /**
- * Whether this page can keep a browser tab to reuse. The iOS, Android and Mac apps hand an
+ * Whether this page can keep a browser tab to reuse. The phone apps and the desktop app hand an
  * external address to the system browser, so the window they give back is never that tab.
  */
 export function canReuseExternalLinkTab(): boolean {
-  return !inNativeApp() && !inMacApp();
+  return !inNativeApp() && !inDesktopApp();
 }
 
 /**

@@ -8,4 +8,4 @@ export const BUN_CHECK = [process.execPath, "check", "--no-script"];
 export const DECLARATION_BUILD = ["-b", "tsconfig.build.json"];
 
 /** The projects typecheck.ts checks with `bun check -p` alongside the composite projects, each with its .tsbuild/ info name. */
-export const TYPECHECK_PROJECTS = [["tsconfig.json", "base"], ["tsconfig.tools.json", "tools"], ["formal/tsconfig.json", "formal"]] as const;
+export const TYPECHECK_PROJECTS = [["tsconfig.json", "base"], ["tsconfig.tools.json", "tools"], ["formal/tsconfig.json", "formal"], ["apps/desktop/tsconfig.json", "desktop"]] as const;

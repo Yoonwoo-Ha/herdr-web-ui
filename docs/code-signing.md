@@ -9,7 +9,7 @@ programs of a release carry no such signature, and Windows may warn before it ru
 ## What is signed
 
 The Windows programs that a release builds from this repository: `ovis-server-windows-x64.exe`,
-`ovis-launcher-windows-x64.exe` and, in a release that has the desktop app, its installer. GitHub
+`ovis-launcher-windows-x64.exe`, and the desktop app with its installer, `Ovis-win-x64.exe`. GitHub
 Actions builds them from the commit of the release, on GitHub's own runners
 ([release.yml](../.github/workflows/release.yml)). A program of another project that comes along,
 such as herdr-core, is not signed as one of Ovis.

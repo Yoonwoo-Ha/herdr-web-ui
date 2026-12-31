@@ -1,0 +1,40 @@
+/* the colours that Ovis has for whoever chose none, in its two sides (apps/web/client/themes.css) */
+:root { color-scheme: light dark; --bg: #f3f5f8; --panel: #ffffff; --line: #bcc5d3; --hair: #d8dee7; --text: #1d2229; --dim: #555f6e; --strong: #0f1318; --accent: #2f6feb; --soft: #ebf1fd; --primary: #1d2229; --on-primary: #fbfcfd; --done: #176335; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1b1e24; --panel: #22262e; --line: #404756; --hair: #2d323d; --text: #e3e7ee; --dim: #98a1b2; --strong: #f4f7fb; --accent: #5b9cf6; --soft: #243044; --primary: #eef2f7; --on-primary: #15171b; --done: #6fd195; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-items: center; overflow: auto; background: var(--bg); color: var(--text); font: 15px/1.5 "Ovis Sans", Pretendard, -apple-system, system-ui, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif; word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; -webkit-app-region: drag; user-select: none; }
+html:is(:lang(ja), :lang(zh)) body { word-break: normal; line-break: strict; }
+button, a, label, pre { -webkit-app-region: no-drag; }
+main { width: min(26rem, 100%); padding: 2.5rem 1.5rem; }
+.sheep { display: block; width: 56px; height: 56px; margin-bottom: 1.25rem; border-radius: 13px; }
+h1 { margin: 0 0 1.1rem; color: var(--strong); font-size: 1.4rem; line-height: 1.3; }
+p { margin: 0 0 1rem; }
+.note { color: var(--dim); font-size: .875rem; }
+button { font: inherit; color: var(--strong); cursor: pointer; }
+.choice { display: block; width: 100%; margin-bottom: .75rem; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); text-align: left; }
+.choice b { display: block; font-weight: 600; }
+.choice small { color: var(--dim); font-size: .85rem; }
+.choice:hover, .choice:focus-visible { border-color: var(--accent); background: var(--soft); }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--hair); color: var(--dim); font-size: .85rem; }
+.row label { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.row input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+a { color: var(--accent); }
+ul { margin: 0 0 1.5rem; padding: 0; list-style: none; }
+li { display: flex; align-items: center; gap: .7rem; padding: .3rem 0; }
+li::before { content: ""; flex: none; width: 1rem; height: 1rem; border: 2px solid var(--hair); border-radius: 50%; }
+li.is::before { border: 0; border-radius: 0; background: var(--done); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 8.5l3.5 3.5 7.5-8' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; }
+li.now { color: var(--strong); }
+li.now::before { border-color: var(--accent); border-top-color: transparent; animation: turn 1.2s steps(12) infinite; }
+li.not { color: var(--dim); }
+li.not::before { width: .5rem; height: .125rem; margin: 0 .25rem; border: 0; border-radius: 1px; background: var(--dim); }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { li.now::before { animation: none; } }
+.acts { display: flex; flex-wrap: wrap; gap: .75rem; }
+.acts button { flex: 1 1 9rem; min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-weight: 600; }
+.acts .first { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.acts button:hover { filter: brightness(1.06); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+pre { max-height: 12rem; margin: 0 0 1.25rem; padding: .7rem .85rem; overflow: auto; border: 1px solid var(--hair); border-radius: 8px; background: var(--panel); color: var(--text); font: .8rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; user-select: text; }
+.opens { color: var(--dim); text-align: center; animation: comes .3s .6s backwards; }
+@keyframes comes { from { opacity: 0; } }

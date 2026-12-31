@@ -33,8 +33,9 @@ export function onIos(env: { userAgent: string; maxTouchPoints: number }): boole
   return /iPhone|iPad|iPod/.test(env.userAgent) || (/Macintosh/.test(env.userAgent) && env.maxTouchPoints > 1);
 }
 
-export function inMacApp(): boolean {
-  return typeof navigator !== "undefined" && /\bOvisMac\//.test(navigator.userAgent);
+/** Whether this page runs inside the desktop app, or the Mac app from before it. */
+export function inDesktopApp(): boolean {
+  return typeof navigator !== "undefined" && /\bOvis(?:Mac|App)\//.test(navigator.userAgent);
 }
 
 /** Whether this page runs inside the Android app, whose WebView draws no menu of its own for a long-pressed link. */

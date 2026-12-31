@@ -66,12 +66,21 @@ export async function checked(at: string, asset: ReleaseAsset, fetchFile?: typeo
 }
 
 /**
+ * The tar that Windows has itself, as install.ps1 takes it too: another one that comes first on the PATH, as Git's, reads the
+ * `C:` of a path as the name of a computer.
+ */
+export function tarProgram(platform: NodeJS.Platform = process.platform, root = process.env["SystemRoot"]): string {
+  const own = join(root || "C:\\Windows", "System32", "tar.exe");
+  return platform === "win32" && existsSync(own) ? own : "tar";
+}
+
+/**
  * Unpacks the client archive into `into`, after its listing shows only plain files and folders inside it: no absolute
  * path, no `..`, no link, so a crafted archive cannot write outside the release folder.
  */
 export function unpack(archive: string, into: string): void {
   const tar = (...args: string[]) => {
-    const result = Bun.spawnSync(["tar", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 120_000 });
+    const result = Bun.spawnSync([tarProgram(), ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 120_000 });
     if (result.exitCode !== 0) throw new Error(`tar ${args[0]} ${DIST_ARCHIVE} failed: ${result.stderr.toString().trim() || `exit ${result.exitCode}`}; nothing was changed`);
     return result.stdout.toString();
   };

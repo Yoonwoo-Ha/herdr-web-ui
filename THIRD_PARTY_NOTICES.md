@@ -2,6 +2,22 @@
 
 Ovis includes material from the projects below, under their own licenses.
 
+## The desktop app
+
+The desktop app (`apps/desktop`) ships these programs unmodified. None of them is in this repository.
+
+- [Electron](https://github.com/electron/electron) 45, under MIT, Copyright (c) Electron contributors and
+  GitHub Inc. Its `LICENSE` and Chromium's `LICENSES.chromium.html` ship in the app.
+- [herdr-core](https://github.com/herdrdev/herdr-core) 0.1.23 (`hc`), under Apache-2.0, from
+  `releases.herdr.dev`, checked against a pinned SHA-256. Its `LICENSE` and `THIRD-PARTY-NOTICES` ship in the
+  app's `resources/carried/hc/licenses/`.
+
+Its main process bundles [electron-updater](https://github.com/electron-userland/electron-builder) 6.8.11
+(MIT) and the packages that uses: builder-util-runtime, debug, fs-extra, has-flag, js-yaml, jsonfile,
+lazy-val, lodash.escaperegexp, lodash.isequal, ms, supports-color and universalify (MIT), semver (ISC), and
+graceful-fs and sax (Blue Oak Model License 1.0.0). Their license texts ship in the app as
+`out/THIRD_PARTY_LICENSES.txt`, which `apps/desktop/scripts/build.ts` writes from the packages it bundled.
+
 ## Runtime dependencies under the MIT license
 
 Ovis uses the following MIT-licensed packages. The MIT license text below applies.

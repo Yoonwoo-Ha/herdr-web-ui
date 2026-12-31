@@ -569,9 +569,13 @@ describe("jobs that hold a write permission, an environment or a secret", () => 
     expect(GITHUB_HOSTED_LABELS.filter((label) => !coveredLabels(repository).includes(label))).toEqual([]);
   });
 
-  test("the Pages deploy and the release's publish job count as privileged", () => {
+  test("the Pages deploy, the release's publish job and the desktop app's build count as privileged", () => {
     expect(privileges(repository, "pages.yml", repository["pages.yml"]!.jobs.deploy!)).toEqual(["pages: write", "id-token: write", "environment"]);
     expect(privileges(repository, "release.yml", repository["release.yml"]!.jobs.publish!)).toEqual(["contents: write"]);
+    // a release hands the desktop workflow what signs the app on a Mac and on Windows; its build reads them
+    expect(repository["release.yml"]!.jobs.desktop!.secrets).toBeDefined();
+    const build = privileges(repository, "desktop.yml", repository["desktop.yml"]!.jobs.build!);
+    expect(build).toEqual(["secrets.MAC_NOTARY_KEY_P8", "secrets.MAC_DEVELOPER_ID_P12", "secrets.MAC_DEVELOPER_ID_P12_PASSWORD", "secrets.MAC_NOTARY_KEY_ID", "secrets.MAC_NOTARY_ISSUER", "secrets.WIN_CSC_LINK", "secrets.WIN_CSC_KEY_PASSWORD"]);
   });
 
   const cases: [string, Workflows, number][] = [
@@ -845,7 +849,7 @@ describe("a whole-run run (a Pages run, or one whose privileged job takes an art
   });
 
   test("finds every whole-run run in the repository: Pages, and each run with a privileged job that takes an artifact", () => {
-    expect(wholeRunRoots(repository)).toEqual(["android-play.yml", "beta.yml", "ios-testflight.yml", "pages.yml", "pty-sidecar-attach.yml", "pty-sidecar.yml", "release.yml", "shell-preview.yml"]);
+    expect(wholeRunRoots(repository)).toEqual(["android-play.yml", "beta.yml", "desktop-rollout.yml", "desktop.yml", "ios-testflight.yml", "pages.yml", "pty-sidecar-attach.yml", "pty-sidecar.yml", "release.yml", "shell-preview.yml"]);
   });
 
   test("does not throw on a null environment", () => {

@@ -15,6 +15,7 @@ export const ENTRIES = {
   "launch-plan": "apps/host/launch-plan.ts",
   machine: "apps/host/machine-entry.ts",
   plugin: "apps/cli/plugin.ts",
+  setup: "apps/cli/setup.ts",
   "windows-launch": "apps/host/windows-launch.ts",
   "approval-hook": "apps/host/approvals/relay.ts",
   "codex-shell": "apps/host/approvals/codex-shell.ts",

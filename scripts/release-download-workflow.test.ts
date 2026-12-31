@@ -91,6 +91,8 @@ const otherUses = [
   "ci.yml/verdict/Check the pull request's current title and description",
   "full-ci.yml/moved/Compare main with the commit that last passed here",
   "full-ci.yml/report/Open an issue, or add to the open one",
+  "desktop-rollout.yml/plan/Work out the release's share",
+  "desktop-rollout.yml/attach/Replace the release's update feeds",
   "ios-testflight.yml/verify/Verify release and download attested shell",
   "ios-testflight.yml/upload/Prepare signing keychain, build number and App Store profiles",
   "ios-testflight.yml/submit/Wait for the build and submit it for review",

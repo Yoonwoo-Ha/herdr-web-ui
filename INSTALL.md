@@ -208,7 +208,9 @@ it holds push keys, device subscriptions and saved PCs.
 
 ## Uninstall
 
-Stop Ovis, take it out of herdr, and remove the compiled server:
+Where `~/.local/share/ovis/by-app` stands, the desktop app set Ovis up, and Ovis takes itself off with
+`~/.local/share/ovis/bin/ovis-server setup remove`; on Windows it goes with the app (**Settings > Apps**).
+Otherwise stop Ovis, take it out of herdr, and remove the compiled server:
 
 ```bash
 # an install from before the rename runs, or is registered, under its old id until the installer moves it

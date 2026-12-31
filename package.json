@@ -12,6 +12,7 @@
   "workspaces": [
     "apps/browser-extension",
     "apps/cli",
+    "apps/desktop",
     "apps/host",
     "apps/mobile",
     "apps/push-relay",
@@ -36,7 +37,7 @@
     "server": "bun run apps/host/index.ts",
     "start": "bun run build && bun run apps/host/managed.ts",
     "typecheck": "bun scripts/typecheck.ts",
-    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/browser-extension apps/cli apps/host apps/mobile apps/push-relay apps/relay apps/telemetry apps/web/client apps/web/bridge apps/web/demo apps/web/ways packages server scripts formal",
+    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/browser-extension apps/cli apps/desktop apps/host apps/mobile apps/push-relay apps/relay apps/telemetry apps/web/client apps/web/bridge apps/web/demo apps/web/ways packages server scripts formal",
     "check": "bun scripts/check.ts",
     "postinstall": "bun scripts/install-stamp.ts",
     "test": "bun test",
@@ -93,6 +94,9 @@
     "typescript": "7.1.2",
     "vite": "8.4.2"
   },
+  "trustedDependencies": [
+    "electron"
+  ],
   "patchedDependencies": {
     "@capacitor/barcode-scanner@3.1.5": "apps/mobile/patches/@capacitor%2Fbarcode-scanner@3.1.5.patch",
     "@tanstack/highlight@1.2.12": "patches/@tanstack%2Fhighlight@1.2.12.patch"
@@ -103,11 +107,12 @@
   },
   "overrides": {
     "dompurify": "3.5.1",
-    "glob": "15.0.5",
+    "glob": "15.0.20",
     "katex": "0.19.1",
     "minimatch": "11.0.25",
     "plist": "5.0.1",
     "rimraf": "6.1.5",
+    "semver@7": "7.8.6",
     "tar": "8.2.3",
     "ws": "8.23.4"
   }

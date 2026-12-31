@@ -5,6 +5,7 @@ import { notificationTargets } from "./lib/notificationTarget.ts";
 import { nobodyChanged } from "./lib/otherClient.ts";
 import { serverIdOfPath } from "./lib/shellMode.ts";
 import { Shown } from "./shown.ts";
+import { appAlerts, desktopApp } from "./desktop.ts";
 import { alertSwitch } from "./switch.ts";
 import { beforeAt, nextWay, todays } from "./way.ts";
 import { accountHere } from "./reaches.ts";
@@ -13,7 +14,7 @@ import { accountHere } from "./reaches.ts";
 const page = serverIdOfPath(location.pathname)!;
 
 nobodyChanged();
-const shown = new Shown(page);
+const shown = new Shown(page), desktop = desktopApp();
 // asked before the part is brought, which nobody else needs
 if ((navigator as { standalone?: boolean }).standalone === true) import("./safari.ts").then(({ linksToSafari }) => { linksToSafari(); }).catch((error: unknown) => { console.warn("Ovis: links open in the app's own view", error); });
 // WebKit shows a page that somebody comes back to as it was left: another may be signed in by now, and in the app nothing that it waits for comes any more
@@ -55,11 +56,12 @@ const settings: NonNullable<Way["settings"]> = (back, at, section) => {
 // before they were looked after at this start, the PC may not know this device yet
 const troubled = async () => { const pc = tried ? await (await (await pcs).find(page))?.connected() : undefined; return pc && (await import("./alerts.ts")).troubled(pc); };
 const pcHere = async () => { const pc = await (await (await pcs).find(page))?.connected(); if (!pc) throw new Error("This PC is not reached"); return pc; };
-Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, ...door && { door: "/#pcs" }, alerts: alertSwitch(inNativeApp(), pcHere, () => stay()), account: accountHere(), elsewhere: async () => { const { savedHere, savedInApp } = await import("./elsewhere.ts"); return inNativeApp() ? savedInApp(false) : savedHere(); }, ...inNativeApp() ? { choosePc: () => { chooseAnotherPc().catch(warn); } } : door && { allPcs: async () => "/#pcs" }, joins: async () => (await import("./joins.ts")).joins(), signedInAs: async () => (await import("./joins.ts")).signedInAs(), ended: async () => (await import("./reaches.ts")).ended(), accountPage: async () => (await import("./account.ts")).account(async (act) => (await pcs).each(act)), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
+Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, ...door && { door: "/#pcs" }, alerts: alertSwitch(inNativeApp(), pcHere, () => stay()), ...desktop && appAlerts(desktop), account: accountHere(), elsewhere: async () => { const { savedHere, savedInApp } = await import("./elsewhere.ts"); return inNativeApp() ? savedInApp(false) : savedHere(); }, ...inNativeApp() ? { choosePc: () => { chooseAnotherPc().catch(warn); } } : door && { allPcs: async () => "/#pcs" }, joins: async () => (await import("./joins.ts")).joins(), signedInAs: async () => (await import("./joins.ts")).signedInAs(), ended: async () => (await import("./reaches.ts")).ended(), accountPage: async () => (await import("./account.ts")).account(async (act) => (await pcs).each(act)), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
 stillReady(page);
 
 // an alert was tapped: the worker, and in the Android app the app itself, tells the page that is open
 notificationTargets(navigator.serviceWorker, window)(({ machine_id, pane_id, view }) => { show(nextPane(page, machine_id, pane_id, view)); });
+desktop?.onOpen((open) => { show(open); });
 // and Back in the Android app: a screen that nothing here led to, as after a start from an alert, leads to the list and not out.
 // Beside the list of a wide window it leads out.
 // What lies over it has a step of its own in the history, which Back takes (apps/web/client/terminal/back.ts, chat/picture.tsx)
@@ -89,7 +91,7 @@ const stay = async (): Promise<void> => {
   await (await import("./alerts.ts")).stayRegistered(page, transport).finally(() => { tried = true; });
   stayed = true;
 };
-const lookAfter = async (): Promise<void> => { if (settled && !document.hidden && (!stayed || await (await import("./alerts.ts")).isAmiss())) await stay(); };
+const lookAfter = async (): Promise<void> => { if (!desktop && settled && !document.hidden && (!stayed || await (await import("./alerts.ts")).isAmiss())) await stay(); };
 const warn = (error: unknown): void => { console.warn("Ovis: this device's alerts were not looked after", error); };
 void pcs.then(async () => { (await import("./alerts.ts")).answerRings((serverId) => { location.assign(`${nextHome(serverId)}/`); }); }).catch(warn);
 // after what somebody came to see

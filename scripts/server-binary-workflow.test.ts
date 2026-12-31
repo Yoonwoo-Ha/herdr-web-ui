@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { DIST_ARCHIVE, generateKeyPair, RELEASE_PUBLIC_KEY, releaseFile, PTY_ASSETS, ptyFile, SERVER_PLATFORMS, signManifest, verifyRelease, writeManifest } from "./server-manifest.ts";
 import { parseWorkflow, root } from "./shell-workflow-rules.ts";
 import { LAUNCHER_ASSETS, launcherFile } from "./release-assets.ts";
-import { DESKTOP_FEEDS } from "./desktop-feed.test-helpers.ts";
 
 /**
  * The release's sign and publish steps, run as the jobs run them: their own scripts from release.yml, in folders of
@@ -47,6 +46,8 @@ test("the signing key reaches one step, on GitHub's runner, with no package inst
 
 const SERVER_FILES = [...SERVER_PLATFORMS.map(releaseFile), DIST_ARCHIVE, "ovis-server.json", "ovis-server.json.sig", "ovis-server.SHA256SUMS", "ovis-launcher-server.json", "ovis-launcher-server.json.sig"];
 const LAUNCHERS = LAUNCHER_ASSETS.map(launcherFile);
+/** The desktop app as its workflow gathers it (.github/workflows/desktop.yml): an installer for each system, and what an installed one updates itself from. */
+const DESKTOP_FILES = ["x64", "arm64"].flatMap((cpu) => [`Ovis-linux-${cpu}.AppImage`, `Ovis-linux-${cpu}.deb`, `Ovis-mac-${cpu}.dmg`, `Ovis-mac-${cpu}.zip`, `Ovis-mac-${cpu}.zip.blockmap`]).concat("Ovis-win-x64.exe", "Ovis-win-x64.exe.blockmap", "latest.yml", "latest-mac.yml", "latest-linux.yml", "latest-linux-arm64.yml");
 const sources = { server: "a".repeat(40), shared: "b".repeat(40) };
 
 function signedFolder(temp: string): { publicKey: string; privateKeyPem: string } {
@@ -77,7 +78,10 @@ function runAttach(prepare: (dir: string, privateKeyPem: string) => void, trust 
     writeFileSync(join(temp, "pty-sidecar", "ovis-pty-sidecar.json"), "{}");
     for (const build of PTY_ASSETS) if (existsSync(join(temp, "server-binary", ptyFile(build)))) copyFileSync(join(temp, "server-binary", ptyFile(build)), join(temp, "pty-sidecar", ptyFile(build)));
     for (const file of LAUNCHERS) copyFileSync(join(temp, "server-binary", file), join(temp, "pty-sidecar", file));
-    if (replaced) writeFileSync(join(temp, "pty-sidecar", replaced), "another binary\n");
+    mkdirSync(join(temp, "desktop"));
+    for (const file of DESKTOP_FILES) writeFileSync(join(temp, "desktop", file), `${file}\n`);
+    if (replaced && DESKTOP_FILES.includes(replaced)) writeFileSync(join(temp, "desktop", replaced), "");
+    else if (replaced) writeFileSync(join(temp, "pty-sidecar", replaced), "another binary\n");
     mkdirSync(join(temp, "stub"));
     writeFileSync(join(temp, "stub", "gh"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${join(temp, "gh-args")}"\n`);
     chmodSync(join(temp, "stub", "gh"), 0o755);
@@ -114,10 +118,20 @@ test("publish makes the release GitHub's latest unless a newer one is out", () =
   expect(latest(["v1.3.0"])).toEqual(["--latest=false"]);
 });
 
-test("publish attaches the feeds that installed desktop apps read from the latest release", () => {
-  const feeds = runAttach(() => {}).args.filter((arg) => arg.endsWith(".yml"));
-  expect(feeds).toEqual(DESKTOP_FEEDS.map((name) => `scripts/desktop-feed/${name}`));
-  for (const feed of feeds) expect(existsSync(join(root, feed))).toBe(true);
+test("publish attaches the desktop app whole, with the feeds that installed ones read from the latest release, or nothing at all", () => {
+  const files = runAttach(() => {}).args.filter((arg) => arg.includes("/desktop/")).map((arg) => arg.split("/desktop/")[1]!);
+  expect(files.sort()).toEqual([...DESKTOP_FILES].sort());
+  for (const empty of ["Ovis-mac-arm64.zip", "latest.yml"]) {
+    const { code, args } = runAttach(() => {}, true, empty);
+    expect([empty, code === 0, args]).toEqual([empty, false, []]);
+  }
+});
+
+test("a release waits for the desktop app that carries its own signed server, and hands it no key but those that sign the app", () => {
+  expect([job("publish").needs].flat()).toContain("desktop");
+  expect([job("desktop").needs].flat()).toEqual(["server-binary-sign"]);
+  const { secrets } = job("desktop") as { secrets?: Record<string, string> };
+  expect(Object.keys(secrets!).filter((name) => !/^(?:MAC|WIN)_/.test(name))).toEqual([]);
 });
 
 test("publish refuses a release signed by any key but the committed one, and attaches nothing", () => {

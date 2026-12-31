@@ -9,6 +9,7 @@ const RUN: Record<CliEntryName, () => Promise<unknown>> = {
   "launch-plan": () => import("../host/launch-plan.ts").then((entry) => entry.runLaunchPlan()),
   machine: () => import("../host/machine-entry.ts"),
   plugin: () => import("./plugin-entry.ts").then((entry) => entry.runPluginEntry()),
+  setup: () => import("./setup.ts").then((entry) => entry.runSetup()),
   "windows-launch": () => import("../host/windows-launch.ts"),
   "approval-hook": () => import("../host/approvals/relay.ts").then((entry) => entry.runApprovalRelay()),
   "codex-shell": () => import("../host/approvals/codex-shell.ts").then((entry) => entry.runCodexShell()),

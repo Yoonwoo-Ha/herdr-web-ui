@@ -37,6 +37,8 @@ Ovis は、エージェントが作業しているコンピューター上で動
 
 ## インストール
 
+**アプリで：** [Apple シリコンの Mac](https://ovis.sh/Ovis-mac-arm64.dmg), [Intel の Mac](https://ovis.sh/Ovis-mac-x64.dmg), [Windows](https://ovis.sh/Ovis-win-x64.exe)、Linux（[.deb](https://ovis.sh/Ovis-linux-x64.deb)、[AppImage](https://ovis.sh/Ovis-linux-x64.AppImage)）用をダウンロードして開き、**このコンピューター** を選びます。Ovis の準備はアプリが行い、トレイからそのままエージェントに回答できます。すでに Ovis がある PC では、その Ovis を開きます。[デスクトップアプリ →](docs/guide.md#the-desktop-app)
+
 **ターミナルから、** 3 ステップで：
 
 1. **インストール：** Linux か macOS では `curl -fsSL https://ovis.sh/install.sh | sh`、Windows では PowerShell で `irm https://ovis.sh/install.ps1 | iex`。

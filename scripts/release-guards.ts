@@ -72,7 +72,7 @@ export function siteFileProblems(read: (path: string) => string | null): string[
   const attached = read(".github/workflows/release.yml") ?? "";
   const linked = [...(read("ovis-site/_redirects") ?? "").matchAll(/\/releases\/latest\/download\/([\w.-]+)/g)].map(([, name]) => name!);
   const missing = [...new Set(linked)].filter((name) => !attached.includes(name));
-  return missing.length ? [`ovis-site/_redirects hands out ${missing.join(", ")} of GitHub's latest release, which this release becomes, and .github/workflows/release.yml attaches no such file. Take them off the site first: #8916 does so for the desktop app.`] : [];
+  return missing.length ? [`ovis-site/_redirects hands out ${missing.join(", ")} of GitHub's latest release, which this release becomes, and .github/workflows/release.yml attaches no such file. Attach them, or take them off the site first.`] : [];
 }
 
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {

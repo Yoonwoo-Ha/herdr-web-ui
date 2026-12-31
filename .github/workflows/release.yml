@@ -181,11 +181,30 @@ jobs:
             server-binary/ovis-server.json
             server-binary/ovis-launcher-server.json
             server-binary/ovis-server.SHA256SUMS
+  # The desktop app for each system, with the server in it that was signed above, tried on a machine of its kind. Before
+  # publish: an installed app reads the feed of the latest release, so its installers are there from the first moment, and a
+  # release whose app does not work is none.
+  desktop:
+    needs: server-binary-sign
+    uses: ./.github/workflows/desktop.yml
+    with:
+      release: true
+    secrets:
+      MAC_DEVELOPER_ID_P12: ${{ secrets.MAC_DEVELOPER_ID_P12 }}
+      MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+      MAC_NOTARY_KEY_P8: ${{ secrets.MAC_NOTARY_KEY_P8 }}
+      MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+      MAC_NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
+      WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+      WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+    permissions:
+      contents: read
   publish:
-    needs: [validate, pty-sidecar, server-binary-sign, server-binary-attest]
+    needs: [validate, pty-sidecar, server-binary-sign, server-binary-attest, desktop]
     # a write token: GitHub-hosted whatever the runner variables say (scripts/privileged-jobs-workflow.test.ts)
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # the desktop app's files are 2 GB
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -212,6 +231,10 @@ jobs:
         with:
           name: ovis-server
           path: ${{ runner.temp }}/server-binary
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-release-files
+          path: ${{ runner.temp }}/desktop
       # The checkout keeps no Git credential: the repository is public, so the fetch below reads it
       # anonymously, and gh authenticates with GH_TOKEN alone.
       - name: Publish the validated commit
@@ -237,14 +260,17 @@ jobs:
           # GitHub's latest release is the newest vX.Y.Z: a fix of an older line does not take its place
           newest=$(printf '%s\n' "v$RELEASE_VERSION" "$(git tag --list 'v*')" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
           latest=$([ "$newest" = "v$RELEASE_VERSION" ] && echo true || echo false)
-          # the desktop app is not in this release, and an installed one reads its feed from the latest: v0.5.19's own files,
-          # with full addresses, keep it there without an error until a release has the app again (scripts/desktop-feed.test.ts)
-          feeds=(scripts/desktop-feed/latest{,-mac,-linux,-linux-arm64}.yml)
+          # the desktop app by name, and only whole: ovis.sh hands out its installers of the latest release (ovis-site/_redirects),
+          # and an installed one reads the feeds there
+          desktop_files=(Ovis-linux-x64.AppImage Ovis-linux-x64.deb Ovis-linux-arm64.AppImage Ovis-linux-arm64.deb Ovis-mac-arm64.dmg Ovis-mac-arm64.zip Ovis-mac-arm64.zip.blockmap Ovis-mac-x64.dmg Ovis-mac-x64.zip Ovis-mac-x64.zip.blockmap Ovis-win-x64.exe Ovis-win-x64.exe.blockmap latest.yml latest-mac.yml latest-linux.yml latest-linux-arm64.yml)
+          for file in "${desktop_files[@]}"; do
+            test -s "$RUNNER_TEMP/desktop/$file" || { echo "::error::No $file among the desktop app's builds." >&2; exit 1; }
+          done
           # attach only the native binaries whose exact bytes the signed manifest covers
           for file in ovis-{pty-sidecar,launcher}-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe; do
             cmp "$RUNNER_TEMP/pty-sidecar/$file" "$RUNNER_TEMP/server-binary/$file"
           done
-          gh release create "v$RELEASE_VERSION" "$RUNNER_TEMP"/pty-sidecar/* "${server_files[@]/#/$RUNNER_TEMP/server-binary/}" "${feeds[@]}" --target "$GITHUB_SHA" --title "Ovis v$RELEASE_VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$latest"
+          gh release create "v$RELEASE_VERSION" "$RUNNER_TEMP"/pty-sidecar/* "${server_files[@]/#/$RUNNER_TEMP/server-binary/}" "${desktop_files[@]/#/$RUNNER_TEMP/desktop/}" --target "$GITHUB_SHA" --title "Ovis v$RELEASE_VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$latest"
   # The hosted shell (https://app.ovis.sh/) is built from the release tag and nothing else. shell-build
   # builds and packs it without any secret; shell-deploy waits for the `production` environment's
   # reviewer and runs no repository code: it checks the tarball against shell-build's SHA-256 and runs

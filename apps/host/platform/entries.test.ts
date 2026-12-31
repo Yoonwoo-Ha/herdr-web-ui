@@ -98,7 +98,7 @@ describe("server entries", () => {
   });
 
   it("serves every entry the installers and Windows task name", () => {
-    expect(Object.keys(ENTRIES).sort()).toEqual(["approval-hook", "codex-shell", "codex-view", "launch-plan", "machine", "managed", "plugin", "serve", "supervisor", "windows-launch"]);
+    expect(Object.keys(ENTRIES).sort()).toEqual(["approval-hook", "codex-shell", "codex-view", "launch-plan", "machine", "managed", "plugin", "serve", "setup", "supervisor", "windows-launch"]);
   });
 
   it("roots the server in its checkout from source and in the binary's folder when compiled", () => {

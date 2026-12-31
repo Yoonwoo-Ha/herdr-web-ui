@@ -49,6 +49,12 @@ const COVERED: Record<string, { why: string; holds: (workflow: Workflow, text: s
     holds: (workflow) => runs(workflow.jobs["preflight"], 'bun scripts/release-guards.ts --release "$RELEASE_VERSION"') &&
       Object.keys(workflow.jobs).filter((id) => !readOnly(workflow, workflow.jobs[id]!)).every((id) => waitsFor(workflow, id, "preflight")),
   },
+  "desktop-rollout.yml": {
+    why: "rewrites the update feeds of a published release and uploads nothing else",
+    // gh release upload stands only in the shared release_upload (release-upload.test.ts), whose every call names the feeds
+    holds: (workflow, text) => JSON.stringify(writeJobs(workflow)) === '["attach"]' && !/gh release (?:create|edit)\b/.test(text) &&
+      [...text.matchAll(/^\s*release_upload "(.+)$/gm)].map((match) => match[1]).join() === '$RELEASE_TAG" "$RELEASE_FILES" latest*.yml',
+  },
   "pty-sidecar-attach.yml": {
     why: "attaches only to a vX.Y.Z tag, the binaries built from refs/tags/<tag>",
     holds: (workflow) => JSON.stringify(writeJobs(workflow)) === '["attach"]' && waitsFor(workflow, "attach", "build") && waitsFor(workflow, "build", "gate") &&
@@ -100,7 +106,7 @@ const COVERED: Record<string, { why: string; holds: (workflow: Workflow, text: s
 };
 /** Every other workflow: it holds no publishing permission and runs no publishing command. */
 const PUBLISHES_NOTHING = [
-  "ci.yml", "codeql.yml", "deps.yml", "first-run.yml", "formal-full.yml", "from-zero.yml", "full-ci.yml", "growth-snapshot.yml", "image-text.yml",
+  "ci.yml", "codeql.yml", "deps.yml", "desktop-check.yml", "desktop.yml", "first-run.yml", "formal-full.yml", "from-zero.yml", "full-ci.yml", "growth-snapshot.yml", "image-text.yml",
   "metrics.yml", "next-collie.yml", "next-ways.yml", "pr-title.yml", "pty-sidecar.yml", "release-validate.yml", "render-bench.yml",
   "size-budgets.yml", "skill.yml", "upgrade-probe.yml", "windows-install.yml", "windows-terminal-qa.yml",
 ];

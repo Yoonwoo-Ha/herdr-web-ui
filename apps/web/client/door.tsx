@@ -22,7 +22,7 @@ const isIn = (now: Access | null): boolean => now !== null && (!now.required || 
 function deviceName(): string {
   const { userAgent: ua, maxTouchPoints } = navigator, first = (names: readonly (readonly [RegExp, string])[]) => names.find(([is]) => is.test(ua))?.[1];
   const device = /Macintosh/.test(ua) && maxTouchPoints > 1 ? "iPad" : first([[/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/Macintosh/, "Mac"], [/Windows/, "Windows"], [/CrOS/, "Chromebook"], [/Linux/, "Linux"]]) ?? "Device";
-  const browser = "Capacitor" in window || /\bOvisMac\//.test(ua) ? door.app : first([[/Edg\//, "Edge"], [/Firefox\//, "Firefox"], [/Chrom(?:e|ium)\//, "Chrome"], [/Safari\//, "Safari"]]);
+  const browser = "Capacitor" in window || /\bOvis(?:Mac|App)\//.test(ua) ? door.app : first([[/Edg\//, "Edge"], [/Firefox\//, "Firefox"], [/Chrom(?:e|ium)\//, "Chrome"], [/Safari\//, "Safari"]]);
   return browser ? `${browser} (${device})` : device;
 }
 

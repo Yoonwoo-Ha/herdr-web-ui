@@ -175,6 +175,23 @@ None of it stops herdr now, which may hold your agents: `herdr server stop` stop
 
 The compiled server stays in `~/.local/share/ovis` (`bin`, `releases` and `plugin`; remove them to free the space). The installer's herdr stays too (`~/.local/bin/herdr`), and so does Bun (`~/.bun`) where a source install put it, since other tools may use them. Push keys and paired devices are in `~/.config/ovis`.
 
+## The desktop app
+
+For Mac, Windows (x64) and Linux (`.deb` or AppImage, x64 and arm64), from [ovis.sh](https://ovis.sh). It is a window for the one Ovis of your computer, which runs beside it: agents, terminals and your phone go on when you close or quit the app.
+
+- **On a computer without Ovis** it asks where you want to work. **This computer** sets Ovis up on herdr-core at the same places as the command above, with no terminal and no administrator, and starts it again when you sign in. **Connect to another PC** opens [app.ovis.sh](https://app.ovis.sh), where you sign in to reach the PCs of your account.
+- **On a computer that has Ovis,** however it was installed, the app opens that one and changes nothing of it. The browser, the app and your phone show the same Ovis.
+- **The sheep in the tray** (the menu bar on a Mac) shows that agents wait for you, with their number beside it on a Mac. Click it to read the whole question and answer it there, without the window. On Linux, choose **Answer…** in its menu.
+- **Alerts** come from the app itself, with no push service, also while its window is closed. They follow [the same settings](#using-the-app) as in a browser.
+- **Closing the window** leaves the app in the tray. Where a Linux desktop has none, the app ends with its window; Ovis goes on either way.
+- **Links** such as `ovis://open?pane=t3&view=terminal` show a pane in the app. `ws` names its workspace and `machine` another PC.
+
+**Updates.** The app fetches a new version in the background and installs it when you quit, or at once with **Restart to Update** in the tray; a `.deb` asks for your password, so only when you choose it. It then brings the Ovis that it set up to the same version. One that you installed yourself keeps [its own updates](#updates).
+
+**From the app of 0.5.** That one ran an Ovis of its own. The new one goes on with it where it stands: sign-in, paired phones, settings and open terminals stay, at the same address. If you had installed another Ovis beside it, the app asks once which of the two to keep, and deletes neither.
+
+**Removing it.** On Windows (**Settings > Apps**) and with `sudo apt remove ovis-desktop` the Ovis that the app set up goes with it. On a Mac, or with an AppImage, first choose **Remove Ovis…** in the menu of the app or of its sign in the tray, then delete the app. Your settings, your account and herdr-core with its terminals stay. An Ovis that you installed yourself is not touched.
+
 ## How Ovis fits with herdr
 
 - **[herdr](https://github.com/herdrdev/herdr)** is a terminal multiplexer for coding agents. It keeps their terminals running and knows which agent is working, blocked or idle.

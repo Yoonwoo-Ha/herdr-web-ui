@@ -68,6 +68,10 @@
   /* over the whole window: there a drag moves the picture */
   .still { -webkit-app-region: no-drag; app-region: no-drag; }
 }
+/* the same in the window of the desktop app on a Mac, whose three buttons stand there (apps/desktop/src/preload.ts) */
+[data-window-buttons] { --top: 28px; }
+[data-window-buttons] body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--top); -webkit-app-region: drag; }
+[data-window-buttons] .still { -webkit-app-region: no-drag; }
 
 html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {

@@ -70,7 +70,7 @@ export function workflowFileProblems(base = root): string[] {
 }
 
 /** The GitHub-hosted runner labels the workflows may name for a job that must never reach a self-hosted runner. */
-export const GITHUB_HOSTED_LABELS = ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-2025", "macos-15"];
+export const GITHUB_HOSTED_LABELS = ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-2025", "macos-15", "macos-15-intel"];
 /**
  * A trigger filter as GitHub reads it, which is not a shell glob: `*` is a run without `/`, `**` any run (and before a
  * `/` also no folder at all), `?` and `+` make the character before them optional or repeatable, and `[...]` is a class.

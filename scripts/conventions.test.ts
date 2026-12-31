@@ -1476,7 +1476,7 @@ describe("the build", () => {
     const text = read(`${scripts}/typecheck.ts`);
     expect(read(`${scripts}/declarations.ts`), "bun run typecheck checks tsconfig.build.json with bun check -b (no emit).").toContain('["-b", "tsconfig.build.json"]');
     expect(text, `bun run typecheck runs that project build check (${scripts}/declarations.ts).`).toContain("run(DECLARATION_BUILD)");
-    expect(read(`${scripts}/declarations.ts`), "bun run typecheck checks the tests (tsconfig.json), the scripts (tsconfig.tools.json) and the formal models (formal/tsconfig.json).").toContain('TYPECHECK_PROJECTS = [["tsconfig.json", "base"], ["tsconfig.tools.json", "tools"], ["formal/tsconfig.json", "formal"]]');
+    expect(read(`${scripts}/declarations.ts`), "bun run typecheck checks the tests (tsconfig.json), the scripts (tsconfig.tools.json) and the formal models (formal/tsconfig.json).").toContain('TYPECHECK_PROJECTS = [["tsconfig.json", "base"], ["tsconfig.tools.json", "tools"], ["formal/tsconfig.json", "formal"], ');
     expect(text, `bun run typecheck checks each of those projects (${scripts}/declarations.ts).`).toContain("TYPECHECK_PROJECTS.map(([project, name]) =>");
   });
 });
