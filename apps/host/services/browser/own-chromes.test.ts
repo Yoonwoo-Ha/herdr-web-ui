@@ -1286,6 +1286,8 @@ describe("a Chrome that has come by itself, and is disconnected here", () => {
     const { chromes, there, id, left, way, stops } = await comes(dir), its = loadRelayIdentity(dir), again = async (): Promise<ReturnType<typeof stranger>> => stranger({ way, its }, { hello: hello(there.pair) });
     way.is.reached = false;
     way.wires[0]!.hangs();
+    // the extension itself would come again meanwhile, and take the place of those below
+    there.ovis.ends();
     chromes.leaves(id);
     way.is.reached = true;
     // it is told of that, and before it says that it has heard it they connect it once more, and disconnect it
