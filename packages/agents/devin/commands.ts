@@ -28,7 +28,7 @@ const isCalled = async (folder: string): Promise<boolean> => {
 /** Its own, and the skills right in each of these folders, in those from this one up to the top of its repository. */
 export async function commands(folder: string, processes: Running["processes"] = []): Promise<Command[]> {
   const front = processes[0], told = front && await settingsOf(front.pid, front.argv), home = told?.("HOME") || homedir(), settings = process.platform === "win32" ? process.env["APPDATA"] || join(home, "AppData", "Roaming") : told?.("XDG_CONFIG_HOME") || (told ? join(home, ".config") : configs());
-  const project = await upwards(folder), top = project.at(-1) ?? folder;
+  const project = await upwards(folder, home), top = project.at(-1) ?? folder;
   // what either of them turns off is off everywhere
   const off = new Set((await Promise.all([join(settings, "devin", "config.json"), join(top, ".devin", "config.json")].map(json))).flatMap(({ read_config_from: from }) => Object.entries(Object(from) as Record<string, unknown>).flatMap(([whose, on]) => on === false ? [whose] : [])));
   const others = OTHERS.filter(([whose]) => !off.has(whose));

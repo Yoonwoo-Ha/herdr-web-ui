@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { open, opendir, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Command } from "./agent.ts";
 import { homedir } from "./homes.ts";
 
@@ -136,8 +136,8 @@ export async function files(root: string, { between = ":", deep = 4, named = fal
 
 /** The folder and those above it, up to its repository or the person's folder, as the program that looks there finds that. */
 export async function upwards(folder: string, home = homedir()): Promise<string[]> {
-  const all: string[] = [];
-  for (let at = folder; at !== home && at !== dirname(at); at = dirname(at)) {
+  const all: string[] = [], end = resolve(home);
+  for (let at = folder; at !== end && at !== dirname(at); at = dirname(at)) {
     all.push(at);
     if (await stat(join(at, ".git")).then(() => true, () => false)) break;
   }

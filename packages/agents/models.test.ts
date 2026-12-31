@@ -78,7 +78,7 @@ it("reads what pi, OmO and Antigravity run under their boxes", async () => {
   const began = performance.now();
   expect(ran(`${box}\n${" ".repeat(50_000)}${"x".repeat(50_000)}`)).toBe("");
   expect(performance.now() - began).toBeLessThan(1_000);
-  // what their records said is the whole of it, but for how full it is: that they say there alone, and do not know after they shortened a conversation
+  // what their records said is the whole of it, but for how full it is: that they say there alone, with a `?` where they do not know it
   const known = { model: model("a/b", "b"), effort: "low" };
   expect([omoRuns(at("~/work • 0/128K (0.0%) (auto)", "x:high"), known), omoRuns(at("~/work • ?/128K (?) (auto)", "x:high"), null)]).toEqual([{ ...known, context }, { context: null }]);
   expect([piRuns(at("0.0%/128k (auto)", "x • high"), known), piRuns(at("?/128k (auto)", "x • high"), null)]).toEqual([{ ...known, context }, { context: null }]);

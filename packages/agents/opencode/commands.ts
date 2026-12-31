@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Command, Running } from "../agent.ts";
 import { files, json, listed, own, skills, upwards } from "../commands.ts";
-import { configs, homedir, run, settingsOf } from "../homes.ts";
+import { homedir, run, settingsOf } from "../homes.ts";
 
 const OWN = {
   compact: "Summarize the conversation to free context", exit: "End OpenCode", init: "Write an AGENTS.md for this project", new: "Start a new conversation",
@@ -21,8 +21,8 @@ const written = async (folder: string): Promise<Command[]> => (await Promise.all
 let second: Promise<boolean | null> | undefined;
 export async function commands(folder: string, processes: Running["processes"] = []): Promise<Command[]> {
   const project = await upwards(folder), itself = processes.filter(({ argv }) => argv.slice(0, 2).some((word) => /(?:^|[\\/])\.?opencode(?:\.exe)?$/i.test(word)));
-  // a shell that started it with settings of its own has others
-  const given = (await Promise.all((itself.length > 0 ? itself : processes).map(({ pid, argv }) => settingsOf(pid, argv)))).find((one) => one), told = (name: string): string => (given ? given(name) : process.env[name]) || "", isOn = (name: string): boolean => /^(?:1|true)$/.test(told(name));
+  // a shell that started it with settings of its own has others. Where nobody may see what it was given, ours count
+  const given = (await Promise.all((itself.length > 0 ? itself : processes).map(({ pid, argv }) => settingsOf(pid, argv)))).find((one) => one), told = (name: string): string => (given?.(name) ?? process.env[name]) || "", isOn = (name: string): boolean => /^(?:1|true)$/.test(told(name));
   const isSecond = await (second ??= run(["opencode", "--version"]).then((said) => {
     const major = /\bv?(\d+)\.\d+\.\d/.exec(said ?? "")?.[1];
     if (major === undefined) second = undefined;
@@ -30,7 +30,7 @@ export async function commands(folder: string, processes: Running["processes"] =
   }));
   // it may have been started so that it leaves the skills of others alone, or those of Claude
   const others = isOn("OPENCODE_DISABLE_EXTERNAL_SKILLS") ? [] : [".agents", ...isOn("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS") || isOn("OPENCODE_DISABLE_CLAUDE_CODE") ? [] : [".claude"]];
-  const places = [...project.map((at) => join(at, ".opencode")), told("OPENCODE_CONFIG_DIR") || join(configs(), "opencode")], shared = [...project, homedir()].flatMap((at) => others.map((kind) => join(at, kind)));
+  const places = [...project.map((at) => join(at, ".opencode")), told("OPENCODE_CONFIG_DIR") || join(told("XDG_CONFIG_HOME") || join(homedir(), ".config"), "opencode")], shared = [...project, homedir()].flatMap((at) => others.map((kind) => join(at, kind)));
   const [ofSettings, ofFiles, ofSkills] = await Promise.all([
     Promise.all([...project, ...places].map(written)),
     Promise.all(places.flatMap((at) => ["commands", "command"].map((kind) => files(join(at, kind), { between: "/" })))),

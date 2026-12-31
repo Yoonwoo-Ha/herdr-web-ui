@@ -108,6 +108,8 @@ test("an omp is new for as long as nothing stands between its own words and its 
   }), { examples: [
     [DRAWN, null, null, false], [DRAWN, [" please do 60 steps"], null, false], [{ ...DRAWN, began: "✔" }, null, [DRAWN, [" please do 60 steps"]], false], [{ ...DRAWN, shape: "pi", draft: ["fix the cart"] }, null, null, false],
     ...Object.keys(SHAPES).flatMap((shape): [Fresh, string[] | null, null, boolean][] => [[{ ...DRAWN, shape, draft: ["fix the cart", "", "then the shop"], docked: true }, null, null, false], [{ ...DRAWN, shape, draft: ["fix the cart"] }, [" please do 60 steps"], null, true]]),
+    // the first row of what is written there may be empty, or the last one
+    ...Object.keys(SHAPES).flatMap((shape) => [["", "fix the cart"], ["fix the cart", ""]].map((draft): [Fresh, null, null, boolean] => [{ ...DRAWN, shape, draft }, null, null, false])),
   ] });
   for (const name of ["18.14.0-start.ansi", "19.4.5-start.ansi", "18.14.0-draft.ansi"]) expect([name, unsaid(recorded(name)) !== null]).toEqual([name, true]);
   for (const name of ["19.4.5-commands-drawn.txt", "19.4.5-proposal.ansi", "19.4.5-queued.ansi", "18.8.7-context.ansi"]) expect([name, unsaid(recorded(name))]).toEqual([name, null]);
@@ -139,7 +141,7 @@ const full: fc.Arbitrary<Full> = fc.record({
 }, { requiredKeys: ["percent", "window"] });
 /** What says the same of another conversation, or of nothing: in an answer, and in what somebody writes. */
 const other = fc.constantFrom("The bar says ◫ 48.1%/1M ⟲", "π > ◒ stub ▶────48%──╎──┃──1M─", "is 10%-5 of 200K right?", "done");
-/** Names of conversations that speak of the like. One that is such a word in full, with its sign, nobody could tell from it. */
+/** Names of conversations that speak of the like. One that has such a word in full, with its sign and between two others, only its colour could tell from it. */
 const name = fc.constantFrom("Shop work", "📁 DIR: List current directory", "Is 10%-5 of 200K right?", "장바구니 50%/1M", "Shop 5.8%/200K", "5.8%/200K in the shop", "5.8%/200K", "Is ◫ 5.8%/200K right?", "It was ◫ 5.8%/200K", "ctx: 5.8%/200K was it", "Compare -20%-35%", "Between -20-135%", "Price -20%+5", "From 128K─120% on");
 
 test("how full an omp is, its chat says as its status does, in each shape of its line and every width, and nothing where that says nothing or is a helper's (#4794)", () => {
@@ -188,7 +190,7 @@ test("a message goes to an omp in each shape of its line, drawn with any signs a
   }), { examples: [
     ["box", 119, [], false, "plain", FULL, undefined], ["claude", 119, [], true, "plain", FULL, undefined], ["pi", 119, ["fix the cart"], false, "plain", FULL, undefined], ["field", 119, ["", "fix the cart"], false, "usual", FULL, undefined], ["rail", 119, ["", `${" ".repeat(10)}fix the cart`], false, "usual", FULL, undefined],
     ["claude", 119, [], false, "bare", FULL, undefined], ["claude", 119, [], true, "bare", FULL, undefined],
-    // it was just shortened, or its model says nothing of its window
+    // omp has just opened it, or its model says nothing of its window
     ...["usual", "nerd", "plain", "later"].flatMap((signs) => [{ percent: null, window: 131_072 }, { percent: null, window: 0 }].map((full): [string, number, string[], boolean, string, Full, undefined] => ["claude", 119, [], false, signs, full, undefined])),
   ] });
 });
