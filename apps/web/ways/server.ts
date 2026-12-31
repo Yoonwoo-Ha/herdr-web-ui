@@ -259,6 +259,8 @@ export class ScriptedPc {
   chatsLost: number | null = null;
   /** The files of its page that it has no more, as after an update. */
   lacks: RegExp | null = null;
+  /** It has them for the page that a browser opens next, from the moment that this is asked for: a walk hears of that page later than it asks for its parts. */
+  lacksUntilOpened = false;
   /** The fonts somebody put on it for its devices, each by its family, and what was asked of them. */
   readonly fonts = new Map<string, Blob>();
   readonly fontsAsked: string[] = [];
@@ -1180,8 +1182,11 @@ export function destination(pathname: string) {
 const ENTRY = /(<script type="module"[^>]* src=")([^"]+)"/, BEFORE = "/next/assets/before.js";
 /** The built client and the scripted PCs behind one address, as an Ovis serves them: the first is the PC itself, the others are at /pc/:id. */
 export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, port = 0): ReturnType<typeof Bun.serve> {
-  const page = async (): Promise<Response> => {
-    const pc = pcs().get("")!, html = await Bun.file(join(dist, "next", "index.html")).text();
+  const page = async (request: Request): Promise<Response> => {
+    const pc = pcs().get("")!;
+    // a page that asks whether it is still there takes anything
+    if (pc.lacksUntilOpened && request.headers.get("accept")?.startsWith("text/html")) pc.lacks = null;
+    const html = await Bun.file(join(dist, "next", "index.html")).text();
     await pc.part("page");
     if (pc.halfPage) return new Response(new ReadableStream({ async pull(to) { to.enqueue("<!doctype html>"); await Bun.sleep(50); to.error(); } }), { headers: { "content-type": "text/html; charset=utf-8" } });
     const now = pc.before ? html.replace(ENTRY, `$1${BEFORE}"`) : html;
@@ -1220,7 +1225,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       if (pathname.startsWith(FILMS)) return pcs().get("")!.film(pathname.slice(FILMS.length), request.headers.get("range") ?? "");
       if (pathname === "/sw.js") return new Response(Bun.file(join(import.meta.dir, "..", "client", "sw.js")));
       // a browser asks for icons and the like by itself, which a PC has as files
-      return /^\/(?:api\/|icons\/|(?!index\.html$)[^/]+\.\w+$)/.test(pathname) ? new Response(null, { status: 404 }) : await page();
+      return /^\/(?:api\/|icons\/|(?!index\.html$)[^/]+\.\w+$)/.test(pathname) ? new Response(null, { status: 404 }) : await page(request);
     },
     websocket: {
       open: (wire) => { if (isLook(wire)) wire.data.terminal.open(wire); else if (isBrowsing(wire)) wire.data.browser.open(wire); else void (wire.data as Telling).tell(wire); },

@@ -300,9 +300,11 @@ export const LIST_WAYS: Ways = {
     for (const [panes, share, turned] of [[["pay", "retry"], .5, false], [["pay", "retry"], .3, true], [["pay", "retry"], .62, true], [["pay", "retry", "export"], .45, false], [["pay", "retry", "export"], .55, true]] as const) {
       split(pc, panes, share, turned);
       await until(async () => await lines.count() === panes.length - 1 && await page.locator("main [data-pane] header").count() === panes.length);
-      // the panes go to their places
+      // the panes go to their places, and on a computer with much to do that takes longer
       await page.waitForTimeout(350);
-      deepEqual([panes.length, share, turned, await covered(page)], [panes.length, share, turned, []]);
+      let lost = await covered(page);
+      for (let looks = 0; lost.length > 0 && looks < 100; looks++) { await page.waitForTimeout(50); lost = await covered(page); }
+      deepEqual([panes.length, share, turned, lost], [panes.length, share, turned, []]);
     }
   } },
 
