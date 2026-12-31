@@ -100,8 +100,8 @@ export interface Runtime {
   open(pane: string, wanted: Grid | null, take: boolean): Promise<Terminal>;
   /** Changes the tabs, and answers the pane it made. When it fails, the error says why, for a person. `access` ends when whoever wants it may not any more. */
   change(change: Change, access?: AbortSignal, /** Throws where another one has begun since somebody saw it: asked right before each word of a move. */ still?: () => void): Promise<string | null>;
-  /** The checkouts of the repository a workspace is in. */
-  worktrees?(workspace: string): Promise<Worktree[]>;
+  /** The checkouts of the repository a workspace is in, or of one inside its folder. */
+  worktrees?(workspace: string, repository?: string): Promise<Worktree[]>;
   /** The id it has for a pane itself, where that is not the one it tells. */
   own?(pane: string): string;
   /** The id by which the one is told that the runtime itself has as `own`; none where that is told of another one. */

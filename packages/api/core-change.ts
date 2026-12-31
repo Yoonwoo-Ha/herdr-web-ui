@@ -134,10 +134,14 @@ export async function changeCore(
   const why = (error: unknown): string => error instanceof Error ? error.message : String(error);
   /** Opens a workspace of its own. */
   const space = (folder: string, name: string, more: Record<string, string> = {}): Promise<string> => run(folder, { "ovis.workspace": name, "herdr.space": `ovis-${crypto.randomUUID()}`, "herdr.tab": `ovis-${crypto.randomUUID()}`, ...more });
-  const shows = async ({ folder, name, label: tree, main }: Opens, from: Workspace): Promise<string> => {
+  type OfTrees = Extract<Change, { do: "new_worktree" | "open_worktree" }>;
+  /** The workspace as it would be in the repository that was chosen inside its folder. */
+  const treesOf = ({ workspace, repository }: OfTrees): Workspace => ({ ...spaceOf(workspace), ...repository !== undefined && { folder: repository } });
+  const shows = async ({ folder, name, label: tree, main }: Opens, { workspace, repository }: OfTrees): Promise<string> => {
+    const from = spaceOf(workspace);
     const made = await space(folder, name, { "ovis.worktree": tree }).catch((error: unknown) => { throw error instanceof Refusal && error.kind === "unsure" ? error : new Error(`The checkout is at ${folder}, but no terminal opened in it: ${why(error)}`, { cause: error }); });
     // it is there, wherever the list shows it
-    if (main && !shared(from)["ovis.worktree"]) await label(from.panes, { "ovis.worktree": main }).catch((error: unknown) => { console.warn(`Ovis: ${from.name} is not known as where ${name} came from: ${why(error)}`); });
+    if (main && /* it is on no checkout itself */ repository === undefined && !shared(from)["ovis.worktree"]) await label(from.panes, { "ovis.worktree": main }).catch((error: unknown) => { console.warn(`Ovis: ${from.name} is not known as where ${name} came from: ${why(error)}`); });
     return made;
   };
 
@@ -177,11 +181,11 @@ export async function changeCore(
     }
     case "new_worktree":
       mayChange(seen);
-      return await shows(await add(spaceOf(change.workspace), change), spaceOf(change.workspace));
+      return await shows(await add(treesOf(change), change), change);
     case "open_worktree": {
       mayChange(seen);
-      const found = await open(spaceOf(change.workspace), change.path, seen.workspaces);
-      return "kind" in found ? found.panes[0]! : await shows(found, spaceOf(change.workspace));
+      const found = await open(treesOf(change), change.path, seen.workspaces);
+      return "kind" in found ? found.panes[0]! : await shows(found, change);
     }
     case "delete_worktree": {
       mayChange(seen);

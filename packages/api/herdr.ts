@@ -294,13 +294,13 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
         arrow: async (key) => { await ask("pane.scroll", { pane_id, offset_from_bottom: 0 }); await ask("pane.send_keys", { pane_id, keys: [key] }); },
       }, wanted, take);
     },
-    async worktrees(workspace_id) {
-      return z.object({ worktrees: z.array(Listed) }).parse(await ask("worktree.list", { workspace_id })).worktrees.map(({ path, branch, is_detached, is_prunable, open_workspace_id: open }) =>
+    async worktrees(workspace_id, repository) {
+      return z.object({ worktrees: z.array(Listed) }).parse(await ask("worktree.list", repository === undefined ? { workspace_id } : { cwd: repository })).worktrees.map(({ path, branch, is_detached, is_prunable, open_workspace_id: open }) =>
         ({ path, branch: branch ?? null, ...is_detached && { detached: true as const }, ...is_prunable && { gone: true as const }, ...open && { open } }));
     },
     async change(change, access, isIt) {
       /** Not one after the other: git may take a while, and herdr answers others meanwhile. */
-      const byGit = async (method: string, params: object): Promise<unknown> => { access?.throwIfAborted(); return await askOne(socket, method, { workspace_id: "workspace" in change && change.workspace, ...params }, GIT_MS); };
+      const byGit = async (method: string, params: object): Promise<unknown> => { access?.throwIfAborted(); return await askOne(socket, method, { ..."repository" in change && change.repository !== undefined ? { cwd: change.repository } : { workspace_id: "workspace" in change && change.workspace }, ...params }, GIT_MS); };
       const act = (method: string, params: object): Promise<unknown> => ask(method, params, access);
       const done = ({ changed, reason }: z.infer<typeof Done>): void => { if (!changed) throw new Error(`herdr left it where it was: ${reason}`); };
       const made = async (pane: z.infer<typeof Made>): Promise<string> => {

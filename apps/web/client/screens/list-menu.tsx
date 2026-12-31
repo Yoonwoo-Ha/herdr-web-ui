@@ -112,7 +112,7 @@ export function ListMenu({ pcs, list, drafts, chosen, searching, tree, write, on
       if (!locked) act();
     }, closing = (those: readonly Workspace[]) => those.map(({ id }): Change => ({ do: "close_workspace", workspace: id }));
     const ofWorkspace = (): Choice[] => {
-      const trees: Choice[] = workspace.worktrees === "starts" ? [
+      const trees: Choice[] = workspace.worktrees === "starts" || workspace.worktrees === "inside" ? [
         { icon: GitBranch, label: words.newWorktree, href: `${linkToNew(pc, workspace.id)}/worktree` },
         { icon: FolderOpen, label: words.openWorktree, href: `${linkToNew(pc, workspace.id)}/worktrees` },
       ] : [];

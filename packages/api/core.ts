@@ -238,10 +238,10 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
         ...status.keeps_running_after_logout === false ? { logout: { user: status.logout_linger_user || null } } : {}, ...lost > 0 ? { lost } : {},
       };
     },
-    async worktrees(id) {
+    async worktrees(id, repository) {
       const { workspaces } = await look(), workspace = workspaces.find((one) => one.id === id);
       if (!workspace) throw new Error(`There is no workspace ${id}`);
-      return await worktreesOf(workspace, workspaces);
+      return await worktreesOf(repository === undefined ? workspace : { ...workspace, folder: repository }, workspaces);
     },
     change: (change, access) => changeCore((method, params) => ask(method, params, access), async () => { const now = await look(); access?.throwIfAborted(); return now; }, env, change, machine === null),
     state: async (pane) => stateOf(await single(pane), first, untolds),

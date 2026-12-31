@@ -43,6 +43,7 @@ import { Turns } from "./turns.ts";
 import { Passed } from "./passed.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
 import { keep, Lent, Pieces, truly } from "./upload.ts";
+import { repositoriesIn } from "./repos.ts";
 import { baseOf, PULLED, standsAt } from "./worktrees.ts";
 import { asking, change as begin, conversations, installed, sweepFirsts, type Tells } from "./work.ts";
 import { FarWriting, type Source as Writes, telling, Writing } from "./writing.ts";
@@ -354,7 +355,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     const still = (): void => { if (access?.aborted) throw revoked(); };
     // one that was opened a moment ago is not in the list yet
     if (PULLED.test(named) && !worksIn(wanted.workspace)) { await list.news(); still(); }
-    const folder = worksIn(wanted.workspace);
+    const folder = ("repository" in wanted ? wanted.repository : undefined) ?? worksIn(wanted.workspace);
     if (wanted.do === "new_worktree") { const base = await baseOf(folder, wanted.branch, named); still(); return runtime.change({ ...wanted, base }, access); }
     await standsAt(folder, named);
     still();
@@ -439,6 +440,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       const wanted = Change.safeParse(asked);
       if (!wanted.success) return failure(400, "invalid", "This is no change of a layout");
       const firsts: Parameters<Tells["went"]>[] = [], tells: Tells = { place: firstsIn, went: (...one) => { firsts.push(one); } };
+      if ("repository" in wanted.data && wanted.data.repository !== undefined) await isInside(wanted.data.workspace, wanted.data.repository);
       const pane = await begin(counted, wanted.data, turns, access, asking(folder, (agent) => host?.asks?.(agent) ?? true), tells, adds);
       for (const [first, how] of pane ? firsts : []) {
         const expect = (): void => { list.expect(pane!); writing.expect(pane!); void list.refresh(); };
@@ -465,9 +467,21 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     }
   }
 
-  async function worktrees(workspace: string | null): Promise<Response> {
+  /** Refuses a repository that is not one of those inside the folder of that workspace. */
+  async function isInside(workspace: string, repository: string): Promise<void> {
+    // one that was opened a moment ago is not in the list yet
+    if (!worksIn(workspace)) await list.news();
+    const folder = worksIn(workspace), own = list.all().entities.find((one) => one.kind === "workspace" && one.id === workspace) as Workspace | undefined;
+    // one that is in a repository itself has that, and none beside or below it
+    if (!folder || own?.repo || !(await repositoriesIn(folder)).some(({ path }) => path === repository)) throw new Error(`${repository} is no Git repository of this workspace`);
+  }
+  async function worktrees(workspace: string | null, repository: string | null): Promise<Response> {
     if (!workspace || !runtime.worktrees) return failure(400, "invalid", "Say of which workspace");
-    try { return Response.json({ worktrees: await runtime.worktrees(workspace) } satisfies Worktrees, { headers: { "cache-control": "no-store" } }); }
+    const own = list.all().entities.find((one) => one.kind === "workspace" && one.id === workspace) as Workspace | undefined, folder = worksIn(workspace);
+    try {
+      if (repository !== null) await isInside(workspace, repository);
+      else if (own?.worktrees === "inside" && folder) return Response.json({ worktrees: [], repositories: await repositoriesIn(folder) } satisfies Worktrees, { headers: { "cache-control": "no-store" } });
+      return Response.json({ worktrees: await runtime.worktrees(workspace, repository ?? undefined) } satisfies Worktrees, { headers: { "cache-control": "no-store" } }); }
     catch (error) { return failure(409, "not_done", error instanceof Error ? error.message : String(error)); }
   }
 
@@ -729,7 +743,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         const of = searchParams.get("folder");
         return use("GET") ?? (of ? Response.json(await conversations(runtime, chats, of) satisfies Conversations) : failure(400, "invalid", "Say of which folder"));
       }
-      if (pathname === "/v1/worktrees") return use("GET") ?? worktrees(searchParams.get("workspace"));
+      if (pathname === "/v1/worktrees") return use("GET") ?? worktrees(searchParams.get("workspace"), searchParams.get("repository"));
       if (pathname === "/v1/files") return (request.method === "PUT" ? null : use("GET")) ?? file(request, searchParams, until, way);
       if (pathname === "/v1/page") return use("GET") ?? new Response(PAGE_HOST, { headers: { ...HOSTS, ...pageHeaders(way.films?.at ?? null) } });
       if (pathname === "/v1/counts") return use("POST") ?? count(request, types);

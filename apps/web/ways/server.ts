@@ -129,6 +129,8 @@ export class ScriptedPc {
   because = "not_done";
   /** The worktrees of its repository, and the workspaces on one that has changes in it. */
   trees: Worktrees["worktrees"] = [];
+  /** Those inside the folder of a workspace that is in none. */
+  repositories: NonNullable<Worktrees["repositories"]> = [];
   /** Shared settings served at /api/preferences, and telemetry / version for the Settings screen. */
   preferences: Record<string, unknown> = {};
   preferencesRev = 0;
@@ -538,6 +540,7 @@ export class ScriptedPc {
     const offers = /^\/v1\/agents\/([^/]+)\/models$/.exec(path)?.[1];
     if (offers) return this.offers.has(offers) ? Response.json(this.offers.get(offers)) : new Response(null, { status: 502 });
     if (path === "/v1/conversations") return Response.json({ conversations: this.earlier.get(query.get("folder")!) ?? [] } satisfies Conversations);
+    if (path === "/v1/worktrees" && !query.has("repository") && (this.entities.get(`workspace:${query.get("workspace")}`) as Workspace | undefined)?.worktrees === "inside") return Response.json({ worktrees: [], repositories: this.repositories } satisfies Worktrees);
     if (path === "/v1/worktrees") return Response.json({ worktrees: this.trees } satisfies Worktrees);
     if (path === "/v1/stopped") {
       const asked = Again.parse(await request.json()), stopped = (this.entities.get("pc") as Pc).stopped!;

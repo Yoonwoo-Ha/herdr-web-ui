@@ -398,10 +398,10 @@ export const Change = z.discriminatedUnion("do", [
   z.object({ do: z.literal("close_workspace"), workspace: id }),
   /** `base`: the pull request that the checkout there has to be of, as a branch may only be called the same. */
   z.object({ do: z.literal("new_tab"), workspace: id, folder: z.optional(z.string()), base: z.optional(z.string().check(z.maxLength(200))), name: GivenName, start: z.optional(Start) }),
-  /** A checkout of `branch` as a workspace of its own: a new branch from `base`, or from where the main checkout is, or one that is there already. */
-  z.object({ do: z.literal("new_worktree"), workspace: id, branch: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)), base: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(200))), name: GivenName, start: z.optional(Start) }),
+  /** A checkout of `branch` as a workspace of its own: a new branch from `base`, or from where the main checkout is, or one that is there already. `repository`: which one inside the folder of a workspace that is in none itself. */
+  z.object({ do: z.literal("new_worktree"), workspace: id, branch: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)), base: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(200))), repository: z.optional(z.string().check(z.minLength(1))), name: GivenName, start: z.optional(Start) }),
   /** Opens a checkout that is there, or answers where it is open. */
-  z.object({ do: z.literal("open_worktree"), workspace: id, path: z.string().check(z.minLength(1)) }),
+  z.object({ do: z.literal("open_worktree"), workspace: id, path: z.string().check(z.minLength(1)), repository: z.optional(z.string().check(z.minLength(1))) }),
   /** Deletes the checkout at `folder`, which somebody was shown, and closes its workspace; the branch stays. With changes in it that is refused as `dirty`, but for `force`. */
   z.object({ do: z.literal("delete_worktree"), workspace: id, folder: z.string().check(z.minLength(1)), force: z.optional(z.boolean()) }),
   z.object({ do: z.literal("split"), pane: id, to: z.enum(["right", "down"]) }),
@@ -428,8 +428,8 @@ export type Cuts = z.infer<typeof Cuts>;
 /** A checkout of a repository, the main one first. `gone`: its folder is not there any more. `open`: the workspace that is on it. */
 export const Worktree = z.object({ path: z.string(), branch: z.nullable(z.string()), detached: z.optional(z.literal(true)), gone: z.optional(z.literal(true)), open: z.optional(id) });
 export type Worktree = z.infer<typeof Worktree>;
-/** GET /v1/worktrees?workspace= */
-export const Worktrees = z.object({ worktrees: z.array(Worktree) });
+/** GET /v1/worktrees?workspace=&repository= . Of a workspace that is in no repository, and without `repository`: the `repositories` inside its folder, by their main checkouts. */
+export const Worktrees = z.object({ worktrees: z.array(Worktree), repositories: z.optional(z.array(z.object({ path: z.string(), branch: z.nullable(z.string()) }))) });
 export type Worktrees = z.infer<typeof Worktrees>;
 
 /** `GET /v1/agents`: the agents a shell on this PC finds, and what each can be started with. `takes`: also a `name` and a `model`, which an older PC leaves out without a word, and so `first`, which it takes as it starts. `models`: `GET /v1/agents/:id/models` answers its `Models`. */

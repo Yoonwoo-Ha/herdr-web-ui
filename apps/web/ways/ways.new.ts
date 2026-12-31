@@ -100,6 +100,48 @@ export const NEW_WAYS: Ways = {
     equal(pc.layouts.length, 0);
   } },
 
+  "a workspace whose folder only holds repositories has a worktree made of the one that is chosen, and says where there is none (#8933)": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const { repo: _, branch: __, ...plain } = pc.entities.get("workspace:checkout") as Workspace;
+    pc.put({ ...plain, folder: "/home/me/daily", worktrees: "inside" });
+    await open("/pane/pay");
+    const popup = page.getByRole("dialog", { name: /worktree · checkout-api/ }), create = popup.getByRole("button", { name: "Create worktree" }), one = (name: string): Locator => popup.getByRole("group", { name: "Repository" }).getByRole("button", { name });
+    const opens = async (name: string): Promise<void> => { await menuOf(page, row(page, "workspace", "|checkout")); await entry(page, name).click(); await see(popup); };
+    const leaves = async (): Promise<void> => { await popup.getByRole("button", { name: "Cancel", exact: true }).click(); await gone(popup); };
+    await opens("New worktree");
+    await see(popup.getByText("This folder is not a Git repository, and none was found inside it."));
+    equal(await create.isDisabled(), true);
+    equal(await field(page, "Branch").count(), 0);
+    await leaves();
+
+    // the only one goes without saying
+    pc.repositories = [{ path: "/home/me/daily/app", branch: "main" }];
+    await opens("New worktree");
+    await until(async () => await one("app").getAttribute("aria-pressed") === "true");
+    await until(() => create.isEnabled());
+    await leaves();
+
+    // of several nobody guesses which
+    pc.repositories = [...pc.repositories, { path: "/home/me/daily/group/site", branch: "next" }];
+    await opens("New worktree");
+    await see(popup.getByText("Choose a repository first."));
+    equal(await create.isDisabled(), true);
+    await one("group/site").click();
+    await field(page, "Branch").fill("fix/cart");
+    await create.click();
+    await until(() => pc.layouts.length === 1);
+    const { do: what, workspace, branch, repository } = pc.layouts.at(-1) as unknown as Record<string, string>;
+    deepEqual([what, workspace, branch, repository], ["new_worktree", "checkout", "fix/cart", "/home/me/daily/group/site"]);
+    await gone(popup);
+
+    pc.trees = [{ path: "/home/me/daily/app", branch: "main" }, { path: "/home/me/.herdr/worktrees/app/fix-pay", branch: "fix/pay" }];
+    await opens("Open worktree…");
+    await one("app").click();
+    await popup.getByRole("button", { name: /fix\/pay/ }).click();
+    await until(() => pc.layouts.length === 2);
+    deepEqual(pc.layouts.at(-1), { do: "open_worktree", workspace: "checkout", path: "/home/me/.herdr/worktrees/app/fix-pay", repository: "/home/me/daily/app" });
+  } },
+
   "new work lies over a terminal, which goes on, and leads to what was begun, whose Back is the pane before": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const terminal = pc.terminal("pay");

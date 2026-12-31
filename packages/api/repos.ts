@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Workspace } from "../wire/v1.ts";
 
@@ -32,7 +32,7 @@ export class Repos {
     return workspaces.map(({ worktrees, ...workspace }) => {
       const found = this.#repos.get(workspace.id), repo = workspace.repo ? { ...found ?? workspace.repo, told: true as const } : found, checkout = workspace.checkout ?? this.#checkouts.get(workspace.id)?.checkout?.top;
       // the runtime said the most it does there
-      const can = !worktrees || !repo ? {} : !repo.linked ? { worktrees: "starts" as const } : worktrees === "deletes" && checkout ? { worktrees, checkout } : {};
+      const can = !worktrees ? {} : !repo ? /* not before its folder was read */ this.#repos.has(workspace.id) ? { worktrees: "inside" as const } : {} : !repo.linked ? { worktrees: "starts" as const } : worktrees === "deletes" && checkout ? { worktrees, checkout } : {};
       const branch = this.#branches.get(workspace.id);
       return { ...workspace, repo, branch: branch ?? undefined, ...branch === null && { detached: true as const }, ...can };
     });
@@ -54,14 +54,35 @@ export class Repos {
 export async function checkoutOf(folder: string): Promise<Checkout | null> {
   // a link into a repository is in that repository, as git sees it
   for (let top = await realpath(folder).catch(() => resolve(folder)); ; top = dirname(top)) {
-    // a main checkout has git's folder there; a worktree and a submodule have a file that names it
-    for (const git of [join(top, ".git"), await named(top)]) {
-      if (!git || await firstLine(join(git, "HEAD")) === null) continue;
-      const common = await firstLine(join(git, "commondir")), own = common === null ? git : resolve(git, common);
-      return { top, git: await realpath(git).catch(() => git), repo: { id: await realpath(own).catch(() => own), linked: common !== null } };
-    }
-    if (top === dirname(top)) return null;
+    const found = await checkoutAt(top);
+    if (found || top === dirname(top)) return found;
   }
+}
+
+/** The checkout whose own folder is `top`. */
+async function checkoutAt(top: string): Promise<Checkout | null> {
+  // a main checkout has git's folder there; a worktree and a submodule have a file that names it
+  for (const git of [join(top, ".git"), await named(top)]) {
+    if (!git || await firstLine(join(git, "HEAD")) === null) continue;
+    const common = await firstLine(join(git, "commondir")), own = common === null ? git : resolve(git, common);
+    return { top, git: await realpath(git).catch(() => git), repo: { id: await realpath(own).catch(() => own), linked: common !== null } };
+  }
+  return null;
+}
+
+/** So far down repositories are looked for, and in so many folders of each depth: somebody may have opened their home folder. */
+const DEEP = 2, MOST_FOLDERS = 2_000;
+/** The main checkouts inside a folder that is in no repository itself. What lies inside one of them is its own matter. */
+export async function repositoriesIn(folder: string): Promise<{ path: string; branch: string | null }[]> {
+  const found: { path: string; branch: string | null }[] = [];
+  let level = [await realpath(folder).catch(() => resolve(folder))];
+  for (let deep = 0; deep < DEEP; deep++) {
+    const below = await Promise.all(level.map(async (at) => (await readdir(at, { withFileTypes: true }).catch(() => [])).flatMap((one) => one.isDirectory() && !one.name.startsWith(".") && one.name !== "node_modules" ? [join(at, one.name)] : [])));
+    const looked = await Promise.all(below.flat().sort().slice(0, MOST_FOLDERS).map(async (path) => ({ path, own: await checkoutAt(path) })));
+    found.push(...await Promise.all(looked.flatMap(({ path, own }) => own && !own.repo.linked ? [branchOf(own.git).then((branch) => ({ path, branch: branch ?? null }))] : [])));
+    level = looked.flatMap(({ path, own }) => own ? [] : [path]);
+  }
+  return found;
 }
 
 /** Where a `.git` file leads. Not to another machine: Windows signs in to one that a path names, and the file may be a stranger's. */

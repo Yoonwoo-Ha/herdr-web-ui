@@ -117,8 +117,8 @@ export const Workspace = z.object({
   loose: z.optional(z.literal(true)),
   /** The git repository of that folder: all workspaces with the same `id` are of one. `linked`: in one of its worktrees, not in its main checkout. `told`: the runtime knows it too, as it does of a workspace that worktrees were made from, and not only from looking at the folder. */
   repo: z.optional(z.object({ id, linked: z.boolean(), told: z.optional(z.literal(true)) })),
-  /** What can be done here with the worktrees of that repository: from its main checkout others are made and opened (`starts`), and one that is a worktree itself can be deleted (`deletes`). */
-  worktrees: z.optional(word(["starts", "deletes"], undefined)),
+  /** What can be done here with the worktrees of that repository: from its main checkout others are made and opened (`starts`), and one that is a worktree itself can be deleted (`deletes`). A folder that is in no repository may have some `inside`, to choose from. */
+  worktrees: z.optional(word(["starts", "deletes", "inside"], undefined)),
   /** The folder that is deleted then: the workspace may work further down in it. */
   checkout: z.optional(z.string()),
   /** The branch checked out there; none is told while no branch is. */

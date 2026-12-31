@@ -61,6 +61,23 @@ for (const [what, folder] of [["that the list does not have yet", null], ["whose
   });
 }
 
+it("begins a worktree only of a repository that is inside the folder of the workspace, also at a pull request", async () => {
+  await using here = opened();
+  const { shop, git, reading, now, done, change, isRead } = here, root = join(shop, "..");
+  now.shows = reading(root);
+  await isRead();
+  expect(await change({ ...TREE, repository: shop })).toEqual({ status: 200, pane: "w9:p1" });
+  expect(done).toEqual([{ ...TREE, repository: shop, base: git("forge", "rev-parse", "HEAD") }]);
+  for (const repository of [tmpdir(), join(shop, "../gone"), root]) for (const wanted of [{ ...TREE, repository }, { do: "open_worktree", workspace: "w1", path: shop, repository }]) expect(await change(wanted)).toMatchObject({ status: 409, error: { message: expect.stringContaining("is no Git repository of this workspace") } });
+  expect(done.length).toBe(1);
+  // a workspace that is in a repository itself has none to choose from
+  git("shop", "init", "-q", "inner");
+  now.shows = reading(shop);
+  await isRead();
+  expect(await change({ ...TREE, repository: join(shop, "inner") })).toMatchObject({ status: 409 });
+  expect(done).toEqual([]);
+});
+
 it("names the terminal that stands open where the agent could not be started in it, and none where nothing was opened", async () => {
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "agents-"))), path = process.env["PATH"], done: string[] = [];
   writeFileSync(join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });

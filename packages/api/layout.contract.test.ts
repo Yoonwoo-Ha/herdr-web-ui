@@ -428,6 +428,35 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: makes a wor
   }
 }, 60_000);
 
+for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: makes and opens a worktree of a repository inside the folder of a workspace that is in none`, async () => {
+  await using live = await start();
+  const { runtime, root } = live, stays = new AbortController().signal, home = process.env["HOME"], daily = join(root, "daily"), repository = join(daily, "app"), repos = new Repos();
+  const git = (...args: string[]): void => void Bun.spawnSync(["git", "-C", repository, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  const act = (wanted: Change) => begin(runtime, wanted, new Turns(), stays), of = async (pane: string) => (await repos.place((await runtime.read()).workspaces)).find(({ panes }) => panes.includes(pane))!;
+  mkdirSync(repository, { recursive: true });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  process.env["HOME"] = root;
+  try {
+    const main = (await act({ do: "new_workspace", folder: daily }))!, { id: workspace, worktrees } = await of(main), folder = join(root, ".herdr/worktrees/app/fix-pay");
+    expect(worktrees).toBe("inside");
+    const pane = (await act({ do: "new_worktree", workspace, repository, branch: "fix/pay" }))!, made = await of(pane);
+    expect(made).toMatchObject({ folder, branch: "fix/pay", repo: { id: join(repository, ".git"), linked: true }, worktrees: "deletes" });
+    // the workspace it was made from is still in no repository
+    expect(await of(main)).toMatchObject({ id: workspace, folder: daily, repo: undefined, worktrees: "inside" });
+    // herdr opens a workspace on the main checkout with it, and has the new one stand under that
+    const own = (await repos.place((await runtime.read()).workspaces)).find((one) => one.folder === repository)?.id;
+    expect(own !== undefined).toBe(runtime.kind === "herdr");
+    expect((await runtime.worktrees!(workspace, repository)).map(({ path, branch, open }) => [path, branch, open])).toEqual([[repository, "main", own], [folder, "fix/pay", made.id]]);
+    await act({ do: "close_workspace", workspace: made.id });
+    const again = await of((await act({ do: "open_worktree", workspace, repository, path: folder }))!);
+    expect(again).toMatchObject({ folder, worktrees: "deletes" });
+    // the main checkout is opened as a workspace of its own
+    expect(await of((await act({ do: "open_worktree", workspace, repository, path: repository }))!)).toMatchObject({ folder: repository, worktrees: "starts" });
+    expect(await of(main)).toMatchObject({ id: workspace, folder: daily, worktrees: "inside" });
+  } finally { if (home === undefined) delete process.env["HOME"]; else process.env["HOME"] = home; }
+}, 60_000);
+
 for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: deletes no worktree under an agent that was moved to another workspace, also where it is told to, and says who is there`, async () => {
   await using live = await start();
   const { runtime, root, socket } = live, stays = new AbortController().signal, home = process.env["HOME"], shop = join(root, "shop");

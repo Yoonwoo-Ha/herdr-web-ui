@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Workspace } from "../wire/v1.ts";
-import { Repos } from "./repos.ts";
+import { repositoriesIn, Repos } from "./repos.ts";
 import { baseOf, standsAt } from "./worktrees.ts";
 
 function made(): { root: string; git: (folder: string, ...args: string[]) => void; [Symbol.dispose](): void } {
@@ -32,7 +32,7 @@ it("knows a repository's worktrees, their branches as they change, and what is i
   expect((await repos.place([{ ...all[0]!, repo: { id: "its own", linked: false } }, all[1]!])).map(({ repo }) => repo)).toEqual([{ id, linked: false, told: true }, { id, linked: true }]);
   // herdr deletes only a checkout that it opened itself, and says so
   const can = async (worktrees?: Workspace["worktrees"]) => (await repos.place(all.map((one) => ({ ...one, ...worktrees && { worktrees } })))).map(({ worktrees }) => worktrees);
-  expect([await can("deletes"), await can("starts"), await can()]).toEqual([["starts", "deletes", undefined], ["starts", undefined, undefined], [undefined, undefined, undefined]]);
+  expect([await can("deletes"), await can("starts"), await can()]).toEqual([["starts", "deletes", "inside"], ["starts", undefined, "inside"], [undefined, undefined, undefined]]);
   // which works further down in it, and has all of it deleted
   mkdirSync(join(root, "retry/src"));
   expect(await repos.place([workspace("below", join(root, "retry/src"), { worktrees: "deletes" })])).toMatchObject([{ folder: join(root, "retry/src"), checkout: join(root, "retry") }]);
@@ -46,6 +46,21 @@ it("knows a repository's worktrees, their branches as they change, and what is i
   // a folder may become a repository later
   git("plain", "init", "-q", "-b", "main");
   expect(told(await repos.place([all[2]!]))).toEqual([["plain", { id: join(root, "plain/.git"), linked: false }, "main"]]);
+});
+
+it("finds the main checkouts up to two folders down, and none that lies in another one, is hidden or is a worktree", async () => {
+  using here = made();
+  const { root, git } = here;
+  for (const folder of ["daily/app", "daily/app/inner", "daily/group/site", "daily/group/more/deep", "daily/.hidden", "daily/node_modules/lib", "daily/plain"]) {
+    mkdirSync(join(root, folder), { recursive: true });
+    if (!folder.endsWith("plain")) git(folder, "init", "-q", "-b", "main");
+  }
+  git("daily/app", "commit", "-q", "--allow-empty", "-m", "one");
+  git("daily/app", "worktree", "add", "-q", "-b", "fix", "../app-fix");
+  git("daily/group/site", "checkout", "-q", "-b", "next");
+  expect(await repositoriesIn(join(root, "daily"))).toEqual([{ path: join(root, "daily/app"), branch: "main" }, { path: join(root, "daily/group/site"), branch: "next" }]);
+  expect(await repositoriesIn(join(root, "daily/plain"))).toEqual([]);
+  expect(await repositoriesIn(join(root, "gone"))).toEqual([]);
 });
 
 it("follows a link to the repository its folder is in", async () => {

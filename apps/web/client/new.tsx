@@ -1,7 +1,7 @@
 import { ArrowUp, Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, Folder as FolderIcon, FolderOpen, FolderPlus, History, House, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { slug } from "../../../packages/wire/old-link.ts";
-import { type Agents, type Change, type Conversations, type Folder, LaunchModel, type Models, type Pane, type Start, type Workspace } from "../../../packages/wire/v1.ts";
+import { type Agents, type Change, type Conversations, type Folder, LaunchModel, type Models, type Pane, type Start, type Workspace, type Worktrees } from "../../../packages/wire/v1.ts";
 import { AgentChoice } from "./agent-choice.tsx";
 import { end, fillIn, forget, giveBack, hear, isOut, ofForm, opens, subject, take, type Taken, throwAway, turnTo, waits, wordsOf, write, type Written, writtenIn } from "./attempts.ts";
 import { make, nameOf } from "./box/files.ts";
@@ -37,7 +37,7 @@ import { useAway } from "./why.tsx";
 import { language, t } from "./words.ts";
 import { used } from "./used.ts";
 import { newTree, type Tree, treeFor, treeName } from "./tree-names.ts";
-import { draftOf, keepDraft, TreeFields, Trees, treeWords } from "./worktree.tsx";
+import { draftOf, keepDraft, Repositories, TreeFields, Trees, treeWords } from "./worktree.tsx";
 
 const WORDS = {
   en: { allAgents: "All", newIn: (name: string) => `New tab · ${name}`, newWorkspace: "New workspace", earlierIn: (name: string) => `Earlier sessions · ${name}`, startedIn: "Sessions started in", readingSessions: "Reading sessions…", group: "Group", whereGrouped: "Where the Agents list shows it", pc: "PC", folder: "Directory", browse: "Browse", recentFolders: "Recent folders", agent: "Agent", onlyTerminal: "Shell", lookingForAgents: "Looking for the agents on this PC…", goneWorkspace: "This workspace is not open any more.", fromLink: "Filled in by a link. Look it over: nothing starts before you press Start.", linkLeft: "Some of what the link says does not fit here and was left out.", linkNoFolder: "The link's folder cannot be opened on this PC. Choose another one.", linkNoAgent: (agent: string) => `The link asks for ${agent}, which is not on this PC. Choose who is to do it.`,
@@ -240,11 +240,14 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   }, [made, stands, live]);
 
   // worktrees are made from a workspace on the main checkout: the one this is about, or one that is open in the folder
-  const from = (workspace ? [workspace] : workspacesOf(pc).filter((one) => meant === null ? workFolder(pc, one) === folder : one.id === meant)).find(({ worktrees }) => worktrees === "starts");
+  const from = (workspace ? [workspace] : workspacesOf(pc).filter((one) => meant === null ? workFolder(pc, one) === folder : one.id === meant)).find(({ worktrees }) => worktrees === "starts" || (workspace && wants && worktrees === "inside"));
   // it stays that one while its shell goes elsewhere
   if (wants && from && meant !== from.id) setMeant(from.id);
   // no form turns into another one by itself: Enter would begin something else than was meant
   const tree = git === null && (workspace || from || meant !== null) ? wants : null;
+  // a folder in no repository may have some inside: the only one goes without saying
+  const isInside = tree !== null && from?.worktrees === "inside", inner = useAnswer<Worktrees>(pc, isInside ? `/v1/worktrees?${new URLSearchParams({ workspace: from.id })}` : null)?.repositories ?? null;
+  const repository = !isInside ? undefined : (inner?.find(({ path }) => path === planned.repository) ?? (inner?.length === 1 ? inner[0] : undefined))?.path, unchosen = isInside && repository === undefined;
   const plan = (tree: Tree): void => { keepDraft(begun, tree); setPlanned(tree); };
   const heardBy = (agent: string | null, first: string): void => write(begun, { hearer: first && planned.proposed && agents?.find(({ id }) => id === agent)?.first ? { agent: agent!, branch: planned.branch } : undefined });
   /** What was chosen is chosen for this agent, whichever is started elsewhere meanwhile. */
@@ -317,7 +320,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     if (kept && change.do === "new_worktree" && git === null) { if (treeFor(kept, change.start?.first?.text ?? "").branch.trim() === change.branch) keepDraft(begun, null); } else if (kept && kept === drafted) keepDraft(begun, { ...kept, agent: undefined });
     setState("unsure" in outcome ? { maybe: change } : "failed" in outcome ? { failed: treeWords.whyNot[outcome.code ?? ""] ?? outcome.failed, ...outcome.open !== undefined && { open: outcome.open, run: countOf(pc), made: change }, ...again } : { pane: outcome.pane ?? "", agent: "start" in change && change.start !== undefined, as });
   };
-  const begin = (chosen: Start | undefined): void => void start({ ...from && tree ? { do: "new_worktree", workspace: from.id, branch: called.branch.trim(), ...planned.base.trim() && { base: planned.base.trim() } } : workspace ? { do: "new_tab", workspace: workspace.id, ...folder ? { folder } : {} } : { do: "new_workspace", folder }, ...(tree ? treeName(called) : name).trim() ? { name: (tree ? treeName(called) : name).trim() } : {}, ...chosen ? { start: chosen } : {} });
+  const begin = (chosen: Start | undefined): void => void start({ ...from && tree ? { do: "new_worktree", workspace: from.id, branch: called.branch.trim(), ...planned.base.trim() && { base: planned.base.trim() }, ...repository !== undefined && { repository } } : workspace ? { do: "new_tab", workspace: workspace.id, ...folder ? { folder } : {} } : { do: "new_workspace", folder }, ...(tree ? treeName(called) : name).trim() ? { name: (tree ? treeName(called) : name).trim() } : {}, ...chosen ? { start: chosen } : {} });
 
   /** What is at the address may have to be cloned before anything can begin there. */
   const beginAt = async (chosen: Start | undefined): Promise<void> => {
@@ -357,7 +360,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
       if (untouched.current && !pressedStart.current) return;
       pressedStart.current = false;
       // one that is there is opened from its row, and not with Enter in the field of the folder
-      if (tree === "open" || (tree && !from)) return;
+      if (tree === "open" || (tree && !from) || unchosen) return;
       if (state.open !== undefined) return isOver ? undefined : setState({ pane: state.open });
       if (maybe) return void start(maybe);
       keepAgent(agent!);
@@ -380,8 +383,9 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
           {asks && !browsing && known.some((one) => one !== usual) && <Field label={WORDS.recentFolders}><ul className="flex flex-wrap gap-1.5 sheet:gap-2" aria-label={WORDS.recentFolders}>{(every ? known : known.slice(0, FOLDERS)).map((one) => <li key={one} className="min-w-0"><button type="button" title={one} aria-pressed={one === folder} className={`${CHOICE} rounded-full px-2.5! wide:gap-1.5`} onClick={() => setFolder(one)}><FolderIcon size={14} className="flex-none text-dim sheet:hidden" /><span className="truncate">{nameOf(one)}</span></button></li>)}
             {!every && known.length > FOLDERS && <li className="flex-none"><button type="button" className={`${CHOICE} rounded-full text-dim`} aria-label={`${t.showMore} +${known.length - FOLDERS}`} title={t.showMore} onClick={() => showEvery(true)}>+{known.length - FOLDERS}</button></li>}</ul></Field>}
           {!workspace && where}
-          {tree === "open" && from && <Trees key={from.id} pc={pc} workspace={from} onPick={(path) => void start({ do: "open_worktree", workspace: from.id, path })} />}
-          {tree === "make" && <><TreeFields tree={called} field={FIELD} first={workspace !== undefined || pressed} onChange={(wrote) => { plan({ ...planned, ...wrote }); setState({}); }} />{who}</>}
+          {isInside && <Repositories folder={from.folder ?? folder} found={inner} value={repository} choice={`${CHOICE} rounded-md`} onPick={(repository) => { plan({ ...planned, repository }); setState({}); }} />}
+          {tree === "open" && from && !unchosen && <Trees key={`${from.id} ${repository}`} pc={pc} workspace={from} repository={repository} onPick={(path) => void start({ do: "open_worktree", workspace: from.id, path, ...repository !== undefined && { repository } })} />}
+          {tree === "make" && !(isInside && !inner?.length) && <><TreeFields tree={called} field={FIELD} first={workspace !== undefined || pressed} onChange={(wrote) => { plan({ ...planned, ...wrote }); setState({}); }} />{who}</>}
           {!tree && !earlier && <Field label={workspace ? WORDS.tabName : WORDS.workspaceName}><input className={FIELD} value={name} maxLength={80} placeholder={workspace ? t.tab(workspace.tabs.length + 1) : git === null ? nameOf(folder) : calledBy(at)} aria-label={workspace ? WORDS.tabName : WORDS.workspaceName} onChange={({ target }) => { setName(target.value); write(begun, { name: target.value }); setState({}); }} autoComplete="off" /></Field>}
           {tree !== "open" && !earlier && <>
             {(groups || one?.permissions) && <div className={PAIR}>
@@ -415,10 +419,10 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
       <fieldset disabled={starting} className={earlier ? "min-h-0 flex-auto overflow-y-auto overscroll-contain px-5 pb-4 sheet:pb-5" : "max-h-[40dvh] min-w-0 flex-none overflow-y-auto overscroll-contain px-5 pb-3 empty:hidden"}>
         {isOn(pc) && !tree && git === null && <Talks pc={pc} folder={folder} maybe={maybe ?? state.made} sought={earlier} onPick={({ agent, resume }) => begin({ agent: agent.id, resume, ...may?.agent === agent.id && permits(agent.id, may.permission) })} />}
       </fieldset>
-      <p className="flex-none px-5 pb-3 text-sm text-dim empty:hidden" role="status">{starting ? tree ? treeWords[tree === "make" ? "creating" : "opening"] : state.step ?? WORDS.starting : failed || unsure ? <span className="text-blocked">{failed ?? WORDS.maybeStarted}</span> : !isOn(pc) ? t.connection[pc.connection] : unmade ? WORDS.nameFirst : tree && !from ? treeWords.notNow : before && WORDS.startedBefore}</p>
+      <p className="flex-none px-5 pb-3 text-sm text-dim empty:hidden" role="status">{starting ? tree ? treeWords[tree === "make" ? "creating" : "opening"] : state.step ?? WORDS.starting : failed || unsure ? <span className="text-blocked">{failed ?? WORDS.maybeStarted}</span> : !isOn(pc) ? t.connection[pc.connection] : unmade ? WORDS.nameFirst : tree && !from ? treeWords.notNow : unchosen && inner?.length ? treeWords.chooseFirst : before && WORDS.startedBefore}</p>
       <footer className="flex flex-none justify-end gap-2 border-t border-hair bg-well px-5 py-3">
         <button type="button" className={`${BUTTON} hover:bg-hover`} disabled={starting} onClick={() => { if (!throwAway(begun)) keepDraft(begun, null); keepChosen(place, null); closeOver(); }}>{t.cancel}</button>
-        {tree !== "open" && (!earlier || maybe || state.open !== undefined) && <button type="submit" onClick={({ detail, currentTarget }) => { pressedStart.current = detail > 0 || document.activeElement === currentTarget; }} className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || (state.open === undefined && (long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && !(from && called.branch.trim()))))}>{state.open !== undefined ? WORDS.openThat : maybe ? WORDS.startAnyway : tree ? treeWords.create : at.found && !at.found.existing ? gitWords.start : WORDS.start}</button>}
+        {tree !== "open" && (!earlier || maybe || state.open !== undefined) && <button type="submit" onClick={({ detail, currentTarget }) => { pressedStart.current = detail > 0 || document.activeElement === currentTarget; }} className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || (state.open === undefined && (long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && (unchosen || !(from && called.branch.trim())))))}>{state.open !== undefined ? WORDS.openThat : maybe ? WORDS.startAnyway : tree ? treeWords.create : at.found && !at.found.existing ? gitWords.start : WORDS.start}</button>}
       </footer>
     </form>
   );

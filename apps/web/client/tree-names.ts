@@ -1,5 +1,5 @@
 /** What a new worktree is made of. `name` is null while it follows the first message, or the branch. */
-export interface Tree { branch: string; /** Nobody wrote the branch: it follows the first message. */ proposed?: true | undefined; base: string; name: string | null; /** Who is to work there, where somebody chose that. */ agent?: string | undefined }
+export interface Tree { branch: string; /** Nobody wrote the branch: it follows the first message. */ proposed?: true | undefined; base: string; name: string | null; /** Who is to work there, where somebody chose that. */ agent?: string | undefined; /** Of which repository inside the folder, where somebody chose that. */ repository?: string | undefined }
 const pick = (words: string): string => { const all = words.split(" "); return all[Math.floor(Math.random() * all.length)]!; };
 /** A name for a branch as herdr proposes one. */
 export const newTree = (): Tree => ({ branch: `worktree/${pick("brave clear green lucky rapid silver")}-${pick("river cloud field forest harbor meadow stone valley")}-${Math.floor(Math.random() * 0x10000).toString(16).padStart(4, "0")}`, proposed: true, base: "", name: null });
