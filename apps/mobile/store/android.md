@@ -189,7 +189,7 @@ and agents. The bar with Demo and Exit is the demo's own.
 | Section | Answer |
 |---|---|
 | Privacy policy | `https://ovis.sh/privacy/` |
-| App access | "All or some functionality is restricted". Instructions (500 characters at most), to send with the next upload (the ones sent with 1.0.6 name a "Direct" tab that is gone): *On the first screen, Connect a PC, tap Address · Link (the last button), type demo in the field and tap Connect. Without internet the steps are the same. The offline demo runs the full app with sample agents and terminals: chat, approvals, terminal, workspaces, Settings. No login, payment, network, QR code or PC is needed. Signing in is optional. Live use pairs with the user's own computer running Ovis (QR code, address or the encrypted relay; private keys stay on the phone). No paid content.* No login details. |
+| App access | "All or some functionality is restricted". Instructions (500 characters at most), to send with the next upload (the ones sent with 1.0.6 name a "Direct" tab that is gone): *On the first screen, Connect a PC, tap Address · Link (the last button), type demo in the field and tap Connect. Without internet the steps are the same. The offline demo runs the full app with sample agents and terminals: chat, approvals, terminal, workspaces, Settings. No login, payment, network, QR code or PC is needed. Signing in is optional. Live use pairs with the user's own computer running Ovis (QR code, address, the relay or SSH; private keys stay on the phone). No paid content.* No login details. |
 | Ads | No, the app has no ads |
 | Content rating | Category "All other app types" (utility). Every question No: no violence, sexual content, profanity, drugs, gambling; no user-to-user chat or sharing between users; no location sharing; no digital purchases. Expected rating: Everyone / PEGI 3 |
 | Target audience | 18 and over only (a developer tool; the privacy policy says it is not for children) |
@@ -245,7 +245,7 @@ accesses" that data, and Ovis shows it, so it does not apply. Three routes leave
   key; and, for a join or link-page request, the device's name and public key and the country and
   city Cloudflare saw it come from, deleted within about a day. The device and PC names the user
   types and the system a device reports (such as iOS or Linux) are labels for the approval card,
-  not personal info or a device identifier, so they add no data type. The app offers **Delete account** (Devices > Account), which erases them at
+  not personal info or a device identifier, so they add no data type. The app offers **Delete account** (first screen > Manage account), which erases them at
   once; `https://ovis.sh/privacy/#account` says how.
 - **To the developer's push relay, from the phone**: once alerts are turned on, the app registers
   its FCM push token with `push.ovis.sh` (`apps/push-relay/`), which keeps it to forward the PC's
@@ -258,7 +258,7 @@ Answers:
   address on a home network is allowed; over Tailscale, `https` and the Ovis relay it is
   encrypted; the usage counts go to the developer over `https`).
 - *Do you provide a way for users to request that their data is deleted?* **Yes**: Delete account
-  in the app (Devices > Account) erases the account and everything the account service keeps under
+  in the app (first screen > Manage account) erases the account and everything the account service keeps under
   it; the delete-account URL Play asks for is `https://ovis.sh/privacy/#account`. What goes to the
   PC is kept on the user's own computer, and the usage counts hold no account or contact to find
   a person by.
@@ -278,8 +278,8 @@ Answers:
 | Location > Approximate location | the country (two letters) the developer's receiver reads from the address the usage counts come from; once signed in, the country and city the developer's account service keeps with a join or link-page request for about a day, so an approval shows roughly where it came from; the address is never stored | optional (counts can be turned off; signing in is optional) | Analytics (counts); App functionality, Account management (account service) |
 | App info and performance > Diagnostics | connection traces the page reports to the PC for troubleshooting | required | Analytics |
 
-The composer's attachment picker takes any file (`apps/web/src/components/Composer.tsx`,
-`uploadPaneImage` in `apps/web/src/lib/api.ts`), so every file-like type above is listed as optional and
+The composer's attachment picker takes any file (`apps/web/client/composer.tsx`,
+`apps/web/client/upload.ts`), so every file-like type above is listed as optional and
 user-initiated: nothing is sent unless the user picks it. None of it is "shared": the PC is the
 user's own, and the developer's receiver, push relay, Ovis relay, account service (`account.ovis.sh`) and
 `app.ovis.sh` run on
@@ -318,17 +318,14 @@ phone's loopback. What Play's review needs to hear:
   Personal info > User IDs (collected, not shared, sent only to the user's own PC, required for
   the SSH way only). Add "the public key of the phone's SSH key, kept by the user's own PC" to
   the Device or other IDs row when this ships.
-- **App access**: the instructions (section 4) do not name SSH among the ways to pair, as the first
-  screen of 0.6 has no button for it: PCs saved over SSH still open from its list, and only the app's
-  own connect screen, which stands in where the first screen does not open, takes an SSH login. They say
-  the private keys stay on the phone (the public key goes to the PC's `authorized_keys`); the demo
-  shows the same app without a PC. Do not hand Google a login to a real machine.
+- **App access**: the instructions (section 4) name SSH among the ways to pair and say the private keys stay on the
+  phone (the public key goes to the PC's `authorized_keys`); the demo shows the same app without a PC. Do not hand
+  Google a login to a real machine.
 - **Policy**: an SSH client is allowed (Device and Network Abuse covers apps that interfere
   with other apps or networks, which this does not); the app reaches only the address the user
   types, on the port the user types.
-- Store listing: it leaves SSH out while the first screen has no way to add a PC over it. With one, this line
-  fits under how to connect: *Or add a computer you already reach over SSH: no relay, no account, no open
-  port but SSH.*
+- Store listing: one line in the full description, under how to connect: *Or add a computer you
+  already reach over SSH: no relay, no account, no open port but SSH.*
 
 ## 5. Every upload (the owner)
 

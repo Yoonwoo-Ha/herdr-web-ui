@@ -224,8 +224,8 @@ device's tokens and the push subscription it registered; for each PC added, its 
 public key; and, for a join or link-page request, the device's name and public key and the country
 and city Cloudflare saw it come from, deleted within about a day, so an approval can show roughly
 where it came from (`https://ovis.sh/privacy/#account` lists it all). The device and PC names the user types and the system a device reports (such as iOS or Linux) are
-labels for the approval card, not personal info or a device identifier, so they add no data type. Delete account (Devices >
-Account) erases it at once, as App Review asks of an app that lets people make an account.
+labels for the approval card, not personal info or a device identifier, so they add no data type. Delete account (first screen >
+Manage account) erases it at once, as App Review asks of an app that lets people make an account.
 
 Get Started > *Do you or your third-party partners collect data from this app?* **Yes, we collect
 data from this app.** Then declare:
@@ -283,9 +283,8 @@ internet. So the answer is what the app does natively that no website can:
 
 - a connect screen of its own, which stands in where the first screen does not open: open a PC by its
   address, scan its QR code, and list, open, forget and manage the PCs this phone saved;
-- an SSH client: it opens the PCs saved over SSH, checks their pinned host keys, and keeps the phone's own SSH
-  key on the device (the setup, Manage and removal screens are the app's). Do not name it as a way to add a
-  PC: the first screen of 0.6 has no button for that, and only the app's own connect screen takes an SSH login;
+- an SSH client: it adds a PC over SSH from the phone, checks and pins its host key, and keeps the
+  phone's own SSH key on the device (the setup, Manage and removal screens are the app's);
 - the QR scanner (the camera reads a PC's pairing code);
 - push notifications through the app (`OvisPush`, with the Notification Service Extension
   `OvisNotifications`);
