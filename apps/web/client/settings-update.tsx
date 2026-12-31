@@ -7,6 +7,7 @@ import { inWords } from "./refused.ts";
 import { BTN, BTN_PRIMARY, readError, Row, Toggle, Words } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
 import { useTold } from "./told.ts";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -17,7 +18,7 @@ const LOST: Failed = { code: null, message: t.maybeDone };
 /** Asks the PC for it; answers with what it says, or why it did not do it, by its code and in the words of who reads. Without a code, something on the way to the PC answered, and a 504 did not wait for it. */
 const send = <T,>(url: string, body: unknown): Promise<{ said: T; why?: never } | { why: Failed }> => fetch(url, { method: "POST", headers: { "content-type": "application/json", [UPDATE_HEADER]: "1" }, body: JSON.stringify(body), signal: within(LOOK_MS) })
   .then(async (r) => { if (r.ok) return { said: await r.json() as T }; const why = await readError(r, t.notDone); return { why: why.code === null || r.status === 504 ? LOST : why }; }).catch(() => ({ why: LOST }));
-const Out = ({ to, children }: { to: string; children: string }) => <a className="font-medium text-accent hover:underline touch:inline-block touch:py-3" href={`${DOCS}${to}`} target="_blank" rel="noreferrer">{children}</a>;
+const Out = ({ to, children }: { to: string; children: string }) => <a {...use("settings_links")} className="font-medium text-accent hover:underline touch:inline-block touch:py-3" href={`${DOCS}${to}`} target="_blank" rel="noreferrer">{children}</a>;
 
 /** The Ovis of this PC, and a newer one. It starts anew under whoever works there, so it is asked for first. */
 export function VersionRow({ own: { address }, watchOnly }: { own: PcView; watchOnly: boolean }) {
@@ -61,7 +62,7 @@ export function VersionRow({ own: { address }, watchOnly }: { own: PcView; watch
     {stands && <span role="status" className="text-xs text-dim">{stands}</span>}
     {offered && !busy && <span className="text-xs"><Out to="CHANGELOG.md">{w.changelog}</Out></span>}
     {/* it keeps the keyboard while the PC is at it */}
-    {now?.managed && !watchOnly && <button type="button" className={`${fits ? BTN_PRIMARY : BTN} aria-disabled:opacity-50`} aria-disabled={busy || undefined} onClick={() => { if (!busy) void (fits ? choose(fits) : ask("check", {})); }}>{fits ? w.update : w.check}</button>}
+    {now?.managed && !watchOnly && <button type="button" {...use("settings_update")} className={`${fits ? BTN_PRIMARY : BTN} aria-disabled:opacity-50`} aria-disabled={busy || undefined} onClick={() => { if (!busy) void (fits ? choose(fits) : ask("check", {})); }}>{fits ? w.update : w.check}</button>}
   </Row>
     {chosen && <Sure title={w.update} text={`${w.newer(`v${chosen.version}`)} ${w.ready}`} yes={w.update} busy={asking} act={() => void ask("install", { expected_revision: chosen.revision })} onClose={() => choose(null)} />}
   </>;
@@ -81,6 +82,6 @@ export function CountsRow({ own: { address }, watchOnly }: { own: PcView; watchO
   return <Row label={w.old.telemetry} help={w.old.telemetryHelp} state={<>
     {failed && <p role="alert" className="text-blocked">{failed}</p>}
     {blocked && <p>{w.about.countsBlocked}</p>}
-    <details><summary className="w-fit cursor-pointer text-dim touch:py-3">{w.about.sent}</summary><pre tabIndex={0} className="max-h-56 overflow-auto rounded-sm border border-hair bg-well px-3 py-2 font-mono">{[next, active, counts, changed].filter(Boolean).map((one) => JSON.stringify(one, null, 2)).join("\n\n")}</pre><Out to="docs/guide.md#anonymous-usage-counts">{w.about.fields}</Out></details>
+    <details><summary {...use("settings_what_is_sent")} className="w-fit cursor-pointer text-dim touch:py-3">{w.about.sent}</summary><pre tabIndex={0} className="max-h-56 overflow-auto rounded-sm border border-hair bg-well px-3 py-2 font-mono">{[next, active, counts, changed].filter(Boolean).map((one) => JSON.stringify(one, null, 2)).join("\n\n")}</pre><Out to="docs/guide.md#anonymous-usage-counts">{w.about.fields}</Out></details>
   </>}>{blocked || watchOnly ? <span className="text-sm text-dim">{enabled && !blocked ? w.old.on : w.off}</span> : <Toggle label={w.old.telemetry} checked={enabled} disabled={saving} onChange={(on) => void turn(on)} />}</Row>;
 }

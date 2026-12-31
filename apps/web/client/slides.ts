@@ -2,9 +2,12 @@ import EmblaCarousel from "embla-carousel";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
 import { goesAside, Swipe } from "./across.ts";
 import { still } from "./moves.ts";
+import { type Use, usedIn } from "./used.ts";
 
 /** Things that lie side by side, of which one is in sight. */
 export interface Row {
+  /** What a swipe to another one is counted as. */
+  uses: Use;
   all: () => number; at: () => number;
   /** Shows the one at that place: it was swiped into sight. */
   go: (at: number) => void;
@@ -67,7 +70,7 @@ export function slides(on: HTMLElement, row: Row): { follow: () => void; stop: (
     if (at === start && Math.abs(far) > Math.min(NEAR, track.clientWidth * .15) && Math.sign(far) === -side) embla.scrollTo(at + side);
     if (still()) embla.scrollTo(embla.selectedScrollSnap(), true);
   });
-  embla.on("select", () => { const at = embla.selectedScrollSnap(); if (at !== row.at()) row.go(at); });
+  embla.on("select", () => { const at = embla.selectedScrollSnap(); if (at === row.at()) return; usedIn(on, row.uses); row.go(at); });
 
   const swipe = new Swipe(), wheel = (event: WheelEvent): void => {
     if (track.contains(event.target as Node) || !swipe.takes(event, () => row.may(event.target as Element) && !goesAside(event.target as Element, on))) return;

@@ -1,11 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
-import { TELEMETRY_COUNTERS, TELEMETRY_HARNESSES } from "../../../packages/protocol/telemetry.ts";
+import { isCountedName, TELEMETRY_HARNESSES } from "../../../packages/protocol/telemetry.ts";
+import type { SharedPreferences } from "../../../packages/protocol/preferences.ts";
 import { NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
+import { AGENTS, CONTROL_NAMES, DONE, LIST, PRESSED, SHOWN, VIEWS } from "../../../packages/wire/counted.ts";
 import { createNext } from "../../../packages/api/index.ts";
 import type { Runtime } from "../../../packages/api/runtime.ts";
 import { stoppedAs } from "../herdr-core/next.ts";
-import { cameBy, NEXT_AGENTS, NEXT_COUNTED, nextCounts } from "./next-counts.ts";
+import { cameBy, nextCounts } from "./next-counts.ts";
 import { nextStopped } from "./next-stopped.ts";
 import { Telemetry } from "./telemetry.ts";
 import type { TelemetryVisit } from "./telemetry-records.ts";
@@ -17,14 +19,14 @@ const none = (): never => { throw new Error("only the counts"); };
 const runtime: Runtime = { kind: "herdr", read: none, state: none, screen: none, history: none, type: none, running: none, open: none, change: none, watched: none, seen: none };
 const host = { usage: () => false, hidden: () => new Set<string>(), order: () => [], kept: [], run: () => undefined, access: () => "all" as const, mute: () => {}, muted: () => false, finish: () => undefined, typed: () => {}, seen: () => {}, server: () => undefined, others: () => [], ask: none };
 const from = (screen?: string): Request => new Request("http://pc/v1/x", { method: "POST", headers: screen === undefined ? {} : { "x-ovis-screen": screen } });
-function server(env: Record<string, string> = {}) {
+function server(env: Record<string, string> = {}, shared: SharedPreferences["settings"] = {}) {
   const visits: TelemetryVisit[] = [];
   const telemetry = new Telemetry({
     stateDir: newDir(), version: "0.6.0", env, previousVersion: () => null, countsOn: true, setTimer: () => ({ clear() {} }),
     fetch: (async () => new Response(null, { status: 204 })) as unknown as typeof fetch,
   });
   const today = () => { telemetry.next.narrow.flush(); telemetry.next.wide.flush(); const { counts, active } = telemetry.status(); return { narrow: counts?.next_narrow, wide: counts?.next_wide, old: counts?.narrow, usage: active.usage }; };
-  return { counts: nextCounts(telemetry, (visit) => { visits.push(visit); }), today, visits };
+  return { counts: nextCounts(telemetry, (visit) => { visits.push(visit); }, () => shared), today, visits, settings: () => telemetry.status().settings_use! };
 }
 
 test("the new client's uses are counted by the width of the screen that says so, once its notice was seen", () => {
@@ -40,11 +42,12 @@ test("the new client's uses are counted by the width of the screen that says so,
   cameBy(phone, "relay");
   counts.opened(phone, "mobile-pwa");
   expect(today()).toMatchObject({ narrow: { counts: {}, shown: [] }, wide: null });
-  counts.used(phone, ["chat_send", "composer_attach", "chat_send", "chat_send", "secret words"], ["composer", "mcp", "more secrets"]);
+  counts.used(phone, ["chat_send", "composer_attach", "chat_send", "chat_send", "secret words"], ["chat", "mcp", "more secrets"]);
   counts.used(from("wide"), ["view_terminal_claude"]);
   for (const screen of [undefined, "400"]) counts.used(from(screen), ["chat_send"]);
-  expect(today()).toMatchObject({ narrow: { counts: { chat_send: 2, composer_attach: 1 }, shown: ["composer"] }, wide: { counts: { view_terminal_claude: 1 }, shown: [] }, old: null });
-  expect(visits).toEqual([{ surface: "mobile-pwa", ingress: "relay", next: true }]);
+  expect(today()).toMatchObject({ narrow: { counts: { chat_send: 2, composer_attach: 1 }, shown: ["chat"] }, wide: { counts: { view_terminal_claude: 1 }, shown: [] }, old: null });
+  counts.opened(from("wide"), "desktop-app");
+  expect(visits).toEqual([{ surface: "mobile-pwa", ingress: "relay", next: true }, { surface: "desktop-app", ingress: undefined, next: true }]);
 });
 
 test("an answer from its card is one of Ovis, and an alert it sent or that was tapped counts as today's do", () => {
@@ -64,17 +67,18 @@ test("a page tells its own presses, and none from before the counts were turned 
   const tell = async (body: object, drives = true): Promise<unknown> => (await next.fetch(new Request("http://pc/v1/counts", { method: "POST", headers: { "x-ovis-screen": "narrow" }, body: JSON.stringify(body) }), undefined, null, drives))!.json();
   expect(await tell({ opened: "mobile-pwa" })).toEqual({ untold: true, since: null });
   expect(visits).toEqual([]);
-  const { since } = await tell({ opened: "mobile-pwa", used: ["usage_open", "usage_open", "usage_open", "to_next"], seen: NOTICE_VERSION }) as { since: number };
+  const { since } = await tell({ opened: "mobile-pwa", used: ["usage_open", "usage_open", "usage_open", "page_usage"], seen: NOTICE_VERSION }) as { since: number };
   expect(visits).toHaveLength(1);
   // the server knows itself what was sent and what agents did
-  await tell({ since, used: ["usage_open", "view_chat_claude", "chat_send", "sdk_call"] });
-  await tell({ since: since + 1, used: ["to_next"] });
-  await tell({ used: ["to_next"] });
-  expect(today().narrow?.counts).toEqual({ usage_open: 1, view_chat_claude: 1 });
+  await tell({ since, used: ["usage_open", "page_usage", "view_chat_claude", "chat_send", "sdk_call"], shown: ["limits_sort", "file_pdf"] });
+  await tell({ since: since + 1, used: ["tab_new"] });
+  await tell({ used: ["tab_new"] });
+  const told = { counts: { page_usage: 1, usage_open: 1, view_chat_claude: 1 }, shown: ["file_pdf", "limits_sort"] } as const;
+  expect(today().narrow).toMatchObject(told);
   visits.length = 0;
-  expect(await tell({ since, opened: "browser", used: ["to_next"] }, false)).toEqual({ untold: false, since: null });
+  expect(await tell({ since, opened: "browser", used: ["tab_new"] }, false)).toEqual({ untold: false, since: null });
   expect(await tell({ off: true }, false)).toMatchObject({ error: { code: "read_only" } });
-  expect([visits.length, today().narrow?.counts]).toEqual([1, { usage_open: 1, view_chat_claude: 1 }]);
+  expect([visits.length, today().narrow]).toMatchObject([1, told]);
   expect(await tell({ off: true })).toEqual({ untold: false, since: null });
 });
 
@@ -84,7 +88,7 @@ test("a tab or a workspace counts once it is there, and one that was refused doe
   const change = async (body: object): Promise<number> => (await next.fetch(new Request("http://pc/v1/layout", { method: "POST", headers: { "x-ovis-screen": "wide" }, body: JSON.stringify(body) }), undefined, null, true))!.status;
   counts.told(NOTICE_VERSION);
   expect([await change({ do: "new_workspace", folder: newDir() }), await change({ do: "new_tab", workspace: "w1" }), await change({ do: "split", pane: "p1", to: "down" }), await change({ do: "close_tab", tab: "t1" })]).toEqual([200, 200, 409, 200]);
-  expect(today().wide?.counts).toEqual({ new_workspace_by_button: 1, new_tab_by_button: 1 });
+  expect(today().wide?.counts).toEqual({ new_workspace_by_button: 1, new_tab_by_button: 1, layout_close_tab: 1 });
 });
 
 test("agents started again after a restart count once for a press, and only when one started", async () => {
@@ -126,7 +130,38 @@ test("nothing is kept once it is off, and nobody is asked where the environment 
   }
 });
 
-test("every name the new client counts is one the receiver keeps, and it knows the same agents", () => {
-  expect(NEXT_COUNTED.filter((name) => !TELEMETRY_COUNTERS.includes(name))).toEqual([]);
-  expect(TELEMETRY_HARNESSES.filter((name) => !NEXT_AGENTS.includes(name))).toEqual(["other"]);
+test("the settings that are not as they came: the device's by its page, and those of all devices by what this PC keeps", async () => {
+  const shared: SharedPreferences["settings"] = { language: "system", quickReplies: ["my words"], usageSource: "0123456789abcdef" };
+  const { counts, settings } = server({}, shared), next = createNext(runtime, null, { ...host, counts }), device = "a".repeat(32);
+  const tell = async (more: object, opened = "browser", drives = true): Promise<unknown> => (await next.fetch(new Request("http://pc/v1/counts", { method: "POST", headers: { "x-ovis-screen": "wide" }, body: JSON.stringify({ opened, ...more }) }), undefined, null, drives))!.json();
+  const own = (changed: object, more: object = {}) => ({ settings: { list: LIST, device, changed, ...more } });
+  counts.told(NOTICE_VERSION);
+  const since = counts.now().since!;
+  // of another counting, of another list, of a device without a key, from one that may only watch, and with no counting said
+  await tell({ since: since + 1, ...own({ density: null }) });
+  await tell({ since, ...own({ density: null }, { list: LIST + 1 }) });
+  await tell({ since, ...own({ density: null }, { device: "me" }) });
+  await tell({ since, ...own({ density: null }) }, "browser", false);
+  await tell(own({ density: null }));
+  expect(settings()).toMatchObject({ phone: null, computer: null });
+  // a word that is none of the setting's, a setting that this PC keeps itself, and what is no setting go nowhere
+  await tell({ since, ...own({ chatWidth: "wide", terminalFontFamily: "Comic Sans", theme: "dark", secret: "words" }) });
+  expect(settings().phone).toBeNull();
+  expect(settings().computer).toEqual({ list: LIST, opened: "under_3", states: { chatWidth: "new", quickReplies: "new", terminalFontFamily: "new", usageSource: "new" }, values: { chatWidth: "wide", usageSource: "one_pc" }, before: ["chatWidth", "quickReplies", "terminalFontFamily", "usageSource"] });
+  // changed after that
+  shared.theme = "light";
+  await tell({ since, ...own({ chatWidth: "wide" }, { device: "b".repeat(32) }) }, "ios-app");
+  await tell({ since, ...own({}) });
+  expect(settings().phone?.states).toEqual({ chatWidth: "new", quickReplies: "new", theme: "new", usageSource: "new" });
+  expect(settings().computer).toMatchObject({ states: { chatWidth: "gave_up", theme: "new" }, values: { theme: "light" } });
+  expect(settings().computer?.before).not.toContain("theme");
+  counts.off();
+  expect(settings()).toMatchObject({ phone: null, computer: null });
+});
+
+test("every name the screens count stands for one thing, is one the receiver keeps, and the agents are those it knows", () => {
+  const used = [...DONE, ...PRESSED, ...CONTROL_NAMES, ...VIEWS], names = [...new Set<string>([...used, ...SHOWN])];
+  expect(new Set(used).size).toBe(used.length);
+  expect(names.filter((name) => !isCountedName(name))).toEqual([]);
+  expect(TELEMETRY_HARNESSES.filter((name) => !(AGENTS as readonly string[]).includes(name))).toEqual(["other"]);
 });

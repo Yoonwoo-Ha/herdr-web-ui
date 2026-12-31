@@ -148,7 +148,6 @@ export class ScriptedPc {
   readonly preferencesPuts: { settings: Record<string, unknown>; expected_revision?: number | undefined }[] = [];
   readonly alertPuts: unknown[] = [];
   telemetryEnabled = true;
-  telemetryList = 2;
   readonly telemetryReadings: unknown[] = [];
   appVersion = "0.5.19";
   /** It is updated by whoever started it, and names its version nowhere but in its health. */
@@ -867,7 +866,7 @@ export class ScriptedPc {
           if (typeof change?.enabled === "boolean") target.telemetryEnabled = change.enabled;
         } else if (target.countsUnread) return new Response(null, { status: 503 });
         const runtime = (target.entities.get("pc") as Pc | undefined)?.runtime ?? "herdr";
-        return Response.json({ enabled: target.telemetryEnabled, blocked_by_env: target.countsBlocked, notice_seen: true, next: null, settings_list: target.telemetryList, counts_generation: 1, active: { runtime }, counts: target.countsSent } satisfies Counts & Record<string, unknown>);
+        return Response.json({ enabled: target.telemetryEnabled, blocked_by_env: target.countsBlocked, notice_seen: true, next: null, counts_generation: 1, active: { runtime }, counts: target.countsSent } satisfies Counts & Record<string, unknown>);
       }
       if (request.method === "GET") return Response.json({ revision: target.preferencesRev, settings: target.preferences });
       if (request.method === "PUT") {

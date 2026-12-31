@@ -4,6 +4,7 @@ import { useRead } from "../card.tsx";
 import { act, uuid } from "../outbox.ts";
 import { useNow } from "../parts.tsx";
 import { clock, until } from "../times.ts";
+import { type Use, use } from "../used.ts";
 import { language, t as words } from "../words.ts";
 import { Limits, RULED } from "./notes.tsx";
 import { undone } from "./undone.ts";
@@ -67,15 +68,15 @@ export function Limit({ note: { id, text, at }, opens }: { note: Extract<Entry, 
     setBusy(false);
   };
   const keep = (): Promise<void> => ask({ conversation: view.conversation, entry: id, text: ways!.word }, () => reader!.view()?.later !== undefined), off = (): Promise<void> => ask({ off: true }, () => reader!.view()?.later === undefined);
-  const button = (look: string, label: string, act: () => unknown) => <button type="button" className={look} aria-disabled={held} onClick={() => { if (!held && isMeant()) void act(); }}>{label}</button>;
-  const other = ways?.models && button(OTHER, WORDS.otherModel, ways.models), said = { untold: text, ahead: WORDS.opens(when(opens!, now)), over: WORDS.over(when(opens!, now)), itself: WORDS.itself(when(opens!, now)), kept: WORDS.kept(when(later!, now)) }[is];
+  const button = (uses: Use, look: string, label: string, act: () => unknown) => <button type="button" {...use(uses)} className={look} aria-disabled={held} onClick={() => { if (!held && isMeant()) void act(); }}>{label}</button>;
+  const other = ways?.models && button("limit_other_model", OTHER, WORDS.otherModel, ways.models), said = { untold: text, ahead: WORDS.opens(when(opens!, now)), over: WORDS.over(when(opens!, now)), itself: WORDS.itself(when(opens!, now)), kept: WORDS.kept(when(later!, now)) }[is];
   return (
     <section className="my-2 rounded-xl border border-hair-strong bg-raised px-4 py-3.5" aria-label={t.limit}>
       <p className="font-semibold text-strong">{t.limit}</p>
       {/* the time left goes on, which nobody wants to hear each minute */}
       <p className="mt-0.5 text-sm break-words whitespace-pre-wrap text-dim tabular-nums"><span role="status">{said}</span>{is === "ahead" && <span aria-hidden="true">{WORDS.left(until(opens!, now))}</span>}</p>
       {ways && is !== "untold" && <div className="mt-3 flex flex-wrap gap-2">
-        {is === "kept" ? button(OTHER, WORDS.cancel, off) : is === "itself" ? button(OTHER, WORDS.stays, off) : is === "over" ? button(FIRST, WORDS.goOn, goOn) : button(FIRST, WORDS.goOnThen, keep)}
+        {is === "kept" ? button("limit_cancel", OTHER, WORDS.cancel, off) : is === "itself" ? button("limit_cancel", OTHER, WORDS.stays, off) : is === "over" ? button("limit_go_on", FIRST, WORDS.goOn, goOn) : button("limit_go_on_then", FIRST, WORDS.goOnThen, keep)}
         {(is === "ahead" || is === "itself") && other}
       </div>}
       {/* until the chat can be read again nobody knows */}

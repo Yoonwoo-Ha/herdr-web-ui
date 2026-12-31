@@ -2,7 +2,6 @@ import type { Way } from "../client/way.ts";
 import { APP_BACK_EVENT, chooseAnotherPc, inNativeApp } from "./lib/nativeApp.ts";
 import { leaveBlocked, nextHome, nextPane, nextPc, setReady, stillReady } from "./lib/nextShell.ts";
 import { notificationTargets } from "./lib/notificationTarget.ts";
-import { nobodyChanged } from "./lib/otherClient.ts";
 import { serverIdOfPath } from "./lib/shellMode.ts";
 import { Shown } from "./shown.ts";
 import { appAlerts, desktopApp } from "./desktop.ts";
@@ -13,7 +12,6 @@ import { accountHere } from "./reaches.ts";
 /** Before the new client starts: the page at `/s/<server_id>/next/` hands it the way to the PCs of this device. */
 const page = serverIdOfPath(location.pathname)!;
 
-nobodyChanged();
 const shown = new Shown(page), desktop = desktopApp();
 // asked before the part is brought, which nobody else needs
 if ((navigator as { standalone?: boolean }).standalone === true) import("./safari.ts").then(({ linksToSafari }) => { linksToSafari(); }).catch((error: unknown) => { console.warn("Ovis: links open in the app's own view", error); });
@@ -27,7 +25,6 @@ const opensToday = (serverId: string, blocked?: "relay" | "network"): void => {
   if (serverId !== page || leaving) return;
   if (blocked) leaveBlocked(page, blocked);
   leaving = true;
-  nobodyChanged();
   const [, pc, pane, view] = /^#((?:\/pc\/[^/]+)+)\/pane\/([^/]+)(?:\/(terminal))?/.exec(location.hash) ?? [];
   const there = pc?.startsWith(`/pc/${page}`) ? todays(page, pc, decodeURIComponent(pane!), view) : todays(page);
   // the first page of that PC says what is wrong, and leads on to the earlier client where the PC is as old as that

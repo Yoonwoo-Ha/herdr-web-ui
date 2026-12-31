@@ -7,6 +7,7 @@ import type { PcView } from "./pc.ts";
 import { pw } from "./pull-words.ts";
 import { pcApi, readError } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -135,7 +136,7 @@ export function Merge({ pc, number, repo, asks, view, anew, look }: { pc: PcView
   };
   return <div className="flex flex-col items-end gap-1.5 pt-4 sheet:items-stretch">
     {(said ?? why) !== null && <p role="status" className="text-sm text-dim wrap-anywhere">{said ?? why}{tracking && <code className="block text-xs">{tracking}</code>}</p>}
-    {view.state === "open" && <button type="button" className={`${BTN} disabled:opacity-50`} disabled={why !== null || busy !== null || tracking !== null} onClick={() => void asked()}><GitMerge size={16} aria-hidden />{busy === "looks" ? pw.looks : retry ? pw.retry : pw.merge[method]}</button>}
+    {view.state === "open" && <button type="button" {...use("pr_merge")} className={`${BTN} disabled:opacity-50`} disabled={why !== null || busy !== null || tracking !== null} onClick={() => void asked()}><GitMerge size={16} aria-hidden />{busy === "looks" ? pw.looks : retry ? pw.retry : pw.merge[method]}</button>}
     {sure && <Sure title={pw.sure(number)} text={pw.asks(sure.now.title, sure.now.head_ref, sure.now.base_ref)} said={amiss(sure.now).join(" ") || null} yes={busy === "merges" ? pw.merging : retry ? pw.retry : pw.merge[sure.now.merge_method ?? "merge"]} busy={busy === "merges"} act={() => void merges(sure)} onClose={() => { if (!going.current) setSure(null); }} />}
   </div>;
 }

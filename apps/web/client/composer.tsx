@@ -27,8 +27,8 @@ import { pickedIn } from "./picked.ts";
 import { chatSettings as settings, useOffers } from "./chat/settings.ts";
 import { swipeTakes } from "./swipe-takes.ts";
 import { fitting } from "./upload.ts";
-import { shows, use, used } from "./used.ts";
-import { fetch, isOwn } from "./way.ts";
+import { shows, use, usedAt } from "./used.ts";
+import { fetch } from "./way.ts";
 import { t } from "./chat/words.ts";
 import "./written.css";
 
@@ -278,7 +278,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   };
   const put = (text: string, caret = text.length): void => { byHand(); box.current!.value = text; write(text); box.current!.focus(); box.current!.setSelectionRange(caret, caret); setCaret(caret); };
   const choose = ({ words }: Offer): void => {
-    if (isOwn(address) && meant === null) used("composer_slash");
+    if (meant === null) usedAt(address, "composer_slash");
     const text = box.current!.value, { from, to } = word!, before = text.slice(0, from) + words, rest = text.slice(to), whole = `${before}${rest.startsWith(" ") ? "" : " "}${rest}`;
     if (whole.length > MOST) return setRefused(t.tooMuch(MOST));
     put(whole, before.length + 1);
@@ -519,7 +519,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       const picks = (event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !event.shiftKey && chosen >= 0 && menu[chosen]!.words !== draft.text.slice(word!.from, word!.to));
       const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
       if (step) setMarked(menu[(Math.max(chosen, step < 0 ? 0 : -1) + step + menu.length) % menu.length]!.words);
-      else if (picks) choose(menu[Math.max(chosen, 0)]!);
+      else if (picks) { usedAt(address, "composer_pick"); choose(menu[Math.max(chosen, 0)]!); }
       else if (event.key === "Tab") setClosed(draft.text);
       if (step || picks) return event.preventDefault();
     }
@@ -551,6 +551,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     // what is marked goes only for something that comes in its place
     if (to > from && !large) { const [first, end] = wholly(from, to); put(value.slice(0, first) + value.slice(end), first); }
     attach([file], true);
+    usedAt(address, "composer_long_paste");
     if (hasAndroidKeys() && !large) composed(stir);
     return true;
   };
@@ -586,7 +587,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   /** Whether the pane is still in the conversation `of`, in which somebody pressed Send. One that nobody knew then may be known by now. */
   const stays = (of: string | null): boolean => of === null || conversation() === of;
   /** What the agent suggests to say next goes into the box, where that has nothing of its own. False where there is none to take. */
-  const suggest = (): boolean => { if (!suggestion || !empty || asked || box.current!.value !== "") return false; put(suggestion); return true; };
+  const suggest = (): boolean => { if (!suggestion || !empty || asked || box.current!.value !== "") return false; put(suggestion); usedAt(address, "composer_take_suggestion"); return true; };
   /** As they are now, for what comes later. */
   const now = useRef({ bring, suggest });
   useLayoutEffect(() => { now.current = { bring, suggest }; });
@@ -622,6 +623,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     // text that also comes as a picture of itself, as from a spreadsheet, is text
     if (files.length === 0 || text) return;
     event.preventDefault();
+    usedAt(address, "composer_paste_file");
     attach(files);
   };
   const onCopy = (event: ClipboardEvent): void => {
@@ -673,6 +675,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     }
     if (event.dataTransfer.files.length === 0) return;
     event.preventDefault();
+    usedAt(address, "composer_drop_file");
     attach(event.dataTransfer.files);
   };
 
@@ -702,17 +705,17 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
         {menu.length > 0 && <div className="absolute inset-x-0 bottom-full z-20 mb-1 overflow-hidden rounded-xl border border-hair-strong bg-pop shadow-menu">
           <div className="flex items-center justify-between pt-1 pr-1 pl-4 text-xs text-dim"><span id="commands-are">{[named.length > 0 && t.commandList, menu.length > named.length && t.fileList].filter(Boolean).join(" · ")}</span><button type="button" className={TOOL} aria-label={t.closeList} title={t.closeList} onMouseDown={(event) => event.preventDefault()} onClick={() => setClosed(draft.text)}><X size={14} /></button></div>
           <ul className="max-h-[40vh] overflow-y-auto overscroll-contain p-1 pt-0" role="listbox" id="commands" aria-labelledby="commands-are">{menu.map((offer, i) => (
-            <li key={offer.words} role="option" aria-selected={i === chosen} ref={i === Math.max(chosen, 0) ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}
+            <li key={offer.words} role="option" aria-selected={i === chosen} ref={i === Math.max(chosen, 0) ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined} {...use("composer_pick")}
               className="flex min-h-8.5 cursor-pointer items-center gap-x-3 rounded-lg px-3 aria-selected:bg-hover touch:min-h-11 max-wide:flex-wrap max-wide:content-center max-wide:py-1.5"
               onMouseDown={(event) => event.preventDefault()} onClick={() => choose(offer)}><b className="max-w-full flex-none truncate text-sm font-medium text-strong touch:text-lg wide:min-w-[min(12em,38%)]">{offer.file && <><Kind of={offer.file} /> </>}{offer.name}</b><span className="truncate text-xs text-dim max-wide:basis-full touch:text-base">{offer.about}</span></li>
           ))}</ul></div>}
         {/* it is there before its words are, or nobody hears them */}
         <p className={unknown ? "absolute inset-x-0 bottom-full z-20 mb-1 rounded-xl border border-hair-strong bg-pop px-3 py-2 text-xs text-dim shadow-menu" : "sr-only"} role="status">{unknown && t.noCommand}</p>
         {attached > 0 && <ul ref={fileRow} className="flex max-h-[30vh] min-h-13 flex-wrap gap-1.5 overflow-y-auto px-3 pt-3 pb-1 [scrollbar-width:thin] touch:max-h-none touch:flex-none touch:flex-nowrap touch:overflow-x-auto touch:overscroll-x-contain touch:[scrollbar-width:none]">{[...Array.from(pictures, ([n, file]) => ({ n, file })), ...draft.files.map((file) => ({ n: null, file }))].map(({ n, file }, i) => <li key={n === null ? `file ${i - pictures.size}` : n} className="flex max-w-full items-center gap-1.5 rounded-md bg-hover pl-2 text-xs touch:max-w-[75%] touch:flex-none touch:only:max-w-full">{!isPicture(file) ? <FileIcon size={14} className="flex-none text-dim" /> : shots ? <shots.Thumb file={file} /> : /* as wide as it will be */ <i className="-ml-1 size-8 flex-none" />}{n !== null && <b className="flex-none font-medium text-strong">{labelOf(n)}</b>}<span className="truncate">{file.name}</span>
-          {PASTED.test(file.name) && <button type="button" className="min-h-8 flex-none rounded-sm px-1 text-accent touch:min-h-10" aria-label={`${t.asText}: ${file.name}`} onClick={() => void unfold(file)}>{t.asText}</button>}
-          <button type="button" className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); if (n === null) write(box.current!.value, draft.files.filter((other) => other !== file)); else composed(() => takeOut(n)); }}><X size={14} /></button></li>)}
+          {PASTED.test(file.name) && <button type="button" {...use("composer_unfold_file")} className="min-h-8 flex-none rounded-sm px-1 text-accent touch:min-h-10" aria-label={`${t.asText}: ${file.name}`} onClick={() => void unfold(file)}>{t.asText}</button>}
+          <button type="button" {...use("composer_remove_file")} className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); if (n === null) write(box.current!.value, draft.files.filter((other) => other !== file)); else composed(() => takeOut(n)); }}><X size={14} /></button></li>)}
           {coming.map(({ file, read, failed }, i) => <li key={`coming ${i}`} className="flex max-w-full items-center gap-1.5 rounded-md bg-hover pl-2 text-xs touch:max-w-[75%] touch:flex-none touch:only:max-w-full">{read || failed ? <FileIcon size={14} className={`flex-none ${failed ? "text-blocked" : "text-dim"}`} /> : <LoaderCircle size={14} className="flex-none animate-spin text-dim" />}<span className="truncate">{file.name}</span>
-            <button type="button" className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); drop(draftKey, file); }}><X size={14} /></button></li>)}</ul>}
+            <button type="button" {...use("composer_remove_file")} className="grid size-8 flex-none place-items-center text-dim touch:size-10" aria-label={t.removeFile(file.name)} onClick={() => { byHand(); drop(draftKey, file); }}><X size={14} /></button></li>)}</ul>}
         <p className="px-3 text-xs text-dim not-empty:pt-2" role="status">{waits ? waits === "held" ? t.heldOnceRead : t.goesOnceRead : unread.length > 0 && t.unread(unread.map(({ file }) => file.name).join(", "))}</p>
         {shots && <shots.Unchanged files={all} />}
         <textarea ref={box} rows={1} maxLength={MOST} placeholder={suggestion && empty && !asked ? suggestion : hint} aria-label={hint} className="block max-h-[40vh] min-h-11 w-full resize-none overflow-x-hidden bg-transparent px-4 pt-4 pb-1 text-[length:max(11px,var(--chat-size))]/normal text-strong outline-none [field-sizing:content] touch:px-3 touch:pt-3 touch:pb-0 touch:text-[length:max(16px,var(--chat-size))]"

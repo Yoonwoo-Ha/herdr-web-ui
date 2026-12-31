@@ -6,6 +6,7 @@ import { placed, withoutPart } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
 import { sessionAt } from "../box/session.ts";
 import { type Site, siteOf } from "../site-hosts.ts";
+import { use } from "../used.ts";
 import { Code, Undrawn } from "./code.tsx";
 import { countedIn } from "./counted.ts";
 import { isDrawing } from "./drawing.tsx";
@@ -110,7 +111,7 @@ export const Labels = createContext<(n: number) => (() => void) | null>(() => nu
 /** The label of a picture, where it stood as the message was written. */
 function Label({ written }: { written: string }) {
   const n = Number(/\d+/.exec(written)![0]), open = useContext(Labels)(n);
-  return open ? <button type="button" className="label" onClick={open}>{t.image(n)}</button> : written;
+  return open ? <button type="button" {...use("chat_picture")} className="label" onClick={open}>{t.image(n)}</button> : written;
 }
 
 function block(token: Token): ReactNode {
@@ -167,7 +168,7 @@ function NoteRef({ id, raw }: { id: string; raw: string }) {
   const { base, numbers } = useContext(Notes), found = numbers.get(id), place = `${base}${found?.n}`, here = useWanted<HTMLAnchorElement>(found?.isThere ? numberOf(place) : null);
   if (useContext(Within) || !found) return raw;
   const { n, isThere } = found;
-  return <a ref={here} className="footnote-ref" data-name={n} {...isThere && { role: "doc-noteref", "aria-label": t.footnote(n), "data-note": place, ...leads((from) => { const note = document.getElementById(place); if (!note) { wanted = { place, from }; return; } left.set(note, from); goTo(note); }) }}><span className="whole">{raw}</span></a>;
+  return <a ref={here} {...use("chat_link")} className="footnote-ref" data-name={n} {...isThere && { role: "doc-noteref", "aria-label": t.footnote(n), "data-note": place, ...leads((from) => { const note = document.getElementById(place); if (!note) { wanted = { place, from }; return; } left.set(note, from); goTo(note); }) }}><span className="whole">{raw}</span></a>;
 }
 /** The note, where it was written. One that nothing names stands as it is. */
 function Note({ token: { id, head, tokens = [] } }: { token: Tokens.Generic }) {
@@ -185,7 +186,7 @@ function Note({ token: { id, head, tokens = [] } }: { token: Tokens.Generic }) {
 function Chart({ path, name, title }: { path: string; name: string; title: string | null }) {
   const file = useContext(BoxAddress)(path), inside = <><ChartColumn size={18} className="flex-none text-accent" /><span className="min-w-0 flex-1"><b className="block truncate text-sm font-semibold text-strong">{title ?? name}</b>{title && <small className="block truncate text-xs text-dim">{name}</small>}</span></>;
   const look = "my-2 flex min-h-13 w-full max-w-112 items-center gap-3 rounded-lg border border-hair bg-frame px-3 py-2";
-  return file === null ? <div className={look} title={path}>{inside}</div> : <a className={`${look} no-underline! hover:border-line-strong`} href={file} title={path}>{inside}<span className="flex-none text-xs font-medium text-accent">{t.chartOpens}</span></a>;
+  return file === null ? <div className={look} title={path}>{inside}</div> : <a {...use("chat_picture")} className={`${look} no-underline! hover:border-line-strong`} href={file} title={path}>{inside}<span className="flex-none text-xs font-medium text-accent">{t.chartOpens}</span></a>;
 }
 
 /** GitHub's boxes: a quote that begins with `[!NOTE]` and the like. */
@@ -271,7 +272,7 @@ function Link({ href, written, code = false, children }: { href: string; written
   if (!isFar(href)) { const path = pathIn(href), name = nameIn(written, path); return path === null ? <span title={href} data-to={href}>{children}</span> : <OfThePc path={name ?? path} linked>{name === null && children}</OfThePc>; }
   const box = isLocalPage(href) ? address(href) : sessionAt(href);
   const [sign, name] = signOf(href), bare = !code && name && href === written;
-  return <a className={sign ? `web ${bare ? "chip" : ""}` : undefined} data-to={href === written ? undefined : href} aria-label={bare ? name : undefined} href={box ?? href} {...box ? {} : { target: "_blank", rel: "noreferrer" }}>{sign}{bare ? <><span data-name={name} /><span className="whole">{href}</span></> : children}</a>;
+  return <a {...use("chat_link")} className={sign ? `web ${bare ? "chip" : ""}` : undefined} data-to={href === written ? undefined : href} aria-label={bare ? name : undefined} href={box ?? href} {...box ? {} : { target: "_blank", rel: "noreferrer" }}>{sign}{bare ? <><span data-name={name} /><span className="whole">{href}</span></> : children}</a>;
 }
 
 /** It comes a moment after the words. Until then, and where it does not come, the globe stands there, as large as it. */
@@ -320,7 +321,7 @@ function OfThePc({ path, within = path, linked = false, children }: { path: stri
   if (inside || asked === null || isNone) return within;
   const said = <>{whole !== path && <span className="whole">@</span>}<FileName path={whole} shared={shared} words={children} /></>;
   const to = children ? whole : undefined;
-  return file === null ? <span className="file" title={whole} data-to={to}>{said}</span> : <a className="file" href={file} title={whole} data-to={to} aria-label={children ? undefined : whole}>{said}</a>;
+  return file === null ? <span className="file" title={whole} data-to={to}>{said}</span> : <a {...use("chat_open_file")} className="file" href={file} title={whole} data-to={to} aria-label={children ? undefined : whole}>{said}</a>;
 }
 /** The file that `@a.ts` means, which only a person says so: elsewhere `@mock.patch` is a word of a program, for which this is null, and `@types/` a folder of that name. */
 const askedOf = (path: string, own: boolean): string | null => own ? path.replace(/^@/, "") : /^@[^\\/]*$/.test(path) ? null : path;
@@ -328,7 +329,7 @@ const isNamed = (code: string): boolean => isPath(code) || isFolder(code), isFar
 /** A file that is told by the whole of its path, in which nothing is a line. `children`: its name, as it stands in the words of a link. */
 function Cited({ path, children }: { path: string; children: ReactNode }) {
   const file = useContext(BoxAddress)(path, true), shared = useContext(Shared), said = <FileName path={path} shared={shared} sure />;
-  return useContext(Within) ? children : file === null ? <span className="file" title={path}>{said}</span> : <a className="file" href={file} title={path} aria-label={path}>{said}</a>;
+  return useContext(Within) ? children : file === null ? <span className="file" title={path}>{said}</span> : <a {...use("chat_picture")} className="file" href={file} title={path} aria-label={path}>{said}</a>;
 }
 /** The path that the words of a link are the name of, `[a.ts:3](/shop/src/a.ts)`; null where they say something of their own. */
 function nameIn(written: string | undefined, path: string | null): string | null {

@@ -231,9 +231,8 @@ accesses" that data, and Ovis shows it, so it does not apply. Three routes leave
   - The phone's relay key goes to the PC in place of a cookie, under Device or other IDs.
 - **On to the developer, from the PC**: the Ovis server on the PC sends anonymous usage counts to
   the developer's telemetry Worker (`apps/host/services/telemetry.ts`, `apps/telemetry/worker.ts`). The client the
-  phone opens tells the PC its settings (`TelemetryNotice` in
-  `apps/web/src/components/TelemetryControls.tsx`), and the PC puts the settings of the last browser or
-  phone that told it into those counts. Details below the table.
+  phone opens tells the PC, by fixed names alone, which of its controls were used and shown and which of its
+  settings were changed (`apps/web/client/count.tsx`), and the PC puts that into those counts. Details below the table.
 - **To the developer's account service, from the phone**: only once the user signs in (signing
   in is optional), the app signs in with `account.ovis.sh` (`docs/account.md`), which keeps a random
   account ID and, for each sign-in method added, a one-way hash of that provider's ID for the user
@@ -270,7 +269,7 @@ Answers:
 | Audio > Music files, Other audio files | audio files the user attaches in the composer | optional, user-initiated | App functionality |
 | Files and docs | files the user attaches in the composer, and files opened in the file viewer | optional, user-initiated | App functionality |
 | App activity > Other user-generated content | what is typed into terminals | required | App functionality |
-| App activity > App interactions | the app settings the user chose (theme, font sizes, language, alert options and the like), the kinds of screen the app was opened on and how they reached the PC, how many prompt answers were sent and alerts delivered and tapped, and how often the app's buttons were used each day, whether by button, menu, shortcut or palette, which of these controls were shown, and how often features were used, by the user and by agents on the PC (counts as ranges and a list of fixed names, never what was typed), the kinds of screen and the button and feature counts separately for the new Ovis screens and the old ones, how often the user switched between the two, and which settings were changed and whether they were kept (as fixed words), in the PC's usage counts to the developer | optional (can be turned off) | Analytics |
+| App activity > App interactions | which settings were changed and whether they were kept (as fixed words), the kinds of screen the app was opened on and how they reached the PC, how many prompt answers were sent and alerts delivered and tapped, how often the app's buttons, menus, fields and shortcuts were used each day and which of them were shown, and how often features were used by agents on the PC (counts as ranges and a list of fixed names, never what was typed), in the PC's usage counts to the developer | optional (can be turned off) | Analytics |
 | Device or other IDs | the sign-in cookie a PC gives the phone when it is paired, or for a PC paired through the Ovis relay the public half of the key the phone makes for it (to the PC); that PC's relay ID, in the requests to the developer's `relay.ovis.sh` (or `relay-ap.ovis.sh`) and `app.ovis.sh` that open it; the random ID the PC makes for its usage counts (to the developer); the phone's FCM push token, kept by the developer's push relay to forward the PC's encrypted alerts, only once alerts are turned on; once signed in, the push subscription each device registers with the developer's account service and the relay ID and public key of each PC added | required (cookie); optional (ID, push token, account service) | App functionality (cookie, push token, account service); Account management (account service); Analytics (ID) |
 | Personal info > User IDs | the random account ID the developer's account service makes when the user signs in, and a one-way hash of the sign-in provider's ID for the user (GitHub, Google or Apple) | optional (only when signed in) | App functionality, Account management |
 | Personal info > Email address | a keyed fingerprint (HMAC) of the email address GitHub or Google reports as verified, kept by the developer's account service only to tell a person signing in with a new method that an account made with another provider may exist; the address itself is not stored | optional (only when signed in with GitHub or Google) | App functionality, Account management |
@@ -287,7 +286,7 @@ provider), and FCM carries the encrypted alerts, as service providers.
 
 **The usage counts** are on by default (opt-out): the switch is under Settings > About > Anonymous
 usage counts, in the PC's browser and in the app alike, and the PC's owner can also block them with
-`OVIS_TELEMETRY=0` or `DO_NOT_TRACK=1`. Nothing goes out before the client has shown its one-line
+`OVIS_TELEMETRY=0` or `DO_NOT_TRACK=1`. Nothing goes out before the client has shown its
 notice. They never include pane names, paths, terminal content, code or messages. What they hold
 is in [the guide](../../../docs/guide.md#anonymous-usage-counts); `https://ovis.sh/privacy/` (and
 `/ko/privacy/`) says the same.

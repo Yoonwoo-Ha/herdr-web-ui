@@ -1,12 +1,13 @@
 /**
  * What became of every setting (setting_states, apps/telemetry/README.md) as tables of the telemetry report: one line per
  * setting, phones and computers apart. A setting nobody changed says 0 and one no install could have told of says
- * "not known": an install counts only where its app's list of settings (SETTINGS_LIST) has the setting as it is meant now.
+ * "not known": an install counts only where its app's list of settings (packages/wire/counted.ts LIST) has the setting as it is meant now.
  *
  * The queries add up whole installs, so nothing here holds one install's settings.
  */
-import { SHARED_SETTING_KEYS } from "../packages/protocol/preferences.ts";
-import { countedSetting, TELEMETRY_DEVICE_KINDS, TELEMETRY_SETTING_NAMES, type TelemetryDeviceKind, type TelemetrySettingName } from "../packages/protocol/telemetry-settings.ts";
+import { COUNTED_SETTINGS, type CountedSetting, isSharedSetting, SETTING_NAMES, sinceOf } from "../apps/host/services/telemetry-settings.ts";
+import { TELEMETRY_DEVICE_KINDS } from "../packages/protocol/telemetry-settings.ts";
+import type { Control, PRESSED } from "../packages/wire/counted.ts";
 
 type Row = Record<string, unknown>;
 
@@ -28,7 +29,7 @@ const SIDES = `s AS (SELECT kind, json_extract(side, '$.list') AS list, side FRO
  * each install's button counts of the last 7 finished days, for those that tell of their settings, and only the days of
  * the version that told: an older one may not have had the counter
  */
-const COUNTED = `u AS (SELECT c.install_id AS install, c.narrow, c.wide,
+const COUNTED = `u AS (SELECT c.install_id AS install, c.next_narrow AS narrow, c.next_wide AS wide,
   MAX(COALESCE(json_extract(t.phone, '$.list'), 0), COALESCE(json_extract(t.computer, '$.list'), 0)) AS list
   FROM counts c JOIN setting_states t ON t.install_id = c.install_id AND t.version = c.version
   WHERE c.day >= date('now', '-7 days') AND c.day < date('now')),
@@ -55,40 +56,32 @@ export const SETTINGS_QUERIES: ReadonlyArray<{ title: string; sql: string; hidde
 ];
 
 const STATES = ["tried", "gave_up", "new", "kept"] as const;
-const SHARED: ReadonlySet<string> = new Set(SHARED_SETTING_KEYS);
 const sum = (rows: readonly Row[], column = "installs"): number => rows.reduce((total, row) => total + Number(row[column]), 0);
 /** the rows of installs whose app tells of a setting that is counted since `since` */
 const telling = (rows: readonly Row[], since: number): Row[] => rows.filter((row) => Number(row["list"]) >= since);
 
-/** what a setting is when nobody changes it, as v0.5.19 has it, the last to tell of its settings: a change of one that is on is turning it off */
-const DEFAULTS: Readonly<Record<TelemetrySettingName, string>> = {
-  agentGroupNames: "(a list)", agentGroupSort: "wait", agentGroups: "off", agentLocks: "off", agentMarks: "color",
-  agentModels: "(a list)", agentNamedGroups: "off", agentOrder: "waiting", agentPermissions: "(a list)",
-  agentSort: "(a list)", alertDone: "long", alertInput: "on", alertSound: "off", alertsOn: "on",
-  autoSendQueued: "on", autoTabNames: "on", chatFontFamily: "(none)", chatFontSize: "(by device)",
-  chatKeyRow: "off", chatWidth: "default", claudeLaunchEffort: "(none)", claudeLaunchMode: "default",
-  claudeLaunchModel: "(none)", codexDrag: "off", codexLaunchEffort: "(none)", codexLaunchMode: "default",
-  codexLaunchModel: "(none)", collie: "off", composerArtifacts: "off", composerAttachLongPaste: "on",
-  composerBtw: "off", composerPasteSend: "off", customThemes: "(a list)", darkTheme: "codex", defaultView: "auto",
-  density: "comfortable", diffStyle: "unified", editTextFiles: "off", enterSends: "(by device)",
-  expandThinking: "off", fileFontSize: "(by device)", fileOpen: "split", foldHelpers: "off", foldUpdates: "off",
-  foldWork: "on", followHerdrFocus: "off", herdrPrefixKeys: "off", keepScreenOn: "off", keyBarCustomStyle: "full",
-  keyBarHaptics: "off", keyBarItems: "(a list)", keyBarOwnKeys: "(a list)", language: "system", lightTheme: "codex",
-  markdownStyle: "editorial", ompHeldFiles: "off", opencodeParentEnds: "off", paneClipboard: "on",
-  pcLoad: "(by device)", phoneTabs: "row", piApprovals: "on", predictiveEcho: "off", predictiveEchoUnderline: "on",
-  quickReplies: "(a list)", releasePaneAway: "off", reopenFileOnReturn: "off", restoreLostScreen: "off",
-  reuseExternalLinkTab: "off", shortcutOverrides: "(a list)", showDelegatedTasks: "off", showPullRequests: "on",
-  showQuickReplies: "off", showThinking: "off", showUsage: "off", sidebarAgentTree: "off",
-  sidebarBackgroundWorkspaces: "off", sidebarContext: "off", sidebarFilter: "off", sidebarHideAgentsList: "off",
-  sidebarListSwitch: "off", sidebarLists: "all", sidebarPeek: "off", sidebarRows: "one",
-  statusIndicators: "classic", suggestionChip: "off", terminalAttachButton: "off", terminalDisplayMode: "fit",
-  terminalDoubleTapPaste: "off", terminalFoldKeyBar: "off", terminalFontFamily: "(none)",
-  terminalFontSize: "(by device)", terminalImages: "(by device)", terminalInputMode: "auto",
-  terminalKeyboardOnRequest: "off", terminalLineHeight: "(by device)", terminalMirrorWrap: "(by device)",
-  terminalRenderer: "auto", terminalScrollbackMb: "(by device)", terminalSecretField: "(by device)",
-  terminalWheelSpeed: "1", theme: "system", uiFontFamily: "(none)", uiFontSize: "(by device)", usageCount: "left",
-  usageGlance: "session", usageHidden: "(a list)", usageOrder: "(a list)", usageSort: "manual", usageSource: "*",
-  webLinks: "tab", workingStyle: "wool", wrapCode: "off",
+/** what a setting is when nobody changes it: a change of one that is on is turning it off */
+const DEFAULTS: Readonly<Record<CountedSetting, string>> = {
+  agentGroupNames: "(a list)", agentLocks: "off", agentModels: "(a list)", agentMoves: "full", agentNamedGroups: "off", agentPermissions: "(a list)",
+  alertDone: "long", alertError: "on", alertInput: "on", alertPcs: "(a list)", alertPermission: "on", alertSound: "off", alertsOn: "on", alertWorkers: "off",
+  autoWorktreeNames: "on", chatFontFamily: "(none)", chatFontSize: "(the app's)", chatWidth: "default", claudeLaunchEffort: "(none)", claudeLaunchMode: "default", claudeLaunchModel: "(none)",
+  codexDrag: "off", codexLaunchEffort: "(none)", codexLaunchMode: "default", codexLaunchModel: "(none)", composerArtifacts: "off", composerAttachLongPaste: "on", composerBtw: "off", customThemes: "(a list)",
+  darkTheme: "codex", defaultView: "auto", density: "comfortable", diffStyle: "unified", enterSends: "(by device)", expandThinking: "off", fileFontSize: "(the chat's)", fileOpen: "beside", followHerdrFocus: "off",
+  goOnAfterLimit: "off", herdrPrefixKeys: "off", hiddenPcs: "(a list)", keepAwake: "on", keepAwakeOnBattery: "off", keepScreenOn: "off", keyBarCustomStyle: "full", keyBarHaptics: "off", keyBarItems: "default", keyBarOwnKeys: "(a list)",
+  language: "system", lightTheme: "codex", listOrder: "state", listOrderReverse: "off", listOrderWithin: "recent", newTabButton: "terminal", ompHeldFiles: "off", opencodeParentEnds: "off",
+  paneClipboard: "on", pcLoad: "on", pcOrder: "(a list)", piApprovals: "on", pressLastMyself: "off", quickReplies: "(a list)", releasePaneAway: "off", restoreLostScreen: "off",
+  shortcutOverrides: "(a list)", showDelegatedTasks: "off", showPullRequests: "on", showQuickReplies: "off", showThinking: "off", showUsage: "off", sidebarAgentTree: "off", sidebarContext: "off", sidebarHideAgentsList: "off", sidebarPeek: "off",
+  statusIndicators: "herdr", suggestionChip: "off", terminalAttachButton: "off", terminalDisplayMode: "(by device)", terminalDoubleTapPaste: "off", terminalFoldKeyBar: "off", terminalFontFamily: "(none)", terminalFontSize: "13",
+  terminalImages: "on", terminalInputMode: "direct", terminalKeyboardOnRequest: "off", terminalLineHeight: "(by device)", terminalSecretField: "(by device)", terminalWheelSpeed: "1", theme: "system",
+  uiFontFamily: "(none)", uiFontSize: "(by density)", usageCount: "left", usageGlance: "session", usageHidden: "(a list)", usageOrder: "(a list)", usageSort: "manual", usageSource: "*", wrapCode: "off",
+};
+
+/** the controls that say a setting is used, where being on is not yet use */
+const USES: Partial<Record<CountedSetting, readonly (Control | typeof PRESSED[number])[]>> = {
+  agentGroupNames: ["agent_group"], agentLocks: ["agent_lock"], agentNamedGroups: ["agent_group"], composerArtifacts: ["chat_open_artifact"], composerAttachLongPaste: ["composer_long_paste"], composerBtw: ["chat_side_earlier"], customThemes: ["theme_file"],
+  herdrPrefixKeys: ["herdr_prefix"], keyBarOwnKeys: ["key_bar_own_key"], newTabButton: ["tab_new"], quickReplies: ["composer_quick_reply", "bar_reply"], shortcutOverrides: ["own_shortcut"], showDelegatedTasks: ["chat_open_handed"], showPullRequests: ["pull_requests_open"],
+  showQuickReplies: ["composer_quick_reply"], showThinking: ["chat_unfold_thought"], showUsage: ["usage_open"], suggestionChip: ["composer_suggestion"], terminalAttachButton: ["terminal_attach"], terminalDoubleTapPaste: ["terminal_double_tap_paste"], terminalFoldKeyBar: ["terminal_fold_bar"],
+  terminalInputMode: ["terminal_send_line"], terminalKeyboardOnRequest: ["bar_keyboard"], terminalSecretField: ["terminal_password_field"],
 };
 
 const isTotal = (row: Row): boolean => (row["setting"] ?? row["counter"] ?? null) === null;
@@ -108,9 +101,9 @@ export function settingSides(states: readonly Row[]): Row[] {
 /** One line per counted setting, whether anybody changed it or not. */
 export function settingOutcomes(states: readonly Row[]): Row[] {
   const sides = states.filter(isTotal);
-  const lines = TELEMETRY_SETTING_NAMES.map((setting) => {
-    const { since } = countedSetting(setting);
-    const line: Row = { setting, default: DEFAULTS[setting], shared: SHARED.has(setting) ? "yes" : "" };
+  const lines = SETTING_NAMES.map((setting) => {
+    const since = sinceOf(setting);
+    const line: Row = { setting, default: DEFAULTS[setting], shared: isSharedSetting(setting) ? "yes" : "" };
     let kept = 0;
     let could = 0;
     for (const kind of TELEMETRY_DEVICE_KINDS) {
@@ -132,10 +125,10 @@ export function settingOutcomes(states: readonly Row[]): Row[] {
 /** The fixed words of the settings that were changed, per kind of device: the default has none, it is `never` above. */
 export function settingChoices(states: readonly Row[]): Row[] {
   const lines = new Map<string, Row>();
-  for (const setting of TELEMETRY_SETTING_NAMES) {
-    const { since, words } = countedSetting(setting);
-    if (!words) continue;
-    for (const kind of TELEMETRY_DEVICE_KINDS satisfies readonly TelemetryDeviceKind[]) for (const word of [...words, null]) {
+  for (const setting of SETTING_NAMES) {
+    const words = COUNTED_SETTINGS[setting], since = sinceOf(setting);
+    if (words.length === 0) continue;
+    for (const kind of TELEMETRY_DEVICE_KINDS) for (const word of [...words, null]) {
       const rows = telling(states, since).filter((row) => row["kind"] === kind && row["setting"] === setting && (row["word"] ?? null) === word);
       if (rows.length === 0) continue;
       const line: Row = { setting, kind, word: word ?? "(another)" };
@@ -149,9 +142,9 @@ export function settingChoices(states: readonly Row[]): Row[] {
 /** For each setting that names the counters of its use, how many installs used them. */
 export function settingUses(used: readonly Row[]): Row[] {
   const of = used.filter(isTotal);
-  return TELEMETRY_SETTING_NAMES.flatMap((setting) => {
-    const { since, use = [] } = countedSetting(setting);
-    return use.map((counter) => {
+  return SETTING_NAMES.flatMap((setting) => {
+    const since = sinceOf(setting);
+    return (USES[setting] ?? []).map((counter) => {
       const line: Row = { setting, counter };
       for (const width of ["narrow", "wide"]) {
         const could = sum(telling(of, since).filter((row) => row["width"] === width));

@@ -2,6 +2,7 @@ import { ChevronDown, FileText, Folder, GitCompare, type LucideIcon, X } from "l
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Choice, More } from "../more.tsx";
 import { SMALL } from "../parts.tsx";
+import { use } from "../used.ts";
 import { change } from "./change.ts";
 import { close } from "./closed.ts";
 import { nameOf, placed } from "./files.ts";
@@ -41,14 +42,14 @@ export function Tabs({ workspace, tabs, box, shown }: { workspace: string; tabs:
       const { id } = one, { name, icon: Icon } = id === box.id && shown ? shown : known(one);
       return id === box.id ? <div key={id} data-on data-file={id} className={`${TAB} ${/* alone beside the list it gives way to that */ to - from > 1 ? "min-w-40" : "min-w-0"} border-hair-strong bg-tab font-semibold text-strong shadow-edge`}>
         <h2 data-title className="flex h-full min-w-0 flex-1"><button type="button" className={PRESS} aria-current aria-label={shown?.count ? undefined : name} title={shown?.title ?? name}><Icon size={14} className="flex-none" aria-hidden />{shown?.count ? <span className="truncate">{name}</span> : <Name name={name} />}{shown?.count && <small className="flex-none text-xs font-normal">{shown.count}</small>}</button></h2>
-        <button type="button" className={SMALL} aria-label={t.close} title={t.close} onClick={(event) => { /* the second press of a double one could close the next tab */ if (event.detail < 2) close(workspace, id); }}><X size={14} /></button>
+        <button type="button" {...use("file_close_tab")} className={SMALL} aria-label={t.close} title={t.close} onClick={(event) => { /* the second press of a double one could close the next tab */ if (event.detail < 2) close(workspace, id); }}><X size={14} /></button>
       </div> : <div key={id} data-file={id} className={`${TAB} min-w-30 border-transparent text-dim hover:bg-row-hover`}>
-        <button type="button" className={`${PRESS} pr-2`} aria-label={name} title={name} onClick={() => front(id)}><Icon size={14} className="flex-none" aria-hidden /><Name name={name} /></button>
+        <button type="button" {...use("file_tab")} className={`${PRESS} pr-2`} aria-label={name} title={name} onClick={() => front(id)}><Icon size={14} className="flex-none" aria-hidden /><Name name={name} /></button>
         {/* over the end of the name: a tab that got wider under the mouse would push the next one from under it */}
-        <span className="absolute inset-y-0 right-0 flex w-0 items-center overflow-hidden rounded-sm bg-chrome bg-linear-to-r from-row-hover to-row-hover group-hover:w-auto focus-within:w-auto"><button type="button" className={SMALL} aria-label={t.closeFile(name)} title={t.closeFile(name)} onClick={(event) => { if (event.detail < 2) close(workspace, id); }}><X size={14} /></button></span>
+        <span className="absolute inset-y-0 right-0 flex w-0 items-center overflow-hidden rounded-sm bg-chrome bg-linear-to-r from-row-hover to-row-hover group-hover:w-auto focus-within:w-auto"><button type="button" {...use("file_close_tab")} className={SMALL} aria-label={t.closeFile(name)} title={t.closeFile(name)} onClick={(event) => { if (event.detail < 2) close(workspace, id); }}><X size={14} /></button></span>
       </div>;
     })}
     {rest.length > 0 && <More label={t.moreTabs(rest.length)} look="flex h-7.25 flex-none items-center gap-0.5 rounded-sm px-1.5 text-xs text-dim tabular-nums hover:bg-hover hover:text-strong aria-expanded:bg-hover touch:h-11" trigger={<><ChevronDown size={14} />{rest.length}</>}
-      choices={rest.map((one): Choice => { const { name, icon } = known(one); return { id: String(one.id), icon, label: name, act: () => front(one.id) }; })} />}
+      choices={rest.map((one): Choice => { const { name, icon } = known(one); return { id: String(one.id), icon, label: name, uses: "file_tab", act: () => front(one.id) }; })} />}
   </div>;
 }

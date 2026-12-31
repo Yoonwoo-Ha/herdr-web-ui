@@ -6,6 +6,7 @@ import { choosing, composes, type Key, KEYS, MAC, ownKey, usualOf, whole, withCh
 import { AT_ROW, BTN, BTN_GHOST, Card, Choice, Row, SwitchRow } from "./settings-parts.tsx";
 import { set, settings } from "./settings.ts";
 import { keptAs, LISTED, riskOf, ROWS } from "./shortcut-rules.ts";
+import { use } from "./used.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
@@ -72,7 +73,7 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
     ];
     return <Row key={key} label={label} wide note={note && <span role="status">{note}</span>} keywords={own ? warns(key, own) : undefined} undo={own !== undefined && !lost && (() => choose(key, undefined))}>
       <span data-whole="" className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-        <button type="button" ref={(button) => { if (button) buttons.current.set(key, button); else buttons.current.delete(key); }} aria-pressed={on} aria-label={s.recordFor(label)} className={on ? `${BTN} border-accent` : `${BTN_GHOST} text-dim ${waits === null ? AT_ROW : ""}`} onClick={() => { setSure(null); setAsks(on ? null : { key }); }}>{on ? s.pressing : o.record}</button>
+        <button type="button" ref={(button) => { if (button) buttons.current.set(key, button); else buttons.current.delete(key); }} {...use("settings_record_key")} aria-pressed={on} aria-label={s.recordFor(label)} className={on ? `${BTN} border-accent` : `${BTN_GHOST} text-dim ${waits === null ? AT_ROW : ""}`} onClick={() => { setSure(null); setAsks(on ? null : { key }); }}>{on ? s.pressing : o.record}</button>
         {waits !== null ? <><button type="button" className={BTN} onClick={() => sureOf(key, waits)}>{s.saveAnyway}</button><button type="button" className={BTN} onClick={() => settle(key)}>{t.cancel}</button></>
           : <Choice label={label} value={own ?? (usual === null || its !== null ? "default" : "off")} face={face(its)} options={options} onChange={(value) => choose(key, value === "default" ? undefined : value === "off" ? null : value)} />}
       </span>

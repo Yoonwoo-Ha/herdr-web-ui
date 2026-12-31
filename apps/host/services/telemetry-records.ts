@@ -2,9 +2,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync, readFileSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { dirname } from "node:path";
-import { countBucket, emptyUsage, harnessOf, TELEMETRY_ANSWER_WAYS, telemetryAgentVersion, TELEMETRY_VERSIONS_MAX, type TelemetryAgentDay, type TelemetryAnswerWay, TELEMETRY_COUNT_MAX, TELEMETRY_COUNTERS, TELEMETRY_SHOWN, telemetryCountsChange, telemetryHarnesses, telemetrySettings, telemetrySurface, telemetryUsage, type InstallMethod, type TelemetryBucket, type TelemetryChange, type TelemetryCounter, type TelemetryHarness, type TelemetryIngress, type TelemetrySettings, type TelemetryShown, type TelemetrySurface, type TelemetryUsage, type TelemetryWidthCounts } from "../../../packages/protocol/telemetry.ts";
+import { countBucket, emptyUsage, harnessOf, TELEMETRY_ANSWER_WAYS, telemetryAgentVersion, TELEMETRY_VERSIONS_MAX, type TelemetryAgentDay, type TelemetryAnswerWay, TELEMETRY_COUNT_MAX, isCountedName, telemetryCountsChange, telemetryHarnesses, telemetrySettings, telemetrySurface, telemetryUsage, type InstallMethod, type TelemetryBucket, type TelemetryChange, type TelemetryHarness, type TelemetryIngress, type TelemetrySettings, type TelemetrySurface, type TelemetryUsage, type TelemetryWidthCounts } from "../../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
-import { telemetrySettingsReading } from "../../../packages/protocol/telemetry-settings.ts";
 import { isJsonObject } from "../platform/http.ts";
 import { savedLedger, type SettingsLedger } from "./telemetry-settings.ts";
 
@@ -58,11 +57,11 @@ export const NOTICE_GRACE_MS = 10 * 60_000;
 const SETTINGS_NOTICE_VERSION = 3;
 const VISITS_NOTICE_VERSION = 4;
 /**
- * how long after its UTC midnight a day's counts wait before they go: longer than a page holds a batch (FLUSH_MS in
- * apps/web/src/lib/usageCounters.ts), so what was pressed in the day's last minute has arrived when the day is sent
+ * how long after its UTC midnight a day's counts wait before they go: longer than a page holds what was done (LOOKS in
+ * apps/web/client/count.tsx), so what was pressed in the day's last minute has arrived when the day is sent
  */
 export const COUNTS_SETTLE_MS = 5 * 60_000;
-const TELEMETRY_CHANGE_KEYS = new Set(["enabled", "notice_seen", "notice_version", "settings", "alert_opened", "counts", "settings_reading", "generation"]);
+const TELEMETRY_CHANGE_KEYS = new Set(["enabled", "notice_seen", "notice_version", "settings", "alert_opened", "counts", "generation"]);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** today's usage (its kinds of screen and ways in as much as its counts) changes on the wire at most this often, and only with a
  * visit: a resend for a new kind of agent in between carries the usage already sent, so no message tells when a count changed */
@@ -106,7 +105,7 @@ export interface ActiveDay {
   answer_counts: Partial<Record<TelemetryAnswerWay, number>>;
 }
 
-/** Where a visit was made: the kind of screen, the way in, and whether it was the new client (next/) that was opened. */
+/** Where a visit was made: the kind of screen, the way in, and whether it was the screens of 0.6 that were opened. */
 export interface TelemetryVisit { surface?: TelemetrySurface | null | undefined; ingress?: TelemetryIngress | null | undefined; next?: boolean }
 
 /** What a visit saw of one pane: its agent, whether an Ovis server started it (launched-agents.ts), and the version its session names. */
@@ -201,8 +200,8 @@ function withoutUsage(days: ActiveDay[]): ActiveDay[] {
 }
 
 interface WidthTally {
-  counts: Partial<Record<TelemetryCounter, number>>;
-  shown: TelemetryShown[];
+  counts: Record<string, number>;
+  shown: string[];
 }
 
 interface CountDay {
@@ -212,7 +211,7 @@ interface CountDay {
   wide: WidthTally | null;
   /** what ran without a page; null when nothing did, undefined on a day an app kept that counted no features */
   host: WidthTally | null | undefined;
-  /** the new client's; null where it was not opened, undefined on a day an app kept that did not count it */
+  /** of the screens of 0.6; null where they were not opened, undefined on a day an app kept that did not have them */
   next_narrow: WidthTally | null | undefined;
   next_wide: WidthTally | null | undefined;
   claim?: SendClaim | undefined;
@@ -220,11 +219,11 @@ interface CountDay {
 
 function readTally(value: unknown): WidthTally | null {
   if (!isJsonObject(value) || !isJsonObject(value["counts"]) || !Array.isArray(value["shown"])) return null;
-  const counts: Partial<Record<TelemetryCounter, number>> = {};
+  const counts: Record<string, number> = {};
   for (const [name, count] of Object.entries(value["counts"])) {
-    if ((TELEMETRY_COUNTERS as readonly string[]).includes(name) && typeof count === "number" && Number.isInteger(count) && count >= 1) counts[name as TelemetryCounter] = Math.min(count, TELEMETRY_COUNT_MAX);
+    if (isCountedName(name) && typeof count === "number" && Number.isInteger(count) && count >= 1) counts[name] = Math.min(count, TELEMETRY_COUNT_MAX);
   }
-  const shown = [...new Set(value["shown"].filter((name): name is TelemetryShown => typeof name === "string" && (TELEMETRY_SHOWN as readonly string[]).includes(name)))].sort();
+  const shown = [...new Set(value["shown"].filter(isCountedName))].sort();
   return { counts, shown };
 }
 
@@ -252,8 +251,8 @@ function readSettingsUse(value: unknown): Saved["settings_use"] {
 /** A side's day as it leaves this PC: each counter used as its bucket, in name order, and the shown controls. */
 export function widthCounts(tally: WidthTally | null): TelemetryWidthCounts | null {
   if (tally === null) return null;
-  const counts: Partial<Record<TelemetryCounter, TelemetryBucket>> = {};
-  for (const name of (Object.keys(tally.counts) as TelemetryCounter[]).sort()) {
+  const counts: Record<string, TelemetryBucket> = {};
+  for (const name of Object.keys(tally.counts).sort()) {
     const bucket = countBucket(tally.counts[name] ?? 0);
     if (bucket !== 0) counts[name] = bucket;
   }
@@ -359,12 +358,6 @@ export function telemetryChange(value: unknown): TelemetryChange | null {
           const counts = telemetryCountsChange(descriptor.value);
           if (!counts) return null;
           clean.counts = counts;
-          break;
-        }
-        case "settings_reading": {
-          const reading = telemetrySettingsReading(descriptor.value);
-          if (!reading) return null;
-          clean.settings_reading = reading;
           break;
         }
       }

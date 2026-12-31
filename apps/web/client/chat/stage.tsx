@@ -2,6 +2,7 @@ import { Minus, Plus, Scan } from "lucide-react";
 import { type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { drags, type Point } from "../fingers.ts";
 import { TOOL } from "../parts.tsx";
+import { use } from "../used.ts";
 import { more } from "./more-words.ts";
 
 /** Where the picture lies on its stage: its corner, and how large one of its points is. `whole`: as large as it fits, and again where the stage gets another size. */
@@ -85,10 +86,10 @@ export function Stage({ of: { stage, image, view, begin, zoom, refit, fit, move,
 /** The buttons of a stage; `children`: what else its picture has. */
 export const StageTools = ({ of: { view, larger, smaller, fit }, look, children }: { of: Staged; look: string; children?: ReactNode }) => (
   <div className={`${look} flex items-center rounded-lg border border-hair-strong bg-pop p-1 shadow-menu`}>
-    <button type="button" className={TOOL} aria-label={more.smaller} title={more.smaller} onClick={smaller}><Minus size={16} /></button>
+    <button type="button" {...use("picture_zoom")} className={TOOL} aria-label={more.smaller} title={more.smaller} onClick={smaller}><Minus size={16} /></button>
     <span className="min-w-12 text-center font-mono text-xs text-dim">{Math.round((view?.scale ?? 1) * 100)}%</span>
-    <button type="button" className={TOOL} aria-label={more.larger} title={more.larger} onClick={larger}><Plus size={16} /></button>
-    <button type="button" className={TOOL} aria-label={more.fit} title={more.fit} onClick={fit}><Scan size={16} /></button>
+    <button type="button" {...use("picture_zoom")} className={TOOL} aria-label={more.larger} title={more.larger} onClick={larger}><Plus size={16} /></button>
+    <button type="button" {...use("picture_zoom")} className={TOOL} aria-label={more.fit} title={more.fit} onClick={fit}><Scan size={16} /></button>
     {children}
   </div>
 );

@@ -10,7 +10,7 @@ const row = fc.record({ thing: fc.nat({ max: THINGS.length - 1 }), words: fc.con
 /** What there is to choose at one moment, each thing once. */
 const rows = fc.uniqueArray(row, { selector: ({ thing }) => thing, minLength: 1 });
 const wordsOf = ({ thing, words }: Row): string => thing < OWN ? words : THINGS[thing]!, sameOf = (one: Row): string => THINGS[one.thing]!;
-const choice = (one: Row): Choice => ({ ...one.thing < OWN && { id: sameOf(one) }, icon: () => null, label: wordsOf(one), ...one.hint !== undefined && { hint: one.hint }, act: () => {} });
+const choice = (one: Row): Choice => ({ ...one.thing < OWN && { id: sameOf(one) }, icon: () => null, uses: null, label: wordsOf(one), ...one.hint !== undefined && { hint: one.hint }, act: () => {} });
 
 it("whatever words the rows of an open menu get, and whichever come and go, each stays the same row in its place, those that come stand below, and one that is gone does nothing (#8555, #8956)", () => {
   fc.assert(fc.property(rows, fc.array(rows, { maxLength: 6 }), (first, later) => {
@@ -30,6 +30,6 @@ it("whatever words the rows of an open menu get, and whichever come and go, each
 });
 
 it("has both of two rows that nothing tells apart, each with an id of its own", () => {
-  const same: Choice = { icon: () => null, label: "Claude", act: () => {} };
+  const same: Choice = { icon: () => null, uses: null, label: "Claude", act: () => {} };
   expect(stand({ rows: new Map(), late: new Set() }, [same, same]).map(({ id }) => id)).toEqual(["Claude", "Claude 2"]);
 });

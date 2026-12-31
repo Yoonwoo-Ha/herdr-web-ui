@@ -15,7 +15,7 @@ import { Mark, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { linkTo, showsPages, workspacesOf } from "./pcs.ts";
 import { say } from "./spoken.tsx";
-import { shows, used, wasShown } from "./used.ts";
+import { awayAt, shows, use, used, wasShown } from "./used.ts";
 import { HOME, isOwn } from "./way.ts";
 import { t } from "./card-words.ts";
 
@@ -81,11 +81,11 @@ function One({ item, sent, news, outbox, place, pc, many, others }: {
   const Head = href === undefined ? "div" : "a";
   const button = "flex min-h-8.5 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-semibold aria-disabled:opacity-50 touch:min-h-11";
   const answer = (id: string, label: string, look: string): ReactNode =>
-    <button type="button" className={`${button} ${look}`} aria-disabled={fresh || out !== undefined} aria-pressed={out === id} onClick={() => give(id)}>{out === id && isOpen(sent!) && <LoaderCircle size={14} className="animate-spin" />}{label}</button>;
+    <button type="button" {...use("note_answer")} className={`${button} ${look}`} aria-disabled={fresh || out !== undefined} aria-pressed={out === id} onClick={() => give(id)}>{out === id && isOpen(sent!) && <LoaderCircle size={14} className="animate-spin" />}{label}</button>;
   return (
     // a press takes the focus from nobody: who types goes on, and a word that is being composed stays whole
     <section ref={box} aria-label={t.news} className={`note touch-none bg-bg text-text rounded-2xl ${form === "all" ? "p-3" : "px-3 py-1"}`} onMouseDown={(event) => event.preventDefault()}
-      {...isOwn(address) && shows("in_app_alert")} {...begins} onPointerDownCapture={(event) => { from.current = event.clientY; swiped.current = false; setHeld(true); begins.onPointerDownCapture(event); }}
+      {...awayAt(address)} {...shows("in_app_alert")} {...begins} onPointerDownCapture={(event) => { from.current = event.clientY; swiped.current = false; setHeld(true); begins.onPointerDownCapture(event); }}
       onPointerMove={(event) => { if (event.buttons > 0 && event.clientY - from.current < -SWIPE_PX) swiped.current = true; }}
       onPointerUp={() => { if (swiped.current && isMeant()) news.drop(key); }}
       // a key's click has no `detail`, and no swipe before it

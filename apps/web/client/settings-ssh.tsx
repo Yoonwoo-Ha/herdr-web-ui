@@ -4,6 +4,7 @@ import { Command, MACHINE_HEADERS } from "./settings-connect.tsx";
 import { dw } from "./settings-devices-words.ts";
 import { BTN, BTN_PRIMARY, INPUT } from "./settings-parts.tsx";
 import { ssh } from "./ssh-words.ts";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 
 interface Known { name: string; destination: string; detail: string | null }
@@ -16,7 +17,7 @@ export function SshTrouble({ why, said, command, children }: Trouble & { /** Wha
   const link = why === "approval" && said && APPROVES.exec(said)?.[0];
   return <div className="flex flex-col items-start gap-2">
     <p role="alert" className="text-xs text-blocked">{ssh.why[why] ?? ssh.failed}</p>
-    {link && <a className={BTN} href={link} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden="true" />{ssh.approve}</a>}
+    {link && <a {...use("connect_ssh")} className={BTN} href={link} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden="true" />{ssh.approve}</a>}
     {children}
     {command && <><p className="text-xs text-dim">{why === "no_ovis" || why === "install" ? ssh.runThere : ssh.run}</p><Command text={command} /></>}
     {said && !link && <Said text={said} />}
@@ -58,7 +59,7 @@ export function SshWay({ form, onAdding }: { form: string; onAdding: (now: { bus
       <h3 className="text-xs font-medium text-dim">{ssh.known}</h3>
       <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-lg bg-well p-1.5 shadow-sunk">{known.map(({ name, destination, detail }) => <li key={destination} className="flex flex-none items-center gap-3 rounded-md bg-frame py-2 pr-2 pl-3">
         <Server size={16} className="flex-none text-dim" aria-hidden="true" /><div className="min-w-0 flex-1"><p className="text-sm font-medium text-strong wrap-anywhere">{name}</p>{detail && detail !== name && <p className="font-mono text-2xs text-dim wrap-anywhere">{detail}</p>}</div>
-        <button type="button" className={`${BTN} flex-none`} disabled={now !== null} aria-label={dw.devices.addFound(name)} onClick={() => { setTo(destination); void connect(destination); }}>{now?.to === destination ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : dw.devices.add}</button>
+        <button type="button" {...use("connect_ssh")} className={`${BTN} flex-none`} disabled={now !== null} aria-label={dw.devices.addFound(name)} onClick={() => { setTo(destination); void connect(destination); }}>{now?.to === destination ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : dw.devices.add}</button>
       </li>)}</ul>
     </section>}
     <form id={form} className="flex flex-col gap-3 rounded-lg border border-hair bg-frame p-4 shadow-edge" onSubmit={(e: FormEvent) => { e.preventDefault(); void connect(to.trim()); }}>
@@ -66,11 +67,11 @@ export function SshWay({ form, onAdding }: { form: string; onAdding: (now: { bus
       {!now && !done && !trouble && <p className="text-xs text-dim">{ssh.desc}</p>}
       {now && <div className="flex flex-col items-start gap-2" role="status">
         <p className="flex items-center gap-2 text-xs text-strong"><LoaderCircle size={14} className="flex-none animate-spin text-accent" aria-hidden="true" />{(now.installs ? ssh.installs : ssh.connects)(now.to)}</p>
-        {approves ? <><p className="text-xs text-dim">{ssh.why["approval"]}</p><a className={BTN} href={approves} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden="true" />{ssh.approve}</a></> : now.said && <Said text={now.said} />}
+        {approves ? <><p className="text-xs text-dim">{ssh.why["approval"]}</p><a {...use("connect_ssh")} className={BTN} href={approves} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden="true" />{ssh.approve}</a></> : now.said && <Said text={now.said} />}
       </div>}
       {done && <p role="status" className="text-xs text-done">{done}</p>}
       {trouble && <SshTrouble why={trouble.why} said={trouble.said} command={trouble.command}>
-        {trouble.why === "no_ovis" && <><button type="button" className={BTN_PRIMARY} onClick={() => void connect(trouble.to, true)}>{ssh.install}</button><p className="text-xs text-dim">{ssh.installNote}</p></>}
+        {trouble.why === "no_ovis" && <><button type="button" {...use("connect_ssh")} className={BTN_PRIMARY} onClick={() => void connect(trouble.to, true)}>{ssh.install}</button><p className="text-xs text-dim">{ssh.installNote}</p></>}
       </SshTrouble>}
     </form>
   </>;

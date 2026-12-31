@@ -14,12 +14,13 @@ import { Mark, matching } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isOn, pcOf } from "./pcs.ts";
 import { OwnChromes, WhichBrowser } from "./own-chrome.tsx";
-import { pending, set, settings } from "./settings.ts";
+import { pending, set, type SettingName, settings } from "./settings.ts";
 import { BTN, BTN_GHOST, Card, Choice, Fold, Found, INPUT, pcApi, Row, says, Segmented, Sought, SwitchRow, Toggle, Unreached } from "./settings-parts.tsx";
 import { GroupNames } from "./settings-groups.tsx";
 import { isHeard, sharedValue } from "./settings-sync.ts";
 import { Sure } from "./sure.tsx";
 import { terminalSettings } from "./terminal/settings.ts";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { language, t } from "./words.ts";
 import type { AgentsSettingsWords } from "./words/settings/agents-en.ts";
@@ -44,7 +45,7 @@ function CopyCmd({ command, label, w }: { command: string; label: string; w: Age
   useEffect(() => () => clearTimeout(timer.current), []);
   return <span className="mb-1 flex min-w-0 flex-wrap items-center gap-2">
     <code className="min-w-0 font-mono text-sm wrap-anywhere select-all">{command}</code>
-    <button type="button" className={BTN} aria-label={label} onClick={() => void copy(command).then((ok) => { if (!ok) return; setCopied(true); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(false), 1600); })}>{copied ? w.copied : w.copy}</button>
+    <button type="button" {...use("settings_copy_command")} className={BTN} aria-label={label} onClick={() => void copy(command).then((ok) => { if (!ok) return; setCopied(true); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(false), 1600); })}>{copied ? w.copied : w.copy}</button>
   </span>;
 }
 
@@ -86,8 +87,8 @@ function SkillsCard({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
   return <Card group="agent-skills">
     <Row label={w.agents.skills} help={w.agents.skillsDesc} state={status?.removed && <span className="text-notice">{w.agents.skillsRemoved}</span>} wide>
       {!watchOnly && status && <span className="flex flex-wrap gap-2">
-        {(missing || status.outdated || status.removed) && <button type="button" className={BTN} disabled={busy} onClick={() => void act("install")}>{status.outdated && !status.removed ? w.agents.skillsUpdate(status.app_version) : w.agents.skillsInstall}</button>}
-        {ours && <button type="button" className={BTN_GHOST} disabled={busy} onClick={() => void act("remove")}>{w.agents.skillsRemove}</button>}
+        {(missing || status.outdated || status.removed) && <button type="button" {...use("agent_skills")} className={BTN} disabled={busy} onClick={() => void act("install")}>{status.outdated && !status.removed ? w.agents.skillsUpdate(status.app_version) : w.agents.skillsInstall}</button>}
+        {ours && <button type="button" {...use("settings_skills_remove")} className={BTN_GHOST} disabled={busy} onClick={() => void act("remove")}>{w.agents.skillsRemove}</button>}
       </span>}
     </Row>
     {status?.skills.map((s) => {
@@ -138,7 +139,7 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
     return { provider, line, bad: probs.length > 0 || !agentRuns(a), renewable: !watchOnly && isLocal ? accs.find((x) => x.problem === "signed_out" && x.renew) ?? null : null };
   };
   const face = (a: AgentCatalogRow): ReactNode => { const { line, bad } = standing(a); return <><Mark agent={{ id: a.id, name: a.name }} size={22} /><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="flex flex-wrap items-baseline gap-2"><span className="text-sm font-medium text-strong sheet:text-base">{a.name}</span>{a.state.version && <span className="text-sm text-dim tabular-nums">{a.state.version}</span>}</span>{line && <span className={`text-xs ${bad ? "text-blocked" : "text-dim"}`}>{line}</span>}</span></>; };
-  const again = (a: AgentCatalogRow): ReactNode => { const { renewable } = standing(a); return !agentRuns(a) && !watchOnly && a.install !== null ? <InstallButton pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /> : renewable && <button type="button" className={BTN} onClick={() => setRenew(renewable)}>{w.agents.signInAgain}</button>; };
+  const again = (a: AgentCatalogRow): ReactNode => { const { renewable } = standing(a); return !agentRuns(a) && !watchOnly && a.install !== null ? <InstallButton pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /> : renewable && <button type="button" {...use("settings_agent_sign_in")} className={BTN} onClick={() => setRenew(renewable)}>{w.agents.signInAgain}</button>; };
   const details = (a: AgentCatalogRow): ReactNode => { const intg = intFor(a); return <div className="flex flex-col gap-3 text-sm text-dim">
     {a.state.meets_min_version === false && a.min_version && <p>{w.agents.minVersion(a.min_version.version)}</p>}
     {a.sign_in?.provider && isLocal && !usageOn && <p>{w.agents.limitsOff}</p>}
@@ -156,24 +157,24 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
   return <>
     <div className="flex flex-wrap items-center gap-2">
       {pcs.length > 1 && <div role="group" aria-label={w.agents.pcPicker} className="flex min-w-0 flex-wrap gap-1">
-        {pcs.filter((p) => !p.twin).map((p) => <button key={p.address} type="button" aria-pressed={p.address === target.address} onClick={() => setPcAddr(p.address)} className={`inline-flex min-h-8.5 items-center gap-1.5 rounded-md px-3 text-sm touch:min-h-11 ${p.address === target.address ? "bg-row font-medium text-strong shadow-edge" : "text-dim hover:bg-row-hover hover:text-text"}`}><span>{p.name || w.runtime.thisPc}</span>{isOn(p) || <span className="text-xs">· {p.connection === "connecting" ? t.connection.connecting : w.offline}</span>}</button>)}
+        {pcs.filter((p) => !p.twin).map((p) => <button key={p.address} type="button" {...use("settings_agents_pc")} aria-pressed={p.address === target.address} onClick={() => setPcAddr(p.address)} className={`inline-flex min-h-8.5 items-center gap-1.5 rounded-md px-3 text-sm touch:min-h-11 ${p.address === target.address ? "bg-row font-medium text-strong shadow-edge" : "text-dim hover:bg-row-hover hover:text-text"}`}><span>{p.name || w.runtime.thisPc}</span>{isOn(p) || <span className="text-xs">· {p.connection === "connecting" ? t.connection.connecting : w.offline}</span>}</button>)}
       </div>}
-      <button ref={checks} type="button" className={`${BTN_GHOST} ml-auto`} aria-disabled={checking || target.connection !== "live" || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking && target.connection === "live") recheck(); }}><RotateCw size={14} className="text-dim" aria-hidden="true" />{checking ? w.agents.checking : w.agents.checkAgain}</button>
+      <button ref={checks} type="button" {...use("settings_agents_check")} className={`${BTN_GHOST} ml-auto`} aria-disabled={checking || target.connection !== "live" || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking && target.connection === "live") recheck(); }}><RotateCw size={14} className="text-dim" aria-hidden="true" />{checking ? w.agents.checking : w.agents.checkAgain}</button>
     </div>
     <Unreached pc={target} gone={w.pcOffline} itself={w.runtime.itself} />
     {catalog?.path_problem && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">{w.agents.pathProblem}<br /><code className="font-mono wrap-anywhere">{catalog.path_problem}</code></p>}
-    {failed ? <Card><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div></Card>
+    {failed ? <Card><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" {...use("trouble_again")} className={BTN} onClick={recheck}>{w.tryAgain}</button></div></Card>
       : catalog === null ? <Card><p className="px-4 py-3 text-xs text-dim" role="status">{w.loading}</p></Card>
       : installed.length === 0 ? <Card><p className="px-4 py-3 text-xs text-dim">{catalog.agents.length > 0 && catalog.agents.every((a) => a.state.installed === null) ? watchOnly ? w.agents.notLooked : w.agents.installsUnknown : w.agents.noneYet}</p></Card>
       : split ? <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-4">
-        <Card>{installed.map((a) => <button key={a.id} type="button" aria-pressed={a === chosen} onClick={() => setPicked(a.id)} className={`${SUMMARY} w-full first:rounded-t-lg last:rounded-b-lg ${a === chosen ? "bg-hover" : ""}`}>{face(a)}</button>)}</Card>
+        <Card>{installed.map((a) => <button key={a.id} type="button" {...use("settings_agent_open")} aria-pressed={a === chosen} onClick={() => setPicked(a.id)} className={`${SUMMARY} w-full first:rounded-t-lg last:rounded-b-lg ${a === chosen ? "bg-hover" : ""}`}>{face(a)}</button>)}</Card>
         <Card><div key={chosen!.id} role="group" aria-label={chosen!.name}><div className="flex items-center gap-2 pr-4"><span className={SUMMARY}>{face(chosen!)}</span>{again(chosen!)}</div><div className="border-t border-hair px-4 pt-2 pb-4">{details(chosen!)}</div></div></Card>
       </div>
       : <Card>{installed.map((a) => {
         // what was looked for may stand in the part that is folded away
         const seen = [a.name, a.state.version, standing(a).line], isOpen = open.has(a.id) || !says(sought, seen);
         return <Found key={a.id} text={[...seen, w.agents.executable, a.state.binary, intFor(a) ? w.agents.sessionResume : ints?.addr === target.address && w.agents.noResume(a.name)]}>
-          <div className="flex min-w-0 items-center [&>*+*]:mr-4"><button type="button" aria-expanded={isOpen} onClick={() => toggle(a.id)} className={SUMMARY}>{face(a)}<ChevronDown size={16} className={`flex-none text-dim transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" /></button>{again(a)}</div>
+          <div className="flex min-w-0 items-center [&>*+*]:mr-4"><button type="button" {...use("settings_agent_open")} aria-expanded={isOpen} onClick={() => toggle(a.id)} className={SUMMARY}>{face(a)}<ChevronDown size={16} className={`flex-none text-dim transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" /></button>{again(a)}</div>
           {isOpen && <div className="pr-4 pb-4 pl-12.5 sheet:pl-4"><Sought.Provider value={[]}>{details(a)}</Sought.Provider></div>}
         </Found>;
       })}</Card>}
@@ -232,9 +233,9 @@ function PermissionsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolea
         const val = rawText(savedMap[id]), name = agentDisplayName(id);
         return <AgentRow key={id} id={id} name={name} undo={undo(true, () => setMapEntry(id, ""))}>{pick(name, val, [{ value: val, label: val }, { value: "", label: w.permissions.agentDefault }], (v) => setMapEntry(id, v))}</AgentRow>;
       })}
-      {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
+      {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" {...use("trouble_again")} className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
     </Card>
-    {!watchOnly && <Found text={w.permissions.skipAll}><button type="button" className={`${BTN_GHOST} ml-1`} disabled={disabled} onClick={() => setConfirming(true)}><ShieldOff size={14} className="text-dim" aria-hidden="true" />{w.permissions.skipAll}…</button></Found>}
+    {!watchOnly && <Found text={w.permissions.skipAll}><button type="button" {...use("settings_skip_all")} className={`${BTN_GHOST} ml-1`} disabled={disabled} onClick={() => setConfirming(true)}><ShieldOff size={14} className="text-dim" aria-hidden="true" />{w.permissions.skipAll}…</button></Found>}
     {confirming && <Sure title={w.permissions.skipAll} text={w.permissions.skipAllBody} yes={w.apply} act={() => { skipAll(); setConfirming(false); }} onClose={() => setConfirming(false)} />}
   </>;
 }
@@ -322,7 +323,7 @@ function ModelsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
     <div className="max-[954px]:[&_[data-row]]:flex-col max-[954px]:[&_[data-row]]:flex-nowrap max-[954px]:[&_[data-row]]:items-stretch"><Card note={w.scopeNewSessions}>
       <div className="flex items-center justify-between gap-4 px-4 py-2 text-xs text-dim max-[954px]:hidden" aria-hidden="true"><span>{w.models.agent}</span><span className={MODEL_COLUMNS}><span>{w.models.model}</span><span>{w.models.effort}</span></span></div>
       {known.map((id) => { const p = readPair(id); return <ModelRow key={id} agent={id} name={catalog?.agents.find((a) => a.id === id)?.name ?? agentDisplayName(id)} own={own} watchOnly={watchOnly} disabled={disabled} rawModel={p.model} rawEffort={p.effort} onSave={(patch) => savePair(id, patch)} onReset={() => savePair(id, { model: "", effort: "" })} w={w} />; })}
-      {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
+      {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" {...use("trouble_again")} className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
     </Card></div>
   </>;
 }
@@ -427,9 +428,9 @@ function RuntimePage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: 
   };
   const unfinished = move?.status?.state === "rolled_back" || move?.status?.state === "interrupted", earlier = move?.available ? move.previous : undefined;
   const moveButton = !part ? <button type="button" className={BTN} disabled aria-busy="true">{w.runtime.move}</button>
-    : move && !move.available ? <button type="button" className={BTN} disabled={disabled || installs} onClick={() => void install()}>{part.say(installs ? "Installing…" : "Install and move…")}</button>
+    : move && !move.available ? <button type="button" {...use("move_install")} className={BTN} disabled={disabled || installs} onClick={() => void install()}>{part.say(installs ? "Installing…" : "Install and move…")}</button>
     : earlier && !unfinished ? <button type="button" className={BTN} disabled>{part.say("Move…")}</button>
-    : <button type="button" className={BTN} disabled={disabled} onClick={() => setShowsMove(true)}>{part.say(earlier ? "See the last move…" : move?.status?.state === "waiting" ? "Waiting…" : move?.status?.state === "moving" ? "Moving…" : "Move…")}</button>;
+    : <button type="button" {...use("move_open")} className={BTN} disabled={disabled} onClick={() => setShowsMove(true)}>{part.say(earlier ? "See the last move…" : move?.status?.state === "waiting" ? "Waiting…" : move?.status?.state === "moving" ? "Moving…" : "Move…")}</button>;
   const doSwitch = async (to: RuntimeName): Promise<void> => {
     setSwitchErr(null); setSwitching(true);
     try {
@@ -447,7 +448,7 @@ function RuntimePage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: 
           const parts = [rt === facts?.default_runtime ? w.default : null, rt === served ? w.runtime.inUse : null, rt === "herdr-core" ? coreVer : tuiVer].filter(Boolean).join(" · ");
           const tuiOff = rt === "herdr" && !onCore && facts?.tui.running === false;
           return <Row key={rt} label={rt === "herdr" ? "herdr TUI" : rt} help={rt === "herdr-core" ? w.runtime.coreDesc : w.runtime.tuiDesc} state={tuiOff ? <span className="text-dim">{w.runtime.tuiNotRunning}</span> : moves && rt === "herdr-core" && !move.available && move.install && <span className="text-dim">{w.runtime.installAndMoveDesc(move.install.version)}</span>}>
-            {parts && <span className="text-sm text-strong tabular-nums">{parts}</span>}{moves && rt === "herdr-core" ? moveButton : rt === target && (rt === "herdr-core" && asksMove && !looked ? <button type="button" className={BTN} disabled aria-busy="true">{w.runtime.move}</button> : <button type="button" className={BTN} disabled={disabled} onClick={() => setConfirming(rt)}>{w.runtime.useThis}</button>)}
+            {parts && <span className="text-sm text-strong tabular-nums">{parts}</span>}{moves && rt === "herdr-core" ? moveButton : rt === target && (rt === "herdr-core" && asksMove && !looked ? <button type="button" className={BTN} disabled aria-busy="true">{w.runtime.move}</button> : <button type="button" {...use("settings_runtime")} className={BTN} disabled={disabled} onClick={() => setConfirming(rt)}>{w.runtime.useThis}</button>)}
           </Row>;
         })}
         {part && looked && earlier && !showsMove && <part.Earlier own={own} previous={earlier} hears={setMove} />}
@@ -465,7 +466,7 @@ function RuntimePage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: 
 
 function ExperimentalPage({ own, watchOnly, said, w }: { own: PcView; watchOnly: boolean; said: SettingsWords; w: AgentsSettingsWords }) {
   const pcName = own.name || w.runtime.itself, disabled = watchOnly || own.connection !== "live", e = w.experimental;
-  const shared = (label: string, desc: string, key: string) => <SwitchRow label={label} help={<>{desc} {w.scopeAllDevices(pcName)}</>} usual={false} checked={sharedValue(key) === true} disabled={disabled} onChange={(v) => set(key, v, own)} />;
+  const shared = (label: string, desc: string, key: SettingName) => <SwitchRow label={label} help={<>{desc} {w.scopeAllDevices(pcName)}</>} usual={false} checked={sharedValue(key) === true} disabled={disabled} onChange={(v) => set(key, v, own)} />;
   return <>
     <Unreached pc={own} gone={w.pcOffline} itself={w.runtime.itself} />
     <Card>

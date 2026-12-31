@@ -9,6 +9,7 @@ import { TOOL, useNow } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isOn, ownOf } from "./pcs.ts";
 import { remember } from "./remember.ts";
+import { use } from "./used.ts";
 import { ACCOUNT, type Answered } from "./way.ts";
 import { clock } from "./times.ts";
 import { language, t } from "./words.ts";
@@ -101,9 +102,9 @@ function One({ ask, others, busy, leaves, holds, done }: { ask: Ask; others: num
           {why && <p role="alert" className="mt-1 text-xs/normal text-blocked">{w.why[why]}</p>}
         </div>
         <footer className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-hair px-4 py-3">
-          {(why === "old_sign_in" || why === "other_sign_in") && <a className={`${BTN} mr-auto`} href={ACCOUNT} onClick={(event) => { if (!leaves) event.preventDefault(); wantSignIn(true); }}>{w.signIn}</a>}
-          <button type="button" className={BTN} disabled={busy} onClick={(event) => press(event, () => void answer(false))}>{w.no}</button>
-          {!over && <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={(event) => press(event, () => void answer(true))}>{busy ? w.busy : ask.yes}</button>}
+          {(why === "old_sign_in" || why === "other_sign_in") && <a {...use("ask_sign_in")} className={`${BTN} mr-auto`} href={ACCOUNT} onClick={(event) => { if (!leaves) event.preventDefault(); wantSignIn(true); }}>{w.signIn}</a>}
+          <button type="button" {...use("ask_no")} className={BTN} disabled={busy} onClick={(event) => press(event, () => void answer(false))}>{w.no}</button>
+          {!over && <button type="button" {...use("ask_yes")} className={BTN_PRIMARY} disabled={busy} onClick={(event) => press(event, () => void answer(true))}>{busy ? w.busy : ask.yes}</button>}
         </footer>
       </section>
     </div>

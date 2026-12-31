@@ -4,6 +4,7 @@ import { AsideAnswer, type AsideQuestion } from "../../../../packages/wire/v1.ts
 import type { Drafts } from "../drafts.ts";
 import { More } from "../more.tsx";
 import { useNarrow } from "../parts.tsx";
+import { use } from "../used.ts";
 import { t } from "../words.ts";
 import { fetch } from "../way.ts";
 import { copy } from "../copy.ts";
@@ -76,7 +77,7 @@ export function Sides({ chat, drafts }: { chat: string; drafts: Drafts }) {
   return (
     <div className="grid gap-2 pb-2">
       {folded.length > 0 && <div className="flex flex-wrap gap-2">{folded.map(({ id, exchanges: [first] }) => (
-        <button key={id} type="button" className="flex relative min-h-6 max-w-[min(100%,20rem)] items-center gap-1 rounded-full bg-accent-soft px-2 text-xs text-accent touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-2.5" title={first!.question} aria-label={more.openSide(first!.question)}
+        <button key={id} type="button" {...use("chat_side_open")} className="flex relative min-h-6 max-w-[min(100%,20rem)] items-center gap-1 rounded-full bg-accent-soft px-2 text-xs text-accent touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-2.5" title={first!.question} aria-label={more.openSide(first!.question)}
           onClick={() => write(chat, (sides) => sides.map((side) => ({ ...side, folded: side.id !== id })))}><CornerDownRight size={12} className="flex-none" /><span className="truncate">{first!.question}</span><ChevronRight size={12} className="flex-none" /></button>
       ))}</div>}
       {open && <Card key={open.id} chat={chat} side={open} drafts={drafts} />}
@@ -120,10 +121,10 @@ function Card({ chat, side, drafts }: { chat: string; side: Side; drafts: Drafts
         {answers.at(-1)?.said.retold && <span className="truncate" title={more.retoldWhy}>· {more.retold}</span>}
         <span className="ml-auto flex flex-none items-center">
           {!now.said ? <button type="button" className={ACT} onClick={() => close(chat, id)}>{more.cancel}</button> : <>
-            {text !== null && <button type="button" className={ACT} onClick={() => void copy(text).then((done) => { if (done) setCopied(n); })}>{copied === n ? t.copied : t.copy}</button>}
-            {answers.length > 0 && !narrow && <button type="button" className={ACT} onClick={add}>{more.addToMessage}</button>}
-            {answers.length > 0 && <button type="button" className={ACT} onClick={() => set(chat, id, () => ({ folded: true }))}>{more.fold}</button>}
-            {answers.length > 0 && narrow && <More label={more.moreActs} choices={[{ icon: TextQuote, label: more.addToMessage, act: add }]} trigger={<Ellipsis size={16} />} />}
+            {text !== null && <button type="button" {...use("chat_side_copy")} className={ACT} onClick={() => void copy(text).then((done) => { if (done) setCopied(n); })}>{copied === n ? t.copied : t.copy}</button>}
+            {answers.length > 0 && !narrow && <button type="button" {...use("chat_side_add")} className={ACT} onClick={add}>{more.addToMessage}</button>}
+            {answers.length > 0 && <button type="button" {...use("chat_side_fold")} className={ACT} onClick={() => set(chat, id, () => ({ folded: true }))}>{more.fold}</button>}
+            {answers.length > 0 && narrow && <More label={more.moreActs} choices={[{ icon: TextQuote, label: more.addToMessage, uses: "chat_side_add", act: add }]} trigger={<Ellipsis size={16} />} />}
             <button type="button" className="grid size-8.5 place-items-center rounded-sm hover:bg-hover hover:text-text touch:size-11" aria-label={more.close} title={more.close} onClick={() => close(chat, id)}><X size={14} /></button>
           </>}
         </span>
@@ -139,12 +140,12 @@ function Card({ chat, side, drafts }: { chat: string; side: Side; drafts: Drafts
       {now.said && "failed" in now.said && <p className="text-xs text-dim" role="alert">{more.asideFailed[now.said.failed]}</p>}
       {text !== null && <>
         <div ref={answer} className={`says flex-none [--chat-size:calc(.875rem*var(--chat))] ${whole === n ? "" : "max-h-22 overflow-hidden"}`}><Markdown text={text} /></div>
-        {long && whole !== n && <button type="button" className="self-start rounded-sm pr-2 text-xs text-dim hover:bg-hover hover:text-text touch:min-h-11" onClick={() => setWhole(n)}>{t.showMore}</button>}
+        {long && whole !== n && <button type="button" {...use("chat_side_unfold")} className="self-start rounded-sm pr-2 text-xs text-dim hover:bg-hover hover:text-text touch:min-h-11" onClick={() => setWhole(n)}>{t.showMore}</button>}
       </>}
       {refused && <p className="text-xs text-notice" role="alert">{refused}</p>}
       {answers.length > 0 && (n < EXCHANGES || (now.said && "failed" in now.said)) && <form className="flex items-center rounded-md border border-line-strong bg-input pl-3 focus-within:border-accent" onSubmit={follow}>
         <input className="min-w-0 flex-1 bg-transparent text-base text-text outline-none touch:text-field" value={next} onChange={({ target }) => set(chat, id, () => ({ next: target.value }))} placeholder={more.followUp} aria-label={more.followUp} maxLength={LONGEST} enterKeyHint="send" />
-        <button type="submit" className="grid size-8.5 flex-none place-items-center text-dim hover:text-strong disabled:opacity-40 touch:size-11" aria-label={more.sendFollowUp} title={more.sendFollowUp} disabled={!now.said || !next.trim()}><ArrowUp size={14} /></button>
+        <button type="submit" {...use("chat_side_ask")} className="grid size-8.5 flex-none place-items-center text-dim hover:text-strong disabled:opacity-40 touch:size-11" aria-label={more.sendFollowUp} title={more.sendFollowUp} disabled={!now.said || !next.trim()}><ArrowUp size={14} /></button>
       </form>}
     </section>
   );

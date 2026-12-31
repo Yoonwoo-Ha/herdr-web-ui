@@ -6,6 +6,7 @@ import { composes } from "../keys.ts";
 import { More } from "../more.tsx";
 import { Clear, SEARCH, TOOL, useNarrow } from "../parts.tsx";
 import { since } from "../times.ts";
+import { use } from "../used.ts";
 import { language } from "../words.ts";
 import { t } from "./words.ts";
 import { along, firstRow } from "./along.ts";
@@ -84,17 +85,17 @@ export function FolderBox({ pc, pane, path, ends, folder, takes, reads, again }:
   const name = (what: "file" | "folder"): void => { change({ words: "", documents: false }); setNaming(what); };
   /** Where a new one is likely meant: in the folder that was opened last, of those in sight. */
   const last = view.open.filter((path) => wayTo(folder.path, path).every((one) => view.open.includes(one))).at(-1);
-  return <Frame icon={FolderOpen} name={nameOf(folder.path)} {...ends} tools={<More label={t.more} head={folder.path} trigger={<Ellipsis size={18} />} choices={[
-    ...takes ? [{ icon: FilePlus, label: t.newFile, act: () => name("file") }, { icon: FolderPlus, label: t.newFolder, act: () => name("folder") }] : [],
-    { icon: FileText, label: t.documentsOnly, on: documents, act: () => face(documents ? "files" : "documents") },
-    { id: "hidden", icon: hidden ? EyeOff : Eye, label: hidden ? t.hideHidden : t.showHidden, act: () => show(!hidden) },
-    { icon: Link, label: t.copyPath, act: () => void copyTold(folder.path, "path") },
-    { icon: RefreshCw, label: t.readAgain, act: again },
-    ...ends.reopen ? [{ icon: Undo2, label: t.reopenBox, act: ends.reopen }] : [], ...ends.more ?? [],
+  return <Frame icon={FolderOpen} name={nameOf(folder.path)} is="folder" {...ends} tools={<More label={t.more} head={folder.path} trigger={<Ellipsis size={18} />} choices={[
+    ...takes ? [{ icon: FilePlus, label: t.newFile, uses: "folder_new_file" as const, act: () => name("file") }, { icon: FolderPlus, label: t.newFolder, uses: "folder_new_folder" as const, act: () => name("folder") }] : [],
+    { icon: FileText, label: t.documentsOnly, uses: "files_documents", on: documents, act: () => face(documents ? "files" : "documents") },
+    { id: "hidden", icon: hidden ? EyeOff : Eye, label: hidden ? t.hideHidden : t.showHidden, uses: "folder_hidden", act: () => show(!hidden) },
+    { icon: Link, label: t.copyPath, uses: "folder_copy_path", act: () => void copyTold(folder.path, "path") },
+    { icon: RefreshCw, label: t.readAgain, uses: "folder_reload", act: again },
+    ...ends.reopen ? [{ icon: Undo2, label: t.reopenBox, uses: "box_reopen" as const, act: ends.reopen }] : [], ...ends.more ?? [],
   ]} />}>
     <div className="flex flex-none px-safe-2 pt-2"><Faces pc={pc} pane={pane} on={documents ? "documents" : "files"} turn={face} /></div>
     <div className="flex-none px-safe-2 pt-2"><label className="flex h-8 items-center gap-2 rounded-md border border-hair-strong bg-input px-2 text-dim focus-within:border-accent touch:h-11"><Search size={16} className="flex-none" />
-      <input ref={field} type="search" value={view.words} aria-label={t.findFile} placeholder={t.findFile} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" className={`min-w-0 flex-1 bg-transparent text-sm text-text outline-none touch:text-field ${SEARCH}`}
+      <input ref={field} type="search" {...use("folder_find")} value={view.words} aria-label={t.findFile} placeholder={t.findFile} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" className={`min-w-0 flex-1 bg-transparent text-sm text-text outline-none touch:text-field ${SEARCH}`}
         onChange={({ target }) => { entered.current = ""; setNaming(null); change({ words: target.value }); }}
         onKeyDown={(event) => {
           if (composes(event.nativeEvent)) return;
@@ -118,8 +119,8 @@ export function FolderBox({ pc, pane, path, ends, folder, takes, reads, again }:
     }} />}
     <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-safe-2 py-2 pb-safe" onKeyDown={along} onScroll={({ currentTarget }) => leave({ top: currentTarget.scrollTop })}><div>
       {words || documents ? <Found key={`${hidden} ${documents}`} documents={documents} reads={reads} pc={pc} pane={pane} folder={folder} words={words} hidden={hidden} list={found} entered={entered} markOf={markOf} /> : <>
-        <div className="flex">{above && <a data-within className={`${ROW} pl-2 text-dim`} href={linkToFile(pc, pane.id, above)}><FolderIcon size={16} className="flex-none" />{t.folderAbove}</a>}
-          <a data-within className={`${TOOL} ml-auto size-7 text-dim touch:size-11`} href={linkToFile(pc, pane.id, "~")} aria-label={t.homeFolder} title={t.homeFolder}><House size={16} /></a></div>
+        <div className="flex">{above && <a {...use("folder_up")} data-within className={`${ROW} pl-2 text-dim`} href={linkToFile(pc, pane.id, above)}><FolderIcon size={16} className="flex-none" />{t.folderAbove}</a>}
+          <a {...use("folder_home")} data-within className={`${TOOL} ml-auto size-7 text-dim touch:size-11`} href={linkToFile(pc, pane.id, "~")} aria-label={t.homeFolder} title={t.homeFolder}><House size={16} /></a></div>
         <Entries pc={pc} pane={pane} folder={folder} depth={0} open={view.open} hidden={hidden} reads={reads} turn={turn} markOf={markOf} tell={tell} />
       </>}
     </div></div>
@@ -141,7 +142,7 @@ function Found({ pc, pane, folder, words, documents, reads, hidden, list, entere
   const { of } = found, files = typeof found.files === "string" ? [] : found.files;
   return <>
     {files.length === 0 && <Line>{typeof found.files === "string" ? why(lostNow(pc, found.files)) : documents && !words ? t.noDocuments : t.noneNamed}</Line>}
-    <ul ref={list} data-of={of}>{files.map((path) => <li key={path}><a className={`${ROW} ${OPEN} pl-2`} href={linkToFile(pc, pane.id, joined(folder.path, path))} title={path} {...open(joined(folder.path, path))}><FileSign name={nameOf(path)} /><span className="min-w-0 truncate">{nameOf(path)}</span><small className="min-w-0 shrink-[9999] truncate text-xs text-dim">{folderOf(path)}</small>{found.changed?.has(path) && <time className="ml-auto flex-none text-xs text-dim" dateTime={new Date(found.changed.get(path)!).toISOString()} title={new Date(found.changed.get(path)!).toLocaleString(language)}>{since(found.changed.get(path)!, Date.now())}</time>}<Dot mark={markOf(joined(folder.path, path))} /></a></li>)}</ul>
+    <ul ref={list} data-of={of}>{files.map((path) => <li key={path}><a {...use("folder_open_file")} className={`${ROW} ${OPEN} pl-2`} href={linkToFile(pc, pane.id, joined(folder.path, path))} title={path} {...open(joined(folder.path, path))}><FileSign name={nameOf(path)} /><span className="min-w-0 truncate">{nameOf(path)}</span><small className="min-w-0 shrink-[9999] truncate text-xs text-dim">{folderOf(path)}</small>{found.changed?.has(path) && <time className="ml-auto flex-none text-xs text-dim" dateTime={new Date(found.changed.get(path)!).toISOString()} title={new Date(found.changed.get(path)!).toLocaleString(language)}>{since(found.changed.get(path)!, Date.now())}</time>}<Dot mark={markOf(joined(folder.path, path))} /></a></li>)}</ul>
     {found.first !== undefined && <Line>{t.firstDocuments(found.first)}</Line>}
     {!documents && files.length >= MOST_NAMED && <Line>{t.bestNamed(MOST_NAMED)}</Line>}
   </>;
@@ -194,7 +195,7 @@ function Entries({ folder: { path, entries, cut }, ...tree }: Tree & { folder: F
   if (shown.length === 0 && !cut) return <Line depth={depth}>{entries.length > 0 ? t.onlyHidden : t.emptyFolder}</Line>;
   return <ul>{shown.map(({ name, folder, size }) => {
     const whole = joined(path, name);
-    return <li key={name}>{folder ? <Branch {...tree} path={whole} /> : <a className={`${ROW} ${OPEN}`} style={{ paddingLeft: `${.5 + depth}rem` }} href={linkToFile(pc, pane.id, whole)} {...stands(whole)}><i className="w-3.5 flex-none" /><FileSign name={name} /><span className="truncate">{name}</span><small className="ml-auto flex-none text-xs text-dim wide:hidden">{sizeOf(size)}</small><Dot mark={markOf(whole)} /></a>}</li>;
+    return <li key={name}>{folder ? <Branch {...tree} path={whole} /> : <a {...use("folder_open_file")} className={`${ROW} ${OPEN}`} style={{ paddingLeft: `${.5 + depth}rem` }} href={linkToFile(pc, pane.id, whole)} {...stands(whole)}><i className="w-3.5 flex-none" /><FileSign name={name} /><span className="truncate">{name}</span><small className="ml-auto flex-none text-xs text-dim wide:hidden">{sizeOf(size)}</small><Dot mark={markOf(whole)} /></a>}</li>;
   })}{cut && <li><Line depth={depth}>{t.andMore}</Line></li>}</ul>;
 }
 
@@ -204,7 +205,7 @@ function Branch({ path, ...tree }: Tree & { path: string }) {
   useNews(opened?.kind === "folder" ? opened.folder : null, pane, tree.tell);
   const Turn = open ? ChevronDown : ChevronRight, Icon = open ? FolderOpen : FolderIcon;
   return <>
-    <button type="button" className={ROW} style={{ paddingLeft: `${.5 + depth}rem` }} aria-expanded={open} onClick={() => turn(path)}><Turn size={14} className="flex-none text-dim" /><Icon size={16} className="flex-none text-dim" /><span className="truncate">{nameOf(path)}</span></button>
+    <button type="button" {...use("folder_turn")} className={ROW} style={{ paddingLeft: `${.5 + depth}rem` }} aria-expanded={open} onClick={() => turn(path)}><Turn size={14} className="flex-none text-dim" /><Icon size={16} className="flex-none text-dim" /><span className="truncate">{nameOf(path)}</span></button>
     {open && opened && (opened.kind === "folder" ? <Entries {...tree} folder={opened.folder} depth={depth + 1} /> : <Line depth={depth + 1}>{why(opened.kind === "none" ? opened.why : "failed")}</Line>)}
   </>;
 }

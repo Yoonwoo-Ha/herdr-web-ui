@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import { type CSSProperties, Fragment, type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { touch } from "../settings.ts";
+import { use, usedIn } from "../used.ts";
 import type { Takes } from "./browser-asks.tsx";
 import type { Page } from "./browser-line.ts";
 import { t } from "./browser-words.ts";
@@ -89,7 +90,7 @@ function List(given: Picks) {
     const to: Partial<Record<string, [number, 1 | -1]>> = { ArrowDown: [at + 1, 1], ArrowUp: [at - 1, -1], PageDown: [at + ROWS, 1], PageUp: [at - ROWS, -1], Home: [0, 1], End: [options.length - 1, -1] };
     // the key that opened it may be down still
     if (key === "Escape") choose();
-    else if (key === "Enter" || key === "Tab" || (key === " " && !writes)) { if (!repeat) choose(at); }
+    else if (key === "Enter" || key === "Tab" || (key === " " && !writes)) { if (!repeat) { usedIn(list.current!, "browser_pick"); choose(at); } }
     else if (to[key]) go(...to[key]);
     else if (/^.$/u.test(key)) {
       word.current = { letters: (writes ? letters : "") + key.toLowerCase(), at: Date.now() };
@@ -106,7 +107,7 @@ function List(given: Picks) {
     <ul ref={list} role="listbox" tabIndex={-1} aria-label={t.yourChoice} aria-activedescendant={at < 0 ? undefined : `${id}${at}`} className={`${LOOK} overflow-y-auto overscroll-contain rounded-lg p-1 text-text shadow-menu [scrollbar-width:thin]`} style={place} onKeyDown={onKeyDown} onBlur={leaves}>
       {options.map(({ label, group, off }, i) => <Fragment key={i}>
         {group !== undefined && group !== options[i - 1]?.group && <li role="presentation" className="truncate px-2 pt-2 pb-1 text-xs font-semibold text-dim">{group}</li>}
-        <li id={`${id}${i}`} role="option" aria-selected={i === chosen} aria-disabled={off} data-at={i === at ? "" : undefined} className="flex min-h-7.5 touch:min-h-11 touch:text-base cursor-default items-center gap-1.5 rounded-sm pr-3 pl-1.5 aria-disabled:opacity-50 aria-selected:font-semibold aria-selected:text-strong data-at:bg-hover" onPointerMove={() => { if (!off && i !== at) setAt(i); }} onClick={() => choose(i)}>
+        <li {...use("browser_pick")} id={`${id}${i}`} role="option" aria-selected={i === chosen} aria-disabled={off} data-at={i === at ? "" : undefined} className="flex min-h-7.5 touch:min-h-11 touch:text-base cursor-default items-center gap-1.5 rounded-sm pr-3 pl-1.5 aria-disabled:opacity-50 aria-selected:font-semibold aria-selected:text-strong data-at:bg-hover" onPointerMove={() => { if (!off && i !== at) setAt(i); }} onClick={() => choose(i)}>
           <Check size={14} className={`flex-none text-accent ${i === chosen ? "" : "invisible"}`} aria-hidden /><span className="truncate" title={label}>{label || "\u00a0"}</span></li>
       </Fragment>)}
       {more && <li role="presentation" className="px-2 py-1.5 text-xs text-dim">{t.notListed(more)}</li>}

@@ -2,6 +2,7 @@ import katex from "katex";
 import "./copy-maths.ts";
 import "katex/dist/katex.min.css";
 import { type ReactNode, useMemo } from "react";
+import { shows } from "../used.ts";
 import { isWild } from "./formula.ts";
 
 /** Deeper in braces than anybody writes: KaTeX has a second and more to read thousands of them, and the page stands still. */
@@ -27,5 +28,5 @@ export function Maths({ tex, block, written }: { tex: string; block: boolean; wr
     } catch { return null; }
   }, [tex, block]);
   if (html === null) return <>{written}</>;
-  return <span className={block ? "block max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain py-1" : "maths"} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <span {...shows("formula")} className={block ? "block max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain py-1" : "maths"} dangerouslySetInnerHTML={{ __html: html }} />;
 }

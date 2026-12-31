@@ -7,6 +7,7 @@ import { within } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { refused } from "./refused.ts";
 import { type Tree, treeName } from "./tree-names.ts";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { language, t } from "./words.ts";
 
@@ -63,7 +64,7 @@ export function TreeFields({ tree, field, first, onChange }: { tree: Tree; /** H
   useEffect(() => { if (wanted.current) { named.current?.focus(); named.current?.select(); } }, []);
   const w = treeWords, literal = { autoCapitalize: "off", autoCorrect: "off", autoComplete: "off", spellCheck: false };
   const one = (label: string, hint: string, value: string, set: (value: string) => Partial<Tree>, more: object) => <label className="flex min-w-0 flex-col gap-1 text-xs text-dim"><span className="font-medium">{label}</span>
-    <input className={field} aria-label={label} value={value} onChange={({ target }) => onChange(set(target.value))} {...more} />{hint}</label>;
+    <input {...use("new_worktree_field")} className={field} aria-label={label} value={value} onChange={({ target }) => onChange(set(target.value))} {...more} />{hint}</label>;
   return <>
     <p className="text-sm">{w.about}</p>
     {one(w.branch, w.branchHint, tree.branch, (branch) => ({ branch, proposed: undefined }), { ...literal, ref: named, required: true, maxLength: 200, className: `${field} font-mono` })}
@@ -77,7 +78,7 @@ export function Repositories({ folder, found, value, choice, onPick }: { folder:
   if (!found?.length) return <p className="text-sm text-dim" role="status">{found ? treeWords.noneInside : treeWords.looking}</p>;
   const shownAs = (path: string): string => path.startsWith(`${folder}/`) || path.startsWith(`${folder}\\`) ? path.slice(folder.length + 1) : path;
   return <section className="flex min-w-0 flex-col gap-1"><h2 className="text-xs font-medium text-dim">{treeWords.repository}</h2>
-    <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto" role="group" aria-label={treeWords.repository}>{found.map(({ path, branch }) => <button key={path} type="button" title={path} aria-pressed={path === value} className={choice} onClick={() => onPick(path)}>
+    <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto" role="group" aria-label={treeWords.repository}>{found.map(({ path, branch }) => <button key={path} type="button" {...use("new_worktree_pick")} title={path} aria-pressed={path === value} className={choice} onClick={() => onPick(path)}>
       <GitBranch size={16} className="flex-none text-dim" /><span className="truncate">{shownAs(path)}</span>{branch && <small className="truncate font-mono text-xs text-dim">{branch}</small>}
     </button>)}</div><p className="text-xs text-dim">{treeWords.inside}</p></section>;
 }
@@ -105,7 +106,7 @@ export function Trees({ pc, workspace, repository, onPick }: { pc: PcView; works
   if (!others) return <p className="text-sm text-dim" role="status">{typeof found === "string" ? found : treeWords.reading}</p>;
   if (others.length === 0) return <p className="text-sm text-dim">{treeWords.none}</p>;
   return <ul className="flex flex-col divide-y divide-hair rounded-md border border-line">{others.map(({ path, branch, detached, gone, open }) => <li key={path}>
-    <button type="button" className={`${ROW} px-3 py-2 disabled:opacity-60`} disabled={gone} title={path} onClick={() => onPick(path)}>
+    <button type="button" {...use("new_worktree_pick")} className={`${ROW} px-3 py-2 disabled:opacity-60`} disabled={gone} title={path} onClick={() => onPick(path)}>
       <GitBranch size={16} className="flex-none text-dim" />
       <span className="flex min-w-0 flex-1 flex-col text-left"><span className="truncate font-mono text-sm">{branch ?? (detached ? treeWords.detached : nameOf(path))}</span><small className="truncate text-left font-mono text-xs text-dim [direction:rtl]"><span dir="ltr">{path.replace(/^\/(?:home|Users)\/[^/]+(?=\/)/, "~")}</span></small></span>
       {(open ?? gone) && <small className="flex-none text-xs text-dim">{open ? treeWords.isOpen : treeWords.gone}</small>}

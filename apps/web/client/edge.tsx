@@ -1,5 +1,6 @@
 import { type PointerEvent, useRef, useState } from "react";
 import { recall, remember } from "./remember.ts";
+import { type Use, usedIn } from "./used.ts";
 
 /** A size somebody gave a box on this device, in pixels; until then the one of the old client, which kept it under `before`. */
 export function useSize(key: string, before = key): [size: number | null, resize: (size: number | null) => void] {
@@ -15,8 +16,8 @@ const PAST = 40;
  * first one its size; a double click puts it back. `least` and `most` are what that may be, of the room both have, and with `past`
  * the second one goes away when the edge is drawn on.
  */
-export function Edge({ way, label, size, least, most, resize, onMove, past, className }: {
-  way: "across" | "down"; label: string; size: number | null; least: number | ((room: number) => number); most: (room: number) => number;
+export function Edge({ uses, way, label, size, least, most, resize, onMove, past, className }: {
+  uses: Use; way: "across" | "down"; label: string; size: number | null; least: number | ((room: number) => number); most: (room: number) => number;
   resize: (size: number | null) => void; onMove?: () => void; /** Drawn on past the end: what lies there goes away. */ past?: () => void; className: string;
 }) {
   const line = useRef<HTMLDivElement>(null), held = useRef<{ from: number; size: number; moved: boolean } | null>(null);
@@ -25,7 +26,7 @@ export function Edge({ way, label, size, least, most, resize, onMove, past, clas
   const first = (): number => sizeOf(line.current!.previousElementSibling);
   const to = (size: number): void => { const room = first() + sizeOf(line.current!.nextElementSibling); resize(Math.round(Math.max(typeof least === "number" ? least : least(room), Math.min(most(room), size)))); };
   const isPast = (size: number): boolean => past !== undefined && size > most(first() + sizeOf(line.current!.nextElementSibling)) + PAST;
-  const letGo = (): void => { held.current = null; };
+  const letGo = (): void => { if (held.current?.moved) usedIn(line.current!, uses); held.current = null; };
   const [less, more] = way === "across" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
   return (
     <div ref={line} role="separator" tabIndex={0} aria-orientation={way === "across" ? "vertical" : "horizontal"} aria-label={label} aria-valuemin={typeof least === "number" ? least : undefined} aria-valuenow={size ?? undefined} title={label} className={`touch-none ${className}`}

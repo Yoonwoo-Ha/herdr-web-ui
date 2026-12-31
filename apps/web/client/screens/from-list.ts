@@ -36,4 +36,4 @@ export function ontoOf(now: () => readonly PcView[], line: HTMLElement, finger: 
   return { stays, at: (x, y) => { lit = moving.at(x, y); const shown = at(...lit ? NOWHERE : [x, y] as const); return lit ?? shown; }, put: (on) => (lit ? moving : screen).put(on), off: () => { moving.off(); screen.off!(); } };
 }
 /** The same in the menu of an agent, for who draws nothing. */
-export const besideOf = (pcs: readonly PcView[], key: string): Choice[] => canShow(key) ? [{ icon: PanelRight, label: words.openBeside, act: () => show(screenNow()!, { key, run: runAt(pcs, key) }) }] : [];
+export const besideOf = (pcs: readonly PcView[], key: string): Choice[] => canShow(key) ? [{ icon: PanelRight, label: words.openBeside, uses: "beside_open", act: () => show(screenNow()!, { key, run: runAt(pcs, key) }) }] : [];

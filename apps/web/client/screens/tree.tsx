@@ -8,6 +8,7 @@ import { Mark } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkToAsked } from "../pcs.ts";
 import { PullMark } from "../pull.tsx";
+import { isOwn } from "../way.ts";
 import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf } from "../workspaces.ts";
 import { AgentRow, type Given, type Group, rankIn, urgentIn, useRows } from "./agent-row.tsx";
@@ -89,4 +90,4 @@ export function Twigs({ twigs, given, menuOf, fold, head, isPinned }: {
 /** Whoever waits for somebody, where no list of the agents says so: a press lists them, and leads to one. */
 export const Waits = ({ places }: { places: readonly Place[] }) => places.length === 0 ? null : <More label={t.needYou(places.length)} align="end" look="grid h-7 min-w-7 flex-none place-items-center rounded-sm hover:bg-hover aria-expanded:bg-hover touch:size-11"
   trigger={<b className="min-w-4 rounded-full bg-blocked px-1 text-center text-xs/4 font-semibold text-bg">{places.length}</b>}
-  choices={places.map(({ pc, workspace, pane }, i) => ({ id: `${pc.address}|${pane.id}`, icon: () => <Mark agent={pane.agent} size={16} tint="text-text" />, label: pane.title, hint: nameOf(workspace), href: linkToAsked(pc, pane.id), ...i === 0 && { part: t.groups.blocked } }))} />;
+  choices={places.map(({ pc, workspace, pane }, i) => ({ id: `${pc.address}|${pane.id}`, icon: () => <Mark agent={pane.agent} size={16} tint="text-text" />, label: pane.title, uses: isOwn(pc.address) ? "list_waiting" : null, hint: nameOf(workspace), href: linkToAsked(pc, pane.id), ...i === 0 && { part: t.groups.blocked } }))} />;

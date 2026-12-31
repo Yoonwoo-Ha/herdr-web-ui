@@ -11,6 +11,7 @@ import { later } from "../later.ts";
 import { type Attached, isTrouble, type Sent } from "../outbox.ts";
 import { Counts } from "../line-counts.tsx";
 import { useNow } from "../parts.tsx";
+import { use } from "../used.ts";
 import { chatSettings as settings } from "./settings.ts";
 import { refusedFor, spent, t } from "./words.ts";
 import { attachedIn, NAMED, sentAs } from "./attached.ts";
@@ -47,7 +48,7 @@ function RowBroke({ row, act, again }: RowProps & { again: () => void }) {
   const text = (row.kind === "entry" || row.kind === "queued") && "text" in row.entry ? row.entry.text : row.kind === "sent" && row.sent.what.kind === "message" ? row.sent.what.text : "";
   // of one's own message the same word sends it again
   const own = row.kind === "sent" && row.sent.what.kind === "message";
-  return <><p className="text-sm text-dim">{broken.part} {!own && <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={again}>{t.tryAgain}</button>}</p>{text && <p className="text-chat break-words whitespace-pre-wrap">{text}</p>}{own && <Went sent={row.sent} act={act} slow behind={row.behind} held={row.held} silent={row.silent} n={row.waits?.n} />}</>;
+  return <><p className="text-sm text-dim">{broken.part} {!own && <button type="button" {...use("trouble_again")} className="min-h-11 px-2 font-medium text-accent" onClick={again}>{t.tryAgain}</button>}</p>{text && <p className="text-chat break-words whitespace-pre-wrap">{text}</p>}{own && <Went sent={row.sent} act={act} slow behind={row.behind} held={row.held} silent={row.silent} n={row.waits?.n} />}</>;
 }
 function RowIn({ row, live = null, agent = "", reader, act, within = false, onFold }: RowProps) {
   if (row.kind === "turn") return <TurnLine turn={row} reader={reader} onFold={onFold!} />;
@@ -131,7 +132,7 @@ function Said({ text }: { text: string }) {
   const fold = (): void => { setOpen(!open); if (open) upTo(words.current!); };
   return <>
     <div ref={words} className={`says ${long && !open ? `-ml-4 max-h-[calc(12*1.65*var(--chat-size))] overflow-hidden pl-4 ${cut ? "[-webkit-mask-image:linear-gradient(#000_calc(100%-1.65*var(--chat-size)),transparent)] [mask-image:linear-gradient(#000_calc(100%-1.65*var(--chat-size)),transparent)]" : ""}` : ""}`}><Own.Provider value><Markdown text={text} /></Own.Provider></div>
-    {(open || (long && cut)) && <button type="button" className="-mr-1 mt-1 ml-auto block min-h-5 rounded-sm px-1 text-xs text-dim hover:bg-hover hover:text-strong touch:min-h-11" aria-expanded={open} onClick={fold}>{open ? t.showLess : t.wholeMessage}</button>}
+    {(open || (long && cut)) && <button type="button" {...use("chat_unfold_message")} className="-mr-1 mt-1 ml-auto block min-h-5 rounded-sm px-1 text-xs text-dim hover:bg-hover hover:text-strong touch:min-h-11" aria-expanded={open} onClick={fold}>{open ? t.showLess : t.wholeMessage}</button>}
   </>;
 }
 
@@ -160,8 +161,8 @@ function Files({ names, of = {}, open = false, called }: { names: readonly strin
   return names.length === 0 ? null : <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 touch:gap-y-0">{(more > 0 ? names.slice(0, FEW) : names).map((name, i) => {
     const what = of.added?.includes(name) ? "added" : of.deleted?.includes(name) ? "deleted" : null, lines = of.lines?.[i], file = open && what !== "deleted" ? address(name, true) : null, [letter, tint] = what && SIGNS[what] || [], said = <span className="file"><FileName path={name} shared={shared} sure words={called?.(name)} /></span>;
     return <span key={i} className="flex min-w-0 items-center gap-1">{letter && <b className={`text-xs font-semibold ${tint}`} title={t.what[what!]}>{letter}</b>}
-      {file !== null ? <a className={`text-file hover:underline ${look}`} href={file} title={name} aria-label={called?.(name) ?? name}>{said}</a> : <span className={look} title={open ? name : undefined}>{said}</span>}{lines && <Counts {...lines} />}</span>;
-  })}{more > 0 && <button type="button" className={`rounded-sm px-1 text-dim hover:bg-hover hover:text-strong ${look}`} aria-label={`${t.showMore} +${more}`} aria-expanded={false} onClick={() => setAll(true)}>+{more}</button>}</span>;
+      {file !== null ? <a {...use("chat_open_file")} className={`text-file hover:underline ${look}`} href={file} title={name} aria-label={called?.(name) ?? name}>{said}</a> : <span className={look} title={open ? name : undefined}>{said}</span>}{lines && <Counts {...lines} />}</span>;
+  })}{more > 0 && <button type="button" {...use("chat_more_files")} className={`rounded-sm px-1 text-dim hover:bg-hover hover:text-strong ${look}`} aria-label={`${t.showMore} +${more}`} aria-expanded={false} onClick={() => setAll(true)}>+{more}</button>}</span>;
 }
 
 const SIGN = { edit: FilePenLine, read: FileText, search: Search, web: Globe, command: SquareTerminal, plan: ListChecks, ask: MessageCircleQuestion, other: Wrench };
@@ -243,7 +244,7 @@ function TurnLine({ turn: { id, way, took, open }, turn, reader, onFold }: { tur
   return (
     <div className="work" data-turn={id}>
       {/* what is opened stands in rows of its own right below, the notes behind their steps */}
-      {carded ? <>{carded.done}{!open && carded.notes}</> : <button type="button" className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => onFold(turn)}>
+      {carded ? <>{carded.done}{!open && carded.notes}</> : <button type="button" {...use("chat_unfold_work")} className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => onFold(turn)}>
         <ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} />
         {/* where it takes two lines, no number is parted from its word */}
         <span className="min-w-0">{what.map((one, i) => <Fragment key={i}>{i > 0 && " "}<span className="inline-block">{one}{i < what.length - 1 && " ·"}</span></Fragment>)}</span>
@@ -273,7 +274,7 @@ function WorkRow({ work, live, reader, within }: { work: Work; live: Live; reade
   return within ? <div className="work">{steps("", false)}{carded?.notes}</div> : (
     <div className="work">
       {carded ? carded.done : (isBare && !lone.detail ? <div className={LINE}>{line}{apart}</div>
-        : <button type="button" className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} />{line}{apart}</button>)}
+        : <button type="button" {...use("chat_unfold_work")} className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} />{line}{apart}</button>)}
       {open && steps(isBare ? "" : "mt-1 ml-2.5 border-l border-line pl-3", lone !== undefined)}
       {carded?.notes}
       {/* what an agent looked at is often the answer itself: it is seen without a press, and at its own step where the line is open */}
@@ -282,7 +283,7 @@ function WorkRow({ work, live, reader, within }: { work: Work; live: Live; reade
   );
 }
 
-const Thought = ({ id, text }: { id: string; text: string }) => <Folded look="" words={text} name={id} open={settings.thoughtsOpen} line={<summary className={`${LINE} cursor-pointer list-none hover:bg-row-hover`}><Brain size={13} className="flex-none" /><span className="flex-1">{t.thinking}</span><ChevronRight size={13} className="flex-none opacity-50 group-open:rotate-90" /></summary>}>
+const Thought = ({ id, text }: { id: string; text: string }) => <Folded look="" words={text} name={id} open={settings.thoughtsOpen} line={<summary {...use("chat_unfold_thought")} className={`${LINE} cursor-pointer list-none hover:bg-row-hover`}><Brain size={13} className="flex-none" /><span className="flex-1">{t.thinking}</span><ChevronRight size={13} className="flex-none opacity-50 group-open:rotate-90" /></summary>}>
   <div className="says py-1 text-dim [--chat-size:calc(.8125rem*var(--chat))]"><Markdown text={text} /></div>
 </Folded>;
 
@@ -320,7 +321,7 @@ function ToolRow({ tool, isNamed, shared, working, reader }: { tool: Tool; isNam
   const { icon: Icon, tint, words } = told(tool, working);
   const line = <>{working && tool.ok === null ? <Turning /> : <Icon size={13} className={`flex-none ${tint}`} />}<Given words={words} tool={tool} shared={shared} />{tool.ok === false && <b className="flex-none text-xs font-medium text-blocked">{t.failedTool}</b>}{tool.pictures && <Images size={13} className="flex-none" />}</>;
   return <>
-    {!isNamed && (tool.detail ? <button type="button" className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => { setOpen(!open); setAsked(!open); }}>{line}<ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} /></button> : <div className={LINE}>{line}</div>)}
+    {!isNamed && (tool.detail ? <button type="button" {...use("chat_unfold_step")} className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => { setOpen(!open); setAsked(!open); }}>{line}<ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} /></button> : <div className={LINE}>{line}</div>)}
     {open && <div aria-busy={asked || (typeof more !== "string" && !part && !late)}>
       {part && more !== null && typeof more !== "string" ? <Answer.Provider value={own}><part.Step detail={more} ok={tool.ok} summary={tool.summary} command={kindOf(tool.name) === "command"} /></Answer.Provider> : <p className="px-3 pb-2 text-xs text-dim">{typeof more === "string" ? more : "…"}</p>}
     </div>}
@@ -343,7 +344,7 @@ function AnswerRow({ sent, act }: { sent: Sent; act: Acts }) {
   return (
     <div className="answered px-1 text-sm text-dim">
       <p className="flex min-h-8.5 items-center gap-2"><Sign size={13} className={`flex-none ${bad ? "text-blocked" : "text-done"}`} /><span className="line-clamp-2">{answer || (isSkipped && t.skipped)}{(answer || isSkipped) && asks && " · "}{prose || plan ? <Words text={asks} /> : asks}</span></p>
-      {sent.state !== "delivered" && <p className={bad ? "text-blocked" : ""} role="status">{saidOf(sent)}{late && act.again && sent.state !== "unclear" && !(sent.state === "expired" && sent.unsure) && <button type="button" className={DO} onClick={() => act.again!(sent)}>{t.asMessage}</button>}{late && <button type="button" className={DO} onClick={() => void copyTold(answer, "text")}>{t.copy}</button>}{bad && <button type="button" className={DO} onClick={() => act.forget(sent)}>{t.dismiss}</button>}</p>}
+      {sent.state !== "delivered" && <p className={bad ? "text-blocked" : ""} role="status">{saidOf(sent)}{late && act.again && sent.state !== "unclear" && !(sent.state === "expired" && sent.unsure) && <button type="button" {...use("chat_answer_as_message")} className={DO} onClick={() => act.again!(sent)}>{t.asMessage}</button>}{late && <button type="button" {...use("chat_copy_message")} className={DO} onClick={() => void copyTold(answer, "text")}>{t.copy}</button>}{bad && <button type="button" className={DO} onClick={() => act.forget(sent)}>{t.dismiss}</button>}</p>}
     </div>
   );
 }
@@ -375,11 +376,11 @@ function Went({ act, ...news }: News & { act: Acts }) {
   // once it is their turn words alone may be with the PC, and those with files are not before all of these are
   const stays = sending && !sent.went && (!sent.turn || (sent.what.kind === "message" && sent.what.files.length > 0));
   return <p className={`text-right text-xs not-empty:mt-1 ${isTrouble(sent) ? "text-blocked" : "text-dim"} ${!stays && !silent && !sent.opened && (sent.state === "sending" || sent.state === "delivered") ? "passing" : ""}`} role="status">{said}{far !== undefined && <span aria-hidden="true"> {far} %</span>}{sent.draft?.trim() && <q className="block max-h-24 overflow-y-auto break-words text-text">{sent.draft}</q>}
-    {(sent.state === "refused" || (expired && !sent.unsure)) && act.again && <>{sent.waits !== "before" && <button type="button" className={DO} onClick={() => act.again!(sent)}>{sent.draft === undefined ? (expired ? t.send : t.tryAgain) : t.clearAndSend}</button>}<button type="button" className={DO} onClick={() => act.edit(sent)}>{t.edit}</button></>}
-    {(missing || (expired && sent.unsure)) && act.again && <button type="button" className={DO} onClick={() => act.edit(sent)}>{t.edit}</button>}
+    {(sent.state === "refused" || (expired && !sent.unsure)) && act.again && <>{sent.waits !== "before" && <button type="button" {...use("chat_send_again")} className={DO} onClick={() => act.again!(sent)}>{sent.draft === undefined ? (expired ? t.send : t.tryAgain) : t.clearAndSend}</button>}<button type="button" {...use("chat_edit_unsent")} className={DO} onClick={() => act.edit(sent)}>{t.edit}</button></>}
+    {(missing || (expired && sent.unsure)) && act.again && <button type="button" {...use("chat_edit_unsent")} className={DO} onClick={() => act.edit(sent)}>{t.edit}</button>}
     {(sent.opened || silent || missing || (expired && sent.unsure) || (sent.state === "refused" && (sent.why === "draft" || sent.why === "no_input"))) && <span className="[&>a]:inline-flex [&>a]:min-h-8.5 [&>a]:items-center [&>a]:px-2 [&>a]:font-medium touch:[&>a]:min-h-11">{act.terminal}</span>}
     {/* its PC says it, whatever this device does */}
-    {!held && (sent.state === "waiting" || stays) && <button type="button" className={DO} onClick={() => act.edit(sent)}>{t.cancel}</button>}
+    {!held && (sent.state === "waiting" || stays) && <button type="button" {...use("chat_edit_unsent")} className={DO} onClick={() => act.edit(sent)}>{t.cancel}</button>}
     {(missing || sent.state === "unclear" || (expired && (sent.unsure || sent.waits || !act.again)) || (sent.state === "refused" && !act.again)) && <button type="button" className={DO} onClick={() => act.forget(sent)}>{sent.waits ? t.discard : t.dismiss}</button>}
   </p>;
 }

@@ -5,6 +5,7 @@ import type { PcView } from "./pc.ts";
 import { isOn, pcOf } from "./pcs.ts";
 import { BUTTON, SMALL } from "./screens/rows.tsx";
 import { saved } from "./settings.ts";
+import { use } from "./used.ts";
 import { fetch, isReached, SERVED, today, whyAt } from "./way.ts";
 import { clock } from "./times.ts";
 import { ssh } from "./ssh-words.ts";
@@ -87,11 +88,11 @@ export function Helps({ pc, look = "min-h-7 flex-none px-1 font-medium text-acce
   }, [checks]);
   if (pc.connection === "signed_out" || (pc.connection === "lost" && pc.cause === "other")) {
     const says = pc.connection === "signed_out" && pc.id === null ? t.openOvis : words.why;
-    return <a className={`${look} inline-flex items-center`} href={whyAt(pc.address)} aria-label={says} title={sign ? says : undefined}>{sign ? <CircleHelp size={16} /> : says}</a>;
+    return <a {...use("pc_why")} className={`${look} inline-flex items-center`} href={whyAt(pc.address)} aria-label={says} title={sign ? says : undefined}>{sign ? <CircleHelp size={16} /> : says}</a>;
   }
   if (pc.connection !== "lost" || !pc.again) return null;
   const says = checks ? words.checking : words.check;
-  return <button type="button" className={look} aria-disabled={checks} aria-label={says} title={sign ? says : undefined} /* who writes in a terminal goes on there */ onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!checks) { setChecks(true); pc.again!(); } }}>{sign ? <RotateCw size={16} /> : says}</button>;
+  return <button type="button" {...use("pc_again")} className={look} aria-disabled={checks} aria-label={says} title={sign ? says : undefined} /* who writes in a terminal goes on there */ onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!checks) { setChecks(true); pc.again!(); } }}>{sign ? <RotateCw size={16} /> : says}</button>;
 }
 
 /** Over a chat on a phone, which does not show the list: why what stands there may be old. It takes no room, or the terminal behind the chat would be made smaller, for everybody; a terminal says it itself. */
@@ -146,10 +147,10 @@ export function Older({ pc: { id, address }, earlier = today(address), opens }: 
       .catch((error: unknown) => { console.warn(error); return null; }).then((found) => { if (!over) setAt(found); });
     return () => { over = true; };
   }, [id]);
-  if (!SERVED) return <a className={look} href={earlier}>{t.openInOld}</a>;
+  if (!SERVED) return <a {...use("pc_old_page")} className={look} href={earlier}>{t.openInOld}</a>;
   // one of the PC itself leads elsewhere on any other device
   if (at === undefined) return null;
-  return at && (!ITSELF.test(new URL(at).hostname) || ITSELF.test(location.hostname)) ? <a className={look} href={opens ? new URL(`/?${opens}`, at).href : at} target="_blank" rel="noreferrer">{words.opensItself}</a> : <span>{words.opensThere}</span>;
+  return at && (!ITSELF.test(new URL(at).hostname) || ITSELF.test(location.hostname)) ? <a {...use("pc_old_page")} className={look} href={opens ? new URL(`/?${opens}`, at).href : at} target="_blank" rel="noreferrer">{words.opensItself}</a> : <span>{words.opensThere}</span>;
 }
 
 /** Those whose update was begun from this page without a press: each once, whatever came of it. */
@@ -178,7 +179,7 @@ export function Whereabouts({ pc, away: isAway, watch }: { pc: PcView; away: boo
   return <div role="status" className={`flex flex-wrap items-center gap-x-2 gap-y-1 pr-2 pb-1 pl-8 text-dim empty:hidden ${SMALL}`}>
     {why && <p className={old ? "w-full" : "min-w-0 flex-1"}>{why}{away && (connection === "lost" || connection === "off") && seen !== null && ` · ${words.lastSeen(clock(seen))}`}</p>}
     {away && !pc.cut && <Helps pc={pc} />}
-    {old && !watch && update && update !== "runs" && <button type="button" aria-disabled={asked === "asks"} className="min-h-7 flex-none rounded-md border border-line-strong px-2 font-medium text-strong hover:bg-hover aria-disabled:opacity-50 touch:min-h-11" onClick={() => { if (asked !== "asks") void ask(true); }}>{t.updateOvis}</button>}
+    {old && !watch && update && update !== "runs" && <button type="button" {...use("pc_update")} aria-disabled={asked === "asks"} className="min-h-7 flex-none rounded-md border border-line-strong px-2 font-medium text-strong hover:bg-hover aria-disabled:opacity-50 touch:min-h-11" onClick={() => { if (asked !== "asks") void ask(true); }}>{t.updateOvis}</button>}
     {/* it shows that PC still, with what somebody had open there last */ old && <Older pc={pc} earlier={today(pc.address, lastOpen(id!))} />}
   </div>;
 }

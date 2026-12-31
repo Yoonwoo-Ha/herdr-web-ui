@@ -13,6 +13,7 @@ import { type Choice, More, usePressed } from "../more.tsx";
 import { useNarrow } from "../parts.tsx";
 import { settings } from "../settings.ts";
 import { soon } from "../soon.ts";
+import { use } from "../used.ts";
 import { inOwnWindow } from "./own-window.ts";
 import { download, HOME, openAlone } from "../way.ts";
 import { downloadTold } from "./downloads.ts";
@@ -120,16 +121,16 @@ export function FileBox({ pc, pane, at, named, ends }: BoxProps & { at: string; 
   const opening = !opened || opened.kind === "text" || meant !== undefined || (none?.files?.length && edit === undefined);
   const own = { id: ends.pictures?.id ?? 0, pane, path };
   const copy = (): void => { if (picture.current) void copyPictureTold(picture.current); };
-  const fetched = "act" in whole ? <button type="button" className="text-accent" onClick={whole.act}>{t.download}</button> : <a className="text-accent" href={whole.href} download>{t.download}</a>;
-  return <Frame icon={FileText} name={name} {...about(pane, path, opened && "size" in opened ? opened.size : undefined)} {...ends} onPointerDown={opening ? press : undefined} tools={/* one that is pressed before the file is there would lack what the file has */ opening ? undefined : shown === null ? <BoxMenu more={ends.more} /> : <>{opened?.kind === "image" && COPIES && <button type="button" className={TOOL} aria-label={more.copyPicture} title={more.copyPicture} onClick={copy}><Copy size={16} /></button>}{opened?.kind === "image" && <button type="button" className={TOOL} aria-label={t.viewLarger} title={t.viewLarger} aria-haspopup="dialog" onClick={() => setLarge(true)}><Maximize2 size={16} /></button>}<Tools ends={opened?.kind === "image" ? { ...ends, large: undefined } : ends} size={opened && "size" in opened ? opened.size : undefined} pane={pane} path={path} whole={whole} again={again} choices={opened?.kind === "other" && !inOwnWindow() ? [] : alone(pc, pane, path, null, shown)} /></>}>
+  const fetched = "act" in whole ? <button type="button" {...use("file_download")} className="text-accent" onClick={whole.act}>{t.download}</button> : <a {...use("file_download")} className="text-accent" href={whole.href} download>{t.download}</a>;
+  return <Frame icon={FileText} name={name} {...opened && opened.kind !== "none" && opened.kind !== "text" && { is: `file_${opened.kind}` as const }} {...about(pane, path, opened && "size" in opened ? opened.size : undefined)} {...ends} onPointerDown={opening ? press : undefined} tools={/* one that is pressed before the file is there would lack what the file has */ opening ? undefined : shown === null ? <BoxMenu more={ends.more} /> : <>{opened?.kind === "image" && COPIES && <button type="button" {...use("picture_copy")} className={TOOL} aria-label={more.copyPicture} title={more.copyPicture} onClick={copy}><Copy size={16} /></button>}{opened?.kind === "image" && <button type="button" {...use("picture_open")} className={TOOL} aria-label={t.viewLarger} title={t.viewLarger} aria-haspopup="dialog" onClick={() => setLarge(true)}><Maximize2 size={16} /></button>}<Tools ends={opened?.kind === "image" ? { ...ends, large: undefined } : ends} size={opened && "size" in opened ? opened.size : undefined} pane={pane} path={path} whole={whole} again={again} choices={opened?.kind === "other" && !inOwnWindow() ? [] : alone(pc, pane, path, null, shown)} /></>}>
     {opening ? <Note>{t.opening}</Note>
       : among.length > 0 ? <div className="min-h-0 flex-1 overflow-y-auto px-safe-2 py-3">
         <p className="px-2 pb-2 text-sm text-dim wrap-anywhere">{t.severalNamed(name, path.endsWith("/"))}</p>
-        <ul>{among.map((one) => <li key={one}><button type="button" className={`${ROW} pl-2`} onClick={() => goOn(one)}><Sign size={16} className="flex-none text-dim" /><span className="min-w-0 wrap-anywhere">{shortOf(pane, one)}</span></button></li>)}</ul>
+        <ul>{among.map((one) => <li key={one}><button type="button" {...use("file_choose")} className={`${ROW} pl-2`} onClick={() => goOn(one)}><Sign size={16} className="flex-none text-dim" /><span className="min-w-0 wrap-anywhere">{shortOf(pane, one)}</span></button></li>)}</ul>
         {none?.more && <p className="px-2 pt-2 text-sm text-dim">{t.moreNamed}</p>}</div>
       : opened.kind === "none" ? <Note>
         <span role="alert">{t.noFile[opened.why as keyof typeof t.noFile] ?? t.noFile.failed}<span className="block pt-2 font-mono text-xs wrap-anywhere">{pane.folder ? wholePath(pane, path) : path}</span></span>
-        <button type="button" className="mt-2 min-h-11 px-3 font-medium text-accent" onClick={() => { setOpened(null); again(); }}>{t.tryAgain}</button></Note>
+        <button type="button" {...use("trouble_again")} className="mt-2 min-h-11 px-3 font-medium text-accent" onClick={() => { setOpened(null); again(); }}>{t.tryAgain}</button></Note>
       : opened.kind === "other" ? <Note>{t.notShown}<br />{fetched}</Note>
       : opened.kind === "pdf" && !showsPdf() ? <Pages url={shown!} read={opened} name={name} otherwise={fetched} />
       : <Media opened={opened} kind={opened.kind} url={shown!} name={name} picture={picture} otherwise={fetched} enlarged={isLarge ? { pc, own, all: ends.pictures?.all ?? [own], close: (last) => { setLarge(false); if (last.id !== own.id) ends.pictures?.bring(last.id); } } : null} />}
@@ -139,8 +140,8 @@ export function FileBox({ pc, pane, at, named, ends }: BoxProps & { at: string; 
 /** A tab of its own for a file, at `url`; the app that somebody installed would open another window of it, and copies the address of its page in place of that, which is the same whichever way the PC is reached. */
 const alone = (pc: BoxProps["pc"], pane: BoxProps["pane"], path: string, line: number | null, url: string | null): readonly Choice[] => {
   const own = `${HOME}${pc.address}/${atFile(wholePath(pane, path), line)}`;
-  return !openAlone ? [] : inOwnWindow() ? [{ icon: Link, label: t.copyLink, act: () => void copyTold(new URL(own, location.href).href, "link") }]
-    : [{ icon: ExternalLink, label: t.openAlone, act: () => { if (url === null) window.open(own, "_blank", "noopener"); else openAlone?.(url); } }];
+  return !openAlone ? [] : inOwnWindow() ? [{ icon: Link, label: t.copyLink, uses: "file_copy_link", act: () => void copyTold(new URL(own, location.href).href, "link") }]
+    : [{ icon: ExternalLink, label: t.openAlone, uses: "file_open_alone", act: () => { if (url === null) window.open(own, "_blank", "noopener"); else openAlone?.(url); } }];
 };
 
 interface Given extends BoxProps { path: string; again: () => void }
@@ -148,7 +149,7 @@ interface Given extends BoxProps { path: string; again: () => void }
 function Tools({ pane, path, whole, again, ends, size, choices }: Omit<Given, "pc"> & { size: number | undefined; whole: ReturnType<typeof wholeOf>; choices: readonly Choice[] }) {
   const { large, rail, more = [] } = ends, head = rail ? <>{size !== undefined && <span className="block text-strong">{sizeOf(size)}</span>}{wholePath(pane, path)}</> : path;
   return <More label={t.more} head={head} look={TOOL} trigger={<Ellipsis size={18} />} choices={[
-    ...large ? [{ icon: Maximize2, label: t.large, act: large }] : [], ...choices, { icon: Link, label: t.copyPath, act: () => void copyTold(wholePath(pane, path), "path") }, { icon: RotateCw, label: t.reload, act: again }, { icon: Download, label: t.download, ...whole }, ...more,
+    ...large ? [{ icon: Maximize2, label: t.large, uses: "file_large" as const, act: large }] : [], ...choices, { icon: Link, label: t.copyPath, uses: "file_copy_path", act: () => void copyTold(wholePath(pane, path), "path") }, { icon: RotateCw, label: t.reload, uses: "file_reload", act: again }, { icon: Download, label: t.download, uses: "file_download", ...whole }, ...more,
   ]} />;
 }
 
@@ -172,13 +173,13 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
   const picture = useCallback((named: string): string | null => pictureOf(pc.address, pane.id, named, folderOf(path)), [pc.address, pane.id, path]);
   // also one that is too long to be read here has its page, and its raw file beside that
   const raw = urlOf(pc.address, pane.id, path, { v: opened.tag }), isDocument = /\.(?:md|markdown|html?)$/i.test(path);
-  return <Frame icon={FileText} name={nameOf(path)} {...about(pane, path, opened.size)} {...ends} tools={<>
-    {reads && <Switch label={nameOf(path)}>{[true, false].map((as) => <button key={String(as)} type="button" className={PART_OF_SWITCH} aria-pressed={read === as} onClick={() => setRead(as)}>{!as ? t.source : isPage ? t.page : t.reading}</button>)}</Switch>}
-    {headings.length > 1 && hasRoom && <button type="button" className={`${TOOL} aria-expanded:text-accent`} aria-label={t.contents} title={t.contents} aria-expanded={listed} onClick={() => setListed(!listed)}><TableOfContents size={16} /></button>}
-    {headings.length > 1 && !hasRoom && <More label={t.contents} trigger={<TableOfContents size={16} />} choices={headings.map(({ at, depth, text }) => ({ id: String(at), icon: DEPTHS[depth]!, label: text, act: () => goTo(at) }))} />}
-    {opened.editable && <button type="button" className={TOOL} aria-label={t.edit} title={t.edit} onClick={onEdit}><Pencil size={16} /></button>}
-    <Tools ends={ends} size={opened.size} pane={pane} path={path} whole={whole} again={() => { again(); setTries(tries + 1); }} choices={[...read ? [] : [{ id: "wraps", icon: WrapText, label: wrap ? t.noWrap : t.wrap, act: () => setWrap(!wrap) }], ...opened.of ? [] : [{ icon: Copy, label: t.copyAll, act: () => void copyTold(opened.text, "text") }], ...alone(pc, pane, path, line, isDocument ? null : raw),
-      ...isDocument && openAlone && !inOwnWindow() ? [{ icon: Code, label: t.openRaw, act: () => openAlone?.(raw) }] : []]} />
+  return <Frame icon={FileText} name={nameOf(path)} is={!read ? "file_text" : isPage ? "file_page" : "file_markdown"} {...about(pane, path, opened.size)} {...ends} tools={<>
+    {reads && <Switch label={nameOf(path)}>{[true, false].map((as) => <button key={String(as)} type="button" {...use(as ? "file_read" : "file_source")} className={PART_OF_SWITCH} aria-pressed={read === as} onClick={() => setRead(as)}>{!as ? t.source : isPage ? t.page : t.reading}</button>)}</Switch>}
+    {headings.length > 1 && hasRoom && <button type="button" {...use("file_contents")} className={`${TOOL} aria-expanded:text-accent`} aria-label={t.contents} title={t.contents} aria-expanded={listed} onClick={() => setListed(!listed)}><TableOfContents size={16} /></button>}
+    {headings.length > 1 && !hasRoom && <More label={t.contents} trigger={<TableOfContents size={16} />} choices={headings.map(({ at, depth, text }) => ({ id: String(at), icon: DEPTHS[depth]!, label: text, uses: "file_contents" as const, act: () => goTo(at) }))} />}
+    {opened.editable && <button type="button" {...use("file_edit")} className={TOOL} aria-label={t.edit} title={t.edit} onClick={onEdit}><Pencil size={16} /></button>}
+    <Tools ends={ends} size={opened.size} pane={pane} path={path} whole={whole} again={() => { again(); setTries(tries + 1); }} choices={[...read ? [] : [{ id: "wraps", icon: WrapText, label: wrap ? t.noWrap : t.wrap, uses: "file_wrap" as const, act: () => setWrap(!wrap) }], ...opened.of ? [] : [{ icon: Copy, label: t.copyAll, uses: "file_copy_all" as const, act: () => void copyTold(opened.text, "text") }], ...alone(pc, pane, path, line, isDocument ? null : raw),
+      ...isDocument && openAlone && !inOwnWindow() ? [{ icon: Code, label: t.openRaw, uses: "file_open_raw" as const, act: () => openAlone?.(raw) }] : []]} />
   </>}>
     {opened.of && !(read && isPage) && <p className="flex-none border-b border-hair px-4 py-2 text-sm text-dim">{t.onlyBeginning(...opened.of)}</p>}
     {givenUp && !read && <p role="status" className="flex-none border-b border-hair px-4 py-2 text-sm text-dim">{t.longToRead}</p>}
@@ -261,6 +262,6 @@ function Both({ mine, theirs, onMine, onTheirs, onBack }: { mine: string; theirs
       <figcaption className="border-b border-hair px-3 py-1.5 text-xs text-dim">{label} · {t.fromLine(from + 1)}</figcaption>
       <pre className={`max-h-60 overflow-auto px-3 py-2 text-sm/5 ${tint}`}>{lines.join("\n") || " "}</pre>
     </figure>)}
-    <div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={onMine}>{t.putMine}</button><button type="button" className={button} onClick={onTheirs}>{t.takeTheirs}</button><button type="button" className={`${button} border-transparent text-dim`} onClick={onBack}>{t.goOnEditing}</button></div>
+    <div className="flex flex-wrap gap-2"><button type="button" {...use("file_conflict")} className={button} onClick={onMine}>{t.putMine}</button><button type="button" {...use("file_conflict")} className={button} onClick={onTheirs}>{t.takeTheirs}</button><button type="button" className={`${button} border-transparent text-dim`} onClick={onBack}>{t.goOnEditing}</button></div>
   </div>;
 }

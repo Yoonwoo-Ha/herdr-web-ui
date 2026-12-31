@@ -2,6 +2,7 @@ import { Plus, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { isKeyBarText, KEY_BAR_KEYS, KEY_BAR_LABEL_MAX, KEY_BAR_STEPS_MAX, KEY_BAR_TEXT_MAX, keyBarInputSequence, type KeyBarItem, keyBarItemId, keyBarItemLabel, keyBarLabel, type KeyBarStep, NO_MODIFIER_LATCH } from "../../../packages/terminal/index.ts";
 import { BTN, BTN_GHOST, Choice, INPUT, Segmented, Toggle } from "./settings-parts.tsx";
+import { use } from "./used.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
 const NONE = NO_MODIFIER_LATCH.held, HELD = [["ctrl", "Ctrl"], ["alt", "Alt"], ["shift", "Shift"]] as const, ONE = "character";
@@ -35,6 +36,6 @@ export function NewKey({ k, taken, add }: { k: SettingsWords["keyBar"]; taken: R
         <button type="button" className={BTN_GHOST} disabled={before.length + 1 >= KEY_BAR_STEPS_MAX || !valid} onClick={() => { setBefore([...before, step]); setModifiers(NONE); setCharacter(""); }}><Plus size={16} aria-hidden="true" />{k.then}</button>
       </div>
     </>}
-    <div className={LINE}><Field label={k.name}><Typed value={name} most={KEY_BAR_LABEL_MAX} change={setName} /></Field><button type="submit" className={BTN} disabled={!valid || exists}><Plus size={16} aria-hidden="true" />{exists ? k.already : kind === "text" ? k.addText : k.addCombination}</button></div>
+    <div className={LINE}><Field label={k.name}><Typed value={name} most={KEY_BAR_LABEL_MAX} change={setName} /></Field><button type="submit" {...use("keybar_add_own")} className={BTN} disabled={!valid || exists}><Plus size={16} aria-hidden="true" />{exists ? k.already : kind === "text" ? k.addText : k.addCombination}</button></div>
   </form>;
 }

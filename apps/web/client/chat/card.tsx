@@ -13,6 +13,7 @@ import { named } from "../own-named.ts";
 import { TOOL } from "../parts.tsx";
 import { nameOf } from "../picked.ts";
 import { clock } from "../times.ts";
+import { use, usedIn } from "../used.ts";
 import { Undrawn, Unfolded } from "./code.tsx";
 import { Drawing } from "./drawing.tsx";
 import { Markdown, textOf, Words } from "./markdown.tsx";
@@ -103,7 +104,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
   return (
     <section className="card mx-auto mb-2 flex max-h-[max(60%,min(85%,32rem))] w-[calc(100%-1.5rem)] max-w-(--chat-width) flex-col gap-2 overflow-y-auto overscroll-contain rounded-2xl border border-hair-strong bg-well p-2 shadow-card" aria-label={t.question} {...begins}>
       <div className={folded ? "flex-none" : ASKED}><header className={`flex items-start gap-2 pl-2 [--fades:3rem] ${folded ? "" : SCROLLS}`}>
-        {question.back && !watch && <button type="button" className="sticky top-0 -ml-1 flex min-h-8.5 flex-none items-center gap-1 self-start rounded-sm bg-well px-2 text-xs text-dim -outline-offset-2 hover:bg-hover aria-disabled:opacity-50 touch:min-h-11 touch:text-sm" aria-disabled={still} onClick={() => void turn()}><ArrowLeft size={14} />{t.back}</button>}
+        {question.back && !watch && <button type="button" {...use("card_back")} className="sticky top-0 -ml-1 flex min-h-8.5 flex-none items-center gap-1 self-start rounded-sm bg-well px-2 text-xs text-dim -outline-offset-2 hover:bg-hover aria-disabled:opacity-50 touch:min-h-11 touch:text-sm" aria-disabled={still} onClick={() => void turn()}><ArrowLeft size={14} />{t.back}</button>}
         <div className="my-auto min-w-0 flex-1 space-y-1">
           {head && <p className="flex items-baseline gap-2">{dot}<b className="min-w-0 flex-1 text-sm font-semibold break-words text-strong">{head}</b>{count}</p>}
           <div className="flex items-baseline gap-2">{!head && dot}
@@ -113,7 +114,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
           </div>
         </div>
         {/* unfolded, the answers come to stand under the finger: they are new again */}
-        <button type="button" className={`${TOOL} sticky top-0 mr-1 self-start text-dim -outline-offset-2`} aria-label={t.wholeQuestion} aria-expanded={!folded} onClick={() => { setFolded(!folded); anew(); }}>{folded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
+        <button type="button" {...use("card_whole")} className={`${TOOL} sticky top-0 mr-1 self-start text-dim -outline-offset-2`} aria-label={t.wholeQuestion} aria-expanded={!folded} onClick={() => { setFolded(!folded); anew(); }}>{folded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
       </header></div>
       {!folded && <>
         {about && <div className={plan ? ASKED : ABOUT}><div className={`${SCROLLS} space-y-2`}>
@@ -133,7 +134,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
           {options.map((option, i) => {
             const { id } = option, label = labelOf(question, option), detail = detailOf(question, option), on = ticked.includes(id), kind = kinds[i], { name, pick } = nameOf(label);
             return (
-              <button key={id} type="button" aria-pressed={on} aria-disabled={still || option.away} disabled={watch || option.away} onClick={() => press(id)}
+              <button key={id} type="button" {...use("card_answer")} aria-pressed={on} aria-disabled={still || option.away} disabled={watch || option.away} onClick={() => press(id)}
                 className={`option flex min-h-8.5 w-full items-baseline gap-2 px-3 py-2 text-left text-sm text-strong hover:bg-hover aria-disabled:text-dim aria-pressed:bg-accent-soft aria-pressed:text-strong aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)] touch:min-h-11 ${label.length > 40 ? "touch:text-base" : "touch:text-lg"}`}>
                 <i className="grid h-4.5 min-w-5 flex-none place-items-center rounded-xs bg-key px-1 font-mono text-2xs font-medium text-dim not-italic">{i + 1}</i>
                 {many && <i className={`grid size-4.5 flex-none place-items-center self-start rounded-xs border touch:mt-0.75 ${on ? "border-accent text-accent" : "border-line-strong bg-input"}`}>{on && <Check size={12} strokeWidth={3} />}</i>}
@@ -151,10 +152,10 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
         {write && !watch && !sends && <label className="flex flex-none flex-col gap-1 px-2 text-xs text-dim">{options.length > 0 && t.orOwnWords}
           {/* what an answer takes away is on the card: an empty box is no word of it, nor is one with other words */}
           {before?.text && !out && own !== before.text && <span className="break-words whitespace-pre-wrap">{t.inPlaceOf(before.text)}</span>}
-          <textarea className="max-h-36 min-h-8.5 w-full resize-none rounded-md border border-line-strong bg-input px-3 py-1.5 text-text [field-sizing:content] touch:min-h-11 touch:py-2.5 text-chat/normal touch:text-[length:max(16px,var(--chat-size))]" rows={1} value={out ? out.text ?? "" : own} placeholder={plan ? t.mendPlan : t.ownWords} aria-label={plan ? t.mendPlan : t.ownWords} readOnly={out !== undefined} onChange={({ target: { value } }) => { setOwn(value); if (value) begun.delete(emptied); else begun.set(emptied, true); drafts.write(place, { text: value, files: [], to: question.id }); }}
-            onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.altKey && (settings.enterSends || event.metaKey || event.ctrlKey) && (!composes(event.nativeEvent) || onceWhole(event.nativeEvent))) { event.preventDefault(); if (words && !event.nativeEvent.isComposing) hand(); } }} />
+          <textarea {...use("card_own_words")} className="max-h-36 min-h-8.5 w-full resize-none rounded-md border border-line-strong bg-input px-3 py-1.5 text-text [field-sizing:content] touch:min-h-11 touch:py-2.5 text-chat/normal touch:text-[length:max(16px,var(--chat-size))]" rows={1} value={out ? out.text ?? "" : own} placeholder={plan ? t.mendPlan : t.ownWords} aria-label={plan ? t.mendPlan : t.ownWords} readOnly={out !== undefined} onChange={({ target: { value } }) => { setOwn(value); if (value) begun.delete(emptied); else begun.set(emptied, true); drafts.write(place, { text: value, files: [], to: question.id }); }}
+            onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.altKey && (settings.enterSends || event.metaKey || event.ctrlKey) && (!composes(event.nativeEvent) || onceWhole(event.nativeEvent))) { event.preventDefault(); if (words && !event.nativeEvent.isComposing) { usedIn(event.currentTarget, "card_submit"); hand(); } } }} />
         </label>}
-        {!watch && (many || words || sends || skips || (write && options.length === 0)) && <button type="button" className="mx-2 mb-1 min-h-8.5 flex-none self-start rounded-md bg-primary px-4 font-medium text-on-primary aria-disabled:opacity-50 touch:min-h-11" aria-disabled={still || (!sends && !words && chosen.length === 0 && !skips)} onClick={sends ? () => press(options[0]!.id) : hand}>{skips ? t.skip : t.submit}{many && ticked.length > 0 && ` (${ticked.length})`}</button>}
+        {!watch && (many || words || sends || skips || (write && options.length === 0)) && <button type="button" {...use("card_submit")} className="mx-2 mb-1 min-h-8.5 flex-none self-start rounded-md bg-primary px-4 font-medium text-on-primary aria-disabled:opacity-50 touch:min-h-11" aria-disabled={still || (!sends && !words && chosen.length === 0 && !skips)} onClick={sends ? () => press(options[0]!.id) : hand}>{skips ? t.skip : t.submit}{many && ticked.length > 0 && ` (${ticked.length})`}</button>}
       </>}
       <p className={`px-2 text-xs/normal empty:hidden ${sent && isTrouble(sent) ? "text-blocked" : "text-dim"}`} role="status">{said}</p>
     </section>

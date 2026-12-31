@@ -2,6 +2,7 @@ import { Check, Circle, LoaderCircle, X } from "lucide-react";
 import { type ReactNode, useContext, useRef } from "react";
 import type { Detail } from "../../../../packages/wire/v1.ts";
 import { withoutPart } from "../box/files.ts";
+import { use } from "../used.ts";
 import { t } from "./words.ts";
 import { type Asked, askedIn, chosenIn, NOTED } from "./asked.ts";
 import { CopyButton } from "./code.tsx";
@@ -24,7 +25,7 @@ const APART = "border-t-2 border-panel";
 /** The file a step worked on, by its whole path, at the head of what it did there. */
 function File({ path, more = "" }: { path: string; more?: string }) {
   const address = useContext(BoxAddress)(withoutPart(path)), said = <FileName path={path} words={path} />;
-  return <p className="px-3 py-2 break-all">{address === null ? <span className="file">{said}</span> : <a className="file hover:underline" href={address}>{said}</a>}<span className="text-dim">{more}</span></p>;
+  return <p className="px-3 py-2 break-all">{address === null ? <span className="file">{said}</span> : <a {...use("chat_open_file")} className="file hover:underline" href={address}>{said}</a>}<span className="text-dim">{more}</span></p>;
 }
 
 /** What a step shows by its beginning, and by its `end` where it has one: a press shows all of it, and one more only that again. */
@@ -32,7 +33,7 @@ function Folded({ name, many, size, end, children }: { /** All of it, for whoeve
   const [open, setOpen] = useOpened(name), long = many > LONG || size > 6_000, box = useRef<HTMLDivElement>(null);
   const fold = (): void => { setOpen(!open); if (open) upTo(box.current!); };
   return <div ref={box} className="flow-root">{children(open || !long)}
-    {long && <button type="button" className="block min-h-8.5 w-full px-3 text-left font-sans text-dim select-none hover:bg-hover hover:text-text touch:min-h-11" aria-expanded={open} onClick={fold}>{open ? t.showLess : many > LONG ? t.allLines(many) : words.allSigns(size)}</button>}
+    {long && <button type="button" {...use("chat_unfold_step")} className="block min-h-8.5 w-full px-3 text-left font-sans text-dim select-none hover:bg-hover hover:text-text touch:min-h-11" aria-expanded={open} onClick={fold}>{open ? t.showLess : many > LONG ? t.allLines(many) : words.allSigns(size)}</button>}
     {long && !open && end}
   </div>;
 }

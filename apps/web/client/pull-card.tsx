@@ -4,6 +4,7 @@ import { ChevronRight, ExternalLink } from "lucide-react";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { handy, useBack } from "./back.ts";
 import { ICONS, type Pulls, reposOf, TINTS, usePress } from "./pull.tsx";
+import { useWhose } from "./used.ts";
 import { t } from "./words.ts";
 
 /** A pointer rests as long on the mark as in today's Ovis before they show, and may be away as long. */
@@ -29,7 +30,7 @@ function Entries({ pulls, of, onOpen }: { pulls: Pulls; of: string | undefined; 
  * press is the mark's own, and what it opens is not covered. `listed` is for a button that lists them itself, and says whether it does.
  */
 export function PullCard({ pulls, of, side, mark, listed }: { pulls: Pulls; of: string | undefined; side: "right" | "top"; mark: ReactElement; listed?: boolean }) {
-  const [open, setOpen] = useState(false), card = useRef<PreviewCard.Root.Actions>(null), close = (): void => card.current?.close();
+  const [open, setOpen] = useState(false), card = useRef<PreviewCard.Root.Actions>(null), close = (): void => card.current?.close(), whose = useWhose();
   const shown = open && !listed;
   // the preview leaves in the same render the list opens, so both are never in the page at once
   useEffect(() => { if (listed) { setOpen(false); card.current?.unmount(); } }, [listed]);
@@ -50,7 +51,7 @@ export function PullCard({ pulls, of, side, mark, listed }: { pulls: Pulls; of: 
   // a button has a key of its own that lists them, and its list stands where the card does
   return <PreviewCard.Root actionsRef={card} open={shown} onOpenChange={(opens, { reason }) => setOpen(opens && (listed === undefined || !listed && reason === "trigger-hover"))}>
     <PreviewCard.Trigger {...RESTS} render={mark} {...listed === undefined ? { onPointerDown: close } : { onClick: close }} />
-    {!listed && <PreviewCard.Portal><PreviewCard.Positioner side={side} align="start" sideOffset={8}>
+    {!listed && <PreviewCard.Portal {...whose}><PreviewCard.Positioner side={side} align="start" sideOffset={8}>
       <PreviewCard.Popup className={LOOK}><Entries {...{ pulls, of }} onOpen={close} /></PreviewCard.Popup>
     </PreviewCard.Positioner></PreviewCard.Portal>}
   </PreviewCard.Root>;
@@ -58,12 +59,12 @@ export function PullCard({ pulls, of, side, mark, listed }: { pulls: Pulls; of: 
 
 /** The mark of several where it is a button of its own: a press or a key lists them, where the card is while a pointer rests there, and they stay until they are closed. */
 export function PullList({ pulls, of, label, look, tapped, children }: { pulls: Pulls; of: string | undefined; label: string; look: string; tapped: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(tapped);
+  const [open, setOpen] = useState(tapped), whose = useWhose();
   useBack(() => setOpen(false), open && handy());
   // it has all presses beside it, also those in a web page there, of which nobody here is told
   return <Popover.Root modal open={open} onOpenChange={setOpen}>
     <PullCard {...{ pulls, of }} side="top" listed={open} mark={<Popover.Trigger className={look} aria-label={label}>{children}</Popover.Trigger>} />
-    <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8}>
+    <Popover.Portal {...whose}><Popover.Positioner side="top" align="start" sideOffset={8}>
       <Popover.Popup aria-label={label} className={LOOK}><Entries {...{ pulls, of }} onOpen={() => setOpen(false)} /></Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;

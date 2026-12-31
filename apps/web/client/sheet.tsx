@@ -5,11 +5,12 @@ import { closeLast, useBack } from "./back.ts";
 import { pressesAgain, pressesHastily, useMeant } from "./card.tsx";
 import { go } from "./go.ts";
 import { useListLive } from "./list-live.ts";
-import { type Choice, partsOf, usePressed, useKeeps } from "./more.tsx";
+import { type Choice, countsAs, partsOf, usePressed, useKeeps } from "./more.tsx";
 import { keyed } from "./rows-of.ts";
 import { Rests, UNDER } from "./parts.tsx";
 import { restingAt, restingOnceGone } from "./resting.ts";
 import { clear, EDGE, GOES_BACK, underFinger } from "./swipe.ts";
+import { useWhose } from "./used.ts";
 import { HOME } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -54,13 +55,13 @@ export function Sheet({ label, trigger, tapped, open, onClose, focus, children }
   const [own, setOwn] = useState(tapped === true);
   useKeeps(own);
   const shown = open ?? own, show = (now: boolean): void => { if (!open) setOwn(now); else if (!now) onClose(); };
-  const { onClickCapture } = useStood(shown);
+  const { onClickCapture } = useStood(shown), whose = useWhose();
   useBack(() => show(false), shown);
   useSideFree(shown);
   return (
     <Drawer.Root swipeDirection="down" open={shown} onOpenChange={show}>
       {trigger && <Drawer.Trigger render={trigger} />}
-      <Drawer.Portal>
+      <Drawer.Portal {...whose}>
         <Drawer.Backdrop className={`fixed inset-0 bg-scrim opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0 ${EASE}`} />
         <Drawer.Viewport className="fixed inset-0 flex items-end">
           <Drawer.Popup onClickCapture={onClickCapture} {...focus && { initialFocus: () => focus() ?? true }} onTouchEndCapture={({ currentTarget: sheet }) => { if (isPulled(sheet)) show(false); }} className={`flex max-h-[calc(100%-1.5rem)] w-full flex-col rounded-t-xl border-t border-line bg-panel pb-safe shadow-drawer outline-none transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] data-starting-style:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}`}>
@@ -156,7 +157,7 @@ function Rows({ head, choices, row, inside, onClickCapture }: MenuProps & { onCl
   const line = (choice: Choice, key: string): ReactNode => {
     const look = { disabled: choice.off, className: `${row} min-h-12 gap-3 disabled:opacity-50`, children: inside(choice), onClick: choice.act };
     // what leads to others to choose from leaves it open
-    return choice.into ? <button key={key} type="button" {...look} /> : <Drawer.Close key={key} {...look} {...choice.uses} {...choice.href && { nativeButton: false, render: <a href={choice.href} data-replace={choice.replace} /> }} />;
+    return choice.into ? <button key={key} type="button" {...countsAs(choice)} {...look} /> : <Drawer.Close key={key} {...look} {...countsAs(choice)} {...choice.href && { nativeButton: false, render: <a href={choice.href} data-replace={choice.replace} /> }} />;
   };
   return (
     <div ref={box} onClickCapture={onClickCapture} onPointerDownCapture={press} className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-5 [overflow-anchor:none]">

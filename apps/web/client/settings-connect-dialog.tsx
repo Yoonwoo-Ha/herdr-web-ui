@@ -8,6 +8,7 @@ import { codeOf, endAtPc, type Access, type Held, hostOf, isStep, MACHINE_HEADER
 import { dw } from "./settings-devices-words.ts";
 import { AlertBox, BTN, BTN_PRIMARY, formatCountdown, INPUT, readError, stepRadio } from "./settings-parts.tsx";
 import { SshWay } from "./settings-ssh.tsx";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { Window } from "./window.tsx";
 import { t } from "./words.ts";
@@ -35,9 +36,9 @@ export function ConnectDialog({ onClose, ...props }: ConnectProps) {
   return (
     <Window title={dw.devices.addConnection} wide onClose={onClose} foot={tab === "pc" && <>
       <button type="button" className={BTN} onClick={onClose}>{t.cancel}</button>
-      <button type="submit" form={ADD} className={BTN_PRIMARY} disabled={!adding.may || adding.busy}>{adding.busy ? dw.devices.connectingPc : dw.devices.connectPc}</button>
+      <button type="submit" {...use("connect_add_pc")} form={ADD} className={BTN_PRIMARY} disabled={!adding.may || adding.busy}>{adding.busy ? dw.devices.connectingPc : dw.devices.connectPc}</button>
     </>}>
-      <div className="flex-none px-5 pt-1"><div role="tablist" className={TRACK}>{([["device", Smartphone, dw.devices.tabDevice], ["pc", Laptop, dw.devices.tabPc]] as const).map(([id, Icon, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex min-h-8.5 flex-1 items-center justify-center gap-2 rounded-sm px-2.5 text-sm touch:min-h-11 ${tab === id ? THUMB : RESTS}`}><Icon size={15} className="flex-none" aria-hidden="true" />{label}</button>)}</div></div>
+      <div className="flex-none px-5 pt-1"><div role="tablist" className={TRACK}>{([["device", Smartphone, dw.devices.tabDevice], ["pc", Laptop, dw.devices.tabPc]] as const).map(([id, Icon, label]) => <button key={id} type="button" {...use(`connect_tab_${id}`)} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex min-h-8.5 flex-1 items-center justify-center gap-2 rounded-sm px-2.5 text-sm touch:min-h-11 ${tab === id ? THUMB : RESTS}`}><Icon size={15} className="flex-none" aria-hidden="true" />{label}</button>)}</div></div>
       <div className="scrolls flex flex-1 flex-col gap-3 py-4 pr-3 pl-5">
         {/* what a device can use goes on while somebody looks at the other one */}
         <DeviceWays {...ways} shown={tab === "device"} />
@@ -183,12 +184,12 @@ function DeviceWays({ own, opening, relay, relayDirect, openGate, asksHow, retry
         : <>
           {isExpired && <p role="status" className="text-xs text-dim">{dw.devices.codeExpired}</p>}
           {asksFirst && <p className="text-center text-xs text-dim">{dw.devices.gateNote}</p>}
-          <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void make(route === "relay" ? "link" : "code")}>{dw.devices.showQr}</button>
+          <button type="button" {...use("connect_show_qr")} className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void make(route === "relay" ? "link" : "code")}>{dw.devices.showQr}</button>
         </>}
     </div>
     {link && <div className="flex flex-wrap justify-center gap-2">
-      <button type="button" className={BTN} onClick={copies("link", link)}>{copied === "link" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied === "link" ? dw.devices.copied : dw.devices.copyLink}</button>
-      <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make(route === "relay" ? "link" : "code")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newQr}</button>
+      <button type="button" {...use("connect_copy_link")} className={BTN} onClick={copies("link", link)}>{copied === "link" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied === "link" ? dw.devices.copied : dw.devices.copyLink}</button>
+      <button type="button" {...use("connect_show_qr")} className={BTN} disabled={busy !== null} onClick={() => void make(route === "relay" ? "link" : "code")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newQr}</button>
     </div>}
   </div>;
   return <>
@@ -207,15 +208,15 @@ function DeviceWays({ own, opening, relay, relayDirect, openGate, asksHow, retry
       {!shut && (digits || (!offer && !address)) && <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-well py-2 pr-2 pl-4 shadow-sunk" title={leads ? dw.devices.typeCode : undefined}>
         <div className="flex min-w-0 flex-1 basis-32 flex-col"><span className="text-xs font-medium text-dim">{dw.devices.code}</span>{leads && <span className="sr-only">{dw.devices.typeCode}</span>}{!link && isExpired && !isReady && <span role="status" className="text-xs text-dim">{dw.devices.codeExpired}</span>}</div>
         {digits ? <div className="flex flex-none items-center gap-1">{!link && left}<output className="px-1.5 font-mono text-lg font-semibold tracking-widest text-strong tabular-nums select-all">{`${digits.slice(0, 3)} ${digits.slice(3)}`}</output>
-          <button type="button" className={SMALL} aria-label={copied === "code" ? dw.devices.copied : dw.devices.copyCode} title={copied === "code" ? dw.devices.copied : dw.devices.copyCode} onClick={copies("code", digits)}>{copied === "code" ? <Check size={14} className="text-done" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
+          <button type="button" {...use("connect_copy_code")} className={SMALL} aria-label={copied === "code" ? dw.devices.copied : dw.devices.copyCode} title={copied === "code" ? dw.devices.copied : dw.devices.copyCode} onClick={copies("code", digits)}>{copied === "code" ? <Check size={14} className="text-done" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
           <button type="button" className={SMALL} disabled={busy !== null} aria-label={dw.devices.cancelCode} title={dw.devices.cancelCode} onClick={() => void cancel()}><X size={14} aria-hidden="true" /></button></div>
-          : <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("code")}>{busy === "code" && !isReady ? dw.devices.gettingCode : dw.devices.getCode}</button>}
+          : <button type="button" {...use("connect_get_code")} className={BTN} disabled={busy !== null} onClick={() => void make("code")}>{busy === "code" && !isReady ? dw.devices.gettingCode : dw.devices.getCode}</button>}
         {digits && address && <span className="-mt-1 basis-full font-mono text-2xs text-dim select-all wrap-anywhere">{hostOf(address) || address}</span>}
       </div>}
       {mayRelay && <div className="flex items-center justify-between gap-3 rounded-lg border border-hair bg-frame py-1.5 pr-1.5 pl-4 shadow-edge">
         <span className="text-xs font-medium text-dim">{dw.devices.route}</span>
         {/* as the relay comes on it ends the code of another way */}
-        <div role="radiogroup" aria-label={dw.devices.route} className="flex gap-1" onKeyDown={stepRadio}>{([["relay", dw.devices.relay], ["address", byTailscale]] as const).map(([to, label]) => <button key={to} type="button" role="radio" aria-checked={route === to} tabIndex={route === to ? 0 : -1} disabled={busy !== null || (to === "address" && leads && relay?.phase === "connecting")} onClick={() => goBy(to)} className={`min-h-7.5 rounded-sm px-3 text-xs font-medium disabled:opacity-50 touch:min-h-11 ${route === to ? "bg-accent-soft text-accent" : RESTS}`}>{label}</button>)}</div>
+        <div role="radiogroup" aria-label={dw.devices.route} className="flex gap-1" onKeyDown={stepRadio}>{([["relay", dw.devices.relay], ["address", byTailscale]] as const).map(([to, label]) => <button key={to} type="button" {...use("connect_route")} role="radio" aria-checked={route === to} tabIndex={route === to ? 0 : -1} disabled={busy !== null || (to === "address" && leads && relay?.phase === "connecting")} onClick={() => goBy(to)} className={`min-h-7.5 rounded-sm px-3 text-xs font-medium disabled:opacity-50 touch:min-h-11 ${route === to ? "bg-accent-soft text-accent" : RESTS}`}>{label}</button>)}</div>
       </div>}
     </>}
   </>;
@@ -231,7 +232,7 @@ function AddPc({ openGate, asksHow, retryHow, relayDirect, pairSelf, ...rest }: 
   if (may) return <>
     <div className="flex items-center justify-between gap-3 rounded-lg border border-hair bg-frame py-1.5 pr-1.5 pl-4 shadow-edge">
       <span className="text-xs font-medium text-dim">{dw.devices.route}</span>
-      <div role="radiogroup" aria-label={dw.devices.route} className="flex gap-1" onKeyDown={stepRadio}>{([["address", dw.devices.address], ["ssh", "SSH"]] as const).map(([to, label]) => <button key={to} type="button" role="radio" aria-checked={by === to} tabIndex={by === to ? 0 : -1} onClick={() => setBy(to)} className={`min-h-7.5 rounded-sm px-3 text-xs font-medium touch:min-h-11 ${by === to ? "bg-accent-soft text-accent" : RESTS}`}>{label}</button>)}</div>
+      <div role="radiogroup" aria-label={dw.devices.route} className="flex gap-1" onKeyDown={stepRadio}>{([["address", dw.devices.address], ["ssh", "SSH"]] as const).map(([to, label]) => <button key={to} type="button" {...use("connect_route")} role="radio" aria-checked={by === to} tabIndex={by === to ? 0 : -1} onClick={() => setBy(to)} className={`min-h-7.5 rounded-sm px-3 text-xs font-medium touch:min-h-11 ${by === to ? "bg-accent-soft text-accent" : RESTS}`}>{label}</button>)}</div>
     </div>
     {by === "ssh" ? <SshWay form={ADD} onAdding={onAdding} /> : <AddPcHere {...{ openGate, asksHow, retryHow, relayDirect, pairSelf }} {...rest} />}
   </>;
@@ -241,7 +242,7 @@ function AddPc({ openGate, asksHow, retryHow, relayDirect, pairSelf, ...rest }: 
   const pair = async (): Promise<void> => { setBusy(true); setError(null); try { setError(await pairSelf()); } finally { setBusy(false); } };
   return <div className="flex flex-col items-start gap-3 rounded-lg border border-hair bg-frame p-4 shadow-edge">
     <div><p className="text-sm font-medium text-strong">{dw.devices.thisDeviceUnpaired}</p><p className="text-xs text-dim">{dw.devices.openGateNote}</p></div>
-    <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={() => void pair()}>{busy ? dw.devices.pairingSelf : dw.devices.pairSelf}</button>
+    <button type="button" {...use("connect_pair_self")} className={BTN_PRIMARY} disabled={busy} onClick={() => void pair()}>{busy ? dw.devices.pairingSelf : dw.devices.pairSelf}</button>
     {error && <p role="alert" className="text-xs text-blocked wrap-anywhere">{error}</p>}
   </div>;
 }
@@ -287,7 +288,7 @@ function AddPcHere({ own, added, access, setAccess, setWatched, onAdding }: Ways
       <h3 className="flex items-center justify-between gap-2 text-xs font-medium text-dim">{dw.devices.foundPcs}<span className="rounded-full bg-key px-2 py-0.5 text-2xs">Tailscale</span></h3>
       <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-lg bg-well p-1.5 shadow-sunk">{found.map(({ name, host }) => <li key={host} className="flex flex-none items-center gap-3 rounded-md bg-frame py-2 pr-2 pl-3">
         <Server size={16} className="flex-none text-dim" aria-hidden="true" /><div className="min-w-0 flex-1"><p className="text-sm font-medium text-strong wrap-anywhere">{name}</p><p className="font-mono text-2xs text-dim wrap-anywhere">{host}</p></div>
-        <button type="button" className={`${BTN} flex-none`} disabled={busy !== null || !secure} aria-label={dw.devices.addFound(name)} onClick={() => addFound(host)}>{busy === `https://${host}` ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : dw.devices.add}</button>
+        <button type="button" {...use("connect_add_found")} className={`${BTN} flex-none`} disabled={busy !== null || !secure} aria-label={dw.devices.addFound(name)} onClick={() => addFound(host)}>{busy === `https://${host}` ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : dw.devices.add}</button>
       </li>)}</ul>
     </section> : needs && <div className="flex flex-col items-start gap-2 rounded-lg bg-well p-4 shadow-sunk"><TailscaleStep at={own.address} access={access!} onAccess={setAccess} /></div>}
     <form id={ADD} className="flex flex-col gap-3 rounded-lg border border-hair bg-frame p-4 shadow-edge" onSubmit={(e: FormEvent) => { e.preventDefault(); void add(address.trim(), code); }}>

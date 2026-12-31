@@ -3,6 +3,7 @@ import { asksMenu } from "./keys.ts";
 import { onMarked } from "./early.ts";
 import { type Choice, inside, row, useMenu, useSheet } from "./more.tsx";
 import { useNarrow } from "./parts.tsx";
+import { usedIn } from "./used.ts";
 
 /** A finger that rests as long on a row as in today's Ovis asks for its menu, and one that went this far scrolls. */
 export const RESTS_MS = 450, SLOP = 8;
@@ -32,7 +33,7 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
       // the terminal reads the keys with a field nobody sees
       return on && kinds.some((kind) => on.dataset["menu"]!.startsWith(`${kind}:`)) && (!field || field.matches(".xterm-helper-textarea")) ? on : null;
     };
-    const open = (on: HTMLElement, target: EventTarget | null, x: number, y: number): void => { before.current = document.activeElement; ask({ key: on.dataset["menu"]!, agent: on.dataset["agent"], on: target as Element, x, y, by, open: true }); };
+    const open = (on: HTMLElement, target: EventTarget | null, x: number, y: number): void => { before.current = document.activeElement; usedIn(on, `menu_by_${by}`); ask({ key: on.dataset["menu"]!, agent: on.dataset["agent"], on: target as Element, x, y, by, open: true }); };
     /** The menu that comes lies under the finger that asked for it. iOS marks words half a second after that went down, and the first press beside them would only take the mark away. */
     const hold = (is: boolean): void => { held = is; document.documentElement.style.webkitUserSelect = is ? "none" : ""; };
     const rest = (on: HTMLElement, target: EventTarget | null, x: number, y: number): void => {

@@ -7,56 +7,48 @@ tables are in `schema.sql`, and the message shapes are in `packages/protocol/tel
 `packages/protocol/telemetry-settings.ts`.
 
 What it keeps:
-- The settings snapshot holds only allowlisted enums, booleans and bounded numbers, never raw
+- The settings snapshot, which apps before 0.6 send, holds only allowlisted enums, booleans and bounded numbers, never raw
   user-entered strings or account identifiers.
+- The names of controls and settings are the app's: it sends only those of its own lists
+  (`packages/wire/counted.ts` and `apps/host/services/telemetry-settings.ts`). The Worker takes each that is written as a
+  name is and drops anything else, so a button or a setting that comes or goes needs no deploy.
 - The country is the two characters Cloudflare works out from the sender's address
   (`request.cf.country`), and nothing finer (no city, region or network).
 - The Worker never reads the sender's address or any header other than the content type, and
   Workers Logs are off (`wrangler.toml`), so no request log keeps the address either.
 
-The `narrow` and `wide` maps also take one bucket per successful PC open way: `open_by_account_key`,
-`open_by_saved_pairing`, `open_by_saved_fallback` (the saved pairing worked after the PC refused the
-account key) and `open_by_join` (a new pairing), counted per session opened. Before removing a way,
-both widths in `counts` must show zero use for versions that record it; missing rows are not zero.
-`open_by_saved_fallback` happens mostly on old PCs that send no such counts, so it also needs every
-install below 0.5.7 (the first that takes the account key) gone from `active`.
-
-`host`, beside `narrow` and `wide`, is what ran without a page: the SDK and MCP, tasks between agents, the browser an
-agent drives, the visits of a device that may only watch, and the messages that waited in Ovis's queue. An app that counts the features always sends it, empty when nothing
-ran, so a row where it is `NULL` is from an older app and says nothing of any of them. A row with `host` alone is a day
-nobody opened the app: leave it out when you count days of use of the app itself. Which counter belongs to which feature
-is in `scripts/telemetry-features-report.ts`.
-
-`next_narrow` and `next_wide` are the same as `narrow` and `wide`, of the new client (`next/`, at `/next`): `narrow` and `wide`
-stay today's client, so they compare with every earlier release. Each is `NULL` on a day that client was not opened at that
-width. In `active.usage`, `next_surfaces` beside `surfaces` says which kinds of screen the new client was opened on; an app
-that sends no `next_surfaces` did not count the new client. `to_next` and `to_today` count how often somebody went from one
-client's page to the other's, on the side of the page they came to. Neither says why.
+In `counts`, `next_narrow` and `next_wide` are what was used on the screens of 0.6 and what stood there, in a window at most
+640 pixels wide and in a wider one. Each is `NULL` on a day Ovis was not opened at that width. `host` is what ran without
+a page: the SDK and MCP, tasks between agents, the browser an agent drives, the visits of a device that may only watch, and
+the messages that waited in Ovis's queue. An app that counts them always sends it, empty when nothing ran. A row with `host`
+alone is a day nobody opened the app: leave it out when you count days of use of the app itself. `narrow` and `wide` are of the
+screens before 0.6, which had other controls and other names, such as `open_by_account_key` for how a PC was opened; do not add
+them to the others. In `active.usage`, `next_surfaces` and `surfaces` say in the same way on which kinds of screen each was opened.
 
 `setting_states` holds one row per install: which settings were changed on a phone and on a computer,
-and whether each stayed so. Every setting has a name in
-`packages/protocol/telemetry-settings.ts`. Apps up to 0.5.19 tell of them. The states:
+and whether each stayed so. Apps from 0.6 on tell of them. The states:
 
-- `tried`: changed, and back at its default before the app was opened with it on 3 days
-- `gave_up`: opened with it on 3 days or more, and back at its default since
-- `new`: away from its default, opened with it on fewer than 7 days so far
-- `kept`: away from its default, opened with it on 7 days or more
+- `tried`: changed, and back at its default before Ovis was looked at with it on 3 days
+- `gave_up`: looked at with it on 3 days or more, and back at its default since
+- `new`: away from its default, looked at with it on fewer than 7 days so far
+- `kept`: away from its default, looked at with it on 7 days or more
 
 A setting in no state was never changed. `before` names those that already differed when counting
 began on that device: chosen earlier, or left over from an older default, so nobody knows when or why;
 one of them that goes back to its default is `gave_up` however few days were counted. A setting shared
 by all devices is one choice, told once for phones and once for computers. The days are of the setting
-being away from its default, whichever value it had; `values` has the fixed word of the last one.
+being away from its default, whichever value it had, and the one it was changed on is the first; `values` has the fixed word of
+the last one.
 
 In the report, `could` is the number of installs whose app knew the setting as it is meant now (their
-`list` is at least the setting's `since`) and was opened on that kind of device in the last 28 days.
+`list` is at least the one the setting has counted from, `sinceOf`) and was opened on that kind of device in the last 28 days.
 With none of those it says `not known`; a 0 means that they could have told of it and none did. The use
 of what a setting offers is asked only of days sent by the app version that told of the settings.
 
 ## Deploy
 
 Prepare the database before deploying the Worker, then release the app version that sends
-snapshots only after the Worker is deployed. On a brand-new database, create it and apply the
+something new only after the Worker is deployed. On a brand-new database, create it and apply the
 schema:
 
 ```sh
@@ -89,7 +81,7 @@ The ALTERs keep existing rows; a new column reads `NULL` on them.
 For 0.6 the order is: the last four statements above (`setting_states`, `host`, `next_narrow`, `next_wide`) on the staging
 database, the Worker on staging, one message of each kind there and read back, the same four on production, the Worker on
 production, then the release. The database first, because the new Worker writes the new columns; the Worker before the app,
-because the one deployed today refuses a message with a field it does not know. The new Worker takes everything the one
+because the one before refuses a message with a field it does not know. The new Worker takes everything the one
 before it took: `worker.test.ts` sends it what 0.5.17 to 0.5.19 send. An app released too early loses its counts only after
 14 days, but its daily active message after two.
 
@@ -108,7 +100,7 @@ bunx wrangler deploy --env staging
 ```
 
 After the database is ready and staging took the change, deploy the Worker and then release the
-app version that sends snapshots:
+app version that needs it:
 
 ```sh
 bunx wrangler deploy
@@ -133,8 +125,13 @@ After `bunx wrangler login` from `apps/telemetry/`, run
 `bun scripts/telemetry-report.ts --out ~/telemetry-report.md` from the repository root (write it outside the tree:
 it holds counts no one has published; `telemetry-report*.md` and `*.html` at the root are ignored by git for a
 slip). It runs the installs, active installs, agent kinds, screens, ways in, prompt answers, countries,
-the last 7 finished days' button counts, how each feature was used in the last 28 (`scripts/telemetry-features-report.ts`), the new screens beside today's (`scripts/telemetry-screens-report.ts`) and what became of every setting (`scripts/telemetry-settings-report.ts`), and writes them as one report; `--html <file.html>` also
+the last 7 finished days' button counts of the screens before 0.6, what became of every setting (`scripts/telemetry-settings-report.ts`)
+and what of the screens is used (`scripts/telemetry-use-report.ts`), and writes them as one report; `--html <file.html>` also
 writes them as one page with the shares drawn as bars. Under about ten installs a share is noise.
+
+To find what could go, begin with **Every part of the screens**: what the fewest installs used in the last 28 days stands
+first, and among those what the most of them saw. **Every control** has the same for each button, menu entry, field and
+shortcut, and **Every setting** has the ones nobody keeps first. Of a setting that is on as it comes, a change is turning it off.
 
 The queries below are for reading by hand; `worker.test.ts` runs the share, country, settings and
 theme queries against a real table. Run each from `apps/telemetry/`:

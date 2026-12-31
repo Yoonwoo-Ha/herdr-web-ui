@@ -4,6 +4,7 @@ import type { Pane } from "../../../../packages/wire/v1.ts";
 import { type Choice, More } from "../more.tsx";
 import { CARD, SMALL } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
+import { type Shown, shows } from "../used.ts";
 import { t } from "../words.ts";
 
 /** What the tab in sight says of its box: `title` is all of where it is, and `count` how much there is of it. */
@@ -84,8 +85,8 @@ function useSameButton(): RefObject<HTMLElement | null> {
 }
 
 /** A box that hangs on a pane: what it shows, by name and place, and its tools. On a phone a place without room beside the name is left out, and no crumb of it stays. */
-export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, before, after, rail, onPointerDown, children }: Pick<Ends, "before" | "after" | "rail"> & { icon: LucideIcon; name: string; /** Whether somebody is in it: one of which nobody asks that is lit as it is. */ on?: boolean; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; /** They stand where its name and its sign would, which one of them says already. */ tabs?: ReactNode; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => { const box = useSameButton(); return rail ? (
-  <section ref={box} className="box flex h-full min-h-0 min-w-0 flex-1 flex-col" aria-label={name} onPointerDown={onPointerDown}>
+export const Frame = ({ icon: Icon, name, is, on, place, whole, tabs, tools, said, before, after, rail, onPointerDown, children }: Pick<Ends, "before" | "after" | "rail"> & { icon: LucideIcon; name: string; /** What it shows, as that is counted. */ is?: Shown; /** Whether somebody is in it: one of which nobody asks that is lit as it is. */ on?: boolean; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; /** They stand where its name and its sign would, which one of them says already. */ tabs?: ReactNode; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => { const box = useSameButton(); return rail ? (
+  <section ref={box} {...is && shows(is)} className="box flex h-full min-h-0 min-w-0 flex-1 flex-col" aria-label={name} onPointerDown={onPointerDown}>
     <Rail before={before} tabs={rail({ name, icon: Icon, title: whole, count: whole === undefined && place })} tools={tools} after={after} />
     <div data-card className={CARD}>
       <p role="status" className="flex-none border-b border-hair px-safe-3 py-2 text-xs text-dim empty:hidden">{said}</p>
@@ -93,7 +94,7 @@ export const Frame = ({ icon: Icon, name, on, place, whole, tabs, tools, said, b
     </div>
   </section>
 ) : (
-  <section ref={box} data-on={on || undefined} className={`box h-full min-h-0 min-w-0 flex-1 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
+  <section ref={box} {...is && shows(is)} data-on={on || undefined} className={`box h-full min-h-0 min-w-0 flex-1 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
     <header className={`@container flex-none border-b border-hair pt-safe wide:pt-0 ${on ? "bg-tab" : "bg-chrome"}`}>
       {/* where a switch would leave no room for the name or the cross it stands below, on a small phone or in a narrow box */}
       <div className="flex h-12.75 items-center gap-1 px-safe-3 @max-[389px]:has-[>nav]:h-auto! @max-[389px]:has-[>nav]:flex-wrap @max-[389px]:has-[>nav]:gap-y-1.5 @max-[389px]:has-[>nav]:py-2 @max-[389px]:[&>nav]:order-last @max-[389px]:[&>nav]:basis-full @max-[389px]:[&>nav>*]:flex-1 @max-[389px]:[&>nav>*]:justify-center wide:h-8 wide:pr-0.75 wide:pl-2.5 wide:text-xs wide:touch:h-11">

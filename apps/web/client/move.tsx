@@ -8,6 +8,7 @@ import { say } from "./move-words.ts";
 import { within } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { linkTo } from "./pcs.ts";
+import { use } from "./used.ts";
 import { fetch } from "./way.ts";
 import { Window } from "./window.tsx";
 import { t } from "./words.ts";
@@ -162,21 +163,21 @@ export function Move({ own, answer, hears, moved, onSwitch, onClose }: { own: Pc
       const tried = stopping.find(({ pane_id }) => pane_id === pane.pane_id), command = pane.verdict.kind === "busy" ? pane.verdict.command : null;
       // the command that is shown: another one that runs there by now is not ended
       const stop = (force: boolean): void => void act(() => ask(own, "/stop", { body: { pane_id: pane.pane_id, ...command !== null && { command }, ...force && { force } } }));
-      return tried && !tried.force ? <button type="button" className={BTN} disabled>{say("Ending…")}</button> : <button type="button" className={tried ? BTN_DANGER : BTN} disabled={busy} onClick={() => stop(tried !== undefined)}>{say(tried ? "Force end" : "End")}</button>;
+      return tried && !tried.force ? <button type="button" className={BTN} disabled>{say("Ending…")}</button> : <button type="button" {...use("move_end_agent")} className={tried ? BTN_DANGER : BTN} disabled={busy} onClick={() => stop(tried !== undefined)}>{say(tried ? "Force end" : "End")}</button>;
     }
-    return agentIn(pane) !== null && <a className={BTN} href={linkTo(own, pane.pane_id)}>{say("Open the agent's pane")}</a>;
+    return agentIn(pane) !== null && <a {...use("move_open_pane")} className={BTN} href={linkTo(own, pane.pane_id)}>{say("Open the agent's pane")}</a>;
   };
   const no = <button type="button" className={BTN} disabled={stays} onClick={onClose}>{say(view === "plan" ? "Cancel" : "Close")}</button>;
   // what a press does may put another button in its place, which the second press of a double one is not for
   const once = (event: MouseEvent): void => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
   return <Window wide title={say("Move everything to herdr-core")} busy={stays} onClose={onClose} foot={<div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2" onClickCapture={once}>{
-    view === "plan" ? <><button type="button" className={`${BTN_GHOST} mr-auto`} disabled={busy} onClick={onSwitch}>{say("Switch the view only, without moving")}</button>{no}
-      <button type="button" className={BTN_PRIMARY} disabled={busy || !agrees || !answer.available} onClick={() => void act(async () => { await ask(own, "", { body: { revision: plan.revision } }); setSeen(false); })}>{say(plan.ready ? "Move everything" : "Move everything once all work is done")}</button></>
-    : view === "waiting" ? all ? <><button type="button" className={BTN} disabled={busy} onClick={() => setAll(null)}>{say("Back")}</button><button type="button" className={BTN_DANGER} disabled={busy} onClick={() => { const { token } = all; setAll(null); void act(() => ask(own, "/stop-all", { body: { token } })); }}>{say("End and move")}</button></>
-      : <><button type="button" className={BTN} disabled={busy} onClick={() => void act(() => ask(own, "", { method: "DELETE" }))}>{say("Cancel")}</button>
-        <button type="button" className={BTN_PRIMARY} disabled={busy || !untried} onClick={() => void act(async () => { const asked = await ask(own, "/stop-all", { body: {} }) as MoveStopAllOffer; if (asked.panes.length > 0) setAll(asked); })}>{say(untried ? "End all and move now" : "Waiting for work to finish…")}</button></>
-    : view === "result" ? <>{no}{offer && offer.panes.length > 0 && <button type="button" className={BTN} disabled={busy} onClick={() => void act(() => ask(own, "/reopen", { body: offer }))}>{offer.panes.length === 1 ? say("Reopen 1 agent in herdr") : say("Reopen {n} agents in herdr", { n: offer.panes.length })}</button>}
-      {answer.available && <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={() => { setLooks(true); void act(async () => setSeen(true)).finally(() => setLooks(false)); }}>{say("Try again")}</button>}</>
+    view === "plan" ? <><button type="button" {...use("move_switch_only")} className={`${BTN_GHOST} mr-auto`} disabled={busy} onClick={onSwitch}>{say("Switch the view only, without moving")}</button>{no}
+      <button type="button" {...use("runtime_move")} className={BTN_PRIMARY} disabled={busy || !agrees || !answer.available} onClick={() => void act(async () => { await ask(own, "", { body: { revision: plan.revision } }); setSeen(false); })}>{say(plan.ready ? "Move everything" : "Move everything once all work is done")}</button></>
+    : view === "waiting" ? all ? <><button type="button" className={BTN} disabled={busy} onClick={() => setAll(null)}>{say("Back")}</button><button type="button" {...use("move_end_all")} className={BTN_DANGER} disabled={busy} onClick={() => { const { token } = all; setAll(null); void act(() => ask(own, "/stop-all", { body: { token } })); }}>{say("End and move")}</button></>
+      : <><button type="button" {...use("move_cancel")} className={BTN} disabled={busy} onClick={() => void act(() => ask(own, "", { method: "DELETE" }))}>{say("Cancel")}</button>
+        <button type="button" {...use("move_end_all")} className={BTN_PRIMARY} disabled={busy || !untried} onClick={() => void act(async () => { const asked = await ask(own, "/stop-all", { body: {} }) as MoveStopAllOffer; if (asked.panes.length > 0) setAll(asked); })}>{say(untried ? "End all and move now" : "Waiting for work to finish…")}</button></>
+    : view === "result" ? <>{no}{offer && offer.panes.length > 0 && <button type="button" {...use("move_reopen")} className={BTN} disabled={busy} onClick={() => void act(() => ask(own, "/reopen", { body: offer }))}>{offer.panes.length === 1 ? say("Reopen 1 agent in herdr") : say("Reopen {n} agents in herdr", { n: offer.panes.length })}</button>}
+      {answer.available && <button type="button" {...use("trouble_again")} className={BTN_PRIMARY} disabled={busy} onClick={() => { setLooks(true); void act(async () => setSeen(true)).finally(() => setLooks(false)); }}>{say("Try again")}</button>}</>
     : no}</div>}>
     <div data-move={view} onClickCapture={once} className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
       {view === "plan" && <Plan plan={plan} />}
@@ -214,10 +215,10 @@ export function Earlier({ own, previous, hears }: { own: PcView; previous: MoveP
     {others > 0 && <p className={DIM}>{others === 1 ? say("One of them was left by a move from another Ovis on this PC: end it on herdr-core yourself.") : say("{n} of them were left by moves from another Ovis on this PC: end those on herdr-core yourself.", { n: others })}</p>}
     {offer && <div className={ALARM} role="alert">{say("Ends these shells on herdr-core. When Ovis last looked, only the shell was in front in each; a line typed there and not run is lost:")}<ul className="mt-1 font-mono">{offer.shells.map(({ cwd }, i) => <li key={i}>{cwd}</li>)}</ul></div>}
     {said && <p className={said.failed ? "text-blocked wrap-anywhere" : DIM} role={said.failed ? "alert" : "status"}>{said.text}</p>}
-    {shells > 0 && <div className="flex justify-end gap-2" onClickCapture={(event) => { if (event.detail > 1) event.stopPropagation(); }}>{offer ? <><button type="button" className={BTN} disabled={busy} onClick={() => setOffer(null)}>{say("Cancel")}</button><button type="button" className={BTN_DANGER} disabled={busy} onClick={() => void act(async () => {
+    {shells > 0 && <div className="flex justify-end gap-2" onClickCapture={(event) => { if (event.detail > 1) event.stopPropagation(); }}>{offer ? <><button type="button" className={BTN} disabled={busy} onClick={() => setOffer(null)}>{say("Cancel")}</button><button type="button" {...use("move_end_shells")} className={BTN_DANGER} disabled={busy} onClick={() => void act(async () => {
       const { skipped } = await ask(own, "/end-previous", { body: { token: offer.token } }) as MoveEndPreviousResponse;
       setOffer(null);
       if (skipped > 0) setSaid({ text: skipped === 1 ? say("One changed since you looked and was left running.") : say("{n} changed since you looked and were left running.", { n: skipped }), failed: false });
-    })}>{say("End")}</button></> : <button type="button" className={BTN} disabled={busy} onClick={() => void act(async () => setOffer(await ask(own, "/end-previous", { body: {} }) as MoveEndPreviousOffer))}>{shells === 1 ? say("End the shell…") : say("End {n} shells…", { n: shells })}</button>}</div>}
+    })}>{say("End")}</button></> : <button type="button" {...use("move_end_shells")} className={BTN} disabled={busy} onClick={() => void act(async () => setOffer(await ask(own, "/end-previous", { body: {} }) as MoveEndPreviousOffer))}>{shells === 1 ? say("End the shell…") : say("End {n} shells…", { n: shells })}</button>}</div>}
   </div>;
 }

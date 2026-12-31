@@ -8,6 +8,7 @@ import { go } from "./go.ts";
 import { within } from "./outbox.ts";
 import { TOOL } from "./parts.tsx";
 import { inWords } from "./refused.ts";
+import { use } from "./used.ts";
 import { fetch, HOME, ownAddress } from "./way.ts";
 import { t } from "./limits-words.ts";
 import { Window } from "./window.tsx";
@@ -142,22 +143,22 @@ export function SignIn({ agent, whose, done, close }: { agent: string; whose: Wh
     if (!step?.url) return <p>{step ? t.signInPage(name) : t.signInStarts}</p>;
     return <>
       <p>{step.user_code !== null && "1. "}{t.openAndSignIn}</p>
-      <div className="flex flex-col gap-1.5"><a className={main} href={step.url} target="_blank" rel="noreferrer"><ExternalLink size={16} />{t.openSignInPage}</a><small className="text-xs text-dim">{new URL(step.url).host}</small></div>
+      <div className="flex flex-col gap-1.5"><a {...use("signin_open_page")} className={main} href={step.url} target="_blank" rel="noreferrer"><ExternalLink size={16} />{t.openSignInPage}</a><small className="text-xs text-dim">{new URL(step.url).host}</small></div>
       {step.user_code !== null && <>
         <p>{`2. ${t.enterCode}`}</p>
         <p className="flex items-center gap-2"><code className="rounded-md border border-hair bg-input px-3 py-2 font-mono text-lg tracking-widest select-all">{step.user_code}</code>
-          <button type="button" className={TOOL} aria-label={copied === step.user_code ? t.copied : t.copyCode} title={t.copyCode} onClick={() => { const text = step.user_code!; void copy(text).then((done) => setCopied(done ? text : null)); }}>{copied === step.user_code ? <Check size={16} className="text-done" /> : <Copy size={16} />}</button></p>
+          <button type="button" {...use("signin_copy_code")} className={TOOL} aria-label={copied === step.user_code ? t.copied : t.copyCode} title={t.copyCode} onClick={() => { const text = step.user_code!; void copy(text).then((done) => setCopied(done ? text : null)); }}>{copied === step.user_code ? <Check size={16} className="text-done" /> : <Copy size={16} />}</button></p>
         <p className="text-dim">{t.waitsForPage}</p></>}
       {step.wants_code && !sent && <form className="flex flex-col gap-2.5" onSubmit={(event) => { event.preventDefault(); if (!sending) void send(event.currentTarget.elements.namedItem("code") as HTMLInputElement); }}>
         <label className="flex flex-col gap-1.5">{t.pasteCode}<input name="code" required readOnly={sending} maxLength={2048} autoComplete="off" spellCheck={false} className="h-8.5 w-full rounded-md border border-line-strong bg-input px-3 text-text outline-none focus:border-accent touch:h-11 touch:text-field" /></label>
         {wrong && <p className="text-blocked">{wrong}</p>}
-        <button className={main} disabled={sending}>{sending ? t.sending : t.sendCode}</button></form>}
+        <button {...use("signin_send_code")} className={main} disabled={sending}>{sending ? t.sending : t.sendCode}</button></form>}
       {(sent || step.user_code === null && !step.wants_code) && <p className="text-dim">{t.signInEnds}</p>}
     </>;
   };
   return (
     <Window title={t.signInTo(name)} onClose={close} foot={!moving && (over || step) && <>
-      {!step?.ended && <button type="button" className="flex min-h-8.5 items-center gap-2 rounded-md px-3 text-dim hover:bg-hover touch:min-h-11" onClick={() => void inTerminal()}><SquareTerminal size={16} />{t.inTerminal}</button>}
+      {!step?.ended && <button type="button" {...use("signin_in_terminal")} className="flex min-h-8.5 items-center gap-2 rounded-md px-3 text-dim hover:bg-hover touch:min-h-11" onClick={() => void inTerminal()}><SquareTerminal size={16} />{t.inTerminal}</button>}
       {over && <Drawer.Close className={main}>{t.finish}</Drawer.Close>}</>}>
       <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain border-t border-hair px-5 py-4" aria-live="polite">{body()}</div>
     </Window>

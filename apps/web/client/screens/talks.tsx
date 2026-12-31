@@ -8,6 +8,7 @@ import { act, uuid } from "../outbox.ts";
 import { TOOL, useNarrow } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { since } from "../times.ts";
+import { use } from "../used.ts";
 import { language } from "../words.ts";
 
 const WORDS = {
@@ -30,8 +31,8 @@ export function Talks({ address, pane: { id, earlier = [] } }: { address: string
   return <>
     <p role="status" className="absolute top-full right-2 z-10 mt-1.5 max-w-85 rounded-md border border-hair-strong bg-pop px-3 py-2 text-xs text-text shadow-menu empty:hidden" onClick={() => say("")}>{said}</p>
     <More label={WORDS.earlier} head={<span className="font-sans">{WORDS.earlier}</span>} trigger={<History size={narrow ? 18 : 16} />}
-      choices={earlier.length === 0 ? [{ id: "none", icon: MessageSquare, label: WORDS.none, off: true, act() {} }] : earlier.map(({ conversation, title, at }) => ({ id: conversation, icon: MessageSquare, label: title ?? WORDS.untitled, hint: since(at, Date.now()), off: isGoing, act: () => void go(conversation) }))} />
-    <button type="button" disabled={isGoing} aria-label={WORDS.anew} title={narrow ? undefined : WORDS.anew} onClick={() => void go(null)}
+      choices={earlier.length === 0 ? [{ id: "none", icon: MessageSquare, label: WORDS.none, uses: null, off: true, act() {} }] : earlier.map(({ conversation, title, at }) => ({ id: conversation, icon: MessageSquare, label: title ?? WORDS.untitled, uses: "collie_old_talk", hint: since(at, Date.now()), off: isGoing, act: () => void go(conversation) }))} />
+    <button type="button" {...use("collie_new_talk")} disabled={isGoing} aria-label={WORDS.anew} title={narrow ? undefined : WORDS.anew} onClick={() => void go(null)}
       className={narrow ? TOOL : "flex h-7 flex-none items-center gap-1.5 rounded-md border border-hair-strong px-2.5 text-xs font-medium text-text hover:bg-hover"}><SquarePen size={narrow ? 18 : 14} />{!narrow && WORDS.anew}</button>
   </>;
 }
@@ -41,8 +42,8 @@ const useWindow = later(() => import("./collie-window.tsx"));
 export type Does = "change" | "away";
 /** The first one stays, and of a list that cannot be read nothing is changed, nor by an older Ovis, which knows of one alone. */
 export const choicesFor = ({ id, collie }: Pane, act: (does: Does) => void): Choice[] => !collie || collie.unread ? [] : [
-  { icon: Pencil, label: WORDS.change, part: "", act: () => act("change") },
-  ...id === COLLIE ? [] : [{ icon: Archive, label: WORDS.away, act: () => act("away") }],
+  { icon: Pencil, label: WORDS.change, uses: "collie_change", part: "", act: () => act("change") },
+  ...id === COLLIE ? [] : [{ icon: Archive, label: WORDS.away, uses: "collie_put_away" as const, act: () => act("away") }],
 ];
 export function Doing({ does, pc, pane, onClose }: { does: Does; pc: PcView; pane: Pane; onClose: () => void }) {
   const window = useWindow();

@@ -11,6 +11,7 @@ import { matching } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkTo, showsPages } from "../pcs.ts";
 import { recall, remember } from "../remember.ts";
+import { use } from "../used.ts";
 import { SERVED, today } from "../way.ts";
 import { t } from "../words.ts";
 import { more } from "./more-words.ts";
@@ -32,7 +33,7 @@ export function Handed({ pc, pane }: { pc: PcView; pane: Pane }) {
   const handed = useHanded(pc, pane);
   return handed && <Line sign={<Hand size={14} className="flex-none text-blocked" aria-hidden />}>
     <span className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]" role="status"><span className="text-strong">“{handed.reason}”</span>{handed.waits ? ` ${t.afterThat}` : !handed.href && !pc.watch && ` ${t.atComputer}`}</span>
-    {handed.href && !handed.waits && <a className="flex-none px-3 py-1.5 text-accent" href={handed.href}>{t.showIt}</a>}
+    {handed.href && !handed.waits && <a {...use("chat_show_page")} className="flex-none px-3 py-1.5 text-accent" href={handed.href}>{t.showIt}</a>}
   </Line>;
 }
 
@@ -45,9 +46,9 @@ export function Opened({ pc, pane, page: { url, at, driven, chrome, browser } }:
   return <Line sign={chrome ? <AppWindow size={14} className="flex-none text-accent" aria-hidden /> : <Globe size={14} className="flex-none" aria-hidden />}>
     <span className={driven ? "min-w-0 shrink-[99] truncate" : "flex-none"}>{driven ? chrome ? named(browser, (keep) => more.usesOwn(keep(chrome))) : more.usesBrowser : more.openedPage}</span>
     {/* what it presses and types there is shown beside the pane, and not to who only watches; on a PC with an older Ovis by the earlier screens alone, which an app brings along. The line stays for whoever comes back while it does so */}
-    {driven && !pc.watch && (shown || (beside && !SERVED)) ? <a className="mr-auto min-w-0 truncate py-1.5 text-accent touch:py-3" title={url} href={shown ? linkTo(pc, pane, BROWSER) : today(pc.address, driven, "chat")}>{shown ? t.showIt : more.showInOld}</a>
+    {driven && !pc.watch && (shown || (beside && !SERVED)) ? <a {...use("chat_show_page")} className="mr-auto min-w-0 truncate py-1.5 text-accent touch:py-3" title={url} href={shown ? linkTo(pc, pane, BROWSER) : today(pc.address, driven, "chat")}>{shown ? t.showIt : more.showInOld}</a>
       // a site goes to the browser of this device: what the agent has of it is in one of its own
-      : <a className="min-w-0 flex-1 truncate py-1.5 font-mono text-xs text-accent touch:py-3" title={url} onClick={driven ? undefined : pass} {...isLocalPage(url) ? { href: addressOf(pc, pane, url) } : { href: url, target: "_blank", rel: "noreferrer" }}>{url.replace(/^https?:\/\//i, "").replace(/\/$/, "")}</a>}
+      : <a {...use("chat_show_page")} className="min-w-0 flex-1 truncate py-1.5 font-mono text-xs text-accent touch:py-3" title={url} onClick={driven ? undefined : pass} {...isLocalPage(url) ? { href: addressOf(pc, pane, url) } : { href: url, target: "_blank", rel: "noreferrer" }}>{url.replace(/^https?:\/\//i, "").replace(/\/$/, "")}</a>}
     <button type="button" className="grid size-9 flex-none place-items-center rounded-md hover:bg-hover hover:text-text touch:size-11" aria-label={more.putAway} title={more.putAway} onClick={pass}><X size={14} /></button>
   </Line>;
 }

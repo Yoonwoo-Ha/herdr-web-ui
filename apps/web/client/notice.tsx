@@ -13,6 +13,7 @@ import type { PcView } from "./pc.ts";
 import { pcOf, shownOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { saved } from "./settings.ts";
+import { use } from "./used.ts";
 import { ACCOUNT, APP, devicesAt, fetch, FIRST_HERE, HOME, PAGE, SERVED, settingsAt } from "./way.ts";
 import { clock } from "./times.ts";
 import { language, t } from "./words.ts";
@@ -196,10 +197,10 @@ export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
     // A PC has these pages here, and so has its page in the phone app.
     const here = section === "account" || SERVED, { href, onClick } = here ? { href: section ? ACCOUNT : page === "environments" ? devicesAt() : `${HOME}/settings/${page}`, onClick: () => {} } : settingsLink(live, page, section);
     // over these screens that page is only laid, and the line would stand under it still
-    return <a className={LINK} href={href} onClick={(event) => { if (line) { putDown(line); if (here) setTimeout(() => setAway((put) => [...put, line.name])); } onClick(event); }}>{words}</a>;
+    return <a {...use("notice_open")} className={LINK} href={href} onClick={(event) => { if (line) { putDown(line); if (here) setTimeout(() => setAway((put) => [...put, line.name])); } onClick(event); }}>{words}</a>;
   };
   // where another page looks after the alerts, that is where they are turned on
-  const again = (turn: () => Promise<boolean>): ReactNode => turnsHere ? <button type="button" className={LINK} disabled={turning} onClick={() => {
+  const again = (turn: () => Promise<boolean>): ReactNode => turnsHere ? <button type="button" {...use("notice_turn_on")} className={LINK} disabled={turning} onClick={() => {
     setTurning(true);
     turn().catch((error: unknown) => { console.warn(error); }).finally(() => { setTurning(false); ask((n) => n + 1); });
   }}>{turning ? WORDS.turning : WORDS.again}</button> : settings(WORDS.alerts, "alerts");
@@ -214,7 +215,7 @@ export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
       ...relay && relay.why !== "other" ? [{ name: `relay:${relay.why}${relay.from === undefined ? "" : ":soon"}`, text: relay.from !== undefined ? relay.from < Date.now() ? WORDS.relay.due : WORDS.relay.soon(new Date(relay.from).toLocaleDateString(language, { month: "long", day: "numeric" })) : WORDS.relay[relay.why], does: settings(relay.why === "sign_in" ? WORDS.signIn : WORDS.account, "environments", undefined, "account") }] : [],
       ...alerts === "unmade" ? [{ name: "alerts:unmade", text: whyNone(), does: again(turnOn) }] : [],
       ...alerts === "refused" ? [{ name: "alerts:refused", text: WORDS.refused, does: again(turnOnAnew) }] : [],
-      ...newer && live ? [{ name: `older:${newer}`, text: WORDS.older, does: <button type="button" className={LINK} disabled={loading} onClick={() => { setLoading(true); void loadAnew().then(setLoading); }}>{loading ? t.opening : WORDS.reload}</button> }] : [],
+      ...newer && live ? [{ name: `older:${newer}`, text: WORDS.older, does: <button type="button" {...use("notice_reload")} className={LINK} disabled={loading} onClick={() => { setLoading(true); void loadAnew().then(setLoading); }}>{loading ? t.opening : WORDS.reload}</button> }] : [],
       // nothing here puts it on: that is asked for where one reads what it brings
       ...version ? [{ name: `version:${version.id}`, text: WORDS.version(version.name), does: settings(WORDS.news, "about") }] : [],
     ];
@@ -222,7 +223,7 @@ export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
 
   const [kind] = useState(phone);
   // this PC says nothing while it is away, and others may
-  const all: Line[] = found ? [...linesOf(found), ...kind ? [{ name: INSTALL, text: WORDS.install[kind], does: offer && <button type="button" className={LINK} onClick={() => void install()}>{WORDS.installs}</button> }] : []] : live ? [] : linesOf({ devices: [], alerts: null });
+  const all: Line[] = found ? [...linesOf(found), ...kind ? [{ name: INSTALL, text: WORDS.install[kind], does: offer && <button type="button" {...use("notice_install")} className={LINK} onClick={() => void install()}>{WORDS.installs}</button> }] : []] : live ? [] : linesOf({ devices: [], alerts: null });
   const open = all.find(({ stays }) => stays), line = all.find(({ name, stays }) => !stays && !away.includes(name)), { isMeant } = useMeant(line?.name);
   // a press meant for the line before it does not put this one away unread; the button is at the foot, where it stays though the next line is shorter
   return <>{open && <p role="status" className="flex-none border-t border-hair px-3 py-2 text-xs/normal text-dim wrap-anywhere">{open.text} {open.does}</p>}{line && <p role="status" className="flex flex-none items-end gap-2 border-t border-hair px-3 py-1 text-xs/normal text-dim" onClickCapture={(event) => { if (!isMeant()) { event.preventDefault(); event.stopPropagation(); } }}>

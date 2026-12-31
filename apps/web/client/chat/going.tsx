@@ -8,6 +8,7 @@ import { bytes } from "../load.tsx";
 import { within } from "../outbox.ts";
 import { shortOf, StatusSign, useNarrow, useNow } from "../parts.tsx";
 import { short } from "../ring.tsx";
+import { use, useWhose } from "../used.ts";
 import { chatSettings as settings } from "./settings.ts";
 import { Sheet } from "../sheet.tsx";
 import { fetch, HOME } from "../way.ts";
@@ -99,7 +100,7 @@ function Beside({ pane, seen, tight, talkOf, onOpen, ...what }: What & { pane: P
 
 /** A chip in the row of the box, or of what stands in its place for who may only look, whose press opens what is `inside`: over that, or from below in a narrow window. */
 function Chip({ label, says, look, seen, onOpen, inside, children }: { label: string; says: string; look: string; seen: boolean; onOpen?: (open: boolean) => void; inside: (list: Ref<HTMLDivElement>, close: () => void) => ReactNode; children: ReactNode }) {
-  const narrow = useNarrow(), [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(), [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null), whose = useWhose();
   useEffect(() => { if (!seen) setOpen(false); }, [seen]);
   useEffect(() => { onOpen?.(open); }, [open]);
   const close = (): void => setOpen(false);
@@ -108,7 +109,7 @@ function Chip({ label, says, look, seen, onOpen, inside, children }: { label: st
   return <>
     <Popover.Root open={open && !narrow} onOpenChange={setOpen}>
       <Popover.Trigger ref={button} aria-label={says} title={says} className={`relative flex h-8.5 flex-none items-center gap-1.5 rounded-full px-2.5 text-xs tabular-nums touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.25 ${look}`}>{children}</Popover.Trigger>
-      <Popover.Portal>
+      <Popover.Portal {...whose}>
         <Popover.Positioner anchor={() => button.current?.closest("form, footer") ?? null} side="top" align="start" sideOffset={8} collisionPadding={8} className="z-10">
           <Popover.Popup initialFocus={list} aria-label={label} className="flex max-h-[min(var(--available-height),26rem)] w-(--anchor-width) flex-col overflow-hidden rounded-lg border border-hair-strong bg-pop text-text shadow-menu outline-none">{inside(list, close)}</Popover.Popup>
         </Popover.Positioner>
@@ -139,7 +140,7 @@ function All({ ref, tasks, plan, goal, handed, spent: long, at, again, watch, pa
       {tasks.length > 0 && <section aria-label={more.behind} className={plan.length > 0 || goal ? "mt-1 border-t border-hair" : ""}>
         <h3 className={HEAD}>{more.behind}</h3>
         {run.length > 0 ? <ul>{run.map((task) => <Row key={task.id} {...task} talk={talk(task)} />)}</ul> : <p className="px-2 py-1 text-sm text-dim">{more.noneRuns}</p>}
-        {ended.length > 0 && <><button type="button" aria-expanded={unfolded} className="flex min-h-8 w-full items-center gap-1 rounded-md px-2 text-left text-xs text-dim tabular-nums hover:bg-hover hover:text-text touch:min-h-11" onClick={() => unfold(!unfolded)}>
+        {ended.length > 0 && <><button type="button" {...use("chat_tasks_ended")} aria-expanded={unfolded} className="flex min-h-8 w-full items-center gap-1 rounded-md px-2 text-left text-xs text-dim tabular-nums hover:bg-hover hover:text-text touch:min-h-11" onClick={() => unfold(!unfolded)}>
           <Fold size={14} className="flex-none" />{more.ended(ended.length)}{failed > 0 && <span className="text-blocked">· {t.failedOnes(failed)}</span>}</button>
           {unfolded && <ul>{ended.map((task) => <Row key={task.id} {...task} talk={talk(task)} />)}</ul>}</>}
       </section>}
@@ -158,7 +159,7 @@ function Row({ title, state, began, ended, step, kind, model, tokens, talk }: Pi
   const said = <><Sign size={14} className={`mt-0.75 flex-none ${tint}`} aria-hidden />
     <span className="flex min-w-0 flex-1 flex-col text-sm"><span className={`wrap-anywhere ${state === "open" ? "text-dim" : ""}`}>{title}</span>
       <span className="flex text-xs text-dim tabular-nums max-wide:flex-wrap"><span className="min-w-0"><Stands of={{ state: stands, began, ended }} />{about.map((part) => ` · ${part}`)}</span>{step && <span className="min-w-0 truncate whitespace-pre"> · {step}</span>}</span></span></>;
-  return <li data-state={state} className={talk ? "" : look}>{talk ? <a href={talk.href} className={`${look} rounded-md hover:bg-hover touch:min-h-11`} onClick={talk.close}>{said}<ChevronRight size={14} className="flex-none self-center text-dim" aria-hidden /></a> : said}</li>;
+  return <li data-state={state} className={talk ? "" : look}>{talk ? <a {...use("subagent_open")} href={talk.href} className={`${look} rounded-md hover:bg-hover touch:min-h-11`} onClick={talk.close}>{said}<ChevronRight size={14} className="flex-none self-center text-dim" aria-hidden /></a> : said}</li>;
 }
 
 /** A press opens the other pane, and one that was given away here can be taken back until it is over. */
@@ -172,10 +173,10 @@ function Hand({ task: { id, out, agent, title, state, began, ended }, at, again,
     setFailed(!done);
     again();
   };
-  return <li data-state={state} className="flex items-center"><a href={href} className="flex min-w-0 flex-1 gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11" onClick={close}><Sign size={14} className={`mt-0.75 flex-none ${tint}`} aria-hidden />
+  return <li data-state={state} className="flex items-center"><a {...use("chat_open_handed")} href={href} className="flex min-w-0 flex-1 gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11" onClick={close}><Sign size={14} className={`mt-0.75 flex-none ${tint}`} aria-hidden />
     <span className="flex min-w-0 flex-1 flex-col text-sm"><span className="wrap-anywhere">{title}</span><span className="text-xs text-dim tabular-nums">{(out ? more.handedTo : more.handedBy)(name)} · {more.handedIs[state]}{ended !== null && <> · {spent(ended - began)}</>}</span>
       {failed && <span className="text-xs text-blocked" role="alert">{more.notTakenBack}</span>}</span><ChevronRight size={14} className="flex-none self-center text-dim" aria-hidden /></a>
-    {out && ended === null && !watch && <button type="button" className="grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-text disabled:opacity-50 touch:size-11" disabled={busy} aria-label={`${more.takeBack}: ${title}`} title={more.takeBack} onClick={() => void takeBack()}><X size={14} /></button>}</li>;
+    {out && ended === null && !watch && <button type="button" {...use("chat_take_back")} className="grid size-8.5 flex-none place-items-center rounded-md text-dim hover:bg-hover hover:text-text disabled:opacity-50 touch:size-11" disabled={busy} aria-label={`${more.takeBack}: ${title}`} title={more.takeBack} onClick={() => void takeBack()}><X size={14} /></button>}</li>;
 }
 
 /** At the foot of a list. */
@@ -186,7 +187,7 @@ function Pages({ ref, pages, total }: { ref: Ref<HTMLDivElement>; pages: readonl
   const now = useNow(60_000);
   return <div ref={ref} tabIndex={-1} className={LIST}>
     <h3 className={HEAD}>{more.pages}</h3>
-    <ul>{pages.map(({ url, title, at }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="flex gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11">
+    <ul>{pages.map(({ url, title, at }) => <li key={url}><a {...use("chat_open_artifact")} href={url} target="_blank" rel="noreferrer" className="flex gap-2 rounded-md px-2 py-1 hover:bg-hover touch:min-h-11">
       <AppWindow size={14} className="mt-0.75 flex-none text-dim" aria-hidden /><span className="flex min-w-0 flex-1 flex-col text-sm"><span className="wrap-anywhere">{title ?? url}</span>{at !== null && <span className="text-xs text-dim">{since(at, now)}</span>}</span><ExternalLink size={14} className="flex-none self-center text-dim" aria-hidden /></a></li>)}</ul>
     {total && <Total>{total}</Total>}
   </div>;
@@ -200,7 +201,7 @@ function Asked({ ref, sides, more: others }: Sides & { ref: Ref<HTMLDivElement> 
     <h3 className={HEAD}>{more.sides}</h3>
     {others && <p className="px-2 pb-1 text-xs text-dim">{more.sidesLeft}</p>}
     <ul>{sides.map((side) => { const open = shown === side.id, Fold = open ? ChevronDown : ChevronRight; return <li key={side.id}>
-      <button type="button" aria-expanded={open} className="flex w-full gap-2 rounded-md px-2 py-1 text-left hover:bg-hover touch:min-h-11" onClick={() => show(open ? null : side.id)}>
+      <button type="button" {...use("chat_side_earlier")} aria-expanded={open} className="flex w-full gap-2 rounded-md px-2 py-1 text-left hover:bg-hover touch:min-h-11" onClick={() => show(open ? null : side.id)}>
         <Fold size={14} className="mt-0.75 flex-none text-dim" aria-hidden /><span className="flex min-w-0 flex-1 flex-col text-sm"><span className={open ? "wrap-anywhere" : "line-clamp-2 wrap-anywhere"}>{side.title ?? side.question}</span>
           <span className="text-xs text-dim">{[since(side.at, now), ...side.more.length > 0 ? [more.followUps(side.more.length)] : [], ...stands(lastOf(side))].join(" · ")}</span></span></button>
       {open && <div className="mt-1 mr-2 mb-2 ml-3.5 flex flex-col gap-2 border-l border-hair pl-3.5 text-sm">{[side, ...side.more].map((one, i) => <div key={i} className="flex min-w-0 flex-col gap-1">

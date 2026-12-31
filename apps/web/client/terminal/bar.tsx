@@ -34,7 +34,7 @@ const stay = (event: MouseEvent | PointerEvent): void => event.preventDefault();
 const KEY = "relative inline-flex min-w-11 flex-none select-none items-center justify-center whitespace-nowrap font-mono text-sm text-text aria-pressed:bg-accent-soft aria-pressed:font-semibold aria-pressed:text-strong disabled:text-dim";
 
 /** `again`: held down it is pressed again and again, as on a keyboard, and `ended` once it is let go of. */
-function Key({ name, label, act, again, ended, pressed, uses, className = keyLook(terminalSettings.floats), children }: { name: string; label?: string | undefined; /** What it is counted as. */ uses?: Use | false; act: () => void; again?: (() => void) | undefined; ended?: (() => void) | undefined; pressed?: boolean; className?: string; children: ReactNode }) {
+function Key({ name, label, act, again, ended, pressed, uses, className = keyLook(terminalSettings.floats), children }: { name: string; label?: string | undefined; /** What it is counted as. */ uses: Use; act: () => void; again?: (() => void) | undefined; ended?: (() => void) | undefined; pressed?: boolean; className?: string; children: ReactNode }) {
   const now = useRef({ again, ended });
   now.current = { again, ended };
   const repeat = useRef<ReturnType<typeof createKeyRepeat> | null>(null), away = useRef(false);
@@ -53,7 +53,7 @@ function Key({ name, label, act, again, ended, pressed, uses, className = keyLoo
     };
   }, []);
   return (
-    <button type="button" className={`${KEY} ${className}`} {...uses && use(uses)} data-key={name} aria-label={label} title={label} aria-pressed={pressed} tabIndex={-1}
+    <button type="button" className={`${KEY} ${className}`} {...use(uses)} data-key={name} aria-label={label} title={label} aria-pressed={pressed} tabIndex={-1}
       onPointerDown={(event) => {
         stay(event);
         if (event.pointerType === "touch") { keepKeyboard(event.pointerId); if (terminalSettings.haptics) navigator.vibrate?.(8); }
@@ -139,28 +139,28 @@ export function KeyBar({ box, shown, pc, does }: { box: TerminalBox; shown: Show
     const id = keyBarItemId(item), named = "label" in item && item.label !== undefined;
     const cap = named ? <span className="max-w-36 truncate px-1">{item.label}</span> : null;
     switch (item.type) {
-      case "key": return <Key key={id} name={id} uses={isOwn(item) && "key_bar_own_key"} label={named || t.keys[item.key] ? t.pressKey(item.modifiers ? keyBarItemLabel({ type: "key", key: item.key, modifiers: item.modifiers }) : t.keys[item.key] ?? item.key) : undefined}
+      case "key": return <Key key={id} name={id} uses={isOwn(item) ? "key_bar_own_key" : `bar_${item.key}` as Use} label={named || t.keys[item.key] ? t.pressKey(item.modifiers ? keyBarItemLabel({ type: "key", key: item.key, modifiers: item.modifiers }) : t.keys[item.key] ?? item.key) : undefined}
         act={() => { if (item.key === "Enter" && !item.modifiers) enter(); else press(item); }} {...again(item)}>{cap ?? (item.modifiers ? null : ICONS[item.key]) ?? keyBarItemLabel(item)}</Key>;
       case "modifier": {
         const { modifier } = item, held = shown.latch.held[modifier], locked = shown.latch.locked[modifier], name = { ctrl: "Ctrl", alt: "Alt", shift: "Shift" }[modifier];
-        return <Key key={id} name={id} label={locked ? t.keyLocked(name) : name} pressed={held} act={() => box.hold(modifier)}>{name}{locked && <Lock size={8} className="absolute bottom-0.5 text-accent" />}</Key>;
+        return <Key key={id} name={id} uses={`bar_${modifier}`} label={locked ? t.keyLocked(name) : name} pressed={held} act={() => box.hold(modifier)}>{name}{locked && <Lock size={8} className="absolute bottom-0.5 text-accent" />}</Key>;
       }
       case "steps": return <Key key={id} name={id} uses="key_bar_own_key" label={t.pressKey(keyBarItemLabel({ type: "steps", steps: item.steps }))} act={() => press(...item.steps)}>{cap ?? keyBarItemLabel(item)}</Key>;
       case "text": return <Key key={id} name={id} uses="key_bar_own_key" label={item.enter ? t.sendText(item.text) : t.typeText(item.text)} act={say(() => { if (item.enter) box.view.send(item.text); else if (does.line) does.toWrite(item.text); else box.view.type(item.text); })}>{cap ?? <span className="max-w-36 truncate px-1">{keyBarItemLabel(item)}</span>}</Key>;
       case "panel": {
         const [icon, label] = { arrows: [<Move size={18} />, t.arrowPad] as const, replies: [<TextQuote size={18} />, t.replies] as const, history: [<History size={18} />, t.sentBefore] as const }[item.panel];
-        return <Key key={id} name={id} label={label} pressed={open === item.panel} act={() => setOpen(open === item.panel ? null : item.panel)}>{icon}</Key>;
+        return <Key key={id} name={id} uses={`bar_${item.panel}`} label={label} pressed={open === item.panel} act={() => setOpen(open === item.panel ? null : item.panel)}>{icon}</Key>;
       }
       case "control": switch (item.control) {
-        case "direct": return <Key key={id} name={id} label={t.inputLine} pressed={does.line} act={does.toLine}><TextCursorInput size={18} /></Key>;
-        case "paste": return <Key key={id} name={id} label={t.paste} act={does.paste}><ClipboardPaste size={18} /></Key>;
+        case "direct": return <Key key={id} uses="bar_line" name={id} label={t.inputLine} pressed={does.line} act={does.toLine}><TextCursorInput size={18} /></Key>;
+        case "paste": return <Key key={id} uses="bar_paste" name={id} label={t.paste} act={does.paste}><ClipboardPaste size={18} /></Key>;
         case "attach": return <Key key={id} name={id} uses="terminal_attach" label={t.attach} act={does.attach}><Paperclip size={18} /></Key>;
-        case "send": return !does.line && <Key key={id} name={id} label={t.enterKey} className="group h-11" act={enter}><i className="grid size-8 place-items-center rounded-full bg-primary text-on-primary group-active:opacity-80"><CornerDownLeft size={16} /></i></Key>;
+        case "send": return !does.line && <Key key={id} uses="bar_send" name={id} label={t.enterKey} className="group h-11" act={enter}><i className="grid size-8 place-items-center rounded-full bg-primary text-on-primary group-active:opacity-80"><CornerDownLeft size={16} /></i></Key>;
       }
     }
   };
   const pad = (name: string, label: string, icon: ReactNode, act = () => box.press(name)): ReactNode =>
-    <Key name={`pad:${name}`} label={label} act={act} {...again({ type: "key", key: name })} className="h-13.5 rounded-md border border-hair bg-panel active:border-accent active:bg-hover">{icon}</Key>;
+    <Key uses="bar_pad" name={`pad:${name}`} label={label} act={act} {...again({ type: "key", key: name })} className="h-13.5 rounded-md border border-hair bg-panel active:border-accent active:bg-hover">{icon}</Key>;
 
   return (
     <div ref={whole} className={shell(up, floats)} role="group" aria-label={t.terminalKeys}>
@@ -171,19 +171,19 @@ export function KeyBar({ box, shown, pc, does }: { box: TerminalBox; shown: Show
         {pad("ArrowLeft", t.keys["ArrowLeft"]!, ICONS["ArrowLeft"])}{pad("Enter", t.enterKey, <CornerDownLeft size={18} />, enter)}{pad("ArrowRight", t.keys["ArrowRight"]!, ICONS["ArrowRight"])}
         {pad("ctrl-c", "Ctrl+C", "^C")}{pad("ArrowDown", t.keys["ArrowDown"]!, ICONS["ArrowDown"])}
       </div>}
-      {open === "replies" && <Lines panel={panel} label={t.replies} none={t.noReplies} most={most} lines={settings.quickReplies ?? t.quickReplies} act={(text) => { close(); say(() => box.view.send(text))(); }} />}
+      {open === "replies" && <Lines uses="bar_reply" panel={panel} label={t.replies} none={t.noReplies} most={most} lines={settings.quickReplies ?? t.quickReplies} act={(text) => { close(); say(() => box.view.send(text))(); }} />}
       {open === "history" && <SentBefore panel={panel} pc={pc} most={most} close={close} act={(text) => { close(); say(() => does.toWrite(text))(); }} />}
-      <Key name="keyboard" label={up ? t.hideKeyboard : t.showKeyboard} act={does.keyboard}>{up ? <KeyboardOff size={18} /> : <Keyboard size={18} />}</Key>
+      <Key uses="bar_keyboard" name="keyboard" label={up ? t.hideKeyboard : t.showKeyboard} act={does.keyboard}>{up ? <KeyboardOff size={18} /> : <Keyboard size={18} />}</Key>
       <KeysRow floats={floats} count={row.length}>{row.map(key)}</KeysRow>
       {last && key(last)}
     </div>
   );
 }
 
-function Lines({ panel, label, none, most, lines, act, children }: { panel: RefObject<HTMLDivElement | null>; label: string; none: string; most: number; lines: readonly string[]; act: (line: string) => void; children?: ReactNode }) {
+function Lines({ uses, panel, label, none, most, lines, act, children }: { uses: Use; panel: RefObject<HTMLDivElement | null>; label: string; none: string; most: number; lines: readonly string[]; act: (line: string) => void; children?: ReactNode }) {
   return (
     <div ref={panel} style={{ maxHeight: most }} className="absolute z-20 right-0 bottom-full mb-1 flex w-[min(22rem,100%)] flex-col overflow-y-auto overscroll-contain rounded-lg border border-hair-strong bg-raised p-1 shadow-menu" role="group" aria-label={label}>
-      {lines.length === 0 ? <p className="p-2 text-sm text-dim">{none}</p> : lines.map((line, i) => <button key={i} type="button" className="min-h-11 flex-none rounded-md px-3 py-2 text-left text-sm active:bg-hover" onPointerDown={stay} onMouseDown={stay} onClick={() => act(line)}>{line}</button>)}
+      {lines.length === 0 ? <p className="p-2 text-sm text-dim">{none}</p> : lines.map((line, i) => <button key={i} type="button" {...use(uses)} className="min-h-11 flex-none rounded-md px-3 py-2 text-left text-sm active:bg-hover" onPointerDown={stay} onMouseDown={stay} onClick={() => act(line)}>{line}</button>)}
       {children}
     </div>
   );
@@ -191,7 +191,7 @@ function Lines({ panel, label, none, most, lines, act, children }: { panel: RefO
 
 function SentBefore({ panel, pc, most, act, close }: { panel: RefObject<HTMLDivElement | null>; pc: string; most: number; act: (line: string) => void; close: () => void }) {
   const lines = useSyncExternalStore(subscribeSentHistory, () => sentHistory(pc));
-  return <Lines panel={panel} label={t.sentBefore} none={t.nothingSent} most={most} lines={lines} act={act}>
-    {lines.length > 0 && <button type="button" className="flex min-h-11 flex-none items-center gap-2 rounded-md border-t border-line px-3 text-sm text-dim active:bg-hover" onPointerDown={stay} onMouseDown={stay} onClick={() => { clearSentHistory(pc); close(); }}><Trash2 size={16} />{t.clearSent}</button>}
+  return <Lines uses="sent_message_pick" panel={panel} label={t.sentBefore} none={t.nothingSent} most={most} lines={lines} act={act}>
+    {lines.length > 0 && <button type="button" {...use("bar_clear_history")} className="flex min-h-11 flex-none items-center gap-2 rounded-md border-t border-line px-3 text-sm text-dim active:bg-hover" onPointerDown={stay} onMouseDown={stay} onClick={() => { clearSentHistory(pc); close(); }}><Trash2 size={16} />{t.clearSent}</button>}
   </Lines>;
 }

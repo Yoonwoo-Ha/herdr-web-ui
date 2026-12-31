@@ -28,7 +28,7 @@ import type { FaceProps } from "../screens/pane.tsx";
 import { subscribeSettings, touch } from "../settings.ts";
 import { carry, fitting } from "../upload.ts";
 import { afresh, whole } from "../whole.ts";
-import { type Use, used } from "../used.ts";
+import { pressed, shows, type Use, use, usedIn } from "../used.ts";
 import { brought, useViewEnds } from "../view.ts";
 import { APP, fetch } from "../way.ts";
 import { t } from "./words.ts";
@@ -160,13 +160,13 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
     <a className={`${SMALL} ${STRONG} grid place-items-center`} href={linkTo(pc, id, "")} data-replace>{t.backToChat}</a>
     <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => outbox.forget(opened.request)}>{t.dismiss}</button></Said>}
     {unheard?.what.kind === "message" && <Said><span className="min-w-0 flex-1 truncate">{t.startedWith(unheard.what.text)}</span>
-      <button type="button" className={`${SMALL} ${STRONG}`} onMouseDown={(event) => event.preventDefault()} onClick={() => void copyTold((unheard.what as { text: string }).text, "text")}>{t.copyWords}</button>
+      <button type="button" {...use("terminal_copy")} className={`${SMALL} ${STRONG}`} onMouseDown={(event) => event.preventDefault()} onClick={() => void copyTold((unheard.what as { text: string }).text, "text")}>{t.copyWords}</button>
       <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => outbox.forget(unheard.request)}>{t.dismiss}</button></Said>}
     {handed && handed.at !== past && <Said><span className="min-w-0 flex-1 [overflow-wrap:anywhere] in-data-notice:line-clamp-2 in-data-notice:text-xs">“{handed.reason}”{handed.waits ? ` ${t.afterThat}` : !handed.href && !pc.watch && ` ${t.atComputer}`}</span>
-      {handed.href && !handed.waits && <a className={`${SMALL} ${STRONG} grid place-items-center`} href={handed.href}>{t.showIt}</a>}
+      {handed.href && !handed.waits && <a {...use("chat_show_page")} className={`${SMALL} ${STRONG} grid place-items-center`} href={handed.href}>{t.showIt}</a>}
       <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => setPast(handed.at)}>{t.dismiss}</button></Said>}</>;
   return (
-    <section className="terminal relative flex min-h-0 flex-1 flex-col px-safe-0" style={{ background: colorsNow().background }}>
+    <section {...shows("terminal")} className="terminal relative flex min-h-0 flex-1 flex-col px-safe-0" style={{ background: colorsNow().background }}>
       <div ref={room} data-finding={(finding > 0 && !keys) || undefined} className="pane-canvas group/canvas relative min-h-0 flex-1 overflow-hidden"><div className="pane-frame h-full"><div ref={host} className="pane-terminal h-full" /></div>
         {box && <Over box={box} at={noticeAt && covered ? null : noticeAt} quote={quote} again={() => anew(round + 1)} trouble={{ why: (at.connection !== "connecting" && why) || problem, at }}>{notices}</Over>}{!keys && bar}{box && offer && <Offers box={box} offer={offer} find={finds ? search : null} front={front} />}</div>
       <div className={`relative flex-none ${keys && bar ? "min-h-13" : ""}`}><Under box={box} at={`${address}/v1/panes/${encodeURIComponent(id)}`} pc={machine} drafts={drafts} draftKey={draftKey} room={room} keys={keys} front={front} finding={finding > 0} quote={quote} tellsPastes={keeps || pane.agent !== null} />{keys && bar}</div>
@@ -197,9 +197,9 @@ function Offers({ box, offer, find, front }: { box: TerminalBox; offer: NonNulla
   const [{ foreign, theirs, asked, wraps }, { types }] = useBox(box);
   useEffect(() => {
     offer([
-      ...find ? [{ id: "find", icon: Search, label: t.findInTerminal, keys: front ? written("find") : undefined, act: find }] : [],
-      ...touch && types && !theirs && (foreign || asked) ? [{ id: "size", ...asked ? { icon: Minimize2, label: t.ownSize, act: () => box.ownSize() } : { icon: Maximize2, label: t.fitHere, hint: t.forAll, act: () => box.fitHere() } }] : [],
-      ...touch && foreign ? [{ id: "wraps", icon: wraps ? MoveHorizontal : WrapText, label: wraps ? t.ownWidth : t.wraps, act: () => box.wrap(!wraps) }] : [],
+      ...find ? [{ id: "find", icon: Search, label: t.findInTerminal, uses: "terminal_find" as const, keys: front ? written("find") : undefined, act: find }] : [],
+      ...touch && types && !theirs && (foreign || asked) ? [{ id: "size", uses: "terminal_fit" as const, ...asked ? { icon: Minimize2, label: t.ownSize, act: () => box.ownSize() } : { icon: Maximize2, label: t.fitHere, hint: t.forAll, act: () => box.fitHere() } }] : [],
+      ...touch && foreign ? [{ id: "wraps", uses: "terminal_wrap" as const, icon: wraps ? MoveHorizontal : WrapText, label: wraps ? t.ownWidth : t.wraps, act: () => box.wrap(!wraps) }] : [],
     ]);
     return () => offer([]);
   }, [box, offer, find, front, foreign, theirs, asked, wraps, types]);
@@ -216,14 +216,14 @@ function Over({ box, at, quote, again, trouble, children }: { box: TerminalBox; 
   const [shown, line] = useBox(box);
   const { above, foreign, theirs, asked, copy, note, marked } = shown;
   return <>
-    <Notices {...{ box, line, shown, again, trouble, at }} notes={children}>{copy !== null && <Said><span className="min-w-0 flex-1 truncate">{copy.all ?? t.wantsCopy}</span><button type="button" className={`${SMALL} bg-hover`} onClick={() => void box.copy(copy.text)}>{copy.all ? t.copyAll : t.copy}</button><button type="button" className={`${SMALL} text-dim`} onClick={() => box.uncopied()}>{t.dismiss}</button></Said>}
-      {marked && quote && <button type="button" className="pointer-events-auto flex min-h-8.5 items-center gap-2 self-center rounded-lg border border-hair-strong bg-raised px-3 text-sm font-medium text-strong shadow-card" onMouseDown={(event) => event.preventDefault()} onClick={() => quote(marked)}><Quote size={16} />{t.quote}</button>}</Notices>
+    <Notices {...{ box, line, shown, again, trouble, at }} notes={children}>{copy !== null && <Said><span className="min-w-0 flex-1 truncate">{copy.all ?? t.wantsCopy}</span><button type="button" {...use("terminal_copy")} className={`${SMALL} bg-hover`} onClick={() => void box.copy(copy.text)}>{copy.all ? t.copyAll : t.copy}</button><button type="button" className={`${SMALL} text-dim`} onClick={() => box.uncopied()}>{t.dismiss}</button></Said>}
+      {marked && quote && <button type="button" {...use("terminal_quote")} className="pointer-events-auto flex min-h-8.5 items-center gap-2 self-center rounded-lg border border-hair-strong bg-raised px-3 text-sm font-medium text-strong shadow-card" onMouseDown={(event) => event.preventDefault()} onClick={() => quote(marked)}><Quote size={16} />{t.quote}</button>}</Notices>
     {note !== null && <p className="pointer-events-none absolute inset-x-0 bottom-3 z-10 mx-auto w-max max-w-[90%] rounded-2xl border border-hair-strong bg-raised px-3 py-1.5 text-center text-sm shadow-card [overflow-wrap:anywhere]" role="status">{note}</p>}
-    {above && <button type="button" className={ROUND} aria-label={t.toEnd} title={t.toEnd} onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
+    {above && <button type="button" {...use("terminal_to_end")} className={ROUND} aria-label={t.toEnd} title={t.toEnd} onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
       // a glide that a finger stops takes the click with it in Chromium. One from a keyboard has none of the pointer's.
       // The button goes at once: the click of a finger would come to what stands under it
-      onPointerUp={({ pointerType }) => { if (pointerType !== "touch") box.toEnd(); }} onTouchEnd={(event) => { event.preventDefault(); box.toEnd(); }} onClick={({ detail }) => { if (detail === 0) box.toEnd(); }}><ArrowDown size={18} /></button>}
-    {!touch && line.types && !theirs && !above && (foreign || asked) && <button type="button" className={ROUND} aria-label={asked ? t.ownSize : t.fitHere} title={asked ? t.ownSize : t.fitHere} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (asked) box.ownSize(); else box.fitHere(); }}>
+      onPointerUp={({ pointerType }) => { if (pointerType !== "touch") box.toEnd(); }} onTouchEnd={(event) => { event.preventDefault(); pressed(event.currentTarget); box.toEnd(); }} onClick={({ detail }) => { if (detail === 0) box.toEnd(); }}><ArrowDown size={18} /></button>}
+    {!touch && line.types && !theirs && !above && (foreign || asked) && <button type="button" {...use("terminal_fit")} className={ROUND} aria-label={asked ? t.ownSize : t.fitHere} title={asked ? t.ownSize : t.fitHere} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (asked) box.ownSize(); else box.fitHere(); }}>
       {asked ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>}
   </>;
 }
@@ -256,7 +256,7 @@ function Notices({ at, notes, children, ...given }: Parameters<typeof said>[0] &
 /** `short`: for a head, in the height of its buttons: what is wrong, what was typed under that, and what to do. */
 function said({ box, line: { state, since, problem, held, secret, unsure, caught, confirming }, shown: { ready, broken, question }, again, trouble: { why, at } }: { box: TerminalBox; line: Line; shown: Shown; again: () => void; trouble: ReturnType<typeof troubleAt> }, stood: boolean, short = false): ReactNode {
   const words = (text: string): ReactNode => <code className="min-w-0 flex-1 basis-40 truncate rounded-sm bg-code-word px-1.5 py-0.5 text-xs">{text}</code>;
-  const button = (label: string, act: () => void, strong = false): ReactNode => <button type="button" className={`${SMALL} ${strong ? STRONG : "text-dim"}`} onMouseDown={(event) => event.preventDefault()} onClick={act}>{label}</button>;
+  const button = (label: string, act: () => void, strong = false): ReactNode => <button type="button" {...use(label === t.openAgain ? "trouble_again" : "terminal_unsent")} className={`${SMALL} ${strong ? STRONG : "text-dim"}`} onMouseDown={(event) => event.preventDefault()} onClick={act}>{label}</button>;
   const brief = (text: string, typed: string | null, acts?: ReactNode): ReactNode => <Said><span className="min-w-0 flex-1 text-xs/4"><span className={typed === null ? "line-clamp-2" : "block truncate"}>{text}</span>{typed !== null && <code className="block truncate text-dim">{typed}</code>}</span>{acts}</Said>;
   if (broken) return short ? brief(t.notDrawn, null, button(t.openAgain, again, true)) : <Said><span className="min-w-0 flex-1">{t.notDrawn}</span>{button(t.openAgain, again, true)}</Said>;
   if (state === "opening" || state === "lost" || (state === "live" && (!ready || problem !== null))) {
@@ -426,7 +426,7 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
     else box?.note(t.nothingCopied);
   };
   /** Of a pane of this PC. */
-  const count = (name: Use): void => { if (!room.current!.closest("[data-away]")) used(name); };
+  const count = (name: Use): void => usedIn(room.current!, name);
   useEffect(() => { if (box) box.pastes = () => { if (!types) return; count("terminal_double_tap_paste"); void paste(); }; });
   /** It was opened for one line that was asked for, and goes with that. */
   const once = useRef(line && !settings.line);
@@ -507,7 +507,7 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
     {box && shown.marks?.at && createPortal(<Marks box={box} marks={shown.marks} room={room} into={types ? { answer: t.password, line: t.inputLine, screen: t.terminal }[where] : null} paste={() => void paste()} quote={quote} read={() => setPlain(box.view.plain())} />, room.current!)}
     {box && plain !== null && createPortal(<PlainText text={plain} box={box} close={() => setPlain(null)} />, room.current!.parentElement!)}
     {!types && <p className="border-t border-hair bg-panel px-safe-3 py-2 max-wide:pb-[max(.5rem,env(safe-area-inset-bottom,0px))] text-center text-sm text-dim">{t.onlyWatches}</p>}
-    {types && hidden !== null && <div className="relative"><HiddenLine field={answer} question={hidden} send={over || state !== "live" || !caught ? null : (text) => { if (!box.view.asks()) return; box.view.send(text); count("terminal_password_field"); }} cancel={() => { if (box?.view.asks()) box.press("ctrl-c", NO_MODIFIER_LATCH.held); }} /></div>}
+    {types && hidden !== null && <div className="relative"><HiddenLine field={answer} question={hidden} send={over || state !== "live" || !caught ? null : (text) => { if (!box.view.asks()) return; box.view.send(text); }} cancel={() => { if (box?.view.asks()) box.press("ctrl-c", NO_MODIFIER_LATCH.held); }} /></div>}
     {types && open && <InputLine line={typed} drafts={drafts} draftKey={draftKey} send={over ? null : send} folded={folds ? { open: unfolded, turn: () => unfold(!unfolded) } : null} />}
     {types && bar && (box ? <KeyBar box={box} shown={shown} pc={pc} does={{
       line: open, answer: hidden === null ? null : () => answer.current!.form!.requestSubmit(), toWrite, paste: () => void paste(), attach: () => picker.current!.click(),

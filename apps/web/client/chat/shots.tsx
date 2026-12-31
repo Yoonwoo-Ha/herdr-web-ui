@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import type { Attached } from "../outbox.ts";
 import { isHeic, photo } from "../photo.ts";
+import { use } from "../used.ts";
 import { address, download } from "../way.ts";
 import { BoxAddress } from "./linked.tsx";
 import { Live } from "./markdown.tsx";
@@ -79,7 +80,7 @@ export function Shot({ url, label, look, room = "", sign, early, among, whole = 
   // the file may be another one by now, which stands further down: this one is as large as it came
   const size = drawn?.url === url ? drawn.size : sizes.get(url), style = whole && size ? roomOf(size) : undefined;
   return <>
-    <button ref={place} type="button" aria-label={label || more.picture} aria-busy={!src} className={`${room} relative max-w-full min-w-11 cursor-zoom-in overflow-hidden rounded-md border border-hair-strong bg-raised align-top hover:border-line-strong`}
+    <button ref={place} type="button" {...use("picture_open")} aria-label={label || more.picture} aria-busy={!src} className={`${room} relative max-w-full min-w-11 cursor-zoom-in overflow-hidden rounded-md border border-hair-strong bg-raised align-top hover:border-line-strong`}
       onClick={() => { if (among) among.open(); else setAlone(true); }}>
       {(src || style) && <img loading={first ? "eager" : "lazy"} decoding={first ? "sync" : "auto"} src={src ?? NOTHING} alt="" draggable={false} className={look} style={style} onError={() => { if (here) setOver(true); else setBroken(url); }}
         onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => { if (!whole || !src) return; const size = [naturalWidth, naturalHeight] as const; if (!isHere(url)) sizes.set(url, size); setDrawn({ url, size }); }} />}{sign}
@@ -109,7 +110,7 @@ export function Shots({ urls, names, paths, numbers = [], opens }: { urls: reado
     const n = numbers[i], label = !names ? more.pictureOf(i + 1, urls.length) : n !== undefined ? `${t.image(n)}: ${names[i]!}` : names[i]!, file = paths && address(paths[i]!, true);
     return <Shot key={i} url={url} label={label} room={room} among={{ isOpen: open === i, open: () => setOpen(i), tell: (now) => tell(i, now) }} early={paths && [...lately].findLast(([, { path }]) => path === paths[i])?.[0]} look={several ? `size-full object-cover ${names ? "" : "object-top"}` : "h-35.5 w-auto min-w-11 max-w-full object-cover object-top"}
       sign={n !== undefined && <b className="absolute bottom-1 left-1 rounded-sm bg-raised px-1.5 text-xs font-medium text-strong">{t.image(n)}</b>}>
-      <span className={`flex max-w-full items-end self-end ${room}`}>{file ? <a className={`${NAME} hover:text-strong hover:underline touch:py-3`} href={file} title={paths![i]}>{label}</a> : <span className={NAME}>{label}</span>}</span>
+      <span className={`flex max-w-full items-end self-end ${room}`}>{file ? <a {...use("picture_open")} className={`${NAME} hover:text-strong hover:underline touch:py-3`} href={file} title={paths![i]}>{label}</a> : <span className={NAME}>{label}</span>}</span>
     </Shot>;
   })}{shown && <Large id={open!} of={shown} lost={lost} {...there.length > 1 && { nearby: { n: at + 1, all: there.length, go: (by: number) => setOpen(there[(at + by + there.length) % there.length]!), beside: (by: number) => { const i = there[at + by], one = i === undefined ? undefined : drawn.get(i); return one && { key: i!, src: one.src, name: one.label }; } } }} close={() => setOpen(null)} />}</>;
 }

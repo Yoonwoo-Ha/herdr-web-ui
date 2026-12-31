@@ -6,6 +6,7 @@ import { KEY_ICONS } from "./settings-parts.tsx";
 import { settingsVersion, subscribeSettings } from "./settings.ts";
 import { KeysRow } from "./terminal/keys-row.tsx";
 import { barLook, barNow, barStyle, colorsNow, keepBar, keepBarStyle, keyLook, terminalSettings } from "./terminal/settings.ts";
+import { use } from "./used.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
 const ARROWS: Readonly<Record<string, LucideIcon>> = { ArrowUp: ChevronUp, ArrowDown: ChevronDown, ArrowLeft: ChevronLeft, ArrowRight: ChevronRight };
@@ -168,22 +169,22 @@ export function KeyBarEditor({ w, children }: { w: SettingsWords; children?: Rea
   };
   const chip = (item: KeyBarItem, own = false) => {
     const id = keyBarItemId(item), name = nameOf(item, k.names), used = onBar.has(id);
-    return <button type="button" key={id} data-chip={id} aria-pressed={used} aria-label={name} aria-disabled={!used && full || undefined} title={name} onClick={() => { if (used) apply({ type: "remove", id }); else place(item, items.length); }}
+    return <button type="button" key={id} {...use("keybar_turn")} data-chip={id} aria-pressed={used} aria-label={name} aria-disabled={!used && full || undefined} title={name} onClick={() => { if (used) apply({ type: "remove", id }); else place(item, items.length); }}
       className={`${CHIP} cursor-grab border-hair text-text ${ON} aria-disabled:cursor-default aria-disabled:text-dim not-aria-pressed:not-aria-disabled:hover:bg-hover ${own ? "rounded-e-none" : ""} ${drag?.id === id ? "opacity-35" : ""}`}><Face item={item} name={name} /></button>;
   };
   // one that has nothing to do stays a button: a disabled one drops the keyboard's place
-  const tool = (label: string, Icon: LucideIcon, off: boolean, act: () => void, ref?: Ref<HTMLButtonElement>) => <button type="button" ref={ref} aria-label={label} title={label} aria-disabled={off || undefined} onClick={() => { if (!off) act(); }} className="grid size-11 flex-none place-items-center rounded-md text-text hover:bg-hover aria-disabled:cursor-default aria-disabled:text-dim aria-disabled:opacity-45 aria-disabled:hover:bg-transparent"><Icon size={18} aria-hidden="true" /></button>;
+  const tool = (label: string, Icon: LucideIcon, off: boolean, act: () => void, ref?: Ref<HTMLButtonElement>) => <button type="button" ref={ref} {...use("keybar_edit")} aria-label={label} title={label} aria-disabled={off || undefined} onClick={() => { if (!off) act(); }} className="grid size-11 flex-none place-items-center rounded-md text-text hover:bg-hover aria-disabled:cursor-default aria-disabled:text-dim aria-disabled:opacity-45 aria-disabled:hover:bg-transparent"><Icon size={18} aria-hidden="true" /></button>;
   const name = chosen ? nameOf(chosen, k.names) : "", wide = "w-full min-[481px]:w-97.5";
   return <div ref={root} className="flex h-full min-h-0 flex-col data-dragging:cursor-grabbing">
     <div className="flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4 *:mx-auto *:w-full *:max-w-168 *:flex-none min-[641px]:*:px-4 [@media(max-height:480px)]:py-2">
       <Group title={k.basic}>{KEY_PALETTE_BASIC.map((item) => chip(item))}</Group>
       <Group title={k.functions}>{KEY_PALETTE_FUNCTION.map((item) => chip(item))}</Group>
       <Group title={k.mine}>
-        {mine.map((item) => { const id = keyBarItemId(item), forget = k.forget(nameOf(item, k.names)); return <span key={id} className="inline-flex">{chip(item, true)}<button type="button" aria-label={forget} title={forget} onClick={() => apply({ type: "forget", id })} className="relative grid h-9 w-8.5 place-items-center rounded-e-sm border border-l-0 border-line bg-panel text-dim before:absolute before:-inset-y-1 before:inset-x-0 hover:bg-hover hover:text-strong"><X size={14} aria-hidden="true" /></button></span>; })}
-        <button type="button" aria-expanded={making} aria-disabled={!room && !making || undefined} onClick={() => { if (room || making) setMaking(!making); else setSaid({ text: k.fullMineNew }); }} className={`${CHIP} border-dashed border-line font-sans! text-dim hover:bg-hover aria-expanded:text-strong`}><Plus size={18} aria-hidden="true" />{k.newKey}</button>
+        {mine.map((item) => { const id = keyBarItemId(item), forget = k.forget(nameOf(item, k.names)); return <span key={id} className="inline-flex">{chip(item, true)}<button type="button" {...use("keybar_forget")} aria-label={forget} title={forget} onClick={() => apply({ type: "forget", id })} className="relative grid h-9 w-8.5 place-items-center rounded-e-sm border border-l-0 border-line bg-panel text-dim before:absolute before:-inset-y-1 before:inset-x-0 hover:bg-hover hover:text-strong"><X size={14} aria-hidden="true" /></button></span>; })}
+        <button type="button" {...use("keybar_new")} aria-expanded={making} aria-disabled={!room && !making || undefined} onClick={() => { if (room || making) setMaking(!making); else setSaid({ text: k.fullMineNew }); }} className={`${CHIP} border-dashed border-line font-sans! text-dim hover:bg-hover aria-expanded:text-strong`}><Plus size={18} aria-hidden="true" />{k.newKey}</button>
       </Group>
       {making && <NewKey k={k} taken={new Set([...onBar, ...mine.map(keyBarItemId)])} add={(item) => { if (!room) setSaid({ text: k.fullMineNew }); else if (place(item, items.length)) setMaking(false); }} />}
-      {layout === "custom" && <Group title={w.terminal.barStyle}>{KEY_BAR_CUSTOM_STYLES.map((style) => <button key={style} type="button" aria-pressed={barStyle() === style} onClick={() => keepBarStyle(style)} className={`${CHIP} gap-2! border-hair px-3! font-sans! text-text ${ON} not-aria-pressed:hover:bg-hover`}>
+      {layout === "custom" && <Group title={w.terminal.barStyle}>{KEY_BAR_CUSTOM_STYLES.map((style) => <button key={style} type="button" {...use("keybar_style")} aria-pressed={barStyle() === style} onClick={() => keepBarStyle(style)} className={`${CHIP} gap-2! border-hair px-3! font-sans! text-text ${ON} not-aria-pressed:hover:bg-hover`}>
         <span aria-hidden="true" className={`inline-flex h-3 w-8 gap-px border border-current p-px *:flex-1 *:bg-current *:opacity-45 ${style === "lean" ? "rounded-full *:rounded-full" : "border-x-0"}`}><i /><i /><i /></span>{style === "lean" ? w.terminal.lean : w.terminal.basic}</button>)}</Group>}
       {children}
     </div>
@@ -202,7 +203,7 @@ export function KeyBarEditor({ w, children }: { w: SettingsWords; children?: Rea
         <div ref={shell} className={`${barLook(floats)} ${floats ? "mb-2" : "pb-1.5"}`}>
           <button type="button" tabIndex={-1} aria-label={k.names["keyboard"]} onClick={() => setSaid({ text: k.pinned })} className={`${KEY} text-text ${keyLook(floats)}`}><Keyboard size={18} aria-hidden="true" /></button>
           <KeysRow at={row} floats={floats} count={items.length}>
-            {items.map((item, i) => { const id = keyBarItemId(item); return <button key={id} type="button" data-key={id} data-picked={id === picked ? "" : undefined} aria-label={nameOf(item, k.names)} tabIndex={(chosen ? at : 0) === i ? 0 : -1}
+            {items.map((item, i) => { const id = keyBarItemId(item); return <button key={id} type="button" {...use("keybar_pick")} data-key={id} data-picked={id === picked ? "" : undefined} aria-label={nameOf(item, k.names)} tabIndex={(chosen ? at : 0) === i ? 0 : -1}
               // the press of a mouse that only pulls the row along chooses nothing
               onMouseDown={(event) => event.preventDefault()} onClick={({ currentTarget }) => { currentTarget.focus(); setPicked(id); setSaid(null); }} onFocus={() => { if (!carried.current) setPicked(id); }} onKeyDown={(event) => walk(event, id)}
               className={`${KEY} cursor-grab! text-text ${keyLook(floats)} ${floats ? "data-picked:ring-1 data-picked:ring-accent data-picked:ring-inset" : "data-picked:border-accent"} data-picked:bg-accent-soft data-picked:text-strong in-data-dragging:cursor-grabbing! in-data-dragging:transition-transform motion-reduce:transition-none [&.is-lifted]:opacity-0`}><Face item={item} /></button>; })}

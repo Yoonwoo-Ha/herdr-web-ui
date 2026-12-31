@@ -1,8 +1,8 @@
 ### Changed
-- The anonymous usage counts now also say which settings people change and whether they keep them:
-  for phones and computers apart, each changed setting is told as tried, given up, new or kept, with
-  the choice itself only where it is one of a few fixed words, such as a theme's name. No text you
-  typed goes along, nor when you changed a setting. How often some optional controls are used is
-  counted with the other buttons. The line under the header says so again before any of it is
-  counted, the whole message is under **Settings → About → Anonymous usage counts → What is sent**,
-  and the same switch, `OVIS_TELEMETRY=0` and `DO_NOT_TRACK=1` turn it off.
+- The anonymous usage counts now say what is used of Ovis and what is not, so that what nobody needs can go: how
+  often nearly every button, menu entry, field and shortcut is used and which of them were there to be seen, for phones
+  and computers apart; which settings people change, and whether they keep them; and what agents and programs do
+  without the app open, such as SDK and MCP calls and tasks between agents. Each is a fixed name with a range, such as
+  3-9 times a day: never what you typed, a name, a path, an address or a time, and nothing of another PC's panes. Ovis
+  says so again before any of it is counted. The whole message is under **Settings → About → Send anonymous usage counts →
+  What is sent**, and the same switch, `OVIS_TELEMETRY=0` and `DO_NOT_TRACK=1` turn it off.

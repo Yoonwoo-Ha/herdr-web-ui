@@ -2,7 +2,7 @@ import { ArrowUp, Ellipsis, LockKeyhole, TextCursorInput } from "lucide-react";
 import { type Ref, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { looksLikeKey } from "../../../../packages/terminal/index.ts";
 import type { Drafts } from "../drafts.ts";
-import { shows } from "../used.ts";
+import { use, type Use, usedIn } from "../used.ts";
 import { t } from "./words.ts";
 import { keepKeyboard, useKeyboardHeld, useKeyboardUp } from "./keyboard.ts";
 
@@ -80,6 +80,8 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
     const line = (event: InputEvent): void => {
       if (shift || (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph")) return;
       event.preventDefault();
+      // the button is another way to it
+      usedIn(box, "terminal_send_line");
       now.current(false);
     };
     box.addEventListener("keydown", key);
@@ -92,7 +94,7 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
   }, []);
   return (
     <form className={`flex flex-none items-end gap-1 border-t border-hair bg-panel px-safe-2 py-1.5 ${folded && !folded.open && !up ? "max-wide:pb-[max(.375rem,env(safe-area-inset-bottom,0px))]" : ""}`} onSubmit={(event) => { event.preventDefault(); submit(false); }}>
-      {folded && <button type="button" className={SEND} aria-label={t.terminalKeys} title={t.terminalKeys} aria-pressed={folded.open} onPointerDown={(event) => { event.preventDefault(); keepKeyboard(event.pointerId); }} onMouseDown={(event) => event.preventDefault()} onClick={folded.turn}><i className={`grid size-8 place-items-center rounded-full ${folded.open ? "bg-accent-soft text-strong" : "text-dim"}`}><Ellipsis size={18} /></i></button>}
+      {folded && <button type="button" {...use("terminal_fold_bar")} className={SEND} aria-label={t.terminalKeys} title={t.terminalKeys} aria-pressed={folded.open} onPointerDown={(event) => { event.preventDefault(); keepKeyboard(event.pointerId); }} onMouseDown={(event) => event.preventDefault()} onClick={folded.turn}><i className={`grid size-8 place-items-center rounded-full ${folded.open ? "bg-accent-soft text-strong" : "text-dim"}`}><Ellipsis size={18} /></i></button>}
       {/* it has the room of one line and grows over the terminal's last rows: with less room every line of it would give the program another size */}
       <div className="relative h-11 min-w-0 flex-1"><textarea ref={field} rows={1} inputMode={held ? "none" : undefined} className={`${FIELD} absolute inset-x-0 bottom-0 z-1 max-h-28 w-full resize-none [field-sizing:content]`} placeholder={t.typeLine} aria-label={t.inputLine} enterKeyHint="send" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
         onInput={({ currentTarget }) => keep(currentTarget.value)} onCompositionStart={() => { composing.current = true; }}
@@ -107,14 +109,14 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
           waits.current = setTimeout(() => { waits.current = undefined; if (field.current!.value) now.current(); });
         }} /></div>
       {/* only where something is written: with an empty line there is but Enter */}
-      <button type="button" className={`${SEND} text-dim active:text-strong disabled:opacity-40 [form:has(textarea:placeholder-shown)_&]:hidden`} aria-label={t.insertLine} title={t.insertLine} disabled={!send} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(true)}><TextCursorInput size={18} /></button>
-      <Send off={!send} />
+      <button type="button" {...use("terminal_insert_line")} className={`${SEND} text-dim active:text-strong disabled:opacity-40 [form:has(textarea:placeholder-shown)_&]:hidden`} aria-label={t.insertLine} title={t.insertLine} disabled={!send} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(true)}><TextCursorInput size={18} /></button>
+      <Send off={!send} uses="terminal_send_line" />
     </form>
   );
 }
 
-const Send = ({ off }: { off: boolean }) =>
-  <button type="submit" className={`${SEND} disabled:opacity-40`} aria-label={t.send} disabled={off} onMouseDown={(event) => event.preventDefault()}><i className={FACE}><ArrowUp size={16} /></i></button>;
+const Send = ({ off, uses }: { off: boolean; uses: Use }) =>
+  <button type="submit" {...use(uses)} className={`${SEND} disabled:opacity-40`} aria-label={t.send} disabled={off} onMouseDown={(event) => event.preventDefault()}><i className={FACE}><ArrowUp size={16} /></i></button>;
 
 /**
  * The answer to `question`, which the terminal does not show. It goes to the terminal alone, and nothing here keeps it. It
@@ -139,12 +141,12 @@ export function HiddenLine({ field, question, send, cancel }: { field: RefObject
     send(value);
   };
   return (
-    <form {...shows("terminal_password_field")} className="absolute inset-x-0 bottom-0 z-10 border-t border-hair bg-panel px-safe-2 pt-2 pb-1.5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+    <form className="absolute inset-x-0 bottom-0 z-10 border-t border-hair bg-panel px-safe-2 pt-2 pb-1.5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <p className="flex items-center gap-2 px-2 pb-1.5 text-sm"><LockKeyhole size={14} className="flex-none text-dim" /><span className="min-w-0 truncate">{question}</span><small className="ml-auto flex-none text-xs text-dim">{t.neverKept}</small></p>
       <div className="flex items-center gap-1">
         <input ref={field} type="password" className={FIELD} aria-label={t.password} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={4096} />
         <button type="button" className="min-h-11 flex-none rounded-md px-2.5 text-sm font-medium text-dim active:text-strong disabled:opacity-40" disabled={!send || gone} onMouseDown={(event) => event.preventDefault()} onClick={() => { field.current!.value = ""; setGone(true); cancel(); }}>{t.cancel}</button>
-        <Send off={!send} />
+        <Send off={!send} uses="terminal_password_field" />
       </div>
     </form>
   );

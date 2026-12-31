@@ -28,7 +28,7 @@ export function stand(standing: Standing, choices: readonly Choice[]): readonly 
   for (const [key, choice] of all) { if (!standing.rows.has(key)) standing.late.add(key); standing.rows.set(key, choice); }
   const { rows, late } = standing, [first] = late;
   return [...rows].map(([id, last]) => {
-    const { part, ...choice } = all.get(id) ?? { icon: last.icon, label: last.label, off: true, ...last.hint !== undefined && { hint: last.hint }, ...last.sign !== undefined && { sign: last.sign }, ...last.part !== undefined && { part: last.part } };
+    const { part, ...choice } = all.get(id) ?? { icon: last.icon, label: last.label, uses: null, off: true, ...last.hint !== undefined && { hint: last.hint }, ...last.sign !== undefined && { sign: last.sign }, ...last.part !== undefined && { part: last.part } };
     // those that came make one part of their own, whatever they belong to
     return { ...choice, id, ...id === first ? { part: "" } : !late.has(id) && part !== undefined && { part } };
   });

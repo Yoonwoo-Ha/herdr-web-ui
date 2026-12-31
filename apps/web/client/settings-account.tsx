@@ -6,6 +6,7 @@ import { ProviderIcon } from "./provider-icon.tsx";
 import { PROVIDERS, w } from "./settings-account-words.ts";
 import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Found, Row } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
+import { use } from "./used.ts";
 import { type Account, type AccountDevice, accountPage, type AccountPc, type AccountRefusal, type SignedIn, type SignInWaysNow } from "./way.ts";
 import { since } from "./times.ts";
 import { whileSeen } from "./while-seen.ts";
@@ -42,12 +43,12 @@ export function SignInWays({ of, done }: { of: Account; done: () => void }) {
     <p>{w.signingIn}</p>
     {step.code && <p>{w.code} <output className="font-mono font-semibold tracking-widest text-strong select-all">{step.code}</output></p>}
     <div className="flex flex-wrap gap-2">
-      {step.page && <a className={BTN_PRIMARY} href={step.page} target="_blank" rel="noopener noreferrer">{w.open}</a>}
+      {step.page && <a {...use("account_sign_in")} className={BTN_PRIMARY} href={step.page} target="_blank" rel="noopener noreferrer">{w.open}</a>}
       <button type="button" className={BTN} onClick={() => { under.current?.abort(); setStep(null); }}>{t.cancel}</button>
     </div>
   </div>;
   return <div className="flex flex-col gap-2 px-4 py-3">
-    <div className="grid w-full max-w-100 grid-cols-2 gap-2 rounded-xl bg-well p-2.5 shadow-sunk">{of.ways.map((way, i) => <button key={way} type="button" className={`${BTN} min-h-11! ${i === 0 || (i === of.ways.length - 1 && i % 2 === 1) ? "col-span-2" : ""}`} aria-label={PROVIDERS[way] ? w.with(PROVIDERS[way]) : w.signIn} onClick={() => begin(way)}><ProviderIcon of={way} />{PROVIDERS[way] ?? w.signIn}</button>)}</div>
+    <div className="grid w-full max-w-100 grid-cols-2 gap-2 rounded-xl bg-well p-2.5 shadow-sunk">{of.ways.map((way, i) => <button key={way} type="button" {...use("account_sign_in")} className={`${BTN} min-h-11! ${i === 0 || (i === of.ways.length - 1 && i % 2 === 1) ? "col-span-2" : ""}`} aria-label={PROVIDERS[way] ? w.with(PROVIDERS[way]) : w.signIn} onClick={() => begin(way)}><ProviderIcon of={way} />{PROVIDERS[way] ?? w.signIn}</button>)}</div>
     {said && <p role="alert" className="text-xs text-blocked">{said}</p>}
   </div>;
 }
@@ -149,19 +150,19 @@ export function AccountCard({ inAccount, changed: onChange, load = accountPage, 
     if (came !== "done" && (by.current === was || by.current === null)) setWhy(came);
     void look();
   };
-  const taken = ({ id, name, remove }: { id: string; name: string; remove?: () => Promise<AccountRefusal | null> }, text: string): ReactNode => remove && <button key={id} type="button" className={BTN_DANGER} aria-label={w.removeOne(name)} onClick={() => setAsks({ title: w.removeTitle(name), text, yes: w.remove, act: remove })}>{w.remove}</button>;
+  const taken = ({ id, name, remove }: { id: string; name: string; remove?: () => Promise<AccountRefusal | null> }, text: string): ReactNode => remove && <button key={id} type="button" {...use("account_remove")} className={BTN_DANGER} aria-label={w.removeOne(name)} onClick={() => setAsks({ title: w.removeTitle(name), text, yes: w.remove, act: remove })}>{w.remove}</button>;
   const again = why === "old_sign_in" || why === "other_sign_in" || why === "signed_out" || why === "expired" || wanted;
   if (of === undefined) return <Card title={w.title}><Row label={w.title} note={w.loading} /></Card>;
   if (of === null) return <Card title={w.title}>{children}{inAccount && <Row label={w.isIn(inAccount.slice(0, 12))} />}<Row label={w.title} note={w.none} /></Card>;
   return <>
     <Card title={w.title}>
       {children}
-      {who ? <Row label={w.signedIn(PROVIDERS[who.provider] ?? who.provider)} note={w.id(who.account.slice(0, 12))}><button type="button" className={BTN} onClick={() => setAsks({ title: w.signOutTitle, text: w.signOutText, yes: w.signOut, act: async () => { await who.signOut(); return null; } })}>{w.signOut}</button></Row>
+      {who ? <Row label={w.signedIn(PROVIDERS[who.provider] ?? who.provider)} note={w.id(who.account.slice(0, 12))}><button type="button" {...use("account_sign_out")} className={BTN} onClick={() => setAsks({ title: w.signOutTitle, text: w.signOutText, yes: w.signOut, act: async () => { await who.signOut(); return null; } })}>{w.signOut}</button></Row>
         : <Row label={w.title} note={w.out} />}
       {inAccount && <Row label={!who ? w.isIn(inAccount.slice(0, 12)) : inAccount === who.account ? w.mine : w.other} />}
-      {who?.addThisPc && inAccount === null && <Row label={w.addThis} note={adds !== null && adds !== "busy" ? w.waits : undefined}><button type="button" className={BTN_PRIMARY} disabled={adds !== null} onClick={() => void add()}>{adds === "busy" ? w.adding : w.add}</button></Row>}
+      {who?.addThisPc && inAccount === null && <Row label={w.addThis} note={adds !== null && adds !== "busy" ? w.waits : undefined}><button type="button" {...use("account_add_pc")} className={BTN_PRIMARY} disabled={adds !== null} onClick={() => void add()}>{adds === "busy" ? w.adding : w.add}</button></Row>}
       {said && (!who || who.as === said.was || said.other) && <p role="status" className="px-4 py-2 text-xs text-text">{who && who.as !== said.was ? said.other : said.done}</p>}
-      {why && <p role="alert" className="px-4 py-2 text-xs text-blocked">{why === "relay_off" ? w.relayOff : w.why[why]}{why === "in_use" && <> <a className="underline" href={IN_USE} target="_blank" rel="noopener noreferrer">{w.how}</a></>}</p>}
+      {why && <p role="alert" className="px-4 py-2 text-xs text-blocked">{why === "relay_off" ? w.relayOff : w.why[why]}{why === "in_use" && <> <a {...use("account_how")} className="underline" href={IN_USE} target="_blank" rel="noopener noreferrer">{w.how}</a></>}</p>}
       {(!who || again) && <SignInWays of={of} done={() => { setWhy(null); setSaid(null); wantSignIn(false); void look(); }} />}
     </Card>
     {who && (lists === "failed" ? <Card><AlertBox message={w.failed} retryLabel={w.again} onRetry={() => void look()} /></Card> : <>
@@ -177,13 +178,13 @@ export function AccountCard({ inAccount, changed: onChange, load = accountPage, 
     {who && ways && <Card title={w.ways}>
       {ways.ways.map(({ provider, remove }) => { const name = PROVIDERS[provider] ?? provider; return <Row key={provider} label={name} note={provider === who.provider ? w.thisWay : undefined}>{taken({ id: provider, name, ...remove && { remove } }, w.wayText(name))}</Row>; })}
       {ways.settles !== null && <Row label={w.settles(new Date(ways.settles).toLocaleString(language, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))} />}
-      {ways.adds === null ? <Row label={w.addAt} /> : ways.adds.length > 0 && <div className="flex flex-wrap gap-2 px-4 py-3">{ways.adds.map(({ provider, add }) => <button key={provider} type="button" className={BTN} disabled={busy} onClick={() => void addWay(add)}>{w.addWay(PROVIDERS[provider] ?? provider)}</button>)}</div>}
+      {ways.adds === null ? <Row label={w.addAt} /> : ways.adds.length > 0 && <div className="flex flex-wrap gap-2 px-4 py-3">{ways.adds.map(({ provider, add }) => <button key={provider} type="button" {...use("account_add_way")} className={BTN} disabled={busy} onClick={() => void addWay(add)}>{w.addWay(PROVIDERS[provider] ?? provider)}</button>)}</div>}
       {ways.changes.length > 0 && <Row label={w.recent} note={ways.changes.slice(0, 3).map(({ kind, provider, how, at, device }, i) => <span key={i} className="block">{[new Date(at).toLocaleDateString(language, { month: "short", day: "numeric" }), w.changes[how === "email" || how === "not_me" ? how : kind](PROVIDERS[provider] ?? provider), device === null ? null : w.unnamed(device)].filter(Boolean).join(" · ")}</span>)} />}
     </Card>}
     {who && ends && ends !== "later" && <Card>
       {ends === "elsewhere" ? <Row label={w.erase} note={w.elsewhere} /> : <Found text={[w.everywhere, w.erase]}><div className="flex flex-wrap gap-2 px-4 py-3">
-        <button type="button" className={BTN} onClick={() => setAsks({ title: w.everywhereTitle, text: w.everywhereText, yes: w.everywhere, act: ends.signOutEverywhere, done: w.everywhereDone })}>{w.everywhere}</button>
-        <button type="button" className={BTN_DANGER} onClick={() => setAsks({ title: w.eraseTitle, text: w.eraseText, yes: w.erase, act: ends.deleteAccount, done: w.eraseDone, other: w.eraseOther })}>{w.erase}</button>
+        <button type="button" {...use("account_sign_out")} className={BTN} onClick={() => setAsks({ title: w.everywhereTitle, text: w.everywhereText, yes: w.everywhere, act: ends.signOutEverywhere, done: w.everywhereDone })}>{w.everywhere}</button>
+        <button type="button" {...use("account_erase")} className={BTN_DANGER} onClick={() => setAsks({ title: w.eraseTitle, text: w.eraseText, yes: w.erase, act: ends.deleteAccount, done: w.eraseDone, other: w.eraseOther })}>{w.erase}</button>
       </div></Found>}
     </Card>}
     {asks && <Sure title={asks.title} text={asks.text} yes={asks.yes} busy={busy} act={() => void run()} onClose={() => setAsks(null)} />}

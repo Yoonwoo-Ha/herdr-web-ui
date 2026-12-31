@@ -4,6 +4,7 @@ import type { Pane, Status, Workspace } from "../../../../packages/wire/v1.ts";
 import { isTrouble, type Sent } from "../outbox.ts";
 import { StatusSign, useSigns } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
+import { use } from "../used.ts";
 import { t } from "../words.ts";
 
 /** A pane where it stands. */
@@ -20,7 +21,7 @@ export const SIGN = "grid w-4 flex-none place-items-center";
 export const BUTTON = "grid size-7 flex-none place-items-center rounded-sm hover:bg-hover touch:size-11";
 /** What a row can do, at its end for a finger, which knows nothing of resting on it, and before the signs there once a mouse or the keys are at the row (`group/row`); or over the row, at `at`, where that is `of` a menu but not around the button. */
 // it leaves the focus where one types: the menu gives it back there
-export const Asks = ({ name, of, at }: { name: string } & ({ of: string; at: string } | { of?: never; at?: never })) => <button type="button" data-asks data-menu={of} aria-haspopup="menu" aria-label={t.tabActions(name)} title={t.tabActions(name)} onMouseDown={(event) => event.preventDefault()} className={`grid flex-none place-items-center rounded-sm text-dim opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 hover:bg-hover hover:text-strong touch:opacity-100 ${of ? `absolute inset-y-0 my-auto ${at}`
+export const Asks = ({ name, of, at }: { name: string } & ({ of: string; at: string } | { of?: never; at?: never })) => <button type="button" {...use("list_menu")} data-asks data-menu={of} aria-haspopup="menu" aria-label={t.tabActions(name)} title={t.tabActions(name)} onMouseDown={(event) => event.preventDefault()} className={`grid flex-none place-items-center rounded-sm text-dim opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 hover:bg-hover hover:text-strong touch:opacity-100 ${of ? `absolute inset-y-0 my-auto ${at}`
   : "absolute h-6 w-0 overflow-hidden group-hover/row:relative group-hover/row:w-6 group-has-focus-visible/row:relative group-has-focus-visible/row:w-6 touch:relative touch:order-2 touch:-mx-2 touch:h-11 touch:w-11"}`}><Ellipsis size={16} /></button>;
 /** The lines from a row to those under it: one down along them, one across to each. */
 export const TREE = "relative before:absolute before:top-0 before:bottom-0 before:left-4 before:w-px before:bg-hair-strong first:before:-top-1.5 last:before:bottom-1/2 after:absolute after:top-1/2 after:left-4 after:h-px after:w-2.75 after:bg-hair-strong";

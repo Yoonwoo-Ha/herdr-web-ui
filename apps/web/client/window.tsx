@@ -4,6 +4,7 @@ import { type ComponentProps, type ReactNode, type RefObject, useRef } from "rea
 import { handy, useBack } from "./back.ts";
 import { matching, TOOL } from "./parts.tsx";
 import { EASE, isPulled, useSideFree, useStood } from "./sheet.tsx";
+import { useWhose } from "./used.ts";
 import { NARROW } from "./way.ts";
 import { t } from "./words.ts";
 
@@ -17,13 +18,13 @@ export function Window({ title, asks, wide = false, busy = false, finalFocus, be
   const narrow = useNarrow(), popup = useRef<HTMLDivElement>(null), leave = (): void | false => { if (busy) return false; onClose(); };
   useBack(leave, handy());
   useSideFree(narrow);
-  const { isSecond, onClickCapture } = useStood(asks !== undefined);
+  const { isSecond, onClickCapture } = useStood(asks !== undefined), whose = useWhose();
   return (
     <Drawer.Root swipeDirection="down" open onOpenChange={(open, details) => {
       // the second of two quick presses on what asks lands beside the question, which would be gone before anybody saw it
       if (!open && (details.reason === "outside-press" && isSecond() || leave() === false)) details.cancel();
     }}>
-      <Drawer.Portal>
+      <Drawer.Portal {...whose}>
         {/* Base UI leaves it out where another window is open below */}
         <Drawer.Backdrop forceRender className={`fixed inset-0 z-20 bg-scrim transition-opacity starting:opacity-0 ${EASE}`} />
         {/* a press beside a question leaves the keyboard on its no */}

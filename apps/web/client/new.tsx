@@ -35,7 +35,7 @@ import { launchOf, startsWith } from "./starts.ts";
 import { fetch, HOME, isOwn, NARROW, screenAt, SERVED } from "./way.ts";
 import { useAway } from "./why.tsx";
 import { language, t } from "./words.ts";
-import { used } from "./used.ts";
+import { awayAt, use, usedAt, usedIn } from "./used.ts";
 import { newTree, type Tree, treeFor, treeName } from "./tree-names.ts";
 import { draftOf, keepDraft, Repositories, TreeFields, Trees, treeWords } from "./worktree.tsx";
 
@@ -141,8 +141,8 @@ function Beginning({ pcs, at, outbox, open, decided, setBusy, setTitle }: Screen
   // one that is off, or whose Ovis is too old for this, is not offered, but whoever had chosen it keeps what they wrote
   const offered = may.filter((one) => one === pc || (shown.includes(one) && !isSaid(one)));
   // the only one there is needs no name, but one that stands in for a PC that is off or hidden does
-  const choice = at["workspace"] === undefined && offered.length > 0 && (!pc || may.length > 1) && <Field label={WORDS.pc}><div className="flex flex-wrap gap-2" role="group" aria-label={WORDS.pc}>
-    {offered.map((one) => <button key={one.address} type="button" aria-pressed={one === pc} className={`${CHOICE} rounded-md`} onClick={() => { chose.current = true; setAddress(one.address); keepChosen(place, { pc: one.address, tree: picked }); }}>{one.name || one.address}</button>)}
+  const choice = at["workspace"] === undefined && offered.length > 0 && (!pc || may.length > 1) && <Field label={WORDS.pc}><div data-own="" className="flex flex-wrap gap-2" role="group" aria-label={WORDS.pc}>
+    {offered.map((one) => <button key={one.address} type="button" {...use("new_pc")} aria-pressed={one === pc} className={`${CHOICE} rounded-md`} onClick={() => { chose.current = true; setAddress(one.address); keepChosen(place, { pc: one.address, tree: picked }); }}>{one.name || one.address}</button>)}
   </div></Field>;
   // nor is another one offered in its place
   if ((link || at["pc"]) && ownOf(pcs).seen !== null && !pcs.some((one) => one.address === at["pc"])) return <p className="px-5 pt-2 pb-6 text-dim" role="status">{t.noPc}</p>;
@@ -326,7 +326,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const beginAt = async (chosen: Start | undefined): Promise<void> => {
     setState({ sending: true });
     const taken = take(begun, agent), drafted = draftOf(begun), to = await toBegin(pc, git!, at, (step) => setState({ sending: true, step }));
-    if (isOwn(pc.address)) used("github_start");
+    usedAt(pc.address, "github_start");
     // some of it may be done by now
     if ("failed" in to) at.again();
     await sends(taken, drafted, "failed" in to ? to : { ...to, ...name.trim() && { name: name.trim() }, ...chosen && { start: chosen } });
@@ -342,19 +342,19 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     filled.current = about;
   }, [about, git, at.busy]);
   const source = !workspace && (git !== null || !isFar(pc)) && <div className={SEGMENTS} role="group" aria-label={gitWords.source}>
-    {([[false, gitWords.folder], [true, gitWords.git]] as const).map(([is, label]) => <button key={label} type="button" aria-pressed={(git !== null) === is} className={SEGMENT} onClick={() => { if ((git !== null) !== is) { untouched.current = false; beginsAt(is ? "" : null); } }}>{label}</button>)}
+    {([[false, gitWords.folder], [true, gitWords.git]] as const).map(([is, label]) => <button key={label} type="button" {...use("new_git")} aria-pressed={(git !== null) === is} className={SEGMENT} onClick={() => { if ((git !== null) !== is) { untouched.current = false; beginsAt(is ? "" : null); } }}>{label}</button>)}
   </div>;
 
   /** Whether it is a worktree, and which: all in one line. */
   const where = git === null && (from ?? tree) && !earlier && !decided && <div className={SEGMENTS} role="group" aria-label={treeWords.worktree}>
-    {([[null, workspace ? t.newTab : WORDS.newWorkspace], ["make", treeWords.make], ["open", treeWords.open]] as const).map(([how, label]) => <button key={label} type="button" aria-pressed={tree === how} className={SEGMENT} onClick={() => { if (tree === how) return; untouched.current = false; setPressed(true); setMeant(null); setState({}); setTree(how); }}>{label}</button>)}
+    {([[null, workspace ? t.newTab : WORDS.newWorkspace], ["make", treeWords.make], ["open", treeWords.open]] as const).map(([how, label]) => <button key={label} type="button" {...use(`new_tree_${how ?? "none"}`)} aria-pressed={tree === how} className={SEGMENT} onClick={() => { if (tree === how) return; untouched.current = false; setPressed(true); setMeant(null); setState({}); setTree(how); }}>{label}</button>)}
   </div>;
   const who = <Field label={WORDS.agent} {...one && !one.models && Object.keys(runs).length > 0 && { hint: WORDS.startsWith([runs.model, runs.effort].filter(Boolean).join(" · ")) }}>
     <AgentChoice label={WORDS.agent} plain={WORDS.onlyTerminal} waits={WORDS.lookingForAgents} agents={agents} value={agent} className={FIELD} onChange={setPicked} add={{ label: WORDS.addAgent, go: () => { pin(); askedSince = new Set(); go(`${HOME}/settings/agents`); } }} />
   </Field>;
 
   return (
-    <form className="flex min-h-0 flex-auto flex-col" onInput={() => { untouched.current = false; }} onSubmit={(event) => {
+    <form {...awayAt(pc.address)} className="flex min-h-0 flex-auto flex-col" onInput={() => { untouched.current = false; }} onSubmit={(event) => {
       event.preventDefault();
       // an Enter may have been meant for the page that the link was on: until somebody has written or chosen something here, only a press on the button begins what a link has opened
       if (untouched.current && !pressedStart.current) return;
@@ -375,43 +375,43 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
           {source}
           {git !== null ? <AddressFields starting={starting} refused={refused} pc={pc} value={git} onChange={beginsAt} field={FIELD} choice={`${CHOICE} rounded-md`} at={at} /> : asks ? <Field label={WORDS.folder}>
             <div className="flex gap-2">
-              <input ref={path} onBlur={showEnd} className={`${FIELD} font-mono`} value={folder} aria-label={WORDS.folder} required onChange={({ target }) => { if (!workspace && (holdsSecret(target.value) || /^(?:https?:\/\/|git@)/i.test(target.value.trim()))) { setFolder(usual); beginsAt(target.value.trim()); } else setFolder(target.value); }} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
-              <button type="button" className={`${CHOICE} flex-none rounded-md`} aria-pressed={browsing} onClick={() => { setBrowsing(!browsing); unname(() => null); }}><FolderOpen size={16} />{WORDS.browse}</button>
+              <input ref={path} {...use("new_folder")} onBlur={showEnd} className={`${FIELD} font-mono`} value={folder} aria-label={WORDS.folder} required onChange={({ target }) => { if (!workspace && (holdsSecret(target.value) || /^(?:https?:\/\/|git@)/i.test(target.value.trim()))) { setFolder(usual); beginsAt(target.value.trim()); } else setFolder(target.value); }} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
+              <button type="button" {...use("new_browse")} className={`${CHOICE} flex-none rounded-md`} aria-pressed={browsing} onClick={() => { setBrowsing(!browsing); unname(() => null); }}><FolderOpen size={16} />{WORDS.browse}</button>
             </div>
             {browsing && <Browse {...{ pc, naming, setNaming, making, unname }} at={folder} onPick={setFolder} onDone={(shown) => { if (shown !== folder) setFolder(shown); setBrowsing(false); unname(() => null); }} />}
           </Field> : !tree && !earlier && <Field label={WORDS.folder}><p className="flex min-h-8.5 items-center gap-2 rounded-md border border-dashed border-line-strong px-3 text-sm text-text" title={folder}><FolderOpen size={16} className="flex-none text-dim" /><span className="truncate text-left font-mono [direction:rtl]"><span dir="ltr">{folder}</span></span></p></Field>}
-          {asks && !browsing && known.some((one) => one !== usual) && <Field label={WORDS.recentFolders}><ul className="flex flex-wrap gap-1.5 sheet:gap-2" aria-label={WORDS.recentFolders}>{(every ? known : known.slice(0, FOLDERS)).map((one) => <li key={one} className="min-w-0"><button type="button" title={one} aria-pressed={one === folder} className={`${CHOICE} rounded-full px-2.5! wide:gap-1.5`} onClick={() => setFolder(one)}><FolderIcon size={14} className="flex-none text-dim sheet:hidden" /><span className="truncate">{nameOf(one)}</span></button></li>)}
-            {!every && known.length > FOLDERS && <li className="flex-none"><button type="button" className={`${CHOICE} rounded-full text-dim`} aria-label={`${t.showMore} +${known.length - FOLDERS}`} title={t.showMore} onClick={() => showEvery(true)}>+{known.length - FOLDERS}</button></li>}</ul></Field>}
+          {asks && !browsing && known.some((one) => one !== usual) && <Field label={WORDS.recentFolders}><ul className="flex flex-wrap gap-1.5 sheet:gap-2" aria-label={WORDS.recentFolders}>{(every ? known : known.slice(0, FOLDERS)).map((one) => <li key={one} className="min-w-0"><button type="button" {...use("new_recent_folder")} title={one} aria-pressed={one === folder} className={`${CHOICE} rounded-full px-2.5! wide:gap-1.5`} onClick={() => setFolder(one)}><FolderIcon size={14} className="flex-none text-dim sheet:hidden" /><span className="truncate">{nameOf(one)}</span></button></li>)}
+            {!every && known.length > FOLDERS && <li className="flex-none"><button type="button" {...use("new_recent_folder")} className={`${CHOICE} rounded-full text-dim`} aria-label={`${t.showMore} +${known.length - FOLDERS}`} title={t.showMore} onClick={() => showEvery(true)}>+{known.length - FOLDERS}</button></li>}</ul></Field>}
           {!workspace && where}
           {isInside && <Repositories folder={from.folder ?? folder} found={inner} value={repository} choice={`${CHOICE} rounded-md`} onPick={(repository) => { plan({ ...planned, repository }); setState({}); }} />}
           {tree === "open" && from && !unchosen && <Trees key={`${from.id} ${repository}`} pc={pc} workspace={from} repository={repository} onPick={(path) => void start({ do: "open_worktree", workspace: from.id, path, ...repository !== undefined && { repository } })} />}
           {tree === "make" && !(isInside && !inner?.length) && <><TreeFields tree={called} field={FIELD} first={workspace !== undefined || pressed} onChange={(wrote) => { plan({ ...planned, ...wrote }); setState({}); }} />{who}</>}
-          {!tree && !earlier && <Field label={workspace ? WORDS.tabName : WORDS.workspaceName}><input className={FIELD} value={name} maxLength={80} placeholder={workspace ? t.tab(workspace.tabs.length + 1) : git === null ? nameOf(folder) : calledBy(at)} aria-label={workspace ? WORDS.tabName : WORDS.workspaceName} onChange={({ target }) => { setName(target.value); write(begun, { name: target.value }); setState({}); }} autoComplete="off" /></Field>}
+          {!tree && !earlier && <Field label={workspace ? WORDS.tabName : WORDS.workspaceName}><input {...use("new_name")} className={FIELD} value={name} maxLength={80} placeholder={workspace ? t.tab(workspace.tabs.length + 1) : git === null ? nameOf(folder) : calledBy(at)} aria-label={workspace ? WORDS.tabName : WORDS.workspaceName} onChange={({ target }) => { setName(target.value); write(begun, { name: target.value }); setState({}); }} autoComplete="off" /></Field>}
           {tree !== "open" && !earlier && <>
             {(groups || one?.permissions) && <div className={PAIR}>
               {groups && <Field label={WORDS.group} hint={WORDS.whereGrouped}>
-                <select className={FIELD} aria-label={WORDS.group} value={group ?? ""} onChange={({ target }) => { const name = target.value || null; setGrouped(name); setState({}); write(begun, { group: { name } }); }}>
+                <select {...use("new_group")} className={FIELD} aria-label={WORDS.group} value={group ?? ""} onChange={({ target }) => { const name = target.value || null; setGrouped(name); setState({}); write(begun, { group: { name } }); }}>
                   <option value="">{t.noGroup}</option>{groups.names.map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </Field>}
               {one?.permissions && <Field label={WORDS.permissions} hint={WORDS.once}>
-                <select className={FIELD} aria-label={WORDS.permissions} value={allowed.permission ?? ""} onChange={({ target }) => { const may = { agent: one.id, permission: target.value }; setMay(may); write(begun, { may }); pin(); setState({}); }}>
+                <select {...use("new_permissions")} className={FIELD} aria-label={WORDS.permissions} value={allowed.permission ?? ""} onChange={({ target }) => { const may = { agent: one.id, permission: target.value }; setMay(may); write(begun, { may }); pin(); setState({}); }}>
                   <option value="">{WORDS.usual}</option>{one.permissions.map((each) => <option key={each} value={each}>{(WORDS.may as Record<string, string>)[each] ?? each}</option>)}
                 </select>
               </Field>}
             </div>}
             {one?.models && <div className={`${PAIR} sheet:grid-cols-2`}>
-              <Field label={WORDS.model}><select className={FIELD} aria-label={WORDS.model} value={runs.model ?? ""} onChange={({ target }) => {
+              <Field label={WORDS.model}><select {...use("new_model")} className={FIELD} aria-label={WORDS.model} value={runs.model ?? ""} onChange={({ target }) => {
                 const to = listed?.find(({ id }) => id === target.value);
                 setRuns({ model: target.value, ...to && !to.efforts.includes(runs.effort ?? "") && { effort: "" } });
               }}>
                 <option value="">{WORDS.usual}</option>{runs.model && !model && <option value={runs.model}>{runs.model}</option>}{listed?.filter(({ id }) => LaunchModel.safeParse(id).success).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               </select></Field>
-              {efforts.length > 0 && <Field label={WORDS.effort}><select className={FIELD} aria-label={WORDS.effort} value={runs.effort ?? ""} onChange={({ target }) => setRuns({ effort: target.value })}>
+              {efforts.length > 0 && <Field label={WORDS.effort}><select {...use("new_effort")} className={FIELD} aria-label={WORDS.effort} value={runs.effort ?? ""} onChange={({ target }) => setRuns({ effort: target.value })}>
                 <option value="">{WORDS.usual}</option>{efforts.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
               </select></Field>}
             </div>}
-            {hears && <Field label={WORDS.firstMessage}><textarea className={`${FIELD} field-sizing-content h-auto min-h-14.5 max-h-40 resize-none py-2 touch:h-auto sheet:h-auto`} rows={2} value={first} placeholder={WORDS.tellFirst} aria-label={WORDS.firstMessage} onChange={({ target }) => { setFirst(target.value); write(begun, { first: target.value }); heardBy(agent, target.value); setState({}); }} />{long && <p className="text-sm text-blocked" role="status">{chat.tooMuch(MOST)}</p>}</Field>}
+            {hears && <Field label={WORDS.firstMessage}><textarea {...use("new_first_message")} className={`${FIELD} field-sizing-content h-auto min-h-14.5 max-h-40 resize-none py-2 touch:h-auto sheet:h-auto`} rows={2} value={first} placeholder={WORDS.tellFirst} aria-label={WORDS.firstMessage} onChange={({ target }) => { setFirst(target.value); write(begun, { first: target.value }); heardBy(agent, target.value); setState({}); }} />{long && <p className="text-sm text-blocked" role="status">{chat.tooMuch(MOST)}</p>}</Field>}
           </>}
         </fieldset>
       </div>
@@ -422,7 +422,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
       <p className="flex-none px-5 pb-3 text-sm text-dim empty:hidden" role="status">{starting ? tree ? treeWords[tree === "make" ? "creating" : "opening"] : state.step ?? WORDS.starting : failed || unsure ? <span className="text-blocked">{failed ?? WORDS.maybeStarted}</span> : !isOn(pc) ? t.connection[pc.connection] : unmade ? WORDS.nameFirst : tree && !from ? treeWords.notNow : unchosen && inner?.length ? treeWords.chooseFirst : before && WORDS.startedBefore}</p>
       <footer className="flex flex-none justify-end gap-2 border-t border-hair bg-well px-5 py-3">
         <button type="button" className={`${BUTTON} hover:bg-hover`} disabled={starting} onClick={() => { if (!throwAway(begun)) keepDraft(begun, null); keepChosen(place, null); closeOver(); }}>{t.cancel}</button>
-        {tree !== "open" && (!earlier || maybe || state.open !== undefined) && <button type="submit" onClick={({ detail, currentTarget }) => { pressedStart.current = detail > 0 || document.activeElement === currentTarget; }} className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || (state.open === undefined && (long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && (unchosen || !(from && called.branch.trim())))))}>{state.open !== undefined ? WORDS.openThat : maybe ? WORDS.startAnyway : tree ? treeWords.create : at.found && !at.found.existing ? gitWords.start : WORDS.start}</button>}
+        {tree !== "open" && (!earlier || maybe || state.open !== undefined) && <button type="submit" {...use("new_start")} onClick={({ detail, currentTarget }) => { pressedStart.current = detail > 0 || document.activeElement === currentTarget; }} className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || (state.open === undefined && (long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && (unchosen || !(from && called.branch.trim())))))}>{state.open !== undefined ? WORDS.openThat : maybe ? WORDS.startAnyway : tree ? treeWords.create : at.found && !at.found.existing ? gitWords.start : WORDS.start}</button>}
       </footer>
     </form>
   );
@@ -475,15 +475,15 @@ function Talks({ pc, folder, maybe, sought, onPick }: { pc: PcView; folder: stri
   if (!some) return sought && <p className="text-sm text-dim" role="status">{answer ? t.nothingFound : WORDS.readingSessions}</p>;
   // in the form of new work they take one line until somebody wants them
   return <section className="flex min-w-0 flex-col gap-1">
-    {sought ? <p className="text-xs text-dim">{WORDS.startedIn} <code className="wrap-anywhere">{folder}</code></p> : <h2><button type="button" className={`${ROW} -mx-2 w-auto! px-2 font-medium touch:min-h-11`} aria-expanded={open} onClick={() => setOpen(!open)}><History size={16} className="flex-none text-dim" />{WORDS.goOnWith}{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button></h2>}
-    {open && agents.length > 1 && <div className={SEGMENTS} role="group" aria-label={WORDS.agent}>{[null, ...agents].map((agent) => <button key={agent?.id ?? ""} type="button" className={`${SEGMENT} flex items-center justify-center gap-1.5`} aria-pressed={one === (agent?.id ?? null)} onClick={() => setBy(agent?.id ?? null)}>{agent ? <><Mark agent={agent} size={14} />{shortOf(agent)}</> : WORDS.allAgents}</button>)}</div>}
+    {sought ? <p className="text-xs text-dim">{WORDS.startedIn} <code className="wrap-anywhere">{folder}</code></p> : <h2><button type="button" {...use("session_history_open")} className={`${ROW} -mx-2 w-auto! px-2 font-medium touch:min-h-11`} aria-expanded={open} onClick={() => setOpen(!open)}><History size={16} className="flex-none text-dim" />{WORDS.goOnWith}{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button></h2>}
+    {open && agents.length > 1 && <div className={SEGMENTS} role="group" aria-label={WORDS.agent}>{[null, ...agents].map((agent) => <button key={agent?.id ?? ""} type="button" {...use("new_resume_filter")} className={`${SEGMENT} flex items-center justify-center gap-1.5`} aria-pressed={one === (agent?.id ?? null)} onClick={() => setBy(agent?.id ?? null)}>{agent ? <><Mark agent={agent} size={14} />{shortOf(agent)}</> : WORDS.allAgents}</button>)}</div>}
     {open && <ul className="flex flex-col rounded-md border border-line p-1">
     {(all ? found : found.slice(0, 6)).map((one) => {
       const inside = <><Mark agent={one.agent} tint="text-text" /><span className="flex min-w-0 flex-1 flex-col text-left"><span className="line-clamp-2 wrap-anywhere">{one.title}</span>{one.first && <span className="line-clamp-2 text-xs text-dim wrap-anywhere">{one.first}</span>}</span><small className="flex flex-none flex-col items-end text-xs text-dim"><time dateTime={new Date(one.at).toISOString()}>{timeOf(one.at)}</time>{one.pane !== null && WORDS.openNow}</small>{one.pane === null ? <History size={14} className="flex-none text-dim" /> : <ExternalLink size={14} className="flex-none text-dim" />}</>;
       const row = `${ROW} h-auto! py-2 pl-2`;
-      return <li key={keyOf(one)}>{one.pane === null ? <button type="button" className={`${row} disabled:opacity-50`} disabled={pc.connection !== "live" || (maybe && keyOf(one) === resumed(maybe))} onClick={() => onPick(one)}>{inside}</button> : <a className={row} href={linkTo(pc, one.pane)} data-replace>{inside}</a>}</li>;
+      return <li key={keyOf(one)}>{one.pane === null ? <button type="button" {...use("new_resume_pick")} className={`${row} disabled:opacity-50`} disabled={pc.connection !== "live" || (maybe && keyOf(one) === resumed(maybe))} onClick={() => onPick(one)}>{inside}</button> : <a {...use("new_resume_pick")} className={row} href={linkTo(pc, one.pane)} data-replace>{inside}</a>}</li>;
     })}
-    {!all && found.length > 6 && <li><button type="button" className={`${ROW} pl-2 text-dim`} onClick={() => setAll(true)}>{t.showMore} +{found.length - 6}</button></li>}
+    {!all && found.length > 6 && <li><button type="button" {...use("session_history_open")} className={`${ROW} pl-2 text-dim`} onClick={() => setAll(true)}>{t.showMore} +{found.length - 6}</button></li>}
   </ul>}</section>;
 }
 
@@ -536,20 +536,20 @@ function Browse({ pc, at, naming, setNaming, making, unname, onPick, onDone }: {
   // those of the folder before go nowhere while the next one is on its way
   return <fieldset disabled={of !== at && !why} className="flex max-h-88 min-w-0 flex-col rounded-md border border-line p-1">
     <div className="flex flex-none items-center">
-      <button type="button" className={`${TOOL} text-dim disabled:opacity-50`} disabled={!above} aria-label={files.folderAbove} title={files.folderAbove} onClick={() => onPick(above!.length > 1 && /[\\/]$/.test(above!) && !/^[a-z]:\\$/i.test(above!) ? above!.slice(0, -1) : above!)}><ArrowUp size={16} /></button>
-      <button type="button" className={`${TOOL} text-dim`} aria-label={WORDS.home} title={WORDS.home} onClick={() => onPick("~")}><House size={16} /></button>
+      <button type="button" {...use("new_browse_folder")} className={`${TOOL} text-dim disabled:opacity-50`} disabled={!above} aria-label={files.folderAbove} title={files.folderAbove} onClick={() => onPick(above!.length > 1 && /[\\/]$/.test(above!) && !/^[a-z]:\\$/i.test(above!) ? above!.slice(0, -1) : above!)}><ArrowUp size={16} /></button>
+      <button type="button" {...use("new_browse_folder")} className={`${TOOL} text-dim`} aria-label={WORDS.home} title={WORDS.home} onClick={() => onPick("~")}><House size={16} /></button>
       <span className="min-w-0 flex-1 truncate px-1 text-left font-mono text-xs text-strong [direction:rtl]" title={here}><span dir="ltr">{here}</span></span>
-      {folder && !why && <><button type="button" className={`${TOOL} text-dim aria-pressed:text-accent`} aria-pressed={hidden} aria-label={files.showHidden} title={files.showHidden} onClick={() => setHidden(!hidden)}>{hidden ? <Eye size={16} /> : <EyeOff size={16} />}</button>
-        {may && <button type="button" className={`${TOOL} text-dim`} aria-label={files.newFolder} title={files.newFolder} aria-expanded={naming !== null} onClick={() => unname(() => naming ? null : { name: "" })}><FolderPlus size={16} /></button>}</>}
+      {folder && !why && <><button type="button" {...use("new_browse_hidden")} className={`${TOOL} text-dim aria-pressed:text-accent`} aria-pressed={hidden} aria-label={files.showHidden} title={files.showHidden} onClick={() => setHidden(!hidden)}>{hidden ? <Eye size={16} /> : <EyeOff size={16} />}</button>
+        {may && <button type="button" {...use("new_make_folder")} className={`${TOOL} text-dim`} aria-label={files.newFolder} title={files.newFolder} aria-expanded={naming !== null} onClick={() => unname(() => naming ? null : { name: "" })}><FolderPlus size={16} /></button>}</>}
     </div>
     {folder && !why && <div className="flex flex-none items-center gap-2 p-1">
-      <input type="search" autoFocus={!touch} className={FIELD} value={words} aria-label={WORDS.findFolder} placeholder={WORDS.findFolder} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={({ target }) => find(target.value)} onKeyDown={(event) => {
+      <input type="search" {...use("new_browse_find")} autoFocus={!touch} className={FIELD} value={words} aria-label={WORDS.findFolder} placeholder={WORDS.findFolder} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={({ target }) => find(target.value)} onKeyDown={(event) => {
         // Enter begins no work here, also with a syllable open
         if (event.key === "Enter") event.preventDefault();
         if (composes(event.nativeEvent)) return;
         if (event.key === "Escape" && words) { event.preventDefault(); event.stopPropagation(); find(""); }
       }} />
-      <button type="button" className={`${BUTTON} bg-primary text-on-primary`} disabled={part !== "" || naming !== null} onClick={() => onDone(/^(?:~(?:[\\/]|$)|\/|[a-z]:[\\/]|\\\\)/i.test(at) ? at : folder.path)}>{WORDS.useFolder}</button>
+      <button type="button" {...use("new_browse_use")} className={`${BUTTON} bg-primary text-on-primary`} disabled={part !== "" || naming !== null} onClick={() => onDone(/^(?:~(?:[\\/]|$)|\/|[a-z]:[\\/]|\\\\)/i.test(at) ? at : folder.path)}>{WORDS.useFolder}</button>
     </div>}
     {naming && <div className="flex flex-none items-center gap-2 pl-2 text-dim"><FolderPlus size={16} className="flex-none" />
       <input autoFocus value={naming.name} readOnly={naming.making} aria-label={files.newFolder} placeholder={files.nameOfNew} maxLength={1000} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
@@ -558,15 +558,15 @@ function Browse({ pc, at, naming, setNaming, making, unname, onPick, onDone }: {
           // Enter begins no work here
           if (event.key === "Enter") event.preventDefault();
           if (composes(event.nativeEvent)) return void onceWhole(event.nativeEvent);
-          if (event.key === "Enter") void store();
+          if (event.key === "Enter") { usedIn(event.currentTarget, "new_make_folder"); void store(); }
           if (event.key === "Escape") { event.stopPropagation(); unname(() => null); }
         }} />
-      {naming.name.trim() && <button type="button" className={`${TOOL} text-accent disabled:opacity-50`} disabled={naming.making} aria-label={files.make} title={files.make} onClick={() => void store()}><Check size={16} /></button>}
+      {naming.name.trim() && <button type="button" {...use("new_make_folder")} className={`${TOOL} text-accent disabled:opacity-50`} disabled={naming.making} aria-label={files.make} title={files.make} onClick={() => void store()}><Check size={16} /></button>}
       <button type="button" className={TOOL} aria-label={t.cancel} title={t.cancel} onClick={() => unname(() => null)}><X size={16} /></button></div>}
     {naming?.why && <p role="alert" className="flex-none py-1 pl-8 text-sm text-blocked">{files.noFile[naming.why as keyof typeof files.noFile] ?? files.notMade}</p>}
     <div className="min-h-0 overflow-y-auto overscroll-contain">
       {why && <p className="p-2 text-sm text-dim" role="status">{files.noFile[why as keyof typeof files.noFile] ?? files.noFile.failed}</p>}
-      {!why && shown.map(({ name }) => <button key={name} type="button" className={`${ROW} pl-2`} onClick={() => onPick(into(name))}><FolderIcon size={16} className="flex-none text-dim" /><span className="truncate">{name}</span></button>)}
+      {!why && shown.map(({ name }) => <button key={name} type="button" {...use("new_browse_folder")} className={`${ROW} pl-2`} onClick={() => onPick(into(name))}><FolderIcon size={16} className="flex-none text-dim" /><span className="truncate">{name}</span></button>)}
       {!why && folder && shown.length === 0 && <p className="p-2 text-sm text-dim">{words.trim() || part ? WORDS.noneSo(words.trim() || part) : WORDS.noFolders}</p>}
       {!why && folder?.cut && <p className="p-2 text-sm text-dim">{files.andMore}</p>}
     </div>

@@ -58,19 +58,19 @@ export function usePcChoices(pcs: readonly PcView[], layout: Layout, write: ((na
   const choices = (pc: PcView, searching: boolean): Choice[] => {
     const own = workspacesOf(pc), byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }), shown = shownOf(pcs), begins = isOn(pc) && canBegin(pcs, pc), kept = !isReached(pc.address) && pc.way !== "hc" && !ownOf(pcs).watch;
     const inOrder = treeOf(own).map(({ workspace, under }) => [workspace, ...[...under].sort((a, b) => byName.compare(nameOf(a), nameOf(b)))]).sort(([a], [b]) => byName.compare(nameOf(a!), nameOf(b!))).flat();
-    const moves = searching ? [] : ([[-1, ArrowUp, words.moveUp], [1, ArrowDown, words.moveDown]] as const).flatMap(([by, icon, label]): Choice[] => { const order = movedPc(pcs, pc, by); return order ? [{ icon, label, act: () => orderPcs(order) }] : []; });
-    const onDevice: Choice[] = [...moves, ...pc.id !== null && shown.includes(pc) && shown.length > 1 ? [{ icon: EyeOff, label: words.hidePc, act: () => { leave(pc.address); hidePc(pc.id!, shown.map(({ id }) => id ?? "local")); } }] : []];
+    const moves = searching ? [] : ([[-1, ArrowUp, words.moveUp], [1, ArrowDown, words.moveDown]] as const).flatMap(([by, icon, label]): Choice[] => { const order = movedPc(pcs, pc, by); return order ? [{ icon, label, uses: "pc_move", act: () => orderPcs(order) }] : []; });
+    const onDevice: Choice[] = [...moves, ...pc.id !== null && shown.includes(pc) && shown.length > 1 ? [{ icon: EyeOff, label: words.hidePc, uses: "devices_show_pc" as const, act: () => { leave(pc.address); hidePc(pc.id!, shown.map(({ id }) => id ?? "local")); } }] : []];
     return [
       ...begins ? [
-        { icon: Plus, label: words.newWorkspace, href: `${HOME}${pc.address}/new` },
-        ...own.length > 1 && mayOrder(pcs, pc) ? [{ icon: ArrowDownAZ, label: words.sortWorkspaces, act: () => sort(pc, inOrder.map(({ id }) => id)) }] : [],
+        { icon: Plus, label: words.newWorkspace, uses: "list_new" as const, href: `${HOME}${pc.address}/new` },
+        ...own.length > 1 && mayOrder(pcs, pc) ? [{ icon: ArrowDownAZ, label: words.sortWorkspaces, uses: "pc_sort" as const, act: () => sort(pc, inOrder.map(({ id }) => id)) }] : [],
       ] : [],
       ...kept ? [
-        { ...begins && { part: "" }, icon: Pencil, label: words.rename, act: () => renames(pc) },
-        { id: "cut", icon: pc.cut ? Plug : Unplug, label: pc.cut ? words.connect : words.disconnect, act: () => void tell(pathOf(pc), "PATCH", { enabled: pc.cut === true }) },
+        { ...begins && { part: "" }, icon: Pencil, label: words.rename, uses: "pc_rename" as const, act: () => renames(pc) },
+        { id: "cut", icon: pc.cut ? Plug : Unplug, label: pc.cut ? words.connect : words.disconnect, uses: "pc_disconnect" as const, act: () => void tell(pathOf(pc), "PATCH", { enabled: pc.cut === true }) },
       ] : [],
       ...onDevice.map((choice, i) => i === 0 && (begins || kept) ? { ...choice, part: "" } : choice),
-      ...kept ? [{ part: "", icon: Trash2, label: `${words.removePc}…`, ends: true as const, act: () => ask({ pc }) }] : [],
+      ...kept ? [{ part: "", icon: Trash2, label: `${words.removePc}…`, uses: "pc_remove" as const, ends: true as const, act: () => ask({ pc }) }] : [],
     ];
   };
   return [choices, tell, <>

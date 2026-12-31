@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TELEMETRY_SETTING_NAMES } from "../packages/protocol/telemetry-settings.ts";
+import { SETTING_NAMES } from "../apps/host/services/telemetry-settings.ts";
 import {
   SETTING_STATES, SETTING_USE, settingChoices, settingOutcomes, settingSides, SETTINGS_QUERIES, SETTINGS_TABLE_QUERY, settingUses,
 } from "./telemetry-settings-report.ts";
@@ -19,7 +19,7 @@ function receiver() {
     db.prepare("INSERT INTO setting_states (install_id, day, version, phone, computer) VALUES (?, ?, '0.6.0', ?, ?)").run(install, day(back), phone, computer);
   const counts = (install: string, narrow: Row | null, wide: Row | null, back = 1, version = "0.6.0") => {
     const json = (used: Row | null) => used === null ? null : JSON.stringify({ counts: used, shown: [] });
-    db.prepare("INSERT INTO counts (day, install_id, version, narrow, wide) VALUES (?, ?, ?, ?, ?)").run(day(back), install, version, json(narrow), json(wide));
+    db.prepare("INSERT INTO counts (day, install_id, version, next_narrow, next_wide) VALUES (?, ?, ?, ?, ?)").run(day(back), install, version, json(narrow), json(wide));
   };
   const rows = (title: string) => db.query(SETTINGS_QUERIES.find((query) => query.title === title)!.sql).all() as Row[];
   const outcome = (setting: string) => settingOutcomes(rows(SETTING_STATES)).find((line) => line["setting"] === setting)!;
@@ -42,33 +42,34 @@ describe("what became of every setting", () => {
   it("has one line per counted setting, and says not known where no install could have told", () => {
     const { rows, outcome } = receiver();
     const lines = settingOutcomes(rows(SETTING_STATES));
-    expect(lines).toHaveLength(TELEMETRY_SETTING_NAMES.length);
-    expect(new Set(lines.map((line) => line["setting"]))).toEqual(new Set(TELEMETRY_SETTING_NAMES));
+    expect(lines).toHaveLength(SETTING_NAMES.length);
+    expect(new Set(lines.map((line) => line["setting"]))).toEqual(new Set(SETTING_NAMES));
     expect(outcome("theme")).toMatchObject({ phone_could: 0, phone_never: "not known", phone_kept: "not known", computer_could: 0, computer_tried: "not known" });
   });
 
   it("adds up the four states, phone and computer apart, over the installs whose list has the setting", () => {
     const { side, settings, outcome } = receiver();
-    settings("a", side(2, "7_or_more", { theme: "kept", collie: "tried" }, { theme: "light" }, ["theme"]), null);
-    settings("b", side(1, "under_3", { theme: "new" }, { theme: "dark" }), side(1, "3_to_6", { sidebarFilter: "gave_up" }));
-    settings("c", side(2, "7_or_more", {}), null, 28);
-    settings("gone", side(2, "7_or_more", { theme: "kept" }, { theme: "light" }), null, 40);
+    settings("a", side(1, "7_or_more", { theme: "kept", composerBtw: "tried" }, { theme: "light" }, ["theme"]), null);
+    settings("b", side(1, "under_3", { theme: "new" }, { theme: "dark" }), side(1, "3_to_6", { sidebarPeek: "gave_up" }));
+    settings("c", side(1, "7_or_more", {}), null, 28);
+    settings("gone", side(1, "7_or_more", { theme: "kept" }, { theme: "light" }), null, 40);
+    // an app of a list before the setting: neither it nor a 0 from it is counted
+    settings("other", side(0, "7_or_more", { theme: "kept" }, { theme: "light" }), side(0, "7_or_more", {}));
     expect(outcome("theme")).toEqual({
       setting: "theme", default: "system", shared: "yes",
       phone_could: 3, phone_never: 1, phone_tried: 0, phone_gave_up: 0, phone_new: 1, phone_kept: 1, phone_already: 1,
       computer_could: 1, computer_never: 1, computer_tried: 0, computer_gave_up: 0, computer_new: 0, computer_kept: 0, computer_already: 0,
     });
-    // an app on list 1 has no such setting: neither it nor a 0 from it is counted
-    expect(outcome("collie")).toMatchObject({ default: "off", shared: "", phone_could: 2, phone_never: 1, phone_tried: 1, computer_could: 0, computer_never: "not known" });
-    expect(outcome("sidebarFilter")).toMatchObject({ phone_could: 3, phone_never: 3, phone_gave_up: 0, computer_could: 1, computer_never: 0, computer_gave_up: 1 });
+    expect(outcome("composerBtw")).toMatchObject({ default: "off", shared: "", phone_could: 3, phone_never: 2, phone_tried: 1, computer_could: 1, computer_never: 1 });
+    expect(outcome("sidebarPeek")).toMatchObject({ phone_could: 3, phone_never: 3, phone_gave_up: 0, computer_could: 1, computer_never: 0, computer_gave_up: 1 });
   });
 
-  it("puts what nobody keeps first and what is not known last", () => {
+  it("puts what nobody keeps first", () => {
     const { side, settings, rows } = receiver();
-    settings("a", side(1, "7_or_more", { theme: "kept" }, { theme: "light" }), null);
-    const order = settingOutcomes(rows(SETTING_STATES)).map((line) => line["setting"]);
-    expect(order.indexOf("wrapCode")).toBeLessThan(order.indexOf("theme"));
-    expect(order.indexOf("theme")).toBeLessThan(order.indexOf("collie"));
+    const order = () => settingOutcomes(rows(SETTING_STATES)).map((line) => line["setting"]);
+    expect(order()).toEqual([...SETTING_NAMES]);
+    settings("a", side(1, "7_or_more", { alertSound: "kept" }), null);
+    expect(order().at(-1)).toBe("alertSound");
   });
 
   it("splits the settings that have fixed words by the word", () => {
@@ -84,18 +85,18 @@ describe("what became of every setting", () => {
 
   it("counts the use of what a setting offers only among installs whose app has that counter", () => {
     const { side, settings, counts, rows } = receiver();
-    settings("a", side(2, "7_or_more", { collie: "kept" }), null);
+    settings("a", side(1, "7_or_more", { composerBtw: "kept" }), null);
     settings("b", side(1, "7_or_more", {}), null);
-    counts("a", { collie_call: 2, sidebar_filter: 1 }, null);
-    counts("a", { collie_call: 1 }, null, 2);
+    counts("a", { chat_side_earlier: 2, usage_open: 1 }, null);
+    counts("a", { chat_side_earlier: 1 }, null, 2);
     counts("b", { chat_send: 4 }, null);
     // its days before the update: that app had neither the counters nor the settings
     counts("b", null, { chat_send: 4 }, 2, "0.5.0");
     counts("older", { chat_send: 4 }, { chat_send: 1 });
     const uses = settingUses(rows(SETTING_USE));
-    expect(uses.find((line) => line["setting"] === "collie")).toEqual({ setting: "collie", counter: "collie_call", narrow_could: 1, narrow_used: 1, wide_could: 0, wide_used: "not known" });
-    expect(uses.find((line) => line["setting"] === "sidebarFilter")).toMatchObject({ narrow_could: 2, narrow_used: 1 });
-    expect(uses.find((line) => line["setting"] === "sidebarPeek")).toMatchObject({ narrow_could: 2, narrow_used: 0 });
+    expect(uses.find((line) => line["setting"] === "composerBtw")).toEqual({ setting: "composerBtw", counter: "chat_side_earlier", narrow_could: 2, narrow_used: 1, wide_could: 0, wide_used: "not known" });
+    expect(uses.find((line) => line["setting"] === "showUsage")).toMatchObject({ narrow_could: 2, narrow_used: 1 });
+    expect(uses.find((line) => line["setting"] === "showThinking")).toMatchObject({ narrow_could: 2, narrow_used: 0 });
   });
 
   it("knows whether the receiver keeps settings at all", () => {

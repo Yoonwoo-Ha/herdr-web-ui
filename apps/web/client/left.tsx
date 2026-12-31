@@ -1,3 +1,4 @@
+import { use } from "./used.ts";
 import { language, t } from "./words.ts";
 
 const WORDS = {
@@ -52,12 +53,12 @@ const goneText = (kind: string): string => {
 
 /** Says that messages of the old client wait. Nobody knows what became of them, so none is sent again by itself. */
 export const Left = ({ many, look }: { many: number; look: () => void }) =>
-  <p className="px-3 pb-2 text-xs text-notice">{WORDS.left(many)}<button type="button" className="relative text-accent touch:before:absolute touch:before:-inset-x-1 touch:before:-inset-y-3" onClick={look}>{t.recoverUnsent}</button></p>;
+  <p className="px-3 pb-2 text-xs text-notice">{WORDS.left(many)}<button type="button" {...use("unsent_look")} className="relative text-accent touch:before:absolute touch:before:-inset-x-1 touch:before:-inset-y-3" onClick={look}>{t.recoverUnsent}</button></p>;
 
 /** Says where the words went that were written for terminals of an earlier run or a PC no longer in the list. */
 export const Gone = ({ kind = "restarted", look, close }: { kind?: string; look: () => void; close: () => void }) =>
   <div role="status" className="flex flex-none flex-wrap items-center gap-x-1 border-b border-hair bg-panel px-3 py-1.5 text-sm text-text">
     <span className="min-w-0 flex-1 basis-60">{goneText(kind)}</span>
-    {kind !== "unkept" && <button type="button" className="flex min-h-8 items-center px-2 text-accent touch:min-h-11" onClick={look}>{t.recoverUnsent}</button>}
+    {kind !== "unkept" && <button type="button" {...use("unsent_look")} className="flex min-h-8 items-center px-2 text-accent touch:min-h-11" onClick={look}>{t.recoverUnsent}</button>}
     <button type="button" className="min-h-8 px-2 text-dim touch:min-h-11" onClick={close}>{WORDS.close}</button>
   </div>;

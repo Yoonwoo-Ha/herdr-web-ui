@@ -8,6 +8,7 @@ import { Mark } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkTo } from "../pcs.ts";
 import { Sure } from "../sure.tsx";
+import { use } from "../used.ts";
 import { Window } from "../window.tsx";
 import { fetch } from "../way.ts";
 import { language, t } from "../words.ts";
@@ -73,12 +74,12 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
   };
   return <Window title={pane ? WORDS.change : WORDS.anew} busy={busy} onClose={onClose} foot={<>
     <button type="button" className={BTN} disabled={busy} onClick={onClose}>{t.cancel}</button>
-    <button type="submit" form="collie" className={BTN_PRIMARY} disabled={busy || !isTold}>{pane ? WORDS.save : WORDS.make}</button>
+    <button type="submit" {...use("collie_save")} form="collie" className={BTN_PRIMARY} disabled={busy || !isTold}>{pane ? WORDS.save : WORDS.make}</button>
   </>}>
     <form id="collie" ref={form} className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-1 pb-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <fieldset><legend className={LABEL}>{WORDS.face}</legend>
         <div className="mt-1.5 grid grid-cols-4 gap-2">{FACES.map((one) => <label key={one} className="grid cursor-pointer justify-items-center gap-0.5 rounded-lg border border-line bg-box pt-2 pb-1.5 text-xs text-dim has-checked:border-accent has-checked:bg-row has-checked:font-semibold has-checked:text-strong has-checked:shadow-[inset_0_0_0_1px_var(--accent)] has-focus-visible:outline-2 has-focus-visible:outline-accent">
-          <input type="radio" name="face" value={one} checked={one === face} onChange={() => setFace(one)} className="sr-only" />
+          <input type="radio" {...use("collie_face")} name="face" value={one} checked={one === face} onChange={() => setFace(one)} className="sr-only" />
           <i aria-hidden className="size-8" dangerouslySetInnerHTML={{ __html: MARKS.get(`collie-${one}`)! }} />{WORDS.faces[one as keyof typeof WORDS.faces]}</label>)}</div>
       </fieldset>
       <label className={`mt-4 ${LABEL}`}>{WORDS.name}<input name="name" required autoFocus maxLength={40} autoComplete="off" defaultValue={is?.name ?? ""} placeholder={WORDS.named} className={FIELD} /></label>
@@ -86,7 +87,7 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
       <label className={`mt-4 ${LABEL}`}>{WORDS.about}<textarea name="about" rows={1} maxLength={500} defaultValue={is?.about ?? ""} placeholder={WORDS.aboutHint} className={`${FIELD} field-sizing-content h-auto max-h-32 min-h-10 resize-none py-2 touch:h-auto touch:min-h-11`} /></label>
       {agents.length > 1 && <fieldset className="mt-4"><legend className={LABEL}>{WORDS.agent}</legend>
         <div className="mt-1.5 grid grid-cols-2 gap-2">{agents.map((one) => <label key={one.id} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-line bg-box px-3 py-1.5 text-dim has-checked:border-accent has-checked:bg-row has-checked:font-semibold has-checked:text-strong has-checked:shadow-[inset_0_0_0_1px_var(--accent)] has-focus-visible:outline-2 has-focus-visible:outline-accent has-disabled:cursor-default touch:min-h-12">
-          <input type="radio" name="agent" value={one.id} checked={one.id === agent} disabled={one.why !== undefined && one.id !== agent} onChange={() => setAgent(one.id)} className="sr-only" />
+          <input type="radio" {...use("collie_agent")} name="agent" value={one.id} checked={one.id === agent} disabled={one.why !== undefined && one.id !== agent} onChange={() => setAgent(one.id)} className="sr-only" />
           <span className={one.why ? "opacity-50" : ""}><Mark agent={one} size={18} /></span><span className="min-w-0">{one.name}{one.why && <small className="block text-2xs font-normal">{WORDS.why[one.why === "signed_out" && one.id === "codex" ? "no_provider" : one.why]}{one.why === "lacks" && <> <code className="wrap-anywhere">{one.needs}</code></>}</small>}</span></label>)}</div>
         {pane && <p className="mt-1.5 text-xs text-dim">{WORDS.other}</p>}
       </fieldset>}
@@ -94,7 +95,7 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
       <p className="mt-3 text-xs text-dim">{pane ? WORDS.later : WORDS.own}</p>
       {isLate && !isTold && <p role="status" className="mt-2 text-xs text-dim">{WORDS.late}</p>}
       {said && <p role="alert" className="mt-2 text-blocked">{said}</p>}
-      {away.length > 0 && <details className="mt-4 text-xs text-dim"><summary className="cursor-pointer">{WORDS.gone}</summary><ul className="mt-1">{away.map(({ id, name, folder }) => <li key={id} className="py-1 wrap-anywhere"><span className="text-text">{name}</span><br /><code className="select-text">{folder}</code></li>)}</ul></details>}
+      {away.length > 0 && <details className="mt-4 text-xs text-dim"><summary {...use("collie_gone")} className="cursor-pointer">{WORDS.gone}</summary><ul className="mt-1">{away.map(({ id, name, folder }) => <li key={id} className="py-1 wrap-anywhere"><span className="text-text">{name}</span><br /><code className="select-text">{folder}</code></li>)}</ul></details>}
     </form>
   </Window>;
 }

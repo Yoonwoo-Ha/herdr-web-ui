@@ -6,6 +6,7 @@ import { createContext, type CSSProperties, isValidElement, type KeyboardEvent a
 import { BTN } from "./buttons.ts";
 import type { PcView } from "./pc.ts";
 import { inWords } from "./refused.ts";
+import { use } from "./used.ts";
 import { isReached } from "./way.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
@@ -42,7 +43,7 @@ export function Fold({ title, brief, open = false, group, children }: { title: s
   useEffect(() => setChanged(all.current?.querySelectorAll("[data-changed]").length ?? 0));
   return useContext(Sought).length > 0 ? <>{children}</> : <details className="group outline-none" data-group={group} tabIndex={-1} open={open}>
     {/* a window that can be pulled down takes the press of a mouse for that, but on a button */}
-    <summary data-base-ui-swipe-ignore="" className={`flex cursor-pointer list-none items-center gap-2 px-4 text-sm font-semibold hover:text-strong [&::-webkit-details-marker]:hidden ${brief ? "min-h-11 rounded-lg border border-hair bg-frame py-1.5 text-strong" : "min-h-8.5 rounded-md text-dim touch:min-h-11"}`}><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{brief && <span className="ml-auto min-w-0 text-right text-xs font-normal text-dim tabular-nums group-open:hidden">{brief}</span>}{changed > 0 && w && <span className={`${brief ? "flex-none group-open:ml-auto" : "ml-auto"} text-xs font-medium text-accent`}>{w.changed(changed)}</span>}</summary>
+    <summary {...use("settings_unfold")} data-base-ui-swipe-ignore="" className={`flex cursor-pointer list-none items-center gap-2 px-4 text-sm font-semibold hover:text-strong [&::-webkit-details-marker]:hidden ${brief ? "min-h-11 rounded-lg border border-hair bg-frame py-1.5 text-strong" : "min-h-8.5 rounded-md text-dim touch:min-h-11"}`}><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{brief && <span className="ml-auto min-w-0 text-right text-xs font-normal text-dim tabular-nums group-open:hidden">{brief}</span>}{changed > 0 && w && <span className={`${brief ? "flex-none group-open:ml-auto" : "ml-auto"} text-xs font-medium text-accent`}>{w.changed(changed)}</span>}</summary>
     <div ref={all} className="flex flex-col gap-5 pt-3">{children}</div>
   </details>;
 }
@@ -72,7 +73,7 @@ export function Row({ mark, label, note, help, state, keywords, undo, wide, prev
     <div className={`flex min-w-0 flex-col items-start gap-0.5 ${wide ? "flex-none max-w-full" : `flex-1 ${undo ? "sheet:basis-36" : "sheet:basis-24"}`}`}>
       <span className="relative flex max-w-full min-w-0 items-center text-sm font-medium text-strong sheet:text-base">{mark && <span className="mr-2 grid size-4 flex-none place-items-center" aria-hidden="true">{mark}</span>}<span className="min-w-0 wrap-anywhere">{label}</span>
         {help && w && <Explains label={textOf(label)}>{help}</Explains>}
-        {undo && w && <button type="button" title={w.restore} aria-label={`${w.restore}: ${textOf(label)}`} className={`relative -my-1 ml-0.5 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover hover:text-strong touch:-my-3 touch:size-11 ${AT_ROW}`} onClick={undo}><RotateCcw size={14} aria-hidden="true" /></button>}</span>
+        {undo && w && <button type="button" {...use("settings_restore")} title={w.restore} aria-label={`${w.restore}: ${textOf(label)}`} className={`relative -my-1 ml-0.5 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover hover:text-strong touch:-my-3 touch:size-11 ${AT_ROW}`} onClick={undo}><RotateCcw size={14} aria-hidden="true" /></button>}</span>
       {note && <span className={`max-w-[54ch] text-xs text-dim wrap-anywhere sheet:max-w-none sheet:text-sm ${mark ? "pl-6" : ""}`}>{note}</span>}
       {help && <span className="sr-only">{help}</span>}
     </div>

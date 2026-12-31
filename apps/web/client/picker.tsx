@@ -11,6 +11,7 @@ import { within } from "./outbox.ts";
 import { Mark, useNarrow } from "./parts.tsx";
 import { oldName, recall, remember } from "./remember.ts";
 import { Sheet } from "./sheet.tsx";
+import { use, usedIn, useWhose } from "./used.ts";
 import { fetch, ownAddress, PAGE, pcIn } from "./way.ts";
 import { t } from "./chat/words.ts";
 
@@ -54,7 +55,7 @@ function found(rows: readonly Row[], text: string): Row[] {
 interface PickerProps { control: ModelControl; agent: Agent | null; part: Part; button: RefObject<HTMLButtonElement | null> }
 
 export function Picker({ control, agent, part, button }: PickerProps) {
-  const { at, runs, program, trouble, look, change } = control, narrow = useNarrow(), body = useRef<HTMLDivElement>(null);
+  const { at, runs, program, trouble, look, change } = control, narrow = useNarrow(), body = useRef<HTMLDivElement>(null), whose = useWhose();
   const list = `${at}|${program}`;
   const [read, setRead] = useState<Models | null | "failed">(() => { const kept = lists.get(list); return kept && Date.now() - kept.at < FRESH_MS ? kept.models : null; });
   useEffect(() => {
@@ -85,7 +86,7 @@ export function Picker({ control, agent, part, button }: PickerProps) {
       {trouble && <p className="flex gap-2 px-3 py-2.5 text-blocked" role="alert"><TriangleAlert size={16} className="mt-0.5 flex-none" />{trouble}</p>}
       {read === null && <p className="px-3 py-2.5 text-dim" role="status">{t.readingModels}</p>}
       {read === "failed" && <><p className="flex gap-2 px-3 py-2.5 text-blocked" role="alert"><TriangleAlert size={16} className="mt-0.5 flex-none" />{t.modelsUnread}</p>
-        <button type="button" className={`${ROW} mx-2 mb-2 w-auto`} onClick={() => setRead(null)}><RotateCw size={16} className="text-dim" />{t.tryAgain}</button></>}
+        <button type="button" {...use("trouble_again")} className={`${ROW} mx-2 mb-2 w-auto`} onClick={() => setRead(null)}><RotateCw size={16} className="text-dim" />{t.tryAgain}</button></>}
       {models.length > 0 && <div className={`flex min-h-0 ${narrow ? `flex-col overflow-y-auto overscroll-contain ${models.length > 7 ? "h-[min(80dvh,30rem)]" : ""}` : models.length > 7 ? "h-86.5" : "max-h-86.5"}`}>
         <Choices models={models} current={runsNow?.id} agent={agent} machine={pcIn(at) === ownAddress() ? "local" : oldName(at)} pick={(model) => pick({ model })} />
         {efforts.length > 0 && <Levels efforts={efforts} usual={runsNow?.usual ?? null} current={runs.effort} name={runs.model?.name ?? agent?.name} pick={(effort) => pick({ effort })} />}
@@ -102,7 +103,7 @@ export function Picker({ control, agent, part, button }: PickerProps) {
       if (reason === "escape-key" && (event as globalThis.KeyboardEvent).isComposing) return cancel();
       if (reason === "escape-key") close(); else look(null);
     }}>
-      <Popover.Portal>
+      <Popover.Portal {...whose}>
         <Popover.Positioner anchor={button} side="top" align="end" sideOffset={4} collisionPadding={8} className="z-10">
           <Popover.Popup initialFocus={first} finalFocus={false} aria-label={t.modelAndEffort} className={`flex max-h-(--available-height) max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-lg border border-hair-strong bg-pop text-base text-text shadow-menu outline-none ${efforts.length > 0 ? "w-138" : "w-90"}`}>{inside}</Popover.Popup>
         </Popover.Positioner>
@@ -164,7 +165,7 @@ function Choices({ models, current, agent, machine, pick }: { models: readonly L
       {!searches && rows.length > 1 && <div data-part="source" role="toolbar" aria-orientation="vertical" aria-label={t.filterModels} className="flex w-12 flex-none flex-col items-center gap-1 overflow-y-auto border-r border-hair bg-well px-1 py-2 [scrollbar-width:none]">
         {["all", "stars", ...sources.length > 1 ? sources.map((source) => `=${source}`) : []].map((source) => {
           const label = source === "all" ? t.allModels : source === "stars" ? t.favorites : source.slice(1), mark = MARKED.get(label), on = source === from;
-          return <button key={source} type="button" data-stop aria-label={label} title={label} aria-pressed={on} tabIndex={on ? 0 : -1} onClick={(event) => { setFrom(source); (matchMedia("(pointer: coarse)").matches ? event.currentTarget : field.current!).focus({ preventScroll: true }); }}
+          return <button key={source} type="button" {...use("model_source")} data-stop aria-label={label} title={label} aria-pressed={on} tabIndex={on ? 0 : -1} onClick={(event) => { setFrom(source); (matchMedia("(pointer: coarse)").matches ? event.currentTarget : field.current!).focus({ preventScroll: true }); }}
             className="group relative grid min-h-8 w-full flex-none place-items-center rounded-md text-dim outline-offset-[-2px] hover:bg-hover aria-pressed:bg-hover aria-pressed:text-strong touch:min-h-11">
             {source === "all" ? <Layers size={18} /> : source === "stars" ? <Star size={18} className="group-aria-pressed:fill-current group-aria-pressed:text-accent" /> : mark ? <Mark agent={{ id: mark, name: label }} /> : <b className="font-semibold" aria-hidden>{label.slice(0, 1).toUpperCase()}</b>}
             {on && <i className="absolute right-0 h-4 w-0.5 rounded-full bg-accent" />}
@@ -174,27 +175,27 @@ function Choices({ models, current, agent, machine, pick }: { models: readonly L
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className={`${HEAD} focus-within:border-accent`}>
           <Search size={16} className="flex-none" />
-          <input ref={field} type="search" value={text} aria-label={t.searchModels} aria-controls={id} placeholder={from === "all" ? t.searchModels : from === "stars" ? t.favorites : from.slice(1)} autoComplete="off" spellCheck={false}
+          <input ref={field} type="search" {...use("model_search")} value={text} aria-label={t.searchModels} aria-controls={id} placeholder={from === "all" ? t.searchModels : from === "stars" ? t.favorites : from.slice(1)} autoComplete="off" spellCheck={false}
             className="h-full min-w-0 flex-1 bg-transparent text-strong outline-none [&::-webkit-search-cancel-button]:hidden touch:text-[16px]"
-            onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !composes(event.nativeEvent) && searches && matches[0]) pick(matches[0].id); }} />
+            onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !composes(event.nativeEvent) && searches && matches[0]) { usedIn(event.currentTarget, "model_pick"); pick(matches[0].id); } }} />
           {text ? <button type="button" className="grid size-8 flex-none place-items-center rounded-sm hover:bg-hover touch:size-11" aria-label={t.clearSearch} onClick={() => { setText(""); field.current!.focus(); }}><X size={16} /></button> : <span className="text-xs tabular-nums" aria-hidden>{matches.length}</span>}
         </div>
         <div ref={list} data-part="model" className={LIST}>
           <div id={id} role="radiogroup" aria-label={t.model} className="flex flex-col gap-0.5">{(folded ? matches.slice(0, SHOWN) : matches).map((row, i) => {
             const on = row.id === current, name = row.detail ? `${row.name} · ${row.detail}` : row.name, liked = stars.includes(row.id);
             return <div key={row.id} className="group flex items-stretch rounded-md hover:bg-hover has-aria-checked:bg-row">
-              <button type="button" role="radio" data-stop aria-checked={on} aria-label={name} title={row.name === row.id ? row.id : `${row.name} · ${row.id}`} tabIndex={i === Math.max(0, at) ? 0 : -1} className={`${ROW} flex-1 hover:bg-transparent aria-checked:bg-transparent`}
-                onClick={() => pick(row.id)} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); star(row.id); } }}>
+              <button type="button" {...use("model_pick")} role="radio" data-stop aria-checked={on} aria-label={name} title={row.name === row.id ? row.id : `${row.name} · ${row.id}`} tabIndex={i === Math.max(0, at) ? 0 : -1} className={`${ROW} flex-1 hover:bg-transparent aria-checked:bg-transparent`}
+                onClick={() => pick(row.id)} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); usedIn(event.currentTarget, "model_star"); star(row.id); } }}>
                 <Mark agent={{ id: makerOf(row.id) ?? agent?.id ?? "", name: row.source ?? agent?.name ?? "?" }} size={16} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5 break-words"><span className={row.name === row.id ? "font-mono text-sm" : ""}>{row.name}</span>{row.detail && <span className="font-mono text-xs text-dim">{row.detail}</span>}</span>
                 {on && <Check size={14} className="flex-none" />}
               </button>
-              <button type="button" tabIndex={-1} aria-pressed={liked} aria-label={(liked ? t.unstar : t.star)(name)} title={(liked ? t.unstar : t.star)(name)} onClick={() => star(row.id)}
+              <button type="button" {...use("model_star")} tabIndex={-1} aria-pressed={liked} aria-label={(liked ? t.unstar : t.star)(name)} title={(liked ? t.unstar : t.star)(name)} onClick={() => star(row.id)}
                 className={`grid w-8 flex-none place-items-center rounded-md hover:bg-hover touch:w-11 ${liked ? "text-accent" : "text-dim opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100"}`}><Star size={14} fill={liked ? "currentColor" : "none"} /></button>
             </div>;
           })}</div>
           {matches.length === 0 && <p className="my-4 text-center text-sm text-dim" role="status">{from === "stars" && !searches ? t.noFavorites : t.nothingFound}</p>}
-          {folded && <button type="button" data-stop tabIndex={-1} className={`${ROW} mt-0.5 w-full text-sm text-dim`} onClick={(event) => showAll(event.detail === 0)}><ChevronDown size={16} />{t.showMore} +{matches.length - SHOWN}</button>}
+          {folded && <button type="button" {...use("model_more")} data-stop tabIndex={-1} className={`${ROW} mt-0.5 w-full text-sm text-dim`} onClick={(event) => showAll(event.detail === 0)}><ChevronDown size={16} />{t.showMore} +{matches.length - SHOWN}</button>}
         </div>
       </div>
     </div>
@@ -209,7 +210,7 @@ function Levels({ efforts, usual, current, name, pick }: { efforts: readonly str
       <div className={`${HEAD} max-wide:h-8.5 max-wide:border-0 max-wide:text-xs`}><span id={id}>{t.reasoning}</span><span className="min-w-0 flex-1 truncate text-right text-xs" title={name}>{name}</span></div>
       <div role="radiogroup" aria-labelledby={id} className={`${LIST} flex flex-col gap-0.5 max-wide:flex-row max-wide:flex-wrap max-wide:gap-1 max-wide:px-3 max-wide:pt-0`}>{efforts.map((effort, i) => {
         const on = effort === current;
-        return <button key={effort} type="button" role="radio" data-stop aria-checked={on} tabIndex={i === home ? 0 : -1} title={effort === usual ? `${effort} · ${t.usual}` : effort} onClick={() => pick(effort)}
+        return <button key={effort} type="button" {...use("model_effort")} role="radio" data-stop aria-checked={on} tabIndex={i === home ? 0 : -1} title={effort === usual ? `${effort} · ${t.usual}` : effort} onClick={() => pick(effort)}
           className={`${ROW} wide:flex-none max-wide:min-w-11 max-wide:flex-[1_0_22%] max-wide:justify-center max-wide:border max-wide:border-hair max-wide:bg-input max-wide:text-sm max-wide:aria-checked:border-hair-strong max-wide:aria-checked:font-semibold ${efforts.length === 5 || efforts.length === 6 ? "max-wide:basis-[30%]" : ""}`}>
           <span className="wide:flex-1">{effort}</span>
           {effort === usual && !on && <span className="text-xs text-dim max-wide:hidden">{t.usual}</span>}{on && <Check size={14} className="flex-none max-wide:hidden" />}

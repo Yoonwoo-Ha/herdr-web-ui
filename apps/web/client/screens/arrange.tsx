@@ -15,8 +15,8 @@ const WITHIN = { recent: ClockArrowDown, wait: Hourglass, name: ArrowDownAZ }, T
 
 /** What their menu has to choose from: the orders, and what there is to say more of the one that holds. */
 export function choicesOf({ by, within, reverse }: Order, arrange: (change: Partial<Order>) => void): Choice[] {
-  const orders = (["waiting", "workspace", "activity", "name", "state"] as const).map((one): Choice => ({ icon: ICONS[one], label: t.orders[one], on: one === by, act: () => arrange({ by: one }), ...one === "waiting" ? { part: t.sortAgents } : {} }));
-  const more = by === "state" ? (["recent", "wait", "name"] as const).map((one, index): Choice => ({ icon: WITHIN[one], label: words.withins[one], on: one === within, act: () => arrange({ within: one }), ...index === 0 ? { part: words.within } : {} }))
-    : by === "activity" || by === "name" ? ([0, 1] as const).map((back): Choice => ({ icon: TURNED[by][back], label: words.ways[by][back]!, on: (back === 1) === reverse, act: () => arrange({ reverse: back === 1 }), ...back ? {} : { part: "" } })) : [];
+  const orders = (["waiting", "workspace", "activity", "name", "state"] as const).map((one): Choice => ({ icon: ICONS[one], label: t.orders[one], uses: `sort_${one}`, on: one === by, act: () => arrange({ by: one }), ...one === "waiting" ? { part: t.sortAgents } : {} }));
+  const more = by === "state" ? (["recent", "wait", "name"] as const).map((one, index): Choice => ({ icon: WITHIN[one], label: words.withins[one], uses: "sort_within", on: one === within, act: () => arrange({ within: one }), ...index === 0 ? { part: words.within } : {} }))
+    : by === "activity" || by === "name" ? ([0, 1] as const).map((back): Choice => ({ icon: TURNED[by][back], label: words.ways[by][back]!, uses: "sort_reverse", on: (back === 1) === reverse, act: () => arrange({ reverse: back === 1 }), ...back ? {} : { part: "" } })) : [];
   return [...orders, ...more];
 }

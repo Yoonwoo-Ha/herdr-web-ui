@@ -13,6 +13,7 @@ import type { PcView } from "../pc.ts";
 import { isOn } from "../pcs.ts";
 import type { FaceProps } from "../screens/pane.tsx";
 import { settings as app, settingsVersion, subscribeSettings } from "../settings.ts";
+import { shows, use } from "../used.ts";
 import { chatSettings as settings } from "./settings.ts";
 import { t } from "./words.ts";
 import { Unfolded } from "./code.tsx";
@@ -377,7 +378,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   const narrow = useNarrow(), asks = useMemo(() => narrow ? [] : stand.filter((row): row is Row => isSent(row)), [narrow, stand]), map = useMap(asks.length >= FEW), goThere = useCallback((row: string): void => mine.current.to(row), []);
   useEffect(() => {
     if (!offer || !pane.agent) return;
-    offer([{ id: "find", icon: TextSearch, label: t.findInChat, keys: front ? written("find") : undefined, act: find }, { icon: ArrowUp, label: t.toMine, keys: front ? written("mine") : undefined, act: () => void toMine() }]);
+    offer([{ id: "find", icon: TextSearch, label: t.findInChat, uses: "conversation_search", keys: front ? written("find") : undefined, act: find }, { icon: ArrowUp, label: t.toMine, uses: "chat_to_mine", keys: front ? written("mine") : undefined, act: () => void toMine() }]);
     return () => offer([]);
   }, [offer, front, pane.agent, find, toMine]);
   /** Brings an entry that is here to the reader, out of the turn it is folded in where it has no row of its own. */
@@ -465,21 +466,21 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
     return () => watch.disconnect();
   }, [atEnd]);
   return (
-    <div className="chat relative min-h-0 flex-1 overflow-hidden">
+    <div {...shows("chat")} className="chat relative min-h-0 flex-1 overflow-hidden">
       <div className={`scroller flex h-full ${HANGS ? "flex-col-reverse" : "relative flex-col"} overflow-y-auto overscroll-contain scroll-pb-8 -outline-offset-2 touch:outline-none`} ref={scroller} onScroll={({ currentTarget }) => { const wasLeft = key !== null && isLeft(key) !== undefined, scrolled = onScroll(); if (scrolled) goOn(); if (wasLeft && key !== null && isLeft(key) === undefined) reader.keep(); else if (scrolled && !atEnd) reader.keep(true); if (!returns() && isNear(currentTarget)) see(); }} tabIndex={0} role="log" aria-live="off" aria-label={t.chat}>
         <div className={`mx-auto w-full ${begins ? "my-auto" : key !== null && hung.current === key ? "mt-auto" : "mb-auto"} relative max-w-[calc(var(--chat-width)+2rem)] px-safe-4 pt-4 pb-[calc(var(--room)+var(--over,0px))] select-text`}>
           {/* until the first row is there: without either of them there would be less to scroll for a moment, and whoever reads at the beginning would be moved */}
-          {(before != null || !isWhole) && <button ref={more} type="button" className="mx-auto mb-2 block min-h-11 px-4 text-sm text-accent" disabled={reading === "older" || !isWhole} onClick={() => goOn(readOlder)}>{reading === "older" || !isWhole ? t.loading : t.older}</button>}
+          {(before != null || !isWhole) && <button ref={more} type="button" {...use("chat_older")} className="mx-auto mb-2 block min-h-11 px-4 text-sm text-accent" disabled={reading === "older" || !isWhole} onClick={() => goOn(readOlder)}>{reading === "older" || !isWhole ? t.loading : t.older}</button>}
           {/* the end of it is looked at, and this says why it looks so */}
           {view?.from === "screen" && pane.agent && <p className={`${note} sticky top-0 z-10 -mx-4 bg-panel px-4 text-balance [&>a]:inline-block [&>a]:px-2 [&>a]:font-medium touch:[&>a]:-my-3 touch:[&>a]:py-3`}>{t.fromScreen(shortOf(pane.agent), view.why)} {act.terminal}</p>}
           {!view && !failed && <p className={note}>{known ? t.loading : cut ?? t.connection[connection]}</p>}
-          {failed && <p className={`${note} text-blocked`} role="alert">{t.chatFailed} <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={() => void reader.read()}>{t.tryAgain}</button></p>}
+          {failed && <p className={`${note} text-blocked`} role="alert">{t.chatFailed} <button type="button" {...use("trouble_again")} className="min-h-11 px-2 font-medium text-accent" onClick={() => void reader.read()}>{t.tryAgain}</button></p>}
           {empty && !begins && <p className={note}>{t.empty}</p>}
           {begins && <div className="py-6 text-center text-balance"><p className="text-[calc(1.375rem*var(--ui))]/tight font-semibold tracking-tight text-strong">{ofCollie ? t.asksCollie : t.begins(shortOf(begins), lastOf(pane.folder))}</p><p className="mt-2 text-sm wrap-anywhere text-dim">{ofCollie ? t.collieMay : `${pc.name} · ${pane.folder}`}</p></div>}
           <CollieHome.Provider value={ofCollie ? pane.folder : null}><NamesAt.Provider value={drafts && `${reader.address}/v1/panes/${encodeURIComponent(pane.id)}/commands`}><div ref={content} onClickCapture={({ target }) => press(target as Element)} onPointerOver={point} onPointerLeave={() => { if (!touch.matches) setNear(null); }} onPointerDown={() => { selecting.current = getSelection()?.isCollapsed === false; }} onClick={tap}>
             {lines.map(({ row, within, out }, i) => {
               // whether the oldest one here begins its part is not known while there are older ones
-              if (row.kind === "gap") return i >= from && <div key="gap" data-gap className="my-4 flex items-center gap-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"><button ref={gap} type="button" className="min-h-11 text-sm text-accent" disabled={reading === "between"} onClick={() => goOn(readBetween)}>{reading === "between" ? t.loading : t.between}</button></div>;
+              if (row.kind === "gap") return i >= from && <div key="gap" data-gap className="my-4 flex items-center gap-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"><button ref={gap} type="button" {...use("chat_between")} className="min-h-11 text-sm text-accent" disabled={reading === "between"} onClick={() => goOn(readBetween)}>{reading === "between" ? t.loading : t.between}</button></div>;
               const mine = isMine(row), before = stand[i - 1], first = i === 0 ? view?.before == null : isMine(before) !== mine;
               if (mine || first || i === 0 || before!.kind === "gap" || before!.kind === "foot" || (isOutside(before) && !isOutside(row))) part = nameOf(row);
               if (row.kind === "turn") turnAt = i;
@@ -503,8 +504,8 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
       </div>
       {map && asks.length >= FEW && <map.ChatMap messages={asks} words={wroteIn} first={from} atEnd={atEnd} scroller={scroller} content={content} go={goThere} />}
       {!atEnd && <div ref={down} className={`pointer-events-none absolute inset-x-0 bottom-[calc(.75rem+var(--over,0px))] flex justify-center gap-2 ${fits ? "" : "invisible"}`}>
-        {hasMine && <button type="button" className={`${ROUND} rounded-full`} aria-label={t.toMyLast} title={t.toMyLast} aria-busy={fetches} onClick={() => void toMine("last")}>{fetches ? <LoaderCircle size={18} className="animate-spin" /> : <MessageSquareReply size={18} />}</button>}
-        <button type="button" className={`${ROUND} ${news ? "rounded-md font-medium text-strong" : "rounded-full"}`} aria-label={news ? t.newBelow : t.toEnd} onClick={toNewest}>{news && t.newBelow}<ArrowDown size={18} /></button>
+        {hasMine && <button type="button" {...use("chat_to_mine")} className={`${ROUND} rounded-full`} aria-label={t.toMyLast} title={t.toMyLast} aria-busy={fetches} onClick={() => void toMine("last")}>{fetches ? <LoaderCircle size={18} className="animate-spin" /> : <MessageSquareReply size={18} />}</button>}
+        <button type="button" {...use("chat_to_end")} className={`${ROUND} ${news ? "rounded-md font-medium text-strong" : "rounded-full"}`} aria-label={news ? t.newBelow : t.toEnd} onClick={toNewest}>{news && t.newBelow}<ArrowDown size={18} /></button>
       </div>}
       {searching > 0 && search && <search.Search asked={searching} at={reader.at} conversation={conversation} agent={pane.agent} reveal={reveal} onClose={(to) => {
         setSearching(0);

@@ -5569,7 +5569,7 @@ export const WAYS: Ways = {
     await notice.getByRole("button", { name: "Turn off" }).tap();
     await gone(notice);
     equal(pc.told.at(-1)!.off, true);
-    deepEqual(pc.told.flatMap(({ used }) => used ?? []), []);
+    deepEqual(pc.told.flatMap(({ used, shown }) => [...used ?? [], ...shown ?? []]), []);
   } },
 
   "the models that somebody searches for on a phone stand over its keyboard, and one is taken there by a tap": { async walk({ page, pc, open }) {
