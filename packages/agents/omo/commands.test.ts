@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { itself } from "../homes.fixture.ts";
 import { commands } from "./commands.ts";
 
 /** A home with OmO in it both ways it is installed, and a project two folders deep. */
@@ -56,7 +57,7 @@ it("leaves out those that the person, a project above the folder or the profile 
   expect(await off("home/.omo/omo.json", profile)).toEqual([]);
   if (process.platform === "linux") {
     const runs = Bun.spawn(["sleep", "60"], { env: { PATH: process.env["PATH"], OMO_PROFILE: "work" } });
-    try { expect(await off("home/.omo/omo.json", profile, runs.pid)).toEqual(["skill:github"]); } finally { runs.kill(); await runs.exited; }
+    try { expect(await off("home/.omo/omo.json", profile, itself(runs).pid)).toEqual(["skill:github"]); } finally { runs.kill(); await runs.exited; }
   }
   // a project may not lead it elsewhere
   write("elsewhere/omo.json", JSON.stringify({ disabled_skills: ["github"] }));

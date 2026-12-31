@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it, jest, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Agent } from "../agents/agent.ts";
@@ -18,6 +18,8 @@ const startable = AGENTS.filter((agent) => agent.start !== undefined), nameOf = 
 let held: Bun.Subprocess<"pipe", "ignore", "ignore">, waits: typeof held;
 beforeAll(() => {
   [held, waits] = ["cat; :", "read line"].map((does) => Bun.spawn(["/bin/sh", "-c", does], { stdin: "pipe", stdout: "ignore", stderr: "ignore" })) as [typeof held, typeof held];
+  // it takes a moment until the first one runs something, and on a busy PC longer
+  for (let looks = 1; process.platform === "linux" && looks < 3_000 && !readFileSync(`/proc/${held.pid}/task/${held.pid}/children`, "utf8"); looks++) Bun.sleepSync(1);
   // this PC has all of them, and a folder that the other one has not
   for (const name of NAMES) program(join(root, "here/bin", name));
   mkdirSync(join(root, "here/only-here"), { recursive: true });
