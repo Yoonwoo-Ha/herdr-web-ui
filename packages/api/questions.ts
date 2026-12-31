@@ -1,9 +1,11 @@
 import type { Agent, Asked, Screen } from "../agents/agent.ts";
 import { agentOf, sameQuestion } from "../agents/index.ts";
+import { legibly } from "../agents/legible.ts";
 import { type Cell, cells, UNREADABLE } from "../agents/screen.ts";
+import { asksToAllow } from "../wire/plain.ts";
 import type { Question, Status } from "../wire/v1.ts";
 import type { Chats } from "./chats.ts";
-import type { Runtime, State } from "./runtime.ts";
+import { type Runtime, type State, takesCommands } from "./runtime.ts";
 
 /** One look at a pane with an agent: all of it from one moment. */
 export interface Look {
@@ -17,6 +19,8 @@ export interface Look {
 }
 
 const isUnread = ({ options, write }: Asked): boolean => options.length === 0 && !write;
+/** Whether no more is cut of it than answers, as a program does with those that its pointer has left. */
+const isShort = ({ about, options }: Asked): boolean => about === null && options.some(({ label, detail }) => label.endsWith("…") || detail?.endsWith("…"));
 /** What it does by its own prompt, where the runtime does not know that. */
 function known(state: State, agent: Agent | undefined, screen: Screen): State {
   const does = state.status === "unknown" ? agent?.activity?.(screen) : null;
@@ -92,6 +96,14 @@ function drawn(screen: Screen): Drawn & { text: string } {
   return { text: kept.map((row) => row.slice(indent)).join("\n").trimEnd(), like, times, at: Date.now() };
 }
 
+/** What runs the program behind it, and has that one's name nowhere else. */
+const RUNS_OTHERS = /^(?:node|bun|deno|python[\d.]*|env|(?:ba|z|da|k|fi|a)?sh)(?:\.exe)?$/;
+/** Whether a program goes by one of these names, or its script does or the package that this is of, as in `node …/node_modules/@sam/pi-cli/dist/index.js`. A name elsewhere is of something that it works with: `ssh pi.local`. */
+function goesBy(names: readonly string[], argv: readonly string[]): boolean {
+  const [first = [""], second = [""]] = argv.slice(0, 2).map((word) => word.split(/[\\/]/)), is = (part = ""): boolean => names.some((name) => part === name || part.startsWith(`${name}-`) || part.startsWith(`${name}.`));
+  return is(first.at(-1)) || (RUNS_OTHERS.test(first.at(-1)!) && (is(second.at(-1)) || (second.includes("node_modules") && second.some(is))));
+}
+
 /** For so many questions it is remembered what became of them. */
 const KEPT = 1_000;
 function keep<T>(map: Map<string, T>, id: string, value: T): void {
@@ -118,27 +130,31 @@ export class Questions {
   /** The panes where keys go in for an answer in own words, or in the place of such, and it is not handed in yet. */
   readonly writing = new Set<string>();
 
+  /** The panes whose agent has the terminal no more, by the last look, though what it asked stands there and the runtime calls them by it. */
+  readonly stopped = new Set<string>();
+  /** By pane, the program that asked a question when that was first seen there, or all that had the terminal where none goes by the agent's name, none where that was a shell, and `of` which agent with which mark. */
+  #askers = new Map<string, { of: string; pids: readonly number[] }>();
   /** By pane, the mark with which it is called blocked while its line for messages is there, and since when. */
   #bare = new Map<string, { mark: string; at: number }>();
 
   constructor(private readonly runtime: Runtime, private readonly chats: Chats) {}
 
-  /** null for a pane without an agent. Fails where the status never rests long enough to read a screen. */
+  /** null for a pane without an agent, or where that one asks something and has the terminal no more. Fails where the status never rests long enough to read a screen. */
   async look(pane: string): Promise<Look | null> {
     for (let tries = 0; tries < 10; tries++) {
       const state = await this.runtime.state(pane);
-      if (!state) return null;
+      if (!state) return this.stopped.delete(pane), null;
       let screen = await this.runtime.screen(pane);
-      const agent = agentOf(state.agent), shown = agent?.question?.(screen), last = this.#last.get(pane);
+      const agent = agentOf(state.agent), shown = agent?.question?.(screen), last = this.#last.get(pane), had = last !== undefined && last.until > 0;
       // no answer to a question in the agent's own words allows anything: for herdr one that reads the same may have it, unless it had one. One that nobody can read may be to allow
       // something, and the next one look the same: herdr calls its agent blocked at both
       const any = this.writing.has(pane) || (this.runtime.kind === "herdr" && last?.id !== undefined && state.status !== "working" && (last.asked.prose === true || (isUnread(last.asked) && !(last.status === "blocked" && state.status === "blocked"))));
       const stands = last && (last.mark === state.mark || (Date.now() < last.until && goesOn(last, state, any)));
-      // what its pointer has left a program may cut short: that is still the question of the last look, whole as it was
-      const said = shown && saidIn(shown), same = shown && said && stands && (shown.cut || !last.asked.cut) && (sameQuestion(last.asked, shown) || (shown.command !== undefined && goesOnly(last.said, said))), told = same ? { ...last.asked, back: shown.back, given: shown.given, left: shown.left } : shown;
-      let whole: { text: string; changed: boolean } | null = null;
-      if (told && (told.cut || told.plan)) {
-        whole = await this.chats.whole(pane, told.about ?? "", told.plan).catch(() => null);
+      // with its answers cut short it is still the question of the last look, whole as it was. Where anything else may be cut, another one can read the same so far
+      const said = shown && saidIn(shown), same = shown && said && stands && (shown.cut ? last.asked.cut || isShort(shown) : !last.asked.cut) && (sameQuestion(last.asked, shown) || (shown.command !== undefined && goesOnly(last.said, said))), told = same ? { ...last.asked, back: shown.back, given: shown.given, left: shown.left } : shown;
+      let whole: Awaited<ReturnType<Chats["whole"]>> = null;
+      if (told && (told.cut || told.plan || told.called || (!told.prose && asksToAllow(told)))) {
+        whole = await this.chats.whole(pane, told.called?.part ?? told.command ?? told.about ?? "", told).catch(() => null);
         // that takes long enough for another question to come up, or for somebody to move in this one
         screen = await this.runtime.screen(pane);
         if (JSON.stringify({ ...agent?.question?.(screen), left: null }) !== JSON.stringify({ ...shown, left: null })) continue;
@@ -148,18 +164,29 @@ export class Questions {
       const first = same ? last.first : { mark: state.mark, since: state.status === "blocked" && !state.otherwise ? state.since : null }, kept = this.#last.get(pane);
       const ends = !shown || shown.left === undefined ? undefined : same && shown.left <= (last.asked.left ?? 0) ? last.ends : Date.now() + shown.left * 1_000;
       if (told && said) keep(this.#last, pane, { mark: state.mark, first, ends, asked: told, said, status: state.status, until: Date.now() + UNSEEN_MS });
-      // what comes after a moment without one may be asked anew
-      else if (kept) kept.until = 0;
       // no dialog that is drawn leaves the line for messages there
       const blocked = state.status === "blocked", line = blocked && told !== false && !told && Boolean(agent?.input?.(screen)), early = this.#isEarly(pane, line && !state.otherwise ? state.mark : null);
       const read = told ?? (blocked && !early && !(line && state.otherwise) ? UNREADABLE : null);
+      // the shell's own lines under it may hide what it asked from the reader: then the runtime alone tells one that was stopped from one that was answered
+      const wasStopped = this.stopped.has(pane), left = read || had || wasStopped ? await this.#hasLeft(pane, state) : false;
+      if (left) return this.stopped.add(pane), null;
+      if (left === null && (read || wasStopped)) throw new Error(`Nobody can tell what has the terminal of ${pane}`);
+      if (left === false) {
+        this.stopped.delete(pane);
+        // what comes after a moment without one may be asked anew
+        if (!(told && said) && kept) kept.until = 0;
+      }
       // it is called blocked also for a question that it goes on without
       if (!read) return { state: blocked ? { ...state, status: state.otherwise ?? "working" } : known(state, agent, screen), agent, screen, early, question: null };
       // where the line for messages is there all the same, a key would go into that: no `screen`
+      const { cut, plan, called, alone, left: _left, writing: _writing, ...drawn } = read, asked = alone ? { ...drawn, options: drawn.options.map((option) => ({ ...option, detail: null })) } : drawn, { command, ...rest } = asked, has = whole && typeof whole.text === "string" ? whole : null;
       // nobody may answer the whole who saw only a part of it, or another whole. A plan is the same one as the terminal draws it, until somebody changes its file
-      const { cut, plan, left: _left, writing: _writing, ...asked } = read, question = this.#question(pane, { ...first, ends }, whole && (cut || whole.changed) ? { ...asked, about: whole.text } : asked), shows = this.#last.get(pane);
+      // What a program leaves out without a sign only the record tells, and where that says nothing for certain the card has what the screen shows
+      const isLost = whole?.text === null || (!has && cut), question = this.#question(pane, { ...first, ends }, has && (cut || alone || has.changed || has.odd || (called && has.only !== (command ?? rest.about))) ? { ...rest, about: [called?.beside, has.text].filter(Boolean).join("\n") || null } : asked), shows = this.#last.get(pane);
       if (told && shows) shows.id = question.id;
-      return { state, agent, screen, question: isUnread(read) || (cut && !whole) ? { ...question, ...UNREADABLE, ...line ? {} : { screen: this.#screen(pane, question.id, screen) } } : plan && whole ? { ...question, about: whole.text, plan } : question };
+      // nobody allows a change from the lock screen that may be of more files than stand there: what stands under an answer keeps it from being a plain yes
+      const its = alone && !has && !whole?.isAll ? { ...question, options: read.options } : question;
+      return { state, agent, screen, question: legibly(isUnread(read) || isLost ? { ...question, ...UNREADABLE, ...line ? {} : { screen: this.#screen(pane, question.id, screen) } } : plan && has ? { ...question, about: has.text, plan } : its) };
     }
     throw new Error(`The status of ${pane} does not rest`);
   }
@@ -203,6 +230,29 @@ export class Questions {
 
   /** A key went into its dialog, and no other screen came of it yet: a second one is for whoever looks at it anew. */
   keyed(pane: string): void { this.#screens.delete(pane); }
+
+  /**
+   * Whether the agent that asks was stopped, as with Ctrl+Z, or ended just now. herdr goes on calling the pane by it, what it asked
+   * stands on the screen still, and a key would go to its shell or to what runs there by now. herdr-core says by itself that it is
+   * gone, and a console of Windows may name the shell while the agent has it. null where it was seen there, or gone, and herdr
+   * does not say just now what is there: no key is to go in on a guess.
+   */
+  async #hasLeft(pane: string, { agent: name, mark }: State): Promise<boolean | null> {
+    if (this.runtime.kind !== "herdr" || this.runtime.console) return false;
+    const of = `${name} ${mark}`, asker = this.#askers.get(pane), knows = asker?.of === of;
+    let front: { pid: number; argv: string[] }[] = [];
+    try { ({ processes: front } = await this.runtime.running(pane)); } catch { /* as if it told of none */ }
+    if (front.length === 0) return knows || this.stopped.has(pane) ? null : false;
+    // gone is gone, whoever saw it ask: under the same mark it is back only once a program of its name is
+    if (front.every(({ argv }) => takesCommands(argv))) { if (!knows) keep(this.#askers, pane, { of, pids: [] }); return true; }
+    if (knows && front.some(({ pid }) => asker.pids.includes(pid))) return false;
+    // what somebody started there meanwhile is not it, unless that is the agent again
+    const own = front.filter(({ argv }) => goesBy([name, agentOf(name)?.id ?? name], argv));
+    if (knows && own.length === 0) return true;
+    // a script that started it goes on behind it
+    keep(this.#askers, pane, { of, pids: (own.length > 0 ? own : front).map(({ pid }) => pid) });
+    return false;
+  }
 
   /** `mark`: that of an agent called blocked while its line for messages is there. */
   #isEarly(pane: string, mark: string | null): boolean {

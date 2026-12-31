@@ -488,14 +488,14 @@ export const isAbove = (item: Sent, view: ChatView, now = Date.now()): boolean =
  * here, as those before it are of another conversation or stand further up, and messages until the record has them. One
  * that was delivered is not shown while its place is not here, unless it `isAhead`, nor once it is `spent`, and `/clear` as
  * soon as nothing is left of the conversation it was said in, with all that was said there before it.
- * A key that went into a dialog only where that went wrong: the dialog showed itself what came of it.
+ * A key that went into a dialog, or that brought one back into view, only where that went wrong: the dialog showed itself what came of it.
  */
 export const shown = (sent: readonly Sent[], view: ChatView | null, resting: boolean, now = Date.now()): Sent[] => {
   const entries = view?.entries ?? [], since = sinceOf(entries), has = view && found(sent, view), done = view && spent(sent, view, resting, now), carried = view && printedBy(sent, view, has!);
   const cleared = entries.length > 0 ? -1 : sent.findLastIndex(({ state, what }) => state === "delivered" && what.kind === "message" && what.after !== null && what.after !== SCREEN);
   return sent.filter((item, i) => {
     const { what, state } = item;
-    if (what.kind === "answer") return what.question.screen ? isTrouble(item) : state !== "delivered" || askedAt(item) >= since;
+    if (what.kind === "answer") return what.question.screen || what.question.away ? isTrouble(item) : state !== "delivered" || askedAt(item) >= since;
     const place = item.entry ?? has?.get(item.request);
     if (place !== undefined) return typeof place === "number";
     // it stands above what it printed

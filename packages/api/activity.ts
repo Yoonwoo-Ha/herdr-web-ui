@@ -1,4 +1,5 @@
 import type { Agent } from "../agents/agent.ts";
+import { seenOf } from "../agents/legible.ts";
 import type { Entry, Pane } from "../wire/v1.ts";
 import type { Chats } from "./chats.ts";
 import type { Runtime } from "./runtime.ts";
@@ -76,5 +77,5 @@ export async function activity(runtime: Runtime, chats: Chats, pane: Pane, agent
 
 /** The last line of what was said, without its Markdown. */
 export const lineOf = (entry: Entry | undefined): string | undefined => entry && "text" in entry
-  ? entry.text.replace(/^```[^]*?^```/gm, "").split("\n").map((line) => line.replace(/^\s*(?:#+|[-*+>]|\d+\.)\s+/, "").replace(/\*\*|__|`/g, "").replace(/!?\[((?:\\.|[^\]\\])+)\]\((?:<[^>]*>|[^)]*)\)/g, (_, name: string) => name.replace(/\\(.)/g, "$1")).trim()).findLast((line) => /[\p{L}\p{N}]/u.test(line))?.slice(0, 300)
+  ? seenOf(entry.text).replace(/^```[^]*?^```/gm, "").split("\n").map((line) => line.replace(/^\s*(?:#+|[-*+>]|\d+\.)\s+/, "").replace(/\*\*|__|`/g, "").replace(/!?\[((?:\\.|[^\]\\])+)\]\((?:<[^>]*>|[^)]*)\)/g, (_, name: string) => name.replace(/\\(.)/g, "$1")).trim()).findLast((line) => /[\p{L}\p{N}]/u.test(line))?.slice(0, 300)
   : undefined;

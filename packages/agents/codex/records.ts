@@ -8,6 +8,7 @@ import { modelOf } from "./models.ts";
 import { goalIn, type Json, jsonlRecords, newestOf, patched, pictureOf, picturesOf, planOf, titled, type Told, unescaped } from "../jsonl.ts";
 import { readStore } from "../stores.ts";
 import { patchedIn } from "../summary.ts";
+import { literalIn } from "../work.ts";
 import { homeAt, joined } from "./segments.ts";
 
 /** What Codex's own list of its conversations in this home says; undefined where there is none yet. */
@@ -244,13 +245,12 @@ function patchesIn(script: string): { patches: string[]; around: string } {
     while (end < script.length && script[end] !== quote) end += script[end] === "\\" ? 2 : 1;
     if (end >= script.length) return { patches: [], around: script };
     const inside = script.slice(from, end);
-    patches.push(/String\.raw`$/.test(script.slice(0, from)) ? inside : unquoted(inside));
+    patches.push(/String\.raw`$/.test(script.slice(0, from)) ? inside : literalIn(inside));
     around += `${script.slice(at, from)}…`;
     at = end;
   }
   return { patches, around: around + script.slice(at) };
 }
-const unquoted = (text: string): string => text.replace(/\\(u[\da-f]{4}|[^])/gi, (_, sign: string) => sign.length > 1 ? String.fromCharCode(parseInt(sign.slice(1), 16)) : ({ n: "\n", t: "\t", r: "\r" })[sign] ?? sign);
 
 /** A command that is nothing but a patch: `apply_patch <<'PATCH'`. Codex puts it in itself. */
 const SHELL_PATCH = /^\s*(?:cd\s+([^\s'"$&;]+)\s*&&\s*)?apply_?patch\s*<<\s*(["']?)(\w+)\2\n([^]*?)\n\3\s*$/;
@@ -272,7 +272,7 @@ function inputOf(given: unknown): Json {
     const { patches, around } = patchesIn(given), patch = patches.length > 0 ? patches.join("\n") : given, files = patchedIn(patch);
     // a script is known by the first command it runs
     const [, , cmd] = /\bcmd["']?\s*:\s*(["'`])((?:\\[^]|(?!\1)[^\\])*)\1/.exec(around) ?? [];
-    const command = cmd?.replace(/\\([^])/g, (_, char: string) => ({ n: "\n", t: "\t" })[char] ?? char);
+    const command = cmd && literalIn(cmd);
     const script = { ...command ? { command } : {}, script: around };
     return files.length > 0 ? { path: files.join(", "), patch, ...patches.length > 0 && /\btools(?:\.|\[["'`])(?!apply_patch\b)/.test(around) && script } : { ...script, script: given };
   }

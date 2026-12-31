@@ -28,6 +28,9 @@ async function furnish(live: Live): Promise<(state: "working" | "idle" | "unknow
   for (const folder of ["shop", "api"]) mkdirSync(join(root, folder));
   if (runtime.kind === "herdr") {
     const { root_pane: { pane_id } } = await ask(socket, "workspace.create", { cwd: join(root, "shop"), label: "Shop" }) as { root_pane: { pane_id: string } };
+    // an agent has the terminal while it asks, and not the shell it was started from
+    await ask(socket, "pane.send_text", { pane_id, text: "exec sleep 60\r" });
+    await until(() => runtime.running(pane_id), ({ processes }) => processes[0]?.argv[0] === "sleep");
     // in front, for what herdr has in front is seen
     await ask(socket, "workspace.create", { cwd: join(root, "api"), focus: true });
     const report = (state: string) => ask(socket, "pane.report_agent", { pane_id, source: "test", agent: "claude", state });

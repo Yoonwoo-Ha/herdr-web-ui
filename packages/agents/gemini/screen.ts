@@ -39,7 +39,7 @@ interface Dialog {
 const PLAIN = { ticks: [], write: null, own: [], done: null, page: "" };
 
 /** Its answers stand under all else, with a number each: a tap on that takes one. A list may say with ▲ and ▼ that it has more than three. */
-const ROW = /^[● ] (\d)\. /, POINTER = /^● (?:\d\. | Done$)/;
+const POINTER = /^● (?:\d\. | Done$)/;
 interface List { from: number; cursor: number; rows: Row[]; done: boolean }
 function listIn(rows: readonly string[], end: number): List | "scrolled" | null {
   const from = rows.findLastIndex((line, at) => at < end && /^[● ] 1\. /.test(line)), own = rows.slice(0, end), pointers = own.flatMap((line, at) => POINTER.test(line) ? [at] : []);
@@ -47,8 +47,8 @@ function listIn(rows: readonly string[], end: number): List | "scrolled" | null 
   if (from < 0 || pointers.length !== 1 || pointers[0]! < from) return null;
   const last = own.findLastIndex((line) => /^[● ] {2}Done$/.test(line)), done = last > from, block = own.slice(from, done ? last : end).map((line) => line.replace(/^●/, " "));
   while (block.at(-1) === "") block.pop();
-  const found = numbered(block), cursor = own.slice(from, pointers[0]! + 1).filter((line) => ROW.test(line)).length - 1;
-  return found && found.length <= 9 ? { from, rows: found, cursor: done && pointers[0]! >= last ? found.length : cursor, done } : null;
+  const found = numbered(block), cursor = done && pointers[0] === last ? found?.length ?? -1 : found?.findIndex(({ at }) => at === pointers[0]! - from) ?? -1;
+  return found && found.length <= 9 && cursor >= 0 ? { from, rows: found, cursor, done } : null;
 }
 
 const id = (at: number): string => String(at + 1);
@@ -145,7 +145,7 @@ function questions({ rows, raw, columns }: Box): Dialog | null {
   const many = list.done, head = trimmed(body.slice(0, list.from)), labels = list.rows.map(({ label }) => label), write = labels.length - 1, choices = write - Number(many && write > 1);
   if (many && head.at(-1) === "(Select all that apply)") head.pop();
   if (head.length === 0 || choices < 1 || (many && (!labels.every((label) => /^\[[ x]\]/.test(label)) || (write > 1 && !labels[write - 1]!.endsWith(" All of the above"))))) return null;
-  const starts = body.flatMap((line, at) => at >= list.from && ROW.test(line) ? [at] : [])[write]!, stop = many ? body.findLastIndex((line) => /^[● ] {2}Done$/.test(line)) : body.length, own = wordsIn(starts, stop, many ? 9 : 6);
+  const starts = list.from + list.rows[write]!.at, stop = many ? body.findLastIndex((line) => /^[● ] {2}Done$/.test(line)) : body.length, own = wordsIn(starts, stop, many ? 9 : 6);
   const ticks = labels.map((label) => many ? label.startsWith("[x]") : / ✓$/.test(label)), given = ticks.slice(0, choices).flatMap((tick, at) => tick ? [id(at)] : []);
   return {
     cursor: list.cursor, ticks, write, own, done: many ? labels.length : null, page,

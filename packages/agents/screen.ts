@@ -131,18 +131,18 @@ export function paragraphs(lines: readonly string[]): string[][] {
   return parts.filter((part) => part.length > 0);
 }
 
-/** An answer of a list: its words behind the number, the lines under them, and the column all of them begin in. */
-export interface Row { label: string; more: string[]; indent: number }
+/** An answer of a list: its words behind the number, the lines under them, the column all of them begin in, and the line of the block that it stands `at`: the one with the pointer is the one that the keys are on. */
+export interface Row { label: string; more: string[]; indent: number; at: number }
 
 /** Rows under each other, `1.` first, their pointer blanked; a line under one is its own when it is indented as its words are. */
 export function numbered(block: readonly string[]): Row[] | null {
   const rows: Row[] = [];
   let indent = 0;
-  for (const line of block) {
+  for (const [at, line] of block.entries()) {
     const [, before, number, words] = /^( *(\d+)\. +)(\S.*)$/.exec(line) ?? [];
     if (words && Number(number) === rows.length + 1 && (rows.length === 0 || before!.length === indent)) {
       indent = before!.length;
-      rows.push({ label: words, more: [], indent });
+      rows.push({ label: words, more: [], indent, at });
     } else if (rows.length > 0 && line.slice(0, indent).trim() === "") rows.at(-1)!.more.push(line.slice(indent));
     else return null;
   }

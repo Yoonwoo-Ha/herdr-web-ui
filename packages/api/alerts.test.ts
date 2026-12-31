@@ -180,6 +180,13 @@ it("asks in their own words whether an agent may work in their Chrome, with a ye
   expect(phones[0]!.at(-1)).toMatchObject({ question: "two", buttons: [] });
 });
 
+it("says in their own words that something waits where it is out of sight in the terminal, and has nothing to press for it", async () => {
+  const ovis = await start(pane("working")), phones = await Promise.all((["en", "ko", "ja", "zh"] as const).map((language) => subscribe(ovis, language, { language })));
+  put(pane("blocked"), question({ text: "The question is out of view in the terminal.", away: true, about: null, options: [{ id: "1", label: "Show the question", detail: null }] }));
+  await pass(12);
+  expect(phones.map((heard) => { const { text, buttons } = heard.at(-1) as Alert & { kind: "call" }; return [text, buttons]; })).toEqual([["Waits for an answer", []], ["답을 기다려요", []], ["回答を待っています", []], ["正在等待回答", []]]);
+});
+
 it("calls for the end of a long turn and for an error, not for what was there before, is muted, or while somebody uses Ovis", async () => {
   const ovis = await start(), phone = await subscribe(ovis, "phone"), always = await subscribe(ovis, "always", { wishes: { questions: true, finished: "always", failed: true } });
   tell({ type: "all", entities: [pane("working"), pane("working", { id: "short" }), pane("working", { id: "muted" })] });

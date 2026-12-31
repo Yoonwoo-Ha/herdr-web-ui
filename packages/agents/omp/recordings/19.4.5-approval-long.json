@@ -2,6 +2,10 @@
  "question": {
   "text": "Allow tool: bash",
   "about": "echo 1 && printf \"a long line that surely has to b",
+  "called": {
+   "tool": "bash",
+   "part": "echo 1 && printf \"a long line that surely has to b"
+  },
   "cut": true,
   "many": false,
   "write": false,

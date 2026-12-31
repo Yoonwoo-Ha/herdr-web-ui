@@ -2,6 +2,10 @@
  "question": {
   "text": "Allow tool: bash",
   "about": "cat <<'EOF' > qa-multi-a3.txt",
+  "called": {
+   "tool": "bash",
+   "part": "cat <<'EOF' > qa-multi-a3.txt"
+  },
   "cut": true,
   "many": false,
   "write": false,

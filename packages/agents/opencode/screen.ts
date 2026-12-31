@@ -26,23 +26,29 @@ function boxOn(screen: Screen): Cell[][] {
 
 function dialogOn(screen: Screen): Dialog | null {
   const box = boxOn(screen), rows = box.map((row) => words(row).replace(/^ {1,2}/, "")), parts = paragraphs(rows);
-  if (parts[0]?.[0] === "△ Permission required") return permission(box, parts);
+  if (parts[0]?.[0] === "△ Permission required") return permission(box, rows);
   if (parts[0]?.[0] === "△ Reject permission") return reason(parts);
   return form(box, parts);
 }
 
 /** Whether a tool may run. Which of its buttons the keys are on, only the colours tell. */
-function permission(box: readonly Cell[][], [head, ...parts]: string[][]): Dialog | null {
-  const title = head?.[1] ?? "";
-  const line = box.findLast((row) => /^ +Allow once +(?:Always allow +)?Reject(?: |$)/.test(words(row)));
+function permission(box: readonly Cell[][], rows: readonly string[]): Dialog | null {
+  // a line of the command may read like that of the buttons, which stands under all of it
+  const at = box.findLastIndex((row) => /^ +Allow once +(?:Always allow +)?Reject(?: |$)/.test(words(row))), line = box[at];
   if (!line) return null;
   const labels = words(line).match(/Allow once|Always allow|Reject/g)!, text = words(line);
   const under = labels.map((label) => line[text.indexOf(label)]!.back), on = under.findIndex((back) => under.indexOf(back) === under.lastIndexOf(back) && back !== line[0]!.back);
-  const body = parts.slice(0, parts.findIndex((part) => /^ *Allow once /.test(part[0]!))).map((part) => unwrapped(part, box[0]!.length - 4).join("\n")).join("\n\n");
-  // it goes no higher than this unless somebody has it fill the screen, and says nothing of what is left out
-  const at = box.indexOf(line), cut = box.length >= 15 && box.slice(at - 3, at).some((row) => words(row));
+  // in a low pane they may be out of sight, and what reads like them is a line of the command
+  if (on < 0 && line.some(({ back }) => back)) return null;
+  // its rows stay as they are: a path is broken too where a row is full, and nothing tells that from a new line, or from a blank there
+  const from = rows.findIndex(Boolean) + 1, end = rows.indexOf("", from), title = rows.slice(from, end).map((row) => row.trim()).join("\n"), about = rows.slice(end, at).join("\n").replace(/^\n+|\n+$/g, "");
+  // It goes no higher than this, and says nothing of what is left out: an empty row there may be one of the command's own. Whether it has room to grow is seen where its keys and all of
+  // its foot are in sight, which are below the end of a low pane, and where nobody has it fill the screen: its key says `minimize` then
+  const foot = box.slice(at), cut = box.length >= 15 || foot.length < (/ enter /.test(text) ? 2 : 4) || !foot.some((row) => /\bfullscreen\b/.test(words(row)));
+  // of a patch it shows the first file alone (`permissionPresentation`)
+  const file = /^→ Edit ([^]+)$/.exec(title)?.[1]?.replaceAll("\n", "");
   return {
-    asked: { text: title.replace(/^ *\S+ /, "") || "Permission required", about: body.replace(/^\$ /, "") || null, ...cut ? { cut } : {}, many: false, write: false, options: options(labels) },
+    asked: { text: title.replace(/^\S+ /, "") || "Permission required", about: about.replace(/^\$ /, "") || null, ...cut ? { cut } : {}, ...file ? { alone: file } : {}, many: false, write: false, options: options(labels, file ? [`${file}, …`] : []) },
     ticks: [], own: null, page: String(on),
     keys: labels.map((label, to) => to === on ? "enter" : on < 0 ? label === "Reject" && /fullscreen/.test(words(box.at(-2) ?? []) + text) ? "escape" : null : (to - on + labels.length) % labels.length === 1 ? "right" : "left"),
   };

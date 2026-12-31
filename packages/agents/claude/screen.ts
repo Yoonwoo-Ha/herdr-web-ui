@@ -19,7 +19,7 @@ interface Dialog {
   /** Without rows, the key of each answer. */
   each?: string[];
 }
-interface Row extends Omit<Numbered, "indent"> { ticked: boolean | null }
+interface Row extends Pick<Numbered, "label" | "more"> { ticked: boolean | null }
 
 function ticked({ label, more }: Numbered): Row {
   const [, box, words] = /^\[([ ✔])\] (.*)$/.exec(label) ?? [];
@@ -83,7 +83,9 @@ function dialogOn(screen: Screen): Dialog | null {
   if (modes) return modes;
   const plain = body.map((line) => line.replace("❯", " "));
   const marked = body.flatMap((line, at) => /^\s*❯ /.test(line) ? [at] : []);
-  const one = plain.findLastIndex((line) => NUMBERED.exec(line)?.[2] === "1");
+  // what stands under an answer may have numbers of its own, set in further: the words of all answers begin where those at `❯` do
+  const inset = (line = ""): number => /^ *(?:\d+\. +)?/.exec(line)![0].length, isAnswer = (line: string): boolean => NUMBERED.test(line) && inset(line) === inset(plain[marked[0]!]);
+  const one = plain.findLastIndex((line) => isAnswer(line) && /^ +1\. /.test(line));
   const column = (line: string): number => line.search(/\S/);
   // rows without numbers begin in one column, and what they answer may stand right over them in another
   const start = one >= 0 ? one : plain.findLastIndex((line, at) => at < marked[0]! && column(line) !== column(plain[marked[0]!]!)) + 1;
@@ -100,15 +102,15 @@ function dialogOn(screen: Screen): Dialog | null {
   const said = above.map((line) => !plan && /^\s*│/.test(line) ? line.replace(/│ ?/, "") : /^\s*[╌─]{8,}$/.test(line) ? "" : line.replace(/ {2,}[↑↓]$/, "")), head = paragraphs(said);
   if (!rows || marked.length !== 1 || marked[0]! < start || head.length === 0) return null;
 
-  const row = (at: number) => body.slice(start, at + 1).filter((line) => NUMBERED.test(line.replace("❯", " ")) || one < 0).length - 1;
-  const cursorAt = marked[0]!;
-  const on = { rows, cursor: row(cursorAt), write: null, submit: null, take: "enter" };
+  const cursorAt = marked[0]! - start, onSubmit = /^\s*❯ +(?:Submit|Next)$/.test(body[marked[0]!]!), cursor = list ? list.findIndex(({ at }) => at === cursorAt) : cursorAt;
+  if (cursor < 0 && !(asks && onSubmit)) return null;
+  const on = { rows, cursor, write: null, submit: null, take: "enter" };
   const title = joined(head[0]!);
 
   if (asks) {
     // behind "Ask", one tab for each question and one to hand them in, in as many rows as they need
     const from = top + 1 + body.findIndex(Boolean), tabs = /\bSubmit$/.test(title) ? tabsIn(screen.split(/\r?\n/).slice(from, from + head[0]!.length).flatMap((line) => within(line, width))) : null;
-    const dialog = asked(on, head.slice(1), width - 6, /^\s*❯ +(?:Submit|Next)$/.test(body[cursorAt]!), tabs !== null);
+    const dialog = asked(on, head.slice(1), width - 6, onSubmit, tabs !== null);
     // on the look at all answers there is no question for it to head
     const topic = dialog?.asked.sends ? "" : tabs ? tabs.name.replace(/ ✔$/, "") : /^Ask · (.+)/.exec(title)?.[1];
     // on the row for own words the key moves in those
@@ -200,9 +202,17 @@ function waits(screen: Screen): boolean {
   const found = bottomOf(screen);
   return found !== null && found.keys.some((key) => /^esc to cancel$/i.test(key)) && (found.low || found.folded || ASKS.test(found.body.find(Boolean) ?? ""));
 }
-export const question = (screen: Screen): Asked | null => dialogOn(screen)?.asked ?? (waits(screen) ? UNREADABLE : null);
+/** Somebody has scrolled up in it while it asks. That stands on the last row alone, over what is there, with the key that leads back as this PC calls it; under it only a named session's rule. */
+const AWAY = /Waiting for your answer (?:· \S+ to scroll|\(\S+\) ↓)/;
+function isAway(screen: Screen): boolean {
+  const lines = linesOf(screen).filter(Boolean);
+  return AWAY.test(lines.at(/^──/.test(lines.at(-1) ?? "") ? -2 : -1) ?? "");
+}
+const UNSEEN: Asked = { text: "The question is out of view in the terminal.", away: true, about: null, options: [{ id: "1", label: "Show the question", detail: null }], many: false, write: false };
+export const question = (screen: Screen): Asked | null => isAway(screen) ? UNSEEN : dialogOn(screen)?.asked ?? (waits(screen) ? UNREADABLE : null);
 
 export function press(screen: Screen, { options, text, over: was }: Choice): Press | null {
+  if (isAway(screen)) return !text && options.join() === "1" ? { at: "", key: "ctrl+end", last: true } : null;
   const dialog = dialogOn(screen);
   if (!dialog) return null;
   const { asked: { many, options: offered }, rows, cursor, write, submit, take, each } = dialog;

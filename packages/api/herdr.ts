@@ -101,6 +101,9 @@ function nameOf(tabs: z.infer<typeof Snapshot>["snapshot"]["tabs"], { tab_id, wo
 const NO_WINDOW = { width: 120, height: 40 };
 const hasWindow = ({ width, height }: { width: number; height: number }): boolean => width !== NO_WINDOW.width || height !== NO_WINDOW.height;
 
+/** The keys that its `send_keys` has no name for, as every terminal sends them. */
+const NAMELESS: Readonly<Record<string, string>> = { "ctrl+end": "\x1b[1;5F" };
+
 /** What herdr says of a pane, as of the agent there. */
 type Said = Omit<z.infer<typeof Agent>, "agent_status" | "state_change_seq">;
 const titleOf = ({ title, terminal_title }: Pick<Said, "title" | "terminal_title">): string | null => title || terminal_title || null;
@@ -239,8 +242,9 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
     // asked for its colours, herdr leaves a program's wheel alone: for the bare text it turns the wheel of an idle agent, in front of whoever looks
     history: async (pane, lines) => Bun.stripANSI(await text(pane, { source: "recent_unwrapped", format: "ansi", strip_ansi: false, lines })),
     async type(pane_id, input, access, still) {
-      if ("key" in input) await ask("pane.send_keys", { pane_id, keys: [input.key] }, access, still);
-      else await ask("pane.send_text", { pane_id, text: "command" in input ? `${input.command}\r` : pasted(input.text) }, access, still);
+      const text = "key" in input ? NAMELESS[input.key] : "command" in input ? `${input.command}\r` : pasted(input.text);
+      if ("key" in input && text === undefined) await ask("pane.send_keys", { pane_id, keys: [input.key] }, access, still);
+      else await ask("pane.send_text", { pane_id, text }, access, still);
     },
     // the names that its `pane.send_keys` has for them
     knows: async (_, key) => /^(?:(?:ctrl|alt|shift)\+)*(?:[a-z0-9`\\[\],=.';/-]|enter|tab|space|backspace|esc|up|down|left|right|f(?:[1-9]|1[0-2]))$/.test(key),

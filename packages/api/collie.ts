@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
+import { legibly } from "../agents/legible.ts";
 import { type AllowsChange, type Answer, COLLIE, type CollieAbout, type ConversationChange, type Entry, isCollie, type Message, type NewCollie, type PutAway, type Question, type Receipt, type Stop } from "../wire/v1.ts";
 import { Channel, NAME, nameIn, type Place, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
@@ -142,10 +143,12 @@ class Collie {
       options: options.map(({ label, description }, i) => ({ id: `${i + 1}`, label, detail: description ?? null })),
     } };
   }
+  /** The same for whoever reads it. */
+  get question(): Question | null { const asked = this.asked(); return asked && legibly(asked.question); }
 
   async answer({ question: id, options, text }: Answer, access?: AbortSignal): Promise<Result> {
     const now = this.asked();
-    if (now?.question.id !== id) return { result: "gone", now: now?.question ?? null };
+    if (now?.question.id !== id) return { result: "gone", now: this.question };
     access?.throwIfAborted();
     const { ask, key, last, question } = now, chosen = question.options.filter((option) => options.includes(option.id)), words = [...chosen.map(({ label }) => label), ...text?.trim() ? [text.trim()] : []];
     if (key === undefined) {
@@ -355,7 +358,7 @@ class CollieQuestions extends Questions {
   constructor(runtime: Runtime, chats: Chats, of: Of) { super(runtime, chats); this.#of = of; }
   override async look(pane: string): Promise<Look | null> {
     const one = this.#of(pane);
-    return one ? { state: one.state, agent: undefined, screen: "", question: one.asked()?.question ?? null } : super.look(pane);
+    return one ? { state: one.state, agent: undefined, screen: "", question: one.question } : super.look(pane);
   }
   override settled(pane: string, known?: boolean): Promise<Look | null> { return this.#of(pane) ? this.look(pane) : super.settled(pane, known); }
 }

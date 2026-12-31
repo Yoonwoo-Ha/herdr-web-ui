@@ -54,3 +54,14 @@ it("a folder of Windows is the same one in whatever letters it is written down, 
     expect(await found(`${asked}x`, ["codex"])).not.toContain(OLD);
   }), { examples: [["d:\\", ["work", "app"], [false], [true, false], true, false], ["d:\\", ["work", "app"], [true, false], [false], true, false], ["d:\\", ["github", "doyle", "recorde"], [false], [false, false, false, true], true, false]] });
 });
+
+it("a command that a program of Codex's runs is told as JavaScript reads it, by whichever signs that is written (#8932)", async () => {
+  // as it is written between quotes, and what that is
+  const signs = [["\\X41", "X41"], ["\\x41", "A"], ["\\u0042", "B"], ["\\U0042", "U0042"], ["\\u{1f600}", "😀"], ["\\n", "\n"], ["\\t", "\t"], ["\\\\", "\\"], ["\\'", "'"], ["\\q", "q"], ["echo", "echo"], ["41", "41"], [" ", " "], ["한", "한"]] as const;
+  await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom(...signs), { minLength: 1, maxLength: 8 }), async (parts) => {
+    const file = join(root, "sessions", `rollout-2026-12-30T10-00-00-${uuid(99)}.jsonl`), item = (payload: object): string => `${JSON.stringify({ timestamp: "2026-12-30T10:00:00.000Z", type: "response_item", payload })}\n`;
+    writeFileSync(file, item({ type: "custom_tool_call", call_id: "c", name: "exec", input: `await tools.exec_command({cmd: 'do ${parts.map(([written]) => written).join("")}.'})` }));
+    const { entries: [call] } = (await codex.records!.read(file))!;
+    expect((await codex.records!.detail(file, call!.id))!.given["command"]).toBe(`do ${parts.map(([, is]) => is).join("")}.`);
+  }), { numRuns: 100, examples: [[[signs[10], signs[12], signs[0]]]] });
+});

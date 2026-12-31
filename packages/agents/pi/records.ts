@@ -95,10 +95,11 @@ export function tell(line: Json): Told[] {
     case "assistant": return [
       ...((message["content"] ?? []) as Json[]).flatMap((block): Told[] => {
         if (block["type"] === "toolCall") {
-          const { i, summary, task_summary, ...input }: Json = block["arguments"] ?? {};
+          // the first of these is what the agent says it is for, and any other one a word to the tool
+          const given: Json = block["arguments"] ?? {}, own = ["i", "summary", "task_summary"].find((name) => given[name] != null) ?? "", { [own]: said, ...input } = given;
           const tasks = Array.isArray(input["tasks"]) ? (input["tasks"] as Json[]).flatMap((task) => task["task_summary"] ?? task["description"] ?? []) : [];
-          const purpose = i ?? summary ?? task_summary ?? (tasks.join(" · ") || undefined);
-          return [{ type: "call", at, call: block["id"], name: block["name"], input: { ...input, ...purpose === undefined ? {} : { description: purpose } }, ...EDITS.test(block["name"]) && { edits: [input["path"]] } }];
+          const purpose = said ?? (tasks.join(" · ") || undefined);
+          return [{ type: "call", at, call: block["id"], name: block["name"], input: { ...input, ...purpose !== undefined && input["description"] === undefined && { description: purpose } }, ...purpose !== undefined && input["description"] !== undefined && { purpose: String(purpose) }, ...EDITS.test(block["name"]) && { edits: [input["path"]] } }];
         }
         const text = block["type"] === "text" ? block["text"] : block["type"] === "thinking" ? block["thinking"] : "";
         return text?.trim() ? [{ type: block["type"], at, text }] : [];

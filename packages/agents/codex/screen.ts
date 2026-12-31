@@ -44,9 +44,8 @@ function dialogOn(screen: Screen): Dialog | null {
   const stop = lines.findIndex((line, at) => at > start && (!line || /^ *─+$/.test(line) || at === keysAt));
   const block = lines.slice(start, stop);
   const marked = block.flatMap((line, at) => /^ *› /.test(line) ? [at] : []);
-  const bare = block.map((line) => line.replace("›", " ")), rows = numbered(bare);
-  if (!rows || rows.length < 2 || marked.length !== 1) return null;
-  const cursor = numbered(bare.slice(0, marked[0]! + 1))!.length - 1;
+  const rows = numbered(block.map((line) => line.replace("›", " "))), cursor = rows?.findIndex(({ at }) => at === marked[0]) ?? -1;
+  if (!rows || rows.length < 2 || marked.length !== 1 || cursor < 0) return null;
   const typed = lines.slice(stop, keysAt).filter((line) => !/^[ ─]*$/.test(line));
   const on = { rows, cursor, write: null, note: null, beside: true, take: /\bs session\b/.test(keys) ? "s" : "enter" };
 

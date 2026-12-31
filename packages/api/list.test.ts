@@ -247,6 +247,18 @@ it("asks nobody anything for an agent that the runtime calls blocked and whose l
   expect(await told({ status: "done" })).toEqual(["blocked", 0]);
 });
 
+it("tells an agent that somebody stopped while it asked as one that waits for nobody, until it goes on", async () => {
+  const screen = await Bun.file(join(import.meta.dir, "../agents/pi/recordings/1.4.0-permission.txt")).text(), panes = [{ ...reading.panes[0]!, agent: { id: "pi", name: "Pi" }, status: "blocked" as const }];
+  let front = { pid: 7, argv: ["pi"] };
+  const list = new List({ ...fake({ reading: { ...reading, panes } }), state: async () => ({ agent: "pi", status: "blocked", mark: "1", since: 5 }), running: async () => ({ folder: "/", session: null, processes: [front] }), history: async () => "", screen: async () => screen }, "desk");
+  const told = async (pid: number, ...argv: string[]): Promise<unknown> => {
+    front = { pid, argv };
+    await list.refresh();
+    return [list.pane("p")?.status, (list.all() as Extract<Event, { type: "all" }>).entities.filter(({ kind }) => kind === "question").length];
+  };
+  expect([await told(7, "pi"), await told(5, "-zsh"), await told(9, "vim", "a.md"), await told(5, "-zsh"), await told(7, "pi")]).toEqual([["blocked", 1], ["unknown", 0], ["unknown", 0], ["unknown", 0], ["blocked", 1]]);
+});
+
 it("shows a dialog that a message opened, however long the agent worked before, also when nobody listened meanwhile", async () => {
   let screen = "", looks = 0;
   const now = { reading };

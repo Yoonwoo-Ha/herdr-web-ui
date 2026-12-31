@@ -7,7 +7,7 @@ const styled = (paint: string): string => paint.split("\x1b").map((part, at) =>
   at === 0 ? part : /^\[[\d;:]*m/.test(part) ? `\x1b${part}` : part.replace(/^(?:\[[0-?]*[ -/]*[@-~]|\][^\p{Cc}]*\p{Cc}?|[PX^_].*|[ -/]*[0-Z\\^-~])/su, "")).join("");
 
 const KEYS: Record<string, number> = { enter: 13, tab: 9, esc: 27, escape: 27, space: 32, backspace: 127 };
-const ARROWS: Record<string, string> = { up: "A", down: "B", right: "C", left: "D" };
+const ARROWS: Record<string, string> = { up: "A", down: "B", right: "C", left: "D", end: "F" };
 const WITH: Record<string, number> = { shift: 1, alt: 2, ctrl: 4 };
 
 /**

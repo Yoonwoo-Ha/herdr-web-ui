@@ -245,6 +245,8 @@ export type Pane = z.infer<typeof Pane>;
  *
  * Whoever reads drops a field it does not know. So a question that must not be answered without one is told as a dialog that
  * cannot be read, and with that field.
+ *
+ * A sign that nobody would see, or that turns words around, stands in its words by its number: `⟨U+202E⟩`.
  */
 export const Question = z.object({
   kind: z.literal("question"),
@@ -266,6 +268,8 @@ export const Question = z.object({
   place: z.optional(z.string()),
   /** It comes behind the last of those: its one option sends the answers, which `about` tells, also where some have none. */
   sends: z.optional(z.literal(true)),
+  /** It is out of sight, as somebody has scrolled up in the terminal, and its one option brings it back there. The words are Ovis's: whoever draws it has its own for them. */
+  away: z.optional(z.literal(true)),
   /** Empty together with `write: false`: this dialog cannot be read, and is answered key by key where `screen` is told, else in the terminal. */
   options: z.array(z.object({ id, label: z.string(), detail: z.nullable(z.string()) })),
   /** More than one option may be chosen. */

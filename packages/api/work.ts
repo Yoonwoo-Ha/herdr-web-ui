@@ -10,7 +10,7 @@ import { closedFolder, Refusal } from "./ask.ts";
 import type { Chats } from "./chats.ts";
 import { besideFiles } from "./names.ts";
 import { writePrivate } from "./private.ts";
-import type { Runtime } from "./runtime.ts";
+import { type Runtime, shellOf, takesCommands } from "./runtime.ts";
 import type { Turns } from "./turns.ts";
 import { folderThere, heldThere, placesThere } from "./work-there.ts";
 
@@ -18,13 +18,6 @@ import { folderThere, heldThere, placesThere } from "./work-there.ts";
 const SHELL_MS = 10_000;
 /** So long nothing changes where a shell waits for its owner. herdr-core looks at what is in front only twice a second. */
 const STILL_MS = 700;
-
-const SHELL = /^-?(?:(?:ba|z|fi|da|a|k|mk|c|tc|pw|xon|elvi)?sh|powershell|nu|cmd)(?:\.exe)?$/i;
-/** The shell a program is, by its name, which has a hyphen before it where somebody logged in to it, as on a Mac; one of them is written in Python. */
-function shellOf(argv: readonly string[]): string | undefined {
-  const [first = "", second = ""] = argv.map((word) => word.split(/[\\/]/).at(-1)!);
-  return [/^python/.test(first) ? second : first].find((name) => SHELL.test(name))?.replace(/^-/, "");
-}
 
 /** An earlier conversation that was begun again: its pane, as soon as that is there, and since when its command stands in it. */
 interface Again { readonly pane: Promise<string | null>; typed?: number }
@@ -40,8 +33,7 @@ async function comesUp(runtime: Runtime, talk: string): Promise<string | null> {
   const ms = one.typed === undefined ? 0 : Date.now() - one.typed;
   if (ms > OPENS_MS || !(await runtime.read()).panes.some(({ id }) => id === pane)) return null;
   const front = ms < FRONT_MS ? undefined : (await runtime.running(pane)).processes[0]?.argv;
-  // a shell that runs a script, as many an agent is started by, has more words than its options
-  return front && shellOf(front) && front.slice(1).every((word) => word.startsWith("-")) ? null : pane;
+  return front && takesCommands(front) ? null : pane;
 }
 
 /** Makes a change, and starts the agent it names in the new terminal. An earlier conversation goes on in one place: where it comes up already, whoever wants it once more is led there. */

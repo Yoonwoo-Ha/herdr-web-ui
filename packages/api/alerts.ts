@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { legible, seenOf } from "../agents/legible.ts";
 import type { Alert, AlertWishes, Entity, Event, OtherPc, Pane, Question } from "../wire/v1.ts";
 import { entitiesIn, keyOf, OWN_CHROME } from "../wire/v1.ts";
 import { askedIn, asksToAllow, onlyForPage, plain } from "../wire/plain.ts";
@@ -288,12 +289,13 @@ const WORDS = {
 };
 
 function alertOf(of: Source, { kind, mark, pane, question }: Call, { language, answers, pages }: { language: string; answers: boolean; pages: boolean }, since: number | undefined): Alert {
-  const words = language === "ko" ? WORDS.ko : language === "ja" ? WORDS.ja : language === "zh" ? WORDS.zh : WORDS.en, named = [...of.id === null ? [] : [of.name], pane.title || pane.agent?.name || "Ovis"].join(" · "), title = safe(named);
+  // what another PC tells may come from an older Ovis, which leaves in the signs that nobody sees
+  const words = language === "ko" ? WORDS.ko : language === "ja" ? WORDS.ja : language === "zh" ? WORDS.zh : WORDS.en, named = [...of.id === null ? [] : [of.name], pane.title || pane.agent?.name || "Ovis"].join(" · "), title = safe(seenOf(named));
   const base = { language, tag: tagOf(of, pane), mark, ...of.id !== null && { pc: of.id }, pane: pane.id, title: short(title, 200), since };
   if (!question && pane.handed) return { kind: "call", ...base, text: `“${safe(pane.handed.reason)}”${answers && !pages ? `\n${words.computer}` : ""}`, ...answers && pages && { page: true } };
-  if (!question) return { kind: "call", ...base, text: short(safe(pane.said ?? words[kind]), MOST_TEXT) };
-  const whole = [question.tool === OWN_CHROME ? words.chrome(question.topic ?? "", question.browser) : question.text, question.about ?? ""].map((text) => text.trim()).filter(Boolean).join("\n");
-  const told = safe(whole), fits = told === whole && title === named && whole.length <= MOST_TEXT && whole.split("\n").length <= MOST_LINES && !/[\p{Cc}\p{Cf}]/u.test(whole.replaceAll("\n", ""));
+  if (!question) return { kind: "call", ...base, text: short(safe(seenOf(pane.said ?? words[kind])), MOST_TEXT) };
+  const whole = question.away ? "" : [question.tool === OWN_CHROME ? words.chrome(question.topic ?? "", question.browser) : question.text, question.about ?? ""].map((text) => legible(text).trim()).filter(Boolean).join("\n");
+  const told = safe(whole), fits = told === whole && title === named && whole.length <= MOST_TEXT && whole.split("\n").length <= MOST_LINES && !/[\p{Cc}\p{Cf}]|⟨U\+[\dA-F]+⟩/u.test(whole.replaceAll("\n", ""));
   // to be answered here it must have a plain yes and a plain no, and what it is about must be read whole
   const answer = fits && answers ? plain(question) : null, buttons = answer ? [{ option: answer.yes, label: words.yes }, { option: answer.no, label: words.no }] : [];
   return { kind: "call", ...base, text: short(told || words.question, MOST_TEXT), question: question.id, buttons };

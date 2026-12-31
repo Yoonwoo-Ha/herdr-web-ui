@@ -243,12 +243,14 @@ export class List {
     const resting = new Map(panes.flatMap(({ id, agent, status }) => agent && (status === "idle" || status === "done") ? [[id, agent.id] as const] : [])), were = this.#resting;
     for (const { id, status } of panes) if ((status === "working" && this.#expected.has(id)) || (were && resting.has(id) && were.get(id) !== resting.get(id))) this.expect(id);
     const failed = new Set<string>(), instead = new Map<string, Status>(), key = (id: string): string => `${id} ${marks.get(id)}`;
-    const looks = panes.filter(({ id, agent, status }) => agent && (status === "blocked" || status === "unknown" || this.#asking.has(id) || this.#expected.has(id))).map(async ({ id, status }) => {
+    // one that was stopped while it asked may go on at any moment, and the runtime says nothing of that where it called it at rest
+    const { stopped } = this.questions, looks = panes.filter(({ id, agent, status }) => agent && (status === "blocked" || status === "unknown" || this.#asking.has(id) || this.#expected.has(id) || stopped.has(id))).map(async ({ id, status }) => {
       const before = this.#asking.get(id);
       // of a pane that ends just now nothing can be read
       const look = await ((before ? !before.options.length : status !== "blocked") ? this.questions.look(id) : this.questions.settled(id, this.#instead.has(key(id)))).catch(() => void failed.add(id));
-      const now = look === undefined ? this.#instead.get(key(id)) : look && !look.question && (look.state.otherwise || look.state.status === "working") ? look.state.status : undefined;
-      if (status === "blocked" && now) instead.set(key(id), now);
+      // it waits for nobody meanwhile, and has not finished
+      const now = look === undefined ? this.#instead.get(key(id)) : stopped.has(id) ? "unknown" : look && !look.question && (look.state.otherwise || look.state.status === "working") ? look.state.status : undefined;
+      if (now && (status === "blocked" || (stopped.has(id) && (status === "idle" || status === "done")))) instead.set(key(id), now);
       // herdr says so for some seconds of a Claude that runs a command, whose own line goes on counting them
       if (status === "unknown" && (look === undefined ? now === "working" : look?.agent?.turn?.(look.screen)?.seconds != null)) instead.set(key(id), "working");
       return [id, look === undefined ? before : look?.question] as const;
@@ -266,7 +268,7 @@ export class List {
       const { id, status } = pane, question = this.#asking.get(id);
       if (question) return { ...pane, status: "blocked", since: question.asked };
       // answered: until the next reading it works, for the runtime was read before the screen, and nobody is to hear that it has finished
-      if (before.has(id) && (status === "idle" || status === "done")) return { ...pane, status: "working" };
+      if (before.has(id) && !stopped.has(id) && (status === "idle" || status === "done")) return { ...pane, status: "working" };
       return { ...pane, status: instead.get(key(id)) ?? status };
     });
   }

@@ -2,6 +2,11 @@
  "question": {
   "text": "Allow tool: write",
   "about": "Reason: target not yet approved\nPath: notes/fixture.txt · Content: fictional …\nFolder: /fixture/approval-home/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/cwd/notes",
+  "called": {
+   "tool": "write",
+   "part": "notes/fixture.txt\nfictional",
+   "beside": "Reason: target not yet approved\nFolder: /fixture/approval-home/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/cwd/notes"
+  },
   "cut": true,
   "many": false,
   "write": false,

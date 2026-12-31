@@ -1682,6 +1682,29 @@ export const WAYS: Ways = {
     equal(await page.locator(".answered").count(), 0);
   } },
 
+  "what somebody scrolled out of sight in the terminal is brought back by the one answer of its card, which says so in each language": { async walk({ page, pc, open }) {
+    const words = { en: ["The question is out of view in the terminal.", "Show the question"], ko: ["질문이 터미널에서 보이지 않는 곳에 있어요.", "질문 보기"], ja: ["質問はターミナルの見えない位置にあります。", "質問を表示"], zh: ["问题在终端中不可见的位置。", "显示问题"] };
+    const back = page.locator(".card .option"), said = page.locator(".card h2");
+    for (const [i, [language, [asks, answer]]] of Object.entries(words).entries()) {
+      const away: Question = { ...push(`away${i}`), text: words.en[0]!, away: true, about: null, options: [{ id: "1", label: words.en[1]!, detail: null }] };
+      pc.gone(...[...pc.entities.keys()].filter((key) => key.startsWith("question:")));
+      pc.put(away);
+      pc.onAnswer = () => { pc.gone(`question:${away.id}`); pc.put(push(`back${i}`)); };
+      await open();
+      await page.evaluate((language) => localStorage.setItem("ovis:settings", JSON.stringify({ language })), language);
+      await page.reload();
+      await see(said.getByText(asks!, { exact: true }));
+      deepEqual(await back.allInnerTexts(), [`1\n${answer!}`]);
+      // no key of the terminal goes in for what nobody sees, nor any words
+      equal(await page.locator(".card").getByRole("textbox").count(), 0);
+      await tap(back);
+      await see(said.getByText("Do you want to proceed?", { exact: true }));
+      equal(pc.typed.at(-1), `pay answers away${i}: 1`);
+      // that was no answer to it
+      equal(await page.locator(".answered").count(), 0);
+    }
+  } },
+
   "a long list in a dialog Ovis cannot read stays where somebody scrolled it to, while they move in it": { async walk({ page, pc, open }) {
     const text = card(page).getByLabel("What the terminal shows"), place = (): Promise<number[]> => text.evaluate(({ scrollTop, clientHeight, scrollHeight }) => [Math.round(scrollTop), Math.round(scrollHeight - clientHeight - scrollTop)]);
     let at = 0;

@@ -1,4 +1,5 @@
 import { agentOf } from "../agents/index.ts";
+import { seenOf } from "../agents/legible.ts";
 import { panesIn } from "../wire/shape.ts";
 import type { Pane, Tab } from "../wire/v1.ts";
 import { type Found, folderName, isShells } from "./runtime.ts";
@@ -33,23 +34,23 @@ export class Names {
     this.#topics = topics;
     const bare = new Map<string, string>();
     this.bare = bare;
-    return found.map(({ given, titled: _titled, reported: _reported, terminal, made: _made, shellIn: _shellIn, ...pane }) => {
+    return found.map(({ given: label, titled: _titled, reported: _reported, terminal, made: _made, shellIn: _shellIn, ...pane }) => {
       const topic = topics.get(pane.id)?.topic, tab = tabs.find(({ shape }) => panesIn(shape).includes(pane.id));
       // beside an agent a terminal is not what its tab was named for
-      const byTab = tab && (pane.agent || "pane" in tab.shape) ? tab.name : null;
-      const title = given || byTab || topic || folderName(pane.folder);
+      const byTab = tab && (pane.agent || "pane" in tab.shape) ? seenOf(tab.name ?? "") : null, given = seenOf(label ?? "");
+      const title = given || byTab || topic || seenOf(folderName(pane.folder));
       if (pane.agent && !given && !byTab && !topic) bare.set(pane.id, terminal);
       return { ...pane, title, ...topic && topic !== title ? { topic } : {} };
     });
   }
 
   #topicOf({ id, agent, titled, reported, terminal, folder }: Found): string | null {
-    if (agent && reported) return besideFiles(reported, folder) || null;
+    if (agent && reported) return seenOf(besideFiles(reported, folder)) || null;
     if (!agent || !titled || isShells(titled)) return null;
     // many set a sign before it for how they stand ("✳ Fix the login")
     const bare = titled.replace(/^[\p{S}\p{Po}]\s+/u, "").trim(), known = agentOf(agent.id), said = known?.topic ? known.topic(bare) : bare, before = this.#topics.get(id);
     if (said === undefined) return before?.agent === agent.id && before.terminal === terminal ? before.topic : null;
-    const topic = said && besideFiles(said, folder);
+    const topic = said && seenOf(besideFiles(said, folder));
     if (!topic || [folder, folderName(folder), agent.name].includes(topic)) return null;
     // some shells call the terminal by the command they run: `cd /shop && codex resume 1`. What the agent itself has written is in its own form
     const [program = ""] = titled.split("&&").at(-1)!.trim().split(/\s+/);

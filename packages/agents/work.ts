@@ -1,6 +1,6 @@
 import type { Goal, Runs, Step, Task } from "../wire/v1.ts";
 import { typedByCore } from "./core-notes.ts";
-import type { Told } from "./jsonl.ts";
+import type { Json, Told } from "./jsonl.ts";
 import { summaryOf } from "./summary.ts";
 import type { Worker } from "./worker.ts";
 
@@ -32,6 +32,19 @@ const ASKS = /^(?:ask(?:_?user)?(?:_?question)?|question(?:naire)?|clarify|reque
 /** What a tool starts, by the names the agents give theirs. */
 const KINDS = [["helper", /^(?:agent|task|subagent|spawn_agent|invoke_subagent)$/i], ["monitor", /^monitor$/i], ["workflow", /^workflow$/i], ["command", /bash|shell|exec|command|terminal/i]] as const;
 export const kindOf = (tool: string): Pick<Task, "kind"> => { const kind = KINDS.find(([, names]) => names.test(tool))?.[0]; return kind ? { kind } : {}; };
+/** In a script of Codex's: a piece of text, a number or a word, with no sign in it that would have to be read otherwise than its record does. */
+const SIGN = String.raw`\\(?:[nrt"'\\/]|u[\da-fA-F]{4}|x[\da-fA-F]{2})`, LITERAL = String.raw`(?:"[^"\\]*(?:${SIGN}[^"\\]*)*"|'[^'\\]*(?:${SIGN}[^'\\]*)*'|-?[\d.]+|true|false)`, PAIR = String.raw`["']?\w+["']?\s*:\s*${LITERAL}\s*`;
+// blanks are taken with what stands before them and nowhere else: a script may have thousands, and is looked at each second
+const COMMAND_ALONE = new RegExp(String.raw`^\s*(?:(?:const|let|var)\s+(\w+)\s*=\s*|text\(\s*)?await\s+tools\.exec_command\(\s*\{\s*(?:${PAIR}(?:,\s*${PAIR})*(?:,\s*)?)?\}\s*\)\s*(?:\)\s*)?(?:;\s*)?(?:text\(\s*(?=\w)\1(?:\.\w+)?\s*\)\s*(?:;\s*)?)*$`);
+/** Who else may ask in the terminal while a call of this tool has no answer: a helper, or what a program calls, of which no record tells. One command in a program is the call itself. */
+export const asksWithin = (tool: string, given: Json): "helper" | "program" | undefined => /agent|^(?:task|delegate_task|workflow)$/i.test(tool) ? "helper"
+  : /^(?:eval|execute_code|repl)$/i.test(tool) || (/^(?:exec|execute)$/i.test(tool) && typeof given["command"] !== "string") || (typeof given["script"] === "string" && !COMMAND_ALONE.test(given["script"])) ? "program" : undefined;
+
+/** What a piece of text in a JavaScript program is, by the signs that are written in it otherwise. */
+export const literalIn = (text: string): string => text.replace(/\\(?:u\{([\da-fA-F]{1,6})\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|(\r\n|[^]))/gu, (all, long?: string, wide?: string, two?: string, sign = "") => {
+  const code = parseInt(long ?? wide ?? two ?? "", 16);
+  return Number.isNaN(code) ? ({ b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", 0: "\0", "\n": "", "\r\n": "", "\u2028": "", "\u2029": "" })[sign as string] ?? sign : code > 0x10ffff ? all : String.fromCodePoint(code);
+});
 
 /** Follows what a record tells, one after the other, for what an agent has started, and for the plan it keeps. */
 export class Work {

@@ -55,8 +55,8 @@ for (const { name, here, start } of LIVE) {
   it.skipIf(!here)(`${name}: gives a program its keys in kitty's way where it asks for that, and leaves one on the alternate screen alone`, async () => {
     await using live = await start();
     const { runtime, root, socket } = live;
-    const keys = ["esc", "enter", "shift+tab", "ctrl+u", "alt+enter", "alt+up"];
-    for (const [modes, typed] of [["\\033[=1;1u", "^[[27u^M^[[9;2u^[[117;5u^[[13;3u^[[1;3A"], ["\\033[?1049h\\033[?1000h\\033[?1006h", "^[^M^[[Z^U^[^M^[[1;3A"]] as const) {
+    const keys = ["esc", "enter", "shift+tab", "ctrl+u", "alt+enter", "alt+up", "ctrl+end"];
+    for (const [modes, typed] of [["\\033[=1;1u", "^[[27u^M^[[9;2u^[[117;5u^[[13;3u^[[1;3A^[[1;5F"], ["\\033[?1049h\\033[?1000h\\033[?1006h", "^[^M^[[Z^U^[^M^[[1;3A^[[1;5F"]] as const) {
       const pane = await live.open(root, program(modes));
       await until(() => runtime.screen(pane), ready);
       // where it reads a wheel, asking for more than its screen must not turn it; herdr would, for an idle agent

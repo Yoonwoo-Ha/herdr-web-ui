@@ -2,6 +2,10 @@
  "question": {
   "text": "Allow tool: bash",
   "about": "ls -la",
+  "called": {
+   "tool": "bash",
+   "part": "ls -la"
+  },
   "many": false,
   "write": false,
   "options": [

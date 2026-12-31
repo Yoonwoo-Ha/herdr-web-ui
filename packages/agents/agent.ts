@@ -277,10 +277,15 @@ export type Screen = string;
  * A question as far as its screen tells it: which time it was asked is the server's to know. `cut`: the screen shows only
  * a part of `about`, or of an answer that ends with `…`. The whole is the `detail` of the record's call that has no
  * answer yet, and holds that part; where none does, the question is for the terminal. `plan`: the same call has as Markdown
- * what the screen shows drawn, and where none does, that has to do. `left`: for so many seconds its program still waits.
+ * what the screen shows drawn, and where none does, that has to do. `called`: its program may leave out some of a call, or put
+ * two lines on one row, and says nothing of it. So the card has what the record's call of this `tool` was given, where that is
+ * certain. `part`: what the screen has of that call alone, `…` where none of it can be read, and empty where the tool says
+ * nothing of its calls. `beside`: what the program says of it by itself, as why it asks. `alone`: the one file of a change
+ * that it shows, though there may be others. What stands under the answer that allows it says so, until the record's call tells.
+ * `left`: for so many seconds its program still waits.
  * `writing`: its line for own words is open, and nothing on the screen tells whether it takes several.
  */
-export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen"> & { cut?: true; left?: number | undefined; writing?: true };
+export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "ends" | "screen"> & { cut?: true; called?: { tool: string; part: string; beside?: string }; alone?: string; left?: number | undefined; writing?: true };
 /** `many`: the card took several. */
 export type Choice = Pick<Answer, "options" | "text" | "over"> & { many?: boolean };
 

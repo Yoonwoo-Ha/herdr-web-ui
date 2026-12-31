@@ -2,7 +2,7 @@ import { expect, it, setSystemTime } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Question } from "../wire/v1.ts";
+import { KEYS, type Question } from "../wire/v1.ts";
 import { Chats } from "./chats.ts";
 import { Questions } from "./questions.ts";
 import { Receipts } from "./receipts.ts";
@@ -218,6 +218,25 @@ it("shows the screen of a dialog that it cannot read, and types only the key or 
   expect(await answer([], "a big one", second.screen!.id)).toBe("delivered");
   expect(await answer(["enter"], null, (await look()).screen!.id)).toBe("delivered");
   expect(typed).toEqual([{ key: "down" }, { text: "a big one" }, { key: "enter" }]);
+});
+
+it("brings back what somebody scrolled out of sight, and lets no other key go in for it", async () => {
+  const none = (): never => { throw new Error("Only looks and types"); }, recorded = (name: string): string => readFileSync(join(import.meta.dir, `../agents/claude/recordings/${name}.txt`), "utf8");
+  let screen = recorded("2.1.352-ask-scrolled-110");
+  const typed: Input[] = [];
+  const runtime: Runtime = {
+    kind: "herdr", read: none, open: none, change: none, watched: none, seen: none, history: none, running: none,
+    state: async () => ({ agent: "claude", status: "blocked", mark: "a.1", since: 1 }), screen: async () => screen, type: async (_, input) => { typed.push(input); screen = recorded("2.1.356-question-one-46"); },
+  };
+  const chats = new Chats(runtime), questions = new Questions(runtime, chats), talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns());
+  const answer = async (question: string, options: string[], text: string | null, screen?: string) => (await talk.answer("a", { request: crypto.randomUUID(), question, options, text, screen })).result;
+  const { question } = (await questions.look("a"))!, id = question!.id;
+  expect(question).toEqual({ kind: "question", id, pane: "a", asked: 1, text: "The question is out of view in the terminal.", away: true, about: null, options: [{ id: "1", label: "Show the question", detail: null }], many: false, write: false });
+  for (const key of KEYS) expect([key, await answer(id, [key], null, "any")]).toEqual([key, "gone"]);
+  expect([await answer(id, ["2"], null), await answer(id, [], "yes"), typed]).toEqual(["refused", "refused", []]);
+  expect([await answer(id, ["1"], null), typed]).toEqual(["delivered", [{ key: "ctrl+end" }]]);
+  // now it can be read, and answered
+  expect((await questions.look("a"))!.question).toMatchObject({ text: "Which database should the cart use?", options: [{ label: "SQLite (Recommended)" }, { label: "Postgres" }] });
 });
 
 it("keeps a question the same one while a clock in it runs on, and no longer", async () => {

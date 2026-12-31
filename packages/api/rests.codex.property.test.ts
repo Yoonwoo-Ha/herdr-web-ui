@@ -100,7 +100,7 @@ it("tells that a turn of Codex's is over, and that it failed and why, once its r
     chats.called = async () => null;
     chats.last = (...of) => { const told = last(...of); asked.push(told); return told; };
     const look = async () => ({ state: { agent: "codex", status: statusOf(now()), mark: `${now().mark}`, since: null }, agent: codex, screen: await screen(), question: null });
-    const list = new List(runtime, "desk", 1_000, chats, { look, settled: look, writing: new Set() } as unknown as Questions);
+    const list = new List(runtime, "desk", 1_000, chats, { look, settled: look, writing: new Set(), stopped: new Set() } as unknown as Questions);
     const tells = async (): Promise<Row> => {
       // what the first look finds is told with the next one
       for (let look = 0; look < 2; look++) {

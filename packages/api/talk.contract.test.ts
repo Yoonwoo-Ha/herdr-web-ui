@@ -1,10 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Chat, Entity, Pane, Question, Receipt } from "../wire/v1.ts";
+import { Chats } from "./chats.ts";
 import { createNext, type Until } from "./index.ts";
 import { LIVE, until } from "./live.fixture.ts";
+import { Questions } from "./questions.ts";
+import { Receipts } from "./receipts.ts";
 import { scripted } from "./scripted.fixture.ts";
+import { Talk } from "./talk.ts";
+import { Turns } from "./turns.ts";
 
 /** The promises of the way from a tap to a terminal, each against a real runtime and an agent that keeps every byte it was typed. */
 const DOWN = "\x1b[B", ENTER = "\r", pasted = (text: string) => `\x1b[200~${text}\x1b[201~`;
@@ -285,3 +290,34 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
     expect(screen).toMatchObject({ conversation: null, fresh: true, entries: [{ type: "text", text: expect.stringContaining("Nobody wrote this down.") }] });
   }, 60_000);
 });
+
+const [herdr] = LIVE;
+it.skipIf(!herdr!.here || process.platform === "win32")("herdr: an agent that was stopped behind its shell while it asked asks nothing until it goes on, and no key goes to the shell", async () => {
+  await using live = await herdr!.start();
+  const { root, runtime } = live, omp = join(root, "omp"), made = join(root, "made");
+  // a program of its name, with a question of its own on the screen
+  copyFileSync(Bun.which("sleep")!, omp);
+  chmodSync(omp, 0o755);
+  writeFileSync(join(root, "asks"), readFileSync(join(import.meta.dir, "../agents/omp/recordings/18.14.0-ask-single.txt"), "utf8").trimEnd());
+  const pane = await live.open(root, ["env", "PS1=mine$ ", "bash", "--norc", "--noprofile", "-i"]);
+  await until(() => runtime.screen(pane), (screen) => screen.includes("mine$"));
+  await runtime.type(pane, { command: `clear; cat asks; ${omp} 300` });
+  const chats = new Chats(runtime), questions = new Questions(runtime, chats), talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns());
+  const asked = async (): Promise<Question | undefined> => (await questions.look(pane))?.question ?? undefined, { id, options } = await until(asked) as Question, { processes: [own] } = await runtime.running(pane);
+  expect([options.length > 0, own!.argv]).toEqual([true, [omp, "300"]]);
+  process.kill(own!.pid, "SIGTSTP");
+  await until(() => runtime.running(pane), ({ processes }) => processes[0]?.argv[0] === "bash");
+  expect(await questions.look(pane)).toBeNull();
+  // somebody has begun a command there, which Enter would run
+  await runtime.type(pane, { text: "touch made" });
+  expect(await talk.answer(pane, { request: "1", question: id, options: ["1"], text: null })).toMatchObject({ result: "gone" });
+  await runtime.type(pane, { key: "ctrl+u" });
+  await runtime.type(pane, { command: "sleep 300" });
+  const { processes: [other] } = await until(() => runtime.running(pane), ({ processes }) => processes[0]?.argv[0] === "sleep");
+  expect(await questions.look(pane)).toBeNull();
+  process.kill(other!.pid);
+  await until(() => runtime.running(pane), ({ processes }) => processes[0]?.argv[0] === "bash");
+  await runtime.type(pane, { command: "fg" });
+  expect((await until(asked) as Question).options).toEqual(options);
+  expect(existsSync(made)).toBe(false);
+}, 60_000);

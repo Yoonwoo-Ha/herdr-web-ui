@@ -49,7 +49,7 @@ function handedIn(screen: string, choice: Choice): string | null {
   throw new Error("It never handed the answer in");
 }
 
-it.each(dialogs.filter((name) => !/tabs-typed|auto-check/.test(name)))("hands in the option that was chosen: %s", (name) => {
+it.each(dialogs.filter((name) => !/tabs-typed|auto-check|scrolled/.test(name)))("hands in the option that was chosen: %s", (name) => {
   const screen = recorded(name);
   for (const { id, label } of question(screen)!.options) {
     const given = handedIn(screen, { options: [id], text: null })!;

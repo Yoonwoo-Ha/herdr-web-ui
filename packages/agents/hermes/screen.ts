@@ -76,17 +76,17 @@ function dialogOn(screen: Screen): Dialog | null {
   return wordsOf(own).some(Boolean) && !proposed(own) && !showsText(wordsOf(own), "type 1/2/3, or use ↑/↓ then Enter") ? null : warns(rows, columns);
 }
 
-/** Rows with a number before them: the first is `1`, and what had no room goes on under it. */
-function answersIn(rows: readonly string[], row: RegExp, more: RegExp): { first: number; end: number; labels: string[][] } | null {
-  const first = rows.findIndex((line) => row.test(line)), labels: string[][] = [];
+/** Rows with a number before them: the first is `1`, and what had no room goes on under it. `lines`: the line of each with its number. */
+function answersIn(rows: readonly string[], row: RegExp, more: RegExp): { first: number; end: number; labels: string[][]; lines: string[] } | null {
+  const first = rows.findIndex((line) => row.test(line)), labels: string[][] = [], lines: string[] = [];
   let end = first;
   for (; first >= 0 && end < rows.length; end++) {
     const [, number, label] = row.exec(rows[end]!) ?? [];
-    if (label !== undefined && Number(number) === labels.length + 1) labels.push([label]);
+    if (label !== undefined && Number(number) === labels.length + 1) { labels.push([label]); lines.push(rows[end]!); }
     else if (more.test(rows[end]!)) labels.at(-1)?.push(rows[end]!);
     else break;
   }
-  return labels.length < 2 || labels.length > 9 || rows.slice(end).some((line) => row.test(line)) ? null : { first, end, labels };
+  return labels.length < 2 || labels.length > 9 || rows.slice(end).some((line) => row.test(line)) ? null : { first, end, labels, lines };
 }
 
 /** A command that may do harm, or one of the person's own that asks back. */
@@ -120,12 +120,12 @@ function asks(rows: readonly string[], columns: number, own: string[] | null): D
   const asked = { text, about: null, prose: true as const, options: [] };
   if (!answers) return own && !block.some((line) => ROW.test(line)) ? { asked: { ...asked, many: false, write: true }, ticks: [], write: -1, own, at: state } : null;
   if (answers.end !== block.length || !block.slice(0, head).every((line) => /^(?:▸| ) \S/.test(line))) return null;
-  const ticks = block.filter((line) => ROW.test(line)).map((line) => /^ {2}[❯ ] \[x\]/.test(line)), many = /^ {2}[❯ ] \[/.test(block[head]!), labels = answers.labels.slice(0, -1);
+  const ticks = answers.lines.map((line) => /^ {2}[❯ ] \[x\]/.test(line)), many = /^ {2}[❯ ] \[/.test(block[head]!), labels = answers.labels.slice(0, -1);
   // own words among the ticks, asked for in the terminal
   if (many && (own || ticks.at(-1))) return null;
   return {
     asked: { ...asked, many, write: !many, options: labels.map((label, row) => ({ id: String(row + 1), label: joined(label, columns - 7), detail: null })) },
-    ticks: ticks.slice(0, -1), last: block.findLast((line) => ROW.test(line))!.startsWith("  ❯"), write: labels.length, own, at: state,
+    ticks: ticks.slice(0, -1), last: answers.lines.at(-1)!.startsWith("  ❯"), write: labels.length, own, at: state,
   };
 }
 

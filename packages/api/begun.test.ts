@@ -21,7 +21,7 @@ async function begin(shell: string, text: string, shows: (typed: number) => stri
   const runtime = {
     kind: "herdr", history: none, open: none, watched: none, seen: none, state: async () => ({ agent: typed.length ? "claude" : null, status: typed.length > 2 ? "working" : "idle", mark: `${typed.length}`, since: null }),
     read: async () => ({ version: "1", workspaces: [], tabs: [], marks: new Map(), panes: [{ kind: "pane", id: "p", agent: null, status: "idle", given: null, titled: null, terminal: "1", folder: root }] }),
-    screen: async () => shows(typed.length), change: async () => "p", running: async () => ({ folder: root, processes: [{ pid: 2 ** 30, argv: [shell] }], session: null }),
+    screen: async () => shows(typed.length), change: async () => "p", running: async () => ({ folder: root, processes: [{ pid: 2 ** 30, argv: [typed.length ? "claude" : shell] }], session: null }),
     type: async (_: string, input: Parameters<Runtime["type"]>[1]) => { typed.push("command" in input ? input.command! : JSON.stringify(input)); },
   } as unknown as Runtime;
   const next = createNext(runtime, folder), request = crypto.randomUUID();

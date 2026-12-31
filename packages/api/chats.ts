@@ -1,14 +1,15 @@
 import { agy } from "../agents/agy/agent.ts";
 import { constants } from "node:fs";
 import { open, readFile, realpath, stat } from "node:fs/promises";
-import type { Agent, Claim, Picture, Records } from "../agents/agent.ts";
+import type { Agent, Asked, Claim, Picture, Records } from "../agents/agent.ts";
 import { displayRecords, mainAgyRecord } from "../agents/agy/records.ts";
 import { agentOf } from "../agents/index.ts";
 import { typedByCore } from "../agents/core-notes.ts";
 import { KNOWN } from "../agents/jsonl.ts";
-import type { GoesOn } from "../agents/work.ts";
+import { legible } from "../agents/legible.ts";
+import { asksWithin, type GoesOn } from "../agents/work.ts";
 import { type Chat, type Detail, type Entry, type Finds, isWord, limitIn, type Runs, type Task, type Work } from "../wire/v1.ts";
-import { belongs, holds, standsIn, without } from "./belongs.ts";
+import { askedOf, belongs, changeOf, holds, isOdd, namedOf, standsIn, without } from "./belongs.ts";
 import { besideFiles } from "./names.ts";
 import type { AgyDisplay, Running, Runtime } from "./runtime.ts";
 import { search } from "./search.ts";
@@ -18,6 +19,10 @@ import { search } from "./search.ts";
  * moment ago, or a fork of it has more of what is there: words said just now, or the pane has gone on in that one.
  */
 export interface Found { disputed?: true; /** The one that the lowest lines speak for, where others account for the screen too. */ likely?: string; /** A page that can stay for a moment, never read further. */ held?: string; terminal: string; folder: string; processes: Running["processes"]; agent: Agent | undefined; /** Names the program that runs, where that can be told. */ program: string | undefined; /** Nobody has said anything in it yet, so no record is its own. */ unsaid?: true; /** What the conversation that nothing is written of yet will be called, where its program proves which one it has begun. */ begun?: string; chat: Shown & { conversation: string; sure: boolean; /** The terminal shows something of it now. */ agrees: boolean } | null }
+
+/** What the record says of the call that a dialog asks for. */
+type Whole = { /** What that was given. */ text: string; /** Its one piece of text. */ only?: string | undefined; /** It has a sign that nobody sees. */ odd?: boolean; /** The file of a plan is another one since. */ changed?: boolean; isAll?: undefined }
+  | { /** null: one of those that it may be is odd. */ text?: null; /** None of those that it may be changes another file than the dialog shows. */ isAll?: boolean };
 
 interface Shown { records: Records; record: string; check?: () => Promise<boolean> }
 /** How a pane was at a look, and the record that it was in then. */
@@ -551,8 +556,8 @@ export class Chats {
     return await current(chat) ? given : { tasks: [], plan: [] };
   }
 
-  async #tasksOf(pane: string, processes: Running["processes"], { records, record }: Shown): Promise<Task[]> {
-    const told = await records.work?.(record, true);
+  async #tasksOf(pane: string, processes: Running["processes"], { records, record }: Shown, far = true): Promise<Task[]> {
+    const told = await records.work?.(record, far);
     return told?.tasks(told.tasks().some(({ state }) => state === "runs") ? await this.#startOf(pane, processes) : 0) ?? [];
   }
 
@@ -649,20 +654,37 @@ export class Chats {
     return new Map(marks.flat());
   }
 
-  /** The whole of what a dialog shows only a part of, or a `plan` as it stands now: from the record's call that has no answer yet and holds that part. null where two do. `changed`: since that call. */
-  async whole(pane: string, part: string, plan = false): Promise<{ text: string; changed: boolean } | null> {
-    const { chat } = await this.find(pane, "", true);
+  /**
+   * What the record says of the call that a dialog asks for, which shows `part` of it, for one that is cut, or names what is `called` as it may show less, or one file `alone`, or where anything in the
+   * call may be odd. null where nothing says for certain which call that is, or it may be one that no record has.
+   */
+  async whole(pane: string, part: string, { plan, called, cut: isCut, alone }: Partial<Pick<Asked, "plan" | "called" | "cut" | "alone">> = {}): Promise<Whole | null> {
+    const { chat, processes } = await this.find(pane, "", true);
     if (!chat?.sure) return null;
-    const found = new Map<string, boolean>();
-    for (const entry of (await chat.records.read(chat.record))!.entries) {
-      if (entry.type !== "tool" || entry.ok !== null) continue;
-      const given = (await chat.records.detail(chat.record, entry.id))?.given ?? {}, said = plan ? given["plan"] : givenOf(given);
-      if (typeof said !== "string") continue;
-      const text = plan ? await planIn(given["planFilePath"]) ?? said : said;
-      if (text && (holds(said, part) || holds(text, part))) found.set(text, text.trim() !== said.trim());
+    const { records, record } = chat, calls = await opensIn(records, record);
+    if (plan) {
+      const plans = await Promise.all(calls.flatMap(({ given: { plan, planFilePath } }) => typeof plan === "string" ? [planIn(planFilePath).then((now) => ({ said: plan, text: now ?? plan }))] : []));
+      const [one, ...others] = plans.filter(({ said, text }) => holds(said, part) || holds(text, part));
+      return one && others.every(({ text }) => text === one.text) ? { text: one.text, changed: one.text.trim() !== one.said.trim() } : null;
     }
-    const [one] = found;
-    return found.size === 1 ? { text: one![0], changed: one![1] } : null;
+    // a helper asks in the same terminal, and has a record of its own. Those of a program that names its tools ask nobody
+    let isElsewhere = false;
+    if (!called) for (const { id, state, kind } of await this.#tasksOf(pane, processes, chat, isCut || alone !== undefined)) {
+      if (state !== "runs" || (kind !== "helper" && kind !== "workflow")) continue;
+      const own = await records.helper?.(record, id);
+      if (own) calls.push(...await opensIn(records, own)); else isElsewhere = true;
+    }
+    const its = calls.filter(({ name }) => !called || name === called.tool), programs = calls.filter(({ name, given }) => asksWithin(name, given) === "program"), oddIn = ({ given }: (typeof calls)[number], isCode = false): boolean => Object.values(given).some((value) => isOdd(typeof value === "string" ? value : JSON.stringify(value) ?? "", isCode || typeof value !== "string"));
+    // a program that asks to run itself calls nothing yet
+    isElsewhere ||= programs.some(({ name }) => name !== called?.tool) || (!called && calls.some(({ name, given }) => asksWithin(name, given) === "helper"));
+    // the only call that changes this file is the one. Where one of several changes others too, nobody knows
+    const changes = alone ? calls.flatMap((call) => { const is = changeOf(call, alone, part); return is ? [{ call, ...is }] : []; }) : [], isMore = changes.some(({ isMore }) => isMore), isThere = !isElsewhere && changes.some(({ isThere }) => isThere), isAll = isThere && !isMore;
+    const texts = called ? [] : its.map(({ given }) => givenOf(given)), one = isElsewhere ? undefined : isThere && changes.length === 1 ? changes[0]!.call : isMore ? undefined : called ? namedOf(its, part, isCut === true) : its[texts.indexOf(askedOf(texts, part) ?? "\0")];
+    if (!one) return its.some((call) => oddIn(call)) || programs.some((call) => oddIn(call, true)) ? { text: null } : isAll ? { isAll } : null;
+    if (isAll && !isCut && !oddIn(one)) return { isAll };
+    const words = Object.entries(one.given).flatMap(([key, value]) => key === "description" || typeof value === "number" || typeof value === "boolean" ? [] : [value]), [only] = words;
+    // each by itself: a carriage return at the end of one is no part of a line break
+    return { text: givenOf(Object.fromEntries(Object.entries(one.given).map(([key, value]) => [key, typeof value === "string" ? legible(value) : value]))), odd: oddIn(one), ...words.length === 1 && typeof only === "string" && { only } };
   }
 
   async #linesOf(records: Records, path: string): Promise<string[]> {
@@ -759,6 +781,12 @@ async function startOf(pids: string): Promise<number> {
 async function planIn(path: unknown): Promise<string | null> {
   const file = typeof path === "string" && path.endsWith(".md") ? await stat(path).catch(() => null) : null;
   return file?.isFile() && file.size < 1_000_000 ? readFile(path as string, "utf8") : null;
+}
+
+/** The calls of a record that wait for an answer. One that a message follows was given up, unless nothing was called since: then the message came on the way. */
+async function opensIn(records: Records, record: string): Promise<{ name: string; given: Detail["given"] }[]> {
+  const { entries } = (await records.read(record))!, open = (all: readonly Entry[]) => all.flatMap((entry) => entry.type === "tool" && entry.ok === null ? [entry] : []), since = open(entries.slice(entries.findLastIndex(({ type }) => type === "user") + 1));
+  return await Promise.all((since.length > 0 ? since : open(entries)).map(async ({ id, name }) => ({ name, given: (await records.detail(record, id))?.given ?? {} })));
 }
 
 /** Everything a tool was given, its texts as they are and not as JSON has them. */
