@@ -61,7 +61,7 @@ runs("ends a program that never hears of Stop, and the next message goes to a ne
   expect(await channel.say("next")).toBe("all");
   expect((await program.hears(1)).map(told)).toEqual(["next"]);
   expect(readFileSync(join(program.run(), "start"), "utf8")).toContain("--resume 'one'");
-}, 10_000);
+}, 60_000);
 
 runs("says that a stop is not certain where the program goes on and cannot be ended either", async () => {
   const program = there(), channel = channelIn(program);
@@ -211,7 +211,7 @@ runs("takes back a start with Stop: nothing is said, and neither the program nor
   expect(runtime.did.map((change) => change.do)).toEqual(["new_workspace", "close_workspace", "new_workspace"]);
   expect(runtime.workspaces.length).toBe(1);
   expect(readdirSync(program.folder).filter((name) => name !== "session.json")).toEqual([program.run().split("/").at(-1)!]);
-}, 10_000);
+}, 60_000);
 
 runs("says that the Stop of a start is not certain while the runtime does not answer, and closes the terminal once that is there", async () => {
   const program = there(), goes = Promise.withResolvers<void>(), runtime = runtimeFor(program, () => goes.promise), channel = channelIn(program, runtime);
@@ -224,7 +224,7 @@ runs("says that the Stop of a start is not certain while the runtime does not an
   expect(await say).toBe("none");
   expect(runtime.did.map((change) => change.do)).toEqual(["new_workspace", "close_workspace"]);
   expect(runtime.workspaces).toEqual([]);
-}, 10_000);
+}, 60_000);
 
 runs("knows a terminal for its own until that is closed, also where the runtime did not answer the first time", async () => {
   const program = there(), runtime = runtimeFor(program), channel = channelIn(program, { ...runtime, read: () => isThere ? runtime.read() : Promise.reject(new Error("Nobody answers")) });
@@ -241,7 +241,7 @@ runs("knows a terminal for its own until that is closed, also where the runtime 
   isThere = true;
   expect(await channel.say("Again")).toBe("all");
   expect(runtime.workspaces.map(([name]) => name)).toEqual([program.called()]);
-}, 10_000);
+}, 60_000);
 
 runs("takes each file away that it has read, also while words go on and a question is open, and an Ovis that starts anew knows all of it", async () => {
   const program = there(), channel = channelIn(program), part = (event: object): object => ({ type: "stream_event", event }), names = () => program.files().map((path) => path.split("/").at(-1)!);

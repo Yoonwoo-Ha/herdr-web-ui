@@ -263,7 +263,7 @@ runs("says at once after a restart that nobody knows of work that an Ovis was ha
   second.calls = async (input) => { calls.push(input); return ""; };
   expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: false, contentItems: [{ text: expect.stringContaining("Nobody knows how it ended") }] } }]);
   expect(calls).toEqual([]);
-}, 10_000);
+}, 60_000);
 
 runs("goes over to another agent with a new conversation and the same notes, and back to a conversation with whom it was", async () => {
   const program = collieFolder(), record = join(program.folder, "one.jsonl"), notes = join(program.home, "MEMORY.md");

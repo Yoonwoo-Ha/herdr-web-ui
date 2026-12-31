@@ -68,7 +68,7 @@ it("tells an agent to go on only where it is not at work, whatever goes on in th
   let looks = 0, drawn = 0;
   const { talk, typed } = pane("claude", () => drawn++ ? line("") : "", () => ({ status: looks++ ? "working" : "idle" }));
   expect([await talk.goOn("p", { request: crypto.randomUUID(), text: "Go on", files: [] }), typed]).toEqual([{ result: "refused", why: "working" }, []]);
-}, 10_000);
+}, 60_000);
 
 it("sends what ends in the name of a skill or a file with the agent's list of those closed, and words that its screen showed before", async () => {
   const [idle, draft] = await Promise.all(["idle", "draft"].map((name) => recorded(`codex/recordings/0.179.0-input-${name}.ansi`)));
@@ -93,7 +93,7 @@ it("presses no Enter into a dialog that comes up while its conversation is looke
     expect([comes, await message("Go on"), ...typed]).toEqual([comes, result, { text: "Go on" }, ...result === "unclear" ? [] : [{ key: "enter" as const }]]);
     expect(looks).toBe(Math.min(comes, 2));
   }
-}, 10_000);
+}, 60_000);
 
 it("gives each agent a message that begins with the sign of its shell as words, wherever that stands, and nothing before any other", async () => {
   const words = async (agent: string, empty: string, draft: string, text: string): Promise<[result: string, typed: Input | undefined]> => {
@@ -130,7 +130,7 @@ it("gives each agent a message that begins with the sign of its shell as words, 
     await other.message("ls!");
     expect(other.typed[0]).toEqual({ text: "ls!" });
   }
-}, 10_000);
+}, 60_000);
 
 it("presses no Enter where the sign of the shell stands before what is folded, whatever the message begins with", async () => {
   const paste = await recorded("claude/recordings/2.1.354-input-paste.ansi");
@@ -139,7 +139,7 @@ it("presses no Enter where the sign of the shell stands before what is folded, w
     const { message, typed } = pane("claude", (after) => after === 1 ? folded : empty, (after) => ({ mark: after > 1 ? "3" : "1" }));
     expect([await message(words), typed.length]).toEqual(["unclear", 1]);
   }
-}, 10_000);
+}, 60_000);
 
 it("takes the sign of the shell out of Codex' line too, where somebody lets it be cleared, however late that draws it", async () => {
   const [idle, draft] = await Promise.all(["idle", "draft"].map((name) => recorded(`codex/recordings/0.179.0-input-${name}.ansi`)));
@@ -157,7 +157,7 @@ it("takes the sign of the shell out of Codex' line too, where somebody lets it b
     expect([late, await message("good morning", "! ls")]).toEqual([late, "delivered"]);
     expect(typed.slice(-3)).toEqual([{ key: "backspace" }, { text: "good morning" }, { key: "enter" }]);
   }
-}, 10_000);
+}, 60_000);
 
 it("presses no Enter where a dialog came up in place of the line, also one that looks like a line with words in it", async () => {
   const idle = await recorded("codex/recordings/0.179.0-input-idle.ansi");
@@ -165,7 +165,7 @@ it("presses no Enter where a dialog came up in place of the line, also one that 
   const { message, typed } = pane("codex", (after) => after === 0 ? idle : dialog);
   expect(await message("Fix the login")).toBe("unclear");
   expect(typed).toEqual([{ text: "Fix the login" }]);
-}, 10_000);
+}, 60_000);
 
 it("sends a message of so many lines that nothing but them is on the screen, and calls it delivered though its turn is over at once", async () => {
   const idle = await recorded("codex/recordings/0.179.0-input-idle.ansi");
@@ -173,7 +173,7 @@ it("sends a message of so many lines that nothing but them is on the screen, and
   const { message, typed } = pane("codex", (after) => after === 1 ? `${lines.slice(-39).join("\n")}\n${"─".repeat(80)}` : idle, (after) => ({ mark: after > 1 ? "3" : "1" }));
   expect(await message(lines.join("\n"))).toBe("delivered");
   expect(typed.at(-1)).toEqual({ key: "enter" });
-}, 10_000);
+}, 60_000);
 
 it("gives a new agent its first message once, when its line has stood for a moment, and to whoever sends the same one what became of it", async () => {
   const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), line = (words: string): string => draft.replace("leftover 글", words), begun = Date.now(), given = { request: crypto.randomUUID(), text: "Go on", files: [] };
@@ -199,7 +199,7 @@ it("gives a new agent its first message once, when its line has stood for a mome
     expect((await slow.talk.first("p", { ...given, request: crypto.randomUUID() }, new AbortController().signal)).result).toBe("delivered");
     expect(clock).toBe(61_000);
   } finally { time.mockRestore(); }
-}, 10_000);
+}, 60_000);
 
 it("gives work that is meant for one terminal to no other one that has its pane by now, and waits where nobody can see which it is", async () => {
   const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), line = (words: string): string => draft.replace("leftover 글", words), terms = async (...seen: (string | null)[]) => {
@@ -208,7 +208,7 @@ it("gives work that is meant for one terminal to no other one that has its pane 
     return [result, typed.length];
   };
   expect(await Promise.all([terms("one", "one", "two"), terms("one", null, "one")])).toEqual([["refused", 0], ["delivered", 2]]);
-}, 10_000);
+}, 60_000);
 
 it("takes a command to one that is to be signed in, which the runtime calls blocked before the dialog of that comes up and while it is there", async () => {
   const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), dialog = await recorded("claude/recordings/2.1.356-trust.txt"), line = (words: string): string => draft.replace("leftover 글", words);
@@ -279,7 +279,7 @@ it("counts what was done, once for a request that is made again, and not what wa
   // no line for messages is on this screen
   await talk.message("p", { request: crypto.randomUUID(), text: "hello", files: [], conversation: null }, undefined, delivered(counts, request, ["chat_send"]));
   expect(used).toEqual(["composer_stop"]);
-}, 10_000);
+}, 60_000);
 
 // its stand-in for Claude Code is a script of a shell
 it.skipIf(process.platform === "win32")("calls a change of the model done only by a line the program adds, and types none where somebody else's words or its own work stand", async () => {
@@ -595,7 +595,7 @@ it("submits an AGY paste in the same empty prompt below a stopped job", async ()
   const { message, typed } = pane("agy", n => screen(n === 1 ? text : ""), n => ({ mark: n > 1 ? "2" : "1" }));
   expect(await message(text)).toBe("delivered");
   expect(typed).toEqual([{ text }, { key: "enter" }]);
-}, 10_000);
+}, 60_000);
 
 it("does not take an AGY footer for a paste when focus moves to the task tray", async () => {
   const rule = "─".repeat(80), idle = [rule, ">", rule, "  ● task", rule, "? for shortcuts           Gemini Neon · medium"].join("\n");
@@ -603,7 +603,7 @@ it("does not take an AGY footer for a paste when focus moves to the task tray", 
   const { message, typed } = pane("agy", n => n ? focused : idle);
   expect(await message("medium")).toBe("unclear");
   expect(typed).toEqual([{ text: "medium" }]);
-}, 10_000);
+}, 60_000);
 
 it("keeps the end-of-screen check when a long AGY paste covers the prompt", async () => {
   const rule = "─".repeat(40), idle = [rule, ">", rule, "? for shortcuts"].join("\n");

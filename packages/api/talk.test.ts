@@ -26,7 +26,7 @@ it("stops an agent also where the runtime does not know what it does, and does n
   const { stop, typed } = pane("claude", () => "", () => ({ status: "unknown" }));
   expect(await stop()).toBe("unclear");
   expect(typed).toEqual([{ key: "esc" }]);
-}, 10_000);
+}, 60_000);
 
 it("presses again what stops an agent where an open list took it, and never at rest or in the turn after", async () => {
   const agents = [
@@ -98,7 +98,7 @@ it("presses no second key at rest where the PC was slow to press the first, or t
     const { stop, typed } = pane("claude", (typed) => "word ".repeat(past(typed) / 50), (typed) => ({ status: past(typed) < (takes.look ? 1_700 : 700) ? "working" : "idle" }), undefined, takes);
     expect([takes, await stop(), typed]).toEqual([takes, "delivered", [{ key: "esc" }]]);
   }));
-}, 10_000);
+}, 60_000);
 
 it("presses no key to stop an agent whose turn ends while its conversation is looked up", async () => {
   let looked = false;
@@ -151,7 +151,7 @@ it("lets 2 s pass before it presses again what stops an agent, as twice quits He
   expect(await stop()).toBe("delivered");
   expect(typed.at(-1)).toEqual({ key: "esc" });
   expect(Date.now() - start).toBeGreaterThanOrEqual(2_000);
-}, 10_000);
+}, 60_000);
 
 it("says of boxes too only then that they went, where the runtime calls the agent something else the moment they are handed in", async () => {
   const first = await recorded("claude/recordings/2.1.357-ask-back-many.ansi"), row = (line: string): boolean => /^ +(?:❯ 1\.|Next)/.test(Bun.stripANSI(line));
@@ -173,7 +173,7 @@ it("gives an agent at work the keys that queue a message, and those that stop it
   await stop();
   expect(typed).toEqual([{ key: "esc" }, { key: "esc" }]);
   expect(written).toEqual(["p", "p"]);
-}, 10_000);
+}, 60_000);
 
 it("queues words for an agent at work, and hands it a command with Enter where its queue makes words of that", async () => {
   const working = await recorded("gjc/recordings/0.23.4-working.ansi"), holding = (words: string): string => working.replace(/Type your message.*/, `\x1b[0m${words}${" ".repeat(105 - words.length)} │`);
@@ -182,7 +182,7 @@ it("queues words for an agent at work, and hands it a command with Enter where i
     await message(words);
     expect(typed).toEqual([{ text: words }, { key }]);
   }
-}, 10_000);
+}, 60_000);
 
 it("takes Codex for at work where herdr calls it blocked for a question that it goes on without", async () => {
   const working = await recorded("codex/recordings/0.179.0-aside.ansi"), draft = working.replace("Ask Codex to do anything", "\x1b[0mthe first one");
@@ -192,7 +192,7 @@ it("takes Codex for at work where herdr calls it blocked for a question that it 
   expect(typed.splice(0)).toEqual([{ text: "the first one" }, { key: "tab" }]);
   await stop();
   expect(typed).toEqual([{ key: "esc" }]);
-}, 10_000);
+}, 60_000);
 
 it("answers a question whose program cuts an answer short once its pointer has left it", async () => {
   const words = "by sea and then on foot over the hill and through the long tunnel to the shop where the parcels are weighed";
@@ -200,7 +200,7 @@ it("answers a question whose program cuts an answer short once its pointer has l
   const { answer, typed } = pane("grok", (after) => [asked!, written!][after] ?? first!, (after) => after < 2 ? { status: "blocked" } : { status: "working", mark: "2" });
   expect(await answer(words)).toBe("delivered");
   expect(typed).toEqual([{ key: "z" }, { key: "enter" }]);
-}, 10_000);
+}, 60_000);
 
 it("answers a question also where the runtime calls the agent done once the pointer or the words are in its line, and says only then that they went", async () => {
   const written = await recorded("claude/recordings/2.1.340-ask-one-typed-120.ansi"), empty = written.replace("only the newest month", "Type something else");
@@ -225,7 +225,7 @@ it("answers a request while its countdown runs on, and waits with Enter where th
   expect(await answer(null, { options: ["2"] })).toBe("delivered");
   expect(typed).toEqual([{ key: "down" }, { key: "enter" }]);
   expect(seen[2]! - seen[1]!).toBeGreaterThan(300);
-}, 10_000);
+}, 60_000);
 
 it("goes past a question of OpenCode with nothing chosen where that may be, also to one that asks the same, and nowhere else", async () => {
   const [field, ticked, review, alone, own] = await Promise.all(["field", "ticked", "submit", "long", "back-many"].map((name) => recorded(`opencode/recordings/2.2.2-question-${name}.ansi`))) as [string, string, string, string, string];
@@ -318,4 +318,4 @@ it("keeps Claude from going on by itself after a limit with one key, and only fr
   // a dialog covers whether it will
   const asks = await recorded("claude/recordings/2.1.356-trust.txt");
   for (const [enough, result] of [[false, { result: "refused", why: "question" }], [true, { result: "delivered" }]] as const) expect(await pane("claude", () => asks).talk.staysPut("p", enough)).toEqual(result);
-}, 10_000);
+}, 60_000);

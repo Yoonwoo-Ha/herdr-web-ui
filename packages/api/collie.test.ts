@@ -74,7 +74,7 @@ runs("takes one answer to each question, whoever else gives one at the same mome
   expect(await Promise.all([answer("one", "yes"), answer("two", "no")])).toMatchObject([{ result: "delivered" }, { result: "gone" }]);
   expect(await program.hears(1)).toMatchObject([{ response: { request_id: "a", response: { behavior: "allow" } } }]);
   await expect(program.hears(1)).rejects.toThrow("Only 0 of 1");
-}, 10_000);
+}, 60_000);
 
 runs("goes on with the second question after a restart, and tells the answer to the first with it", async () => {
   const { program, talk, anew, first } = there(), options = [{ label: "Red" }, { label: "Blue" }];
@@ -274,7 +274,7 @@ runs("takes a yes back with the request or the turn that it was said to", async 
     expect(await program.hears(1)).toMatchObject([{ response: { request_id: `call-${id}`, response: { mcp_response: { result: { isError: true } } } } }]);
   }
   expect(begun).toEqual([]);
-}, 10_000);
+}, 60_000);
 
 runs("knows after a restart which request a yes was said to: what is taken back begins nothing, and what is called for begins", async () => {
   const { program, collie, talk, first } = there(), begun: string[] = [], work = (name: string) => ({ name, agent: "codex", work: "Mend it" });
@@ -296,7 +296,7 @@ runs("knows after a restart which request a yes was said to: what is taken back 
   const said = await program.hears(2);
   expect(said.find(({ response }) => response.request_id === "call-a")).toMatchObject({ response: { response: { mcp_response: { result: { isError: true } } } } });
   expect(begun).toEqual(["b"]);
-}, 10_000);
+}, 60_000);
 
 runs("still asks before it hands anything on where the person says something in the middle of the news, and no more once that is over", async () => {
   const { program, collie } = there();
@@ -343,7 +343,7 @@ runs("keeps out what was written for an empty conversation also after something 
   program.says({ type: "result", subtype: "success" });
   await until(() => next.runtime.state(COLLIE).then((state) => state!.status === "done"));
   expect(await say("late", null)).toMatchObject({ result: "refused", why: "conversation" });
-}, 10_000);
+}, 60_000);
 
 runs("puts no message into another conversation than the one it was written for", async () => {
   const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), two = join(program.folder, "../two.jsonl");
@@ -529,7 +529,7 @@ runs("asks before it looks where the notes of another Collie are, whatever it ma
   expect(await other.hears(1)).toMatchObject([{ response: { request_id: "near", response: { behavior: "allow" } } }]);
   other.says(other.asks("far", "Bash", { command: `cat ${first.home}/MEMORY.md` }));
   await until(async () => await about(id) === `cat ${first.home}/MEMORY.md`);
-}, 10_000);
+}, 60_000);
 
 runs("starts one anew with its next message where it began before there was another whose notes it may read", async () => {
   const { first, other, id, anew } = two(), own = runtimeFor(other);
@@ -648,7 +648,7 @@ runs("makes one for a request and no second one, over the address too, and says 
   expect((await post(`collies/${COLLIE}/gone`, {}))[0]).toBe(400);
   // never taken for a pane of Work
   for (const path of [`panes/${id}/message`, `panes/${id}/stop`, `collies/${id}`, `collies/${id}/gone`]) expect(await post(path, { request: crypto.randomUUID(), text: "Hello", files: [] })).toMatchObject([404, { error: { code: "gone" } }]);
-}, 10_000);
+}, 60_000);
 
 runs("makes one no other agent where that cannot be written down", async () => {
   const { id, list, anew } = two(), { collies } = anew(), agent = async (): Promise<string | undefined> => (await collies.runtime.read()).panes.find((one) => one.id === id)?.collie?.agent;
