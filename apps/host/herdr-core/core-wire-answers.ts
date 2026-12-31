@@ -893,12 +893,11 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       return { type: "workspace_created", ...pane };
     },
     async "tab.create"(params, _hand, beforeWrite) {
-      // App and SDK writes carry the runtime guard. Check ownership in the same
-      // read that selects their workspace, before starting the shell.
+      // Also where the Herdr app arranges this core: a tab is a shell labeled into its workspace, with no layout
+      // document written, and the app groups terminals by those labels.
       const { tab, root_pane } = await guardedLayouts(beforeWrite).createTab(
         paneIdOf(params, "workspace_id"),
         { name: shellName(params), cwd: cwdOf(params), env: envOf(params), labels: moveLabel(params) },
-        beforeWrite ? ownRead : read,
       );
       return { type: "tab_created", tab, root_pane };
     },

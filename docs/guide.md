@@ -882,7 +882,7 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
   herdr's session report, OpenCode for example, use Terminal.
 - **Layout:** on a herdr-core no Herdr app arranges, Ovis keeps the layout itself
   ([its format](herdr-core-layout.md)); where the Herdr app arranges it, Ovis shows the app's
-  layout and hides the actions that would change it.
+  layout and can add tabs to an existing workspace. Use the Herdr app to split or rearrange tabs.
 - **Find in terminal** searches the current screen and the history loaded on this device.
   Use the arrows to go between matches. Swipe to scroll, then long-press and drag the
   selection handles to copy or quote text. Other viewers keep their own position.

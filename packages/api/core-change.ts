@@ -79,9 +79,12 @@ export async function changeCore(
     const tree = panes.map((pane) => seen.terminals.find(({ address }) => address === pane)!).find(checkoutOf)?.labels["ovis.worktree"];
     return { "ovis.workspace": name, ...tree ? { "ovis.worktree": tree } : {} };
   };
+  const checkSchema = (now: Seen): void => {
+    if (!isOwn(now.document.value)) throw new Error("A newer Ovis arranges the tabs on this PC");
+  };
   const mayChange = (now: Seen): void => {
     if (now.byApp) throw new Error("The Herdr app arranges the tabs on this PC");
-    if (!isOwn(now.document.value)) throw new Error("A newer Ovis arranges the tabs on this PC");
+    checkSchema(now);
   };
   const mayArrange = (now: Seen, id: string): void => {
     mayChange(now);
@@ -173,7 +176,8 @@ export async function changeCore(
       await end(spaceOf(change.workspace).panes);
       break;
     case "new_tab": {
-      mayChange(seen);
+      // A fresh tab needs only labels on its own terminal. Neither layout document changes.
+      checkSchema(seen);
       const workspace = spaceOf(change.workspace), [beside] = workspace.panes, folder = change.folder ?? await nearest(workspace.folder ?? seen.panes.find(({ id }) => id === beside)!.folder);
       return await run(folder, {
         ...change.name ? { "ovis.tab": change.name } : {}, ...workspace.id === OTHER ? {} : { ...shared(workspace), "herdr.space": workspace.id, "herdr.tab": `ovis-${crypto.randomUUID()}` },
