@@ -4,7 +4,7 @@ export const agentsWords: AgentsSettingsWords = {
   loading: "正在加载…", tryAgain: "重试", cancel: "取消", apply: "应用", copy: "复制", copied: "已复制",
   default: "默认", reset: "重置", off: "关闭", custom: "自定义", offline: "离线",
   pcOffline: (pc) => `无法连接 ${pc}。此电脑离线期间无法保存更改。`,
-  scopeNewSessions: (pc) => `保存在 ${pc} 上，对所有设备生效。从 Ovis 新启动的会话开始应用，正在运行的 Agent 不会改变。`,
+  scopeNewSessions: "对所有设备生效，从 Ovis 新启动的会话开始应用；正在运行的 Agent 不会改变。",
   scopeAllDevices: (pc) => `保存在 ${pc} 上，对所有设备生效。`,
   agents: {
     onThisPc: "此电脑", pcPicker: "电脑", checkAgain: "重新检查", checking: "正在检查…",

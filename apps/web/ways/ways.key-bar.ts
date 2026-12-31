@@ -61,7 +61,7 @@ export const KEY_BAR_WAYS: Ways = {
     equal(await other.evaluate(() => localStorage.getItem("ovis:terminal-fold-key-bar")), "true");
     await sheet(other).getByRole("link", { name: "Back to settings" }).tap();
     await until(() => sheet(other).getByRole("link", { name: "Edit key bar" }).evaluate((one) => one === document.activeElement));
-    await sheet(other).getByRole("button", { name: "Restore defaults: Key bar" }).tap();
+    await sheet(other).getByRole("button", { name: "Restore defaults: Keys on the bar" }).tap();
     equal(await other.evaluate(() => localStorage.getItem("ovis:terminal-fold-key-bar")), "false");
     await other.close();
     await see(own.getByRole("group", { name: "Terminal keys" }));

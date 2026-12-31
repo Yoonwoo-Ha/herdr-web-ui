@@ -11082,7 +11082,7 @@ export const WAYS: Ways = {
     pc.gone("question:q1");
     for (const [asks, group] of [
       ["appearance&section=typography", "typography"], ["appearance&section=interface", "interface"], ["appearance&section=sidebar", "sidebar"], ["appearance&section=sidebar-more", "sidebar-more"], ["appearance&section=typography-more", "typography-more"],
-      ["appearance&section=chat-more", "conversation"], ["chat&section=composer", "composer"], ["chat&section=quick-replies", "quick-replies"], ["chat&section=links", "file-viewer"], ["terminal&section=terminal-more", "terminal-more"], ["alerts&section=alert-pcs", "alert-pcs"],
+      ["appearance&section=chat-more", "conversation"], ["chat&section=composer", "composer"], ["chat&section=quick-replies", "quick-replies"], ["chat&section=links", "file-viewer"], ["alerts&section=alert-pcs", "alert-pcs"],
     ] as const) { await open(`/?settings=${asks}`); await standsAt(page, group); }
   } },
 
@@ -18184,21 +18184,21 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
         phone: { now: () => may, ask: () => { may = sessionStorage.getItem("says") ?? "granted"; sessionStorage.setItem("may", may); return did("phone", may); } },
         on: () => did("on", true), anew: () => did("anew", true), off: () => did("off"), stay: () => did("stay"), test: () => did("test", "sent") } });
     }`);
-    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true });
+    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true }), turn = alerts.getByRole("switch", { name: "Alerts on this device" }), are = (on: boolean): Promise<void> => until(async () => await turn.isEnabled() && await turn.isChecked() === on);
     await page.context().addInitScript(() => { if (!sessionStorage.getItem("begun")) { sessionStorage.setItem("begun", "1"); sessionStorage.setItem("says", "denied"); } });
     await open("/settings/alerts");
-    await button("Turn on alerts").tap();
+    await turn.tap();
     await see(alerts.getByText("Allow notifications for Ovis in the phone's Settings, then try again."));
     equal(await did(), "phone");
     // allowed there, and back
     await page.evaluate("sessionStorage.setItem('says', 'granted'); sessionStorage.setItem('may', 'default')");
     await page.reload();
-    await button("Turn on alerts").tap();
-    await see(button("Alerts on this device: Turn off"));
+    await turn.tap();
+    await are(true);
     await button("Send test").tap();
     await see(alerts.getByText("Test notification sent."));
-    await button("Alerts on this device: Turn off").tap();
-    await see(button("Turn on alerts"));
+    await turn.tap();
+    await are(false);
     // the button says so at once, and the switch is told a moment later
     await until(async () => await did() === "phone phone on test off");
     // what is wrong with them is said, and mended here
@@ -18212,8 +18212,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.evaluate("sessionStorage.setItem('older', '1'); sessionStorage.removeItem('off')");
     await open("/settings/alerts");
     await see(alerts.getByText("Update the Ovis app to get alerts."));
-    equal(await button("Send test").isDisabled(), true);
-    equal(await button("Turn on alerts").count(), 0);
+    deepEqual([await turn.isDisabled(), await button("Send test").count()], [true, 0]);
     await open("/pane/pay");
     await page.getByRole("button", { name: "More", exact: true }).tap();
     await see(page.getByRole("dialog"));
@@ -18230,22 +18229,25 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
           // somebody comes back meanwhile, and all was well before: that does not turn them on
           document.dispatchEvent(new Event("visibilitychange"));
           await new Promise((done) => setTimeout(done, 300));
-          if (document.querySelector('button[aria-label="Alerts on this device"]')?.getAttribute("aria-pressed") === "true" || document.querySelector('button[aria-label="Alerts on this device: Turn off"]')) sessionStorage.setItem("early", "1");
+          if (document.querySelector('button[aria-label="Alerts on this device"]')?.getAttribute("aria-pressed") === "true" || document.querySelector('[role=switch][aria-label="Alerts on this device"][aria-checked=true]')) sessionStorage.setItem("early", "1");
         }).then(() => { if (how === "throws") throw new Error("The line broke"); return how === null; }); }, anew: () => did("anew", true), off: () => did("off"), stay: () => did("stay"), test: () => did("test", sessionStorage.getItem("test") ?? "sent") } });
     }`);
-    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true });
+    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true }), turn = alerts.getByRole("switch", { name: "Alerts on this device" }), are = (on: boolean): Promise<void> => until(async () => await turn.isEnabled() && await turn.isChecked() === on);
     await open("/settings/alerts");
-    await see(button("Turn on alerts"));
+    await are(false);
+    // none reaches this device yet, and the open page tells of them all the same
+    await see(alerts.getByRole("status").getByText("On in the app", { exact: true }));
     equal(await alerts.getByText("Push alerts need HTTPS").count(), 0);
-    await button("Turn on alerts").click();
-    await see(button("Alerts on this device: Turn off"));
+    await turn.click();
+    await are(true);
     equal(await did(), "on");
     equal(await page.evaluate("sessionStorage.getItem('early')"), null, "they are said to be on before they are");
     // somebody takes the permission away in the browser's settings, and gives it back
     const allows = (may: string): Promise<void> => page.evaluate((may) => { sessionStorage.setItem("may", may); dispatchEvent(new Event("focus")); }, may);
     await see(alerts.getByRole("status").getByText("Alerts are on"));
     await allows("denied");
-    await see(alerts.getByRole("status").getByText("Allow notifications in your browser settings, then try again."));
+    // the open page goes on telling of them, for which it needs nobody's leave
+    await see(alerts.getByRole("status").getByText("On in the app · Allow notifications in your browser settings, then try again.", { exact: true }));
     await allows("granted");
     await button("Send test").click();
     await see(alerts.getByText("Test notification sent."));
@@ -18257,9 +18259,9 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await button("Turn alerts on again").evaluate((again) => { localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), alertsOn: false })); (again as HTMLButtonElement).click(); });
     await until(async () => await did() === "on test test anew");
     await until(() => page.evaluate("JSON.parse(localStorage.getItem('ovis:settings')).alertsOn === true"));
-    await button("Alerts on this device: Turn off").click();
-    await see(button("Turn on alerts"));
-    equal(await button("Send test").isDisabled(), true);
+    await turn.click();
+    await are(false);
+    equal(await button("Send test").count(), 0);
     equal(await page.evaluate("JSON.parse(localStorage.getItem('ovis:settings')).alertsOn"), false);
     // the button says so at once, and the PC is told a moment later
     await until(async () => await did() === "on test test anew off");
@@ -18314,11 +18316,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // who said no is told where that is changed
     await page.evaluate("sessionStorage.setItem('may', 'denied'); localStorage.setItem('ovis:settings', JSON.stringify({ alertsOn: false }))");
     await open("/settings/alerts");
-    await see(alerts.getByText("Allow notifications in your browser settings, then try again."));
-    equal(await button("Send test").isDisabled(), true);
+    // turned off altogether, they are not on in the app either
+    await see(alerts.getByText("Allow notifications in your browser settings, then try again.", { exact: true }));
+    deepEqual([await turn.isDisabled(), await button("Send test").count()], [true, 0]);
     // allowed there, and back: at once, and not only as something else is drawn anew
     const says = await alerts.evaluate(async (alerts) => { sessionStorage.setItem("may", "default"); dispatchEvent(new Event("focus")); await new Promise((drawn) => { setTimeout(drawn); }); return alerts.textContent; });
-    ok(says!.includes("Turn on alerts") && !says!.includes("Allow notifications in your browser settings"), says!);
+    ok(!says!.includes("Allow notifications in your browser settings") && !says!.includes("On in the app") && await turn.isEnabled(), says!);
   } },
 
   "where another page looks after the alerts, what is wrong with them is not told of this one": { async walk({ page, open }) {
@@ -19467,13 +19470,13 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 
     await page.getByRole("link", { name: "Alerts" }).click();
     const putsBeforeAlerts = pc.preferencesPut.length;
-    // toggling Long turn / Any turn must never clear alertInput and must never PUT /api/preferences (Point 5)
-    const needsInput = page.getByRole("button", { name: "Needs input" });
-    const anyTurn = page.getByRole("button", { name: "Any turn finished" });
-    equal(await needsInput.getAttribute("aria-pressed"), "true");
-    await anyTurn.click();
-    equal(await anyTurn.getAttribute("aria-pressed"), "true");
-    equal(await needsInput.getAttribute("aria-pressed"), "true");
+    // which finished turns are told of must never clear alertInput and must never PUT /api/preferences (Point 5)
+    const needsInput = page.getByRole("switch", { name: "Needs input" });
+    const everyTurn = page.getByRole("radiogroup", { name: "Turn finished" }).getByRole("radio", { name: "Every turn" });
+    equal(await needsInput.isChecked(), true);
+    await everyTurn.click();
+    equal(await everyTurn.isChecked(), true);
+    equal(await needsInput.isChecked(), true);
     const sound = page.getByRole("switch", { name: "Play sounds" });
     await sound.click();
     equal(await sound.getAttribute("aria-checked"), "true");
@@ -19498,8 +19501,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(stored.themes.lightTheme, "amber");
     await page.reload();
     await see(page.locator('html[data-theme="light"][data-palette="amber"][data-chat="wide"]'));
-    equal(await page.getByRole("button", { name: "Any turn finished" }).getAttribute("aria-pressed"), "true");
-    equal(await page.getByRole("button", { name: "Needs input" }).getAttribute("aria-pressed"), "true");
+    equal(await everyTurn.isChecked(), true);
+    equal(await needsInput.isChecked(), true);
   } },
 
   "settings block shared edits on a watch-only device, roll back on 403, and retry failed saves": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
@@ -19519,12 +19522,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await thinking.getByRole("radio", { name: "Expanded" }).isDisabled(), false);
     await thinking.getByRole("radio", { name: "Expanded" }).click();
     equal(await thinking.getByRole("radio", { name: "Expanded" }).getAttribute("aria-checked"), "true");
-    // Point 5: alert chips stay enabled on a watch-only device
+    // Point 5: what this device is told of stays its own on a watch-only device
     await page.getByRole("link", { name: "Alerts" }).click();
-    const anyTurn = page.getByRole("button", { name: "Any turn finished" });
-    equal(await anyTurn.isDisabled(), false);
-    await anyTurn.click();
-    equal(await anyTurn.getAttribute("aria-pressed"), "true");
+    const everyTurn = page.getByRole("radiogroup", { name: "Turn finished" }).getByRole("radio", { name: "Every turn" });
+    equal(await everyTurn.isDisabled(), false);
+    await everyTurn.click();
+    equal(await everyTurn.isChecked(), true);
     equal(pc.preferencesPut.length, 0);
 
     // Point 12: PC newly becomes read-only (403 on PUT) -> rolls back local theme and shows watch-only banner
@@ -19604,26 +19607,25 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 
     // Point 8, 13, 15: Terminal shows Pictures (from mac herdr-core) AND herdr window (from own herdr), hides Bar style for Lean bar, and keeps what goes with following herdr's focus
     await page.getByRole("link", { name: "Terminal" }).click();
-    await page.getByText("More settings").click();
     await see(page.getByRole("switch", { name: "Show pictures in the terminal" }));
     equal(await page.getByRole("radiogroup", { name: "Bar style" }).count(), 0);
-    const herdr = page.getByRole("radiogroup", { name: "herdr window" });
+    const herdr = page.getByRole("combobox", { name: "herdr window" }), choose = async (name: string): Promise<void> => { await herdr.click(); await page.getByRole("option", { name, exact: true }).click(); };
     const follows = (): Promise<unknown> => page.evaluate(() => { const { releasePaneAway, followHerdrFocus } = JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"); return [releasePaneAway, followHerdrFocus]; });
-    equal(await herdr.getByRole("radio", { name: "Follow its focus" }).getAttribute("aria-checked"), "true");
-    await herdr.getByRole("radio", { name: "Use alongside" }).click();
+    await see(herdr.getByText("Follow its focus"));
+    await choose("Use alongside");
     deepEqual(await follows(), [true, false]);
-    await herdr.getByRole("radio", { name: "Follow its focus" }).click();
+    await choose("Follow its focus");
     deepEqual(await follows(), [true, true]);
-    await herdr.getByRole("radio", { name: "Separate" }).click();
+    await choose("Separate");
     deepEqual(await follows(), [false, false]);
 
-    // Point 4: another window edits ovis:alert-filters, toggling another chip here preserves it
+    // Point 4: another window edits ovis:alert-filters, another switch here preserves it
     await page.getByRole("link", { name: "Alerts" }).click();
     await page.evaluate(() => {
       localStorage.setItem("ovis:alert-filters", JSON.stringify({ permission: false }));
       window.dispatchEvent(new StorageEvent("storage", { key: "ovis:alert-filters", newValue: JSON.stringify({ permission: false }) }));
     });
-    await page.getByRole("button", { name: "Stopped on an error" }).click();
+    await page.getByRole("switch", { name: "Stopped on an error" }).click();
     const filters = await page.evaluate(() => JSON.parse(localStorage.getItem("ovis:alert-filters") ?? "{}"));
     equal(filters.permission, false);
     equal(filters.error, false);
@@ -20022,22 +20024,60 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(dialog.getByRole("link", { name: "Chat", exact: true }));
     equal(await field.inputValue(), "");
   } },
-  "settings say what a row is for to a mouse that rests on it and to a finger that taps it, and take a change back": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+  "settings say what a row is for at its name, to a mouse that rests there, a press and the keyboard, and take a change back": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
+    const dialog = page.getByRole("dialog", { name: "Settings" }), sign = dialog.getByRole("button", { name: "About Chat width" }), tip = page.getByRole("dialog", { name: "About Chat width" }), widths = dialog.getByRole("radiogroup", { name: "Chat width" });
+    const name = async (): Promise<[number, number]> => { const { x, y, height } = (await dialog.getByText("Chat width", { exact: true }).boundingBox())!; return [x + 10, y + height / 2]; };
+    const rests = async (): Promise<void> => { await page.mouse.move(5, 5); await page.mouse.move(...await name(), { steps: 4 }); await see(tip); };
     await open("/settings/chat");
-    const dialog = page.getByRole("dialog", { name: "Settings" }), help = page.getByText("How wide the conversation and the message box may run on a large screen.", { exact: false });
-    const says = (): Promise<boolean> => help.evaluateAll((all) => all.some((one) => one.getBoundingClientRect().width > 100));
-    equal(await says(), false);
-    await dialog.getByText("Chat width").hover();
-    await until(says);
-    await dialog.getByText("Chat width").click();
+    await see(widths);
+    // whoever only chooses is told nothing, and nothing lies over the row above
+    await widths.hover();
+    await Bun.sleep(700);
+    equal(await tip.count(), 0);
+    await rests();
+    await see(tip.getByText("How wide the conversation and the message box may run on a large screen.", { exact: false }));
     await page.mouse.move(5, 5);
-    await until(async () => await help.count() === 1 && await says());
-    await dialog.getByRole("radiogroup", { name: "Chat width" }).getByRole("radio", { name: "Wide" }).click();
+    await gone(tip);
+    // one that was pressed stays, and Escape takes that away alone
+    await page.mouse.click(...await name());
+    await see(tip);
+    await page.mouse.move(5, 5);
+    await Bun.sleep(400);
+    await see(tip);
+    await page.keyboard.press("Escape");
+    await gone(tip);
+    await see(dialog);
+    await until(() => sign.evaluate((one) => one === document.activeElement));
+    await sign.press("Enter");
+    await see(tip);
+    await page.keyboard.press("Escape");
+    await gone(tip);
+    await widths.getByRole("radio", { name: "Wide" }).click();
     const back = dialog.getByRole("button", { name: "Restore defaults: Chat width" });
     await back.click();
-    equal(await dialog.getByRole("radiogroup", { name: "Chat width" }).getByRole("radio", { name: "Default" }).getAttribute("aria-checked"), "true");
+    equal(await widths.getByRole("radio", { name: "Default" }).getAttribute("aria-checked"), "true");
     await gone(back);
+    // one that came by itself is in nobody's way
+    await rests();
+    await page.keyboard.press("Escape");
+    await gone(dialog);
+  } },
+  "a finger that taps the name of a setting is told what it is for, and closes that with a tap beside it": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/settings/chat");
+    const dialog = page.getByRole("dialog", { name: "Settings" }), tip = page.getByRole("dialog", { name: "About Show thinking" }), name = dialog.getByText("Show thinking", { exact: true });
+    // the sheet that waits gives way to the one with the rows, which comes up from below
+    await see(name);
+    await rest(name);
+    const { x, y, height } = (await name.boundingBox())!;
+    await page.touchscreen.tap(x + 10, y + height / 2);
+    await see(tip.getByText("The agent's reasoning in the chat", { exact: false }));
+    const { x: left, width } = (await tip.boundingBox())!;
+    ok(left >= 0 && left + width <= 390, `${left} and ${width} px wide`);
+    await page.touchscreen.tap(195, 820);
+    await gone(tip);
+    await see(dialog);
   } },
   "settings on a phone go down to the last row of each page": { size: { width: 390, height: 640 }, async walk({ page, open }) {
     for (const each of ["appearance", "chat", "terminal", "alerts"]) {
@@ -20073,10 +20113,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
       equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
       // a phone has no "Fit to screen", and keeps the other two
       if (group === "Terminal") {
-        const display = page.getByRole("radiogroup", { name: "Terminal display mode" });
-        equal(await display.getByRole("radio").count(), 2);
-        await display.getByRole("radio", { name: "Original width" }).tap();
-        equal(await display.getByRole("radio", { name: "Original width" }).getAttribute("aria-checked"), "true");
+        const display = page.getByRole("combobox", { name: "Terminal display mode" });
+        await display.tap();
+        await see(page.getByRole("option").first());
+        equal(await page.getByRole("option").count(), 2);
+        await page.getByRole("option", { name: "Original width", exact: true }).tap();
+        await see(display.getByText("Original width"));
       }
       await page.getByRole("link", { name: "Back to settings" }).tap();
       await see(page.getByRole("heading", { name: "Settings", level: 1 }));
@@ -20136,6 +20178,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await model.fill("never");
     await model.press("Escape");
     equal(await model.inputValue(), "other-4");
+    equal(pc.preferences["codexLaunchModel"], "other-4");
   } },
 
   "a field for a model that somebody opens and leaves as it is saves nothing over what another device saved meanwhile": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {

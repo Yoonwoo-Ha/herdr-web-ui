@@ -1,4 +1,4 @@
-import { FileUp, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { later } from "./later.ts";
 import type { OwnTheme, Refusal } from "./own-themes.ts";
@@ -38,7 +38,7 @@ export function ThemeFile({ w, own, watchOnly, onBrought }: { w: SettingsWords; 
     }
   };
   return <>
-    <Row icon={FileUp} label={label} help={help} keywords={`${w.old.import} Base16`} state={said && <span role={said.failed ? "alert" : "status"} className={said.failed ? "" : "text-dim"}>{said.text}</span>}>
+    <Row label={label} help={help} keywords={`${w.old.import} Base16`} state={said && <span role={said.failed ? "alert" : "status"} className={said.failed ? "" : "text-dim"}>{said.text}</span>}>
       <span className="flex items-center gap-3">
         <a className="inline-flex min-h-6 items-center text-xs text-accent underline touch:min-h-11" href="https://github.com/ovis-sh/ovis/blob/main/docs/themes.md" target="_blank" rel="noreferrer">{w.old.fileFormat}</a>
         <button type="button" className={BTN} disabled={watchOnly} aria-label={`${w.old.import}: ${label}`} onClick={() => picker.current?.click()}>{w.old.import}</button>

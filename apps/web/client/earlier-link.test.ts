@@ -36,9 +36,9 @@ it("opens the corresponding settings page, including its old names, and an empty
 
 it("leads to the group of the settings that a link names, also where it has another name or page now, and over a pane", () => {
   expect([
-    "chat&section=quick-replies", "chat&section=composer-more", "environments&section=remote", "about&section=plan-limits", "usage&section=accounts-claude", "agents&section=agent-claude", "about&section=herdr-update",
+    "chat&section=quick-replies", "chat&section=composer-more", "environments&section=remote", "about&section=plan-limits", "usage&section=accounts-claude", "agents&section=agent-claude", "about&section=herdr-update", "chat&section=file-viewer-more", "terminal&section=terminal-more",
   ].map((page) => shows(`/?settings=${page}`))).toEqual([
-    "/settings/chat?at=quick-replies", "/settings/chat?at=composer", "/settings/devices?at=devices", "/settings/usage", "/settings/usage?at=accounts", "/settings/models", "/settings/about",
+    "/settings/chat?at=quick-replies", "/settings/chat?at=composer", "/settings/devices?at=devices", "/settings/usage", "/settings/usage?at=accounts", "/settings/models", "/settings/about", "/settings/chat?at=file-viewer", "/settings/terminal",
   ]);
   expect(shows("/?pane=w1%3Ap2&settings=chat&section=quick-replies")).toBe("/pane/w1%3Ap2?ws=&settings=chat&at=quick-replies");
   expect(shows("/?settings=appearance&section=alerts")).toBe("/settings/alerts");

@@ -1354,10 +1354,12 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     deepEqual(pc.alertsTried, []);
     await again.click();
     await see(page.getByText("Alerts are on."));
-    await page.getByRole("button", { name: "Alerts on this device: Turn off" }).click();
-    await see(page.getByRole("button", { name: "Turn on alerts" }));
+    const turn = page.getByRole("switch", { name: "Alerts on this device" });
+    equal(await turn.isChecked(), true);
+    await turn.click();
+    await until(async () => !await turn.isChecked() && await turn.isEnabled());
     // to try them would have to turn them on
-    equal(await send.isDisabled(), true);
+    equal(await send.count(), 0);
     deepEqual(pc.alertsTried, []);
   } },
 

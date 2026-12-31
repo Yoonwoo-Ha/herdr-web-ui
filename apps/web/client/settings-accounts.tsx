@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Eye, EyeOff, Network, Plus, Trash2, UserPlus } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { type ComponentProps, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ACCOUNT_NAME, type Hub, isOfHub, SEVERAL, type UsageAccount, type UsageReport } from "../../../packages/wire/usage.ts";
 import { serviceOf } from "./allowance.ts";
@@ -99,8 +99,8 @@ export function Accounts({ own: { address, connection }, watchOnly, lists }: { o
       {!watchOnly && report?.removed?.map((one) => <Row key={one.key} {...face(one)} note={`${serviceNow(one)} · ${cw.removed}`}><button type="button" className={BTN_GHOST} aria-label={cw.restoreOf(nameOf(one))} disabled={idle} onClick={() => void list(one, "POST")}>{cw.restore}</button></Row>)}
       {(failed || unsure) && <div key={failed} ref={failed ? intoSight : undefined} className="px-4 py-3"><AlertBox message={failed ?? cw.keyUnsure} /></div>}
       {(unlisted || unread) && !off && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{unlisted ? cw.unlisted : cw.hubUnread}</span><button type="button" className={`${BTN} aria-disabled:opacity-50`} aria-disabled={busy || undefined} onClick={() => { if (!busy) void run(); }}>{cw.tryAgain}</button></div>}
-      {!watchOnly && <Row icon={UserPlus} label={cw.others} help={cw.addHelp} note={!lists && cw.limitsOff}><button type="button" className={BTN} disabled={idle} onClick={() => setDoing({ at: "add" })}><Plus size={16} aria-hidden="true" />{cw.add}</button></Row>}
-      {hub && (hub.configured || !watchOnly) && <Row icon={Network} label={cw.hub} help={cw.hubHelp} note={hub.configured && `${hub.url} · ${hub.ok ? cw.connected : hub.problem ?? cw.check}`}>{!watchOnly && <>
+      {!watchOnly && <Row label={cw.others} help={cw.addHelp} note={!lists && cw.limitsOff}><button type="button" className={BTN} disabled={idle} onClick={() => setDoing({ at: "add" })}><Plus size={16} aria-hidden="true" />{cw.add}</button></Row>}
+      {hub && (hub.configured || !watchOnly) && <Row label={cw.hub} help={cw.hubHelp} note={hub.configured && `${hub.url} · ${hub.ok ? cw.connected : hub.problem ?? cw.check}`}>{!watchOnly && <>
         {hub.configured && <button type="button" className={BTN_GHOST} aria-label={cw.hubRemove} disabled={idle} onClick={() => setDoing({ at: "unhub", url: hub.url })}>{cw.remove}</button>}
         <button type="button" className={BTN} aria-label={`${cw.hub}: ${hub.configured ? cw.edit : cw.connect}`} disabled={idle} onClick={() => setDoing({ at: "hub" })}>{hub.configured ? cw.edit : cw.connect}</button>
       </>}</Row>}

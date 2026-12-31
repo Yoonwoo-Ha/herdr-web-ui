@@ -1,4 +1,3 @@
-import { Download } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../../../packages/wire/preferences.ts";
 import { within } from "./outbox.ts";
@@ -43,5 +42,5 @@ export function HerdrRow({ own, watchOnly }: { own: PcView; watchOnly: boolean }
   const says = failed && !known ? <span role="alert" className="text-blocked">{failed.why}</span> : busy ? <span role="status">{w.about.updatingHerdr}</span>
     : status.output ? <pre role={wrong ? "alert" : undefined} className={`max-h-48 overflow-auto font-mono whitespace-pre-wrap wrap-anywhere ${wrong ? "text-blocked" : "text-dim"}`}>{status.output}</pre>
     : wrong ? <span role="alert" className="text-blocked">{w.about.herdrFailed}</span> : stale ? w.about.herdrStale(status.binary_version!, status.server_version!) : null;
-  return <Row icon={Download} label="herdr" help={w.about.herdrHelp} keywords={w.about.updateHerdr} state={says}><button type="button" className={stale ? BTN_PRIMARY : BTN} disabled={busy || watchOnly} onClick={() => void update()}>{w.about.updateHerdr}</button></Row>;
+  return <Row label="herdr" help={w.about.herdrHelp} keywords={w.about.updateHerdr} state={says}><button type="button" className={stale ? BTN_PRIMARY : BTN} disabled={busy || watchOnly} onClick={() => void update()}>{w.about.updateHerdr}</button></Row>;
 }

@@ -60,9 +60,11 @@ afterAll(async () => {
 /** What the row of the settings says is wrong, to who reads Korean. */
 async function shown(): Promise<string> {
   const found = (): string | undefined => page.document.querySelector("[role=alert]")?.textContent ?? undefined, turn = (): Promise<void> => act(() => new Promise<void>((next) => { setImmediate(next); }));
+  // another one says what the row is for
+  const checks = () => [...page.document.querySelectorAll("button")].find((one) => one.textContent === ko.about.check);
   await act(async () => root.render(row()));
-  for (let left = 50; left > 0 && !page.document.querySelector("button"); left--) await turn();
-  if (!found()) await act(async () => page.document.querySelector("button")!.click());
+  for (let left = 50; left > 0 && !checks(); left--) await turn();
+  if (!found()) await act(async () => checks()!.click());
   for (let left = 50; left > 0 && !found(); left--) await turn();
   return found() ?? "nothing";
 }

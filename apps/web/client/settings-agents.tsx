@@ -1,4 +1,4 @@
-import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags, TimerReset } from "lucide-react";
+import { Check, ChevronDown, RotateCw, ShieldOff } from "lucide-react";
 import { type ComponentProps, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../../../packages/wire/preferences.ts";
 import type { MovePlanResponse } from "../../../packages/wire/runtime-move.ts";
@@ -37,13 +37,13 @@ type Probe = AgentModelsResponse | "not_installed" | "signed_out" | null;
 const REQ_MS = 15_000, AGAIN_MS = 5_000, PROBE_MS = 20_000, LIST_MS = 600_000, NONE_MS = 30_000, modelCache = new Map<string, { res: Probe; until: number }>();
 const probed = (key: string): Probe | undefined => { const kept = modelCache.get(key); return kept && Date.now() < kept.until ? kept.res : undefined; };
 
-const AgentRow = ({ id, name, label = name, ...row }: Omit<ComponentProps<typeof Row>, "label" | "icon" | "mark"> & { id: string; name: string; label?: string }) => <Row {...row} mark={<Mark agent={{ id, name }} size={16} />} label={label} />;
+const AgentRow = ({ id, name, label = name, ...row }: Omit<ComponentProps<typeof Row>, "label" | "mark"> & { id: string; name: string; label?: string }) => <Row {...row} mark={<Mark agent={{ id, name }} size={16} />} label={label} />;
 
 function CopyCmd({ command, label, w }: { command: string; label: string; w: AgentsSettingsWords }) {
   const [copied, setCopied] = useState(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  return <span className="-ml-6 mb-1 flex min-w-0 flex-wrap items-center gap-2">
-    <code className="min-w-0 font-mono text-base wrap-anywhere select-all">{command}</code>
+  return <span className="mb-1 flex min-w-0 flex-wrap items-center gap-2">
+    <code className="min-w-0 font-mono text-sm wrap-anywhere select-all">{command}</code>
     <button type="button" className={BTN} aria-label={label} onClick={() => void copy(command).then((ok) => { if (!ok) return; setCopied(true); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(false), 1600); })}>{copied ? w.copied : w.copy}</button>
   </span>;
 }
@@ -62,8 +62,8 @@ function useCatalog(pc: PcView, watchOnly: boolean) {
 }
 
 const IntegrationRow = ({ integration, label, w }: { integration: AgentIntegration; label: string; w: AgentsSettingsWords }) =>
-  integration.state === "current" ? <Row icon={History} label={label} state={w.agents.installed}><Check size={16} className="text-done" aria-hidden="true" /></Row>
-    : <Row icon={History} label={label} help={w.agents.integrationDesc} state={<><CopyCmd command={`herdr integration install ${integration.label}`} label={w.agents.copyFor(integration.label)} w={w} />{integration.state === "outdated" ? w.agents.outdatedIntegration : w.agents.notInstalled}</>} />;
+  integration.state === "current" ? <Row label={label} state={w.agents.installed}><Check size={16} className="text-done" aria-hidden="true" /></Row>
+    : <Row label={label} help={w.agents.integrationDesc} state={<><CopyCmd command={`herdr integration install ${integration.label}`} label={w.agents.copyFor(integration.label)} w={w} />{integration.state === "outdated" ? w.agents.outdatedIntegration : w.agents.notInstalled}</>} />;
 
 function SkillsCard({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w: AgentsSettingsWords }) {
   const [status, setStatus] = useState<AgentSkillsResponse | null>(null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
@@ -84,7 +84,7 @@ function SkillsCard({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
   if (!status && !error) return null;
   const copies = status?.skills.flatMap((s) => s.copies) ?? [], missing = copies.some((c) => c.state === "missing"), ours = copies.some((c) => c.state === "installed");
   return <Card group="agent-skills">
-    <Row icon={BookOpen} label={w.agents.skills} help={w.agents.skillsDesc} state={status?.removed && <span className="text-notice">{w.agents.skillsRemoved}</span>} wide>
+    <Row label={w.agents.skills} help={w.agents.skillsDesc} state={status?.removed && <span className="text-notice">{w.agents.skillsRemoved}</span>} wide>
       {!watchOnly && status && <span className="flex flex-wrap gap-2">
         {(missing || status.outdated || status.removed) && <button type="button" className={BTN} disabled={busy} onClick={() => void act("install")}>{status.outdated && !status.removed ? w.agents.skillsUpdate(status.app_version) : w.agents.skillsInstall}</button>}
         {ours && <button type="button" className={BTN_GHOST} disabled={busy} onClick={() => void act("remove")}>{w.agents.skillsRemove}</button>}
@@ -92,13 +92,13 @@ function SkillsCard({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
     </Row>
     {status?.skills.map((s) => {
       const vers = [...new Set(s.copies.flatMap((c) => c.state === "installed" ? [c.version ?? "?"] : []))], cust = s.copies.filter((c) => c.state === "customized");
-      return <Row key={s.name} icon={BookOpen} label={s.name} help={vers.length === 0 ? w.agents.notInstalled : w.agents.skillInstalled(vers.join(", "), status.app_version)} state={cust.length > 0 && cust.map((c) => <span key={c.path} className="block text-notice">{w.agents.skillCustomized(c.path)}</span>)} />;
+      return <Row key={s.name} label={s.name} help={vers.length === 0 ? w.agents.notInstalled : w.agents.skillInstalled(vers.join(", "), status.app_version)} state={cust.length > 0 && cust.map((c) => <span key={c.path} className="block text-notice">{w.agents.skillCustomized(c.path)}</span>)} />;
     })}
     {error && <p className="px-4 py-2.5 text-xs text-blocked" role="alert">{error}</p>}
   </Card>;
 }
 
-const useSplit = matching("(min-width: 900px)"), SUMMARY = "flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left", FACT = "border-t border-hair [&>[data-row]]:min-h-11 [&>[data-row]]:px-0 [&>[data-row]]:pt-1 [&>[data-row]]:pb-0";
+const useSplit = matching("(min-width: 900px)"), SUMMARY = "flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left", FACT = "[&>[data-row]]:min-h-9 [&>[data-row]]:px-0 [&>[data-row]]:py-0";
 function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: PcView; watchOnly: boolean; w: AgentsSettingsWords }) {
   const [pcAddr, setPcAddr] = useState(own.address), target = pcs.find((p) => p.address === pcAddr) ?? own, isLocal = target.address === own.address;
   const { catalog, failed, checking, recheck, take } = useCatalog(target, watchOnly), checks = useRef<HTMLButtonElement>(null);
@@ -143,7 +143,7 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
     {a.state.meets_min_version === false && a.min_version && <p>{w.agents.minVersion(a.min_version.version)}</p>}
     {a.sign_in?.provider && isLocal && !usageOn && <p>{w.agents.limitsOff}</p>}
     {a.state.auth_mode !== "gemini-api-key" && standing(a).provider === null && a.sign_in && isLocal && <p>{a.sign_in.in_agent ? w.agents.inAgentSignIn(a.name, a.sign_in.in_agent) : w.agents.unreadableSignIn(a.name)}</p>}
-    <div className={FACT}><Row icon={SquareTerminal} label={w.agents.executable}><code className="font-mono text-base text-text wrap-anywhere">{a.state.binary ?? "—"}</code></Row></div>
+    <div className={FACT}><Row label={w.agents.executable}><code className="font-mono text-sm text-text wrap-anywhere">{a.state.binary ?? "—"}</code></Row></div>
     {intg ? <div className={FACT}><IntegrationRow integration={intg} label={w.agents.sessionResume} w={w} /></div> : ints?.addr === target.address && <p>{w.agents.noResume(a.name)}</p>}
   </div>; };
   const toggle = (id: string) => setOpen((cur) => { const next = new Set(cur); if (!next.delete(id)) next.add(id); return next; });
@@ -154,13 +154,13 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
     <NotInstalled pc={target} agents={catalog.agents} of={installs.of} w={w} />
   </>;
   return <>
-    {pcs.length > 1 && <div role="group" aria-label={w.agents.pcPicker} className="flex flex-wrap gap-2">
-      {pcs.filter((p) => !p.twin).map((p) => <button key={p.address} type="button" aria-pressed={p.address === target.address} onClick={() => setPcAddr(p.address)} className={`inline-flex min-h-8.5 items-center gap-1.5 rounded-md border px-3 text-xs touch:min-h-11 ${p.address === target.address ? "border-accent bg-accent-soft font-medium text-strong" : "border-line-strong bg-raised text-dim hover:bg-hover"}`}><Monitor size={14} aria-hidden="true" /><span>{p.name || w.runtime.thisPc}</span>{isOn(p) || <span>· {p.connection === "connecting" ? t.connection.connecting : w.offline}</span>}</button>)}
-    </div>}
-    <Unreached pc={target} gone={w.pcOffline} itself={w.runtime.itself} />
-    <div className="-mb-3 flex flex-wrap items-center justify-end gap-3">
-      <button ref={checks} type="button" className={`${BTN_GHOST} min-w-30`} aria-disabled={checking || target.connection !== "live" || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking && target.connection === "live") recheck(); }}><RotateCw size={14} aria-hidden="true" />{checking ? w.agents.checking : w.agents.checkAgain}</button>
+    <div className="flex flex-wrap items-center gap-2">
+      {pcs.length > 1 && <div role="group" aria-label={w.agents.pcPicker} className="flex min-w-0 flex-wrap gap-1">
+        {pcs.filter((p) => !p.twin).map((p) => <button key={p.address} type="button" aria-pressed={p.address === target.address} onClick={() => setPcAddr(p.address)} className={`inline-flex min-h-8.5 items-center gap-1.5 rounded-md px-3 text-sm touch:min-h-11 ${p.address === target.address ? "bg-row font-medium text-strong shadow-edge" : "text-dim hover:bg-row-hover hover:text-text"}`}><span>{p.name || w.runtime.thisPc}</span>{isOn(p) || <span className="text-xs">· {p.connection === "connecting" ? t.connection.connecting : w.offline}</span>}</button>)}
+      </div>}
+      <button ref={checks} type="button" className={`${BTN_GHOST} ml-auto`} aria-disabled={checking || target.connection !== "live" || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking && target.connection === "live") recheck(); }}><RotateCw size={14} className="text-dim" aria-hidden="true" />{checking ? w.agents.checking : w.agents.checkAgain}</button>
     </div>
+    <Unreached pc={target} gone={w.pcOffline} itself={w.runtime.itself} />
     {catalog?.path_problem && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">{w.agents.pathProblem}<br /><code className="font-mono wrap-anywhere">{catalog.path_problem}</code></p>}
     {failed ? <Card><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div></Card>
       : catalog === null ? <Card><p className="px-4 py-3 text-xs text-dim" role="status">{w.loading}</p></Card>
@@ -205,14 +205,13 @@ function PermissionsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolea
   const extraIds = Object.keys(savedMap).filter((id) => id !== "claude" && id !== "codex" && id !== "pi" && !knownIds.includes(id));
   // before the PC said what it has, there is only what this device kept, which may be otherwise
   if (own.connection === "live" && !isHeard("claudeLaunchMode")) return <p className="px-4 py-3 text-xs text-dim" role="status">{w.loading}</p>;
-  const row = { help: w.scopeNewSessions(pcName) }, undo = (isOther: boolean, back: () => void) => isOther && !disabled && back;
-  const pick = (label: string, value: string, options: readonly { value: string; label: string }[], onChange: (value: string) => void) => <span className="inline-flex w-44 max-w-full sheet:w-full"><Choice label={label} value={value} disabled={disabled} stretch options={options} onChange={onChange} /></span>;
+  const undo = (isOther: boolean, back: () => void) => isOther && !disabled && back;
+  const pick = (label: string, value: string, options: readonly { value: string; label: string }[], onChange: (value: string) => void) => <span className="inline-flex w-44 max-w-full"><Choice label={label} value={value} disabled={disabled} stretch options={options} onChange={onChange} /></span>;
   return <>
     <Unreached pc={own} gone={w.pcOffline} itself={w.runtime.itself} />
-    {!watchOnly && <div className="flex justify-end"><button type="button" className={BTN_GHOST} disabled={disabled} onClick={() => setConfirming(true)}><ShieldOff size={14} aria-hidden="true" />{w.permissions.skipAll}…</button></div>}
-    <Card>
-      <AgentRow {...row} id="claude" name="Claude Code" wide undo={undo(claudeVal !== "default", () => set("claudeLaunchMode", "default", own))}>{pick("Claude Code", claudeVal, withUnknown(CLAUDE_LAUNCH_MODES.map((m) => ({ value: m, label: w.permissions.claude[m] ?? m })), claudeVal), (v) => set("claudeLaunchMode", v, own))}</AgentRow>
-      <AgentRow {...row} id="codex" name="Codex" wide undo={undo(codexVal !== "default", () => set("codexLaunchMode", "default", own))}>{pick("Codex", codexVal, withUnknown(CODEX_LAUNCH_MODES.map((m) => ({ value: m, label: w.permissions.codex[m] ?? m })), codexVal), (v) => set("codexLaunchMode", v, own))}</AgentRow>
+    <Card note={w.scopeNewSessions}>
+      <AgentRow id="claude" name="Claude Code" undo={undo(claudeVal !== "default", () => set("claudeLaunchMode", "default", own))}>{pick("Claude Code", claudeVal, withUnknown(CLAUDE_LAUNCH_MODES.map((m) => ({ value: m, label: w.permissions.claude[m] ?? m })), claudeVal), (v) => set("claudeLaunchMode", v, own))}</AgentRow>
+      <AgentRow id="codex" name="Codex" undo={undo(codexVal !== "default", () => set("codexLaunchMode", "default", own))}>{pick("Codex", codexVal, withUnknown(CODEX_LAUNCH_MODES.map((m) => ({ value: m, label: w.permissions.codex[m] ?? m })), codexVal), (v) => set("codexLaunchMode", v, own))}</AgentRow>
       <AgentRow id="pi" name="pi" label={`pi · ${w.permissions.runWithoutAsking}`} help={w.permissions.piDesc(pcName)} wide={piUnknown} undo={undo(rawPi === false, () => set("piApprovals", true, own))}>
         {piUnknown ? pick(`pi · ${w.permissions.runWithoutAsking}`, rawText(rawPi), [{ value: rawText(rawPi), label: rawText(rawPi) }, { value: "true", label: w.permissions.agentDefault }, { value: "false", label: w.permissions.runWithoutAsking }], (v) => set("piApprovals", v === "true", own))
           : <Toggle label={`pi · ${w.permissions.runWithoutAsking}`} checked={rawPi === false} disabled={disabled} onChange={(skip) => set("piApprovals", !skip, own)} />}
@@ -222,19 +221,20 @@ function PermissionsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolea
         const back = undo(val !== "", () => setMapEntry(id, ""));
         if (perm.kind === "switch") {
           const unknownVal = val !== "" && val !== PERMISSION_ON, label = `${name} · ${w.permissions.runWithoutAsking}`;
-          return <AgentRow {...row} key={id} id={id} name={name} label={label} wide={unknownVal} undo={back}>
+          return <AgentRow key={id} id={id} name={name} label={label} wide={unknownVal} undo={back}>
             {unknownVal ? pick(label, val, [{ value: val, label: val }, { value: "", label: w.permissions.agentDefault }, { value: PERMISSION_ON, label: w.permissions.runWithoutAsking }], (v) => setMapEntry(id, v))
               : <Toggle label={label} checked={val === PERMISSION_ON} disabled={disabled} onChange={(on) => setMapEntry(id, on ? PERMISSION_ON : "")} />}
           </AgentRow>;
         }
-        return <AgentRow {...row} key={id} id={id} name={name} wide undo={back}>{pick(name, val, withUnknown([{ value: "", label: w.permissions.agentDefault }, ...perm.modes.map((m) => ({ value: m, label: m }))], val), (v) => setMapEntry(id, v))}</AgentRow>;
+        return <AgentRow key={id} id={id} name={name} undo={back}>{pick(name, val, withUnknown([{ value: "", label: w.permissions.agentDefault }, ...perm.modes.map((m) => ({ value: m, label: m }))], val), (v) => setMapEntry(id, v))}</AgentRow>;
       })}
       {extraIds.map((id) => {
         const val = rawText(savedMap[id]), name = agentDisplayName(id);
-        return <AgentRow {...row} key={id} id={id} name={name} wide undo={undo(true, () => setMapEntry(id, ""))}>{pick(name, val, [{ value: val, label: val }, { value: "", label: w.permissions.agentDefault }], (v) => setMapEntry(id, v))}</AgentRow>;
+        return <AgentRow key={id} id={id} name={name} undo={undo(true, () => setMapEntry(id, ""))}>{pick(name, val, [{ value: val, label: val }, { value: "", label: w.permissions.agentDefault }], (v) => setMapEntry(id, v))}</AgentRow>;
       })}
       {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
     </Card>
+    {!watchOnly && <Found text={w.permissions.skipAll}><button type="button" className={`${BTN_GHOST} ml-1`} disabled={disabled} onClick={() => setConfirming(true)}><ShieldOff size={14} className="text-dim" aria-hidden="true" />{w.permissions.skipAll}…</button></Found>}
     {confirming && <Sure title={w.permissions.skipAll} text={w.permissions.skipAllBody} yes={w.apply} act={() => { skipAll(); setConfirming(false); }} onClose={() => setConfirming(false)} />}
   </>;
 }
@@ -247,8 +247,8 @@ function BrowserPage({ own, watchOnly, said, w }: { own: PcView; watchOnly: bool
     <WhichBrowser pc={own} />
     <OwnChromes pc={own} watchOnly={watchOnly} />
     <Card group="web-pages" title={p.pages}>
-      {pcOf(own)?.browses && <SwitchRow icon={Hand} label={p.pressLast} note={p.pressLastNote} help={p.pressLastDesc} usual={false} checked={sharedValue("pressLastMyself") === true} disabled={watchOnly || own.connection !== "live"} onChange={(v) => set("pressLastMyself", v, own)} />}
-      <Row icon={MousePointer2} label={agentMoves.label} help={agentMoves.help} wide undo={settings.agentMoves !== "full" && (() => set("agentMoves", "full", own))}><Segmented label={agentMoves.label} value={settings.agentMoves} onChange={(v) => set("agentMoves", v, own)} options={(["full", "quiet", "off"] as const).map((value) => ({ value, label: agentMoves.options[value] }))} /></Row>
+      {pcOf(own)?.browses && <SwitchRow label={p.pressLast} note={p.pressLastNote} help={p.pressLastDesc} usual={false} checked={sharedValue("pressLastMyself") === true} disabled={watchOnly || own.connection !== "live"} onChange={(v) => set("pressLastMyself", v, own)} />}
+      <Row label={agentMoves.label} help={agentMoves.help} wide undo={settings.agentMoves !== "full" && (() => set("agentMoves", "full", own))}><Segmented label={agentMoves.label} value={settings.agentMoves} onChange={(v) => set("agentMoves", v, own)} options={(["full", "quiet", "off"] as const).map((value) => ({ value, label: agentMoves.options[value] }))} /></Row>
     </Card>
   </>;
 }
@@ -259,7 +259,9 @@ function ModelRow({ agent, name, own, watchOnly, disabled, rawModel, rawEffort, 
   const cap = modelCapability(agent), cacheKey = `${own.address}|${agent}`;
   const [probe, setProbe] = useState<Probe | undefined>(() => probed(cacheKey));
   /** What stands in the field and is not saved, what stood there at first, and whether somebody has typed since; null while nobody is there. What another device saves meanwhile does not take its place. */
-  const [writes, setWrites] = useState<{ text: string; from: string; typed: boolean } | null>(null), draft = writes?.text ?? null;
+  const [writes, setWrites] = useState<{ text: string; from: string; typed: boolean } | null>(null), held = useRef(writes), draft = writes?.text ?? null;
+  /** The press that gives it up takes the keyboard from the field as well, before that is drawn anew: what is left then counts, and not what was drawn. */
+  const write = (next: typeof writes): void => { held.current = next; setWrites(next); };
   useEffect(() => {
     if (watchOnly || own.connection !== "live" || !cap.model) return;
     const known = probed(cacheKey);
@@ -283,19 +285,19 @@ function ModelRow({ agent, name, own, watchOnly, disabled, rawModel, rawEffort, 
   const effortOpts = [{ value: "", label: w.default }, ...(rawEffort !== "" && !rawLevels.some((e) => e.id === rawEffort) ? [{ value: rawEffort, label: rawLevels.length > 0 ? `${rawEffort} · ${w.models.unavailable}` : rawEffort }] : []), ...rawLevels.map((e) => ({ value: e.id, label: e.label || e.id }))];
   const modelOpts = [{ value: "", label: w.default }, ...(rawModel !== "" && !modelChoices.some((m) => m.id === rawModel) ? [{ value: rawModel, label: rawModel }] : []), ...modelChoices.map((m) => ({ value: m.id, label: m.label || m.id })), { value: "__custom__", label: w.custom }];
   /** `meant`: Enter says that it is to be this one, also where it is the first one again. Who only leaves the field has changed nothing then. */
-  const commit = (meant: boolean): void => { const clean = draft?.trim(); if (!writes || clean === undefined || (clean !== "" && !MODEL_NAME.test(clean))) return; setWrites(null); if (writes.typed && (meant || clean !== writes.from) && clean !== rawModel) onSave({ model: clean }); };
+  const commit = (meant: boolean): void => { const { current } = held, clean = current?.text.trim(); if (!current || clean === undefined || (clean !== "" && !MODEL_NAME.test(clean))) return; write(null); if (current.typed && (meant || clean !== current.from) && clean !== rawModel) onSave({ model: clean }); };
   const note = invalid ? <span className="text-blocked" role="alert">{w.models.invalidModel}</span> : probe === "not_installed" ? w.models.notInstalled : probe === "signed_out" ? w.models.signedOut(name) : selected && selected.label && selected.label.toLowerCase() !== rawModel.toLowerCase() ? <span className="font-mono">{rawModel}</span> : undefined;
-  return <AgentRow id={agent} name={name} help={w.scopeNewSessions(own.name || w.runtime.itself)} state={note && <span className="text-dim">{note}</span>} wide undo={(rawModel !== "" || rawEffort !== "") && !disabled && (() => { setWrites(null); onReset(); })}>
+  return <AgentRow id={agent} name={name} state={note && <span className="text-dim">{note}</span>} wide undo={(rawModel !== "" || rawEffort !== "") && !disabled && (() => { write(null); onReset(); })}>
     <div className={MODEL_COLUMNS}>
       <span className={MODEL_NAME_OF} aria-hidden="true">{w.models.model}</span>{hasEffort && <span className={`${MODEL_NAME_OF} max-[359px]:order-1`} aria-hidden="true">{w.models.effort}</span>}
       {modelChoices.length > 0 && draft === null
-        ? <Choice label={`${name} · ${w.models.model}`} value={rawModel} disabled={disabled} stretch icon={Box} options={modelOpts} onChange={(v) => {
-          if (v === "__custom__") { setWrites({ text: rawModel, from: rawModel, typed: false }); return; }
+        ? <Choice label={`${name} · ${w.models.model}`} value={rawModel} disabled={disabled} stretch options={modelOpts} onChange={(v) => {
+          if (v === "__custom__") { write({ text: rawModel, from: rawModel, typed: false }); return; }
           const nextM = listed.find((m) => m.id === v), dropEffort = rawEffort !== "" && cap.efforts.includes(rawEffort) && nextM?.efforts && !nextM.efforts.some((e) => e.id === rawEffort);
           onSave(dropEffort ? { model: v, effort: "" } : { model: v });
         }} />
-        : <input className={`${INPUT} w-full`} value={draft ?? rawModel} placeholder={w.default} aria-label={`${name} · ${w.models.model}`} aria-invalid={invalid || undefined} disabled={disabled} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setWrites({ text: e.target.value, from: writes?.from ?? rawModel, typed: true })} onBlur={() => commit(false)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(true); } if (e.key === "Escape") setWrites(null); }} />}
-      {hasEffort && <div className="grid min-w-0 max-[359px]:order-1"><Choice label={`${name} · ${w.models.effort}`} value={rawEffort} disabled={disabled} stretch icon={SignalHigh} options={effortOpts} onChange={(v) => onSave({ effort: v })} /></div>}
+        : <input className={`${INPUT} w-full`} value={draft ?? rawModel} placeholder={w.default} aria-label={`${name} · ${w.models.model}`} aria-invalid={invalid || undefined} disabled={disabled} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => write({ text: e.target.value, from: writes?.from ?? rawModel, typed: true })} onBlur={() => commit(false)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(true); } if (e.key === "Escape") write(null); }} />}
+      {hasEffort && <div className="grid min-w-0 max-[359px]:order-1"><Choice label={`${name} · ${w.models.effort}`} value={rawEffort} disabled={disabled} stretch options={effortOpts} onChange={(v) => onSave({ effort: v })} /></div>}
     </div>
   </AgentRow>;
 }
@@ -317,8 +319,8 @@ function ModelsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
   };
   return <>
     <Unreached pc={own} gone={w.pcOffline} itself={w.runtime.itself} />
-    <div className="max-[954px]:[&_[data-row]]:flex-col max-[954px]:[&_[data-row]]:flex-nowrap max-[954px]:[&_[data-row]]:items-stretch"><Card>
-      <div className="flex items-center justify-between gap-4 px-4 py-2 text-xs font-semibold text-dim max-[954px]:hidden" aria-hidden="true"><span>{w.models.agent}</span><span className={MODEL_COLUMNS}><span>{w.models.model}</span><span>{w.models.effort}</span></span></div>
+    <div className="max-[954px]:[&_[data-row]]:flex-col max-[954px]:[&_[data-row]]:flex-nowrap max-[954px]:[&_[data-row]]:items-stretch"><Card note={w.scopeNewSessions}>
+      <div className="flex items-center justify-between gap-4 px-4 py-2 text-xs text-dim max-[954px]:hidden" aria-hidden="true"><span>{w.models.agent}</span><span className={MODEL_COLUMNS}><span>{w.models.model}</span><span>{w.models.effort}</span></span></div>
       {known.map((id) => { const p = readPair(id); return <ModelRow key={id} agent={id} name={catalog?.agents.find((a) => a.id === id)?.name ?? agentDisplayName(id)} own={own} watchOnly={watchOnly} disabled={disabled} rawModel={p.model} rawEffort={p.effort} onSave={(patch) => savePair(id, patch)} onReset={() => savePair(id, { model: "", effort: "" })} w={w} />; })}
       {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
     </Card></div>
@@ -354,16 +356,16 @@ function UsagePage({ pcs, own, watchOnly, said, w }: { pcs: readonly PcView[]; o
   const sourceOpts = [...(remotes.length > 0 ? [{ value: ALL_USAGE_MACHINES, label: w.usage.allPcs }] : []), { value: "", label: `${w.usage.thisPc} (${pcName})` }, ...remotes.map((p) => ({ value: p.id!, label: p.connection === "live" ? (p.name || p.id!) : `${p.name || p.id!} · ${w.offline}` })), ...(unknownSource ? [{ value: selectedSource, label: `${selectedSource} · ${w.offline}` }] : [])];
   return <>
     <Card>
-      <Row icon={Gauge} label={w.usage.planLimits} help={<>{w.usage.planLimitsDesc} {scope} {usageOn && said.reloadUsage}</>} wide><Segmented label={w.usage.planLimits} value={usageOn ? count : "off"} disabled={disabled} onChange={(v) => { if (v === "off") set("showUsage", false, own); else { if (!usageOn) set("showUsage", true, own); set("usageCount", v, own); } }} options={[{ value: "off", label: w.off }, { value: "used", label: w.usage.used }, { value: "left", label: w.usage.remaining }]} /></Row>
+      <Row label={w.usage.planLimits} help={<>{w.usage.planLimitsDesc} {scope} {usageOn && said.reloadUsage}</>} wide><Segmented label={w.usage.planLimits} value={usageOn ? count : "off"} disabled={disabled} onChange={(v) => { if (v === "off") set("showUsage", false, own); else { if (!usageOn) set("showUsage", true, own); set("usageCount", v, own); } }} options={[{ value: "off", label: w.off }, { value: "used", label: w.usage.used }, { value: "left", label: w.usage.remaining }]} /></Row>
       {usageOn && <>
-        {(remotes.length > 0 || unknownSource) && <Row icon={Monitor} label={w.usage.readFrom} help={<>{w.usage.readFromDesc} {scope}</>} wide><Choice label={w.usage.readFrom} value={selectedSource} disabled={disabled} options={sourceOpts} onChange={(v) => set("usageSource", v, own)} /></Row>}
-        <Row icon={CalendarClock} label={w.usage.limitShown} help={<>{w.usage.limitShownDesc} {scope}</>} wide undo={glance === "week" && !disabled && (() => set("usageGlance", "session", own))}><Segmented label={w.usage.limitShown} value={glance} disabled={disabled} onChange={(v) => set("usageGlance", v, own)} options={[{ value: "week", label: w.usage.weekly }, { value: "session", label: w.usage.session }]} /></Row>
-        <Row icon={ArrowUpDown} label={w.usage.sortAccounts} help={<>{w.usage.sortAccountsDesc} {scope}</>} wide undo={sort !== "manual" && !disabled && (() => set("usageSort", "manual", own))}><Segmented label={w.usage.sortAccounts} value={sort} disabled={disabled} onChange={(v) => set("usageSort", v, own)} options={[{ value: "manual", label: w.usage.savedOrder }, { value: "remaining", label: w.usage.mostLeft }, { value: "used", label: w.usage.mostUsed }]} /></Row>
-        {statusline?.supported && <SwitchRow icon={SquareTerminal} label={w.usage.statusline} help={w.usage.statuslineDesc} checked={statusline.installed} disabled={disabled || slBusy} onChange={(v) => void toggleSl(v)} />}
+        {(remotes.length > 0 || unknownSource) && <Row label={w.usage.readFrom} help={<>{w.usage.readFromDesc} {scope}</>} wide><Choice label={w.usage.readFrom} value={selectedSource} disabled={disabled} options={sourceOpts} onChange={(v) => set("usageSource", v, own)} /></Row>}
+        <Row label={w.usage.limitShown} help={<>{w.usage.limitShownDesc} {scope}</>} wide undo={glance === "week" && !disabled && (() => set("usageGlance", "session", own))}><Segmented label={w.usage.limitShown} value={glance} disabled={disabled} onChange={(v) => set("usageGlance", v, own)} options={[{ value: "week", label: w.usage.weekly }, { value: "session", label: w.usage.session }]} /></Row>
+        <Row label={w.usage.sortAccounts} help={<>{w.usage.sortAccountsDesc} {scope}</>} wide undo={sort !== "manual" && !disabled && (() => set("usageSort", "manual", own))}><Segmented label={w.usage.sortAccounts} value={sort} disabled={disabled} onChange={(v) => set("usageSort", v, own)} options={[{ value: "manual", label: w.usage.savedOrder }, { value: "remaining", label: w.usage.mostLeft }, { value: "used", label: w.usage.mostUsed }]} /></Row>
+        {statusline?.supported && <SwitchRow label={w.usage.statusline} help={w.usage.statuslineDesc} checked={statusline.installed} disabled={disabled || slBusy} onChange={(v) => void toggleSl(v)} />}
         {slErr && <p className="px-4 py-2.5 text-xs text-blocked" role="alert">{slErr}</p>}
       </>}
     </Card>
-    <Card group="limit"><SwitchRow icon={TimerReset} label={w.usage.goOn} note={w.usage.goOnNote} help={<>{w.usage.goOnDesc} {scope}</>} usual={false} checked={sharedValue("goOnAfterLimit") === true} disabled={disabled} onChange={(v) => set("goOnAfterLimit", v, own)} /></Card>
+    <Card group="limit"><SwitchRow label={w.usage.goOn} note={w.usage.goOnNote} help={<>{w.usage.goOnDesc} {scope}</>} usual={false} checked={sharedValue("goOnAfterLimit") === true} disabled={disabled} onChange={(v) => set("goOnAfterLimit", v, own)} /></Card>
     {usageOn && away.length > 0 && <p className="px-4 text-xs text-dim">{w.usage.notRead(away.join(", "))}</p>}
     {usageOn && <p className="px-4 text-xs text-dim">{w.usage.metersNote}</p>}
     {accounts ? <accounts.Accounts own={own} watchOnly={watchOnly} lists={usageOn} /> : <Awaited part={useAccounts} />}
@@ -444,18 +446,18 @@ function RuntimePage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: 
         {(["herdr-core", "herdr"] as const).map((rt) => {
           const parts = [rt === facts?.default_runtime ? w.default : null, rt === served ? w.runtime.inUse : null, rt === "herdr-core" ? coreVer : tuiVer].filter(Boolean).join(" · ");
           const tuiOff = rt === "herdr" && !onCore && facts?.tui.running === false;
-          return <Row key={rt} icon={rt === "herdr-core" ? Box : SquareTerminal} label={rt === "herdr" ? "herdr TUI" : rt} help={rt === "herdr-core" ? w.runtime.coreDesc : w.runtime.tuiDesc} state={tuiOff ? <span className="text-dim">{w.runtime.tuiNotRunning}</span> : moves && rt === "herdr-core" && !move.available && move.install && <span className="text-dim">{w.runtime.installAndMoveDesc(move.install.version)}</span>}>
+          return <Row key={rt} label={rt === "herdr" ? "herdr TUI" : rt} help={rt === "herdr-core" ? w.runtime.coreDesc : w.runtime.tuiDesc} state={tuiOff ? <span className="text-dim">{w.runtime.tuiNotRunning}</span> : moves && rt === "herdr-core" && !move.available && move.install && <span className="text-dim">{w.runtime.installAndMoveDesc(move.install.version)}</span>}>
             {parts && <span className="text-sm text-strong tabular-nums">{parts}</span>}{moves && rt === "herdr-core" ? moveButton : rt === target && (rt === "herdr-core" && asksMove && !looked ? <button type="button" className={BTN} disabled aria-busy="true">{w.runtime.move}</button> : <button type="button" className={BTN} disabled={disabled} onClick={() => setConfirming(rt)}>{w.runtime.useThis}</button>)}
           </Row>;
         })}
         {part && looked && earlier && !showsMove && <part.Earlier own={own} previous={earlier} hears={setMove} />}
-        {onCore && health?.herdr?.restore_screen && <SwitchRow icon={History} label={w.runtime.keepLastScreen} help={w.runtime.keepLastScreenDesc} usual={false} checked={sharedValue("restoreLostScreen") === true} disabled={disabled} onChange={(v) => set("restoreLostScreen", v, own)} />}
+        {onCore && health?.herdr?.restore_screen && <SwitchRow label={w.runtime.keepLastScreen} help={w.runtime.keepLastScreenDesc} usual={false} checked={sharedValue("restoreLostScreen") === true} disabled={disabled} onChange={(v) => set("restoreLostScreen", v, own)} />}
         {onCore && core?.login_env_missing && <p className="px-4 py-2.5 text-xs text-dim">{w.runtime.loginEnvMissing}</p>}
         {hint && <p className="px-4 py-2.5 text-xs text-dim">{hint}</p>}
         {switchErr && <p className="px-4 py-2.5 text-xs text-blocked" role="alert">{switchErr}</p>}
       </>}
     </Card>
-    {others.length > 0 && <Card title={w.runtime.otherPcs}>{others.map((p) => { const info = pcOf(p); return <Row key={p.address} icon={Monitor} label={p.name || p.address}><span className="text-sm text-dim tabular-nums">{p.connection !== "live" ? w.offline : [info?.runtime, info?.version].filter(Boolean).join(" ") || "—"}</span></Row>; })}</Card>}
+    {others.length > 0 && <Card title={w.runtime.otherPcs}>{others.map((p) => { const info = pcOf(p); return <Row key={p.address} label={p.name || p.address}><span className="text-sm text-dim tabular-nums">{p.connection !== "live" ? w.offline : [info?.runtime, info?.version].filter(Boolean).join(" ") || "—"}</span></Row>; })}</Card>}
     {part && move && showsMove && <part.Move own={own} answer={move} hears={setMove} moved={() => { if (!onCore) setRestarting("herdr-core"); }} onSwitch={() => { setShowsMove(false); setConfirming("herdr-core"); }} onClose={() => setShowsMove(false)} />}
     {confirming && <Sure title={confirming === "herdr-core" ? w.runtime.switchToCoreTitle : w.runtime.switchToTuiTitle} text={`${confirming === "herdr-core" ? w.runtime.switchToCoreBody : w.runtime.switchToTuiBody}${confirming === "herdr" && facts?.tui.running === false ? ` ${w.runtime.switchTuiOff}` : ""}`} yes={w.runtime.switchAndRestart} busy={switching} act={() => void doSwitch(confirming)} onClose={() => setConfirming(null)} />}
   </>;
@@ -463,19 +465,19 @@ function RuntimePage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: 
 
 function ExperimentalPage({ own, watchOnly, said, w }: { own: PcView; watchOnly: boolean; said: SettingsWords; w: AgentsSettingsWords }) {
   const pcName = own.name || w.runtime.itself, disabled = watchOnly || own.connection !== "live", e = w.experimental;
-  const shared = (icon: LucideIcon, label: string, desc: string, key: string) => <SwitchRow icon={icon} label={label} help={<>{desc} {w.scopeAllDevices(pcName)}</>} usual={false} checked={sharedValue(key) === true} disabled={disabled} onChange={(v) => set(key, v, own)} />;
+  const shared = (label: string, desc: string, key: string) => <SwitchRow label={label} help={<>{desc} {w.scopeAllDevices(pcName)}</>} usual={false} checked={sharedValue(key) === true} disabled={disabled} onChange={(v) => set(key, v, own)} />;
   return <>
     <Unreached pc={own} gone={w.pcOffline} itself={w.runtime.itself} />
     <Card>
-      {shared(Tags, said.rows.namedGroups.label, said.rows.namedGroups.help, "agentNamedGroups")}
+      {shared(said.rows.namedGroups.label, said.rows.namedGroups.help, "agentNamedGroups")}
       {sharedValue("agentNamedGroups") === true && <Found text={[said.rows.namedGroups.label, said.rows.namedGroups.help]}><GroupNames own={own} disabled={disabled} w={e} /></Found>}
-      {shared(Lock, e.agentLocks, e.agentLocksDesc, "agentLocks")}
-      <SwitchRow icon={MousePointer2} label={said.terminal.codexDrag} help={said.help.codexDrag} usual={false} checked={terminalSettings.codexDrag} onChange={(v) => set("codexDrag", v, own)} />
+      {shared(e.agentLocks, e.agentLocksDesc, "agentLocks")}
+      <SwitchRow label={said.terminal.codexDrag} help={said.help.codexDrag} usual={false} checked={terminalSettings.codexDrag} onChange={(v) => set("codexDrag", v, own)} />
     </Card>
     <Card group="experimental-agents" title={said.groups.agents}>
-      <SwitchRow icon={MessagesSquare} label={e.ompSides} help={e.ompSidesDesc} usual={false} checked={chatSettings.sides} onChange={(v) => set("composerBtw", v, own)} />
-      {shared(Bot, e.opencodeParentEnds, e.opencodeParentEndsDesc, "opencodeParentEnds")}
-      {shared(MessageSquare, e.ompHeldFiles, e.ompHeldFilesDesc, "ompHeldFiles")}
+      <SwitchRow label={e.ompSides} help={e.ompSidesDesc} usual={false} checked={chatSettings.sides} onChange={(v) => set("composerBtw", v, own)} />
+      {shared(e.opencodeParentEnds, e.opencodeParentEndsDesc, "opencodeParentEnds")}
+      {shared(e.ompHeldFiles, e.ompHeldFilesDesc, "ompHeldFiles")}
     </Card>
   </>;
 }

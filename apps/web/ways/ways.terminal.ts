@@ -1562,7 +1562,6 @@ export const TERMINAL_WAYS: Ways = {
     await open("/settings/shortcuts");
     // on a busy PC this page comes late
     await see(own.getByText("Next tab", { exact: true }));
-    await own.getByText("More settings").click();
     await see(use);
     equal(await use.getAttribute("aria-checked"), "false");
     equal(await own.locator("kbd", { hasText: "prefix+" }).count(), 0);
@@ -1582,7 +1581,6 @@ export const TERMINAL_WAYS: Ways = {
     await open("/settings/shortcuts");
     // on a busy PC this page comes late
     await see(own.getByText("Next tab", { exact: true }));
-    await own.getByText("More settings").click();
     await see(own.getByText("This PC does not report herdr's keys."));
     await use.click();
     await gone(own.getByText("This PC does not report herdr's keys."));
@@ -2975,7 +2973,8 @@ export const TERMINAL_WAYS: Ways = {
     await leaves(false);
     const size = terminal.sizes.at(-1)!, last = (one: string): Promise<void> => until(() => terminal.sizes.at(-1) === one);
     const other = await page.context().newPage(), choose = async (name: string): Promise<void> => {
-      await other.getByRole("radiogroup", { name: "Terminal display mode" }).getByRole("radio", { name }).click();
+      await other.getByRole("combobox", { name: "Terminal display mode" }).click();
+      await other.getByRole("option", { name, exact: true }).click();
       // the window with the terminal has heard of it
       await page.evaluate("new Promise((done) => setTimeout(done, 200))");
     };
@@ -2986,7 +2985,7 @@ export const TERMINAL_WAYS: Ways = {
     await choose("Fit to screen");
     await last(size);
     // herdr's own window shares it from now on, and not any more
-    const shares = (name: "Separate" | "Use alongside"): Promise<void> => other.getByRole("radiogroup", { name: "herdr window" }).getByRole("radio", { name }).click();
+    const shares = async (name: "Separate" | "Use alongside"): Promise<void> => { await other.getByRole("combobox", { name: "herdr window" }).click(); await other.getByRole("option", { name, exact: true }).click(); };
     await shares("Use alongside");
     await leaves(true);
     await last("alone");

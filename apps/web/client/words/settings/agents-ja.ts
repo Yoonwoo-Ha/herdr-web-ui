@@ -4,7 +4,7 @@ export const agentsWords: AgentsSettingsWords = {
   loading: "読み込み中…", tryAgain: "再試行", cancel: "キャンセル", apply: "適用", copy: "コピー", copied: "コピーしました",
   default: "既定", reset: "リセット", off: "オフ", custom: "カスタム", offline: "オフライン",
   pcOffline: (pc) => `${pc} に接続できません。この PC がオフラインの間は、変更を保存できません。`,
-  scopeNewSessions: (pc) => `${pc} に保存され、すべてのデバイスに反映されます。Ovis で新しく始めるセッションから適用され、実行中のエージェントは変わりません。`,
+  scopeNewSessions: "すべてのデバイスで、Ovis から新しく始めるセッションに適用されます。実行中のエージェントは変わりません。",
   scopeAllDevices: (pc) => `${pc} に保存され、すべてのデバイスに反映されます。`,
   agents: {
     onThisPc: "この PC", pcPicker: "PC", checkAgain: "もう一度確認", checking: "確認中…",

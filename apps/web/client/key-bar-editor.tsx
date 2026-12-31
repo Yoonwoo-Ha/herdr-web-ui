@@ -175,7 +175,7 @@ export function KeyBarEditor({ w, children }: { w: SettingsWords; children?: Rea
   const tool = (label: string, Icon: LucideIcon, off: boolean, act: () => void, ref?: Ref<HTMLButtonElement>) => <button type="button" ref={ref} aria-label={label} title={label} aria-disabled={off || undefined} onClick={() => { if (!off) act(); }} className="grid size-11 flex-none place-items-center rounded-md text-text hover:bg-hover aria-disabled:cursor-default aria-disabled:text-dim aria-disabled:opacity-45 aria-disabled:hover:bg-transparent"><Icon size={18} aria-hidden="true" /></button>;
   const name = chosen ? nameOf(chosen, k.names) : "", wide = "w-full min-[481px]:w-97.5";
   return <div ref={root} className="flex h-full min-h-0 flex-col data-dragging:cursor-grabbing">
-    <div className="flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4 *:flex-none [@media(max-height:480px)]:py-2">
+    <div className="flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4 *:mx-auto *:w-full *:max-w-168 *:flex-none min-[641px]:*:px-4 [@media(max-height:480px)]:py-2">
       <Group title={k.basic}>{KEY_PALETTE_BASIC.map((item) => chip(item))}</Group>
       <Group title={k.functions}>{KEY_PALETTE_FUNCTION.map((item) => chip(item))}</Group>
       <Group title={k.mine}>

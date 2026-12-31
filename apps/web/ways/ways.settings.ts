@@ -5,18 +5,11 @@ import type { AgentCatalogResponse } from "../../../packages/wire/settings-agent
 import type { MovePlanResponse, MoveStatus } from "../../../packages/wire/runtime-move.ts";
 import type { Pc } from "../../../packages/wire/v1.ts";
 import type { ScriptedPc } from "./server.ts";
-import { TODAYS_ROWS } from "./settings-rows.ts";
+import { SETTINGS_ROWS } from "./settings-rows.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
 const DESKTOP = { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
-const PAGES = Object.keys(TODAYS_ROWS) as (keyof typeof TODAYS_ROWS)[];
-/** What only these settings have. */
-const ONLY_HERE = ["Within a state", "Name worktrees after their conversation", "Open next waiting pane", "Jump to my message", "Tab row + button"];
-/** Today's have them as well, beside a PC that runs herdr-core; the list is of one that does not. */
-const OF_HERDR_CORE = ["Show pictures in the terminal"];
-/** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
-const NOT_HERE: ReadonlySet<string> = new Set(["Chat Markdown", "Sidebar rows", "Name tabs from the first message", "Sidebar filter", "Background workspaces apart", "List switch atop the sidebar", "Fold helpers under their agent", "Agent logos", "Working indicator",
-  "Collapse work", "Web links", "Send queued messages automatically", "Edit text files", "Reopen files on return", "Reuse tab for external links", "Ghostty config", "Collie"]);
+const PAGES = Object.keys(SETTINGS_ROWS) as (keyof typeof SETTINGS_ROWS)[];
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
 const results = (page: Page) => sheet(page).getByRole("region", { name: "Search results" });
 /** The keys somebody chose, as both clients keep them. */
@@ -50,18 +43,21 @@ const moveOf = (status: Partial<MoveStatus> = {}, revision = "one"): MovePlanRes
 const NEVER_LATE = `{ const had = setTimeout; globalThis.neverLate = 0; globalThis.setTimeout = (act, ms, ...given) => ms === 8000 ? (globalThis.neverLate += 1, 0) : had(act, ms, ...given); }`;
 
 export const SETTINGS_WAYS: Ways = {
-  "the settings have the rows of today's that do something here, in their order and their fold": { ...DESKTOP, async walk({ page, pc, open }) {
+  "the settings have their rows in one order, and few of them in a fold": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
-    const drawn: Record<string, string[]> = {}, wanted: Record<string, string[]> = {};
+    // of a PC on herdr-core there is one row more
+    pcs.get("mini")!.put({ ...pcs.get("mini")!.entities.get("pc") as Pc, runtime: "herdr" });
+    const drawn: Record<string, string[]> = {};
     for (const each of PAGES) {
       await open(`/settings/${each}`);
       await see(sheet(page).locator("[data-row]").first());
+      if (each === "alerts") await see(sheet(page).getByRole("switch", { name: "호스트해치" }));
+      if (each === "terminal") await gone(sheet(page).getByRole("switch", { name: "Show pictures in the terminal" }));
       const rows = await sheet(page).locator("[data-row]").evaluateAll((all) => all.map((row) => ({ fold: row.closest("details") !== null, label: row.querySelector(":scope > div:first-child > span > span:not([aria-hidden])")?.firstChild?.textContent?.trim() ?? "" })));
       // a picture under a row, or a line of buttons, is no row of its own
-      drawn[each] = rows.filter(({ label }) => label && ![...ONLY_HERE, ...OF_HERDR_CORE].includes(label)).map(({ fold, label }) => `${fold ? "> " : ""}${label}`);
-      wanted[each] = TODAYS_ROWS[each].filter((label) => !NOT_HERE.has(label.replace("> ", "")));
+      drawn[each] = rows.filter(({ label }) => label).map(({ fold, label }) => `${fold ? "> " : ""}${label}`);
     }
-    deepEqual(drawn, wanted);
+    deepEqual(drawn, SETTINGS_ROWS);
   } },
 
   "agents go on by themselves after a usage limit only once somebody turns that on, for all devices": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -118,14 +114,15 @@ export const SETTINGS_WAYS: Ways = {
 
   "a fold of the settings says how much in it was changed": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/settings/chat");
+    await open("/settings/appearance");
     const fold = sheet(page).locator("summary", { hasText: "More settings" });
     await see(fold);
     equal(await fold.innerText(), "More settings");
     await fold.click();
-    await sheet(page).getByRole("switch", { name: "Wrap long lines" }).click();
+    await sheet(page).getByRole("combobox", { name: "Status indicators" }).click();
+    await page.getByRole("option", { name: "Dots", exact: true }).click();
     await see(fold.getByText("1 changed"));
-    await sheet(page).getByRole("button", { name: "Restore defaults: Wrap long lines" }).click();
+    await sheet(page).getByRole("button", { name: "Restore defaults: Status indicators" }).click();
     await gone(fold.getByText("1 changed"));
   } },
 
@@ -635,7 +632,7 @@ export const SETTINGS_WAYS: Ways = {
     // today's list of keys has neither the one for who waits nor the one to what one said
     await page.addInitScript(() => { if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ shortcutOverrides: { palette: "1", "focus-input": "m" } })); });
     await open("/settings/shortcuts");
-    for (const lost of ["Open next waiting pane", "Jump to my message"]) await see(sheet(page).locator("[data-row]").filter({ hasText: lost }).getByText("Off", { exact: true }));
+    for (const lost of ["Open next waiting pane", "Jump to my message"]) await see(sheet(page).locator("[data-row]").filter({ hasText: lost }).getByText("None", { exact: true }));
     await see(sheet(page).getByRole("combobox", { name: "Command palette" }).getByText("Ctrl+⇧+1"));
     const record = sheet(page).getByRole("button", { name: "Record shortcut for Rename tab" });
     await record.click();
@@ -733,7 +730,8 @@ export const SETTINGS_WAYS: Ways = {
     await strip("Dark").getByRole("radio", { name: "Codex" }).press("Home");
     await drawn("own-dark");
     await until(() => custom().dark === dark);
-    await sheet(page).getByRole("button", { name: "Show light themes" }).click();
+    equal(await strip("Light").count(), 0);
+    await radio(page, "Theme", "System").click();
     equal(await card("Light").getAttribute("aria-checked"), "true");
     await list.getByRole("button", { name: "Remove theme Night shop" }).click();
     await gone(list);
@@ -1005,10 +1003,10 @@ export const SETTINGS_WAYS: Ways = {
     await has("tokyo-night", "tokyo-night-day");
     await choose("Catppuccin");
     await has("catppuccin", "catppuccin-latte");
-    await sheet(page).getByRole("button", { name: "Show light themes" }).click();
+    await radio(page, "Theme", "Light").click();
     await choose("Charcoal");
     await has("catppuccin", "charcoal");
-    await sheet(page).getByRole("button", { name: "Show dark themes" }).click();
+    await radio(page, "Theme", "Dark").click();
     await choose("Tokyo Night");
     await has("tokyo-night", "charcoal");
   } },
@@ -1055,7 +1053,7 @@ export const SETTINGS_WAYS: Ways = {
   "Ovis is installed as an app from the settings, only where the browser offers it": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/settings/devices");
-    const install = sheet(page).getByRole("button", { name: "Install Ovis as an app" }), more = sheet(page).locator("summary", { hasText: "More" });
+    const install = sheet(page).getByRole("button", { name: "Install Ovis as an app", exact: true }), more = sheet(page).locator("summary", { hasText: "More" });
     // on a busy runner the page of the settings comes late, and then little is left of one press for the press itself
     await see(more);
     await more.click();

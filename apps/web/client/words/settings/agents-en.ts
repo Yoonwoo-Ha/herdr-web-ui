@@ -3,7 +3,7 @@ export const agentsWords = {
   loading: "Loading…", tryAgain: "Try again", cancel: "Cancel", apply: "Apply", copy: "Copy", copied: "Copied",
   default: "Default", reset: "Reset", off: "Off", custom: "Custom", offline: "Offline",
   pcOffline: (pc: string) => `Cannot reach ${pc}. Changes cannot be saved while this PC is offline.`,
-  scopeNewSessions: (pc: string) => `Saved on ${pc} for all devices. Applies to new sessions started from Ovis; a running agent is not changed.`,
+  scopeNewSessions: "Applies to new sessions started from Ovis, on every device; a running agent is not changed.",
   scopeAllDevices: (pc: string) => `Saved on ${pc} for all devices.`,
   agents: {
     onThisPc: "On this PC", pcPicker: "PC", checkAgain: "Check again", checking: "Checking…",

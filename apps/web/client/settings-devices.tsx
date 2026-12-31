@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, Laptop, LoaderCircle, type LucideIcon, Pencil, Plus, RefreshCw, RotateCw, Server, Shield, Smartphone, SquareTerminal, Tablet, Trash2, Unplug, UserRound, X } from "lucide-react";
+import { Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, Laptop, LoaderCircle, type LucideIcon, Pencil, Plus, RefreshCw, RotateCw, Server, Smartphone, SquareTerminal, Tablet, Trash2, Unplug, X } from "lucide-react";
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { stayOn } from "./alerts.ts";
 import { without } from "./alerts-out.ts";
@@ -398,7 +398,7 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
   if (out) return <p role="status" className="px-4 py-3 text-sm text-dim">{dw.devices.signOutDone}</p>;
   if (ofAccount) return <>
     <Unreached pc={own} gone={dw.devices.awayPc} itself={t.host} />
-    {watchOnly || !isKnown ? <Card title={dw.account.title}><Row icon={UserRound} label={dw.account.title} note={watchOnly ? dw.account.watchNote : dw.devices.loading} /></Card>
+    {watchOnly || !isKnown ? <Card title={dw.account.title}><Row label={dw.account.title} note={watchOnly ? dw.account.watchNote : dw.devices.loading} /></Card>
       : <AccountCard inAccount={ownLive && account.kind === "ok" ? acc?.account ?? null : undefined} changed={() => void loadAccount()}>
         {account.kind === "error" ? <AlertBox message={account.error ?? dw.account.loadFailed} retryLabel={dw.github.retry} onRetry={() => void loadAccount()} />
           : (acc?.pc_add_required || acc?.account_gone || acc?.waiting_for_add) && <Row label={dw.devices.thisPc} note={acc.pc_add_required ? dw.account.addRequired : acc.account_gone ? dw.account.gone : dw.account.waiting} />}
@@ -438,7 +438,7 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
     <Card title={dw.devices.devicesTitle} count={devices?.length} tools={canCheck && <button type="button" className={TOOL} disabled={checking} aria-busy={checking} aria-label={dw.devices.checkNow} title={checking ? dw.devices.checking : dw.devices.checkNow} onClick={() => void loadDevices(true)}><RefreshCw size={15} className={`text-dim ${checking ? "animate-spin" : ""}`} aria-hidden="true" /></button>}>
       {devError && <AlertBox message={devError} retryLabel={dw.github.retry} onRetry={() => void loadDevices()} />}
       {pairedNote && !connectOpen && <p role="status" className="px-4 py-2.5 text-xs text-done">{pairedNote}</p>}
-      {openGate && !watchOnly && ownLive && <Row icon={Shield} label={dw.devices.thisDeviceUnpaired} note={dw.devices.openGateNote}><button type="button" className={BTN} disabled={pairingSelf} onClick={() => void pairThisBrowser()}>{pairingSelf ? dw.devices.pairingSelf : dw.devices.pairSelf}</button></Row>}
+      {openGate && !watchOnly && ownLive && <Row label={dw.devices.thisDeviceUnpaired} note={dw.devices.openGateNote}><button type="button" className={BTN} disabled={pairingSelf} onClick={() => void pairThisBrowser()}>{pairingSelf ? dw.devices.pairingSelf : dw.devices.pairSelf}</button></Row>}
       {devices === null ? <p role="status" className="px-4 py-3 text-xs text-dim">{dw.devices.loading}</p>
         : devices.length === 0 ? (!openGate && <p className="px-4 py-3 text-xs text-dim">{dw.devices.none}</p>)
         : [...devices].sort((a, b) => Number(b.current) - Number(a.current)).map((d) => {

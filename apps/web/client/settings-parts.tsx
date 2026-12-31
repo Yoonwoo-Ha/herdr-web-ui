@@ -1,7 +1,7 @@
+import { Popover } from "@base-ui/react/popover";
 import { Select } from "@base-ui/react/select";
 import { Switch } from "@base-ui/react/switch";
-import { Tooltip } from "@base-ui/react/tooltip";
-import { Check, ChevronDown, ChevronRight, ClipboardPaste, CornerDownLeft, History, type LucideIcon, Minus, Move, Paperclip, Plus, RotateCcw, TextCursorInput, TextQuote } from "lucide-react";
+import { Check, ChevronRight, ChevronsUpDown, ClipboardPaste, CornerDownLeft, History, Info, type LucideIcon, Minus, Move, Paperclip, Plus, RotateCcw, TextCursorInput, TextQuote } from "lucide-react";
 import { createContext, type CSSProperties, isValidElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BTN } from "./buttons.ts";
 import type { PcView } from "./pc.ts";
@@ -11,9 +11,10 @@ import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
 export { BTN, BTN_DANGER, BTN_GHOST, BTN_PRIMARY } from "./buttons.ts";
-export const CARD = "rounded-lg border border-hair bg-frame shadow-edge divide-y divide-hair";
-const FIELD = "rounded-md border border-edge bg-input text-sm text-strong shadow-sunk disabled:opacity-50 touch:h-11";
-export const INPUT = `${FIELD} h-8.5 min-w-0 px-3 touch:text-field`;
+export const CARD = "rounded-lg border border-hair bg-frame divide-y divide-hair";
+/** What a setting is chosen in, whichever kind it is: a quiet well of one height. The words in it say what it is, and its edge only where it is. */
+const WELL = "rounded-md border border-hair-strong bg-input text-sm text-strong";
+export const INPUT = `${WELL} h-8.5 min-w-0 px-3 hover:border-edge focus:border-edge disabled:opacity-50 touch:h-11 touch:text-field`;
 
 /** The signs on the key bar for what opens or does something there. */
 export const KEY_ICONS: Readonly<Record<string, LucideIcon>> = { arrows: Move, replies: TextQuote, history: History, direct: TextCursorInput, paste: ClipboardPaste, attach: Paperclip, send: CornerDownLeft };
@@ -25,12 +26,11 @@ export const folded = (text: string): string => text.normalize("NFKC").toLocaleL
 const textOf = (node: ReactNode): string => typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(textOf).join(" ") : isValidElement<{ children?: ReactNode }>(node) ? textOf(node.props.children) : "";
 export const says = (words: readonly string[], ...texts: ReactNode[]): boolean => { const text = folded(textOf(texts)); return words.every((word) => text.includes(word)); };
 
-/** `group`: by what a link leads to it (earlier-link.ts). */
-/** `count` and `tools` stand beside the title: how many there are, and what is done with all of them. */
-export const Card = ({ title, note, group, count, tools, children }: { title?: string | undefined; note?: ReactNode; group?: string; count?: number | undefined; tools?: ReactNode; children: ReactNode }) => {
-  const words = useContext(Sought), found = title !== undefined && words.length > 0 && says(words, title);
-  return <section data-group={group} data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && ((count === undefined && !tools) || words.length > 0 ? <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>
-    : <div className="flex min-h-8.5 items-center gap-2 pr-1.5 pl-4.25 touch:min-h-11"><h2 className="text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>{count !== undefined && <span className="rounded-full bg-key px-2 py-0.5 text-2xs font-medium text-dim tabular-nums">{count}</span>}{tools && <div className="ml-auto flex items-center">{tools}</div>}</div>)}{note && <p className="px-4.25 text-xs text-dim">{note}</p>}<div className={`${CARD} empty:hidden`}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
+/** `group`: by what a link leads to it (earlier-link.ts). `help`: what all in it is for. `count` and `tools` stand beside the title: how many there are, and what is done with all of them. */
+export const Card = ({ title, help, note, group, count, tools, children }: { title?: string | undefined; help?: ReactNode; note?: ReactNode; group?: string; count?: number | undefined; tools?: ReactNode; children: ReactNode }) => {
+  const words = useContext(Sought), found = title !== undefined && words.length > 0 && says(words, title, help), head = (look = ""): ReactNode => <h2 className={`text-xs font-semibold text-dim ${look}`}>{title}</h2>;
+  return <section data-group={group} data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && (words.length > 0 ? head("px-4")
+    : <div className={`flex items-center pr-1.5 pl-4 ${count !== undefined || tools ? "min-h-8.5 touch:min-h-11" : ""}`}><span className="relative flex items-center">{head()}{help && <Explains label={title} look="text-faint hover:text-dim">{help}</Explains>}</span>{count !== undefined && <span className="ml-2 rounded-full bg-key px-2 py-0.5 text-2xs font-medium text-dim tabular-nums">{count}</span>}{tools && <div className="ml-auto flex items-center">{tools}</div>}</div>)}{note && <p className="px-4 text-xs text-dim">{note}</p>}<div className={`${CARD} empty:hidden`}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
 };
 /** Why nothing can be changed on this page of a PC just now. One that is only on its way is not said to be out of reach, and `gone` is said of one that does not answer. `itself`: what stands for a name that is not known yet. */
 export const Unreached = ({ pc: { connection, brief, name }, gone, itself }: { pc: PcView; gone: (pc: string) => string; itself: string }) => connection !== "live" && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">
@@ -42,34 +42,44 @@ export function Fold({ title, brief, open = false, group, children }: { title: s
   useEffect(() => setChanged(all.current?.querySelectorAll("[data-changed]").length ?? 0));
   return useContext(Sought).length > 0 ? <>{children}</> : <details className="group outline-none" data-group={group} tabIndex={-1} open={open}>
     {/* a window that can be pulled down takes the press of a mouse for that, but on a button */}
-    <summary data-base-ui-swipe-ignore="" className={`flex cursor-pointer list-none items-center gap-2 px-4.25 text-sm font-semibold hover:text-strong [&::-webkit-details-marker]:hidden ${brief ? "min-h-11 rounded-lg border border-hair bg-frame py-1.5 text-strong shadow-edge" : "min-h-8.5 rounded-md text-dim touch:min-h-11"}`}><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{brief && <span className="ml-auto min-w-0 text-right text-xs font-normal text-dim tabular-nums group-open:hidden">{brief}</span>}{changed > 0 && w && <span className={`${brief ? "flex-none group-open:ml-auto" : "ml-auto"} text-xs font-medium text-accent`}>{w.changed(changed)}</span>}</summary>
+    <summary data-base-ui-swipe-ignore="" className={`flex cursor-pointer list-none items-center gap-2 px-4 text-sm font-semibold hover:text-strong [&::-webkit-details-marker]:hidden ${brief ? "min-h-11 rounded-lg border border-hair bg-frame py-1.5 text-strong" : "min-h-8.5 rounded-md text-dim touch:min-h-11"}`}><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{brief && <span className="ml-auto min-w-0 text-right text-xs font-normal text-dim tabular-nums group-open:hidden">{brief}</span>}{changed > 0 && w && <span className={`${brief ? "flex-none group-open:ml-auto" : "ml-auto"} text-xs font-medium text-accent`}>{w.changed(changed)}</span>}</summary>
     <div ref={all} className="flex flex-col gap-5 pt-3">{children}</div>
   </details>;
 }
 /** What is no row of its own shape, and is looked for like one. */
 export const Found = ({ text, children }: { text: ReactNode; children: ReactNode }) => { const words = useContext(Sought); return words.length > 0 && !says(words, text) ? null : <div data-row="" className="min-w-0">{children}</div>; };
-interface RowProps { icon?: LucideIcon | undefined; mark?: ReactNode; label: ReactNode; note?: ReactNode; /** what it is for: beside the mouse, and under the row for a finger */ help?: ReactNode; /** how it stands, as wide as the row */ state?: ReactNode; keywords?: string | undefined; undo?: (() => void) | false | undefined; wide?: boolean | undefined; /** How it looks, beside its control. */ preview?: ReactNode; children?: ReactNode }
-export function Row({ icon: Icon, mark = Icon && <Icon size={16} />, label, note, help, state, keywords, undo, wide, preview, children }: RowProps) {
-  const words = useContext(Sought), w = useContext(Words), [open, setOpen] = useState(false), under = `min-w-0 basis-full text-xs wrap-anywhere sheet:col-span-full sheet:text-sm ${mark ? "pl-6" : ""}`;
+interface RowProps { /** the sign of whose row it is: an agent has one, a setting none */ mark?: ReactNode; label: ReactNode; note?: ReactNode; /** what it is for, told at its name to whoever asks */ help?: ReactNode; /** how it stands, as wide as the row */ state?: ReactNode; keywords?: string | undefined; undo?: (() => void) | false | undefined; wide?: boolean | undefined; /** How it looks, beside its control. */ preview?: ReactNode; children?: ReactNode }
+/** Seen while somebody is at the row with a mouse or the keyboard, and always by a finger, which cannot look for it. */
+export const AT_ROW = "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 touch:opacity-100";
+/** What a row is for. All of its name leads there: for a mouse that rests on it, a finger that taps it, and the keyboard by the sign beside it. */
+function Explains({ label, look = AT_ROW, children }: { label: string; look?: string; children: ReactNode }) {
+  const w = useContext(Words)!, opened = useRef("");
+  return <Popover.Root onOpenChange={(open, { reason, allowPropagation }) => {
+    if (open) opened.current = reason;
+    // one that came by itself under a mouse at rest is in nobody's way: Escape closes the settings with it
+    else if (reason === "escape-key" && opened.current === "trigger-hover") allowPropagation();
+  }}>
+    <Popover.Trigger openOnHover delay={350} aria-label={w.explain(label)} className={`ml-1.5 grid size-4 flex-none cursor-help place-items-center rounded-full text-dim before:absolute before:inset-0 touch:text-faint touch:before:-top-4 touch:before:-bottom-2 ${look}`}><Info size={14} aria-hidden="true" /></Popover.Trigger>
+    <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={12} className="z-50"><Popover.Popup aria-label={w.explain(label)} className="max-w-80 rounded-lg border border-hair-strong bg-pop px-3.5 py-2.5 text-xs/relaxed text-pretty text-text shadow-menu outline-none touch:text-sm/relaxed">{children}</Popover.Popup></Popover.Positioner></Popover.Portal>
+  </Popover.Root>;
+}
+export function Row({ mark, label, note, help, state, keywords, undo, wide, preview, children }: RowProps) {
+  const words = useContext(Sought), w = useContext(Words), under = `min-w-0 basis-full text-xs wrap-anywhere sheet:col-span-full sheet:text-sm ${mark ? "pl-6" : ""}`;
   if (words.length > 0 && !says(words, label, note, help, state, keywords)) return null;
-  const tell = ({ target }: { target: EventTarget }): void => { if (help && !(target as Element).closest("a, button")) setOpen(!open); };
   const beside = `flex min-w-0 items-center gap-2 ${wide ? "max-w-full flex-1 flex-wrap justify-end has-[>:is([role=radiogroup],[data-whole])]:flex-none sheet:col-span-full sheet:flex-none sheet:justify-start" : "flex-none"}`;
-  const row = <div data-row="" data-changed={undo ? "" : undefined} className={`relative flex min-h-12.5 min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 touch:min-h-14.5 touch:py-3 ${wide ? `[&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:min-w-14 [&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:flex-1 ${preview ? "sheet:grid sheet:grid-cols-[minmax(0,1fr)_auto]" : "sheet:flex-col sheet:flex-nowrap sheet:items-stretch"}` : note ? /* a button with words, which is no switch and no sign alone, goes under the text before that is squeezed into a narrow column */ "sheet:[&:has(>*>:is(a,button).inline-flex:not([role]))>:first-child]:basis-40" : ""}`}>
+  return <div data-row="" data-changed={undo ? "" : undefined} className={`group/row flex min-h-11.5 min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-1.5 touch:min-h-14 touch:py-3 ${wide ? `[&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:min-w-14 [&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:flex-1 ${preview ? "sheet:grid sheet:grid-cols-[minmax(0,1fr)_auto]" : "sheet:flex-col sheet:flex-nowrap sheet:items-stretch"}` : note ? /* a button with words, which is no switch and no sign alone, goes under the text before that is squeezed into a narrow column */ "sheet:[&:has(>*>:is(a,button).inline-flex:not([role]))>:first-child]:basis-40" : ""}`}>
     {/* on a small phone what stands beside a name goes under it before a word of that breaks */}
-    <div className={`flex min-w-0 flex-col gap-0.5 ${wide ? "flex-none max-w-full" : `flex-1 ${undo ? "sheet:basis-36" : "sheet:basis-24"}`}`} onClick={tell}>
-      <span className="flex min-w-0 items-center text-sm font-medium text-strong sheet:text-base">{mark && <span className="mr-2 grid size-4 flex-none place-items-center text-dim" aria-hidden="true">{mark}</span>}<span className="min-w-0 wrap-anywhere">{label}</span>
-        {undo && w && <button type="button" title={w.restore} aria-label={`${w.restore}: ${textOf(label)}`} className="-my-1 ml-1 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover hover:text-strong touch:-my-3 touch:size-11" onClick={undo}><RotateCcw size={14} aria-hidden="true" /></button>}</span>
+    <div className={`flex min-w-0 flex-col items-start gap-0.5 ${wide ? "flex-none max-w-full" : `flex-1 ${undo ? "sheet:basis-36" : "sheet:basis-24"}`}`}>
+      <span className="relative flex max-w-full min-w-0 items-center text-sm font-medium text-strong sheet:text-base">{mark && <span className="mr-2 grid size-4 flex-none place-items-center" aria-hidden="true">{mark}</span>}<span className="min-w-0 wrap-anywhere">{label}</span>
+        {help && w && <Explains label={textOf(label)}>{help}</Explains>}
+        {undo && w && <button type="button" title={w.restore} aria-label={`${w.restore}: ${textOf(label)}`} className={`relative -my-1 ml-0.5 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover hover:text-strong touch:-my-3 touch:size-11 ${AT_ROW}`} onClick={undo}><RotateCcw size={14} aria-hidden="true" /></button>}</span>
       {note && <span className={`max-w-[54ch] text-xs text-dim wrap-anywhere sheet:max-w-none sheet:text-sm ${mark ? "pl-6" : ""}`}>{note}</span>}
-      {help && !open && <span className="sr-only">{help}</span>}
+      {help && <span className="sr-only">{help}</span>}
     </div>
     {preview && <span className="flex-none" aria-hidden="true">{preview}</span>}
     {children !== undefined && children !== null && <div className={beside}>{children}</div>}
     {state && <div className={`${under} text-text`}>{state}</div>}
-    {help && open && <div className={`${under} text-dim`}>{help}</div>}
   </div>;
-  return help === undefined ? row : <Tooltip.Root disabled={open} disableHoverablePopup><Tooltip.Trigger delay={450} render={row} />
-    <Tooltip.Portal><Tooltip.Positioner side="top" align="start" alignOffset={16} sideOffset={4} className="z-50"><Tooltip.Popup aria-hidden="true" className="max-w-88 rounded-sm border border-line-strong bg-raised px-3 py-2 text-xs text-text shadow-menu">{help}</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal>
-  </Tooltip.Root>;
 }
 export const Toggle = ({ label, checked, disabled = false, onChange }: { label: string; checked: boolean; disabled?: boolean | undefined; onChange: (on: boolean) => void }) => (
   <Switch.Root nativeButton render={<button type="button" />} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange}
@@ -79,16 +89,22 @@ export const Toggle = ({ label, checked, disabled = false, onChange }: { label: 
 );
 /** `usual`: what it is for whoever chose nothing. */
 export const SwitchRow = ({ usual, checked, disabled, onChange, ...row }: Omit<RowProps, "label" | "undo" | "wide" | "children"> & { label: string; usual?: boolean; checked: boolean; disabled?: boolean | undefined; onChange: (v: boolean) => void }) => <Row {...row} undo={usual !== undefined && checked !== usual && !disabled && (() => onChange(usual))}><Toggle label={row.label} checked={checked} disabled={disabled} onChange={onChange} /></Row>;
-export function Choice({ label, value, disabled = false, stretch = false, icon: Icon, options, onChange }: { label: string; value: string; disabled?: boolean | undefined; stretch?: boolean; icon?: LucideIcon; options: readonly { value: string; label: string; disabled?: boolean }[]; onChange: (value: string) => void }) {
-  const current = options.find((o) => o.value === value)?.label ?? value;
+/** `hint`: what one of them does, under its name in the list. Where there are more than three, or each wants a word, a list is easier to read than a line of buttons. `face`: what stands for the chosen one in place of its words, with nothing around it before somebody is there. */
+export function Choice<T extends string>({ label, value, disabled = false, stretch = false, face, options, onChange }: { label: string; value: T; disabled?: boolean | undefined; stretch?: boolean; face?: ReactNode; options: readonly { value: T; label: string; hint?: string | undefined; disabled?: boolean }[]; onChange: (value: T) => void }) {
+  const current = options.find((o) => o.value === value)?.label ?? value, id = useId();
   return (
-    <Select.Root value={value} items={options} disabled={disabled} onValueChange={(next) => { if (typeof next === "string") onChange(next); }}>
-      <Select.Trigger aria-label={label} className={`${FIELD} inline-flex h-8.5 min-w-0 max-w-full items-center justify-between gap-2 px-3 text-left touch:text-base ${stretch ? "w-full" : ""}`}>
+    <Select.Root value={value} items={options} disabled={disabled} onValueChange={(next) => { if (next !== null) onChange(next); }}>
+      {face !== undefined ? <Select.Trigger aria-label={label} className="inline-flex h-8.5 flex-none items-center gap-1.5 rounded-md pr-2 pl-3 hover:bg-hover disabled:opacity-50 data-popup-open:bg-hover touch:h-11">
+        <span aria-hidden="true">{face}</span><span className="sr-only">{current}</span><Select.Icon className="flex-none text-dim"><ChevronsUpDown size={14} aria-hidden="true" /></Select.Icon>
+      </Select.Trigger> : <Select.Trigger aria-label={label} className={`${WELL} inline-flex h-8.5 min-w-0 max-w-full items-center justify-between gap-1.5 pr-2 pl-3 text-left hover:border-edge disabled:opacity-50 data-popup-open:border-edge touch:h-11 touch:text-base ${stretch ? "w-full" : ""}`}>
         {/* as wide as the longest of them, as a list of the browser is */}
-        {Icon && <Icon size={16} className="flex-none text-dim" aria-hidden="true" />}<span className="grid min-w-0 flex-1"><span className="col-start-1 row-start-1 truncate"><Select.Value>{() => current}</Select.Value></span>{!stretch && options.map((o) => <span key={o.value} data-says={o.label} className="invisible col-start-1 row-start-1 h-0 truncate before:content-[attr(data-says)]" aria-hidden="true" />)}</span><Select.Icon className="flex-none"><ChevronDown size={16} aria-hidden="true" /></Select.Icon>
-      </Select.Trigger>
-      <Select.Portal><Select.Positioner sideOffset={4} alignItemWithTrigger={false} className="z-50"><Select.Popup className="max-h-(--available-height) min-w-40 overflow-y-auto overscroll-contain rounded-lg border border-hair-strong bg-pop p-1 shadow-menu outline-none"><Select.List>
-        {options.map((opt) => <Select.Item key={opt.value} value={opt.value} disabled={opt.disabled} className={`flex min-h-8.5 cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 text-sm outline-none data-highlighted:bg-hover data-disabled:opacity-50 touch:min-h-11 ${opt.value === value ? "font-semibold text-strong" : "text-text"}`}><Select.ItemText>{opt.label}</Select.ItemText><Select.ItemIndicator><Check size={14} className="text-accent" aria-hidden="true" /></Select.ItemIndicator></Select.Item>)}
+        <span className="grid min-w-0 flex-1"><span className="col-start-1 row-start-1 truncate"><Select.Value>{() => current}</Select.Value></span>{!stretch && options.map((o) => <span key={o.value} data-says={o.label} className="invisible col-start-1 row-start-1 h-0 truncate before:content-[attr(data-says)]" aria-hidden="true" />)}</span><Select.Icon className="flex-none text-dim"><ChevronsUpDown size={14} aria-hidden="true" /></Select.Icon>
+      </Select.Trigger>}
+      <Select.Portal><Select.Positioner align="end" sideOffset={4} alignItemWithTrigger={false} className="z-50"><Select.Popup className="max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto overscroll-contain rounded-lg border border-hair-strong bg-pop p-1 shadow-menu outline-none"><Select.List>
+        {options.map((opt, i) => <Select.Item key={opt.value} value={opt.value} disabled={opt.disabled} {...opt.hint && { "aria-labelledby": `${id}-${i}`, "aria-describedby": `${id}-${i}-hint` }} className={`flex cursor-pointer items-center justify-between gap-3 rounded-sm px-2.5 text-sm outline-none data-highlighted:bg-hover data-disabled:opacity-50 touch:min-h-11 ${opt.hint ? "max-w-80 py-1.5" : "min-h-8.5"} ${opt.value === value ? "font-semibold text-strong" : "text-text"}`}>
+          <span className="flex min-w-0 flex-col gap-0.5"><Select.ItemText id={`${id}-${i}`}>{opt.label}</Select.ItemText>{opt.hint && <span id={`${id}-${i}-hint`} className="text-xs font-normal text-dim">{opt.hint}</span>}</span>
+          <Select.ItemIndicator className="flex-none"><Check size={14} className="text-accent" aria-hidden="true" /></Select.ItemIndicator>
+        </Select.Item>)}
       </Select.List></Select.Popup></Select.Positioner></Select.Portal>
     </Select.Root>
   );
@@ -115,7 +131,7 @@ export const Segmented = <T extends string>({ label, value, disabled = false, op
     for (const one of [all, ...faces]) observer.observe(one);
     return () => observer.disconnect();
   }, [said]);
-  return <div ref={track} role="radiogroup" aria-label={label} onKeyDown={stepRadio} style={{ "--part": `calc((100% - ${(across - 1) * 2}px) / ${across} - 1px)` } as CSSProperties} className="inline-flex min-h-8.5 max-w-full flex-wrap gap-0.5 rounded-md border border-hair bg-track p-0.5 shadow-sunk touch:gap-y-4 sheet:flex sheet:w-full">
+  return <div ref={track} role="radiogroup" aria-label={label} onKeyDown={stepRadio} style={{ "--part": `calc((100% - ${(across - 1) * 2}px) / ${across} - 1px)` } as CSSProperties} className="inline-flex min-h-8.5 max-w-full flex-wrap gap-0.5 rounded-md border border-hair bg-track p-0.5 touch:gap-y-4 sheet:flex sheet:w-full">
     {/* a finger has 44px, and sees the 28 a mouse has */}
     {options.map((opt) => <button key={opt.value} type="button" role="radio" aria-checked={opt.value === value} tabIndex={opt.value === activeTab ? 0 : -1} disabled={disabled || opt.disabled === true} onClick={() => { if (opt.value !== value) onChange(opt.value); }} className={`relative isolate inline-flex min-h-7 items-center justify-center px-3 text-sm whitespace-nowrap before:absolute before:inset-0 before:-z-1 before:rounded-sm touch:-my-2 touch:min-h-11 touch:before:inset-y-2 sheet:min-w-min sheet:grow sheet:basis-(--part) sheet:px-1 ${opt.value === value ? "font-semibold text-strong before:bg-tab before:shadow-thumb" : "font-medium text-dim hover:text-text"} disabled:opacity-50`}><span data-says={opt.label} className="sheet:after:invisible sheet:after:block sheet:after:h-0 sheet:after:overflow-hidden sheet:after:font-semibold sheet:after:content-[attr(data-says)]">{opt.label}</span></button>)}
   </div>;
@@ -125,29 +141,24 @@ export function Stepper({ label, text, value, min, max, step = 1, dec, inc, type
   // a keyboard for Japanese writes wide digits too
   const [draft, setDraft] = useState<string | null>(null), [refused, setRefused] = useState(false), why = useId(), said = draft?.normalize("NFKC").trim() ?? "", wanted = /^\d+$/.test(said) && Number(said) >= min && Number(said) <= max ? Number(said) : null, now = wanted ?? value;
   /** At its end a button stays one that has the keyboard: a browser takes that from one that is disabled. */
-  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / step) * step)), press = "grid h-8 w-8.5 place-items-center rounded-md hover:bg-hover aria-disabled:opacity-70 touch:size-11";
+  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / step) * step)), press = "grid h-8 w-8 place-items-center rounded-md text-dim hover:text-strong aria-disabled:opacity-50 touch:size-11";
   const go = (to: number): void => { setDraft(null); setRefused(false); if (to !== value) onChange(to); };
   /** What was written is taken, or it says why not, and has the number that holds. */
   const take = (): void => { if (draft === null) return; go(now); setRefused(wanted === null); };
-  const all = <div role="group" aria-label={label} className="inline-flex flex-none items-center rounded-md border border-edge bg-input">
-    <button type="button" aria-label={dec} aria-disabled={now <= min || undefined} onClick={() => go(clamp(now - step))} className={press}><Minus size={18} aria-hidden="true" /></button>
-    {typed ? <span className="inline-flex min-w-[3.5em] items-center justify-center font-mono text-sm text-strong"><input type="text" inputMode="numeric" aria-label={label} aria-invalid={draft !== null && wanted === null || undefined} aria-describedby={refused ? why : undefined} autoComplete="off" spellCheck={false} className="h-8 w-[2.5ch] bg-transparent text-right aria-invalid:text-blocked touch:h-11 touch:w-9 touch:focus:text-field" value={draft ?? value} onChange={(e) => { setDraft(e.target.value); setRefused(false); }} onBlur={take}
+  const all = <div role="group" aria-label={label} className={`${WELL} inline-flex flex-none items-center hover:border-edge`}>
+    <button type="button" aria-label={dec} aria-disabled={now <= min || undefined} onClick={() => go(clamp(now - step))} className={press}><Minus size={14} aria-hidden="true" /></button>
+    {typed ? <span className="inline-flex min-w-[3em] items-center justify-center font-mono text-sm"><input type="text" inputMode="numeric" aria-label={label} aria-invalid={draft !== null && wanted === null || undefined} aria-describedby={refused ? why : undefined} autoComplete="off" spellCheck={false} className="h-8 w-[2.5ch] bg-transparent text-right aria-invalid:text-blocked touch:h-11 touch:w-9 touch:focus:text-field" value={draft ?? value} onChange={(e) => { setDraft(e.target.value); setRefused(false); }} onBlur={take}
       onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") take(); if (e.key === "Escape" && draft !== null) { e.stopPropagation(); setDraft(null); } }} />px</span>
-      : <output className="min-w-[3.5em] text-center font-mono text-sm text-strong">{text}</output>}
-    <button type="button" aria-label={inc} aria-disabled={now >= max || undefined} onClick={() => go(clamp(now + step))} className={press}><Plus size={18} aria-hidden="true" /></button>
+      : <output className="min-w-[3em] text-center font-mono text-sm">{text}</output>}
+    <button type="button" aria-label={inc} aria-disabled={now >= max || undefined} onClick={() => go(clamp(now + step))} className={press}><Plus size={14} aria-hidden="true" /></button>
   </div>;
   return typed === undefined ? all : <span className="inline-flex flex-col items-end gap-1">{all}{refused && <span id={why} role="alert" className="text-xs text-blocked">{typed}</span>}</span>;
 }
 export function FontField({ label, value, placeholder, onCommit }: { label: string; value: string; placeholder: string; onCommit: (v: string) => void }) {
   const [draft, setDraft] = useState(value); useEffect(() => setDraft(value), [value]);
   const commit = (): void => { const clean = draft.trim().slice(0, 120); setDraft(clean); if (clean !== value) onCommit(clean); };
-  return <input className={`${INPUT} w-72 max-w-full sheet:w-full`} value={draft} placeholder={placeholder} aria-label={label} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Escape" && draft !== value && !e.nativeEvent.isComposing) { e.stopPropagation(); setDraft(value); } if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); } }} />;
+  return <input className={`${INPUT} max-w-60 flex-1 basis-32 sheet:max-w-none`} value={draft} placeholder={placeholder} aria-label={label} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Escape" && draft !== value && !e.nativeEvent.isComposing) { e.stopPropagation(); setDraft(value); } if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); } }} />;
 }
-export const Chip = ({ icon: Icon, label, on, disabled = false, onClick }: { icon: LucideIcon; label: string; on: boolean; disabled?: boolean | undefined; onClick: () => void }) => (
-  <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className={`inline-flex min-h-7.5 items-center gap-1 rounded-full border px-3 text-sm touch:min-h-11 ${on ? "border-accent bg-accent-soft font-semibold text-strong" : "border-line bg-input text-dim"} disabled:opacity-50`}><Icon size={14} className="flex-none" aria-hidden="true" /><span>{label}</span></button>
-);
-export const Chips = ({ children }: { children: ReactNode }) => <div className="flex min-w-0 flex-wrap justify-end gap-2 touch:gap-3 sheet:justify-start">{children}</div>;
-
 export const Badge = ({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "done" | "warn" | undefined; children: ReactNode }) => (
   <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-medium ${tone === "accent" ? "bg-accent-soft text-accent" : tone === "done" ? "bg-done-soft text-done" : tone === "warn" ? "bg-notice-soft text-notice" : "bg-key text-dim"}`}>{children}</span>
 );

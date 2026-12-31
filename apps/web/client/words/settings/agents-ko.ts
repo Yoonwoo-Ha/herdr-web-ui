@@ -5,7 +5,7 @@ export const agentsWords: AgentsSettingsWords = {
   loading: "불러오는 중…", tryAgain: "다시 시도", cancel: "취소", apply: "적용", copy: "복사", copied: "복사됨",
   default: "기본값", reset: "재설정", off: "끄기", custom: "직접 입력", offline: "오프라인",
   pcOffline: (pc) => `${pc}에 연결할 수 없습니다. 이 PC가 오프라인인 동안에는 변경을 저장할 수 없습니다.`,
-  scopeNewSessions: (pc) => `${pc}에 저장되어 모든 기기에 적용됩니다. Ovis에서 새로 시작하는 세션부터 적용되며 이미 실행 중인 에이전트는 바뀌지 않습니다.`,
+  scopeNewSessions: "모든 기기에서, Ovis로 새로 시작하는 세션부터 적용됩니다. 실행 중인 에이전트는 바뀌지 않습니다.",
   scopeAllDevices: (pc) => `${pc}에 저장되어 모든 기기에 적용됩니다.`,
   agents: {
     onThisPc: "이 PC", pcPicker: "PC", checkAgain: "다시 확인", checking: "확인 중…",

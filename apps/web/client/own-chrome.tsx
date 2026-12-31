@@ -275,7 +275,7 @@ export function WhichBrowser({ pc }: { pc: PcView }) {
     </Found>
   </div>;
   return <section data-group="which-browser" data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">
-    <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{t.guide}</h2>
+    <h2 className="px-4 text-xs font-semibold text-dim">{t.guide}</h2>
     {found ? <Sought.Provider value={[]}>{cards}</Sought.Provider> : cards}
   </section>;
 }
@@ -307,10 +307,10 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
   const asksEnd = (one: OwnChrome | null): void => { setFailed(false); setEnds(one); };
   const addButton = !watchOnly && all.length > 0 && <button type="button" className={`${BTN_GHOST} text-xs`} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}><Plus size={14} aria-hidden="true" />{t.connect}</button>;
   return <Card group="own-chrome" title={t.title} count={all.length > 0 ? all.length : undefined} tools={addButton}>
-    {all.length === 0 && <Row icon={AppWindow} label={t.start} note={t.what}>{!watchOnly && <button type="button" className={BTN_PRIMARY} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button>}</Row>}
+    {all.length === 0 && <Row label={t.start} note={t.what}>{!watchOnly && <button type="button" className={BTN_PRIMARY} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button>}</Row>}
     {all.map((one) => {
       const pendingStep = !isConnected(one) && one.is !== "stopped";
-      return <Row key={one.id} icon={AppWindow} keywords={pendingStep ? named(one.browser, () => t.waits[one.is as keyof typeof t.waits]) : undefined}
+      return <Row key={one.id} keywords={pendingStep ? named(one.browser, () => t.waits[one.is as keyof typeof t.waits]) : undefined}
         label={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{named(one.browser, (keep) => t.on(keep(one.name)))}</span>
           {one.profile && <Badge>{t.profile(one.profile)}</Badge>}
@@ -335,7 +335,7 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
       </Row>;
     })}
     {/* a card shows no tools while something is looked for */}
-    {sought && all.length > 0 && !watchOnly && <Row icon={Plus} label={t.start}><button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button></Row>}
+    {sought && all.length > 0 && !watchOnly && <Row label={t.start}><button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button></Row>}
     {failed && !ends && <AlertBox message={t.notDone} />}
     {connects && <ConnectChrome pc={pc} begun={connects.begun} onClose={() => setConnects(null)} />}
     {/* nothing closes there while nobody reaches it */}

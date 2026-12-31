@@ -539,7 +539,8 @@ An Ovis window in use on any device holds back alerts: one in front, with a key,
 minutes. They go out about ten seconds after the last such window was left, hidden or no longer used. A question, a
 finish or an error goes out after five minutes in any case; that a terminal ended does not, as you were there all along.
 A finish is not sent once you opened its pane, or touched a key or the pointer in the window that shows it. An open
-window itself says nothing of a terminal that ends after a short turn, unless **Any turn finished** is on. Each pane
+window itself says nothing of a terminal that ends after a short turn, unless **Turn finished** is on
+**Every turn** under **Settings → Alerts**. Each pane
 keeps one alert: a new one replaces its last.
 
 An agent that another agent gave a task (`ovis sdk`, **tasks**) alerts you of its questions and errors, not of its finish:
