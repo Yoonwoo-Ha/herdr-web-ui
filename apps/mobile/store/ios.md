@@ -45,7 +45,9 @@ Xcode's own local upload needs no key.
 ### From GitHub Actions (no Mac required)
 
 With `STORE_RELEASE_IOS` on, the Release run calls this workflow for its tag once the shell is attached, with
-`submit_for_review` on: nothing is left to do by hand but answer App Review. By hand, run **Actions → iOS TestFlight →
+`submit_for_review` on: what is left by hand is to answer App Review. The run writes What's New and nothing else of the
+page: where the pictures or the texts here have changed (sections 4 and 7), put them into App Store Connect before
+the release, on a new version made there, which the run then uses. By hand, run **Actions → iOS TestFlight →
 Run workflow** on `main` (or via `gh`):
 
 ```bash
@@ -153,8 +155,8 @@ testers need a short beta review.
 >
 > How it works:
 > - Install Ovis on your PC (ovis.sh) and open it there.
-> - In the app, scan the pairing QR code from Settings > PCs & devices > Add a connection on the
->   PC, or type its address.
+> - In the app, scan the pairing QR code from Settings > PCs & devices > Connect on the PC, or type
+>   its address.
 > - The app connects only to your own PC: over Tailscale or your own network, or, once you turn it
 >   on on the PC, through the Ovis relay, end-to-end encrypted.
 >
@@ -173,14 +175,15 @@ testers need a short beta review.
 | Copyright | `2026 devswha` |
 | Price | Free |
 
-**Screenshots** (in `apps/mobile/store/ios/`, from the iOS simulator: the connect screen and the
-bundled demo, no real PC). The connect screens in them predate the hosted Connect a PC screen and its
-look: take them again from a current build before the next upload.
+**Screenshots** (in `apps/mobile/store/ios/`, no real PC in them): the screens of 0.6, taken in the iOS
+simulator on 2026-12-31 from a build of main at `37c7532d`. 1 is the first screen, Connect a PC; 2 a chat of
+the bundled demo, with a finished answer, the file it changed and the agent's question; 3 the demo's list of
+workspaces and agents, which the iPad shows beside the chat. The bar with Demo and Exit is the demo's own.
 
 | Display | Files | Size | Simulator |
 |---|---|---|---|
-| iPhone 6.9" | `iphone-1-connect.png`, `iphone-2-chat.png`, `iphone-3-workspaces.png` | 1320 x 2868 | iPhone 18 Pro Max, iOS 27 |
-| iPad 13" | `ipad-1-connect.png`, `ipad-2-chat.png` | 2064 x 2752 | iPad Pro 13-inch (M5), iOS 27 |
+| iPhone 6.9" | `iphone-1-connect.png`, `iphone-2-chat.png`, `iphone-3-workspaces.png` | 1320 x 2868 | iPhone 18 Pro Max, iOS 27.3 |
+| iPad 13" | `ipad-1-connect.png`, `ipad-2-chat.png` | 2064 x 2752 | iPad Pro 13-inch (M5), iPadOS 27.3, set to Full Screen Apps |
 
 App Store Connect scales these down for the smaller displays it asks about. All are RGB PNGs
 without transparency, with the status bar set to 9:41.
@@ -267,22 +270,22 @@ refuse addresses that are not an Ovis server, which is an app change, not a form
 > watch and control their coding agents and terminals (https://ovis.sh). The app connects only
 > to the user's own computer, directly or through the end-to-end encrypted Ovis relay that
 > computer turns on. Signing in is optional. To review the whole app without a computer: on the
-> first screen, Connect a PC, tap the Tailscale tab, type demo in the address field and tap Connect. With
-> no internet the app shows its own screen instead ("Can't connect to the internet"): type demo in
-> its address field and tap Connect. Either way it runs the full
-> interface with made-up agents and terminals, entirely on the phone. "Scan QR code" uses the camera only to read the
-> pairing code a computer shows.
+> first screen, Connect a PC, tap Address · Link (the last button), type demo in the field "Link or
+> address of a PC" and tap Connect. This opens the full interface with made-up agents and terminals,
+> entirely on the phone. It needs no internet: without it the steps are the same. Exit, at the top,
+> leaves it. "Scan QR" uses the camera only to read the pairing code a computer shows.
 
 ## 8. Guideline 4.2
 
 Apple may ask about guideline 4.2 (an app that is "mostly a website"). The first screen, Connect a PC,
-is the hosted page at `app.ovis.sh`, the one a browser shows too, so the answer is what the app does
-natively that no website can:
+is the page of `app.ovis.sh`, the one a browser shows too, though the app carries it and opens it with no
+internet. So the answer is what the app does natively that no website can:
 
-- its own connect screen for when there is no internet, carried in the app: open a PC by its address,
-  scan its QR code, and list, open, forget and manage the PCs this phone saved;
-- an SSH client: it adds a PC over SSH from the phone, checks and pins its host key, and keeps the
-  phone's own SSH key on the device (the setup, Manage and removal screens are the app's);
+- a connect screen of its own, which stands in where the first screen does not open: open a PC by its
+  address, scan its QR code, and list, open, forget and manage the PCs this phone saved;
+- an SSH client: it opens the PCs saved over SSH, checks their pinned host keys, and keeps the phone's own SSH
+  key on the device (the setup, Manage and removal screens are the app's). Do not name it as a way to add a
+  PC: the first screen of 0.6 has no button for that, and only the app's own connect screen takes an SSH login;
 - the QR scanner (the camera reads a PC's pairing code);
 - push notifications through the app (`OvisPush`, with the Notification Service Extension
   `OvisNotifications`);
