@@ -1,4 +1,134 @@
 {
+  "0.6.0": {
+    "en": {
+      "new": [
+        "New screens on computer and phone, at the same address. Drafts and settings come along.",
+        "Agents use web pages beside the chat, also in your own Chrome, and hand you the sign-in.",
+        "A desktop app for Mac, Windows and Linux sets up Ovis. Its tray shows who waits for you.",
+        "Open agents of other workspaces and PCs side by side, and move a pane by dragging it.",
+        "An agent can go on by itself once a usage limit resets. Turn it on in Settings > Usage.",
+        "Pull requests open in Ovis with checks, reviews and merge. Start work at a Git address.",
+        "Add a PC over SSH, with no code. PCs with an older Ovis update when you open the list.",
+        "Every file opens as a tab beside its pane: pictures, PDFs, videos and web pages too."
+      ],
+      "improved": [
+        "Your PC stays awake while an agent works, and may sleep again after.",
+        "Settings are easier to read: one control in a row, and what it is for is told at its name.",
+        "Alerts you answered or read go away on every device, and show no secret on a locked phone.",
+        "One Connect button adds a device, with a QR code or six digits.",
+        "Chat folds finished work into one line at once, and stays where you were reading.",
+        "A new worktree is named after its first message.",
+        "Voice input, the Portal, alerts to services such as Slack, and ovis tui are gone.",
+        "Anonymous counts cover nearly every button and setting. Stop them in Settings > About."
+      ],
+      "fixed": [
+        "Security fixes for alerts, sign-in, watch-only devices and protected files. Update soon.",
+        "A message from Chat no longer runs in the shell when its agent has just ended.",
+        "Long messages and unusual characters no longer stay unsent in the agent's input box.",
+        "Approval cards show the whole command, and an answer reaches only the card you answered.",
+        "Alerts are no longer lost when Ovis restarts or the network drops.",
+        "On Windows, Chat finds Codex and Claude Code chats again, and messages get sent.",
+        "Very long conversations open in Chat, and no longer hold up the other terminals.",
+        "On Android, the terminal no longer loses letters as you type."
+      ]
+    },
+    "ko": {
+      "new": [
+        "컴퓨터와 휴대폰의 화면이 새로 바뀌었습니다. 주소는 그대로이고 쓰던 글, 설정, 알림도 이어집니다.",
+        "에이전트가 채팅 옆에서 웹 페이지를 씁니다. 내 Chrome에서도 되고, 로그인이 필요하면 나에게 넘깁니다.",
+        "Mac, Windows, Linux용 데스크톱 앱이 터미널 없이 Ovis를 설치합니다. 트레이에서 누가 기다리는지 보입니다.",
+        "다른 워크스페이스나 다른 PC의 에이전트를 나란히 열고, 패널은 끌어서 옮길 수 있습니다.",
+        "사용 한도가 풀리면 에이전트가 스스로 이어서 일할 수 있습니다. 설정 > 사용량에서 켭니다.",
+        "풀 리퀘스트를 Ovis에서 열어 검사와 리뷰를 보고 병합합니다. 저장소 주소로 새 작업을 시작할 수도 있습니다.",
+        "코드나 열린 포트 없이 SSH로 PC를 추가합니다. Ovis가 오래된 PC는 목록을 열면 업데이트됩니다.",
+        "이미지, PDF, 동영상, 웹 페이지까지 모든 파일이 패널 옆의 탭으로 열립니다."
+      ],
+      "improved": [
+        "에이전트가 일하는 동안 PC가 잠들지 않고, 끝나면 다시 잠들 수 있습니다.",
+        "설정이 읽기 쉬워졌습니다. 한 줄에 하나씩 있고, 이름을 누르면 무엇에 쓰는지 알려 줍니다.",
+        "답했거나 읽은 알림은 모든 기기에서 사라지고, 잠긴 휴대폰에 비밀값이 보이지 않습니다.",
+        "연결 버튼 하나로 QR 코드나 여섯 자리 숫자를 보여 주어 기기를 추가합니다.",
+        "Chat은 끝난 작업을 바로 한 줄로 접고, 읽던 자리를 지킵니다.",
+        "새 워크트리에는 첫 메시지를 따라 이름이 붙습니다.",
+        "음성 입력, Portal, Slack이나 Telegram 같은 서비스로 보내는 알림, ovis tui는 없어졌습니다.",
+        "익명 사용 집계가 거의 모든 버튼과 설정을 셉니다. 설정 > 정보에서 내용을 보고 끌 수 있습니다."
+      ],
+      "fixed": [
+        "알림, 로그인, 보기 전용 기기, 파일 보호의 보안 문제를 고쳤습니다. 빨리 업데이트하세요.",
+        "에이전트가 막 끝났을 때 Chat에서 보낸 메시지가 셸에서 실행되지 않습니다.",
+        "긴 메시지나 특이한 글자가 든 메시지가 에이전트 입력창에 남지 않고 전송됩니다.",
+        "승인 카드가 명령 전체를 보여 주고, 답은 그 카드에만 전달됩니다.",
+        "Ovis가 다시 시작되거나 네트워크가 끊겨도 알림이 사라지지 않습니다.",
+        "Windows의 Chat이 Codex와 Claude Code 대화를 다시 찾고, 메시지가 입력창에 남지 않습니다.",
+        "아주 긴 대화도 Chat에서 열리고, 다른 터미널을 붙잡지 않습니다.",
+        "Android 터미널에서 입력한 글자가 빠지지 않습니다."
+      ]
+    },
+    "ja": {
+      "new": [
+        "パソコンとスマートフォンの画面が新しくなりました。アドレスは同じで、下書き、設定、通知も引き継がれます。",
+        "エージェントがチャットの横で Web ページを使います。自分の Chrome でも使え、サインインが必要なら渡してくれます。",
+        "Mac、Windows、Linux 用のデスクトップアプリが、ターミナルなしで Ovis を導入します。待っている相手はトレイで分かります。",
+        "別のワークスペースや別の PC のエージェントを並べて開き、ペインはドラッグで移動できます。",
+        "使用量の上限が解除されると、エージェントが自分で続けられます。設定 > 使用量 でオンにします。",
+        "プルリクエストを Ovis で開き、チェックとレビューを見てマージできます。リポジトリのアドレスから新しい作業も始められます。",
+        "コードも開いたポートもなしに、SSH で PC を追加できます。Ovis が古い PC は一覧を開くと更新されます。",
+        "画像、PDF、動画、Web ページまで、どのファイルもペインの横のタブで開きます。"
+      ],
+      "improved": [
+        "エージェントが作業している間 PC はスリープせず、終わるとまたスリープできます。",
+        "設定が読みやすくなりました。1 行に 1 つずつ並び、名前を押すと何のためのものか分かります。",
+        "答えた通知や読んだ通知はどの端末からも消え、ロック中のスマートフォンに秘密の値は表示されません。",
+        "「接続」ボタン 1 つで、QR コードか 6 桁の数字を使って端末を追加できます。",
+        "Chat は終わった作業をすぐ 1 行にたたみ、読んでいた場所を保ちます。",
+        "新しいワークツリーには、最初のメッセージに沿った名前が付きます。",
+        "音声入力、Portal、Slack や Telegram などへの通知、ovis tui はなくなりました。",
+        "匿名の利用統計が、ほぼすべてのボタンと設定を数えます。設定 > 情報 で内容を確認し、オフにできます。"
+      ],
+      "fixed": [
+        "通知、サインイン、閲覧専用の端末、ファイル保護のセキュリティ問題を修正しました。早めに更新してください。",
+        "エージェントが終わった直後に Chat から送ったメッセージが、シェルで実行されなくなりました。",
+        "長いメッセージや特殊な文字を含むメッセージが、エージェントの入力欄に残らず送られます。",
+        "承認カードがコマンド全体を表示し、答えはそのカードだけに届きます。",
+        "Ovis の再起動やネットワークの切断で、通知が失われなくなりました。",
+        "Windows の Chat が Codex と Claude Code の会話を再び見つけ、メッセージが入力欄に残りません。",
+        "とても長い会話も Chat で開き、ほかのターミナルを待たせません。",
+        "Android のターミナルで、入力した文字が抜けなくなりました。"
+      ]
+    },
+    "zh": {
+      "new": [
+        "电脑和手机的界面全新改版，地址不变，草稿、设置和提醒都会保留。",
+        "智能体可在聊天旁使用网页，也能使用您自己的 Chrome，需要登录时会交给您。",
+        "Mac、Windows 和 Linux 桌面应用无需终端即可安装 Ovis，并在托盘中显示谁在等您。",
+        "可并排打开其他工作区和其他电脑上的智能体，并通过拖动来移动窗格。",
+        "用量限额重置后，智能体可自行继续。请在“设置 > 用量”中开启。",
+        "可在 Ovis 中打开拉取请求，查看检查和评审并合并，也可从仓库地址开始新工作。",
+        "可通过 SSH 添加电脑，无需配对码或开放端口。Ovis 版本较旧的电脑会在您打开列表时更新。",
+        "图片、PDF、视频和网页等所有文件都会在窗格旁的标签页中打开。"
+      ],
+      "improved": [
+        "智能体工作时电脑不会休眠，完成后可再次休眠。",
+        "设置更易阅读：每行只有一项，点按名称即可了解其用途。",
+        "已回答或已读的提醒会从所有设备上消失，锁屏手机上也不会显示密钥。",
+        "只需一个“连接”按钮，即可用二维码或六位数字添加设备。",
+        "Chat 会立即将已完成的工作折叠为一行，并保持您正在阅读的位置。",
+        "新工作树会根据第一条消息命名。",
+        "语音输入、Portal、发往 Slack 或 Telegram 等服务的提醒以及 ovis tui 已移除。",
+        "匿名使用统计涵盖几乎所有按钮和设置。可在“设置 > 关于”中查看内容并关闭。"
+      ],
+      "fixed": [
+        "修复了提醒、登录、仅可查看的设备和文件保护方面的安全问题，请尽快更新。",
+        "智能体刚结束时，从 Chat 发送的消息不会再在 shell 中运行。",
+        "较长或含特殊字符的消息不会再滞留在智能体的输入框中。",
+        "批准卡片会显示完整命令，您的回答只会送达该卡片。",
+        "Ovis 重启或网络中断时，提醒不会再丢失。",
+        "在 Windows 上，Chat 可再次找到 Codex 和 Claude Code 的对话，消息也不会滞留。",
+        "很长的对话也能在 Chat 中打开，并且不会拖慢其他终端。",
+        "在 Android 终端中输入时不会再丢字母。"
+      ]
+    }
+  },
   "0.5.19": {
     "en": {
       "new": [

@@ -1,6 +1,6 @@
 id = "devswha.ovis"
 name = "Ovis"
-version = "0.5.19"
+version = "0.6.0"
 min_herdr_version = "0.9.3"
 description = "Ovis, the browser and phone client for herdr: chat and live terminal for every agent pane, your other PCs in one list, web push alerts"
 platforms = ["linux", "macos", "windows"]
