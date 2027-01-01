@@ -37,7 +37,7 @@ beforeAll(async () => {
   ({ change: put } = await import("./change.ts"));
   inPlace = () => boxesOf(HOME);
   const busy = { current: new Set<number>() };
-  const Page = () => { const open = useOpen(HOME); return open.length > 0 ? createElement(boxes.Boxes, { pc, pane, workspace: HOME, boxes: open, busy, size: null, resize() {} }) : null; };
+  const Page = () => { const open = useOpen(HOME); return open.length > 0 ? createElement(boxes.Boxes, { pc, pane, workspace: HOME, boxes: open, sees: () => true, busy, size: null, resize() {} }) : null; };
   document.body.innerHTML = '<a href="#" id="link 0">README.md</a><a href="#" id="link 1">main.ts</a><a href="#" id="files" data-toggle-folder>Files</a><button id="more">More</button><textarea id="the terminal"></textarea><textarea id="the message box"></textarea><div id="beside"></div>';
   root = createRoot(document.getElementById("beside")!);
   await act(async () => root.render(createElement(Page)));

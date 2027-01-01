@@ -1,11 +1,10 @@
 import { go } from "../go.ts";
-import { pageAt } from "../handed.ts";
 import type { PcView } from "../pc.ts";
 import { linkTo, paneOf } from "../pcs.ts";
 import { HOME } from "../way.ts";
 import { change } from "./change.ts";
 import { bare, fixed, placed } from "./first.ts";
-import { boxesOf, BROWSER, type Open, type Place, thingAt } from "./open.ts";
+import { boxesOf, BROWSER, isPage, type Open, type Place, thingAt } from "./open.ts";
 
 /*
  * How the boxes beside a pane stand once something is opened there. It comes with what draws them (boxes.tsx): the first
@@ -36,19 +35,19 @@ const laterThan = (all: readonly Open[]): number => Math.max(0, ...all.map(({ se
 const fileAt = (at: string): string => { const thing = thingAt(at); return thing.startsWith("file/") ? placed(decodeURIComponent(thing)).path : thing; };
 
 /**
- * The boxes once `place` is open: where it stands already; a file in a tab of its own; a page or a helper in the place of
- * the one before it, which is the one the click came from (`from`) before the last. One that is pinned or being edited
- * (`busy`) keeps what it shows. A web page is not pinned any more, though one may be kept so from before.
+ * The boxes once `place` is open: where it stands already; a file in a tab of its own; a page in the place of the one before
+ * it beside the same pane, and a helper in that of any, which is the one the click came from (`from`) before the last. One that
+ * is pinned or being edited (`busy`) keeps what it shows. A web page is not pinned any more, though one may be kept so from before.
  */
 export function withOpen(all: readonly Open[], { pane, at }: Place, { from, busy = [], instead = false, within = false }: { from?: number | undefined; busy?: readonly number[]; /** The other face of what it shows: no step to go back to. */ instead?: boolean; /** The same list one folder on: it stays in its box, and one can go back. */ within?: boolean } = {}): readonly Open[] {
   const place = { pane, at }, there = all.find((box) => same(box, place));
   // where it found nothing it looks again for the name that was pressed now
   if (there) return withFront(at.includes(";") && there.at !== at ? all.map((box) => box === there ? { ...box, at } : box) : all, there.id);
-  const free = all.filter((box) => !(box.pinned && kindOf(box) !== "web") && !busy.includes(box.id)), file = isFile(place);
+  const free = all.filter((box) => !(box.pinned && !isPage(box)) && !busy.includes(box.id)), file = isFile(place);
   const isIt = (box: Open): boolean => !box.pinned && box.pane === pane && fileAt(box.at) === fileAt(at), open = file ? all.find(isIt) : undefined;
   // whoever writes in it goes on, wherever the link leads in it
   if (open && busy.includes(open.id)) return withFront(all, open.id);
-  const own = free.filter((box) => file ? isFile(box) : kindOf(box) === kindOf(place)), came = own.find(({ id }) => id === from);
+  const own = free.filter((box) => file ? isFile(box) : kindOf(box) === kindOf(place) && (!isPage(place) || box.pane === pane)), came = own.find(({ id }) => id === from);
   const into = file ? open ?? (instead || within ? came : undefined) : came ?? own.at(-1);
   if (into) return withFront(all.map((box) => box === into ? { ...box, ...place, was: instead ? box.was : [...box.was, { pane: box.pane, at: box.at }].slice(-20) } : box), into.id);
   const id = Math.max(0, ...all.map(({ id }) => id)) + 1, tabs = tabsIn(all);
@@ -56,14 +55,12 @@ export function withOpen(all: readonly Open[], { pane, at }: Place, { from, busy
   return [...last ? all.filter((box) => box !== last) : all, { ...place, id, was: [], ...file && { seen: laterThan(all) } }];
 }
 
-/** The boxes once the page in the browser of the PC has come beside its `pane` without a press: only one of such a page that `yields` makes room, to which one can go back. */
-export const withPage = (all: readonly Open[], pane: string, yields: (box: Open) => boolean): readonly Open[] =>
-  withOpen(all, { pane, at: BROWSER }, { busy: all.flatMap((box) => box.at === BROWSER && yields(box) ? [] : [box.id]) });
-/** Brings it there in the workspace `home` of the PC at `address`. One stays that a person has, or may have as nobody knows yet, with what they send there; so does the box that has the keyboard. */
-export function bringPage(address: string, home: string, pane: string): void {
-  const used = document.activeElement?.closest<HTMLElement>("[data-box]")?.dataset["box"];
-  change(home, (all) => withPage(all, pane, (box) => String(box.id) !== used && pageAt(`${address}|${box.pane}`)?.taken === false), (all) => withPage(all, pane, () => false));
-  opened(home, { pane, at: BROWSER });
+/** The boxes once the page in the browser of the PC has come beside its `pane` without a press: it takes the place of nothing. */
+export const withPage = (all: readonly Open[], pane: string): readonly Open[] => withOpen(all, { pane, at: BROWSER }, { busy: all.map(({ id }) => id) });
+/** Brings it there in the workspace `home`. `inSight`: that pane is; else somebody finds the page there as they come to it. */
+export function bringPage(home: string, pane: string, inSight: boolean): void {
+  change(home, (all) => withPage(all, pane), (all) => withPage(all, pane));
+  if (inSight) opened(home, { pane, at: BROWSER });
 }
 
 /** By its workspace and its number, from where a box was opened last. What has left the page is not held: with it all would stay that it stood in. */

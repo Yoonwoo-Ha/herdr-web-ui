@@ -393,6 +393,43 @@ it("draws nothing where nobody sees it, and has a new connection when somebody c
   expect(sockets.length).toBe(2);
 });
 
+it("draws nothing either while its tab is not open, whether or not the window is there, and goes on once both are", async () => {
+  line.sees(true);
+  expect(last().heard).toEqual([]);
+  line.sees(false);
+  last().shows("one");
+  hides(true);
+  hides(false);
+  await after(1_000);
+  expect([drawn, last().heard.some((word) => word.type === "visibility" && !word.hidden)]).toEqual([[], false]);
+  line.sees(true);
+  await until(() => drawn.length === 1);
+  await after(0);
+  expect([sockets.length, last().heard.slice(-2)]).toEqual([1, [{ type: "visibility", hidden: false }, { type: "seen", frames: 1 }]]);
+  // the window was away for a moment, and the tab for long: nobody has asked after the connection since
+  line.sees(false);
+  await after(60_000);
+  hides(true);
+  hides(false);
+  expect(sockets.length).toBe(1);
+  line.sees(true);
+  expect(sockets.length).toBe(2);
+});
+
+it("says on a connection that it makes while its tab is not open that nobody sees it, so that the PC opens no page again for it before somebody does (#9007)", async () => {
+  const hidden = (): string | null => last().asked.get("hidden");
+  expect(hidden()).toBeNull();
+  line.sees(false);
+  last().cut();
+  await after(1_000);
+  expect([sockets.length, hidden()]).toEqual([2, "1"]);
+  line.sees(true);
+  expect(last().heard.at(-1)).toEqual({ type: "visibility", hidden: false });
+  last().cut();
+  await after(1_000);
+  expect([sockets.length, hidden()]).toEqual([3, null]);
+});
+
 /** Something is there to be seen, without which nobody copies. */
 async function drawsOne(): Promise<void> {
   last().shows("page");

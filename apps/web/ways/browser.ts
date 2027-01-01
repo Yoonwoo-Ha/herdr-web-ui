@@ -32,6 +32,8 @@ export class ScriptedBrowser {
   acts: PageAct[] = [];
   /** Whoever looks may use it, and not only hear of it. */
   uses = true;
+  /** Whether who looks says that nobody sees it by now. */
+  hidden = false;
   /** What is done there is done, and changes nothing. */
   stands = false;
   readonly #wires = new Set<Wire>();
@@ -73,10 +75,11 @@ export class ScriptedBrowser {
   #tell(wire: Wire): void { wire.send(JSON.stringify({ type: "page", uses: this.uses, page: this.page, tabs: this.tabs, ended: this.ended } satisfies BrowserWord)); }
 
   open(wire: Wire): void {
-    const { viewer, width, height, sharpness } = BrowserQuery.parse(Object.fromEntries(wire.data.query));
+    const { viewer, hidden, width, height, sharpness } = BrowserQuery.parse(Object.fromEntries(wire.data.query));
     this.viewers.push(viewer);
     if (width) this.rooms.push(`${width}x${height}@${sharpness}`);
     this.sent = this.seen = 0;
+    this.hidden = hidden !== undefined;
     this.#wires.add(wire);
     this.#tell(wire);
     if (this.uses && this.acts.length) wire.send(JSON.stringify({ type: "acts", acts: this.acts } satisfies BrowserWord));
@@ -90,7 +93,7 @@ export class ScriptedBrowser {
     if (word.type === "there") return this.#tell(wire);
     if (word.type === "size") { this.rooms.push(`${word.width}x${word.height}@${word.sharpness}`); return; }
     if (word.type === "seen") { this.seen = word.frames; return; }
-    if (word.type === "visibility") return;
+    if (word.type === "visibility") { this.hidden = word.hidden; return; }
     this.did.push(word);
     if (word.type === "copy") wire.send(JSON.stringify({ type: "copied", n: word.n, text: this.marked } satisfies BrowserWord));
     if (this.stands) return;

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import type { Pane } from "../../../packages/wire/v1.ts";
 import { BROWSER, useOpen } from "./box/open.ts";
 import { useNarrow } from "./parts.tsx";
@@ -18,13 +18,14 @@ export function stands(place: string, page: PageBeside): () => void {
   tell();
   return () => { if (all.get(place) === page) { all.delete(place); tell(); } };
 }
-export const pageAt = (place: string): PageBeside | undefined => all.get(place);
-export const usePageAt = (place: string): PageBeside | undefined => useSyncExternalStore(subscribe, () => pageAt(place));
+const usePageAt = (place: string): PageBeside | undefined => useSyncExternalStore(subscribe, () => all.get(place));
 
+/** The panes in sight of the tab in front, by `address|pane`, one in a line: no page stands beside any other, as one that is only shown around that tab. */
+export const InTab = createContext("");
 /** Whether the page in the PC's browser stands beside the pane on this device, and says all of itself there. */
 export function useBesideIt(pc: PcView, pane: string): boolean {
-  const home = workspacesOf(pc).find(({ panes }) => panes.includes(pane)), narrow = useNarrow(), open = useOpen(home ? `${pc.address}|${home.id}` : "");
-  return showsPages(pc) && !narrow && open.some((box) => box.at === BROWSER && box.pane === pane);
+  const home = workspacesOf(pc).find(({ panes }) => panes.includes(pane)), narrow = useNarrow(), open = useOpen(home ? `${pc.address}|${home.id}` : ""), isThere = useContext(InTab).split("\n").includes(`${pc.address}|${pane}`);
+  return isThere && showsPages(pc) && !narrow && open.some((box) => box.at === BROWSER && box.pane === pane);
 }
 
 /** What the pane's agent asks somebody to do in the page that it handed over, for where that page does not say it itself; and the way there, on a device that shows it. `waits`: it stands behind another page that they have beside the pane, which comes first. */

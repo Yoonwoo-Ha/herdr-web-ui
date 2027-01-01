@@ -63,7 +63,9 @@ export class BrowserLine {
   #greeted: number | null = null;
   #spoke = 0;
   #tries = 0;
+  /** Since when nobody has seen it, and 0 while somebody may. `#aside`: the window is there, and the tab that it stands beside is not open. */
   #hidden = 0;
+  #aside = false;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #quiet: ReturnType<typeof setTimeout> | undefined;
   #losing: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +105,7 @@ export class BrowserLine {
     this.#draw = draw;
     window.addEventListener("online", this.#anew, { signal });
     document.addEventListener("visibilitychange", this.#look, { signal });
-    const asking = setInterval(() => { if (!document.hidden && this.#quiet === undefined && Date.now() - this.#spoke > ASK_MS && this.say({ type: "there" })) this.#listen(QUIET_MS); }, SEE_MS);
+    const asking = setInterval(() => { if (!this.#unseen && this.#quiet === undefined && Date.now() - this.#spoke > ASK_MS && this.say({ type: "there" })) this.#listen(QUIET_MS); }, SEE_MS);
     this.#connect();
     return () => {
       over.abort();
@@ -117,6 +119,13 @@ export class BrowserLine {
       // it is told that nobody comes back: else the page keeps the size of this window for a while
       socket?.close(1000);
     };
+  }
+
+  /** Whether the box is in sight in its window. What goes on in it out of sight does so, but for the pictures. */
+  sees(inSight: boolean): void {
+    if (this.#aside === !inSight) return;
+    this.#aside = !inSight;
+    this.#look();
   }
 
   /** The room is another one. */
@@ -168,7 +177,7 @@ export class BrowserLine {
     clearTimeout(this.#retry);
     const before = this.#socket, room = this.#told = this.#room;
     this.#over();
-    const socket = this.#socket = openSocket(`${this.url}?${new URLSearchParams({ viewer: this.#viewer, ...document.hidden && { hidden: "1" }, ...room && { width: String(room.width), height: String(room.height), sharpness: String(room.sharpness) } } satisfies BrowserQuery)}`);
+    const socket = this.#socket = openSocket(`${this.url}?${new URLSearchParams({ viewer: this.#viewer, ...this.#unseen && { hidden: "1" }, ...room && { width: String(room.width), height: String(room.height), sharpness: String(room.sharpness) } } satisfies BrowserQuery)}`);
     socket.binaryType = "arraybuffer";
     // the new one takes its place there, and the page keeps its size meanwhile
     before?.close();
@@ -179,9 +188,12 @@ export class BrowserLine {
     socket.onclose = () => { if (this.#socket === socket) this.#lose(); };
   };
   #anew = (): void => { this.#tries = 0; this.#connect(); };
+  get #unseen(): boolean { return document.hidden || this.#aside; }
   #look = (): void => {
-    if (document.hidden) { this.#hidden = Date.now(); if (this.#shown.uses) this.say({ type: "visibility", hidden: true }); }
-    else if (this.#greeted === null || Date.now() - this.#hidden > AWAY_MS) this.#anew();
+    const since = this.#hidden;
+    this.#hidden = this.#unseen ? since || Date.now() : 0;
+    if (this.#unseen) { if (this.#shown.uses) this.say({ type: "visibility", hidden: true }); }
+    else if (this.#greeted === null || Date.now() - since > AWAY_MS) this.#anew();
     else { if (this.#shown.uses) this.say({ type: "visibility", hidden: false }); void this.#paint(); }
   };
 
@@ -247,7 +259,7 @@ export class BrowserLine {
     this.#show({ page: word.page, tabs: word.tabs, ended: word.ended, uses: word.uses, lost: false, ...blank && { drawn: null }, /* they are told anew on each connection */ ...(this.#greeted === null || !word.page) && { acts: NO_ACTS }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();
-    if (word.uses && document.hidden) this.say({ type: "visibility", hidden: true });
+    if (word.uses && this.#unseen) this.say({ type: "visibility", hidden: true });
     if (this.#room) this.size(this.#room);
     for (const what of [this.#given, this.#wants]) if (what) this.ask(what);
   }
@@ -267,7 +279,7 @@ export class BrowserLine {
     this.#painting = true;
     // the first one waited for nobody, but maybe for somebody to look
     let behind = false;
-    for (let next = this.#next; next && !document.hidden; next = this.#next) {
+    for (let next = this.#next; next && !this.#unseen; next = this.#next) {
       const socket = this.#socket, frames = this.#came, round = this.#round, stood = behind && performance.now() - next.came > STOOD_MS;
       behind = true;
       this.#next = null;

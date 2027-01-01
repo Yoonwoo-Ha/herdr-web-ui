@@ -5,8 +5,8 @@ import { isCollie, type Pane } from "../../../../packages/wire/v1-first.ts";
 import { AlertButton, useAlerts } from "../alert-switch.tsx";
 import { linkToFile, nameOf } from "../box/first.ts";
 import type { Beside } from "../box/agent.tsx";
-import type { Came } from "../box/arrives.ts";
-import { agentAt, BROWSER, type Open, placeOf, SHOWN, useOpen } from "../box/open.ts";
+import type { Known } from "../box/arrives.ts";
+import { agentAt, BROWSER, isPage, type Open, type Place, placeOf, SHOWN, useOpen } from "../box/open.ts";
 import { useChanges } from "../box/use-changes.ts";
 import { Awaited } from "../awaited.tsx";
 import { copyTold } from "../copy.ts";
@@ -15,6 +15,7 @@ import { hasUnsent } from "../whose.ts";
 import { ASK_UNSENT, askUnsent, useLeft } from "../drafts.ts";
 import { useEarlyMenu } from "../early.ts";
 import { go, isOver } from "../go.ts";
+import { InTab } from "../handed.ts";
 import { Held } from "../held.tsx";
 import { inFront, isHere, onUse } from "../here.ts";
 import { press, useKey, written } from "../keys.ts";
@@ -148,32 +149,35 @@ export function PaneScreen(props: ScreenProps) {
   // the open list and the foot of a wide window say it themselves
   const count = narrow && !covered ? elsewhere.length : 0;
   const workspace = pc && pane && workspacesOf(pc).find(({ panes }) => panes.includes(pane.id)), pulls = workspace?.pulls;
-  const tab = pc && workspace && tabsOf(pc, workspace).find(({ shape }) => panesIn(shape).includes(pane!.id)), own = tab ? panesIn(tab.shape) : pane ? [pane.id] : [];
+  const tab = pc && workspace && tabsOf(pc, workspace).find(({ shape }) => panesIn(shape).includes(pane!.id)), own = tab ? panesIn(tab.shape) : pane ? [pane.id] : [], /** Those of them in sight: one that has all the room hides the others. */ sight = pane && tab?.alone ? [pane.id] : own;
   useGoesOn(pane && `${address}|${pane.id}`, own.map((id) => `${address}|${id}`), narrow);
   const home = pc && workspace ? `${pc.address}|${workspace.id}` : "", kept = useOpen(home), out = useOpen(SHOWN), busy = useRef(new Set<number>()), loaded = useBoxes(!narrow), boxFailed = useBoxes.useFailed(), noBoxes = useRef(false), latest = useRef<Element>(null), [asked, ask] = useState<string>(), [, turned] = useState(0);
   if (boxFailed) noBoxes.current = true;
-  // a device that may only watch is given no files: what it had open comes back once it may, and what somebody writes in one stays. What a helper says is of its own pane alone, and so is the page in the browser of the PC
+  // a device that may only watch is given no files: what it had open comes back once it may, and what somebody writes in one stays. What a helper says is of its own pane alone, and so is a web page, but for one that a person has still
   /** One that is only shown, whichever tab is open, while it is there and not in that itself. */
   const agentIn = ({ at, run }: Pick<Open, "at" | "run">): { pc: PcView; pane: Pane } | undefined => {
     const place = agentAt(at), on = place && pcs.find((one) => one.address === place.address), one = on && paneOf(on, place.pane);
     return one && !isAnother(on, run) && !(on === pc && own.includes(one.id)) ? { pc: on, pane: one } : undefined;
   };
-  const open = kept.filter(({ id, at, pane }) => at.startsWith("helper/") || at === BROWSER ? paneOf(pc!, pane) || at === BROWSER && isHeld(pc!, pane) : !pc?.watch || !/^(?:file\/|changes$)/.test(at) || busy.current.has(id));
-  /** On a PC a link to a box of this workspace opens it beside, and the address stays. */
+  const open = kept.filter(({ id, at, pane }) => at.startsWith("helper/") ? paneOf(pc!, pane) : isPage({ at }) ? workspace?.panes.includes(pane) || at === BROWSER && isHeld(pc!, pane) : !pc?.watch || !/^(?:file\/|changes$)/.test(at) || busy.current.has(id));
+  /** Whether a box stands beside this tab: a web page does beside its own pane, and one whose pane is gone has no other place. */
+  const sees = (box: Place): boolean => !isPage(box) || sight.includes(box.pane) || !paneOf(pc!, box.pane);
+  /** On a PC a link to a box of this workspace opens it beside, and the address stays, but for the page of another tab. */
   function openBeside(event: MouseEvent): void {
     const link = (event.target as Element).closest<HTMLAnchorElement>(`a[href^='${HOME}/']`), place = link && placeOf(screenAt(link.href)), large = settings.opensLarge && place?.at.startsWith("file/") === true;
     if (narrow || !place || place.pc !== pc?.address || !workspace?.panes.includes(place.pane) || (large && !loaded) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     // what opens it comes with what draws it: its room is there at once. Where that does not come, the address of what was pressed last says so to whoever has not gone elsewhere
-    const { href } = location;
+    const { href } = location, isStill = (): boolean => latest.current === link && location.href === href;
     latest.current = link;
-    if (!loaded) ask(place.pane);
-    void useBoxes.get().then(({ openBy }) => openBy(link, pc, home, place, busy.current, large, loaded !== null), () => { if (latest.current === link && location.href === href) go(link.href); }).finally(() => ask(undefined));
+    if (!loaded && sees(place)) ask(place.pane);
+    void useBoxes.get().then(({ openBy }) => { openBy(link, pc, home, place, busy.current, large, loaded !== null); if (!sees(place) && isStill()) go(linkTo(pc, place.pane)); }, () => { if (isStill()) go(link.href); }).finally(() => ask(undefined));
   }
 
-  /** As it was when they came to it, or last out of sight: its agent may do something there before what tells that is here. */
-  const met = useRef<Came>(undefined), key = `${narrow || itsPlace}|${pc && countOf(pc)}`;
-  if (document.hidden || !met.current?.pane || met.current.key !== key) met.current = { key, pane: pc?.connection === "live" && pane };
+  /** Each PC as it was last out of sight or without room for a page, or first told of since: its agents may do something there before what tells that is here. */
+  const known = useRef<Known>(undefined);
+  if (document.hidden || narrow || !known.current) known.current = { pcs: new Map(), panes: new Map() };
+  for (const one of pcs) { const run = `${one.address}|${countOf(one)}`; if (one.connection === "live" && !known.current.pcs.has(run)) known.current.pcs.set(run, one); }
 
   const menu = usePaneMenu(false);
   const asksMenu = useEarlyMenu(menu !== null, usePaneMenu.get, () => `${address}|${pc && countOf(pc)}`, "tab", "pane");
@@ -181,7 +185,7 @@ export function PaneScreen(props: ScreenProps) {
 
   const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
-  const hasBoxes = !narrow && (loaded !== null || !noBoxes.current), from = [...open.map(({ pane }) => pane), ...workspace?.panes.filter((id) => id === asked) ?? []], boxed = hasBoxes && from.length > 0;
+  const hasBoxes = !narrow && (loaded !== null || !noBoxes.current), from = [...open.filter(sees).map(({ pane }) => pane), ...workspace?.panes.filter((id) => id === asked) ?? []], boxed = hasBoxes && (from.length > 0 || open.length > 0);
   const showPulls = useOpens(), openPulls = (asked: Asked): void => { showPulls(asked); usedAt(address, "pull_requests_open"); };
   const layout = useLayout(ownOf(pcs), pc, workspace, pane, drafts);
   const isLone = useLow() && tab !== undefined && tabsOf(pc!, workspace!).length === 1 && layout.naming !== `tab:${tab.id}`;
@@ -252,7 +256,7 @@ export function PaneScreen(props: ScreenProps) {
       ...narrow && pulls ? pullChoices(pulls, pc.watch ? undefined : (url) => openPulls({ of: home, url })) : [],
     ]} />;
   return (
-    <Whose address={address}><main {...awayAt(address)} className="pane flex h-full min-w-0 flex-col bg-panel max-wide:has-[.composer.over]:not-has-[.opened]:[--over:2rem]" onClick={openBeside}>
+    <InTab.Provider value={sight.map((id) => `${address}|${id}`).join("\n")}><Whose address={address}><main {...awayAt(address)} className="pane flex h-full min-w-0 flex-col bg-panel max-wide:has-[.composer.over]:not-has-[.opened]:[--over:2rem]" onClick={openBeside}>
       <header ref={stands} className="group/head relative flex-none border-hair bg-chrome pt-safe max-wide:border-b">
         <p role="status" className="pointer-events-none absolute top-full right-2 z-10 mt-1.5 max-w-85 rounded-md border border-hair-strong bg-pop px-3 py-2 text-xs text-text shadow-menu empty:hidden">{alerts.said}</p>
         <div className="@container flex h-12.75 items-center gap-2 pr-[calc(.75rem+env(safe-area-inset-right,0px))] pl-[calc(.75rem+var(--beside,env(safe-area-inset-left,0px)))] wide:h-10.25">
@@ -276,7 +280,7 @@ export function PaneScreen(props: ScreenProps) {
       {collie && does && does.of === `${address}|${pane.id}` && talks && pc && <talks.Doing key={does.of} does={does.what} pc={pc} pane={pane} onClose={() => setDoes(null)} />}
       {menu && pc && pane && workspace && <menu.PaneMenu key={`menu ${home} ${countOf(pc)}`} {...{ pc, workspace, layout, offered }} shown={pane} />}
       {steps && !covered && pc && pane && workspace && <steps.Steps {...{ pcs, pc, workspace, pane, layout, place }} />}
-      {loaded && hasBoxes && pane && <loaded.Leads front={`${address}|${pane.id}`} own={own.map((id) => `${address}|${id}`)} all={out} seen={[...beside.keys()]} {...{ pcs, place, home, covered, met, busy }} />}
+      {loaded && hasBoxes && pane && <loaded.Leads front={`${address}|${pane.id}`} own={own.map((id) => `${address}|${id}`)} all={out} seen={[...beside.keys()]} {...{ pcs, place, home, covered, busy, sight, sees, known }} />}
       <Restarted pcs={pcs} />
       {unsent && unsentOf?.startsWith(`${address}|`) && <unsent.Unsent key={unsentOf} {...{ pcs, drafts }} here={pc && unsentPane && { pc, pane: unsentPane }} onClose={() => askFor(null)} />}
       {narrow && !isLone && strip}
@@ -285,7 +289,7 @@ export function PaneScreen(props: ScreenProps) {
       {gone && (/restarted|unkept/.test(gone) || holdsUnsent) && left && <left.Gone kind={gone} look={() => askUnsent(`${address}|${at["pane"]}`)} close={() => drafts.readLeft(address)} />}
       {pc && pane ? <div className="flex min-h-0 flex-1 wide:bg-chrome">
         <div className="flex min-w-0 flex-1 flex-col wide:bg-chrome wide:px-0.75"><Panes pc={pc} tab={tab} shown={pane} inTab={!there} layout={layout}
-          beside={boxed ? { from, draw: (size, resize) => loaded && <loaded.Boxes pc={pc} pane={pane} workspace={home} boxes={open} busy={busy} size={size} resize={resize} /> } : null}
+          beside={boxed ? { from, draw: (size, resize) => loaded && <loaded.Boxes pc={pc} pane={pane} workspace={home} boxes={open} sees={sees} busy={busy} size={size} resize={resize} /> } : null}
           around={{ home: hasBoxes && home || undefined, shape: whole, share: (between, share) => void /* the lines may be here before it is */ useBoxes.get().then((boxes) => boxes.share(between, share), () => {}), draw: (key) => { const { box, it } = beside.get(key)!; return loaded && <Whose address={key.slice(0, key.indexOf("|"))}><loaded.Shown box={box} beside={it} stays={(was) => agentIn(was) !== undefined} /></Whose>; } }}
           head={headed ? (one) => <Head tell={touch ? tellPlace : undefined} pc={pc} workspace={workspace!} tab={tab!} pane={one} on={one === its} layout={layout} asks={menu !== null} turn={turnOf(one)}
             status={!one.agent || away ? null : standOf(seen, `${address}|${one.id}`, one)} /> : undefined}
@@ -304,7 +308,7 @@ export function PaneScreen(props: ScreenProps) {
           <span className={`flex min-w-0 items-center gap-1 text-dim ${stuck ? "" : "flex-none"} ${waiting ? "before:mr-1.5 before:h-3 before:w-px before:bg-hair" : ""}`}><i className={`size-1.5 flex-none rounded-full ${isOn(pc) && !stuck ? "bg-done" : "bg-notice"}`} />{stuck ? <span className="truncate text-notice" title={stuck}>{stuck}</span> : t.connection[isOn(pc) ? "live" : pc.connection]}</span>
         </div>
       </footer>}
-    </main></Whose>
+    </main></Whose></InTab.Provider>
   );
 }
 

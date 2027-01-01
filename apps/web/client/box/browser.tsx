@@ -185,7 +185,9 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   }), [line]);
   useLayoutEffect(() => {
     const over = new AbortController(), resized = (): void => {
-      if (box.current!.clientWidth === 0) return;
+      const isThere = box.current!.clientWidth > 0;
+      line.sees(isThere);
+      if (!isThere) return;
       if (!touch) line.size(roomIn(box.current!, sharpest));
       fit(picture.current!, box.current!);
       near?.resized();

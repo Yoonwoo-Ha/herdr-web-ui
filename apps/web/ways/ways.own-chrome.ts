@@ -550,7 +550,7 @@ export const OWN_CHROME_WAYS: Ways = {
     equal(await boxes(), 2);
   } },
 
-  "a page that an agent begins to use waits for whoever has the settings open, and comes neither into a narrow window nor for a pane that nobody is at": { ...PC, async walk({ page, pc, open }) {
+  "a page that an agent begins to use waits for whoever has the settings open, comes into no narrow window, and stands beside a pane that nobody is at once they come to it": { ...PC, async walk({ page, pc, open }) {
     const browser = page.getByText("Claude Code is using it"), line = page.locator(".opened"), agents = page.locator(".agents"), over = (): void => pc.change("pay", { page: undefined });
     pc.gone("question:q1");
     chrome(pc, "ready");
@@ -580,9 +580,10 @@ export const OWN_CHROME_WAYS: Ways = {
     await Bun.sleep(300);
     equal(await page.locator("[data-box]").count(), 0);
     await agents.getByRole("link", { name: "결제 중복 막기" }).click();
+    await see(browser);
+    equal(await line.count(), 0);
+    await page.locator("[data-box]", { has: browser }).getByRole("button", { name: "Close", exact: true }).click();
     await see(line);
-    await Bun.sleep(300);
-    equal(await browser.count(), 0);
     over();
     await gone(line);
     await page.keyboard.press("Control+Shift+Comma");
@@ -595,27 +596,32 @@ export const OWN_CHROME_WAYS: Ways = {
     await see(browser);
   } },
 
-  "a page that an agent begins to use opens nothing in a tab that is out of sight, nor writes over what another one has open": { ...PC, async walk({ page, pc, open }) {
+  "a page that an agent begins to use opens nothing in a window that is out of sight, which writes nothing either: one in sight has it beside its pane, and what was open there": { ...PC, async walk({ page, pc, open }) {
     const browser = page.getByText("Claude Code is using it"), line = page.locator(".opened"), kept = (of: Page): Promise<string | null> => of.evaluate<string | null>(`localStorage.getItem("ovis:next-boxes")`);
     pc.gone("question:q1");
     chrome(pc, "ready");
-    await page.addInitScript(`Object.defineProperty(document, "hidden", { get: () => globalThis.outOfSight === true })`);
+    await page.addInitScript(`Object.defineProperty(document, "hidden", { get: () => globalThis.outOfSight === true });
+      const { setItem } = Storage.prototype;
+      globalThis.wrote = 0;
+      Storage.prototype.setItem = function (key, value) { if (key === "ovis:next-boxes") globalThis.wrote += 1; setItem.call(this, key, value); };`);
     await open("/pane/pay");
     await see(box(page));
     await page.evaluate("globalThis.outOfSight = true; document.dispatchEvent(new Event('visibilitychange'))");
     const other = await page.context().newPage();
     await other.goto(`${new URL(page.url()).origin}/pane/export/changes`);
     await see(other.locator("[data-box]"));
-    const before = await kept(other);
-    ok(before?.includes("changes"));
+    const wrote = (): Promise<number> => page.evaluate<number>("globalThis.wrote"), places = async (): Promise<string[]> => (JSON.parse(await kept(other) ?? "[]") as [string, { pane: string; at: string }[]][]).flatMap(([, all]) => all.map(({ pane, at }) => `${pane} ${at}`));
+    deepEqual(await places(), ["export changes"]);
     works(pc);
     await see(line);
+    await until(async () => String(await places()) === "export changes,pay web/-");
+    equal(await other.locator("[data-box]:not([hidden])").count(), 1);
     await Bun.sleep(300);
-    deepEqual([await browser.count(), await kept(other)], [0, before]);
+    deepEqual([await browser.count(), await wrote()], [0, 0]);
     // it was told there: nor does it come as somebody goes back to that tab
     await page.evaluate("globalThis.outOfSight = false; document.dispatchEvent(new Event('visibilitychange'))");
     await Bun.sleep(300);
-    deepEqual([await browser.count(), await line.count(), await kept(other)], [0, 1, before]);
+    deepEqual([await browser.count(), await line.count(), await wrote()], [0, 1, 0]);
     pc.change("pay", { page: { url: MAIL, at: Date.now(), driven: "pay", chrome: "macbook" } });
     await see(browser);
   } },
@@ -629,8 +635,26 @@ export const OWN_CHROME_WAYS: Ways = {
     works(pc);
     await see(page.locator(".opened"));
     equal(await page.locator("[data-box]").count(), 0);
+    // and so does that of another tab, once somebody is there
+    const browser = pc.browser("export"), docs = page.getByRole("region", { name: "Docs" });
+    browser.put({ url: "https://docs.example.com/", title: "Docs", driven: true });
+    pc.change("export", { page: { url: "https://docs.example.com/", at: Date.now(), driven: "export" } });
+    pc.change("pay", { title: "결제 다시" });
+    await see(page.getByRole("heading", { name: "결제 다시" }));
     await comes();
     await see(page.getByText("Claude Code is using it"));
+    equal(await docs.count(), 0);
+    await page.locator('[data-tab="export-tab"] a').first().click();
+    await see(docs);
+    // closed it stays away
+    await page.locator("[data-box]", { has: docs }).getByRole("button", { name: "Close", exact: true }).click();
+    await gone(docs);
+    await page.locator('[data-tab="pay-tab"] a').first().click();
+    await see(page.getByText("Claude Code is using it"));
+    await page.locator('[data-tab="export-tab"] a').first().click();
+    await see(page.locator('[data-pane="export"]'));
+    await Bun.sleep(300);
+    equal(await docs.count(), 0);
   } },
 
   ...Object.fromEntries((["out of sight", "with another run of the PC"] as const).map((how) => [`a page that came ${how} before what draws it is here opens nothing once that is`, { ...PC, async walk({ page, pc, open }) {
@@ -655,8 +679,8 @@ export const OWN_CHROME_WAYS: Ways = {
     await see(page.locator("[data-box]"));
   } } satisfies Ways[string]])),
 
-  "a page that an agent begins to use comes beside its pane in one window, and what another one in sight has open is there still as that is loaded anew": { ...PC, async walk({ page, pc, open }) {
-    const browser = (of: Page): Locator => of.getByText("Claude Code is using it"), boxes = (of: Page): Locator => of.locator("[data-box]");
+  "a page that an agent begins to use comes beside its pane in one window, and in another one in sight what was open is there still, also as that is loaded anew, and the page beside its own pane": { ...PC, async walk({ page, pc, open }) {
+    const browser = (of: Page): Locator => of.getByText("Claude Code is using it"), boxes = (of: Page): Locator => of.locator("[data-box]:not([hidden])");
     pc.gone("question:q1");
     chrome(pc, "ready");
     await open("/pane/pay");
@@ -668,6 +692,9 @@ export const OWN_CHROME_WAYS: Ways = {
     await see(browser(page));
     deepEqual([await boxes(page).count(), await boxes(other).count()], [1, 1]);
     await other.reload();
+    await see(boxes(other));
+    equal(await browser(other).count(), 0);
+    await other.locator(".agents").getByRole("link", { name: "결제 중복 막기" }).click();
     await see(browser(other));
     equal(await boxes(other).count(), 2);
   } },

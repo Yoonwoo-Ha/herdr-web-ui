@@ -1,6 +1,6 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
-import type { BrowserInput, Pane, Pc } from "../../../packages/wire/v1.ts";
+import type { BrowserInput, Pane, Pc, Workspace } from "../../../packages/wire/v1.ts";
 import type { ScriptedBrowser } from "./browser.ts";
 import type { Way } from "./run.ts";
 import type { ScriptedPc } from "./server.ts";
@@ -16,6 +16,8 @@ const field = (page: Page): Locator => page.getByRole("textbox", { name: /^The p
 const picture = (page: Page): Locator => page.locator("canvas[role=img]");
 const button = (page: Page, name: string): Locator => page.getByRole("button", { name, exact: true });
 const address = (page: Page): Locator => page.getByRole("textbox", { name: "Address", exact: true });
+/** The boxes in sight beside the tab. */
+const boxes = (page: Page): Locator => page.locator("[data-box]:not([hidden])").filter({ visible: true });
 /** What is typed goes to the page. */
 const typesThere = async (page: Page): Promise<void> => { await until(async () => await field(page).evaluate((field) => field === field.ownerDocument.activeElement)); };
 
@@ -1208,8 +1210,8 @@ export const BROWSER_WAYS: Ways = {
     }
   } },
 
-  "a web page beside a chat: one that a person has stays with what they send there, as another agent begins to use one": { ...PC, async walk({ page, pc, open }) {
-    const browser = await atWork(page, pc), did = news(browser), boxes = page.locator("[data-box]"), uploads = page.getByText("Uploading… 0 %"), { promise, resolve } = Promise.withResolvers<boolean>();
+  "a web page beside a chat: one that a person has goes on with what they send there while another tab is open, whose agent has a page of its own": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser), uploads = page.getByText("Uploading… 0 %"), docs = page.getByRole("region", { name: "Docs" }), { promise, resolve } = Promise.withResolvers<boolean>();
     const other = pc.browser("export"), url = "https://docs.example.com/";
     browser.put({ taken: true });
     await open(PLACE);
@@ -1220,21 +1222,124 @@ export const BROWSER_WAYS: Ways = {
     await see(uploads);
     await page.locator(".agents").getByRole("link", { name: "내보내기 버튼" }).click();
     await until(() => new URL(page.url()).pathname.startsWith("/pane/export"));
+    await gone(uploads);
+    equal(await boxes(page).count(), 0);
     other.put({ url, title: "Docs", driven: true });
     pc.change("export", { page: { url, at: Date.now(), driven: "export" } });
-    await see(page.getByRole("region", { name: "Docs" }));
-    equal(await boxes.count(), 2);
-    await see(uploads);
+    await see(docs);
+    equal(await boxes(page).count(), 1);
+    // nobody sees the other one, and no picture of it is sent for that long
+    await until(() => browser.hidden && !other.hidden);
     resolve(true);
     await did("files 1 /lent/cv.pdf");
-    // once they have given it back it is an agent's, and makes room for the next
-    browser.put({ taken: false });
-    await gone(page.getByText("You have this page"));
-    await page.getByRole("region", { name: "Docs" }).getByRole("button", { name: "Close", exact: true }).click();
-    await until(async () => await boxes.count() === 1);
-    pc.change("export", { page: { url, at: Date.now(), driven: "export" } });
-    await see(page.getByRole("region", { name: "Docs" }));
-    equal(await boxes.count(), 1);
+    equal(browser.viewers.length, 1);
+    await page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }).click();
+    await see(page.getByText("You have this page"));
+    await gone(docs);
+    equal(await boxes(page).count(), 1);
+    await until(() => !browser.hidden && other.hidden);
+  } },
+
+  "a web page beside a chat: each tab has its own, and it is there as it was left once that is open again": { ...PC, async walk({ page, pc, open }) {
+    let asked = 0;
+    using served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: ({ url }) => { if (new URL(url).pathname === "/") asked += 1; return new Response(`<title>Shop</title><body style="height:4000px"><input aria-label="Name" style="margin-top:1500px">`, { headers: { "content-type": "text/html" } }); } });
+    const site = `http://localhost:${served.port}/`, frame = page.frameLocator("[data-box]:not([hidden]) iframe"), name = frame.getByRole("textbox", { name: "Name" }), chat = page.locator("[data-pane]");
+    pc.gone("question:q1");
+    await page.addInitScript(`localStorage.setItem("ovis:settings", JSON.stringify({ shortcutOverrides: { "reopen-panel": "ctrl+alt+r" } }))`);
+    browses(pc);
+    const goes = async (pane: string): Promise<void> => { await page.locator(`[data-tab="${pane}-tab"] a`).first().click(); await see(page.locator(`[data-pane="${pane}"]`)); };
+    const wide = async (): Promise<number> => (await chat.first().boundingBox())!.width;
+    await open("/pane/retry");
+    await see(chat);
+    const all = await wide();
+    await open(`/pane/pay/web/${encodeURIComponent(site)}`);
+    // a terminal that comes meanwhile would take what is typed
+    await until(async () => { await name.fill("Sam"); return await name.inputValue() === "Sam"; });
+    await name.evaluate((field) => field.scrollIntoView({ block: "center" }));
+    const at = (): Promise<number> => name.evaluate((field) => Math.round(field.ownerDocument.defaultView!.scrollY)), left = await at();
+    ok(left > 0);
+    // another tab has all of its room, and no page before somebody opens one there
+    await goes("export");
+    await until(async () => await boxes(page).count() === 0 && await wide() === all);
+    const other = pc.browser("export");
+    other.put({ url: SITE, title: "Apply for the job" });
+    await page.getByRole("button", { name: "More", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: "Web page" }).click();
+    await see(page.getByRole("region", { name: "Apply for the job" }));
+    equal(await boxes(page).count(), 1);
+    ok(await wide() < all);
+    await goes("retry");
+    await until(async () => await boxes(page).count() === 0 && await wide() === all);
+    await goes("pay");
+    await see(name);
+    deepEqual([await name.inputValue(), await at(), asked, await boxes(page).count()], ["Sam", left, 1, 1]);
+    // each is there once the window is loaded again as well
+    await page.reload();
+    await see(name);
+    await goes("export");
+    await see(page.getByRole("region", { name: "Apply for the job" }));
+    equal(await boxes(page).count(), 1);
+    // one that is closed is opened again beside its own tab alone
+    await boxes(page).getByRole("button", { name: "Close", exact: true }).click();
+    await until(async () => await boxes(page).count() === 0);
+    await goes("pay");
+    await see(name);
+    await page.keyboard.press("Control+Alt+r");
+    await goes("export");
+    equal(await boxes(page).count(), 0);
+    await page.keyboard.press("Control+Alt+r");
+    await see(page.getByRole("region", { name: "Apply for the job" }));
+  } },
+
+  "a web page beside a chat: one that an agent of another tab begins to use changes nothing in sight, and stands there once that is open, until somebody closes it": { ...PC, async walk({ page, pc, pcs, open }) {
+    const title = "Apply for the job", its = page.getByRole("region", { name: title }), goes = async (name: string, pane: string): Promise<void> => { await page.locator(".agents").getByRole("link", { name }).click(); await see(page.locator(`[data-pane="${pane}"]`)); };
+    const mini = pcs.get("mini")!;
+    browses(pc);
+    browses(mini);
+    await open("/pane/pay/changes");
+    await see(boxes(page));
+    for (const [on, pane, name] of [[pc, "export", "내보내기 버튼"], [pc, "refund", "환불 단추 만들기"], [mini, "flag", "--retry 옵션"]] as const) {
+      on.browser(pane).put({ url: SITE, title, driven: true });
+      on.change(pane, { page: { url: SITE, at: Date.now(), driven: pane } });
+      // what an agent does next is told after that
+      pc.change("pay", { title: `결제 ${pane}` });
+      await see(page.getByRole("heading", { name: `결제 ${pane}` }));
+      deepEqual([await boxes(page).count(), await its.count(), on.browser(pane).viewers.length], [1, 0, 0]);
+      await goes(name, pane);
+      await see(its);
+      // what changed stands beside every tab of its workspace
+      equal(await boxes(page).count(), pane === "export" ? 2 : 1);
+      await boxes(page).filter({ has: its }).getByRole("button", { name: "Close", exact: true }).click();
+      await gone(its);
+      await goes("결제", "pay");
+      await see(boxes(page));
+      await goes(name, pane);
+      equal(await its.count(), 0);
+      await goes("결제", "pay");
+    }
+  } },
+
+  "a web page beside a chat: the pages of a split tab stand there together, and one pane that has all the room has its own alone": { ...PC, async walk({ page, pc, open }) {
+    const tab = { kind: "tab", id: "pay-tab", name: null, shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "export" } }, alone: null } as const, named = (name: string): Locator => page.getByRole("region", { name });
+    await atWork(page, pc);
+    pc.gone("tab:export-tab");
+    pc.put(tab, { ...pc.entities.get("workspace:checkout") as Workspace, tabs: ["pay-tab", "retry-tab"] });
+    const other = pc.browser("export");
+    other.put({ url: "https://docs.example.com/", title: "Docs" });
+    await open(PLACE);
+    await see(named("Apply for the job"));
+    // the agent of the pane beside it begins to use one
+    pc.change("export", { page: { url: "https://docs.example.com/", at: Date.now(), driven: "export" } });
+    await see(named("Docs"));
+    await see(named("Apply for the job"));
+    equal(await boxes(page).count(), 2);
+    pc.put({ ...tab, alone: "pay" });
+    await gone(named("Docs"));
+    await see(named("Apply for the job"));
+    pc.put(tab);
+    await see(named("Docs"));
+    await page.locator(".agents").getByRole("link", { name: "재시도 테스트" }).click();
+    await until(async () => await boxes(page).count() === 0);
   } },
 
   "a web page beside a chat: what an agent asks in a second page is told as long as the first one that a person has stands there": { ...PC, async walk({ page, pc, open }) {

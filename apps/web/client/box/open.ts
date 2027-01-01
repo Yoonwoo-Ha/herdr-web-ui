@@ -21,6 +21,8 @@ export function placeOf(path: string): Place & { pc: string } | null {
   return pane === undefined ? null : { pc: pc!, pane: decodeURIComponent(pane), at: at! };
 }
 
+/** A web page is its own pane's: it is in sight with that alone, and goes on out of sight while another tab is open. All else stands beside any tab of the workspace. */
+export const isPage = ({ at }: Pick<Place, "at">): boolean => at.startsWith("web/");
 /** What it shows, however it was named. */
 export const thingAt = (at: string): string => at.split(";")[0]!;
 /** By its PC's address and its pane, what is only shown in a box around the tab; undefined for any other box. */
@@ -42,12 +44,14 @@ const changed = new Set<() => void>();
 const isPlace = (value: unknown): value is Place => typeof (value as Place | null)?.at === "string" && typeof (value as Place).pane === "string";
 /** `face` was the other face of the pane, for a day: it is no box any more. */
 const isOpen = (value: unknown): value is Open => isPlace(value) && value.at !== "face" && typeof (value as Open).id === "number" && Array.isArray((value as Open).was) && (value as Open).was.every(isPlace);
+/** The pages of a workspace had one box between them before: nobody goes back in it to that of another pane. */
+const withOwn = (box: Open): Open => isPage(box) && box.was.some(({ pane }) => pane !== box.pane) ? { ...box, was: box.was.filter(({ pane }) => pane === box.pane) } : box;
 
 /** What is written down, which another window may have changed since; `by` this window alone. */
 export function written(key: string, by?: "sessionStorage"): Map<string, readonly Open[]> {
   try {
     const all: unknown = JSON.parse(recall(key, by) ?? "[]");
-    return new Map((Array.isArray(all) ? all as [string, unknown][] : []).flatMap((entry) => Array.isArray(entry) && Array.isArray(entry[1]) ? [[String(entry[0]), entry[1].filter(isOpen)] as const] : []));
+    return new Map((Array.isArray(all) ? all as [string, unknown][] : []).flatMap((entry) => Array.isArray(entry) && Array.isArray(entry[1]) ? [[String(entry[0]), entry[1].filter(isOpen).map(withOwn)] as const] : []));
   } catch { return new Map(); }
 }
 const now = written(KEPT), last = written(KEPT_SHOWN);

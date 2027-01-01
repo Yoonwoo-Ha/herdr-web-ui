@@ -12765,7 +12765,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await openChanges();
     await page.locator("main > header").getByRole("link", { name: "내보내기 버튼" }).click();
     await openChanges();
-    await stand("README.md", `localhost:${served.port}`, "Changed files 3");
+    // the page is the other pane's
+    await stand("README.md", "Changed files 3");
     await files("Changes", "Changed files 3");
     await openChanges();
     await files("Changes", "Changed files 3");
@@ -12773,9 +12774,9 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.reload();
     await files("Changes", "Changed files 3");
     await tab("Changes").click();
-    await stand("README.md", `localhost:${served.port}`, "Changed files 3");
-    for (const left of [1, 0]) { await boxes.nth(2).getByRole("button", { name: "Close", exact: true }).click(); await until(async () => await page.locator("[data-box] h2", { hasText: "Changed files" }).count() === left); }
-    await stand("README.md", `localhost:${served.port}`);
+    await stand("README.md", "Changed files 3");
+    for (const left of [1, 0]) { await boxes.nth(1).getByRole("button", { name: "Close", exact: true }).click(); await until(async () => await page.locator("[data-box] h2", { hasText: "Changed files" }).count() === left); }
+    await stand("README.md");
     // the list of the files that stands there already becomes that of the documents, where what changed leads to those
     await page.locator("main > header").getByRole("link", { name: "Files", exact: true }).click();
     const list = boxes.filter({ has: page.locator("h2", { hasText: "shop" }) }), face = (name: string) => list.getByRole("button", { name, exact: true });
