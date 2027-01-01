@@ -14,6 +14,7 @@ const TRANSLATIONS: Record<string, string> = {
   "README.ja.md": "Japanese",
   "README.ko.md": "Korean",
   "README.zh-CN.md": "Simplified Chinese",
+  "apps/mobile/store/ko.md": "Korean",
 };
 
 /** Each language's own name, as the links between the READMEs read: allowed in any file. */

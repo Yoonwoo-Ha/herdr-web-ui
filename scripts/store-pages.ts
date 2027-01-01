@@ -1,10 +1,12 @@
 /**
  * Brings the app's pages in the stores to what apps/mobile/store says, for .github/workflows/store-pages.yml:
  *   ios      App Store Connect, on the version being prepared (made when there is none, as the submission makes it, which
- *            then ships into it): the description and the pictures of the English page, the pictures of every other
- *            language that has its own, and the notes for App Review
- *   android  Google Play, sent for review together with what is in review there: the English name, descriptions and pictures
+ *            then ships into it): the descriptions, the pictures of the English page and of every other language that has
+ *            its own, and the notes for App Review
+ *   android  Google Play, sent for review together with what is in review there: the name, the descriptions and the
+ *            pictures of each language
  * CHECK=true only says what differs. What a page has already is left alone, so a run that stopped halfway is run again.
+ * A language that a store has and apps/mobile/store does not keeps its words.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -28,7 +30,7 @@ export function quoted(markdown: string, label: string): string {
     if (!line.startsWith(">")) break;
     const words = line.slice(1).trim();
     const last = told.at(-1);
-    if (words === "" || !last || words.startsWith("- ")) told.push(words);
+    if (words === "" || !last || /^[-•] /.test(words)) told.push(words);
     else told[told.length - 1] = `${last} ${words}`;
   }
   return told.join("\n").trim();
@@ -56,24 +58,28 @@ export function pictures(folder: string): Picture[] {
   });
 }
 
-export function iosPage(): { description: string; notes: string; pictures: Picture[] } {
-  const told = readFileSync(join(STORE, "ios.md"), "utf8");
+const told = (file: string): string => readFileSync(join(STORE, file), "utf8");
+
+/** Both stores have the same Korean text. */
+const korean = (): string => within("The Korean description", quoted(told("ko.md"), "**Full description**"), 4000);
+
+export function iosPage(): { descriptions: Record<string, string>; notes: string; pictures: Picture[] } {
   return {
-    description: within("The description", quoted(told, "**Description:**"), 4000),
-    notes: within("The notes for App Review", quoted(told, "- Notes:"), 4000),
+    descriptions: { [LANGUAGE]: within("The description", quoted(told("ios.md"), "**Description:**"), 4000), ko: korean() },
+    notes: within("The notes for App Review", quoted(told("ios.md"), "- Notes:"), 4000),
     pictures: pictures(join(STORE, "ios")),
   };
 }
 
-export function androidPage(): { words: { title: string; shortDescription: string; fullDescription: string }; pictures: Picture[] } {
-  const told = readFileSync(join(STORE, "android.md"), "utf8");
+export interface Listing { words: { title: string; shortDescription: string; fullDescription: string }; pictures: Picture[] }
+
+export function androidPages(): Record<string, Listing> {
+  const file = told("android.md");
+  const title = within("The app name", coded(file, "**App name**"), 30);
+  const short = (from: string): string => within("The short description", quoted(from, "**Short description**"), 80);
   return {
-    words: {
-      title: within("The app name", coded(told, "**App name**"), 30),
-      shortDescription: within("The short description", quoted(told, "**Short description**"), 80),
-      fullDescription: within("The full description", quoted(told, "**Full description:**"), 4000),
-    },
-    pictures: pictures(join(STORE, "android/screenshots")),
+    [LANGUAGE]: { words: { title, shortDescription: short(file), fullDescription: within("The full description", quoted(file, "**Full description:**"), 4000) }, pictures: pictures(join(STORE, "android/screenshots")) },
+    "ko-KR": { words: { title, shortDescription: short(told("ko.md")), fullDescription: korean() }, pictures: pictures(join(STORE, "android/screenshots/ko-KR")) },
   };
 }
 
@@ -206,11 +212,13 @@ export async function ios(check: boolean): Promise<string[]> {
   if (!languages.some((language) => text(language, "locale") === LANGUAGE)) throw new Error(`Version ${version.name} has no page in ${LANGUAGE}`);
   for (const language of languages) {
     const locale = text(language, "locale") ?? language.id;
-    if (locale === LANGUAGE) {
-      const same = text(language, "description") === page.description;
+    const description = page.descriptions[locale];
+    if (description === undefined) say(`${locale} description: not in apps/mobile/store, left as it is`);
+    else {
+      const same = text(language, "description") === description;
       say(`${locale} description: ${same ? "as it should be" : check ? "differs" : "written"}`);
-      if (!same && !check) await one(`/v1/appStoreVersionLocalizations/${language.id}`, "PATCH", { data: { type: "appStoreVersionLocalizations", id: language.id, attributes: { description: page.description } } });
-    } else say(`${locale} description: not in apps/mobile/store, left as it is`);
+      if (!same && !check) await one(`/v1/appStoreVersionLocalizations/${language.id}`, "PATCH", { data: { type: "appStoreVersionLocalizations", id: language.id, attributes: { description } } });
+    }
     const before = await placements(language.id);
     for (const group of new Set(before.map((placed) => placed.group))) if (!groups.has(group)) say(`${locale} ${group}: ${before.filter((placed) => placed.group === group).length} picture(s) that apps/mobile/store does not have, left as they are`);
     for (const [group, wanted] of groups) {
@@ -247,35 +255,35 @@ export async function ios(check: boolean): Promise<string[]> {
 }
 
 export async function android(check: boolean): Promise<string[]> {
-  const page = androidPage();
+  const pages = androidPages();
   const said: string[] = [];
   const say = (line: string): void => { said.push(line); console.log(line); };
   const token = await accessToken();
   const play = publisher(token);
   const edit = await newEdit(play);
-  const listing = `/edits/${edit}/listings/${LANGUAGE}`;
   let changed = false;
   try {
-    const languages = (await play<{ listings?: { language: string }[] }>(`/edits/${edit}/listings`))?.listings ?? [];
-    for (const { language } of languages) if (language !== LANGUAGE) say(`${language}: not in apps/mobile/store, left as it is`);
-    const now: Record<string, unknown> = await play<Record<string, unknown>>(listing) ?? {};
-    const different = Object.fromEntries(Object.entries(page.words).filter(([key, words]) => now[key] !== words));
-    say(`${LANGUAGE} texts: ${Object.keys(different).length === 0 ? "as they should be" : `${Object.keys(different).join(", ")} ${check ? "differ" : "written"}`}`);
-    if (Object.keys(different).length > 0) {
+    const languages = ((await play<{ listings?: { language: string }[] }>(`/edits/${edit}/listings`))?.listings ?? []).map(({ language }) => language);
+    for (const language of languages) if (!(language in pages)) say(`${language}: not in apps/mobile/store, left as it is`);
+    for (const [language, page] of Object.entries(pages)) {
+      if (!languages.includes(language)) throw new Error(`Google Play has no page in ${language}: add it in Play Console, then run this again`);
+      const listing = `/edits/${edit}/listings/${language}`;
+      const now: Record<string, unknown> = await play<Record<string, unknown>>(listing) ?? {};
+      const different = Object.fromEntries(Object.entries(page.words).filter(([key, words]) => now[key] !== words));
+      say(`${language} texts: ${Object.keys(different).length === 0 ? "as they should be" : `${Object.keys(different).join(", ")} ${check ? "differ" : "written"}`}`);
+      if (Object.keys(different).length > 0) {
+        changed = true;
+        if (!check) await play(listing, "PATCH", { language, ...different });
+      }
+      const shown = (await play<{ images?: { sha256?: string }[] }>(`${listing}/phoneScreenshots`))?.images ?? [];
+      if (Bun.deepEquals(shown.map((image) => image.sha256), page.pictures.map((picture) => picture.sha256))) { say(`${language} phone pictures: as they should be`); continue; }
+      say(`${language} phone pictures: ${shown.length} ${check ? "instead of" : "replaced by"} ${page.pictures.map((picture) => picture.file).join(", ")}`);
       changed = true;
-      if (!check) await play(listing, "PATCH", { language: LANGUAGE, ...different });
-    }
-    const shown = (await play<{ images?: { sha256?: string }[] }>(`${listing}/phoneScreenshots`))?.images ?? [];
-    const same = Bun.deepEquals(shown.map((image) => image.sha256), page.pictures.map((picture) => picture.sha256));
-    say(`${LANGUAGE} phone pictures: ${same ? "as they should be" : `${shown.length} ${check ? "instead of" : "replaced by"} ${page.pictures.map((picture) => picture.file).join(", ")}`}`);
-    if (!same) {
-      changed = true;
-      if (!check) {
-        await play(`${listing}/phoneScreenshots`, "DELETE");
-        for (const picture of page.pictures) {
-          const sent = await requestJson<{ image?: { sha256?: string } }>(`${UPLOAD}${listing}/phoneScreenshots?uploadType=media`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/png" }, body: new Uint8Array(picture.bytes), timeoutMs: 120_000 });
-          if (sent?.image?.sha256 !== picture.sha256) throw new Error(`Google Play read ${picture.file} as ${sent?.image?.sha256 ?? "nothing"}, not ${picture.sha256}`);
-        }
+      if (check) continue;
+      await play(`${listing}/phoneScreenshots`, "DELETE");
+      for (const picture of page.pictures) {
+        const sent = await requestJson<{ image?: { sha256?: string } }>(`${UPLOAD}${listing}/phoneScreenshots?uploadType=media`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/png" }, body: new Uint8Array(picture.bytes), timeoutMs: 120_000 });
+        if (sent?.image?.sha256 !== picture.sha256) throw new Error(`Google Play read ${picture.file} as ${sent?.image?.sha256 ?? "nothing"}, not ${picture.sha256}`);
       }
     }
     if (check || !changed) await play(`/edits/${edit}`, "DELETE");

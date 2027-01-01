@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backgroundProblems, parseWorkflow, root, scriptProblems } from "./shell-workflow-rules.ts";
-import { android, androidPage, coded, groupOf, ios, iosPage, quoted, referenceName } from "./store-pages.ts";
+import { android, androidPages, coded, groupOf, ios, iosPage, quoted, referenceName } from "./store-pages.ts";
 
 const json = (body: unknown, status = 200) => new Response(body === null ? null : JSON.stringify(body), { status });
 const saved = { fetch: globalThis.fetch, env: { ...process.env } };
@@ -24,23 +24,34 @@ describe("what apps/mobile/store says", () => {
   test("joins the lines of a quotation as they are read, and keeps its paragraphs and its list", () => {
     const told = "**Words:**\n\n> One line\n> and its rest.\n>\n> How:\n> - first\n>   and more\n> - second\n\n> Another\n";
     expect(quoted(told, "**Words:**")).toBe("One line and its rest.\n\nHow:\n- first and more\n- second");
+    expect(quoted("**Words:**\n\n> • first\n>   and more\n> • second\n", "**Words:**")).toBe("• first and more\n• second");
     expect(() => quoted(told, "**Name:**")).toThrow('no quotation after "**Name:**"');
     expect(() => quoted("**Words:**\n\nNone here.\n\n> Another\n", "**Words:**")).toThrow("no quotation");
     expect(coded("**App name** (30 at most): `Ovis for herdr`\n", "**App name**")).toBe("Ovis for herdr");
   });
 
   test("gives each page whole texts within the store's limits, and pictures of a size the store takes", () => {
-    const [apple, google] = [iosPage(), androidPage()];
-    expect(apple.description).toStartWith("Ovis puts the herdr terminal multiplexer on your phone. See every coding agent running on your PC, read its conversation,");
-    expect(apple.description.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(3);
-    expect(apple.notes).toContain("tap Address · Link (the last button), type demo in the field");
+    const [apple, google] = [iosPage(), androidPages()];
+    expect(apple.descriptions["en-US"]).toStartWith("Ovis puts the herdr terminal multiplexer on your phone. See every coding agent running on your PC, read its conversation,");
+    expect(apple.descriptions["en-US"]!.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(3);
     expect(apple.notes).not.toContain("\n");
-    expect(google.words.title).toBe("Ovis for herdr");
-    expect(google.words.fullDescription).toEndWith("Ovis is open source: https://github.com/ovis-sh/ovis");
+    expect(Object.entries(google).map(([language, { words }]) => [language, words.title, words.fullDescription.split("\n").filter((line) => line.startsWith("• ")).length])).toEqual([["en-US", "Ovis for herdr", 5], ["ko-KR", "Ovis for herdr", 5]]);
+    // one Korean text for both stores
+    expect(apple.descriptions["ko"]).toBe(google["ko-KR"]!.words.fullDescription);
+    expect(google["ko-KR"]!.words.fullDescription).toContain("요청을 승인하고, 질문에 답하고");
     expect(apple.pictures.map(({ file, width, height }) => `${file} ${width}x${height}`)).toEqual(["ipad-1-connect.png 2064x2752", "ipad-2-chat.png 2064x2752", "iphone-1-connect.png 1320x2868", "iphone-2-chat.png 1320x2868", "iphone-3-workspaces.png 1320x2868"]);
-    expect(google.pictures.map(({ file, width, height }) => `${file} ${width}x${height}`)).toEqual(["phone-1-connect.png 1080x1920", "phone-2-chat.png 1080x1920", "phone-3-workspaces.png 1080x1920"]);
+    for (const { pictures } of Object.values(google)) expect(pictures.map(({ file, width, height }) => `${file} ${width}x${height}`)).toEqual(["phone-1-chat.png 1080x1920", "phone-2-workspaces.png 1080x1920", "phone-3-connect.png 1080x1920"]);
     // neither store takes a transparent screenshot: a PNG's colour type is 2 for plain RGB
-    for (const { file, bytes } of [...apple.pictures, ...google.pictures]) expect([file, bytes.subarray(1, 4).toString(), bytes[25]]).toEqual([file, "PNG", 2]);
+    for (const { file, bytes } of [...apple.pictures, ...Object.values(google).flatMap(({ pictures }) => pictures)]) expect([file, bytes.subarray(1, 4).toString(), bytes[25]]).toEqual([file, "PNG", 2]);
+  });
+
+  test("names the button that leads to the demo as the first screen does", () => {
+    const [english, korean] = [...readFileSync(join(root, "apps/web/client/first-words.ts"), "utf8").matchAll(/byAddress: "([^"]+)"/g)].map(([, name]) => name!);
+    const [apple, google] = [iosPage(), androidPages()];
+    for (const words of [apple.descriptions["en-US"]!, google["en-US"]!.words.fullDescription]) expect(words).toContain(`On the first screen, tap ${english} and type demo`);
+    expect(google["ko-KR"]!.words.fullDescription).toContain(`첫 화면에서 "${korean}"를 누르고 demo를 입력하면`);
+    // what App Review and Google Play's reviewers are told
+    for (const words of [apple.notes, readFileSync(join(root, "apps/mobile/store/android.md"), "utf8")]) expect(words).toContain(`tap ${english} (the last button), type demo in the field`);
   });
 });
 
@@ -155,10 +166,10 @@ describe("the App Store page against a stand-in App Store Connect", () => {
     const { error, changes } = await run(at);
     expect(error).toBeUndefined();
     const [sold, next] = at.versions as [Version, Version];
-    expect([next.notes, next.pages[0]!.description]).toEqual([page.notes, page.description]);
+    expect([next.notes, next.pages[0]!.description, next.pages[1]!.description]).toEqual([page.notes, page.descriptions["en-US"]!, page.descriptions["ko"]!]);
     for (const locale of ["en-US", "ko"]) expect([shown(at, "v9", locale, IPHONE), shown(at, "v9", locale, IPAD)]).toEqual([names("iphone"), names("ipad")]);
     // a language with words of its own keeps them, and one without pictures of its own shows the English ones
-    expect([next.pages[1]!.description, next.pages[2]!.placed]).toEqual(["As it was.", []]);
+    expect([next.pages[2]!.description, next.pages[2]!.placed]).toEqual(["As it was.", []]);
     // what is on sale stays as it was
     expect([sold.notes, sold.pages[0]!.description, shown(at, "v8", "en-US", IPHONE)]).toEqual(["Tap the Tailscale tab.", "As it was.", ["iphone-1-connect.png", "iphone-2-chat.png"]]);
     expect(changes.filter((change) => change === "POST appAssetLibraryImages")).toHaveLength(5);
@@ -221,11 +232,12 @@ describe("the App Store page against a stand-in App Store Connect", () => {
 
 describe("the Google Play page against a stand-in Google Play", () => {
   const ACCOUNT = { client_email: "ci@ovis.iam.gserviceaccount.com", private_key: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString(), token_uri: "https://oauth2.test/token" };
-  interface Play { words: Record<string, string>; pictures: string[]; commit?: Response; reads?: string }
+  type Page = { words: Record<string, string>; pictures: string[] };
+  interface Play { pages: Record<string, Page>; commit?: Response; reads?: string }
 
   async function run(at: Play, check = false): Promise<{ said: string[]; calls: string[]; error?: Error }> {
     const calls: string[] = [];
-    const edit = { words: { ...at.words }, pictures: [...at.pictures] };
+    const edit = structuredClone(at.pages);
     const folder = mkdtempSync(join(tmpdir(), "store-pages-"));
     folders.push(folder);
     writeFileSync(join(folder, "account.json"), JSON.stringify(ACCOUNT));
@@ -234,16 +246,17 @@ describe("the Google Play page against a stand-in Google Play", () => {
       const path = url.pathname.replace(/^.*\/applications\/sh\.ovis\.app/, "");
       calls.push(`${method} ${path}${url.search}`);
       if (path === "/edits") return json({ id: "e1" });
-      if (path === "/edits/e1/listings") return json({ listings: [{ language: "en-US" }, { language: "ko-KR" }] });
-      if (path === "/edits/e1/listings/en-US") { if (method === "PATCH") Object.assign(edit.words, JSON.parse(init.body as string)); return json(edit.words); }
-      if (path === "/edits/e1/listings/en-US/phoneScreenshots") {
-        if (method === "DELETE") { edit.pictures = []; return json({}); }
-        if (method === "GET") return json({ images: edit.pictures.map((sha256) => ({ sha256 })) });
+      if (path === "/edits/e1/listings") return json({ listings: Object.keys(edit).map((language) => ({ language })) });
+      const [, language, pictures] = /^\/edits\/e1\/listings\/([\w-]+)(\/phoneScreenshots)?$/.exec(path) ?? [], page = language ? edit[language] : undefined;
+      if (page && !pictures) { if (method === "PATCH") Object.assign(page.words, JSON.parse(init.body as string)); return json(page.words); }
+      if (page) {
+        if (method === "DELETE") { page.pictures = []; return json({}); }
+        if (method === "GET") return json({ images: page.pictures.map((sha256) => ({ sha256 })) });
         const sha256 = at.reads ?? new Bun.CryptoHasher("sha256").update(init.body as Uint8Array).digest("hex");
-        edit.pictures.push(sha256);
+        page.pictures.push(sha256);
         return json({ image: { sha256 } });
       }
-      if (path === "/edits/e1:commit") { if (at.commit) return at.commit; Object.assign(at, edit); return json({ id: "e1" }); }
+      if (path === "/edits/e1:commit") { if (at.commit) return at.commit; at.pages = edit; return json({ id: "e1" }); }
       if (path === "/edits/e1" && method === "DELETE") return json(null, 204);
       return json({ error: { message: `no route for ${method} ${path}` } }, 404);
     });
@@ -253,33 +266,42 @@ describe("the Google Play page against a stand-in Google Play", () => {
       return { said: [], calls, error: error as Error };
     }
   }
-  const page = androidPage();
-  const old = (): Play => ({ words: { language: "en-US", title: "Ovis for herdr", shortDescription: page.words.shortDescription, fullDescription: "As it was." }, pictures: ["a", "b"] });
+  const pages = androidPages();
+  /** The English page has an older text, the Korean one older pictures, and a third language is the store's alone. */
+  const old = (): Play => ({ pages: {
+    "en-US": { words: { language: "en-US", ...pages["en-US"]!.words, fullDescription: "As it was." }, pictures: pages["en-US"]!.pictures.map((picture) => picture.sha256) },
+    "ko-KR": { words: { language: "ko-KR", ...pages["ko-KR"]!.words }, pictures: ["a", "b"] },
+    "ja-JP": { words: { language: "ja-JP", fullDescription: "As it was." }, pictures: ["c"] },
+  } });
   const changed = (calls: string[]) => calls.filter((call) => !call.startsWith("GET "));
 
-  test("writes what differs in one edit, sends it with what is in review, and finds nothing to do after that", async () => {
+  test("writes what differs of each language in one edit, sends it with what is in review, and finds nothing to do after that", async () => {
     const at = old();
     const { said, calls, error } = await run(at);
     expect(error).toBeUndefined();
-    const upload = "POST /edits/e1/listings/en-US/phoneScreenshots?uploadType=media";
-    expect(changed(calls)).toEqual(["POST /edits", "PATCH /edits/e1/listings/en-US", "DELETE /edits/e1/listings/en-US/phoneScreenshots", upload, upload, upload, "POST /edits/e1:commit?changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT"]);
-    expect(said).toEqual(["ko-KR: not in apps/mobile/store, left as it is", "en-US texts: fullDescription written", "en-US phone pictures: 2 replaced by phone-1-connect.png, phone-2-chat.png, phone-3-workspaces.png", "Sent the page of sh.ovis.app for review"]);
-    expect([at.words, at.pictures]).toEqual([{ language: "en-US", ...page.words }, page.pictures.map((picture) => picture.sha256)]);
+    const korean = "/edits/e1/listings/ko-KR/phoneScreenshots", upload = `POST ${korean}?uploadType=media`;
+    expect(changed(calls)).toEqual(["POST /edits", "PATCH /edits/e1/listings/en-US", `DELETE ${korean}`, upload, upload, upload, "POST /edits/e1:commit?changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT"]);
+    expect(said).toEqual(["ja-JP: not in apps/mobile/store, left as it is", "en-US texts: fullDescription written", "en-US phone pictures: as they should be", "ko-KR texts: as they should be", "ko-KR phone pictures: 2 replaced by phone-1-chat.png, phone-2-workspaces.png, phone-3-connect.png", "Sent the page of sh.ovis.app for review"]);
+    for (const [language, page] of Object.entries(pages)) expect(at.pages[language]).toEqual({ words: { language, ...page.words }, pictures: page.pictures.map((picture) => picture.sha256) });
+    expect(at.pages["ja-JP"]).toEqual(old().pages["ja-JP"]!);
     const again = await run(at);
     expect([again.error, changed(again.calls)]).toEqual([undefined, ["POST /edits", "DELETE /edits/e1"]]);
   });
 
   test("leaves the page as it is when it checks, when a picture arrives broken and when Google Play refuses", async () => {
-    const at = old(), before = structuredClone(at);
+    const at = old();
     const check = await run(at, true);
-    expect([check.error, changed(check.calls), at]).toEqual([undefined, ["POST /edits", "DELETE /edits/e1"], before]);
+    expect([check.error, changed(check.calls), at]).toEqual([undefined, ["POST /edits", "DELETE /edits/e1"], old()]);
     expect(check.said).toContain("en-US texts: fullDescription differ");
     const broken = await run({ ...old(), reads: "0".repeat(64) });
-    expect(broken.error?.message).toContain("Google Play read phone-1-connect.png as 0000");
+    expect(broken.error?.message).toContain("Google Play read phone-1-chat.png as 0000");
     expect(broken.calls.some((call) => call.includes(":commit"))).toBe(false);
     const refused = await run({ ...old(), commit: json({ error: { message: "changesNotSentForReview" } }, 400) });
     expect(refused.error?.message).toContain("Nothing was committed");
-    for (const { calls } of [broken, refused]) expect(calls.at(-1)).toBe("DELETE /edits/e1");
+    const { "ko-KR": _, ...rest } = old().pages;
+    const missing = await run({ pages: rest });
+    expect(missing.error?.message).toContain("no page in ko-KR");
+    for (const { calls } of [broken, refused, missing]) expect(calls.at(-1)).toBe("DELETE /edits/e1");
   });
 });
 

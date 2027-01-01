@@ -135,7 +135,8 @@ What Google Play has:
 | Version (versionCode) | Built from | Where it went |
 |---|---|---|
 | 1.0.16 (24) | tag `v0.6.0` | sent for review on 2027-01-01 (production) |
-| 1.0.14 (22) | tag `v0.5.17` | live on Google Play since 2026-12-17 (production, every country) |
+| 1.0.15 (23) | tag `v0.5.18` | live on Google Play since 2026-12-22 (production, every country) |
+| 1.0.14 (22) | tag `v0.5.17` | live on Google Play from 2026-12-17 until 1.0.15 |
 | 1.0.13 (21) | tag `v0.5.16` | internal testing |
 | 1.0.12 (20) | tag `v0.5.15` | internal testing |
 | 1.0.11 (19) | tag `v0.5.14` | internal testing |
@@ -150,28 +151,38 @@ What Google Play has:
 
 Grow users > Store presence > Main store listing. Default language: English (United States).
 
+The texts are the store's own, and **Store pages** ([section 2](#from-github-actions)) writes them from here: a text
+changed in Play Console is changed here too, or the next run puts this one back. The Korean page is in [ko.md](ko.md).
+
 **App name** (30 at most): `Ovis for herdr`
 
 **Short description** (80 at most):
 
-> Your herdr coding agents and terminals, on your phone.
+> Read and answer the Claude Code and Codex agents on your PC from your phone.
 
 **Full description:**
 
-> Ovis puts the herdr terminal multiplexer on your phone. See every coding agent running on your
-> PC, such as Claude Code or Codex, read its conversation, answer its questions and type into its
-> terminal.
+> Ovis is the phone app for herdr, the terminal multiplexer for coding agents.
 >
-> How it works:
-> - Install Ovis on your PC (ovis.sh) and open it there.
-> - In the app, scan the pairing QR code from Settings > PCs & devices > Connect on the PC, or type
->   its address.
-> - The app connects only to your own PC: over Tailscale or your own network, or, once you turn it
->   on on the PC, through the Ovis relay, end-to-end encrypted.
+> Leave Claude Code, Codex and your other agents working on your computer, and keep up with them from your
+> phone: read what they did, approve what they ask, answer their questions, and type into their terminal
+> when you need to.
 >
-> Sign in with GitHub, Google or Apple, or start without an account. No ads, no tracking.
+> • Every agent as a chat: the agent's own transcript, with code, diffs and tool calls folded neatly.
+> • Approvals and questions as cards: answer "Allow command?" or a multiple-choice question with one tap.
+> • The live terminal, one tap away, with a key bar for Esc, Tab, Ctrl and arrows.
+> • Every workspace and pane of your herdr session, as on your PC.
+> • Pair once with a QR code. No account needed.
 >
-> Ovis is open source: https://github.com/ovis-sh/ovis
+> Your code stays on your PC. Ovis connects only to the computers you add: over your own network such as
+> Tailscale or your Wi-Fi, or, once you turn it on on the PC, through the end-to-end encrypted Ovis relay.
+> The app has no ads and no tracking. Anonymous usage counts can be turned off in Settings.
+>
+> What you need: a computer running Ovis, which is free and open source: the desktop app for Mac, Windows
+> and Linux, or a one-line install. See https://ovis.sh for setup.
+>
+> No PC yet? On the first screen, tap Address · Link and type demo to look around with made-up agents.
+> Nothing leaves your phone.
 
 **Graphics** (in `apps/mobile/store/android/`):
 
@@ -179,12 +190,12 @@ Grow users > Store presence > Main store listing. Default language: English (Uni
 |---|---|---|
 | App icon | `icon-512.png` | 512 x 512 PNG |
 | Feature graphic | `feature-graphic.png` | 1024 x 500, no transparency |
-| Phone screenshots | `screenshots/phone-*.png` | 2 to 8, 1080 x 1920 here (9:16) |
+| Phone screenshots | `screenshots/phone-*.png`, in Korean `screenshots/ko-KR/phone-*.png` | 2 to 8, 1080 x 1920 here (9:16) |
 
 The screenshots show the screens of 0.6, taken in an Android 16 emulator on 2026-12-31 from a build of main
-at `37c7532d`; no real PC or session is in them. 1 is the first screen, Connect a PC; 2 a chat of the bundled
-demo, with a finished answer, the file it changed and the agent's question; 3 the demo's list of workspaces
-and agents. The bar with Demo and Exit is the demo's own.
+at `37c7532d`, the Korean ones on 2027-01-01 with the pages of `v0.6.0`; no real PC or session is in them. 1 is a
+chat of the bundled demo, with a finished answer, the file it changed and the agent's question; 2 the demo's list
+of workspaces and agents; 3 the first screen, Connect a PC. The bar with Demo and Exit is the demo's own.
 
 **Store settings:** category Tools; contact email: yours (Play shows it publicly); website
 `https://ovis.sh`; privacy policy `https://ovis.sh/privacy/`.

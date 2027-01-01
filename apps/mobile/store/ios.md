@@ -100,7 +100,8 @@ What App Store Connect has:
 
 | Version (build) | Built from | Where it went |
 |---|---|---|
-| 1.0.8 (17) | tag `v0.5.17` | approved, on sale since 2026-12-17 |
+| 1.0.9 (18) | tag `v0.5.18` | approved, on sale since 2026-12-21 |
+| 1.0.8 (17) | tag `v0.5.17` | approved, on sale from 2026-12-17 until 1.0.9 |
 | 1.0.7 (16) | tag `v0.5.15` | internal TestFlight testing only |
 | 1.0.6 (15) | tag `v0.5.14` | internal TestFlight testing only |
 | 1.0.5 (14) | tag `v0.5.13` | internal TestFlight testing only |
@@ -142,9 +143,9 @@ testers need a short beta review.
 
 ## 4. Store listing (App Store Connect > the app > App Store > the iOS version's page)
 
-**Name** (30 at most): `Ovis for herdr`
+**Name** (30 at most): `Ovis: Coding Agent Remote`
 
-**Subtitle** (30 at most): `herdr agents on your phone`
+**Subtitle** (30 at most): `Watch and answer from anywhere`
 
 **Promotional text** (170 at most):
 
@@ -163,9 +164,15 @@ testers need a short beta review.
 > - The app connects only to your own PC: over Tailscale or your own network, or, once you turn it
 >   on on the PC, through the Ovis relay, end-to-end encrypted.
 >
-> Sign in with GitHub, Google or Apple, or start without an account. No ads, no tracking.
+> Sign in with GitHub, Google or Apple, or start without an account. No ads, no tracking. Anonymous
+> usage counts can be turned off in Settings.
+>
+> No PC yet? On the first screen, tap Address · Link and type demo to look around with made-up agents.
 >
 > Ovis is open source: https://github.com/ovis-sh/ovis
+
+**Store pages** (section 3) writes it from here: a text changed in App Store Connect is changed here too, or the next
+run puts this one back. The Korean page is in [ko.md](ko.md).
 
 **Keywords** (100 at most): `herdr,terminal,multiplexer,coding agent,ai agent,remote,developer,shell,cli,tailscale`
 
@@ -300,7 +307,7 @@ internet. So the answer is what the app does natively that no website can:
 - CI raises the patch of `MARKETING_VERSION` past App Store Connect's and picks the build number itself; raise
   the major or minor in the project by hand. Both are project build settings, so the app and its extension keep
   one version. Archiving locally in Xcode, which picks neither, raise `CURRENT_PROJECT_VERSION` first, and
-  `MARKETING_VERSION` too once its version is on the App Store or in review (1.0.8 is live: archive 1.0.9).
+  `MARKETING_VERSION` too once its version is on the App Store or in review (1.0.9 is live: archive 1.0.10).
 - While the repository variable `STORE_RELEASE_IOS` is `on`, the Release run uploads and submits it (section 3).
   Otherwise: run the workflow with `-f submit_for_review=true`, or archive and upload as in section 3, try the
   build in TestFlight on a phone, then select it on the version page > Add for Review > Submit.
