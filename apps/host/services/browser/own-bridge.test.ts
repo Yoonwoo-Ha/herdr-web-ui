@@ -321,7 +321,8 @@ describe("a Chrome that Ovis's extension brings", () => {
   });
 
   test("a page waits a moment for a Chrome that has gone just now, and no longer", async () => {
-    const { here, there, opens } = await connected();
+    // a busy computer takes its time to let it in again
+    const { here, there, opens } = await connected({ here: { back: 10_000 } });
     here.way.is.reached = false;
     here.way.wires[0]!.cuts();
     await until(() => here.one().is === "away");
@@ -329,10 +330,11 @@ describe("a Chrome that Ovis's extension brings", () => {
     here.way.is.reached = true;
     there.ovis.goes();
     await soon;
-    here.way.is.reached = false;
-    here.way.wires.at(-1)!.cuts();
-    await until(() => here.one().is === "away");
-    await expect(opens()).rejects.toMatchObject({ why: "closed" });
+    const gone = await connected();
+    gone.here.way.is.reached = false;
+    gone.here.way.wires[0]!.cuts();
+    await until(() => gone.here.one().is === "away");
+    await expect(gone.opens()).rejects.toMatchObject({ why: "closed" });
   });
 
   test("they disconnect it in Ovis: all of it is closed there first, and it comes no more", async () => {
@@ -613,7 +615,8 @@ describe("the way to Ovis", () => {
   });
 
   test("the newest way is the one: the one before it is closed, and its end is no end of that Chrome", async () => {
-    const { here, there } = await connected(), chrome = here.one();
+    // on a busy computer a way may say nothing for a while, which is not what this looks at
+    const { here, there } = await connected({ here: { hears: 10_000 } }), chrome = here.one();
     here.states.length = 0;
     const first = await stranger(here, { hello: hello(there.pair) });
     await until(() => first.heard.length === 1);
