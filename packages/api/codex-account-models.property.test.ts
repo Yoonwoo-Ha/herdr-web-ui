@@ -37,7 +37,7 @@ async function begun(env: Record<string, string | undefined>): Promise<Bun.Subpr
 }
 
 // Windows tells of no process what it was given, nor macOS of one of its own programs, as `cat` is
-it.skipIf(process.platform !== "linux")("has for each Codex the models of the account that it runs on, whatever others are asked about meanwhile and whichever Ovis itself has, and asks once for each", async () => {
+it.skipIf(process.platform !== "linux")("has for each Codex the models of the account that it runs on, whatever others are asked about meanwhile and whichever Ovis itself has, and asks once for each (#9013)", async () => {
   await fc.assert(fc.asyncProperty(setup, async ({ panes, ours, atOnce }) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "accounts-"))), at = (home: string): string => join(root, home);
     for (const folder of ["bin", USUAL, ...OTHERS]) mkdirSync(at(folder), { recursive: true });
