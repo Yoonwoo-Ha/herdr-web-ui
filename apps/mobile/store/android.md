@@ -82,10 +82,14 @@ releases it on Google Play. Create the GitHub environment `android-release`, res
   permissions) with release rights for this app
 
 With the repository variable `STORE_RELEASE_ANDROID` set to `on`, every Release run calls it for its tag once the
-shell is attached, on the production track. It writes the release notes and nothing else: where the pictures or the
-texts here have changed (sections 3 and 4), put them into Play Console before the release. By hand:
+shell is attached, on the production track. It writes the release notes and nothing else. Where the name, the
+descriptions or the phone pictures (section 3) have changed, run **Actions → Store pages → Run workflow** on `main`: it
+writes them from this folder and sends them for review, together with what is in review (`scripts/store-pages.ts`).
+The answers of section 4, App access among them, have no API: put a changed one into Play Console. By hand:
 
 ```bash
+gh workflow run store-pages.yml --ref main -f store=android -f check=true      # what differs on the page
+gh workflow run store-pages.yml --ref main -f store=android                    # write it
 gh workflow run android-play.yml --ref main -f tag=v0.5.17                     # internal testing
 gh workflow run android-play.yml --ref main -f tag=v0.5.17 -f track=production
 ```
@@ -130,6 +134,7 @@ What Google Play has:
 
 | Version (versionCode) | Built from | Where it went |
 |---|---|---|
+| 1.0.16 (24) | tag `v0.6.0` | sent for review on 2027-01-01 (production) |
 | 1.0.14 (22) | tag `v0.5.17` | live on Google Play since 2026-12-17 (production, every country) |
 | 1.0.13 (21) | tag `v0.5.16` | internal testing |
 | 1.0.12 (20) | tag `v0.5.15` | internal testing |

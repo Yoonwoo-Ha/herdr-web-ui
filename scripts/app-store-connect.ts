@@ -28,7 +28,7 @@ const IN_FLIGHT = new Set(["WAITING_FOR_REVIEW", "IN_REVIEW", "ACCEPTED", "PENDI
 const IN_REVIEW = new Set(["WAITING_FOR_REVIEW", "IN_REVIEW"]);
 
 type Ref = { id: string; type: string };
-interface Resource { id: string; type: string; attributes?: Record<string, unknown>; relationships?: Record<string, { data?: Ref | Ref[] | null }> }
+export interface Resource { id: string; type: string; attributes?: Record<string, unknown>; relationships?: Record<string, { data?: Ref | Ref[] | null }> }
 interface Page { data: Resource | Resource[]; included?: Resource[]; links?: { next?: string } }
 
 export interface Profile { name: string; uuid: string; content: string; expires: string; bundleId: string; serials: string[] }
@@ -36,13 +36,13 @@ export interface VersionState { id: string; versionString: string; appStoreState
 /** A review submission not yet complete, with each item's App Store version id (undefined for any other kind of item). */
 export interface Submission { id: string; state: string; items: (string | undefined)[] }
 
-const text = (resource: Resource | undefined, key: string): string | undefined => {
+export const text = (resource: Resource | undefined, key: string): string | undefined => {
   const value = resource?.attributes?.[key];
   return typeof value === "string" ? value : undefined;
 };
-const refs = (resource: Resource, key: string): Ref[] => [resource.relationships?.[key]?.data ?? []].flat();
+export const refs = (resource: Resource, key: string): Ref[] => [resource.relationships?.[key]?.data ?? []].flat();
 const serialOf = (serial: string): string => serial.replace(/^0+/, "").toUpperCase();
-const query = (params: Record<string, string>): string => new URLSearchParams(params).toString();
+export const query = (params: Record<string, string>): string => new URLSearchParams(params).toString();
 
 /** The newest active App Store profile for `bundleId` that holds the certificate with `serial`. */
 export function pickProfile(profiles: Profile[], bundleId: string, serial: string): Profile {
@@ -78,7 +78,7 @@ export function checkNotes(notes: { en: string; ko: string }): void {
   }
 }
 
-const stateOf = (version: VersionState): string => version.appVersionState ?? version.appStoreState ?? "in an unknown state";
+export const stateOf = (version: VersionState): string => version.appVersionState ?? version.appStoreState ?? "in an unknown state";
 
 /**
  * The version to ship: `requested` when given, else `project` with its patch raised past every version of its X.Y that
@@ -170,7 +170,7 @@ function keyPem(): string {
   return pem;
 }
 
-async function asc(path: string, method = "GET", body?: unknown): Promise<Page | null> {
+export async function asc(path: string, method = "GET", body?: unknown): Promise<Page | null> {
   const now = Math.floor(Date.now() / 1000);
   const jwt = signJwt("ES256", keyPem(), { iss: requiredEnv("ASC_ISSUER_ID"), iat: now, exp: now + 600, aud: "appstoreconnect-v1" }, { kid: requiredEnv("ASC_KEY_ID") });
   return requestJson<Page>(path.startsWith("https://") ? path : `${API}${path}`, {
@@ -180,7 +180,7 @@ async function asc(path: string, method = "GET", body?: unknown): Promise<Page |
   });
 }
 
-async function list(path: string): Promise<{ data: Resource[]; included: Resource[] }> {
+export async function list(path: string): Promise<{ data: Resource[]; included: Resource[] }> {
   const data: Resource[] = [];
   const included: Resource[] = [];
   for (let next: string | undefined = path; next !== undefined;) {
@@ -192,21 +192,21 @@ async function list(path: string): Promise<{ data: Resource[]; included: Resourc
   return { data, included };
 }
 
-async function one(path: string, method: string, body: unknown): Promise<Resource> {
+export async function one(path: string, method: string, body: unknown): Promise<Resource> {
   const page = await asc(path, method, body);
   const resource = page && !Array.isArray(page.data) ? page.data : undefined;
   if (!resource) throw new Error(`${method} ${path} returned no resource`);
   return resource;
 }
 
-async function appId(): Promise<string> {
+export async function appId(): Promise<string> {
   const { data } = await list(`/v1/apps?${query({ "filter[bundleId]": APP_BUNDLE_ID, limit: "1" })}`);
   const id = data.find((app) => text(app, "bundleId") === APP_BUNDLE_ID)?.id;
   if (!id) throw new Error(`No App Store Connect app found for bundleId ${APP_BUNDLE_ID}`);
   return id;
 }
 
-async function versions(app: string): Promise<VersionState[]> {
+export async function versions(app: string): Promise<VersionState[]> {
   const { data, included } = await list(`/v1/apps/${app}/appStoreVersions?${query({ "filter[platform]": "IOS", "fields[appStoreVersions]": "versionString,appStoreState,appVersionState,build", include: "build", "fields[builds]": "version,uploadedDate", limit: "200" })}`);
   return data.map((version) => {
     const buildId = refs(version, "build")[0]?.id;

@@ -23,7 +23,7 @@ export const PACKAGE = "sh.ovis.app";
 export const TRACKS = ["internal", "production"] as const;
 export type Track = (typeof TRACKS)[number];
 const API = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PACKAGE}`;
-const UPLOAD = `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${PACKAGE}`;
+export const UPLOAD = `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${PACKAGE}`;
 const VERSION_CODE = /^(\s*)versionCode \d+$/gm;
 const VERSION_NAME = /^(\s*)versionName "([^"]*)"$/gm;
 /** A version name in a release name, "21 (1.0.13)", and not the release tag after it, "22 (1.0.14) v0.5.18". */
@@ -131,7 +131,7 @@ export function trackRelease(code: number, name: string, tag: string, notes: { e
   return { name: `${code} (${name}) ${tag}`, versionCodes: [String(code)], status: "completed", releaseNotes: [{ language: "en-US", text: notes.en }, { language: "ko-KR", text: notes.ko }] };
 }
 
-async function accessToken(): Promise<string> {
+export async function accessToken(): Promise<string> {
   const account = JSON.parse(readFileSync(requiredEnv("PLAY_SERVICE_ACCOUNT_PATH"), "utf8")) as Record<string, unknown>;
   const [email, key] = [account["client_email"], account["private_key"]];
   if (typeof email !== "string" || typeof key !== "string") throw new Error("PLAY_SERVICE_ACCOUNT_JSON is not a service account key (client_email, private_key)");
@@ -147,7 +147,7 @@ async function accessToken(): Promise<string> {
   return answer.access_token;
 }
 
-function publisher(token: string) {
+export function publisher(token: string) {
   return async <T>(path: string, method = "GET", body?: unknown): Promise<T | null> => requestJson<T>(`${API}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -155,7 +155,7 @@ function publisher(token: string) {
   });
 }
 
-async function newEdit(play: ReturnType<typeof publisher>): Promise<string> {
+export async function newEdit(play: ReturnType<typeof publisher>): Promise<string> {
   const edit = await play<{ id?: string }>("/edits", "POST", {});
   if (!edit?.id) throw new Error("Google Play opened no edit");
   return edit.id;

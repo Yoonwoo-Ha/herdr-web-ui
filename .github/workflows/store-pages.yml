@@ -1,0 +1,101 @@
+name: Store pages
+# Brings the app's pages in the App Store and on Google Play to what apps/mobile/store says: the texts, the pictures and
+# the notes for App Review (scripts/store-pages.ts). Run it on main before the apps of a release whose pages changed go
+# out: the submission of ios-testflight.yml ships into the version this one prepared. What a page has already is left
+# alone, so a run that stopped halfway is run again.
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: 'Which page'
+        required: false
+        type: choice
+        options:
+          - both
+          - ios
+          - android
+        default: both
+      check:
+        description: 'Only say what differs, and change nothing'
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  ios:
+    name: App Store page
+    if: inputs.store != 'android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ios-release
+    permissions: {}
+    # never while a build picks or submits the version whose page this writes (ios-testflight.yml)
+    concurrency:
+      group: ios-testflight
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            apps/mobile/ios/App/App.xcodeproj/project.pbxproj
+            apps/mobile/store
+            scripts/app-store-connect.ts
+            scripts/google-play.ts
+            scripts/store-api.ts
+            scripts/store-pages.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - name: Bring the App Store page up to date
+        env:
+          ASC_KEY_P8: ${{ secrets.IOS_ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          CHECK: ${{ inputs.check }}
+        run: bun scripts/store-pages.ts ios
+  android:
+    name: Google Play page
+    if: inputs.store != 'ios'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: android-release
+    permissions: {}
+    # a second edit would end the open edit of a release still uploading (android-play.yml)
+    concurrency:
+      group: android-play
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            apps/mobile/store
+            scripts/app-store-connect.ts
+            scripts/google-play.ts
+            scripts/store-api.ts
+            scripts/store-pages.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - name: Write the Play credentials
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play-service-account.json"
+      - name: Bring the Google Play page up to date
+        env:
+          PLAY_SERVICE_ACCOUNT_PATH: ${{ runner.temp }}/play-service-account.json
+          CHECK: ${{ inputs.check }}
+        run: bun scripts/store-pages.ts android
+      - name: Clean up the Play credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-service-account.json"

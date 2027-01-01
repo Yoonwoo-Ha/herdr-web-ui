@@ -27,7 +27,7 @@ const GATED: Record<string, { job: string; published: (workflow: Workflow) => st
   "relay-deploy.yml": { job: "gates", published: (workflow) => checkoutRef(workflow.jobs["deploy"]!), kinds: "relay" },
 };
 // a release or Pages write token, or a deploy by command (a Cloudflare token, an App Store Connect API key or a Play service account comes from a secret, not a permission)
-const DEPLOYS = /gh release (?:create|upload|edit)\b|\bwrangler\S* (?:pages )?deploy\b|actions\/deploy-pages@|\bxcodebuild -exportArchive\b|\bscripts\/google-play\.ts upload\b/;
+const DEPLOYS = /gh release (?:create|upload|edit)\b|\bwrangler\S* (?:pages )?deploy\b|actions\/deploy-pages@|\bxcodebuild -exportArchive\b|\bscripts\/google-play\.ts upload\b|\bscripts\/store-pages\.ts\b/;
 const PUBLISH_SCOPES = ["contents", "pages", "packages", "deployments"];
 /** Whether a permissions value can publish: a publishing scope that is not read or none, write-all, any other string, or none set (the repository default). */
 const canPublish = (permissions: unknown): boolean =>
@@ -102,6 +102,12 @@ const COVERED: Record<string, { why: string; holds: (workflow: Workflow, text: s
         runs(verify, 'gh attestation verify "$dir/dist-shell.tar.gz"') &&
         runs(verify, 'if [ "$attested_sha" != "$tag_sha" ]; then');
     },
+  },
+  "store-pages.yml": {
+    why: "writes the texts and the pictures of the stores' pages as main has them, in the stores' main-only environments, and no build",
+    holds: (workflow) => JSON.stringify(writeJobs(workflow)) === "[]" &&
+      JSON.stringify(Object.values(workflow.jobs).map((job) => [job.environment, checkoutRef(job)])) === '[["ios-release","${{ github.sha }}"],["android-release","${{ github.sha }}"]]' &&
+      Object.values(workflow.jobs).every((job) => !/xcodebuild|gradlew|google-play|app-store-connect/.test(JSON.stringify(job.steps?.map((step) => step.run)))),
   },
 };
 /** Every other workflow: it holds no publishing permission and runs no publishing command. */

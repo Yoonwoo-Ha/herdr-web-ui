@@ -46,11 +46,14 @@ Xcode's own local upload needs no key.
 
 With `STORE_RELEASE_IOS` on, the Release run calls this workflow for its tag once the shell is attached, with
 `submit_for_review` on: what is left by hand is to answer App Review. The run writes What's New and nothing else of the
-page: where the pictures or the texts here have changed (sections 4 and 7), put them into App Store Connect before
-the release, on a new version made there, which the run then uses. By hand, run **Actions → iOS TestFlight →
-Run workflow** on `main` (or via `gh`):
+page. Where the description, the pictures (section 4) or the notes for App Review (section 7) have changed, run
+**Actions → Store pages → Run workflow** on `main` before the release: it writes them from this folder on the
+version being prepared, or on a new one, which the run then uses (`scripts/store-pages.ts`). By hand, run **Actions →
+iOS TestFlight → Run workflow** on `main` (or via `gh`):
 
 ```bash
+gh workflow run store-pages.yml --ref main -f store=ios -f check=true                       # what differs on the page
+gh workflow run store-pages.yml --ref main -f store=ios                                     # write it
 gh workflow run ios-testflight.yml --ref main -f tag=v0.5.18                                # TestFlight only
 gh workflow run ios-testflight.yml --ref main -f tag=v0.5.18 -f submit_for_review=true      # and App Review
 ```
