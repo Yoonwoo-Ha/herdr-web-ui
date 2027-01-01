@@ -293,6 +293,8 @@ export async function android(check: boolean): Promise<string[]> {
     }
   } catch (error) {
     await play(`/edits/${edit}`, "DELETE").catch(() => undefined);
+    // the edit takes every change, and only its commit asks whether the account may make them
+    if (error instanceof StoreApiError && error.status === 403 && error.body.includes("PERMISSION_DENIED")) throw new Error("Google Play does not let this service account change the store page, and nothing was changed: in Play Console > Users and permissions give it Manage store presence for this app, then run this again", { cause: error });
     const refusal = commitRefusal(error);
     throw refusal ? new Error(refusal, { cause: error }) : error;
   }

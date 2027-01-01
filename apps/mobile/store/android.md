@@ -79,7 +79,8 @@ releases it on Google Play. Create the GitHub environment `android-release`, res
   `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`
 - `ANDROID_GOOGLE_SERVICES_JSON` (the `google-services.json` for push)
 - `PLAY_SERVICE_ACCOUNT_JSON`: the JSON key of a Google Cloud service account invited in Play Console (Users and
-  permissions) with release rights for this app
+  permissions) with two permissions for this app: **Release to production, exclude devices, and use Play App Signing**,
+  and **Manage store presence**, without which **Store pages** can read the page and not change it
 
 With the repository variable `STORE_RELEASE_ANDROID` set to `on`, every Release run calls it for its tag once the
 shell is attached, on the production track. It writes the release notes and nothing else. Where the name, the
@@ -134,8 +135,8 @@ What Google Play has:
 
 | Version (versionCode) | Built from | Where it went |
 |---|---|---|
-| 1.0.16 (24) | tag `v0.6.0` | sent for review on 2027-01-01 (production) |
-| 1.0.15 (23) | tag `v0.5.18` | live on Google Play since 2026-12-22 (production, every country) |
+| 1.0.16 (24) | tag `v0.6.0` | live on Google Play since 2027-01-01 (production, every country) |
+| 1.0.15 (23) | tag `v0.5.18` | live on Google Play from 2026-12-22 until 1.0.16 |
 | 1.0.14 (22) | tag `v0.5.17` | live on Google Play from 2026-12-17 until 1.0.15 |
 | 1.0.13 (21) | tag `v0.5.16` | internal testing |
 | 1.0.12 (20) | tag `v0.5.15` | internal testing |

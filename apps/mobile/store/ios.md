@@ -100,6 +100,7 @@ What App Store Connect has:
 
 | Version (build) | Built from | Where it went |
 |---|---|---|
+| 1.0.10 (19) | tag `v0.6.0` | sent for review on 2027-01-01 |
 | 1.0.9 (18) | tag `v0.5.18` | approved, on sale since 2026-12-21 |
 | 1.0.8 (17) | tag `v0.5.17` | approved, on sale from 2026-12-17 until 1.0.9 |
 | 1.0.7 (16) | tag `v0.5.15` | internal TestFlight testing only |
