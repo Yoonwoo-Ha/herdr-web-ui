@@ -102,6 +102,18 @@ const NONE_OF_IT = /[\s<>"`]/g, ANOTHER = /[^/=?#&](?=https?:\/\/)/gi, WWW = /ww
     if (most >= end || (token ? token.raw.length : 0) < most / 2) return token ?? { type: "text", raw, text: raw };
   }
 } };
+/** Marked removes backslashes from destinations. Keep an escaped ampersand literal when the page
+ * later reads character references, including in a definition used by several links. */
+function pageOf({ rules }: Tokenizer, { raw, href, type }: Tokens.Link | Tokens.Image | Tokens.Def): string {
+  if (href.includes("&") && raw.includes("\\&")) {
+    const source = (type === "def" ? rules.block.def : rules.inline.link).exec(raw)?.[2]?.replace(rules.other.hrefBrackets, "$1");
+    if (source?.replace(rules.inline.anyPunctuation, "$1") === href) {
+      return pageIn(source.replace(rules.inline.anyPunctuation, (_, sign: string) => sign === "&" ? "&amp;" : sign));
+    }
+  }
+  return pageIn(href);
+}
+
 /** Blanks that no line ends with. The reader asks at each of them whether one does. */
 const BLANKS = / {50,}/g, blanks: TokenizerExtension = { name: "text", level: "inline", start(text) { return nextIn(this.lexer, text, BLANKS); }, tokenizer(text) { const raw = /^ {50,}(?=[^ \n]|$)/.exec(text)?.[0]; return raw ? { type: "text", raw, text: raw } : undefined; } };
 /** A line that makes a heading of those above it, and what ends these before that, as the reader has it. */
@@ -118,8 +130,8 @@ export const reader = Object.assign(new Marked({ breaks: true, extensions: [...f
   codespan(rest) { const run = /^`+/.exec(rest)?.[0]; return run && nextIn(this.lexer, rest.slice(run.length), codeEnd(run.length)) < Infinity ? false : undefined; },
   // not behind the last words
   br(rest) { const raw = /^(?: *|\\)\n[ \t]*/.exec(rest)?.[0]; return raw && nextIn(this.lexer, rest.slice(raw.length), WORD) < Infinity ? { type: "br", raw } : undefined; },
-  def(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.def.call(this, from); return token && { ...token, href: pageIn(token.href) }; },
-  link(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.link.call(this, from); return token && { ...token, href: pageIn(token.href) }; },
+  def(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.def.call(this, from); return token && { ...token, href: pageOf(this, token) }; },
+  link(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.link.call(this, from); return token && { ...token, href: pageOf(this, token) }; },
   fences(src) { return holding(this.lexer, src) ?? false; },
   // a tag alone on its line ends no paragraph: by its own rule the reader goes through all lines behind it first, and that at each of them
   html(src) { return /^(?:paragraph|text)$/.test(this.lexer.state.lastToken?.type ?? "") && !this.rules.other.htmlBeginRegex(4).test(src) ? undefined : false; },

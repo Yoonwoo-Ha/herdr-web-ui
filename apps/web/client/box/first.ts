@@ -11,7 +11,7 @@ export const part = (words: string): string => encodeURIComponent(words.replace(
 /** The end of the address of the box that shows `path`, at a line of it. A file may be named `notes:12`, which is no line of `notes`. */
 export const atFile = (path: string, line: number | null = placed(path).line && 1): string => `file/${part(line === null ? /^\.{1,2}$/.test(path) ? `./${path}` : path : `${path}#L${line}`)}`;
 /** The address of the box that shows `path`; one that begins nowhere is from the folder of the pane. */
-export const linkToFile = (pc: PcView, pane: string, path: string): string => linkTo(pc, pane, atFile(path));
+export const linkToFile = (pc: PcView, pane: string, path: string, linkFor = (at: string): string => linkTo(pc, pane, at)): string => linkFor(atFile(path));
 
 /** `a.ts:12`, `a.ts:12:5`, `a.ts:12-20` and `a.ts#L12` are a file and the line in it. */
 export function placed(at: string): { path: string; line: number | null } {

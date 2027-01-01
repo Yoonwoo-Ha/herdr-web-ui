@@ -4,7 +4,7 @@ import type { Way } from "./run.ts";
 import type { Pane, Workspace } from "../../../packages/wire/v1.ts";
 import { talk } from "./shop.ts";
 import { held } from "./ways.menus.ts";
-import { gone, see, until, type Ways } from "./ways.ts";
+import { gone, see, tap, until, type Ways } from "./ways.ts";
 
 /** What a person does with one file: reads a long one, goes to a heading in it, takes a picture along. */
 const SHOP = "/home/me/shop", PC = { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
@@ -70,6 +70,37 @@ const contents = async ({ page, pc, open }: Way): Promise<void> => {
 };
 
 export const FILE_WAYS: Ways = {
+  "reading a folder again updates sizes even when the names stay the same (#8997)": { async walk({ page, pc, open }) {
+    const path = `${SHOP}/growing.txt`, size = page.getByRole("link", { name: /growing\.txt/ }).locator("small");
+    pc.files.set(path, "abc");
+    await open(`/pane/pay/file/${encodeURIComponent(SHOP)}`);
+    await see(size.filter({ hasText: /^3 B$/ }));
+    for (const [text, bytes] of [["x".repeat(3072), "3 KB"], ["", "0 B"]] as const) {
+      pc.files.set(path, text);
+      await page.getByRole("button", { name: "More", exact: true }).last().tap();
+      await tap(page.getByRole("button", { name: "Read the list again", exact: true }));
+      await until(async () => await size.innerText() === bytes);
+    }
+  } },
+
+  "a link in a Markdown file opens and saves the named file even with an encoded line suffix or ampersand (#8997)": { async walk({ page, pc, open }) {
+    for (const [href, file, other] of [["report.txt%23L2", "report.txt#L2", "report.txt"], ["log%3A2026", "log:2026", "log"], ["A&amp;B.txt", "A&B.txt", "A&amp;B.txt"]] as const) {
+      const path = `${SHOP}/docs/${file}`, beside = `${SHOP}/docs/${other}`;
+      pc.files.set(`${SHOP}/docs/index.md`, `[Read document](${href})`);
+      pc.files.set(path, "The intended text");
+      pc.files.set(beside, "Other text");
+      await open("/pane/pay/file/docs%2Findex.md");
+      await page.getByRole("link", { name: "Read document" }).tap();
+      await page.getByRole("button", { name: "Edit", exact: true }).tap();
+      const field = page.getByRole("textbox", { name: file, exact: true });
+      equal(await field.inputValue(), "The intended text");
+      await field.fill("Saved");
+      await page.getByRole("button", { name: "Save", exact: true }).tap();
+      await see(page.getByRole("button", { name: "Edit", exact: true }));
+      deepEqual([pc.files.get(path), pc.files.get(beside)], ["Saved", "Other text"]);
+    }
+  } },
+
   "a link to a file in a tab of its own opens a page with it, whose links stay there and whose way back is the pane it belongs to": { async walk({ page, pc, open }) {
     pc.files.set(`${SHOP}/docs/a.md`, "# Guide\n\nSee [the next one](b.md) and [the code](../src/shop/app.ts#L2).");
     pc.files.set(`${SHOP}/docs/b.md`, "# Second");

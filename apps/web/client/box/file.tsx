@@ -18,7 +18,7 @@ import { inOwnWindow } from "./own-window.ts";
 import { download, HOME, openAlone } from "../way.ts";
 import { downloadTold } from "./downloads.ts";
 import { t } from "./words.ts";
-import { about, addressOf, atFile, editOf, folderOf, madeNow, lostBy, lostNow, nameOf, pictureOf, placed, save, shortOf, sizeOf, urlOf, wholePath } from "./files.ts";
+import { about, addressOf, atFile, editOf, folderOf, inFolder, linkToFile, madeNow, lostBy, lostNow, nameOf, pictureOf, placed, save, shortOf, sizeOf, urlOf, wholePath } from "./files.ts";
 import { Contents } from "./contents.tsx";
 import { FolderBox } from "./folder.tsx";
 import { BoxMenu, type BoxProps, Frame, Note, PART_OF_SWITCH, ROW, Switch, TOOL } from "./frame.tsx";
@@ -169,7 +169,9 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
   // where there is room they stand beside it, until somebody puts them away
   const split = useRef<HTMLDivElement>(null), hasRoom = useRoom(split, 760, read && tokens !== null), [listed, setListed] = useState(true);
   // a link in it is from where the file stands
-  const from = useCallback((named: string): string => addressOf(pc, pane.id, named, folderOf(path), ends.linkFor), [pc.address, pane.id, path, ends.linkFor]);
+  const from = useCallback((named: string, whole?: boolean): string => whole
+    ? linkToFile(pc, pane.id, inFolder(folderOf(path), named), ends.linkFor)
+    : addressOf(pc, pane.id, named, folderOf(path), ends.linkFor), [pc.address, pane.id, path, ends.linkFor]);
   const picture = useCallback((named: string): string | null => pictureOf(pc.address, pane.id, named, folderOf(path)), [pc.address, pane.id, path]);
   // also one that is too long to be read here has its page, and its raw file beside that
   const raw = urlOf(pc.address, pane.id, path, { v: opened.tag }), isDocument = /\.(?:md|markdown|html?)$/i.test(path);

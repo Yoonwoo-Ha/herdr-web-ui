@@ -58,3 +58,29 @@ it("reads the % signs in the path of a link once, and keeps its line (#2750)", (
   // a percent sign that stands for itself
   expect(drawn("[so](/tmp/100%.png)").links).toEqual([{ words: "so", to: "/tmp/100%.png", line: null }]);
 });
+
+it("keeps an encoded line suffix in the filename and a real line outside it (#8997)", () => {
+  const suffix = fc.constantFrom("#L2", "#L12-L25", ":2026", ":12:5", ":12-20");
+  fc.assert(fc.property(fc.constantFrom("", "/tmp/", "file:///tmp/"), word, suffix, (prefix, stem, end) => {
+    const path = `${prefix.replace("file://", "")}${stem}.txt${end}`, href = prefix + encodeURIComponent(stem + ".txt" + end);
+    expect(drawn(`[read](${href})`).links).toEqual([{ words: "read", to: path, line: 1 }]);
+    expect(drawn(`[read](${href}#L7)`).links).toEqual([{ words: "read", to: path, line: 7 }]);
+    expect(drawn(`[read](${href}:5)`).links).toEqual([{ words: "read", to: path, line: 5 }]);
+  }), { examples: [["file:///tmp/", "report", "#L2"], ["", "log", ":2026"]] });
+});
+
+it("reads character references once in Markdown destinations, including reference links (#8997)", () => {
+  fc.assert(fc.property(word, fc.constantFrom("&amp;", "&#38;", "&#x26;"), (stem, amp) => {
+    const target = `/docs/${stem}${amp}B.txt`, to = `/docs/${stem}&B.txt`;
+    expect(drawn(`[read](${target})`).links).toEqual([{ words: "read", to, line: null }]);
+    expect(drawn(`[read][doc]\n\n[doc]: ${target}`).links).toEqual([{ words: "read", to, line: null }]);
+  }), { examples: [["A", "&amp;"]] });
+  expect(drawn("[read](&#54620;&#44544;.txt)").links[0]?.to).toBe("한글.txt");
+  expect(drawn("[read](A&amp;amp;B.txt)").links[0]?.to).toBe("A&amp;B.txt");
+  expect(drawn("[read](A\\&amp;B.txt)").links[0]?.to).toBe("A&amp;B.txt");
+  expect(drawn("[read][doc]\n\n[doc]: A\\&amp;B&amp;C.txt").links[0]?.to).toBe("A&amp;B&C.txt");
+  const url = "https://example.org/report?year=2026&amp;month=12";
+  expect(drawn(`[read](${url})`).links[0]?.to).toBe(url.replace("&amp;", "&"));
+  expect(drawn(`<${url}>`).links[0]?.to).toBe(url);
+  expect(drawn(`\`${url}\``).links[0]?.to).toBe(url);
+});

@@ -139,6 +139,47 @@ export async function type(page: Page, steps: readonly Step[], into = field(page
  * What is composed on Android and on a PC goes through the browser's own input.
  */
 export const TYPING_WAYS: Ways = {
+  "Command-Z restores just the removed image in WebKit and redo leaves the words alone (#8997)": {
+    on: "webkit", device: { platform: "MacIntel", touch: 0 }, size: { width: 1200, height: 800 },
+    async walk({ page, pc, open }) {
+      pc.gone("question:q1");
+      await open();
+      const box = page.locator(".composer textarea"), picture = page.getByRole("button", { name: "Remove a.png", exact: true });
+      const has = async (text: string, attached: boolean): Promise<void> => {
+        await until(async () => await box.inputValue() === text && await picture.count() === Number(attached));
+      };
+      await box.click();
+      await page.keyboard.type("Make like this");
+      const [picker] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Attach files", exact: true }).click()]);
+      await picker.setFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("picture") });
+      const words = "Make like this ", withPicture = `${words}[Image #1] `;
+      await has(withPicture, true);
+      await box.press("Backspace");
+      await has(words, false);
+      await box.press("Meta+z");
+      await has(withPicture, true);
+      await box.press("Meta+Shift+z");
+      await has(words, false);
+      await box.press("Meta+z");
+      await page.keyboard.type("more");
+      await has(withPicture + "more", true);
+      await box.press("Meta+Shift+z");
+      await has(withPicture + "more", true);
+      // A completed syllable takes one undo, even though the keyboard rewrote it twice.
+      await box.evaluate((field) => field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+      await type(page, [{ edits: HAN.map((part, i): Edit => ["insertCompositionText", part, i ? 1 : 0]) }], box);
+      await box.evaluate((field) => field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "한" })));
+      await has(withPicture + "more한", true);
+      await box.press("Meta+z");
+      await has(withPicture + "more", true);
+      await page.keyboard.type("now");
+      await box.press("Meta+z");
+      await has(withPicture + "more", true);
+      await box.press("Meta+Shift+z");
+      await has(withPicture + "morenow", true);
+    },
+  },
+
   ...Object.fromEntries(Object.entries(DEVICES).flatMap(([name, { types, ...on }]) => Object.entries(types).map(([what, [steps, line, sent]]) => [`typed on ${name}: ${what}`, {
     ...on,
     walk: async ({ page, pc, open }) => {

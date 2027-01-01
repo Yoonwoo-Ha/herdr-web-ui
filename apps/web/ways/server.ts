@@ -1001,7 +1001,11 @@ export class ScriptedPc {
       const files = letters.length || !named ? letters : named.endsWith("/") ? [...new Set(all.filter((file) => file.startsWith(`${folder}/`)).flatMap((file) => [...file.matchAll(/\//g)].map(({ index }) => file.slice(0, index + 1))))].filter((path) => path.slice(folder.length).endsWith(`/${named}`))
         : all.filter((file) => file.startsWith(`${folder}/`) && file.normalize("NFC").endsWith(`/${named.normalize("NFC")}`));
       const below = [...this.files.keys()].filter((file) => file.startsWith(`${path}/`)).map((file) => file.slice(path.length + 1));
-      const names = [...new Set(below.map((file) => file.split("/")[0]!))], entries = names.map((name) => ({ name, folder: !below.includes(name), size: 1, changed: 0 }));
+      const names = [...new Set(below.map((file) => file.split("/")[0]!))], bytes = new TextEncoder();
+      const entries = names.map((name) => {
+        const file = this.files.get(`${path}/${name}`);
+        return { name, folder: file === undefined, size: file === undefined ? 0 : bytes.encode(file).length, changed: 0 };
+      });
       return names.length > 0 ? send({ "content-type": "application/json", allow: this.locked.has(path) ? "GET" : "GET, PUT", etag: `W/"${this.#version(path, names.join("/"))}"` }, JSON.stringify({ path, cut: false, entries: entries.sort((a, b) => Number(b.folder) - Number(a.folder)) } satisfies Folder))
         : files.length === 1 && query.has("meant") ? await this.#file(request, new URLSearchParams({ pane: query.get("pane") ?? "", path: files[0]! }))
         : Response.json({ error: { code: "not_found", message: "not_found", files: files.slice(0, 10), ...files.length > 10 && { more: true } } } satisfies Failure, { status: 404 });

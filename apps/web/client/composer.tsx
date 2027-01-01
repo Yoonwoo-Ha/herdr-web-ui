@@ -15,7 +15,7 @@ import { onceWhole } from "./once-whole.ts";
 import { Kind } from "./kind.tsx";
 import { labelled } from "./labels-files.ts";
 import { freeIn, labelOf, labelsIn, NO_PICTURES, numberedBeside, type Pictures, samePictures, standing } from "./labels.ts";
-import { between, brokenBy, changeOf, follow, Steps, untouched } from "./labels-edit.ts";
+import { between, brokenBy, type Change, changeOf, follow, Steps, untouched } from "./labels-edit.ts";
 import { keep, kept, onKept } from "./kept.ts";
 import { later } from "./later.ts";
 import { type ModelControl, ModelPill, type Part } from "./model.tsx";
@@ -160,7 +160,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   // a path is no command, and `/btw` is Ovis's own
   const unknown = word?.from === 0 && menu.length === 0 && commands.length > 0 && /^\/[\p{L}\p{N}_:-]+$/u.test(word.typed) && !"/btw".startsWith(word.typed);
 
-  const composing = useRef(false);
+  const composing = useRef<symbol | null>(null);
   /** Takes the blank of `stir` out of the box, if it still stands there. */
   const settles = useRef<() => void>(undefined);
   /** What the box held, for the labels in it; where files that are still read were chosen; and the pictures of what a change is about to bring. */
@@ -188,19 +188,22 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   /** When the one button turned under a finger that may come down again, or was pressed to send. By what somebody does elsewhere in the box it does not: they look for it anew. */
   const mine = useRef(false), turned = useRef(-Infinity), came = useRef(-Infinity), pressed = useRef(-Infinity), byHand = (): void => { mine.current = true; turned.current = came.current = pressed.current = -Infinity; setTimeout(() => { mine.current = false; }); };
   const write = (text: string, files = drafts.of(draftKey).files, pictures = drafts.of(draftKey).pictures): void => { if (!making.current) { setMarked(null); setClosed(""); setRefused(null); if (model.trouble) model.look(null); } if (steps.current.now?.text !== text) steps.current.begin(text, standing(text, pictures)); drafts.write(draftKey, { text, files, pictures, to: !text.trim() ? undefined : draft.text.trim() ? draft.to : asked?.question.id }); };
+  const applyEdit = (text: string, pictures: Pictures, caret: number, change: Change): void => {
+    held.current = null;
+    last.current = caret;
+    for (const place of places.current) place.at = follow(place.at, change, text);
+    write(text, undefined, pictures);
+    setCaret(caret);
+  };
   /** What somebody, or `change`, did in the box. A label and its picture come and go together, and nothing of a label stays alone. */
   const edited = (how = ""): void => {
     const { value: text, selectionStart: caret } = box.current!, { text: before, pictures: had } = steps.current.now!, by = how === "historyUndo" ? -1 : how === "historyRedo" ? 1 : null, isDrop = how === "insertFromDrop", change = changeOf(before, text, caret, isDrop ? { from: caret, to: caret } : held.current), dropped = isDrop ? moving : NO_PICTURES, stay = untouched(before, had, change);
     // a number that is on both sides of it, and not of the same picture
     const differs = ({ n }: { n: number }): boolean => stay.get(n) !== dropped.get(n), collides = isDrop && (labelsIn(`${text.slice(0, change.from)}\0${text.slice(change.end)}`).some((label) => dropped.has(label.n) && differs(label)) || labelsIn(text.slice(change.from, change.end)).some((label) => stay.has(label.n) && differs(label)));
-    held.current = null;
     if (isDrop) moving = NO_PICTURES;
     const back = by && steps.current.go(text, by), pictures = back ?? standing(text, new Map([...collides ? [] : dropped, ...stay, ...brings.current]));
-    last.current = caret;
-    if (!back) steps.current.add(text, pictures);
-    for (const place of places.current) place.at = follow(place.at, change, text);
-    write(text, undefined, pictures);
-    setCaret(caret);
+    if (!back) steps.current.add(text, pictures, how, change, composing.current);
+    applyEdit(text, pictures, caret, change);
     if (collides && !putIn({ text: text.slice(change.from, change.end), pictures: dropped }, change.from, change.end)) replace(change.from, change.end, "");
     const broken = by === null ? brokenBy(before, had, change) : [];
     if (broken.length > 0) composed(() => { for (const [from, to] of broken) replace(from, to, ""); });
@@ -318,7 +321,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const composed = (then: () => void): void => {
     const field = box.current;
     if (!composing.current || !field) return then();
-    composing.current = false;
+    composing.current = null;
     field.blur();
     // in one go: emptied after the focus, Gboard takes the next word's first letters apart
     then();
@@ -512,6 +515,19 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     if (composes(event.nativeEvent)) {
       if ((sends || holds) && onceWhole(event.nativeEvent)) event.preventDefault();
       return;
+    }
+    // WebKit on macOS can undo a picture deletion and all the typing before it in one Command-Z.
+    if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "z" && !composing.current && navigator.vendor.startsWith("Apple")) {
+      const field = box.current!, next = field.value === steps.current.now?.text ? steps.current.pictureStep(event.shiftKey ? 1 : -1) : undefined;
+      if (next !== undefined) {
+        event.preventDefault();
+        if (next === null) return;
+        const change = changeOf(field.value, next.text, Math.max(0, field.selectionStart + next.text.length - field.value.length));
+        field.setRangeText(next.text.slice(change.from, change.end), change.from, change.to, "end");
+        byHand();
+        applyEdit(next.text, next.pictures, field.selectionStart, change);
+        return;
+      }
     }
     // held, a key does no more than its first press did: Enter that took a command from the list, or Escape that closed it
     if (event.repeat && (sends || holds || event.key === "Escape")) return event.preventDefault();
@@ -721,7 +737,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
         <textarea ref={box} rows={1} maxLength={MOST} placeholder={suggestion && empty && !asked ? suggestion : hint} aria-label={hint} className="block max-h-[40vh] min-h-11 w-full resize-none overflow-x-hidden bg-transparent px-4 pt-4 pb-1 text-[length:max(11px,var(--chat-size))]/normal text-strong outline-none [field-sizing:content] touch:px-3 touch:pt-3 touch:pb-0 touch:text-[length:max(16px,var(--chat-size))]"
           enterKeyHint={settings.enterSends ? "send" : "enter"} autoCapitalize="sentences" role="combobox" aria-expanded={menu.length > 0} aria-controls="commands"
           onChange={(event) => { byHand(); edited((event.nativeEvent as InputEvent).inputType); }} onSelect={onSelect} onKeyDown={onKeyDown} onDragStart={onDragStart} onCopy={onCopy} onCut={onCopy} onPaste={onPaste}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+          onCompositionStart={() => { composing.current = Symbol(); }} onCompositionEnd={() => { composing.current = null; }} />
         <div className="@container flex flex-none items-center gap-2 px-2.5 pt-1.5 pb-2 touch:gap-1 touch:px-1 touch:pt-1.5">
           <button type="button" {...use("composer_attach")} className="grid size-8.5 flex-none place-items-center rounded-full text-dim hover:bg-hover touch:size-11" aria-label={t.attach} disabled={asked !== undefined} onClick={() => picker.current!.click()}><Plus size={18} /></button>
           <input ref={picker} type="file" multiple hidden onChange={(event) => { attach(event.target.files ?? []); event.target.value = ""; }} />

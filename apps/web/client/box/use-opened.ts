@@ -26,7 +26,8 @@ export function useOpened(pc: PcView, pane: Pane, path: string | null, reads: nu
       reading = true;
       clearTimeout(timer);
       // whether it may be edited goes with the pane's folder, of which its tag says nothing
-      const { opened: before, named } = now.current, anew = last.current.folder !== pane.folder;
+      // The folder tag covers names only. An explicit refresh also asks for the current file sizes.
+      const { opened: before, named } = now.current, anew = last.current.folder !== pane.folder || (before?.kind === "folder" && last.current.reads !== reads);
       let answered = true;
       const found = await read(pc.address, pane.id, path, { signal, named, before, anew }).catch((error: unknown): Opened => {
         answered = false;
