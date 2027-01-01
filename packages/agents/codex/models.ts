@@ -1,6 +1,8 @@
+import { join, resolve } from "node:path";
 import { listedAs } from "../../wire/models.ts";
 import type { Runs } from "../../wire/v1.ts";
 import type { Press, Screen } from "../agent.ts";
+import { homedir, inHome } from "../homes.ts";
 import { askProgram, jsonOf, keptList, literal, type ModelChoice } from "../models.ts";
 import { joined, linesOf } from "../screen.ts";
 import { chosen, press, question } from "./screen.ts";
@@ -69,14 +71,22 @@ function choose(screen: Screen, model: string | undefined, effort: string | null
   return { press: key ? { at: next.at, key, last: true } : AWAY, opens: false };
 }
 
-export const models: ModelChoice = {
-  list: keptList(() => askProgram(["codex", "app-server"], [
+const lists = new Map<string, () => ReturnType<ModelChoice["list"]>>();
+const listFrom = (env: Record<string, string | undefined>): (() => ReturnType<ModelChoice["list"]>) => keptList(() => askProgram(["codex", "app-server"], [
     { id: 1, method: "initialize", params: { clientInfo: { name: "ovis", title: "Ovis", version: "0" }, capabilities: { experimentalApi: true } } },
     { method: "initialized" }, { id: 2, method: "model/list", params: { limit: 100 } },
   ].map((message) => `${JSON.stringify(message)}\n`).join(""), jsonOf((line) => line.id !== 2 ? undefined
     // a part of the list is none
     : line.result.nextCursor ? null : (line.result.data as any[]).filter(({ hidden }) => !hidden).map(({ id: entry, model: id = entry, displayName, supportedReasoningEfforts, defaultReasoningEffort }) =>
-      ({ id: id as string, name: (displayName || modelOf(id).name) as string, efforts: supportedReasoningEfforts.map(({ reasoningEffort }: any) => reasoningEffort) as string[], usual: (defaultReasoningEffort ?? null) as string | null }))))),
+      ({ id: id as string, name: (displayName || modelOf(id).name) as string, efforts: supportedReasoningEfforts.map(({ reasoningEffort }: any) => reasoningEffort) as string[], usual: (defaultReasoningEffort ?? null) as string | null }))), env));
+
+export const models: ModelChoice = {
+  async list(home) {
+    const usual = join(homedir(), ".codex"), ours = process.env["CODEX_HOME"] || undefined, at = resolve(home ?? ours ?? usual);
+    let read = lists.get(at);
+    if (!read) lists.set(at, read = listFrom(inHome({ at, given: ours && at === resolve(ours) ? ours : at === usual ? undefined : at }, "CODEX_HOME", /^(?:OPENAI|CODEX)_/)));
+    return read();
+  },
   change(to, runs, listed) {
     const { effort } = runs, model = "model" in to ? listed.find(({ id }) => id === to.model) : undefined;
     const now = listedAs(listed, runs);

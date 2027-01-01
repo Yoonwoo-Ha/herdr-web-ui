@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import type { Agent, Asked, Claim, Picture, Records } from "../agents/agent.ts";
 import { displayRecords, mainAgyRecord } from "../agents/agy/records.ts";
+import { homeOf } from "../agents/codex/records.ts";
 import { agentOf } from "../agents/index.ts";
 import { typedByCore } from "../agents/core-notes.ts";
 import { KNOWN } from "../agents/jsonl.ts";
@@ -391,6 +392,13 @@ export class Chats {
   async program(pane: string): Promise<string | undefined> {
     const [state, running] = await Promise.all([this.runtime.state(pane), this.runtime.running(pane)]);
     return programOf(state && agentOf(state.agent), running.processes[0]?.pid);
+  }
+
+  /** Where the Codex of this pane has its account, whose models it can change to. undefined where nobody can tell: Windows says of no process what it was given. */
+  async codexHome(pane: string): Promise<string | undefined> {
+    if (this.runtime.elsewhere || process.platform === "win32") return undefined;
+    const { chat, processes } = await this.find(pane, "", true);
+    return (await homeOf(processes, chat?.sure ? chat.record : undefined)).at;
   }
 
   /** What the pane's program runs now, as far as anything says it. */

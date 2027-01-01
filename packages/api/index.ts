@@ -520,7 +520,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   }
 
   async function models(pane: string, program: string | null): Promise<Response> {
-    const known = await runtime.state(pane).then((state) => state && agentOf(state.agent)?.models).catch(() => null), listed = await known?.list();
+    const agent = await runtime.state(pane).then((state) => state && agentOf(state.agent)).catch(() => null), known = agent?.models;
+    const listed = await known?.list(agent?.id === "codex" ? await chats.codexHome(pane) : undefined);
     // another one that came meanwhile has others
     if (await chats.program(pane).catch(() => undefined) !== program) return failure(409, "gone", "Another program runs there now");
     return known && listed?.length ? Response.json({ models: listed, ...known.keeps && { keeps: true } } satisfies Models)

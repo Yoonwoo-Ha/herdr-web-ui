@@ -4,8 +4,8 @@ import type { ModelChange, Models, Runs } from "../wire/v1.ts";
 
 /** The models an agent can change to while it rests, by words its own line takes. */
 export interface ModelChoice {
-  /** What the program itself offers. Nothing is said to a model for it. null where it did not say. */
-  list(): Promise<Models["models"] | null>;
+  /** What the program itself offers, to the account of `home` where there are several. Nothing is said to a model for it. null where it did not say. */
+  list(home?: string): Promise<Models["models"] | null>;
   /** Also keeps what is picked as its default for new sessions. */
   keeps?: true;
   /** The runtime knows nothing of it before its first turn, and calls it `unknown`. */
@@ -68,9 +68,9 @@ export async function runProgram([program, ...rest]: readonly string[], input: s
 }
 
 /** The first line that `read` answers to, of a program that is asked in the home folder, where nothing else is said. null where it did not start, or said nothing of the kind in time. */
-export async function askProgram<T>(argv: readonly string[], input: string, read: (line: string) => T | undefined | void): Promise<T | null> {
+export async function askProgram<T>(argv: readonly string[], input: string, read: (line: string) => T | undefined | void, env?: How["env"]): Promise<T | null> {
   let answer: T | undefined | void;
-  await runProgram(argv, input, (line) => (answer = read(line)) !== undefined, { open: true });
+  await runProgram(argv, input, (line) => (answer = read(line)) !== undefined, { open: true, ...env && { env } });
   return answer ?? null;
 }
 

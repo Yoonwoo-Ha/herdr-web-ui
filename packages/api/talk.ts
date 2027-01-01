@@ -689,7 +689,7 @@ export class Talk {
       if (!models) return { result: "refused", why: "no_agent" };
       // Pin the selection before asking for the list, which may take seconds.
       const into = to.conversation ?? (await this.#placeIn(pane).catch(() => undefined))?.conversation ?? null;
-      const listed = await models.list(), runs = listed && await this.chats.runs(pane);
+      const listed = await models.list(agent?.id === "codex" ? await this.chats.codexHome(pane) : undefined), runs = listed && await this.chats.runs(pane);
       // only what it lists itself
       if (!runs || !("model" in to ? listed.some(({ id }) => id === to.model) : effortsNow(listed, runs).includes(to.effort))) return { result: "refused", why: "failed" };
       const change = models.change(to, runs, listed), squeeze = (text: string | null): string => text?.replace(/\s+/g, "") ?? "";
