@@ -1,16 +1,6 @@
 {
   "limit": 1500,
-  "roles": [
-    "web",
-    "host",
-    "shared",
-    "hc",
-    "scripts",
-    "native",
-    "relay",
-    "pushRelay",
-    "telemetry"
-  ],
+  "roles": ["web", "host", "shared", "hc", "scripts", "native", "relay", "pushRelay", "telemetry"],
   "files": {
     "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 1908
   },
@@ -18,24 +8,20 @@
     "limit": 65536,
     "files": {
       "apps/host/agents/codex/codex.ts": 96765,
-      "apps/host/core/composer.ts": 89036,
+      "apps/host/core/composer.ts": 81002,
       "apps/host/core/pending.ts": 107047,
       "apps/host/core/status.ts": 76809,
-      "apps/host/dialogs/claude.ts": 98193,
+      "apps/host/dialogs/claude.ts": 97897,
       "apps/host/herdr-core/core-wire-answers.ts": 92197,
       "apps/host/index.ts": 82946,
-      "apps/host/panes/prompt-answer.ts": 89010,
-      "apps/host/panes/prompt-read.ts": 76307,
-      "apps/host/panes/session-history.ts": 74851,
-      "apps/host/services/machines/machines.ts": 83509,
+      "apps/host/panes/prompt-answer.ts": 82984,
+      "apps/host/panes/prompt-read.ts": 75678,
+      "apps/host/panes/session-history.ts": 72226,
       "apps/mobile/android/app/src/main/java/sh/ovis/app/MainActivity.java": 85788,
-      "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104957,
+      "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104807,
       "apps/web/bridge/lib/relay/transport.ts": 88175,
       "packages/mux/relay-mux-engine.ts": 73299,
-      "packages/protocol/protocol.ts": 75216,
-      "scripts/chat-size-regression.ts": 94415,
-      "scripts/check.ts": 83886,
-      "scripts/split-view-regression.ts": 74741
+      "scripts/check.ts": 83886
     }
   }
 }
