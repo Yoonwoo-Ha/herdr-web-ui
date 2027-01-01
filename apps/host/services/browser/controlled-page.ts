@@ -142,6 +142,8 @@ export interface ControlledPage extends PageWindow {
   isSaving(): boolean;
   /** the last thing that one of them did and no picture shows, until somebody has read it */
   note(): PageNote | undefined;
+  /** has that `note` stand there from now on */
+  tells(note: Omit<PageNote, "id">): void;
   /** Somebody has read that `note`. Without its name: a person goes on there, who has read what has stood for a while. */
   reads(note?: string): void;
   /** Somebody looks at it from now on, or for `ms` alone, or nobody does any more. Of one that is far away (`Browser.far`) pictures come for whoever looks, and for nobody else. */
@@ -1126,6 +1128,7 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
       gives: async (file, ...what) => await [...pages.values()].find((one) => one.file()?.id === file)?.gives(file, ...what) ?? false,
       isSaving: () => browser.downloads.saves(tab),
       note: () => notes.last(),
+      tells: (note) => notes.tells(note),
       reads: (note) => notes.reads(note),
       looked(is, ms) {
         if (!browser.far) return;

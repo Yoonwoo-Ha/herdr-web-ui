@@ -17,6 +17,7 @@ export const ja: Words = {
     saving: ({ name }) => `${name} を保存中…`, saved: ({ name, folder, pc }) => `${name} を ${pc} ${folder && `の ${folder} `}に保存しました`, unsaved: ({ name, pc }) => `${name} を ${pc} に保存できませんでした`,
     large: ({ name, most }) => `${name} は ${most / 2 ** 30} GB を超えるため保存しませんでした`, many: ({ most }) => `ページが一度に保存できるファイルは ${most} 件までです。続けて保存するには、ページでもう一度押してください`,
     windows: ({ most }) => `ページが開けるウィンドウは ${most} 個までです。さらに開くには、先に 1 つ閉じてください`, anew: ({ pc }) => `${pc} の Ovis ブラウザーを新しくしました。サインインしていたサイトには、もう一度サインインしてください`,
+    reopened: () => "Ovis が再起動したため、ページを開き直しました。入力中の内容は消えました",
     near: () => "ウィンドウを 1 つ閉じました。自分の Chrome で Ovis の画面は開きません", warned: ({ pc }) => `${pc} の Chrome が警告したサイトのため、ウィンドウを 1 つ閉じました。必要な場合は、その Chrome で直接開いてください`,
   },
   act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {

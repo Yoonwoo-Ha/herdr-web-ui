@@ -272,7 +272,7 @@ class Follow {
     const { control, seq } = state;
     if (!control) return over(`is under nobody's control any more: Ovis was restarted, or its browser ended.\nNext: start a new control (browser.control) if the task still needs the page. It opens anew, and what was typed there is gone.`);
     if (control.holder === "person") return { kind: "runs", told: null, held: true, seq, where: "(the person has it)" };
-    return over("is yours again.\nNext: read it (browser.read) before you act: the person has used it meanwhile.");
+    return over("is yours again.\nNext: read it (browser.read) before you act: the person has used it meanwhile. If your control is over (browser_control_ended), start one again: it goes on in that page.");
   }
 
   private async look(client: OvisClient, task: NativeTask | undefined, id: string, told: Told | null, roster: Awaited<ReturnType<OvisClient["sessions"]["list"]>>): Promise<Seen> {

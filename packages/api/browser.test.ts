@@ -51,7 +51,7 @@ function host(first: Partial<Beside> | null = {}) {
 }
 
 /** A window that shows it. */
-function open(browsers: Browsers, viewer: string, { width = 700, height = 800, sharpness = 2, ...more }: Partial<Room> & { watches?: "1"; may?: boolean; pane?: string } = {}) {
+function open(browsers: Browsers, viewer: string, { width = 700, height = 800, sharpness = 2, ...more }: Partial<Room> & { watches?: "1"; hidden?: "1"; may?: boolean; pane?: string } = {}) {
   const words: BrowserWord[] = [], pictures: Uint8Array[] = [], closed: (number | undefined)[] = [];
   const { may = true, pane = "p", ...asked } = more, query = new URLSearchParams({ viewer, width: `${width}`, height: `${height}`, sharpness: `${sharpness}`, ...asked });
   const wired = browsers.connect(pane, query, may);
@@ -616,4 +616,23 @@ it("tells whoever uses the page what its agent does there, each thing once, and 
   expect(said(one).at(-1)).toEqual({ type: "acts", acts: [anew] });
   await is({ id: "two", acts: [] });
   expect(said(one).at(-1)).toEqual({ type: "acts", acts: [] });
+});
+
+it("says beside which panes somebody sees the page, or would, and tells them that it could not be opened again", async () => {
+  let panes: () => ReadonlyMap<string, (why: { type: "failed"; why: "browser"; name?: string }) => void> = () => new Map();
+  const pages: Pages = { of: () => null, listen: () => {}, size: async () => {}, does: async () => undefined, left: () => [], gives: async () => false, shows: (given) => { panes = given as typeof panes; } };
+  const browsers = new Browsers(pages, async (path) => ({ path })), seen = (): string[] => [...panes().keys()];
+  // one that may only watch is shown nothing, and a tab behind another one is seen by nobody
+  open(browsers, "watches", { pane: "watched", watches: "1" });
+  open(browsers, "may not", { pane: "watched", may: false });
+  const behind = open(browsers, "behind", { hidden: "1" });
+  expect(seen()).toEqual([]);
+  behind.says({ type: "visibility", hidden: false });
+  expect(seen()).toEqual(["p"]);
+  const other = open(browsers, "other");
+  panes().get("p")!({ type: "failed", why: "browser", name: "Chrome" });
+  for (const one of [behind, other]) expect(one.words.at(-1)).toEqual({ type: "failed", why: "browser", name: "Chrome" });
+  behind.says({ type: "visibility", hidden: true });
+  other.wired.close();
+  expect(seen()).toEqual([]);
 });

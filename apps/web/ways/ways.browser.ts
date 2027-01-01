@@ -1179,6 +1179,35 @@ export const BROWSER_WAYS: Ways = {
     await gone(page.getByRole("link", { name: "Show it" }));
   } },
 
+  "a web page beside a chat: once Ovis was started again it comes back into the box that stayed, whoever had it, and says so until somebody has read that (#9007)": { ...PC, async walk({ page, pc, open }) {
+    const boxes = page.locator("[data-box]"), said = page.getByText("Reopened after Ovis restarted. What was typed here is gone");
+    for (const taken of [false, true]) {
+      const browser = await atWork(page, pc);
+      browser.put({ taken, note: undefined });
+      await open(PLACE);
+      await see(picture(page));
+      equal(await said.count(), 0);
+      // the server is another one: it has the same panes, and no agent drives a page there
+      pc.off = true;
+      pc.cut();
+      await see(page.locator("section.box").getByText("Connection lost. Coming back…"));
+      browser.page = null;
+      browser.draw(null);
+      browser.put({ url: SITE, title: "Apply for the job", taken, note: { id: "1", kind: "reopened" } });
+      pc.change("pay", { page: undefined });
+      pc.off = false;
+      await see(said);
+      equal(await boxes.count(), 1);
+      equal(await page.getByText("No page is open here yet").count(), 0);
+      browser.draw(await shot(page, { width: 600, height: 800 }));
+      await see(picture(page));
+      await see(button(page, taken ? "Hand it to Claude Code" : "Use it"));
+      await said.locator("..").getByRole("button", { name: "Dismiss", exact: true }).click();
+      await gone(said);
+      deepEqual(browser.did.at(-1), { type: "read", note: "1" });
+    }
+  } },
+
   "a web page beside a chat: one that a person has stays with what they send there, as another agent begins to use one": { ...PC, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc), did = news(browser), boxes = page.locator("[data-box]"), uploads = page.getByText("Uploading… 0 %"), { promise, resolve } = Promise.withResolvers<boolean>();
     const other = pc.browser("export"), url = "https://docs.example.com/";

@@ -295,7 +295,7 @@ describe("ovis sdk follow", () => {
       const { code, out, next } = await follow(PAGE);
       expect([code, next]).toEqual([0, []]);
       expect(state.clock).toBeLessThan(60 * 60_000 + 1_000);
-      expect(out).toBe(`Page ${PAGE} is yours again.\nNext: read it (browser.read) before you act: the person has used it meanwhile.\n\nNone of them is left to wait for.\n`);
+      expect(out).toBe(`Page ${PAGE} is yours again.\nNext: read it (browser.read) before you act: the person has used it meanwhile. If your control is over (browser_control_ended), start one again: it goes on in that page.\n\nNone of them is left to wait for.\n`);
       // two for each time that the host lets the read go: the one that waits, and the one after it
       expect(state.looks).toBeLessThanOrEqual(2 * Math.ceil(60 * 60_000 / CONTROL_WAIT_MS) + 2);
       // no task is asked for where there is none

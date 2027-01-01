@@ -21,6 +21,7 @@ const WHY: Partial<Record<PanelRefusal, Extract<Answer, { type: "failed" }>["why
 };
 const whyOf = (error: unknown): Extract<Answer, { type: "failed" }>["why"] => error instanceof BrowserPanelRefused ? WHY[error.code] ?? "failed"
   : isKept(error) ? "near" : "failed";
+const failedBy = (error: unknown): Extract<Answer, { type: "failed" }> => ({ type: "failed", why: whyOf(error), ...error instanceof Error && error.cause instanceof NotStarted && { name: error.cause.browser } });
 /** A mouse's buttons, as a browser numbers them; the bits of those that are down go by the second list. */
 const BUTTONS = ["left", "middle", "right", "back", "forward"], DOWN = ["left", "right", "middle", "back", "forward"];
 const SHIFT = 8, COMMAND = 4, MODIFIERS = { alt: 1, ctrl: 2, shift: SHIFT };
@@ -266,6 +267,10 @@ export function nextPages(controls: BrowserControls): Pages {
       changed = hear;
       controls.listen(hear);
     },
+    shows(panes) {
+      // told as the failed press of an address is
+      controls.shows(() => new Map([...panes()].map(([pane, fails]) => [pane, (error: unknown) => { fails(failedBy(error)); }])));
+    },
     looked: (pages, congested) => controls.looked(pages, congested),
     size(page, room) {
       const front = controls.takenBy(page)?.front();
@@ -275,6 +280,6 @@ export function nextPages(controls: BrowserControls): Pages {
       return controls.resize(page, room);
     },
     gives: async (pane, ...what) => await controls.takenBy(controls.beside(pane)?.id ?? "")?.gives(...what) ?? false,
-    does: (...what) => done(...what).catch((error: unknown) => ({ type: "failed", why: controls.beside(what[0])?.own?.away ? "chrome" : whyOf(error), ...error instanceof Error && error.cause instanceof NotStarted && { name: error.cause.browser } })),
+    does: (...what) => done(...what).catch((error: unknown) => ({ ...failedBy(error), ...controls.beside(what[0])?.own?.away && { why: "chrome" } })),
   };
 }

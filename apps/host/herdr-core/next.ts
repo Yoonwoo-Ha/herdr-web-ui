@@ -51,7 +51,7 @@ export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]
 /** The pages beside the panes, where these are told by other ids than the runtime has. */
 export const pagesAs = (pages: NonNullable<Host["pages"]>, runtime: Pick<Runtime, "own" | "told">): NonNullable<Host["pages"]> => {
   const own = (pane: string): string => runtime.own?.(pane) ?? pane;
-  return { ...pages, of: (pane) => pages.of(own(pane)), ended: (pane) => pages.ended?.(own(pane)), does: (pane, ...what) => pages.does(own(pane), ...what), gives: (pane, ...what) => pages.gives(own(pane), ...what), left: () => pages.left().map((page) => ({ ...page, pane: runtime.told?.(page.pane) ?? page.pane })) };
+  return { ...pages, of: (pane) => pages.of(own(pane)), ...pages.tabs && { tabs: (pane) => pages.tabs!(own(pane)) }, ended: (pane) => pages.ended?.(own(pane)), shows: (panes) => pages.shows?.(() => new Map([...panes()].map(([pane, fails]) => [own(pane), fails]))), does: (pane, ...what) => pages.does(own(pane), ...what), gives: (pane, ...what) => pages.gives(own(pane), ...what), left: () => pages.left().map((page) => ({ ...page, pane: runtime.told?.(page.pane) ?? page.pane })) };
 };
 
 /** The Chromes of the person's own, and whom they let into one, likewise. */

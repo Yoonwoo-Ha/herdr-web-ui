@@ -570,9 +570,10 @@ const side = z.coerce.number().check(z.int(), z.gte(1), z.lte(4_000)), sharpness
  *   width, height, sharpness  the room it has. The page gets that of the window which was opened last, or used last. Any
  *             other one shows all of it all the same, smaller or larger. With no window left the agent has 1280 by 800.
  *             All three are left out by who only looks on, as a phone: it is told and shown all, and the page keeps the size it has
+ *   hidden    nobody sees it yet, as it is behind another tab: a page that Ovis is to open again (`reopened`) waits for `visibility`
  *   watches   whoever looks may do no more than that, though the PC may that passes it on
  */
-export const BrowserQuery = z.object({ viewer: id, width: z.optional(side), height: z.optional(side), sharpness: z.optional(sharpness), watches: z.optional(z.literal("1")) })
+export const BrowserQuery = z.object({ viewer: id, width: z.optional(side), height: z.optional(side), sharpness: z.optional(sharpness), watches: z.optional(z.literal("1")), hidden: z.optional(z.literal("1")) })
   .check(z.refine(({ width, height, sharpness }) => new Set([width, height, sharpness].map((one) => one === undefined)).size === 1));
 export type BrowserQuery = z.input<typeof BrowserQuery>;
 
@@ -606,7 +607,8 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           the PC, under a name beside its own where there was one (no `folder`: where the person's own Chrome puts its files, on its
  *           computer); or has not: it was `unsaved`, or too `large`, or too `many` were begun at once. Or it was refused another of
  *           its `windows`. `most`: so many bytes, files or windows it may. `anew`: the browser has a new profile on the PC, and
- *           whoever was signed in to a site there signs in once more.
+ *           whoever was signed in to a site there signs in once more. `reopened`: Ovis was started again on the PC and has opened the
+ *           page anew where it was, without what was written there.
  *           It stays until somebody has `read` it, or goes on in the page some time after, and is told whoever has that
  *           `chrome`: it is in the person's own Chrome, on the computer of that name, with what they are signed in to there; `away` while that does not answer
  *           `ended`, beside a `page` that is null: why the last one is over that was in that Chrome, where nobody has ended it here
@@ -643,7 +645,7 @@ const PagePick = z.object({
   options: z.optional(z.array(z.object({ label: z.string(), group: z.optional(z.string()), off: z.optional(z.literal(true)) }))), more: z.optional(z.int()),
 });
 const PageFile = z.object({ id, from: z.string(), takes: z.optional(z.string()), many: z.optional(z.literal(true)), folder: z.optional(z.literal(true)) });
-const PageNote = z.object({ id, kind: word(["saving", "saved", "unsaved", "large", "many", "windows", "anew", "near", "warned"], undefined), name: z.optional(z.string()), folder: z.optional(z.string()), most: z.optional(z.number()) });
+const PageNote = z.object({ id, kind: word(["saving", "saved", "unsaved", "large", "many", "windows", "anew", "reopened", "near", "warned"], undefined), name: z.optional(z.string()), folder: z.optional(z.string()), most: z.optional(z.number()) });
 const Box = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
 export const PageAct = z.object({
   n: z.int(), at: z.number(), kind: word(["read", "screenshot", "click", "hover", "select", "type", "press", "scroll", "navigate", "close-window", "answer-dialog", "give-files"], undefined),

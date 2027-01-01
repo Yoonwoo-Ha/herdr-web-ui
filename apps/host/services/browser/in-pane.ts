@@ -13,6 +13,8 @@ export interface InPane {
   conversation: string | null;
   /** The same as the roster names it: this server's own look (browser-control.ts) may have another name for it. */
   named: string | null;
+  /** the herdr that it was in: another one may give its terminal ID to another pane */
+  lifetime?: string | undefined;
   /** whether the kept roster has shown this pane, or one read for it no longer does (`asksAnew`): until then the kept one may be behind, and proves nothing */
   rosterSeen: boolean;
 }

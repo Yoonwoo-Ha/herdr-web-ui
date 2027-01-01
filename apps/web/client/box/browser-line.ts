@@ -168,7 +168,7 @@ export class BrowserLine {
     clearTimeout(this.#retry);
     const before = this.#socket, room = this.#told = this.#room;
     this.#over();
-    const socket = this.#socket = openSocket(`${this.url}?${new URLSearchParams({ viewer: this.#viewer, ...room && { width: String(room.width), height: String(room.height), sharpness: String(room.sharpness) } } satisfies BrowserQuery)}`);
+    const socket = this.#socket = openSocket(`${this.url}?${new URLSearchParams({ viewer: this.#viewer, ...document.hidden && { hidden: "1" }, ...room && { width: String(room.width), height: String(room.height), sharpness: String(room.sharpness) } } satisfies BrowserQuery)}`);
     socket.binaryType = "arraybuffer";
     // the new one takes its place there, and the page keeps its size meanwhile
     before?.close();
