@@ -145,6 +145,20 @@ const NAMES = ["background", "foreground", "cursor", "selectionBackground", "bla
   "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
 /** The themes of themes.css as a terminal has them, in the order of NAMES. A dark one keeps the engine's own sixteen colours, a light one needs some that can be read on it. */
 const COLORS: Readonly<Record<string, string>> = {
+  "black dark": "#000000 #c0caf5 #c0caf5 #2d3650",
+  "gruvbox dark": "#282828 #ebdbb2 #ebdbb2 #4b3f27",
+  "gruvbox-light light": "#fbf1c7 #3c3836 #3c3836 #ebdbb2 #3c3836 #9d0006 #676200 #8e5100 #076678 #8f3f71 #316b48 #504945 #504945 #9d0006 #676200 #8e5100 #076678 #8f3f71 #316b48 #3c3836",
+  "one-dark dark": "#282c34 #abb2bf #abb2bf #334659",
+  "one-light light": "#fafafa #383a42 #383a42 #cddbf8 #383a42 #a51110 #287c2a #995f00 #2f64dd #a626a4 #0072a9 #686b77 #686b77 #a51110 #287c2a #995f00 #2f64dd #a626a4 #0072a9 #383a42",
+  "solarized dark": "#002b36 #93a1a1 #93a1a1 #083e55",
+  "solarized-light light": "#fdf6e3 #657b83 #657b83 #c9dcdf #556a72 #b60006 #5d6e00 #8a5f00 #006baf #c12073 #00746d #5a6a6c #586e75 #b60006 #5d6e00 #8a5f00 #006baf #c12073 #00746d #556a72",
+  "kanagawa dark": "#1f1f28 #dcd7ba #dcd7ba #32384b",
+  "kanagawa-lotus light": "#f2ecbc #545464 #545464 #dcd5ac #545464 #95002b #4a6228 #625b2a #4d699b #624c83 #216276 #43436c #43436c #95002b #4a6228 #625b2a #4d699b #624c83 #216276 #545464",
+  "rose-pine dark": "#191724 #e0def4 #e0def4 #3b344b",
+  "rose-pine-dawn light": "#faf4ed #464261 #464261 #f2e9e1 #464261 #873a52 #286983 #9e5600 #286983 #755f8d #33717c #605b78 #605b78 #873a52 #286983 #9e5600 #286983 #755f8d #33717c #464261",
+  "dracula dark": "#282a36 #f8f8f2 #f8f8f2 #463f5d",
+  "nord dark": "#2e3440 #eceff4 #eceff4 #40505d",
+  "vesper dark": "#101010 #ffffff #ffffff #232323",
   "codex dark": "#15171b #e3e7ee #7bb4ff #2a4365",
   "codex light": "#fbfcfd #1d2229 #2f6feb #cddffb #24292f #b82e38 #257044 #8a5700 #225cc0 #7c40b2 #116c76 #555f6e #555f6e #c8343f #2b7c4d #966000 #2868d8 #8b4bc4 #147883 #0f1318",
   "amber dark": "#181613 #d8d0c3 #f0a830 #4a3d26",

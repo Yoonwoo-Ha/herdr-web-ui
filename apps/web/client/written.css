@@ -140,3 +140,36 @@
 .says th { background: var(--well); color: var(--strong); font-weight: 600; }
 .says img { max-width: 100%; max-height: 60vh; }
 .katex-mathml { -webkit-user-select: none; user-select: none; }
+
+/* Only assistant prose and its preview. Links and fenced code retain their own colours. */
+[data-markdown-style="plain"] .reply-prose li::marker { color: currentColor; }
+[data-markdown-style="editorial"] .reply-prose ul > li::marker { color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+:is([data-markdown-style="editorial"], [data-markdown-style="tinted"]) .reply-prose blockquote {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border-left-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+}
+[data-markdown-style="tinted"] .reply-prose {
+  --heading: color-mix(in srgb, var(--s-function) 42%, var(--strong));
+  --subheading: color-mix(in srgb, var(--s-type) 38%, var(--strong));
+  --detail: color-mix(in srgb, var(--s-meta) 36%, var(--strong));
+  --inline: color-mix(in srgb, var(--s-keyword) 36%, var(--strong));
+}
+[data-markdown-style="colorful"] .reply-prose {
+  --heading: color-mix(in srgb, var(--s-function) 70%, var(--strong));
+  --subheading: color-mix(in srgb, var(--s-type) 70%, var(--strong));
+  --detail: color-mix(in srgb, var(--s-meta) 70%, var(--strong));
+  --inline: color-mix(in srgb, var(--s-keyword) 70%, var(--strong));
+}
+:is([data-markdown-style="tinted"], [data-markdown-style="colorful"]) .reply-prose {
+  & :is(h3, h4) { color: var(--heading); }
+  & :is(h5, th) { color: var(--subheading); }
+  & h6 { color: var(--detail); }
+  & li::marker { color: var(--heading); }
+  & :not(pre, a) > code:not(a *) { color: var(--inline); }
+  & :is(h3, h4, h5, h6, a) :is(strong, em, code) { color: inherit; }
+}
+[data-markdown-style="colorful"] .reply-prose {
+  & strong { color: color-mix(in srgb, var(--s-variable) 70%, var(--strong)); }
+  & em { color: var(--detail); }
+  & blockquote { border-left-color: var(--subheading); }
+}

@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../wire/context.ts";
 import { PAGE_HOST, pageHeaders } from "../wire/page.ts";
 import { Find, type Found, type Lined, Lines } from "../wire/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Awake, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Awake, type Begun, type Branches, Change, type Changed, type Changes, ChatKey, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
 import { carried } from "./carried.ts";
 import { branches, changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd, refusesEnd, UNREAD } from "./closing.ts";
@@ -203,7 +203,7 @@ const ASKED_MS = 1_000;
 /** So many changes of the tabs are known by their numbers. */
 const MOST_ANSWERS = 1_000;
 const GIVEN_UP = "given up";
-const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|handed|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
+const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop|key|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|handed|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
 
 /**
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
@@ -254,6 +254,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     allows: (pane, body, access) => { const given = AllowsChange.safeParse(body); return given.success ? talk.allow(pane, given.data, access) : null; },
     conversation: (pane, body, access) => { const given = ConversationChange.safeParse(body); return given.success ? talk.converse(pane, given.data, access) : null; },
     stop: (pane, body, access, request) => { const given = Stop.safeParse(body); return given.success ? talk.stop(pane, given.data, access, spoken(pane, delivered(counts, request, ["composer_stop"]))) : null; },
+    key: (pane, body, access) => { const given = ChatKey.safeParse(body); return given.success ? talk.key(pane, given.data, access) : null; },
     now: (pane, body, access) => { const given = Now.safeParse(body); return given.success ? talk.now(pane, given.data, access) : null; },
     later: (pane, body, access, _request, owner) => { const given = Wish.safeParse(body); return given.success ? later.wish(pane, given.data, owner, access) : null; },
   };
@@ -801,6 +802,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       }
       const refused = use("POST");
       if (refused) return refused;
+      if (what === "key" && (!types || isCollie(pane))) return failure(403, "read_only", "This terminal cannot take keys");
       if (what === "files") {
         return whileMay(until, async (access) => {
           const path = await keeps(pane, searchParams.get("name") ?? "", request.body, access).catch(() => undefined);

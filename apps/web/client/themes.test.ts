@@ -21,7 +21,7 @@ function places(colours: Map<string, string>, isLight: boolean): [place: string,
 }
 
 it("tells code from every ground it stands on by its own ground alone, and its words from that one, in every theme", () => {
-  expect(themes).toHaveLength(10);
+  expect(themes).toHaveLength(24);
   const hard = themes.flatMap(({ of, isLight, colours }) => places(colours, isLight).flatMap(([place, ground, code]) => {
     const least = place.endsWith("-soft") ? 4.4 : 4.5, words = [...colours].filter(([name, colour]) => /^(?:s-.*|text|dim)$/.test(name) && apart(code, parts(colour)) < least).map(([name]) => name);
     const changed = ["done-soft", "blocked-soft"].filter((line) => place === "page" && apart(over(colours.get(line)!, code), parts(colours.get("text")!)) < 4.5);

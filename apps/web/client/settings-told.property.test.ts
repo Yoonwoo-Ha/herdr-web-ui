@@ -32,6 +32,13 @@ it("tells of a choice the word that the list has for it, and of any other only t
   });
 });
 
+it("reports the chosen behaviour of restored options without local font names or addresses", () => {
+  expect(keeps({ webLinks: "tab", sidebarBackgroundWorkspaces: true, markdownStyle: "colorful", chatFontFamily: "my local font" }, {
+    "ovis:working-style": "minimal", "ovis:fold-helpers": true, "ovis:fold-work": false, "ovis:fold-updates": true,
+  })).toEqual({ webLinks: "tab", sidebarBackgroundWorkspaces: null, workingStyle: "minimal", foldHelpers: null, foldWork: "off", chatFontFamily: null });
+  expect(keeps({}, { "ovis:fold-work": true, "ovis:fold-updates": false })).toEqual({ foldWork: "commands" });
+});
+
 it("lets out no more than the names and the words of the list, whatever a device has kept", () => {
   keeps({});
   const keys = [...asked].filter((key) => key !== "ovis:settings"), value = fc.oneof(fc.boolean(), fc.integer({ min: -5, max: 40 }), fc.constantFrom<unknown>("on", "off", "compact", "line", "wrap", "original", "state", "name", "lean", null, "", [], {}), fc.string({ minLength: 1 }), fc.array(fc.string(), { maxLength: 3 }), fc.dictionary(fc.string(), fc.oneof(fc.string(), fc.boolean()), { maxKeys: 3 }));

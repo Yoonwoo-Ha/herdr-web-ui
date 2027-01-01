@@ -23,7 +23,7 @@ it("puts words on a ground where they can be read: on the one that is wanted, an
 const FILLS = { taskTextColor: ["taskBkgColor", "activeTaskBkgColor", "critBkgColor", "doneTaskBkgColor"], pieSectionTextColor: Array.from({ length: 12 }, (_, i) => `pie${i + 1}`), scaleLabelColor: Array.from({ length: 12 }, (_, i) => `cScale${i}`), gitBranchLabel0: Array.from({ length: 8 }, (_, i) => `git${i}`), sequenceNumberColor: ["signalColor"] };
 
 it("gives the parts of a chart colours on which its words are read, whatever theme somebody has (#7364)", () => {
-  expect(OURS).toHaveLength(10);
+  expect(OURS).toHaveLength(24);
   fc.assert(fc.property(theme, ({ dark, of }) => {
     const named = coloursOf(of, dark) as Record<string, string>;
     expect(Object.entries(FILLS).flatMap(([words, fills]) => fills.filter((fill) => !(apart(named[words]!, named[fill]!) >= 4.5)))).toEqual([]);

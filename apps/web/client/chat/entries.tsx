@@ -21,7 +21,7 @@ import { didOf, HELPS, isNoted, kindOf, LISTS, ownName, pathsOf, serverOf, workO
 import { FileName } from "./file-name.tsx";
 import { BoxAddress } from "./linked.tsx";
 import { Labels, Markdown, Own, PictureAddress, Words } from "./markdown.tsx";
-import { Billowing } from "./billowing.tsx";
+import { WorkingMark } from "./billowing.tsx";
 import { Folded, NoteRow, Tries } from "./notes.tsx";
 import { Answer, keepLast, useOpened } from "./left-open.ts";
 import { sharedEnds } from "./paths.ts";
@@ -39,10 +39,10 @@ export type Live = { status: "working" | "blocked" | "cut"; since: number | unde
 const LINE = "flex min-h-6 w-full items-center gap-2 rounded-md px-1 text-left text-sm text-dim touch:min-h-11";
 
 /** One row of the chat. It is drawn again only when something in it changed, however long the chat is. */
-export const RowView = memo((given: RowProps) => <Held of={given.row} instead={(again) => <RowBroke {...given} again={again} />}><RowIn {...given} /></Held>, (a, b) => a.reader === b.reader && a.act === b.act && a.live?.status === b.live?.status && a.live?.since === b.live?.since && a.live?.says === b.live?.says && a.agent === b.agent && a.within === b.within && a.onFold === b.onFold && same(a.row, b.row));
+export const RowView = memo((given: RowProps) => <Held of={given.row} instead={(again) => <RowBroke {...given} again={again} />}><RowIn {...given} /></Held>, (a, b) => a.reader === b.reader && a.act === b.act && a.live?.status === b.live?.status && a.live?.since === b.live?.since && a.live?.says === b.live?.says && a.agent === b.agent && a.steps === b.steps && a.onFold === b.onFold && same(a.row, b.row));
 
-/** `agent`: what somebody calls the one that is talked with. `within`: somebody has opened the turn that it belongs to, so its steps are there at once. `onFold` opens the turn that a line stands for, or closes it. */
-interface RowProps { row: Row | TurnRow; live?: Live; agent?: string | undefined; reader: Reader; act: Acts; within?: boolean; onFold?: (turn: TurnRow) => void }
+/** `agent`: what somebody calls the one that is talked with. `steps`: an open turn already has a heading, while always-visible steps need their own live status. `onFold` opens the turn that a line stands for, or closes it. */
+interface RowProps { row: Row | TurnRow; live?: Live; agent?: string | undefined; reader: Reader; act: Acts; steps?: "turn" | "all" | undefined; onFold?: (turn: TurnRow) => void }
 /** One that cannot be drawn takes no other with it, and its words are there as they were written. */
 function RowBroke({ row, act, again }: RowProps & { again: () => void }) {
   const text = (row.kind === "entry" || row.kind === "queued") && "text" in row.entry ? row.entry.text : row.kind === "sent" && row.sent.what.kind === "message" ? row.sent.what.text : "";
@@ -50,9 +50,9 @@ function RowBroke({ row, act, again }: RowProps & { again: () => void }) {
   const own = row.kind === "sent" && row.sent.what.kind === "message";
   return <><p className="text-sm text-dim">{broken.part} {!own && <button type="button" {...use("trouble_again")} className="min-h-11 px-2 font-medium text-accent" onClick={again}>{t.tryAgain}</button>}</p>{text && <p className="text-chat break-words whitespace-pre-wrap">{text}</p>}{own && <Went sent={row.sent} act={act} slow behind={row.behind} held={row.held} silent={row.silent} n={row.waits?.n} />}</>;
 }
-function RowIn({ row, live = null, agent = "", reader, act, within = false, onFold }: RowProps) {
+function RowIn({ row, live = null, agent = "", reader, act, steps, onFold }: RowProps) {
   if (row.kind === "turn") return <TurnLine turn={row} reader={reader} onFold={onFold!} />;
-  if (row.kind === "work") return <WorkRow work={row} live={live} reader={reader} within={within} />;
+  if (row.kind === "work") return <WorkRow work={row} live={live} reader={reader} mode={steps} />;
   if (row.kind === "foot") return <Foot text={row.text} at={row.at} />;
   if (row.kind === "unread") return <Unread row={row} agent={agent} act={act} />;
   if (row.kind === "queued") return <Mine entry={row.entry} reader={reader} unread />;
@@ -60,7 +60,7 @@ function RowIn({ row, live = null, agent = "", reader, act, within = false, onFo
   const { entry } = row;
   switch (entry.type) {
     case "user": return <Mine entry={entry} reader={reader} />;
-    case "text": return <>{entry.text !== "" && <div className="says"><Markdown text={entry.text} /></div>}<Pictures of={entry} reader={reader} /></>;
+    case "text": return <>{entry.text !== "" && <div className="says reply-prose"><Markdown text={entry.text} /></div>}<Pictures of={entry} reader={reader} /></>;
     case "note": return row.tries ? <Tries of={row.tries} /> : <NoteRow note={entry} />;
     // where they do not fit beside it, the files stand below what is said of all of them
     case "files": return <div className={`${LINE} flex-wrap gap-y-0 text-xs`}><FileDiff size={13} className="flex-none" /><b className="flex-none font-semibold text-strong">{t.filesChanged(entry.changed.length)}</b>{entry.changed.length > 1 && <Sum of={entry.lines} />}<Files names={entry.changed} of={entry} open /></div>;
@@ -193,13 +193,13 @@ function Given({ words, tool, shared = "" }: { words: string; tool: Tool; shared
 export const Elapsed = ({ since }: { since: number }) => <span className="flex-none tabular-nums">· {spent(useNow(1000) - since)}</span>;
 
 /** In the place of its sign while a tool runs, which may be for minutes: a turn in eight steps. */
-const Turning = () => <i className="flex-none animate-[spin_1.6s_steps(8)_infinite] text-working" aria-hidden><LoaderCircle size={13} /></i>;
+const Turning = () => <i className="work-turning flex-none animate-[spin_1.6s_steps(8)_infinite] text-working" aria-hidden><LoaderCircle size={13} /></i>;
 
 /** The one line that says that the agent works, and at what: at its `tool`, or at what it `says`. */
 export function Working({ since, says, tool, counts }: { since: number | undefined; says: string | undefined; tool?: Tool | undefined; counts?: string }) {
   const step = tool && !says && told(tool, true);
   return <>
-    <Billowing /><b className="shines flex-none font-medium text-text">{says ?? t.workingNow}</b>
+    <WorkingMark /><b className="working-label shines flex-none font-medium text-text">{says ?? t.workingNow}</b>
     {step && <span className="flex min-w-0 items-center gap-1.5 text-xs text-text">· {tool.ok === null ? <Turning /> : <step.icon size={13} className={`flex-none ${step.tint}`} />}<Given words={step.words} tool={tool} /></span>}
     {since !== undefined && <Elapsed since={since} />}
     {counts && <span className="truncate max-wide:hidden">· {counts}</span>}
@@ -255,12 +255,12 @@ function TurnLine({ turn: { id, way, took, open }, turn, reader, onFold }: { tur
   );
 }
 
-function WorkRow({ work, live, reader, within }: { work: Work; live: Live; reader: Reader; within: boolean }) {
+function WorkRow({ work, live, reader, mode }: { work: Work; live: Live; reader: Reader; mode: RowProps["steps"] }) {
   const [open, setOpen] = useOpened("work");
   const tools = work.entries.filter((entry): entry is Tool => entry.type === "tool"), failed = tools.filter(({ ok }) => ok === false).length;
   // of a single step one sees at once what it is, and by one press what it was given and answered
   const lone = tools.length === 1 ? tools[0] : undefined, step = lone && told(lone, false), isBare = lone !== undefined && work.entries.length === 1;
-  const shared = useMemo(() => open || within ? sharedEnds(tools.flatMap(pathsOf), true) : "", [open, within, work.entries]), what = tools.length > 0 ? counted(tools) : [t.thought];
+  const shared = useMemo(() => open || mode ? sharedEnds(tools.flatMap(pathsOf), true) : "", [open, mode, work.entries]), what = tools.length > 0 ? counted(tools) : [t.thought];
   const took = live ? "" : [work.took !== null && work.took >= 500 && spent(work.took), work.turn !== undefined && t.inAll(spent(work.turn), work.took === null)].filter(Boolean).join(" ");
   const state = live && (live.says ?? t.needsYou), ends = [failed > 0 && (lone ? t.failedTool : t.failedOnes(failed)), took].filter(Boolean), apart = (live?.status === "working" || step) && ends.length > 0 && <span className="flex-none">{ends.map((end) => `· ${end}`).join(" ")}</span>;
   const line = live?.status === "working" ? <Working since={live.since} says={live.says} tool={tools.findLast(({ ok }) => ok === null) ?? tools.at(-1)} counts={tools.length > 1 ? what.join(" · ") : ""} />
@@ -271,7 +271,7 @@ function WorkRow({ work, live, reader, within }: { work: Work; live: Live; reade
   // beside a note alone stands what it thought before, and that is opened by a card of steps
   const home = useContext(CollieHome), isThought = tools.length < work.entries.length && tools.every((tool) => isNoted(tool, home ?? ""));
   const carded = useCarded(tools, !live && tools.length > 0, failed > 0 ? [t.failedOnes(failed)] : isThought ? [t.thought] : [], open, () => setOpen(!open), reader);
-  return within ? <div className="work">{steps("", false)}{carded?.notes}</div> : (
+  return mode ? <div className="work">{mode === "all" && live && <div className={LINE}>{line}</div>}{steps("", false)}{carded?.notes}</div> : (
     <div className="work">
       {carded ? carded.done : (isBare && !lone.detail ? <div className={LINE}>{line}{apart}</div>
         : <button type="button" {...use("chat_unfold_work")} className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} />{line}{apart}</button>)}

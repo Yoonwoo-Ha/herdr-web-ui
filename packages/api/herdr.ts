@@ -27,7 +27,7 @@ const Snapshot = z.object({
   snapshot: z.object({
     version: z.string(), focused_pane_id: text,
     workspaces: z.array(z.object({
-      workspace_id: z.string(), label: z.string(), active_tab_id: text,
+      workspace_id: z.string(), label: z.string(), active_tab_id: text, tokens: Attached.tokens,
       worktree: z.nullish(z.object({ repo_key: z.string(), checkout_path: z.string(), is_linked_worktree: z.boolean() })),
     })),
     tabs: z.array(z.object({ tab_id: z.string(), workspace_id: z.string(), label: z.string() })),
@@ -192,10 +192,12 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
       return {
         version, front: lent || borrows > 0 ? undefined : front || undefined,
         marks: new Map([...agents.map((agent) => [agent.pane_id, markOf(agent, ended.get(agent.pane_id))] as const), ...[...untold].flatMap(([id, its]) => its ? [[id, its.mark] as const] : [])]),
-        workspaces: workspaces.map(({ workspace_id: id, label, active_tab_id, worktree }) => {
+        workspaces: workspaces.map(({ workspace_id: id, label, active_tab_id, worktree, tokens }) => {
           const own = panes.filter((pane) => pane.workspace_id === id);
           return {
-            kind: "workspace", id, name: label, panes: own.map((pane) => pane.pane_id),
+            kind: "workspace", id, name: label,
+            ...typeof tokens?.["role"] === "string" && tokens["role"].trim().toLowerCase() === "background" && { background: true as const },
+            panes: own.map((pane) => pane.pane_id),
             tabs: tabs.filter((tab) => tab.workspace_id === id).map((tab) => tab.tab_id),
             front: layouts.find(({ tab_id }) => tab_id === active_tab_id)?.focused_pane_id ?? undefined,
             // herdr knows the checkouts it opened as such. Of the others the shell's folder counts: a program may have gone into another one

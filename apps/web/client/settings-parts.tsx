@@ -3,10 +3,11 @@ import { Select } from "@base-ui/react/select";
 import { Switch } from "@base-ui/react/switch";
 import { Check, ChevronRight, ChevronsUpDown, ClipboardPaste, CornerDownLeft, History, Info, type LucideIcon, Minus, Move, Paperclip, Plus, RotateCcw, TextCursorInput, TextQuote } from "lucide-react";
 import { createContext, type CSSProperties, isValidElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { canListInstalledFonts, filterFamilies, isMonospaceFamily, queryInstalledFonts } from "./installed-fonts.ts";
 import { BTN } from "./buttons.ts";
 import type { PcView } from "./pc.ts";
 import { inWords } from "./refused.ts";
-import { use } from "./used.ts";
+import { shows, use, type Use } from "./used.ts";
 import { isReached } from "./way.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
@@ -49,7 +50,7 @@ export function Fold({ title, brief, open = false, group, children }: { title: s
 }
 /** What is no row of its own shape, and is looked for like one. */
 export const Found = ({ text, children }: { text: ReactNode; children: ReactNode }) => { const words = useContext(Sought); return words.length > 0 && !says(words, text) ? null : <div data-row="" className="min-w-0">{children}</div>; };
-interface RowProps { /** the sign of whose row it is: an agent has one, a setting none */ mark?: ReactNode; label: ReactNode; note?: ReactNode; /** what it is for, told at its name to whoever asks */ help?: ReactNode; /** how it stands, as wide as the row */ state?: ReactNode; keywords?: string | undefined; undo?: (() => void) | false | undefined; wide?: boolean | undefined; /** How it looks, beside its control. */ preview?: ReactNode; children?: ReactNode }
+interface RowProps { measure?: Use | undefined; /** the sign of whose row it is: an agent has one, a setting none */ mark?: ReactNode; label: ReactNode; note?: ReactNode; /** what it is for, told at its name to whoever asks */ help?: ReactNode; /** how it stands, as wide as the row */ state?: ReactNode; keywords?: string | undefined; undo?: (() => void) | false | undefined; wide?: boolean | undefined; /** How it looks, beside its control. */ preview?: ReactNode; children?: ReactNode }
 /** Seen while somebody is at the row with a mouse or the keyboard, and always by a finger, which cannot look for it. */
 export const AT_ROW = "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 touch:opacity-100";
 /** What a row is for. All of its name leads there: for a mouse that rests on it, a finger that taps it, and the keyboard by the sign beside it. */
@@ -64,11 +65,11 @@ function Explains({ label, look = AT_ROW, children }: { label: string; look?: st
     <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={12} className="z-50"><Popover.Popup aria-label={w.explain(label)} className="max-w-80 rounded-lg border border-hair-strong bg-pop px-3.5 py-2.5 text-xs/relaxed text-pretty text-text shadow-menu outline-none touch:text-sm/relaxed">{children}</Popover.Popup></Popover.Positioner></Popover.Portal>
   </Popover.Root>;
 }
-export function Row({ mark, label, note, help, state, keywords, undo, wide, preview, children }: RowProps) {
+export function Row({ measure, mark, label, note, help, state, keywords, undo, wide, preview, children }: RowProps) {
   const words = useContext(Sought), w = useContext(Words), under = `min-w-0 basis-full text-xs wrap-anywhere sheet:col-span-full sheet:text-sm ${mark ? "pl-6" : ""}`;
   if (words.length > 0 && !says(words, label, note, help, state, keywords)) return null;
   const beside = `flex min-w-0 items-center gap-2 ${wide ? "max-w-full flex-1 flex-wrap justify-end has-[>:is([role=radiogroup],[data-whole])]:flex-none sheet:col-span-full sheet:flex-none sheet:justify-start" : "flex-none"}`;
-  return <div data-row="" data-changed={undo ? "" : undefined} className={`group/row flex min-h-11.5 min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-1.5 touch:min-h-14 touch:py-3 ${wide ? `[&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:min-w-14 [&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:flex-1 ${preview ? "sheet:grid sheet:grid-cols-[minmax(0,1fr)_auto]" : "sheet:flex-col sheet:flex-nowrap sheet:items-stretch"}` : note ? /* a button with words, which is no switch and no sign alone, goes under the text before that is squeezed into a narrow column */ "sheet:[&:has(>*>:is(a,button).inline-flex:not([role]))>:first-child]:basis-40" : ""}`}>
+  return <div {...measure && shows(measure)} data-row="" data-changed={undo ? "" : undefined} className={`group/row flex min-h-11.5 min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-1.5 touch:min-h-14 touch:py-3 ${wide ? `[&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:min-w-14 [&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:flex-1 ${preview ? "sheet:grid sheet:grid-cols-[minmax(0,1fr)_auto]" : "sheet:flex-col sheet:flex-nowrap sheet:items-stretch"}` : note ? /* a button with words, which is no switch and no sign alone, goes under the text before that is squeezed into a narrow column */ "sheet:[&:has(>*>:is(a,button).inline-flex:not([role]))>:first-child]:basis-40" : ""}`}>
     {/* on a small phone what stands beside a name goes under it before a word of that breaks */}
     <div className={`flex min-w-0 flex-col items-start gap-0.5 ${wide ? "flex-none max-w-full" : `flex-1 ${undo ? "sheet:basis-36" : "sheet:basis-24"}`}`}>
       <span className="relative flex max-w-full min-w-0 items-center text-sm font-medium text-strong sheet:text-base">{mark && <span className="mr-2 grid size-4 flex-none place-items-center" aria-hidden="true">{mark}</span>}<span className="min-w-0 wrap-anywhere">{label}</span>
@@ -155,10 +156,38 @@ export function Stepper({ label, text, value, min, max, step = 1, dec, inc, type
   </div>;
   return typed === undefined ? all : <span className="inline-flex flex-col items-end gap-1">{all}{refused && <span id={why} role="alert" className="text-xs text-blocked">{typed}</span>}</span>;
 }
-export function FontField({ label, value, placeholder, onCommit }: { label: string; value: string; placeholder: string; onCommit: (v: string) => void }) {
+export function FontField({ label, value, placeholder, onCommit, fixed = false }: { fixed?: boolean; label: string; value: string; placeholder: string; onCommit: (v: string) => void }) {
   const [draft, setDraft] = useState(value); useEffect(() => setDraft(value), [value]);
   const commit = (): void => { const clean = draft.trim().slice(0, 120); setDraft(clean); if (clean !== value) onCommit(clean); };
-  return <input className={`${INPUT} max-w-60 flex-1 basis-32 sheet:max-w-none`} value={draft} placeholder={placeholder} aria-label={label} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Escape" && draft !== value && !e.nativeEvent.isComposing) { e.stopPropagation(); setDraft(value); } if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); } }} />;
+  const r = useContext(Words)!.restored, [families, setFamilies] = useState<string[]>(), [open, setOpen] = useState(false);
+  const [query, search] = useState(""), [problem, tell] = useState(""), [asking, ask] = useState(false);
+  const browse = async (): Promise<void> => {
+    tell(""); search("");
+    if (open || families) return setOpen(!open);
+    ask(true);
+    const result = await queryInstalledFonts();
+    ask(false);
+    if (result.status === "unavailable") return tell(r.fontFailed);
+    setFamilies(result.families); setOpen(true);
+  };
+  const choose = (name: string): void => {
+    if (fixed && !isMonospaceFamily(name)) return tell(r.fixed);
+    const family = JSON.stringify(name);
+    tell(""); setDraft(family); onCommit(family); setOpen(false);
+  };
+  return <div className="flex min-w-0 flex-1 basis-52 flex-col gap-2 sheet:basis-full">
+    <div className="flex min-w-0 justify-end gap-2">
+    <input className={`${INPUT} max-w-60 flex-1 basis-32 sheet:max-w-none`} value={draft} placeholder={placeholder} aria-label={label} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Escape" && draft !== value && !e.nativeEvent.isComposing) { e.stopPropagation(); setDraft(value); } if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); } }} />
+      {canListInstalledFonts() && <button type="button" {...use("settings_font_browse")} className={BTN} aria-expanded={open} aria-label={`${label} · ${r.browse}`} disabled={asking} onClick={() => void browse()}>{r.browse}</button>}
+    </div>
+    {problem && <p role="status" className="text-xs text-notice">{problem}</p>}
+    {open && families && <div onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.stopPropagation(); setOpen(false); } }}>
+      <input type="search" {...use("settings_font_search")} className={`${INPUT} w-full`} aria-label={r.fontSearch} placeholder={r.fontSearch} value={query} onChange={(e) => search(e.target.value)} />
+      <div className="mt-1 max-h-48 overflow-y-auto overscroll-contain">
+        {filterFamilies(families, query).map((name) => <button key={name} type="button" {...use("settings_font_pick")} className="block min-h-9 w-full truncate rounded-md px-2 text-left hover:bg-hover touch:min-h-11" style={{ fontFamily: JSON.stringify(name) }} onClick={() => choose(name)}>{name}</button>)}
+      </div>
+    </div>}
+  </div>;
 }
 export const Badge = ({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "done" | "warn" | undefined; children: ReactNode }) => (
   <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-medium ${tone === "accent" ? "bg-accent-soft text-accent" : tone === "done" ? "bg-done-soft text-done" : tone === "warn" ? "bg-notice-soft text-notice" : "bg-key text-dim"}`}>{children}</span>

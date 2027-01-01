@@ -233,7 +233,7 @@ export function Naming({ label, name, most = 200, onName }: { label: string; nam
 }
 
 /** What a tab is called, by itself after the agent in it. */
-export const nameOfTab = (pc: PcView, tab: Tab, place: number, agent = panesIn(tab.shape).map((id) => paneOf(pc, id)).find((pane) => pane?.agent)): string => tab.name ?? agent?.title ?? t.tab(place + 1);
+export const nameOfTab = (pc: PcView, tab: Tab, place: number, agent = panesIn(tab.shape).map((id) => paneOf(pc, id)).find((pane) => pane?.agent)): string => tab.name ?? (settings.nameTabs ? agent?.title : undefined) ?? t.tab(place + 1);
 
 /** So long after a change beside the row a browser may tell that it moved it, and longer where it is busy: it tells before it draws. */
 const BESIDE_MS = 150;

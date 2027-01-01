@@ -1,7 +1,7 @@
 /*
  * Codex, dark and light, with the values it has in the Ovis before this one (apps/web/src/styles.css). What that mixed from
  * others is written out here, for the phones whose browser has no color-mix() (iOS before 16.2). Every colour and shadow of
- * the client is one of these names; a theme touches nothing else. The other four are palettes.css's. --code is this client's
+ * the client is one of these names; a theme touches nothing else. The other themes are palettes.css's. --code is this client's
  * own: a box of code has no line around it, so its ground is told from the page's in every theme (themes.test.ts). So is
  * --working, which was blue: an agent at work is amber, the colour of --notice, and a little darker where words need it.
  * --behind has that blue: only work in the background is left.

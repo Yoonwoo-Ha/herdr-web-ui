@@ -1,9 +1,11 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
+import { LIST } from "../../../packages/wire/counted.ts";
 import { projectNextSettings } from "../../../packages/wire/preferences.ts";
 import type { AgentCatalogResponse } from "../../../packages/wire/settings-agents.ts";
 import type { MovePlanResponse, MoveStatus } from "../../../packages/wire/runtime-move.ts";
-import type { Pc } from "../../../packages/wire/v1.ts";
+import { talk } from "./shop.ts";
+import type { Pc, Workspace } from "../../../packages/wire/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { SETTINGS_ROWS } from "./settings-rows.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
@@ -68,6 +70,165 @@ const moveOf = (status: Partial<MoveStatus> = {}, revision = "one"): MovePlanRes
 const NEVER_LATE = `{ const had = setTimeout; globalThis.neverLate = 0; globalThis.setTimeout = (act, ms, ...given) => ms === 8000 ? (globalThis.neverLate += 1, 0) : had(act, ms, ...given); }`;
 
 export const SETTINGS_WAYS: Ways = {
+  "restored settings apply Chat Markdown, remember all the themes and report choices without font names": { ...DESKTOP, async walk({ page, pc, open }) {
+    tells(pc, { theme: "dark", darkTheme: "gruvbox", lightTheme: "gruvbox-light", markdownStyle: "colorful" });
+    await page.addInitScript(telling);
+    await page.addInitScript(() => {
+      localStorage.setItem("ovis:markdown-style", '"plain"');
+      Object.defineProperty(window, "queryLocalFonts", { value: async () => [{ family: "Private Family" }, { family: "Private Family" }] });
+    });
+    await open("/settings/appearance");
+    const group = sheet(page).getByRole("radiogroup", { name: "Dark theme" }), sample = sheet(page).locator(".reply-prose h5");
+    await see(group.getByRole("radio", { name: "Gruvbox", exact: true, checked: true }));
+    await see(page.locator('html[data-palette="gruvbox"][data-markdown-style="colorful"]'));
+    const colors = new Set<string>();
+    for (const style of ["Colorful", "Tinted", "Plain", "Editorial"]) {
+      await radio(page, "Chat Markdown", style).click();
+      await see(sample);
+      colors.add(await sample.evaluate((el) => {
+        const of = el.parentElement!;
+        return [getComputedStyle(el).color, getComputedStyle(of.querySelector("li")!, "::marker").color, getComputedStyle(of.querySelector("code")!).color].join(" ");
+      }));
+    }
+    equal(colors.size, 4);
+    await radio(page, "Chat Markdown", "Tinted").click();
+    await sheet(page).getByRole("button", { name: "Dark theme · All themes" }).click();
+    equal(await group.getByRole("radio").count(), 14);
+    await group.getByRole("radio", { name: "Kanagawa", exact: true }).click();
+    await until(() => pc.preferences["markdownStyle"] === "tinted" && pc.preferences["lightTheme"] === "kanagawa-lotus");
+    await sheet(page).getByRole("button", { name: "Chat font · Browse" }).click();
+    await sheet(page).getByRole("searchbox", { name: "Search fonts" }).fill("Private");
+    await sheet(page).getByRole("button", { name: "Private Family" }).click();
+    await until(async () => (await kept(page))["chatFontFamily"] === '"Private Family"');
+    await leaves(page, pc);
+    for (const key of ["preference_markdown", "preference_dark_theme", "settings_font_browse", "settings_font_pick"]) ok(usedAt(pc).includes(key), key);
+    ok(!JSON.stringify(pc.told).includes("Private"));
+    await open("/pane/pay/chat");
+    await see(page.locator('html[data-markdown-style="tinted"][data-palette="kanagawa"]'));
+    equal(await page.evaluate(() => localStorage.getItem("ovis:markdown-style")), '"tinted"');
+  } },
+
+  "restored settings keep the sidebar and tabs in sync and let a workspace come out of the background": { ...DESKTOP, async walk({ page, pc, open }) {
+    tells(pc, { sidebarRows: "one" });
+    pc.put({ ...pc.entities.get("workspace:refund") as Workspace, background: true });
+    pc.change("refund", { parent: "retry" });
+    await open("/settings/appearance");
+    await radio(page, "Sidebar rows", "Two lines").click();
+    await sheet(page).getByRole("switch", { name: "Name tabs from the first message" }).click();
+    await sheet(page).locator("summary").filter({ hasText: "More settings" }).click();
+    await radio(page, "Agent logos", "Mono").click();
+    await radio(page, "Working indicator", "Minimal").click();
+    for (const name of ["Background workspaces apart", "Fold helpers under their agent"]) await sheet(page).getByRole("switch", { name }).click();
+    await until(() => pc.preferences["sidebarRows"] === "two" && pc.preferences["agentMarks"] === "mono" && pc.preferences["autoTabNames"] === false);
+    await open("/pane/pay/chat");
+    await see(page.locator('html[data-working-style="minimal"][data-marks="mono"]'));
+    await see(page.locator('.list [data-use="list_workspace"] small').filter({ hasText: "결제 중복 막기" }));
+    await see(page.locator('.agents [data-row="|pay"] small').filter({ hasText: "checkout-api" }));
+    await see(page.locator('[data-use="tab_open"]').filter({ hasText: "Tab 1" }));
+    const background = page.locator('[data-use="list_background"]'), workspace = page.locator('.list [data-use="list_workspace"]').filter({ hasText: "환불 화면" });
+    await see(background); await gone(workspace);
+    await background.click(); await see(workspace);
+    await background.click(); await gone(workspace);
+    await gone(page.locator('.agents [data-row="|refund"]'));
+    pc.change("refund", { status: "blocked" });
+    await see(workspace); await see(page.locator('.agents [data-row="|refund"]'));
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: { sidebarRows: "one", autoTabNames: true, agentMarks: "color" } });
+    await see(page.locator('[data-use="tab_open"]').filter({ hasText: "결제 중복 막기" }));
+    await gone(page.locator('.agents [data-row="|pay"] small').filter({ hasText: "checkout-api" }));
+  } },
+
+  "restored settings hold a follow-up for an explicit send without losing it after work ends": { ...DESKTOP, async walk({ page, pc, open }) {
+    tells(pc, {});
+    await page.addInitScript(telling);
+    await open("/settings/chat");
+    await sheet(page).getByRole("switch", { name: "Send queued messages automatically" }).click();
+    await until(() => pc.preferences["autoSendQueued"] === false);
+    await open("/pane/retry/chat");
+    const box = page.locator(".composer textarea");
+    await box.fill("Keep these words");
+    await see(page.locator(".composer").getByRole("button", { name: "Hold message", exact: true }));
+    await box.press("Enter");
+    const held = page.locator(".mine").filter({ hasText: "Keep these words" });
+    await see(held.getByText("Held. It goes out when you press Send."));
+    pc.change("retry", { status: "done" });
+    await leaves(page, pc);
+    ok(usedAt(pc).includes("composer_held_followup"));
+    ok(!JSON.stringify(pc.told).includes("Keep these words"));
+    deepEqual(pc.typed, []);
+    await held.getByRole("button", { name: "Send", exact: true }).click();
+    await until(() => pc.typed.includes("retry gets Keep these words"));
+  } },
+
+  "restored settings clear a failed hold once the quick reply is kept (#9006)": { ...DESKTOP, async walk({ page, pc, open }) {
+    tells(pc, { autoSendQueued: false, showQuickReplies: true, quickReplies: ["Check once more"] });
+    pc.chats.set("retry", talk({ type: "user", text: "Check" }, { type: "tool", name: "Bash", summary: "run tests", ok: null }));
+    await page.addInitScript(`{
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (typeof key === "string" && key.startsWith("held:")) {
+          IDBObjectStore.prototype.put = put;
+          throw new DOMException("No room", "QuotaExceededError");
+        }
+        return put.call(this, value, key);
+      };
+    }`);
+    await open("/pane/retry/chat");
+    const reply = page.locator(".composer").getByRole("button", { name: "Check once more" });
+    const error = page.getByText("Not held: this device could not keep it.");
+    await reply.click();
+    await see(error);
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 1_001; });
+    await reply.click();
+    await see(page.locator(".mine").filter({ hasText: "Check once more" }).getByText("Held. It goes out when you press Send."));
+    await gone(error);
+    deepEqual(pc.typed, []);
+  } },
+
+  "restored settings change the grouping of steps and the destination of links in the chat": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "done" });
+    pc.chats.set("pay", talk({ type: "user", text: "Check" }, { type: "text", text: "Looking now." },
+      { type: "tool", name: "Bash", summary: "echo foo" }, { type: "tool", name: "Bash", summary: "echo bar" },
+      { type: "text", text: "[Local](http://localhost:5173/path) [Outside](https://example.org)" }, { type: "user", text: "Okay" }));
+    for (const [pick, mode] of [["Commands only", "commands"], ["Off", "off"], ["Commands & updates", "updates"]] as const) {
+      await open("/settings/chat");
+      await radio(page, "Collapse work", pick).click();
+      await radio(page, "Web links", mode === "off" ? "In Ovis" : "In a new tab").click();
+      await open("/pane/pay/chat");
+      const log = page.getByRole("log"), local = log.getByRole("link", { name: "Local" });
+      await see(local);
+      equal(await log.getByRole("link", { name: "Outside" }).getAttribute("target"), "_blank");
+      equal(await local.getAttribute("target"), mode === "off" ? null : "_blank");
+      if (mode === "updates") await gone(log.getByText("Looking now."));
+      else await see(log.getByText("Looking now."));
+      if (mode === "off") await see(log.getByText("echo bar", { exact: true }));
+      else await gone(log.getByText("echo bar", { exact: true }));
+    }
+  } },
+
+  "restored settings send one touch key at a time without sending the draft and count the row": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(telling);
+    await open("/settings/key-bar");
+    const option = sheet(page).getByRole("switch", { name: "Keys over the keyboard in Chat" });
+    await option.click();
+    await open("/pane/pay/chat");
+    const key = page.locator('[data-use="composer_chat_key"]').filter({ hasText: "Tab" }), box = page.locator(".composer textarea");
+    await box.fill("Still a draft");
+    await gone(key);
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - 300 });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    });
+    await see(key); await key.tap();
+    await until(() => pc.typed.length > 0);
+    deepEqual(pc.typed, ["pay key tab"]);
+    equal(await box.inputValue(), "Still a draft");
+    await leaves(page, pc);
+    ok(usedAt(pc).includes("composer_chat_key"));
+    ok(pc.told.some(({ settings }) => settings?.changed["chatKeyRow"] === null));
+  } },
+
   "the settings have their rows in one order, and few of them in a fold": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     // of a PC on herdr-core there is one row more
@@ -212,7 +373,7 @@ export const SETTINGS_WAYS: Ways = {
     await open("/pane/pay");
     deepEqual(await leaves(page, pc), []);
     const [{ list, device, changed }] = settingsTold() as [{ list: number; device: string; changed: Record<string, string | null> }];
-    deepEqual([list, changed], [1, { chatWidth: "wide", terminalFontFamily: null, wrapCode: null }]);
+    deepEqual([list, changed], [LIST, { chatWidth: "wide", terminalFontFamily: null, wrapCode: null }]);
     match(device, /^[0-9a-f]{32}$/);
     // once a day and not with every word of the PC, unless a setting is another by then, also one that all devices share
     pc.put({ ...pc.entities.get("pc") as Pc });

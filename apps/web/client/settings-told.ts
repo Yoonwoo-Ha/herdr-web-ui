@@ -15,6 +15,12 @@ const kept = (key: string): null | undefined => is(saved(key) === true);
 
 /** What each setting of this device is told as. How it came may depend on the device: what that would have by itself is no choice of anybody's. */
 const TOLD: { readonly [Of in Setting]: () => Told<Of> } = {
+  workingStyle: () => settings.workingStyle === "wool" ? undefined : settings.workingStyle,
+  foldHelpers: () => is(settings.foldHelpers),
+  sidebarBackgroundWorkspaces: () => is(settings.separateBackground),
+  foldWork: () => chatSettings.collapse === "updates" ? undefined : chatSettings.collapse,
+  webLinks: () => settings.webLinks === "tab" ? "tab" : undefined,
+  chatKeyRow: () => is(chatSettings.keyRow),
   density: () => is(all["density"] === "compact"),
   uiFontSize: () => size(uiSize(), all["density"] === "compact" ? 13 : 14),
   uiFontFamily: () => { const family = saved("ovis:ui-font"); return family === "system-ui" ? "system" : family === '"Noto Sans"' ? "noto" : text(family); },

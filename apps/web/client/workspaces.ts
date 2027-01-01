@@ -21,6 +21,23 @@ export function treeOf(workspaces: readonly Workspace[]): Branch[] {
   return workspaces.flatMap((workspace, at) => parents[at] === undefined ? [{ workspace, under: workspaces.filter((_, i) => parents[i] === at) }] : []);
 }
 
+/** Split after pinning and grouping. An individual worktree can be tagged even if its parent isn't.
+ * Keep the order on each side. A child separated from its parent stands on its own. */
+export function separateBackground(branches: readonly Branch[], keep: (workspace: Workspace) => boolean): [Branch[], Branch[]] {
+  const groups: [Branch[], Branch[]] = [[], []];
+  const side = (one: Workspace): 0 | 1 => one.background && !keep(one) ? 1 : 0;
+  for (const { workspace, under } of branches) {
+    const at = side(workspace), branch: Branch = { workspace, under: [] };
+    groups[at].push(branch);
+    for (const child of under) {
+      const there = side(child);
+      if (at === there) branch.under.push(child);
+      else groups[there].push({ workspace: child, under: [] });
+    }
+  }
+  return groups;
+}
+
 /** The pinned ones first, in the order of `pins`: a workspace with its worktrees, a worktree by itself. */
 export function pinnedFirst(branches: readonly Branch[], pins: readonly string[]): Branch[] {
   const isPinned = ({ id }: Workspace): boolean => pins.includes(id), place = ({ workspace }: Branch): number => isPinned(workspace) ? pins.indexOf(workspace.id) : pins.length;

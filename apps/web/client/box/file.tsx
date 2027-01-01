@@ -1,5 +1,5 @@
 import { Code, Copy, Download, Ellipsis, ExternalLink, FileText, Folder, Link, Maximize2, Pencil, RotateCw, TableOfContents, WrapText } from "lucide-react";
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { copyTold } from "../copy.ts";
 import { BoxAddress } from "../chat/linked.tsx";
 import { COPIES, copyPictureTold } from "../chat/copy-picture.ts";
@@ -11,7 +11,9 @@ import { keep, kept, STORE_MS } from "../kept.ts";
 import { later } from "../later.ts";
 import { type Choice, More, usePressed } from "../more.tsx";
 import { useNarrow } from "../parts.tsx";
-import { settings } from "../settings.ts";
+import { settings, subscribeSettings } from "../settings.ts";
+import { isLocalPage } from "./pages.ts";
+import { sessionAt } from "./session.ts";
 import { soon } from "../soon.ts";
 import { use } from "../used.ts";
 import { inOwnWindow } from "./own-window.ts";
@@ -169,9 +171,12 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
   // where there is room they stand beside it, until somebody puts them away
   const split = useRef<HTMLDivElement>(null), hasRoom = useRoom(split, 760, read && tokens !== null), [listed, setListed] = useState(true);
   // a link in it is from where the file stands
-  const from = useCallback((named: string, whole?: boolean): string => whole
-    ? linkToFile(pc, pane.id, inFolder(folderOf(path), named), ends.linkFor)
-    : addressOf(pc, pane.id, named, folderOf(path), ends.linkFor), [pc.address, pane.id, path, ends.linkFor]);
+  const target = useSyncExternalStore(subscribeSettings, () => settings.webLinks);
+  const from = useCallback((named: string, whole?: boolean): string | null => {
+    if (whole) return linkToFile(pc, pane.id, inFolder(folderOf(path), named), ends.linkFor);
+    if (target === "tab" && isLocalPage(named)) return sessionAt(named, pc.address);
+    return addressOf(pc, pane.id, named, folderOf(path), ends.linkFor);
+  }, [pc.address, pane.id, path, ends.linkFor, target]);
   const picture = useCallback((named: string): string | null => pictureOf(pc.address, pane.id, named, folderOf(path)), [pc.address, pane.id, path]);
   // also one that is too long to be read here has its page, and its raw file beside that
   const raw = urlOf(pc.address, pane.id, path, { v: opened.tag }), isDocument = /\.(?:md|markdown|html?)$/i.test(path);

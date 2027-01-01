@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, Clock } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { Status } from "../../../../packages/wire/v1.ts";
 import { familiesIn, inOrder, keepOrder, type Order, orderNow } from "../agent-order.ts";
-import { settingsVersion, subscribeSettings } from "../settings.ts";
+import { settings, settingsVersion, subscribeSettings } from "../settings.ts";
 import { FOLDED, foldedGroups, groupNameOf, groupsNow, REGROUPED } from "../groups.ts";
 import { later } from "../later.ts";
 import { More } from "../more.tsx";
@@ -60,7 +60,7 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
   }));
   // what was found is not all that there is
   useLayoutEffect(() => { free(); }, [searching]);
-  const groupOf = groupIn(statusOf);
+  const groupOf = groupIn(statusOf), foldHelpers = settings.foldHelpers;
   const isPinned = (place: Place): boolean => pinned.includes(keyOf(place));
   const families = familiesIn(places, isPinned).map(([agent, ...helpers]): Family => ({ agent: agent!, helpers, now: urgentIn([agent!, ...helpers], groupOf) }));
   const asking = places.filter((place) => groupOf(place) === "blocked").length;
@@ -107,7 +107,7 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
       folds={helpers?.length ? { open, turn: () => fold(`helpers:${keyOf(place)}`, !open) } : undefined} />;
   };
   const family = ({ agent, helpers }: Family, said: boolean): ReactNode => {
-    const key = keyOf(agent), open = searching || isOpen(`helpers:${key}`);
+    const key = keyOf(agent), open = searching || isOpen(`helpers:${key}`, !foldHelpers);
     // folded away, one still comes out while it asks
     const seen = helpers.filter((place) => (!held || held.known.has(keyOf(place))) && (open || isHere(place) || (held ? held.asking.has(keyOf(place)) : groupOf(place) === "blocked")));
     return <li key={key} ref={joins}>{row(agent, said, helpers, open)}{seen.length > 0 && <ul>{seen.map((place) => <li key={keyOf(place)} ref={joins} className={TREE}>{row(place, said)}</li>)}</ul>}</li>;

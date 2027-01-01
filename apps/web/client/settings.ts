@@ -16,6 +16,10 @@ export function saved(key: string): unknown {
 const record = saved("ovis:settings");
 export const fields = (kept: unknown): Record<string, unknown> => typeof kept === "object" && kept !== null ? kept as Record<string, unknown> : {};
 export const all = fields(record);
+export const MARKDOWN_KEY = "ovis:markdown-style";
+const markdownOf = (raw: unknown): "editorial" | "tinted" | "colorful" | "plain" => raw === "tinted" || raw === "colorful" || raw === "plain" ? raw : "editorial";
+const fromEarlier = saved(MARKDOWN_KEY);
+if (fromEarlier !== null) all["markdownStyle"] = markdownOf(fromEarlier);
 /** What the PC of this page says was chosen for all devices, and the event when that was taken over (taken.ts). */
 /** Before the PC said anything. */
 export const UNSAID: Readonly<Record<string, unknown>> = {};
@@ -69,6 +73,17 @@ let signs: Signs = "herdr";
 
 export const settings = {
   get signs() { return signs; },
+  get markdown() { return markdownOf(all["markdownStyle"]); },
+  get twoRows() { return all["sidebarRows"] === "two"; },
+  get mono() { return all["agentMarks"] === "mono"; },
+  get nameTabs() { return all["autoTabNames"] !== false; },
+  get separateBackground() { return all["sidebarBackgroundWorkspaces"] === true; },
+  get foldHelpers() { return (saved("ovis:fold-helpers") ?? all["foldHelpers"]) === true; },
+  get workingStyle() {
+    const style = saved("ovis:working-style") ?? all["workingStyle"];
+    return style === "dot" || style === "minimal" || style === "spark" ? style : "wool";
+  },
+  get webLinks() { return all["webLinks"] === "tab" ? "tab" : "panel"; },
   // the oldest records name a palette and no theme: Ovis was dark then
   get theme() { return oneOf("theme", ["dark", "light"]) ?? ("palette" in all && !("theme" in all || "darkTheme" in all || "lightTheme" in all) ? "dark" : null); },
   /** As it is kept: a page has its words for good, and is begun anew for others only where the next one will find them. */
@@ -129,14 +144,17 @@ export function change(news: Record<string, unknown>): void {
   remember("ovis:settings", JSON.stringify({ ...stood, ...kept, ...news }));
   // for this page too: now that there is a record, one without them would have others
   Object.assign(all, stood, news);
+  if ("markdownStyle" in news) remember(MARKDOWN_KEY, JSON.stringify(markdownOf(news["markdownStyle"])));
   // the old client has its pins beside its settings, and goes by them
   if ("pinnedTabs" in news) remember("ovis:pinned-tabs", JSON.stringify(news["pinnedTabs"]));
 }
-const STORAGE_KEY = /^ovis:(?:settings|alert-filters|themes|custom-themes|ui-font|file-font-size|file-open|pc-load|enter-sends|expand-thinking|show-delegated-tasks|composer-(?:artifacts|attach-long-paste|btw)|terminal-(?:display-mode|password-field|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button)|key-bar(?:-(?:own|revision|haptics|custom-style))?|mirror-wrap|next-terminal-input|usage-(?:sort|source)|next-usage|sidebar-(?:context|agent-tree|hide-agents-list)|herdr-signs)$/;
+const STORAGE_KEY = /^ovis:(?:settings|markdown-style|working-style|fold-helpers|fold-work|fold-updates|chat-key-row|alert-filters|themes|custom-themes|ui-font|file-font-size|file-open|pc-load|enter-sends|expand-thinking|show-delegated-tasks|composer-(?:artifacts|attach-long-paste|btw)|terminal-(?:display-mode|password-field|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button)|key-bar(?:-(?:own|revision|haptics|custom-style))?|mirror-wrap|next-terminal-input|usage-(?:sort|source)|next-usage|sidebar-(?:context|agent-tree|hide-agents-list)|herdr-signs)$/;
 export function refresh(keepPending = true): void {
   const fresh = fields(saved("ovis:settings")), filters = fields(saved("ovis:alert-filters"));
   for (const k of Object.keys(all)) if (!(k in fresh) && (!keepPending || !pending.has(k))) delete all[k];
   for (const [k, v] of Object.entries(fresh)) if (!keepPending || !pending.has(k)) all[k] = v;
+  const style = saved(MARKDOWN_KEY);
+  if (style !== null && (!keepPending || !pending.has("markdownStyle"))) all["markdownStyle"] = markdownOf(style);
   // another window may keep older replies there for a moment. What is written from those would bring them back beside the new ones
   if ("quickReplies" in said.byPc && !(keepPending && pending.has("quickReplies"))) all["quickReplies"] = said.byPc["quickReplies"];
   for (const k of Object.keys(heard)) if (!(k in filters)) delete heard[k];
@@ -283,6 +301,9 @@ export function apply(): void {
   put("--file-scale", fileScale === null ? null : String(fileScale));
   put("--file-ui", fileUi === null ? null : String(fileUi));
   put("--file-lead", fileUi === null ? null : String(fileUi));
+  dataset["markdownStyle"] = settings.markdown;
+  dataset["marks"] = settings.mono ? "mono" : "color";
+  dataset["workingStyle"] = settings.workingStyle;
   if (chatWidth) dataset["chat"] = chatWidth; else delete dataset["chat"];
   put("--font-ui", !uiFont ? null : uiFont === "system-ui" ? "system-ui, sans-serif" : uiFont === '"Noto Sans"' ? noto() : withOurs(uiFont));
   put("--font-chat", chatFont ? withOurs(chatFont) : null);

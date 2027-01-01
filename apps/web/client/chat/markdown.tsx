@@ -14,7 +14,7 @@ import { fence } from "./fence.ts";
 import { FileName } from "./file-name.tsx";
 import { type FootnoteNumber, numbersOf } from "./footnotes.ts";
 import { Grows } from "./left-open.ts";
-import { addressesIn, BoxAddress, Linked } from "./linked.tsx";
+import { addressesIn, BoxAddress, Linked, linkUse } from "./linked.tsx";
 import { t } from "./words.ts";
 import { useNone } from "./names.ts";
 import { isFolder, isPath, pageIn, pathsIn, sharedEnds } from "./paths.ts";
@@ -282,7 +282,7 @@ function Link({ href, written, code = false, children }: { href: string; written
   }
   const box = isLocalPage(href) ? address(href) : sessionAt(href);
   const [sign, name] = signOf(href), bare = !code && name && href === written;
-  return <a {...use("chat_link")} className={sign ? `web ${bare ? "chip" : ""}` : undefined} data-to={href === written ? undefined : href} aria-label={bare ? name : undefined} href={box ?? href} {...box ? {} : { target: "_blank", rel: "noreferrer" }}>{sign}{bare ? <><span data-name={name} /><span className="whole">{href}</span></> : children}</a>;
+  return <a {...linkUse(href, box)} className={sign ? `web ${bare ? "chip" : ""}` : undefined} data-to={href === written ? undefined : href} aria-label={bare ? name : undefined} href={box ?? href} {...box ? {} : { target: "_blank", rel: "noreferrer" }}>{sign}{bare ? <><span data-name={name} /><span className="whole">{href}</span></> : children}</a>;
 }
 
 /** It comes a moment after the words. Until then, and where it does not come, the globe stands there, as large as it. */

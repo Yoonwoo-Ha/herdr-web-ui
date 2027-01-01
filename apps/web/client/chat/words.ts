@@ -6,6 +6,7 @@ import { zh } from "./words-zh.ts";
 
 /** The words of the chat and its composer, fetched with it. */
 const en = {
+  holdMessage: "Hold message",
   typeNumber: (range: string) => `Type ${range} to choose…`, typeNumberOrWords: (range: string) => `Type ${range} or your own reply…`, typeNumbersOrWords: "Type numbers (e.g. 1 3) or your own reply…", typeNumbers: "Type the numbers you choose, e.g. 1 3", typeAnswer: "Type your reply…",
   answerAbove: "Answer on the card above", allowsNothing: "Not sent: nothing typed here allows anything. Answer on the card above.", asMessage: "Send as a message", skipped: "Skipped",
   chooseFirst: (range: string) => `Choose one of the options above: type ${range}.`, seeTerminal: "See the terminal", findInChat: "Search conversation", empty: "Nothing said yet.", begins: (agent: string, folder: string) => `What should ${agent} do in ${folder}?`, older: "Show earlier messages", between: "Messages in between are left out. Show more",
@@ -45,6 +46,7 @@ const en = {
 export type Words = typeof en;
 
 export const ko: Words = {
+  holdMessage: "메시지 보류",
   typeNumber: (range) => `${range} 중 하나를 입력…`, typeNumberOrWords: (range) => `${range} 또는 직접 답변 입력…`, typeNumbersOrWords: "번호를 여러 개 입력하거나(예: 1 3) 직접 답변하세요…", typeNumbers: "고른 번호를 입력하세요. 예: 1 3", typeAnswer: "답변 입력…",
   answerAbove: "위 카드에서 답하세요", allowsNothing: "보내지 않았어요. 여기에 쓴 글로는 아무것도 허락되지 않아요. 위 카드에서 답하세요.", asMessage: "메시지로 보내기", skipped: "건너뜀",
   chooseFirst: (range) => `위 선택지 중 하나를 고르세요. ${range}를 입력하세요.`, seeTerminal: "터미널에서 보기", findInChat: "대화 검색", empty: "아직 나눈 말이 없어요.", begins: (agent, folder) => `${folder}에서 ${agent}에게 무엇을 맡길까요?`, older: "이전 대화 보기", between: "사이의 대화는 건너뛰었어요. 이어서 보기", chatFailed: "대화를 읽지 못했어요.", fromScreen: (agent, why) => `${{ elsewhere: `다른 기기에서 도는 ${agent}의 기록은 이 PC에 없어요.`, agent: `${agent}의 대화 기록은 아직 읽을 수 없어요.`, cloud: `${agent}의 이 대화는 클라우드에서 실행돼요. 이 PC에는 대화 기록이 없어요.`, unsure: "지금 어느 대화인지 확실하지 않아요.", unreadable: "이 대화의 기록을 읽지 못했어요.", none: "이 대화의 기록을 찾지 못했어요." }[why ?? "none"]} 터미널의 글을 보여 줘요.`,

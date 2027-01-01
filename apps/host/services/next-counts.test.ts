@@ -132,7 +132,7 @@ test("nothing is kept once it is off, and nobody is asked where the environment 
 
 test("the settings that are not as they came: the device's by its page, and those of all devices by what this PC keeps", async () => {
   const shared: SharedPreferences["settings"] = { language: "system", quickReplies: ["my words"], usageSource: "0123456789abcdef" };
-  const { counts, settings } = server({}, shared), next = createNext(runtime, null, { ...host, counts }), device = "a".repeat(32);
+  const { counts, settings, today } = server({}, shared), next = createNext(runtime, null, { ...host, counts }), device = "a".repeat(32);
   const tell = async (more: object, opened = "browser", drives = true): Promise<unknown> => (await next.fetch(new Request("http://pc/v1/counts", { method: "POST", headers: { "x-ovis-screen": "wide" }, body: JSON.stringify({ opened, ...more }) }), undefined, null, drives))!.json();
   const own = (changed: object, more: object = {}) => ({ settings: { list: LIST, device, changed, ...more } });
   counts.told(NOTICE_VERSION);
@@ -155,6 +155,15 @@ test("the settings that are not as they came: the device's by its page, and thos
   expect(settings().phone?.states).toEqual({ chatWidth: "new", quickReplies: "new", theme: "new", usageSource: "new" });
   expect(settings().computer).toMatchObject({ states: { chatWidth: "gave_up", theme: "new" }, values: { theme: "light" } });
   expect(settings().computer?.before).not.toContain("theme");
+  // A choice on the PC wins over the reading. Count only the fixed names of the controls.
+  Object.assign(shared, { markdownStyle: "colorful", agentMarks: "mono", autoSendQueued: false });
+  await tell({ since, used: ["settings_font_pick", "preference_markdown", "composer_chat_key", "my font"], shown: ["preference_queue", "my search"],
+    ...own({ workingStyle: "minimal", foldWork: "off", webLinks: "tab", markdownStyle: "plain", uiFontFamily: "my font" }) });
+  expect(settings().computer).toMatchObject({ states: { autoSendQueued: "new", uiFontFamily: "new" }, values: {
+    markdownStyle: "colorful", agentMarks: "mono", workingStyle: "minimal", foldWork: "off", webLinks: "tab",
+  } });
+  expect(today().wide).toMatchObject({ counts: { settings_font_pick: 1, preference_markdown: 1, composer_chat_key: 1 }, shown: ["preference_queue"] });
+  expect(JSON.stringify([settings(), today()])).not.toMatch(/my font|my search/);
   counts.off();
   expect(settings()).toMatchObject({ phone: null, computer: null });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Row } from "./rows.ts";
+import { chatSettings } from "./settings.ts";
 import { leftAt } from "./scroll.ts";
 import { beginOf, fold, idsOf, isIn, type Line, type Seen, type TurnRow, type Watched, watched, wholeFrom } from "./turns.ts";
 
@@ -39,7 +40,9 @@ export function useFolds({ key, own, further, isSeen, told, asked, nameOf, settl
   // its last turn goes on in what is left out: what are its last words here may be on the way to others
   if (further) for (const { id } of further.slice(Math.max(0, beginOf(further, further.length - 1)))) now.touched.add(id);
   const whole = wholeFrom(own, now.watched, at), isOpen = (id: string): boolean => opened.ids.has(id), isTouched = (id: string): boolean => now.touched.has(id);
-  const ownLines = useMemo(() => [...fold(own.slice(0, whole), isOpen, isTouched), ...own.slice(whole).map((row): Line => ({ row }))], [own, whole, opened]), furtherLines = useMemo(() => further && fold(further, isOpen, isTouched), [further, opened]);
+  const turns = chatSettings.collapse === "updates", separate = (row: Row): Line => ({ row });
+  const ownLines = useMemo(() => turns ? [...fold(own.slice(0, whole), isOpen, isTouched), ...own.slice(whole).map(separate)] : own.map(separate), [own, whole, opened, turns]);
+  const furtherLines = useMemo(() => further && (turns ? fold(further, isOpen, isTouched) : further.map(separate)), [further, opened, turns]);
   const ownHere = useMemo(() => hereOf(ownLines, comes), [ownLines, comes]), furtherHere = useMemo(() => furtherLines && hereOf(furtherLines, comes), [furtherLines, comes]);
   useEffect(() => {
     if (!comes) return;

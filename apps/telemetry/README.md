@@ -133,6 +133,16 @@ To find what could go, begin with **Every part of the screens**: what the fewest
 first, and among those what the most of them saw. **Every control** has the same for each button, menu entry, field and
 shortcut, and **Every setting** has the ones nobody keeps first. Of a setting that is on as it comes, a change is turning it off.
 
+Settings list 2 adds the choices restored from 0.5.19. In **Every setting**, keep `already`
+separate from new adoption. A user may have made that choice before the update. In **Every control**,
+`preference_*` compares a row being shown with an explicit choice. A shared value arriving from
+another device does not count as a press. For behavior after the choice, check `composer_held_followup`,
+`composer_chat_key`, `list_background`, `list_helpers`, `chat_unfold_work` and `link_local_tab` or
+`link_local_panel`. The picker has `settings_font_browse`, `settings_font_search` and `settings_font_pick`.
+The report contains no font names, searches, key values, links, workspace names or message text.
+Theme IDs are limited to built-in names. No report can distinguish an unchanged default from
+a deliberate decision to keep it without ever touching the control.
+
 The queries below are for reading by hand; `worker.test.ts` runs the share, country, settings and
 theme queries against a real table. Run each from `apps/telemetry/`:
 

@@ -4,7 +4,7 @@ import { stayOn } from "./alerts.ts";
 import { DEFAULT_REPLIES } from "./chat/settings.ts";
 import { within } from "./outbox.ts";
 import { recall, remember } from "./remember.ts";
-import { all, apply, change, fields, heard, isMadeHere, keepSigns, notifySettings, onSet, paint, pending, refresh, said, saved, TOOK, UNSAID } from "./settings.ts";
+import { MARKDOWN_KEY, all, apply, change, fields, heard, isMadeHere, keepSigns, notifySettings, onSet, paint, pending, refresh, said, saved, TOOK, UNSAID } from "./settings.ts";
 import { previewSound } from "./sound.ts";
 import { smallScreen } from "./terminal/settings.ts";
 import { fetch } from "./way.ts";
@@ -21,6 +21,7 @@ const USAGE_SEPARATE: Readonly<Record<string, string>> = { usageSort: "ovis:usag
 const USAGE = ["usageCount", "usageGlance", "usageSort", "usageSource"] as const satisfies Shared[];
 const USAGE_CHOICE_FIELD: Readonly<Record<string, "count" | "sort" | "source">> = { usageCount: "count", usageSort: "sort", usageSource: "source" };
 const SEPARATE: Readonly<Record<string, string>> = {
+  workingStyle: "ovis:working-style", foldHelpers: "ovis:fold-helpers", chatKeyRow: "ovis:chat-key-row",
   uiFontFamily: "ovis:ui-font", sidebarContext: "ovis:sidebar-context", sidebarAgentTree: "ovis:sidebar-agent-tree", sidebarHideAgentsList: "ovis:sidebar-hide-agents-list", fileFontSize: "ovis:file-font-size", fileOpen: "ovis:file-open", pcLoad: "ovis:pc-load", enterSends: "ovis:enter-sends", expandThinking: "ovis:expand-thinking", composerArtifacts: "ovis:composer-artifacts", composerBtw: "ovis:composer-btw", showDelegatedTasks: "ovis:show-delegated-tasks",
   composerAttachLongPaste: "ovis:composer-attach-long-paste", terminalDisplayMode: "ovis:terminal-display-mode", terminalSecretField: "ovis:terminal-password-field",
   terminalImages: "ovis:terminal-pictures", terminalKeyboardOnRequest: "ovis:terminal-keyboard-on-request", terminalFoldKeyBar: "ovis:terminal-fold-key-bar",
@@ -209,6 +210,7 @@ function undoShared(keys: Iterable<string>): void {
     // one that only the PC had is not this device's own now
     if (before.had) kept[key] = value; else delete kept[key];
     if (key in USAGE_SEPARATE) { const own = told ? value : before.extra; remember(USAGE_SEPARATE[key]!, own === undefined || own === null ? null : JSON.stringify(own)); }
+    if (key === "markdownStyle") remember(MARKDOWN_KEY, value === undefined ? null : JSON.stringify(value));
     if (before.picked !== undefined) usage[USAGE_CHOICE_FIELD[key]!] = before.picked;
     if (!side) continue;
     if (before.themed) themes[key] = value; else delete themes[key];
@@ -320,6 +322,10 @@ export function write(name: string, value: unknown, pc?: { address: string; watc
     refresh();
     for (const [k, v] of Object.entries(fields(value))) if (v === undefined) delete heard[k]; else heard[k] = v;
     remember("ovis:alert-filters", JSON.stringify(heard));
+  } else if (name === "foldWork") {
+    // One choice in the UI, two booleans for 0.5.19. Publish both before notifying readers.
+    remember("ovis:fold-work", JSON.stringify(value !== "off"));
+    remember("ovis:fold-updates", JSON.stringify(value === "updates"));
   } else if (name === "terminalFontSize") {
     const num = typeof value === "number" ? value : null;
     // the record says the same as the key of its own, or what stood there counts as an older tab's choice

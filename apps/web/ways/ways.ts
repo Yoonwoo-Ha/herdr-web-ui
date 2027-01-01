@@ -19712,7 +19712,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.getByRole("link", { name: "Appearance" }).click();
     await see(page.getByRole("heading", { name: "Appearance", level: 1 }));
 
-    await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Light" }).click();
+    await page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Light" }).click();
     await see(page.locator('html[data-theme="light"]'));
     await until(() => pc.preferencesPut.some((p) => p["theme"] === "light"));
     // Point 1: non-list shared saves omit expected_revision
@@ -19792,7 +19792,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.put({ ...ownPc, settings: { showThinking: true } });
     await open("/settings/appearance");
     await see(page.getByText("This device can only watch."));
-    equal(await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Light" }).isDisabled(), true);
+    equal(await page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Light" }).isDisabled(), true);
     await page.getByRole("radiogroup", { name: "Density" }).getByRole("radio", { name: "Compact" }).click();
     equal(pc.preferencesPut.length, 0);
     await page.getByRole("link", { name: "Chat", exact: true }).click();
@@ -19814,17 +19814,17 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.preferences403 = true;
     await open("/settings/appearance");
     await see(page.getByRole("heading", { name: "Appearance", level: 1 }));
-    await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Dark" }).click();
+    await page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Dark" }).click();
     await see(page.locator('html[data-theme="dark"]'));
     await see(page.getByText("This device can only watch."));
     await see(page.locator('html[data-theme="light"]'));
-    equal(await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "System" }).getAttribute("aria-checked"), "true");
+    equal(await page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "System" }).getAttribute("aria-checked"), "true");
 
     // Now writable, but saving fails 500 first then succeeds on Retry
     pc.preferences403 = false;
     pc.preferencesFail = true;
     await open("/settings/appearance");
-    await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Light" }).click();
+    await page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Light" }).click();
     const alert = page.getByRole("alert");
     await see(alert);
     pc.preferencesFail = false;
@@ -20231,7 +20231,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 
   "settings let the keyboard reach the themes and offer every supported language": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ theme: "dark", darkTheme: "gruvbox", lightTheme: "codex", language: "ja" })); });
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ theme: "dark", darkTheme: "unknown-legacy-theme", lightTheme: "codex", language: "ja" })); });
     await open("/settings/appearance");
     const strip = page.getByRole("radiogroup", { name: "ダークテーマ" });
     await see(strip);

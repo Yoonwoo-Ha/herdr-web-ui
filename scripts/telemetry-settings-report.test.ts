@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { LIST } from "../packages/wire/counted.ts";
 import { SETTING_NAMES } from "../apps/host/services/telemetry-settings.ts";
 import {
   SETTING_STATES, SETTING_USE, settingChoices, settingOutcomes, settingSides, SETTINGS_QUERIES, SETTINGS_TABLE_QUERY, settingUses,
@@ -68,7 +69,7 @@ describe("what became of every setting", () => {
     const { side, settings, rows } = receiver();
     const order = () => settingOutcomes(rows(SETTING_STATES)).map((line) => line["setting"]);
     expect(order()).toEqual([...SETTING_NAMES]);
-    settings("a", side(1, "7_or_more", { alertSound: "kept" }), null);
+    settings("a", side(LIST, "7_or_more", { alertSound: "kept" }), null);
     expect(order().at(-1)).toBe("alertSound");
   });
 
@@ -97,6 +98,17 @@ describe("what became of every setting", () => {
     expect(uses.find((line) => line["setting"] === "composerBtw")).toEqual({ setting: "composerBtw", counter: "chat_side_earlier", narrow_could: 2, narrow_used: 1, wide_could: 0, wide_used: "not known" });
     expect(uses.find((line) => line["setting"] === "showUsage")).toMatchObject({ narrow_could: 2, narrow_used: 1 });
     expect(uses.find((line) => line["setting"] === "showThinking")).toMatchObject({ narrow_could: 2, narrow_used: 0 });
+  });
+
+  it("leaves out pre-restoration installs from both the setting and its use", () => {
+    const { settings, side, counts, rows, outcome } = receiver();
+    settings("old", side(1, "7_or_more", {}), null);
+    settings("new", side(LIST, "7_or_more", { chatKeyRow: "kept", markdownStyle: "kept" }, { markdownStyle: "colorful" }), null);
+    counts("old", { chat_send: 8 }, null);
+    counts("new", { composer_chat_key: 5, preference_markdown: 1 }, null);
+    expect(outcome("chatKeyRow")).toMatchObject({ phone_could: 1, phone_kept: 1, phone_never: 0 });
+    expect(settingUses(rows(SETTING_USE)).find((line) => line["counter"] === "composer_chat_key")).toMatchObject({ narrow_used: 1, narrow_could: 1 });
+    expect(settingChoices(rows(SETTING_STATES))).toContainEqual({ setting: "markdownStyle", kind: "phone", word: "colorful", tried: 0, gave_up: 0, new: 0, kept: 1 });
   });
 
   it("knows whether the receiver keeps settings at all", () => {

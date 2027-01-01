@@ -23,10 +23,11 @@ const MAX_DEVICES = 32;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Not counted: what only the screens before 0.6 had, and what was locked, pinned or put in a group, which is counted as it is done. */
-type NotCounted = "palette" | "markdownStyle" | "sidebarRows" | "agentOrder" | "agentMarks" | "autoSendQueued" | "autoTabNames" | "lockedAgents" | "pinnedTabs" | "agentGroupOf";
+type NotCounted = "palette" | "agentOrder" | "lockedAgents" | "pinnedTabs" | "agentGroupOf";
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 /** The settings that every device of a PC shares: they are kept there, and it tells of them itself. Each with the words that may be told of it, as a device's have them (SETTINGS). */
 const SHARED = {
+  markdownStyle: ["tinted", "colorful", "plain"], sidebarRows: ["two"], agentMarks: ["mono"], autoSendQueued: [], autoTabNames: [],
   theme: ["dark", "light"], darkTheme: TELEMETRY_THEME_IDS, lightTheme: TELEMETRY_THEME_IDS, customThemes: [], language: ["en", "ko", "ja", "zh"],
   autoWorktreeNames: [], agentLocks: [], agentNamedGroups: [], agentGroupNames: [], opencodeParentEnds: [], ompHeldFiles: [],
   showThinking: [], showQuickReplies: [], quickReplies: [],
@@ -50,13 +51,17 @@ const knownWord = (name: CountedSetting, word: unknown): string | null => typeof
  * of it is not mixed with what this one says, and a difference found on the first day of the new list is not taken for a
  * choice made that day. A word more (a new theme) needs none.
  */
-const SINCE: Partial<Record<CountedSetting, number>> = {};
+const SINCE: Partial<Record<CountedSetting, number>> = {
+  markdownStyle: 2, sidebarRows: 2, agentMarks: 2, autoSendQueued: 2, autoTabNames: 2,
+  workingStyle: 2, foldHelpers: 2, sidebarBackgroundWorkspaces: 2, foldWork: 2, webLinks: 2, chatKeyRow: 2,
+};
 export const sinceOf = (name: CountedSetting): number => SINCE[name] ?? 1;
 /** the names an app with this list counts */
 export const settingsOfList = (list: number): CountedSetting[] => SETTING_NAMES.filter((name) => sinceOf(name) <= list);
 
 /** What these are as they came, where that is not off, empty or nothing at all. The quick replies are those that an earlier Ovis wrote down for whoever never chose any. */
 const AS_IT_CAME: Partial<Record<SharedSetting, unknown>> = {
+  markdownStyle: "editorial", sidebarRows: "one", agentMarks: "color", autoSendQueued: true, autoTabNames: true,
   theme: "system", darkTheme: "codex", lightTheme: "codex", language: "system", autoWorktreeNames: true, quickReplies: ["continue", "yes", "no", "commit and push", "retry"], usageCount: "left", usageGlance: "session", usageSort: "manual", usageSource: "*",
   showPullRequests: true, claudeLaunchMode: "default", codexLaunchMode: "default", piApprovals: true, keepAwake: true,
 };

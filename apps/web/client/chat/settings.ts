@@ -7,6 +7,12 @@ const REPLIES = JSON.stringify(DEFAULT_REPLIES);
 
 /** What a person set in either client that only a chat and what is written to an agent go by: it comes with them. */
 export const chatSettings = {
+  get autoSend() { return all["autoSendQueued"] !== false; },
+  get keyRow() { return touch && (saved("ovis:chat-key-row") ?? all["chatKeyRow"]) === true; },
+  get collapse(): "off" | "commands" | "updates" {
+    const work = saved("ovis:fold-work") ?? all["foldWork"], updates = saved("ovis:fold-updates") ?? all["foldUpdates"];
+    return work === false ? "off" : updates === false ? "commands" : "updates";
+  },
   get enterSends() { const enter = saved("ovis:enter-sends"); return typeof enter === "boolean" ? enter : all["enterSends"] === false ? false : !touch; },
   get longPaste() { return saved("ovis:composer-attach-long-paste") !== false; },
   /** Over the message box stands nothing until somebody turned it on: the replies for all their devices, what the agent suggests for this one, where there is no Tab key to take it with. */

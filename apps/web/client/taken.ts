@@ -3,7 +3,7 @@ import { all, apply, change, fields, notifySettings, paint, pending, said, saved
 import { isOutdated } from "./words.ts";
 
 /** What a page looks like, and how its list stands, of the settings somebody has for all their devices. */
-const LOOKS = ["theme", "darkTheme", "lightTheme", "language", "showThinking", "showQuickReplies", "quickReplies", "agentLocks", "agentNamedGroups", "agentGroupNames", "agentGroupOf", "pinnedTabs"];
+const LOOKS = ["markdownStyle", "sidebarRows", "agentMarks", "autoSendQueued", "autoTabNames", "theme", "darkTheme", "lightTheme", "language", "showThinking", "showQuickReplies", "quickReplies", "agentLocks", "agentNamedGroups", "agentGroupNames", "agentGroupOf", "pinnedTabs"];
 const reloaded = performance.getEntriesByType("navigation").some((entry) => (entry as PerformanceNavigationTiming).type === "reload");
 
 type Kept = Record<string, unknown>;
@@ -52,6 +52,7 @@ export function take(told: Kept): void {
     return Object.fromEntries(Object.entries(news(kept, fields(told["customThemes"]), ["dark", "light"])).filter(([mode, id]) => id === null ? kept[mode] : themes.some((theme) => fields(theme)["id"] === id)));
   });
   const others = news(fields(saved("ovis:settings")), told);
+  if ("markdownStyle" in told && !pending.has("markdownStyle") && all["markdownStyle"] !== told["markdownStyle"]) others["markdownStyle"] = told["markdownStyle"];
   if (Object.keys(others).length > 0) change(others);
   // another window may have kept it before this one shows it
   Object.assign(all, news(all, told));

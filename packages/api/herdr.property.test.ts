@@ -16,11 +16,20 @@ beforeAll(() => {
 afterAll(() => { server.stop(true); rmSync(folder, { recursive: true, force: true }); });
 
 /** One pane, with what herdr says of it and of its agent. */
-function holds(pane: object, agent: object | null): void {
+function holds(pane: object, agent: object | null, workspace: object = {}): void {
   const its = { pane_id: "w1:p1", terminal_id: "t1", tab_id: "w1:t1", workspace_id: "w1" };
-  answer = { snapshot: { version: "0.9.5", focused_pane_id: "w1:p1", workspaces: [{ workspace_id: "w1", label: "shop", active_tab_id: "w1:t1" }], tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "1" }],
+  answer = { snapshot: { version: "0.9.5", focused_pane_id: "w1:p1", workspaces: [{ workspace_id: "w1", label: "shop", active_tab_id: "w1:t1", ...workspace }], tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "1" }],
     layouts: [{ tab_id: "w1:t1", zoomed: false, focused_pane_id: "w1:p1", panes: [{ pane_id: "w1:p1" }], splits: [] }], panes: [{ ...its, agent: agent && "claude", agent_status: "idle", cwd: "/shop", ...pane }], agents: agent ? [{ ...its, agent: "claude", agent_status: "idle", state_change_seq: 1, ...agent }] : [] } };
 }
+
+test("a launcher can group a workspace in the background without sharing any of its metadata", async () => {
+  for (const role of [" BACKGROUND ", "foreground", 1, undefined]) {
+    holds({}, null, { tokens: { role, note: "private words" } });
+    const { workspaces } = await herdr(socket).read();
+    expect(workspaces[0]?.background).toBe(role === " BACKGROUND " ? true : undefined);
+    expect(JSON.stringify(workspaces)).not.toContain("private words");
+  }
+});
 
 const NAMES = ["quota", "eta", "progress", "role"], value = fc.constantFrom<unknown>("5h 95% · Wk 67%", "3/7", " soon ", "곧 끝나요", "", "  ", 12, null, { a: 1 });
 const tokens = fc.option(fc.dictionary(fc.constantFrom(...NAMES), value), { nil: undefined }), line = fc.option(fc.constantFrom("needs a login · 8m ago", " builds ", ""), { nil: undefined });

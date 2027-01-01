@@ -1,6 +1,8 @@
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
 import { addressOf, linkToFile, pictureOf, refusalOf, urlOf } from "../box/files.ts";
+import { settings, subscribeSettings } from "../settings.ts";
+import { sessionAt } from "../box/session.ts";
 import { isLocalPage } from "../box/pages.ts";
 import type { PcView } from "../pc.ts";
 import { fetch } from "../way.ts";
@@ -27,7 +29,11 @@ function namesOf(pc: string, pane: string, folder: string): Names {
 /** What is said in a pane leads to its files and pages. A device that may only watch is given no files. */
 export function Reaches({ pc, pane: { id, folder, status, background, since }, children }: { pc: PcView; pane: Pane; children: ReactNode }) {
   const { address, watch } = pc, live = pc.connection === "live", works = status === "working" && !background;
-  const box = useCallback((named: string, whole?: boolean): string | null => watch && (whole || !isLocalPage(named)) ? null : (whole ? linkToFile : addressOf)(pc, id, named), [address, id, watch]);
+  const target = useSyncExternalStore(subscribeSettings, () => settings.webLinks);
+  const box = useCallback((named: string, whole?: boolean): string | null => {
+    if (!whole && isLocalPage(named) && target === "tab") return sessionAt(named, address);
+    return watch && (whole || !isLocalPage(named)) ? null : (whole ? linkToFile : addressOf)(pc, id, named);
+  }, [address, id, watch, target]);
   const picture = useCallback((named: string): string | null => watch ? null : pictureOf(address, id, named), [address, id, watch]);
   // what no file was called is asked again once a turn is over, or somebody comes back to the chat
   const [was, setWas] = useState({ works, since, ended: 0 });

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Undo2 } from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { COLLIE, isCollie, type Pane, type Status, type Workspace } from "../../../../packages/wire/v1-first.ts";
 import { Edge, useSize } from "../edge.tsx";
 import { enter, go, isShown, lead } from "../go.ts";
@@ -16,13 +16,13 @@ import { PullMark } from "../pull.tsx";
 import { standOf } from "../read.ts";
 import { oldName, recall, remember } from "../remember.ts";
 import { Restarted } from "../restarted.tsx";
-import { saved, subscribeSettings, touch } from "../settings.ts";
+import { saved, settings, settingsVersion, subscribeSettings, touch } from "../settings.ts";
 import sheep from "../sheep.svg?no-inline";
 import { awayAt, use, usedAt, Whose } from "../used.ts";
 import { allPcs, choosePc, devicesAt, DOOR, elsewhere, type Elsewhere, HOME, PAGE, whyAt } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
-import { type Branch, branchNote, nameOf, onOf, pinnedFirst, tagOf, viewed } from "../workspaces.ts";
+import { type Branch, branchNote, nameOf, onOf, pinnedFirst, separateBackground, tagOf, viewed } from "../workspaces.ts";
 import { type Given, groupIn } from "./agent-row.tsx";
 import { Agents, Arrange, useOrder } from "./agents.tsx";
 import { useEarlyMenu } from "../early.ts";
@@ -62,7 +62,8 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
   const [isOpen, fold] = useFolds(), menu = useListMenu(false), /** The workspace or PC whose name is written in its row now. */ [writes, write] = useState<Written | null>(null), /** The workspace row whose context menu is open now. */ [asked, setAsked] = useState<AskedRow | null>(null), usage = useUsage(), why = useAway();
   // its name has the address of its PC already
   useEarlyMenu(menu !== null, useListMenu.get, (name) => { const pc = all.find(({ address }) => name.slice(name.indexOf(":") + 1).startsWith(`${address}|`)); return `${pc && countOf(pc)}`; }, "pc", "workspace", "agent");
-  const wants = useSyncExternalStore(subscribeSettings, treeNow), grown = useTree(wants !== null), tree = grown && wants, [order, reorder] = useOrder();
+  useSyncExternalStore(subscribeSettings, settingsVersion);
+  const foldHelpers = settings.foldHelpers, wants = treeNow(), grown = useTree(wants !== null), tree = grown && wants, [order, reorder] = useOrder();
   /** Whether what stands under a workspace shows: until somebody folds it here, as they did on the old client's list. */
   const isUnfolded = (pc: PcView, { id, repo }: Workspace): boolean => {
     const away = tree && saved(`ovis:workspace-agents-folded:${oldName(pc.address)}`);
@@ -135,7 +136,10 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
       {/* where others are under it, its sign is the button that folds them */}
       {/* of a worktree: the agent a press on it opens, as today's list has it */}
       {place === "under" ? twig?.folds ? <span className="w-3.5 flex-none" /> : opens.pane.agent && !twig ? <Mark agent={opens.pane.agent} size={14} tint="text-text" /> : <GitBranch size={14} className={sign} /> : <span className={SIGN}>{place === "top" && (workspace.repo?.linked ? <GitBranch size={15} className={sign} /> : <Tag id={workspace.id} />)}</span>}
-      <span className="title min-w-0 truncate leading-5">{nameOf(workspace)}</span>
+      {settings.twoRows ? <span className="min-w-0">
+        <span className="title block truncate leading-5">{nameOf(workspace)}</span>
+        <small className="block truncate pb-0.5 text-xs text-dim">{opens.pane.topic || opens.pane.title}</small>
+      </span> : <span className="title min-w-0 truncate leading-5">{nameOf(workspace)}</span>}
       {more > 0 && <small className={`flex-none tabular-nums ${SMALL} ${lit || onMenu ? "text-dim" : "text-faint"}`}>+{more}</small>}
       <Behind lit={lit || onMenu}>{workspace.detached ? t.detached : branchNote(workspace)}</Behind>
       {pinnedOn(pc).includes(workspace.id) && <Pin size={12} className="flex-none text-faint" role="img" aria-label={t.pinned} />}
@@ -174,7 +178,7 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
   };
   const twigsIn = (pc: PcView, branch: Branch, as: Held | null) => grown!.twigsOf(pc, branch, {
     agentsOf: (workspace) => placesOf(pc, workspace).filter(isRow), groupOf, order: grown!.orderIn(tree!, order), pinned: tree === "alone" ? pinned : [], chosen, held: as,
-    isOpen: (workspace) => word !== "" || isUnfolded(pc, workspace), unfolds: (agent) => word !== "" || isOpen(`helpers:${keyOf(agent)}`),
+    isOpen: (workspace) => word !== "" || isUnfolded(pc, workspace), unfolds: (agent) => word !== "" || isOpen(`helpers:${keyOf(agent)}`, !foldHelpers),
   });
   // whoever pins one, or no more, sees it go at once. And what stood there was not all that there is: during a search, without the agents, or of a PC that answers only now
   const pinnedNow = pinned.join(" "), answer = pcs.flatMap((pc) => isOn(pc) ? pc.address : []).join(" ");
@@ -218,6 +222,11 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
           {word && nothing && !pcs.some(holds) && pcs.some(({ seen }) => seen !== null) && <p className="p-2 text-dim">{t.nothingFound}</p>}
           {trees.map(({ pc, branches: there }) => {
             const as = tree && heldIn(pc, there), branches = standing(pc, there, as);
+            // A selected workspace or one waiting for a reply must stay reachable.
+            const [main, behind] = settings.separateBackground && !word
+              ? separateBackground(branches, (one) => allOf(pc, one).some((place) => keyOf(place) === chosen || statusOf(place) === "blocked"))
+              : [branches, []];
+            const back = `background:${pc.address}`, showBack = isOpen(back, false);
             // as it was folded in the old client, until somebody turns it here
             const shut = many && !word && !isOpen(`pc:${pc.address}`, recall(`ovis:pc-collapsed:${PAGE === null ? "" : `${PAGE}:`}${pc.id ?? "local"}`) !== "1"), way = pc.id === null ? t.host : t.ways[pc.way ?? ""], Arrow = shut ? ChevronRight : ChevronDown, ofPc = menuOf("pc", pc);
             return (branches.length > 0 || (many && !word) || holds(pc)) && <Whose key={pc.address} address={pc.address}><section {...awayAt(pc.address)} className="pc not-first:pt-1" aria-label={many ? pc.name : undefined}>
@@ -230,7 +239,11 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
                 {menu && ofPc && <Asks name={pc.name} of={ofPc} at={`size-7 touch:hidden ${isOn(pc) && canBegin(all, pc) ? "right-15.5" : "right-8.5"}`} />}</h3>)}
               {pc.id !== null && why && <why.Whereabouts pc={pc} away={isAway(all, pc)} watch={own.watch} />}
               {!shut && branches.length === 0 && !holds(pc) && isOn(pc) && !pcOf(pc)?.problem && <p className={`pb-1 pl-8 text-faint ${SMALL}`}>{t.nothingOpen}</p>}
-              {!shut && <ul className={isOn(pc) ? "" : "opacity-60"}>{branches.map(({ workspace, under }) => {
+              {!shut && [main, behind].map((group, i) => group.length > 0 && <Fragment key={i}>
+                {i === 1 && <button type="button" {...use("list_background")} className={`${ROW} min-h-8 w-full text-dim hover:bg-row-hover touch:min-h-11`} aria-expanded={showBack} onClick={() => fold(back, !showBack)}>
+                  {showBack ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{t.background} <small>{behind.length}</small>
+                </button>}
+                {(i === 0 || showBack) && <ul className={isOn(pc) ? "" : "opacity-60"}>{group.map(({ workspace, under }) => {
                 const open = word !== "" || isUnfolded(pc, workspace), isHere = (other: Workspace): boolean => other.panes.some((pane) => chosen === `${pc.address}|${pane}`);
                 // the one that is open beside the list stays in sight
                 const shown = under.filter((other) => open || isHere(other)), twigs = tree && twigsIn(pc, { workspace, under }, as), place = (twigs?.keys.length ?? under.length) > 0 ? "head" : "top";
@@ -245,6 +258,7 @@ export function List({ pcs: all, stand, outbox, drafts, read, chosen, front, cov
                     : shown.length > 0 && <ul>{shown.map((other) => <li key={other.id} ref={joins} className={`group/row ${TREE}`}>{row(pc, other, [], "under")}</li>)}</ul>}
                 </li>;
               })}</ul>}
+              </Fragment>)}
               {!shut && pages && holds(pc) && <pages.HeldPages {...{ pc, chosen }} look={OPENS} />}
             </section></Whose>;
           })}

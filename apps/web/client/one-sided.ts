@@ -1,2 +1,2 @@
 /** The themes that are only dark or only light. Somebody can choose one for the other as well, and then has it as it is. */
-export const ONE_SIDED: Readonly<Record<string, "dark" | "light">> = { "catppuccin-latte": "light", "tokyo-night": "dark", "tokyo-night-day": "light" };
+export const ONE_SIDED: Readonly<Record<string, "dark" | "light">> = { "catppuccin-latte": "light", "tokyo-night": "dark", "tokyo-night-day": "light", "black": "dark", "gruvbox": "dark", "gruvbox-light": "light", "one-dark": "dark", "one-light": "light", "solarized": "dark", "solarized-light": "light", "kanagawa": "dark", "kanagawa-lotus": "light", "rose-pine": "dark", "rose-pine-dawn": "light", "dracula": "dark", "nord": "dark", "vesper": "dark" };

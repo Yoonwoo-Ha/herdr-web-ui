@@ -25,10 +25,10 @@ import { oldName } from "../remember.ts";
 import { inWords } from "../refused.ts";
 import { runOf } from "../run.ts";
 import type { FaceProps } from "../screens/pane.tsx";
-import { subscribeSettings, touch } from "../settings.ts";
+import { settings as appSettings, subscribeSettings, touch } from "../settings.ts";
 import { carry, fitting } from "../upload.ts";
 import { afresh, whole } from "../whole.ts";
-import { pressed, shows, type Use, use, usedIn } from "../used.ts";
+import { pressed, shows, type Use, use, usedAt, usedIn } from "../used.ts";
 import { brought, useViewEnds } from "../view.ts";
 import { APP, fetch } from "../way.ts";
 import { t } from "./words.ts";
@@ -122,10 +122,15 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
           return entriesIn(Chat.parse(await answer.json()).entries).flatMap((one) => one.type === "text" ? [one.text] : []);
         },
         link: (target) => {
-          const named = "url" in target ? addressIn(target.url) : target.file, session = "url" in target && !isLocalPage(named) ? sessionAt(named) : null;
-          if ("url" in target && !isLocalPage(named) && !session) return void window.open(named, "_blank", "noopener");
+          const named = "url" in target ? addressIn(target.url) : target.file, local = isLocalPage(named);
+          const session = "url" in target ? sessionAt(named, local ? address : "") : null;
+          if ("url" in target && !session) {
+            const tab = appSettings.webLinks === "tab";
+            if (local) usedAt(address, tab ? "link_local_tab" : "link_local_panel");
+            if (!local || tab) return void window.open(named, "_blank", "noopener,noreferrer");
+          }
           // a device that may only watch is given no files
-          if (watch.current && !isLocalPage(named) && !session) return;
+          if (watch.current && !local && !session) return;
           // as a click on a link that stands in it: on a PC the box opens beside
           const link = document.createElement("a");
           link.href = session ?? addressOf(pc, id, named);

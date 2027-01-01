@@ -18,8 +18,8 @@ is ready. Other tabs keep their current page until you reload them.
 
 Bookmarks, alerts and addresses that begin with `/next` lead to the same place as before. Message
 drafts, terminal input lines, settings and the alert subscription carry over at the same address. A
-message that was still queued in 0.5.19 stays there so it cannot be sent twice. If a built-in theme is
-unavailable, the new screens use Codex and keep your earlier choice.
+message that was still queued in 0.5.19 stays there so it cannot be sent twice. The new screens
+recognize all 21 built-in themes from 0.5.19 and the saved Chat Markdown style.
 
 The screens of 0.5.19 are no longer part of Ovis. A saved link to one of them opens the same thing in the new
 screens: a pane, a file, a form for new work or a settings page. Another PC in your list that still runs 0.5.19
@@ -308,7 +308,23 @@ once, when that work's turn ends.
 | **Work in a worktree** | A workspace row's **⋯** menu offers **New worktree**, which checks a branch out as a git worktree and opens it as a workspace, named after its first message until you change the name (one made without a message takes the name of its first agent's conversation, unless you turn off **Settings → Appearance → Name worktrees after their conversation**), and **Open worktree…**. Where the workspace's folder is in no git repository, both offer the repositories up to two folders below it. **Delete worktree checkout…** deletes the folder but keeps the branch; a checkout with unsaved changes asks a second time. |
 | **Go on after a usage limit** | Where a chat ends with a usage limit whose time is known, **Go on when it resets** has the agent told to continue two minutes after that, once. **Settings → Usage → Go on after a usage limit** does so at every limit that lasts up to a day, with no page open and nothing to press; it is off until you turn it on. The chat says when, with **Cancel**. Nothing is said where somebody has written since, the agent asks something, or words stand in its line. Known for Claude Code signed in with a plan, Codex, and Pi with a ChatGPT account. |
 | **Watch your plan limits** | Beside the Settings gear, how much of each AI subscription signed in on your connected PCs is left, or used. See [Subscription usage](#subscription-usage). |
-| **Make it yours** | English, Korean, Japanese or Simplified Chinese. Dark, light or system mode, with a dark theme and a light theme picked from Codex (the default), Amber, Charcoal, Catppuccin and Tokyo Night, or imported from a [theme file](themes.md) of colors (a Base16 scheme works as it is); density, fonts and sizes, Enter behavior and thinking visibility. |
+| **Make it yours** | English, Korean, Japanese or Simplified Chinese. Dark, light or system mode, with separate dark and light themes. Choose a built-in theme or import a [theme file](themes.md). You can also set the density, fonts, sizes, Enter behavior and thinking visibility. |
+
+### Customize the sidebar and chat
+
+- **Settings → Appearance** offers **All themes** for each mode. The active theme stays visible
+  when the list is folded. **Chat Markdown** previews the colors used for headings, emphasis,
+  lists and inline code in agent replies. Files, code blocks and your messages keep their own styles.
+- In browsers that offer local fonts, choose **Browse** beside a font field and allow access to
+  search this device's fonts. For the interface, select **Custom** first. Terminal fonts must be monospaced.
+- Choose **Sidebar rows → Two lines** to see what each workspace is doing and which workspace an
+  agent belongs to. Turn off **Name tabs from the first message** for numbered tabs. Tabs you
+  named yourself keep their names.
+- **More settings** includes agent logo colors, the working indicator, folding helpers under their
+  agents and grouping workspaces marked `role=background`. The selected workspace and workspaces
+  waiting for your response stay in the main list.
+- In **Settings → Chat**, **Collapse work** can leave steps visible, group commands or include
+  progress messages after a turn ends. **Web links** chooses where local web pages open.
 
 ### Send a follow-up
 
@@ -316,6 +332,10 @@ While an agent works, type a message and press **Send**. By default, Ovis sends 
 follow-ups to the agent's own queue when it can verify the target and the input box.
 The agent decides when to read them. Claude Code can read a follow-up between tool calls
 in the same turn. Once the agent takes a message, manage it in **Terminal**.
+
+Turn off **Settings → Chat → Send queued messages automatically** to hold new follow-ups
+in chat until you press **Send** on each one. This choice applies to all devices on this PC.
+Answers to questions still go straight to the agent.
 
 Ovis uses the following default terminal shortcuts. For Pi and OmO on a PC that runs Ovis it uses the one
 you have set there. If you changed a shortcut in another agent, or in Pi or OmO on a machine that only
@@ -584,7 +604,9 @@ like any other word is not found.
 ### Using the app
 
 On a phone:
-- Agent panes open in the chat.
+- Agent panes open in the chat. In **Settings → Terminal → Keys on the bar**, turn on
+  **Keys over the keyboard in Chat** to send Esc, Tab, arrows and Enter directly to the agent's
+  terminal while typing. This leaves your draft in the message box.
 - The terminal's default **Lean** key bar puts **Input line** beside Esc. Tap it to edit a draft
   before sending. Tap it again to type directly without sending or clearing the draft.
   The keyboard button on the left shows or hides the keyboard. Ctrl, Alt and Shift combine with each

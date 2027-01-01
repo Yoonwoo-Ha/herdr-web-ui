@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronsRight, File as FileIcon, LoaderCircle, Plus, Square, X } from "lucide-react";
+import { ArrowUp, ChevronsRight, File as FileIcon, LoaderCircle, Pause, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isCollie, Commands, NamedFiles, type Pane, type Question, type Receipt } from "../../../packages/wire/v1.ts";
 import { nameOf } from "./box/files.ts";
@@ -368,13 +368,14 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   }, [live, begunFor, asked?.question.id, card, draftKey]);
   const keeping = useRef(false);
   /** `holds`: it stays in the chat until somebody sends it from there. What Ovis does itself is no message, and is done at once. */
-  const submit = (holds = false): void => {
+  const submit = (manual = false): void => {
     // what is being held stands in the box until that is done
     if (keeping.current) return;
     if (!isMeant()) return anew();
     const field = box.current!;
-    if (composing.current) return composed(() => submit(holds));
+    if (composing.current) return composed(() => submit(manual));
     if (asked) return reply(asked);
+    const holds = manual || willHold;
     if (drafts.lacks(draftKey)) return setRefused(t.stillLacks);
     const { files, pictures = NO_PICTURES, to } = drafts.of(draftKey), many = files.length + pictures.size + coming.filter(({ failed }) => !failed).length;
     if (!field.value.trim() && many === 0 && carried.length === 0) return;
@@ -396,7 +397,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       return void earlier().finally(() => { if (keeps) keeping.current = false; }).then((to) => {
         const here = box.current;
         if (!here || here.value !== text) return;
-        if (!to && keeps) return void hold(keeps, text, [], []);
+        if (!to && keeps) return void hold(keeps, !manual, text, [], []);
         if (!to && !stays(of)) return setRefused(t.why.conversation);
         if (!to) sayDraft(text, []);
         here.value = "";
@@ -418,17 +419,18 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       // a comment that was written since stays for the next message
       const { text, files, pictures } = drafts.of(draftKey), along = waiting(text).filter(({ id }) => first.some((one) => one.id === id));
       if (!text.trim() && files.length === 0 && along.length === 0) return;
-      if (keeps) return void hold(keeps, text, files, along, pictures);
+      if (keeps) return void hold(keeps, !manual, text, files, along, pictures);
       sayDraft(text, files, pictures, along);
       drafts.put(draftKey, { text: "", files: [] });
     }), holds);
-    if (keeps) return void hold(keeps, field.value, files, first, pictures);
+    if (keeps) return void hold(keeps, !manual, field.value, files, first, pictures);
     sayDraft(field.value, files, pictures, first);
     field.value = "";
     write("", []);
   };
   // what goes on in the background is no turn, and nothing here ends it
   const working = pane.status === "working" && !pane.background, { suggestion } = pane;
+  const willHold = working && !settings.autoSend && !asked, sendLabel = willHold ? t.holdMessage : t.send;
   /** Asks beside the conversation what begins with `/btw`; Oh My Pi does so itself in its terminal. */
   const asking = useRef(false);
   const beside = (text: string, files: number): boolean => {
@@ -456,7 +458,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   };
 
   /** Its words stay in the box until they are kept. */
-  const hold = async (keeps: ReturnType<typeof holdsIn>, text: string, files: readonly File[], first: ReturnType<typeof waiting>, pictures = NO_PICTURES): Promise<void> => {
+  const hold = async (keeps: ReturnType<typeof holdsIn>, automatic: boolean, text: string, files: readonly File[], first: ReturnType<typeof waiting>, pictures = NO_PICTURES): Promise<void> => {
     if (keeping.current) return;
     keeping.current = true;
     const before = drafts.of(draftKey), own = numberedBeside({ text: withComments(first, "") }, { text, files, pictures }), writes = keeps(withComments(first, own.text), files, own.pictures).catch(() => false);
@@ -465,6 +467,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     const kept = await writes;
     keeping.current = false;
     if (!kept) return setRefused(t.notHeld);
+    if (automatic) usedAt(address, "composer_held_followup");
     if (isSame(drafts.of(draftKey), before)) composed(() => drafts.put(draftKey, { text: "", files: [] }));
   };
 
@@ -506,7 +509,15 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const chip = (text: string): void => {
     if (Date.now() - tapped.current < 1_000) return;
     tapped.current = Date.now();
-    if (!beside(text, 0)) say(text, []);
+    if (beside(text, 0)) return;
+    if (willHold) {
+      // A quick reply is separate from whatever is being written in the field.
+      void holdsIn()(text, [], NO_PICTURES).then((ok) => {
+        if (!ok) return setRefused(t.notHeld);
+        setRefused((error) => error === t.notHeld ? null : error);
+        usedAt(address, "composer_held_followup");
+      }, () => setRefused(t.notHeld));
+    } else say(text, []);
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -750,7 +761,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
           <ModelPill control={model} pane={pane} />
           {/* one of the two, as in today's box: with something written Escape still stops */}
           {does === "stop" ? <button key="stop" ref={button} type="button" {...shows("composer_stop")} className={ROUND} aria-label={t.stop} title={t.stop} aria-disabled={stopping} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { if (isFor(event)) void stop(); }}><i>{stopping ? <LoaderCircle size={16} className="animate-spin" /> : <Square size={16} />}</i></button>
-            : <button key="send" ref={button} type="submit" className={ROUND} aria-label={t.send} title={t.send} aria-disabled={nothing} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { mine.current = false; pressed.current = event.timeStamp; if (!isFor(event)) event.preventDefault(); }}><i><ArrowUp size={16} /></i></button>}
+            : <button key="send" ref={button} type="submit" className={ROUND} aria-label={sendLabel} title={sendLabel} aria-disabled={nothing} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { mine.current = false; pressed.current = event.timeStamp; if (!isFor(event)) event.preventDefault(); }}><i>{willHold ? <Pause size={16} /> : <ArrowUp size={16} />}</i></button>}
         </div>
       </form>
     </div>

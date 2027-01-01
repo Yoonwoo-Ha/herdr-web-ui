@@ -106,6 +106,8 @@ export const Workspace = z.object({
   kind: z.literal("workspace"),
   id,
   name: z.string(),
+  /** Marked role=background by its launcher. No other workspace metadata is sent. */
+  background: z.optional(z.literal(true)),
   /** Its panes in the order to show them, and the tabs these stand in. */
   panes: z.array(id),
   tabs: z.array(id),

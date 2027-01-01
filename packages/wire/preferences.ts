@@ -10,7 +10,7 @@ export const SHARED_PREFERENCE_KEYS = [
 export type SharedPreferenceKey = (typeof SHARED_PREFERENCE_KEYS)[number];
 /** Shared settings written by apps/web/client's Settings screen. */
 export const NEXT_SHARED_KEYS = [
-  "theme", "darkTheme", "lightTheme", "customThemes", "language", "showThinking", "showQuickReplies", "quickReplies", "showUsage",
+  "theme", "darkTheme", "lightTheme", "markdownStyle", "sidebarRows", "agentMarks", "autoSendQueued", "autoTabNames", "customThemes", "language", "showThinking", "showQuickReplies", "quickReplies", "showUsage",
   "claudeLaunchMode", "codexLaunchMode", "piApprovals", "agentPermissions",
   "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort", "agentModels",
   "usageCount", "usageGlance", "usageSort", "usageSource", "usageOrder", "usageHidden",
@@ -18,7 +18,7 @@ export const NEXT_SHARED_KEYS = [
 ] as const satisfies readonly SharedPreferenceKey[];
 /** Shared settings projected onto Pc.settings for apps/web/client. */
 export const NEXT_READ_KEYS = [
-  "theme", "darkTheme", "lightTheme", "language", "showThinking", "showQuickReplies", "quickReplies",
+  "theme", "darkTheme", "lightTheme", "markdownStyle", "sidebarRows", "agentMarks", "autoSendQueued", "autoTabNames", "language", "showThinking", "showQuickReplies", "quickReplies",
   "claudeLaunchMode", "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchMode", "codexLaunchModel", "codexLaunchEffort", "piApprovals", "agentPermissions", "agentModels", "pressLastMyself", "goOnAfterLimit", "keepAwake", "keepAwakeOnBattery",
   "agentLocks", "agentNamedGroups", "agentGroupNames", "agentGroupOf", "pinnedTabs", "autoWorktreeNames",
 ] as const satisfies readonly SharedPreferenceKey[];

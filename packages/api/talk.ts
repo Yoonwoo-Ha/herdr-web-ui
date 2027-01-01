@@ -2,7 +2,7 @@ import { agy } from "../agents/agy/agent.ts";
 import type { Press } from "../agents/agent.ts";
 import { effortsNow } from "../wire/models.ts";
 import { asWords, mayRun, whoRuns } from "../agents/index.ts";
-import { type AllowsChange, type Answer, type ConversationChange, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../wire/v1.ts";
+import { type AllowsChange, type Answer, type ChatKey, type ConversationChange, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../wire/v1.ts";
 import { type Chats, clearing, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
 import { bare, fills, type Held, heldIn, holds, holdsAll, isAllInSight, isRuled, madeOf, more, proposes, type Said, sameLine, shown, standAlone, tail } from "./holds.ts";
@@ -246,6 +246,25 @@ export class Talk {
 
   stop(pane: string, { request, conversation }: Stop, access?: AbortSignal, begins?: Begins): Promise<Receipt> {
     return this.#once(pane, request, () => this.#stop(pane, request, access, conversation), begins);
+  }
+
+  /** The touch row goes through the same turn and receipt as a message. A question needs its own answer. */
+  key(pane: string, given: ChatKey, access?: AbortSignal): Promise<Receipt> {
+    const run = given.run ?? this.run();
+    return this.#once(pane, given.request, async () => {
+      let pressing = false;
+      try {
+        if (this.#isAnother(run) || await this.chats.hasLeft(pane, given.conversation)) return { result: "refused", why: "conversation" };
+        const look = await this.questions.look(pane);
+        if (!look?.agent || look.agent.id !== given.agent) return { result: "refused", why: "no_agent" };
+        if (look.question || look.early) return { result: "refused", why: "question" };
+        access?.throwIfAborted();
+        pressing = true;
+        return await this.#begin(pane, { key: given.key }, access, run) ? { result: "delivered" } : { result: "refused", why: "failed" };
+      } catch {
+        return pressing ? { result: "unclear" } : { result: "refused", why: "failed" };
+      }
+    });
   }
 
   /** Lets the agent read what waits in its queue, as long as that cuts nothing off. Where it does, or nothing waits, nothing is pressed. */

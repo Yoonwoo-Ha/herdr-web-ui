@@ -8,6 +8,7 @@ const NEW = ["ja", "zh"] as const;
 /** Names, keys of a keyboard and commands, which are written alike on purpose: by the end of the key. */
 const NAMES = [
   "providers.github", "providers.google", "providers.apple", "routes.tailscale", "ways.ssh", "groups.github", "about.version", "themes.codex", "themes.catppuccin", "themes.catppuccin-latte", "themes.tokyo-night", "themes.tokyo-night-day",
+  "themes.black", "themes.gruvbox", "themes.gruvbox-light", "themes.one-dark", "themes.one-light", "themes.solarized", "themes.solarized-light", "themes.kanagawa", "themes.kanagawa-lotus", "themes.rose-pine", "themes.rose-pine-dawn", "themes.dracula", "themes.nord", "themes.vesper",
   "enterKey", "keys.BackTab", "keys.ctrl-c", "keys.ctrl-d", "keys.ctrl-z", "terminal.mb(7001)", "terminal.mb(1)", "kind.pr",
   // a command, and a switch of Brave's own settings
   "github.cliDesc", ":brave",

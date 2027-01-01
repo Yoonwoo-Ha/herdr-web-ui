@@ -5,6 +5,7 @@ import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
 import { type Tried, tryAlert } from "./alert-try.ts";
 import { alertsNow, byPhone, canAlert, permission, TURNED, turnOff, turnOn, turnOnAnew } from "./alerts.ts";
 import { Awaited } from "./awaited.tsx";
+import { WorkingMark } from "./chat/billowing.tsx";
 import { chatSettings, DEFAULT_REPLIES } from "./chat/settings.ts";
 import { go } from "./go.ts";
 import { install, offerNow, onOffer } from "./install-app.ts";
@@ -17,16 +18,28 @@ import { ownOf, pcOf } from "./pcs.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, SwitchRow, Toggle, useSought, Words } from "./settings-parts.tsx";
 import { HerdrRow } from "./settings-herdr.tsx";
 import { landAt } from "./settings-landing.ts";
-import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, type SettingName, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
+import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set as save, type SettingName, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, retrySave, sharedValue, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
 import { barNow, DEFAULT_SIZE, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
-import { use, used } from "./used.ts";
+import { use, used, type Use } from "./used.ts";
 import { HOME, NARROW, reloadLanguage } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 import { alongWith } from "./twin-themes.ts";
+/** The row can be visible without the person changing it. Only an edit here counts as a choice,
+ * never receiving a choice from another device or pairing a theme with its twin. */
+const measures: Partial<Record<SettingName, Use>> = {
+  markdownStyle: "preference_markdown", sidebarRows: "preference_sidebar_rows", autoTabNames: "preference_tab_names", workingStyle: "preference_working_style",
+  agentMarks: "preference_agent_marks", sidebarBackgroundWorkspaces: "preference_background_workspaces", foldHelpers: "preference_fold_helpers",
+  foldWork: "preference_collapse", autoSendQueued: "preference_queue", webLinks: "preference_web_links", chatKeyRow: "preference_chat_keys",
+};
+const set: typeof save = (name, value, pc) => {
+  const count = measures[name];
+  if (count) used(count);
+  save(name, value, pc);
+};
 type Group = keyof SettingsWords["groups"];
 type ThemeKey = keyof SettingsWords["themes"];
 /** The pages in their order, those of the agents and of the connections under a heading. */
@@ -49,8 +62,22 @@ const LazyDevices = (props: { pcs: readonly PcView[]; watchOnly: boolean; ofAcco
 const LazyGitHub = (props: { pcs: readonly PcView[]; watchOnly: boolean }) => { const mod = useGitHub(); useStands(mod !== null); return mod ? <mod.GitHubSettings {...props} /> : <Awaited part={useGitHub} />; };
 type Side = "dark" | "light";
 /** Those of each side. Of a pair the light half stands on the light side, though its dark one has the same colours there. */
-const THEMES: Readonly<Record<Side, readonly ThemeKey[]>> = { dark: ["amber", "charcoal", "codex", "catppuccin", "tokyo-night"], light: ["amber", "charcoal", "codex", "catppuccin-latte", "tokyo-night-day"] };
+const THEMES: Readonly<Record<Side, readonly ThemeKey[]>> = { dark: ["amber", "charcoal", "codex", "catppuccin", "tokyo-night", "black", "gruvbox", "one-dark", "solarized", "kanagawa", "rose-pine", "dracula", "nord", "vesper"], light: ["amber", "charcoal", "codex", "catppuccin-latte", "tokyo-night-day", "gruvbox-light", "one-light", "solarized-light", "kanagawa-lotus", "rose-pine-dawn"] };
 const PALETTES: Record<string, string> = {
+  "black dark": "#000000 #000000 #21212b #59628c #7aa2f7 #c0caf5 #a9b1d6 #c7cbdd",
+  "gruvbox dark": "#282828 #282828 #3c3836 #504945 #dba337 #ebdbb2 #d5c4a1 #e3dcca",
+  "gruvbox-light light": "#fbf1c7 #fbf1c7 #ebdbb2 #d5c4a1 #076172 #3c3836 #504945 #3c3836",
+  "one-dark dark": "#282c34 #282c34 #2c313a #3e4451 #71b7f1 #bdc4d1 #abb1bb #abb2bf",
+  "one-light light": "#fafafa #fafafa #f0f0f1 #e5e5e6 #2f58b1 #383a42 #5a5c68 #383a42",
+  "solarized dark": "#002b36 #002b36 #073642 #164b57 #83bde5 #abb9b9 #a9babc #93a1a1",
+  "solarized-light light": "#fdf6e3 #fdf6e3 #eee8d5 #c9dcdf #1a6091 #4c5f67 #505e60 #51636a",
+  "kanagawa dark": "#1f1f28 #1f1f28 #2a2a37 #363646 #8aa5dc #dcd7ba #c8c3aa #dad7c4",
+  "kanagawa-lotus light": "#f2ecbc #f2ecbc #dcd5ac #c9cbd1 #3e547c #525262 #43436c #545463",
+  "rose-pine dark": "#191724 #191724 #1f1d2e #3b344b #c4a7e7 #e0def4 #c8c5dc #e0def1",
+  "rose-pine-dawn light": "#faf4ed #faf4ed #f2e9e1 #e3d9cf #655576 #464261 #5e5976 #464554",
+  "dracula dark": "#282a36 #282a36 #44475a #6272a4 #cdadfa #f8f8f2 #d2d2dc #f8f8f2",
+  "nord dark": "#2e3440 #2e3440 #3b4252 #4c566a #99c9d7 #eceff4 #d8dee9 #eceff4",
+  "vesper dark": "#101010 #1a1a1a #232323 #5c5c5c #ffc799 #ffffff #a4a4a4 #ffffff",
   "amber dark": "#12100e #181613 #211e1a #2d2924 #f0a830 #d8d0c3 #9b9183 #e8e0d3", "amber light": "#eeeae2 #faf8f3 #f2eee6 #dcd4c6 #8c5000 #2a251f #685e52 #2a251f",
   "charcoal dark": "#0f0f0f #171717 #1f1f1f #262626 #e8e4dc #cbc7c0 #918c85 #e8e4dc", "charcoal light": "#f2f2f0 #fafaf9 #efefed #dcdcd8 #242424 #242424 #5f5b56 #242424",
   "codex dark": "#15171b #1b1e24 #22262e #2d323d #5b9cf6 #e3e7ee #98a1b2 #eef2f7", "codex light": "#fbfcfd #f3f5f8 #eaeef4 #d8dee7 #2f6feb #1d2229 #555f6e #1d2229",
@@ -68,17 +95,19 @@ const kept = (name: string): boolean => saved(name) === true;
 const listed = <T extends string>({ options, hints }: { options: Readonly<Record<T, string>>; hints: Readonly<Partial<Record<NoInfer<T>, string>>> }, of: readonly NoInfer<T>[] = Object.keys(options) as T[]) => of.map((value) => ({ value, label: options[value], hint: hints[value] }));
 const hinted = ({ options, hints }: { options: Readonly<Record<string, string>>; hints: Readonly<Record<string, string>> }): string => [...Object.values(options), ...Object.values(hints)].join(" ");
 
-/** The themes of one side as cards, all of them in sight. `named`: both sides are here, and each says which it is. */
+/** Keep the chosen card visible even when the other themes are folded. `named`: both sides are here, and each says which it is. */
 function Themes({ w, own, watchOnly, side, named }: { w: SettingsWords; own: PcView; watchOnly: boolean; side: Side; named: boolean }) {
   const a = w.appearance, active = chosen(side), other = side === "dark" ? "light" : "dark", label = side === "dark" ? a.darkTheme : a.lightTheme;
   const here = fields(saved("ovis:custom-themes"))[side], imported = typeof here === "string" && here !== "", brought = useBrought().filter(({ id, sides }) => id === here || sides.includes(side));
-  // one of the other side's stands here for whoever chose it
+  // Preserve a choice made on the opposite side in 0.5.19.
   const ours = THEMES[side], all = !imported && Object.hasOwn(w.themes, active) && !ours.some((id) => id === active) ? [...ours, active as ThemeKey] : ours;
+  const [more, showMore] = useState(false), searching = useSought();
+  const cards = more || searching ? all : all.filter((id, i) => i < 5 || id === active);
   // the keyboard needs a card to come in by, also before those of the themes somebody brought are here
   const stop: string | undefined = brought.some(({ id }) => id === here) ? here as string : !imported && all.some((id) => id === active) ? active : all[0];
   const card = (id: string, name: string, [bg, panel, raised, line, accent, text, dim, primary]: readonly string[], on: boolean, choose: () => void) => {
     const bar = (background: string | undefined, width = "") => <i className={`block h-0.75 rounded-full ${width}`} style={{ background }} />;
-    return <button key={id} type="button" role="radio" aria-checked={on} tabIndex={id === stop ? 0 : -1} disabled={watchOnly} onClick={choose} className={`flex min-w-0 flex-col gap-1.5 rounded-md text-left text-xs disabled:opacity-50 ${on ? "font-semibold text-strong" : "text-dim hover:text-text"}`}>
+    return <button key={id} {...use(side === "dark" ? "preference_dark_theme" : "preference_light_theme")} type="button" role="radio" aria-checked={on} tabIndex={id === stop ? 0 : -1} disabled={watchOnly} onClick={choose} className={`flex min-w-0 flex-col gap-1.5 rounded-md text-left text-xs disabled:opacity-50 ${on ? "font-semibold text-strong" : "text-dim hover:text-text"}`}>
       <span className={`flex aspect-16/10 w-full gap-1 rounded-md border p-1.5 ${on ? "outline-2 outline-offset-2 outline-accent" : ""}`} aria-hidden="true" style={{ background: bg, borderColor: line }}>
         <span className="flex flex-[0_0_30%] flex-col gap-0.75 rounded-xs border p-1" style={{ background: panel, borderColor: line }}>{bar(accent)}{bar(dim, "w-[70%] opacity-70")}{bar(dim, "w-[55%] opacity-70")}</span>
         <span className="flex flex-1 flex-col gap-0.75 rounded-xs border p-1" style={{ background: raised, borderColor: line }}>{bar(text)}{bar(dim, "w-[70%] opacity-70")}<b className="mt-auto ml-auto size-2 rounded-full" style={{ background: primary }} /></span>
@@ -88,40 +117,62 @@ function Themes({ w, own, watchOnly, side, named }: { w: SettingsWords; own: PcV
   };
   return <div className="flex flex-col gap-2 px-4 pt-1 pb-3.5">
     {named && <p className="text-xs text-dim" aria-hidden="true">{label}</p>}
-    <div role="radiogroup" aria-label={label} onKeyDown={stepRadio} className="grid grid-cols-3 gap-3 max-[359px]:grid-cols-2 min-[900px]:grid-cols-5">
+    <div role="radiogroup" aria-label={label} onKeyDown={stepRadio} className={`grid grid-cols-3 gap-3 max-[359px]:grid-cols-2 ${cards.length + brought.length === 6 ? "min-[900px]:grid-cols-6" : "min-[900px]:grid-cols-5"}`}>
       {brought.map((one) => card(one.id, one.label(a), one.colors(side), one.id === here, () => editThemes(one.choose(side), own)))}
-      {all.map((id) => card(id, w.themes[id], PALETTES[`${id.replace(/-(?:latte|day)$/, "")} ${ONE_SIDED[id] ?? side}`]!.split(" "), !imported && active === id, () => {
+      {cards.map((id) => card(id, w.themes[id], PALETTES[`${id.replace(/-(?:latte|day)$/, "")} ${ONE_SIDED[id] ?? side}`]!.split(" "), !imported && active === id, () => {
         const also = typeof fields(saved("ovis:custom-themes"))[other] === "string" ? undefined : alongWith(id, side, active, chosen(other));
         set(`${side}Theme`, id, own);
         if (also) set(`${other}Theme`, also, own);
       }))}
     </div>
+    {!searching && <button type="button" {...use("settings_all_themes")} className="flex min-h-8 items-center justify-center gap-1 self-center rounded-md px-3 text-xs text-dim hover:bg-hover touch:min-h-11" aria-expanded={more} aria-label={`${label} · ${w.restored.allThemes}`} onClick={() => showMore(!more)}>
+      {w.restored.allThemes} ({all.length}) <ChevronRight size={14} className={more ? "-rotate-90" : "rotate-90"} aria-hidden />
+    </button>}
   </div>;
 }
 
+const useSample = later(() => import("./chat/markdown.tsx"));
+function MarkdownSample({ w }: { w: SettingsWords }) {
+  const sample = useSample(), r = w.restored;
+  return sample && <div className="says reply-prose m-3 rounded-md border border-hair bg-panel px-3 py-2"><sample.Markdown text={`### ${r.sampleHead}\n${r.sample}\n\n- ${r.item}\n\n> ${r.quote}`} /></div>;
+}
+
+/** The choice, its reset and its search words always use the same list. */
+function Options<T extends string>({ measure, label, help, values, value, usual, pick, disabled = false, preview }: {
+  measure: Use | undefined; label: string; help: string; values: Record<T, string>; value: NoInfer<T>; usual: NoInfer<T>; pick: (value: T) => void; disabled?: boolean; preview?: ReactNode;
+}) {
+  const options = (Object.keys(values) as T[]).map((v) => ({ value: v, label: values[v] }));
+  return <Row measure={measure} label={label} help={help} preview={preview} keywords={`${measure === "preference_markdown" ? "Markdown " : ""}${options.map((o) => o.label).join(" ")}`} wide undo={!disabled && value !== usual && (() => pick(usual))}>
+    <Segmented {...{ label, options, value, disabled }} onChange={pick} />
+  </Row>;
+}
+
 function SidebarCard({ w, own, watchOnly, order }: { w: SettingsWords; own: PcView; watchOnly: boolean; order: Order }) {
+  const r = w.restored;
   const { agentOrder, withinState } = w.rows, keep = (next: Partial<Order>): void => { keepOrder({ ...orderNow(), ...next }); notifySettings(); };
   return <Card group="sidebar" title={w.old.sidebar}>
+    <Options measure={measures.sidebarRows} label={r.rows} help={r.rowsHelp} values={{ one: r.one, two: r.two }} value={settings.twoRows ? "two" : "one"} usual="one" pick={(v) => set("sidebarRows", v, own)} disabled={watchOnly} />
     <Row label={agentOrder.label} help={agentOrder.help} keywords={hinted(agentOrder)} undo={isOrdered() && (() => { keepOrder(null); notifySettings(); })}><Choice label={agentOrder.label} value={order.by} options={listed(agentOrder)} onChange={(by) => keep({ by })} /></Row>
     {order.by === "state" && <Row label={withinState.label} help={withinState.help} wide><Segmented label={withinState.label} value={order.within} options={(["wait", "recent", "name"] as const).map((value) => ({ value, label: withinState.options[value] }))} onChange={(within) => keep({ within })} /></Row>}
+    <SwitchRow measure={measures.autoTabNames} label={r.tabs} help={r.tabsHelp} usual checked={settings.nameTabs} disabled={watchOnly} onChange={(v) => set("autoTabNames", v, own)} />
     <SwitchRow {...w.rows.treeNames} usual checked={sharedValue("autoWorktreeNames") !== false} disabled={watchOnly} onChange={(v) => set("autoWorktreeNames", v, own)} />
   </Card>;
 }
 
 function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; watchOnly: boolean }) {
   const sysDark = useDarkSystem(), a = w.appearance, /* the side of a theme that was just brought along, where no other card shows it */ [also, setAlso] = useState<Side | null>(null);
+  const r = w.restored;
   const sides = (["dark", "light"] as const).filter((side) => !settings.theme || settings.theme === side || side === also);
   const uiFontRaw = typeof saved("ovis:ui-font") === "string" ? String(saved("ovis:ui-font")) : "";
   const preset = uiFontRaw === "" ? "default" : uiFontRaw === "system-ui" ? "system" : uiFontRaw === '"Noto Sans"' ? "noto" : "custom";
   const [customFont, setCustomFont] = useState(preset === "custom"), small = smallScreen.matches;
   const phone = usePhone(), tree = kept("ovis:sidebar-agent-tree"), listless = tree && kept("ovis:sidebar-hide-agents-list"), o = w.old, { statusSigns } = w.rows;
-  // a language that only today's screens have stays as it was chosen; here it is English
   const here = settings.language ?? "system";
   const lh = terminalSettings.lineHeight, chatPx = chatSize() ?? uiSize(), filePx = fileSize() ?? chatPx, family = (key: string) => typeof all[key] === "string" ? all[key] : "";
   const step = (label: string, value: number, text: string, min: number, max: number, onChange: (v: number) => void, by = 1, typed?: string) => <Stepper label={label} value={value} text={text} min={min} max={max} step={by} typed={typed} dec={a.dec(label)} inc={a.inc(label)} onChange={onChange} />;
   const fontRow = (label: string, help: string, famKey: "terminalFontFamily" | "chatFontFamily", placeholder: string, sizeKey: "terminalFontSize" | "chatFontSize", val: number, isOwn: boolean, min: number, max: number) => (
     <Row label={label} help={help} wide undo={(isOwn || family(famKey) !== "") && (() => { set(famKey, "", own); set(sizeKey, null, own); })}>
-      <FontField label={label} value={family(famKey)} placeholder={placeholder} onCommit={(v) => set(famKey, v, own)} />{step(a[sizeKey], val, `${val}px`, min, max, (v) => set(sizeKey, v, own), 1, a.between(min, max))}
+      <FontField fixed={famKey === "terminalFontFamily"} label={label} value={family(famKey)} placeholder={placeholder} onCommit={(v) => set(famKey, v, own)} />{step(a[sizeKey], val, `${val}px`, min, max, (v) => set(sizeKey, v, own), 1, a.between(min, max))}
     </Row>
   );
   return <>
@@ -131,6 +182,10 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
         <Found text={[a.theme, a.darkTheme, a.lightTheme, w.help.themes, ...Object.values(w.themes)]}>{sides.map((side) => <Themes key={side} {...{ w, own, watchOnly, side }} named={sides.length > 1} />)}</Found>
       </div>
       <ThemeFile w={w} own={own} watchOnly={watchOnly} onBrought={(brought) => setAlso(brought.includes(settings.theme ?? (sysDark ? "dark" : "light")) ? null : brought[0]!)} />
+    </Card>
+    <Card group="markdown">
+      <Options measure={measures.markdownStyle} label={r.markdown} help={r.markdownHelp} values={{ editorial: r.editorial, tinted: r.tinted, colorful: r.colorful, plain: r.plain }} value={settings.markdown} usual="editorial" pick={(v) => set("markdownStyle", v, own)} disabled={watchOnly} />
+      <Found text={["Markdown", r.markdown, r.markdownHelp, r.editorial, r.tinted, r.colorful, r.plain]}><MarkdownSample w={w} /></Found>
     </Card>
     <Card group="typography" title={w.sections.typography}>
       <Row label={a.uiFontSize} help={w.help.uiFontSize} undo={typeof all["uiFontSize"] === "number" && (() => set("uiFontSize", null, own))}>{step(a.uiFontSize, uiSize(), `${uiSize()}px`, 9, 20, (v) => set("uiFontSize", v, own))}</Row>
@@ -147,17 +202,23 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
     <SidebarCard w={w} own={own} watchOnly={watchOnly} order={orderNow()} />
     <Fold title={w.more}><Card group="sidebar-more" title={o.sidebar}>
       {!phone && <SwitchRow {...w.rows.peek} checked={all["sidebarPeek"] === true} onChange={(v) => set("sidebarPeek", v, own)} />}
+      <SwitchRow measure={measures.sidebarBackgroundWorkspaces} label={r.background} help={r.backgroundHelp} checked={settings.separateBackground} usual={false} onChange={(v) => set("sidebarBackgroundWorkspaces", v, own)} />
+      <SwitchRow measure={measures.foldHelpers} label={r.helpers} help={r.helpersHelp} checked={settings.foldHelpers} usual={false} onChange={(v) => set("foldHelpers", v, own)} />
+      <Options measure={measures.agentMarks} label={r.marks} help={r.marksHelp} values={{ color: r.color, mono: r.mono }} value={settings.mono ? "mono" : "color"} usual="color" disabled={watchOnly} pick={(v) => set("agentMarks", v, own)} />
       <SwitchRow {...w.rows.context} checked={kept("ovis:sidebar-context")} onChange={(v) => set("sidebarContext", v, own)} />
       <SwitchRow {...w.rows.agentTree} checked={tree} onChange={(v) => set("sidebarAgentTree", v, own)} />
       {tree && <SwitchRow {...w.rows.hideAgents} checked={listless} onChange={(v) => set("sidebarHideAgentsList", v, own)} />}
       <Row label={statusSigns.label} help={statusSigns.help} keywords={hinted(statusSigns)} undo={settings.signs !== "herdr" && (() => set("statusIndicators", "herdr", own))}
         preview={<span className="inline-flex items-center gap-2">{(["working", "blocked", "done", "idle"] as const).map((status) => <span key={status} className="grid w-3 place-items-center empty:hidden"><StatusSign status={status} /></span>)}</span>}>
         <Choice label={statusSigns.label} value={settings.signs} onChange={(v) => set("statusIndicators", v, own)} options={listed(statusSigns, ["herdr", "classic", "earlier", "dots", "symbols"])} /></Row>
+    </Card><Card group="chat-more" title={w.groups.chat}>
+      <Options measure={measures.workingStyle} label={r.working} help={r.workingHelp} values={{ wool: r.wool, spark: r.spark, minimal: r.minimal, dot: r.dot }} value={settings.workingStyle} usual="wool" pick={(v) => set("workingStyle", v, own)} preview={<WorkingMark />} />
     </Card><Card group="typography-more" title={w.sections.typography}><Row label={a.fileFontSize} help={o.fileSizeHelp} undo={fileSize() !== null && (() => set("fileFontSize", null, own))}>{step(a.fileFontSize, filePx, `${filePx}px`, 9, 24, (v) => set("fileFontSize", v, own))}</Row></Card></Fold>
   </>;
 }
 
 function ChatPage({ w, own, watchOnly, phone }: { w: SettingsWords; own: PcView; watchOnly: boolean; phone: boolean }) {
+  const r = w.restored;
   const thinking = !chatSettings.thinking ? "hidden" : chatSettings.thoughtsOpen ? "expanded" : "folded", back = (name: SettingName, usual: unknown, isOther: boolean) => isOther && (() => set(name, usual, own));
   /** Those the chat sends: ours, until somebody writes another one. */
   const replies = chatSettings.quickReplies && Array.isArray(all["quickReplies"]) ? all["quickReplies"].filter((x): x is string => typeof x === "string") : [...t.quickReplies];
@@ -167,10 +228,12 @@ function ChatPage({ w, own, watchOnly, phone }: { w: SettingsWords; own: PcView;
       <Row label={w.rows.newTab.label} help={w.rows.newTab.help} wide undo={back("newTabButton", "terminal", settings.newTab !== "terminal")}><Segmented label={w.rows.newTab.label} value={settings.newTab} onChange={(v) => set("newTabButton", v, own)} options={(["terminal", "choose", "agent"] as const).map((value) => ({ value, label: w.rows.newTab.options[value] }))} /></Row>
       <Row label={w.chat.thinking} help={w.help.thinking} wide undo={!watchOnly && (chatSettings.thinking || chatSettings.thoughtsOpen) && (() => { set("showThinking", false, own); set("expandThinking", false, own); })}><Segmented label={w.chat.thinking} value={thinking} onChange={(v) => { if (v === "hidden") set("showThinking", false, own); else { if (!chatSettings.thinking) set("showThinking", true, own); set("expandThinking", v === "expanded", own); } }} options={[{ value: "hidden", label: w.chat.hidden, disabled: watchOnly }, { value: "folded", label: w.chat.folded, disabled: watchOnly && !chatSettings.thinking }, { value: "expanded", label: w.chat.expanded, disabled: watchOnly && !chatSettings.thinking }]} /></Row>
       {!phone && <Row label={w.chat.width} help={w.help.chatWidth} wide undo={back("chatWidth", "default", (settings.chatWidth ?? "default") !== "default")}><Segmented label={w.chat.width} value={settings.chatWidth ?? "default"} onChange={(v) => set("chatWidth", v, own)} options={[{ value: "narrow", label: w.chat.narrow }, { value: "default", label: w.default }, { value: "wide", label: w.chat.wide }, { value: "full", label: w.chat.full }]} /></Row>}
+      <Options measure={measures.foldWork} label={r.collapse} help={r.collapseHelp} values={{ off: w.off, commands: r.commands, updates: r.updates }} value={chatSettings.collapse} usual="updates" pick={(v) => set("foldWork", v, own)} />
       <SwitchRow label={w.chat.handed} help={w.help.handed} usual={false} checked={chatSettings.handed} onChange={(v) => set("showDelegatedTasks", v, own)} />
     </Card>
     <Card group="composer" title={w.sections.composer}>
       <SwitchRow label={touch ? w.chat.returnNewLine : w.chat.enterSends} help={touch ? w.help.returnNewLine : w.help.enterSends} usual checked={touch ? !chatSettings.enterSends : chatSettings.enterSends} onChange={(v) => set("enterSends", touch ? !v : v, own)} />
+      <SwitchRow measure={measures.autoSendQueued} label={r.queue} help={r.queueHelp} checked={chatSettings.autoSend} usual disabled={watchOnly} onChange={(v) => set("autoSendQueued", v, own)} />
       <SwitchRow label={w.chat.longPaste} help={w.help.longPaste} usual checked={chatSettings.longPaste} onChange={(v) => set("composerAttachLongPaste", v, own)} />
       <SwitchRow label={w.chat.artifacts} help={w.help.artifacts} usual={false} checked={chatSettings.artifacts} onChange={(v) => set("composerArtifacts", v, own)} />
       {touch && <SwitchRow label={w.chat.suggestion} help={w.help.suggestion} usual={false} checked={chatSettings.suggests} onChange={(v) => set("suggestionChip", v, own)} />}
@@ -184,6 +247,7 @@ function ChatPage({ w, own, watchOnly, phone }: { w: SettingsWords; own: PcView;
     </Card>
     <Card group="file-viewer" title={w.sections.files}>
       {!phone && <Row label={w.chat.openFiles} help={w.help.openFiles} wide undo={back("fileOpen", "split", settings.opensLarge)}><Segmented label={w.chat.openFiles} value={settings.opensLarge ? "popup" : "split"} onChange={(v) => set("fileOpen", v, own)} options={[{ value: "split", label: w.chat.besidePane }, { value: "popup", label: w.chat.wholePage }]} /></Row>}
+      <Options measure={measures.webLinks} label={r.links} help={r.linksHelp} values={{ tab: r.tab, panel: r.panel }} value={settings.webLinks} usual="panel" pick={(v) => set("webLinks", v, own)} />
       <SwitchRow label={w.chat.wrapCode} help={w.help.wrapCode} usual={false} checked={settings.wraps} onChange={(v) => set("wrapCode", v, own)} />
     </Card>
   </>;
@@ -208,14 +272,14 @@ function BarPicture() {
 }
 
 /** The switches of the key bar, which only a finger has a use for: behind its keys in the editor, and in what is looked for. */
-const BAR_SWITCHES = [["terminalKeyboardOnRequest", "keyboardOnRequest"], ["terminalFoldKeyBar", "foldBar"], ["terminalAttachButton", "attachButton"], ["terminalDoubleTapPaste", "doubleTapPaste"], ["keyBarHaptics", "haptics"]] as const;
-const isOn = (): Record<(typeof BAR_SWITCHES)[number][0], boolean> => ({ terminalKeyboardOnRequest: terminalSettings.keyboardOnRequest, terminalFoldKeyBar: terminalSettings.foldBar, terminalAttachButton: terminalSettings.attaches, terminalDoubleTapPaste: terminalSettings.tapsPaste, keyBarHaptics: terminalSettings.haptics });
+const BAR_SWITCHES = [["terminalKeyboardOnRequest", "keyboardOnRequest"], ["terminalFoldKeyBar", "foldBar"], ["terminalAttachButton", "attachButton"], ["chatKeyRow", "chatKeys"], ["terminalDoubleTapPaste", "doubleTapPaste"], ["keyBarHaptics", "haptics"]] as const;
+const isOn = (): Record<(typeof BAR_SWITCHES)[number][0], boolean> => ({ chatKeyRow: chatSettings.keyRow, terminalKeyboardOnRequest: terminalSettings.keyboardOnRequest, terminalFoldKeyBar: terminalSettings.foldBar, terminalAttachButton: terminalSettings.attaches, terminalDoubleTapPaste: terminalSettings.tapsPaste, keyBarHaptics: terminalSettings.haptics });
 /** What one of them makes of a phone: the terminal, the bar, and the keyboard. */
 const Phone = ({ folds, up }: { folds: boolean; up: boolean }) => <i className="flex h-9 w-5.5 flex-col gap-px rounded-xs border border-dim p-0.5 *:rounded-[1px]"><i className="flex-1 bg-hover" /><i className={`flex-none bg-accent ${folds ? "h-px" : "h-1"}`} />{up && <i className="h-3 flex-none bg-dim opacity-55" />}</i>;
 function BarSwitches({ w, own }: { w: SettingsWords; own: PcView }) {
   const now = isOn();
   return <>{BAR_SWITCHES.filter(([key]) => key !== "keyBarHaptics" || "vibrate" in navigator).map(([key, words]) =>
-    <SwitchRow key={key} label={w.terminal[words]} help={w.help[words]} usual={false} preview={key === "terminalKeyboardOnRequest" ? <Phone folds={false} up={!now[key]} /> : key === "terminalFoldKeyBar" && <Phone folds={now[key]} up />} checked={now[key]} onChange={(on) => set(key, on, own)} />)}</>;
+    <SwitchRow key={key} measure={measures[key]} label={w.terminal[words]} help={w.help[words]} usual={false} preview={key === "terminalKeyboardOnRequest" ? <Phone folds={false} up={!now[key]} /> : key === "terminalFoldKeyBar" && <Phone folds={now[key]} up />} checked={now[key]} onChange={(on) => set(key, on, own)} />)}</>;
 }
 
 function TerminalPage({ w, own, pcs, phone, found }: { w: SettingsWords; own: PcView; pcs: readonly PcView[]; phone: boolean; /** Ends the search that led here. */ found: () => void }) {

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { answersNow } from "../card.tsx";
 import { t as notices } from "../card-words.ts";
 import { Broken } from "../broken.tsx";
+import { subscribeSettings } from "../settings.ts";
+import { chatSettings } from "./settings.ts";
 import { type Back, Composer } from "../composer.tsx";
 import { isCollie, type Pane } from "../../../../packages/wire/v1-first.ts";
 import { type Draft, isSame } from "../drafts.ts";
@@ -34,6 +36,7 @@ import { useShown } from "./task.tsx";
 import { hasEnded, isUnwritten, rowsOf } from "./rows.ts";
 import { isLeft } from "./scroll.ts";
 
+const useChatKeys = later(() => import("./touch-keys.tsx"));
 const useOpened = later(() => import("./opened.tsx"));
 const useHands = later(() => import("./hands.tsx")), useGoing = later(() => import("./going.tsx"));
 /** So long after they sent a command nobody expects any more to be led anywhere for it. */
@@ -78,6 +81,8 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   const asks = questionIn(pc, pane.id), model = useModel(address, pane, reader, asks?.id);
   // what its program asks about a change made here its PC answers itself
   const question = asks && model.asks(asks.id) ? undefined : asks;
+  const keysOn = useSyncExternalStore(subscribeSettings, () => chatSettings.keyRow) && !pc.watch && !isCollie(pane.id);
+  const keys = useChatKeys(keysOn);
   const terminal = useMemo(() => isCollie(pane.id) ? null : <a className="text-accent" href={linkTo(pc, pane.id, "terminal")} data-replace {...use(...viewed("terminal", "pane", pane.agent))}>{t.seeTerminal}</a>, [pc.address, pane.id, pane.agent?.id]);
   // to go on, or to try again, is nothing to say to who has not begun
   const unsaid = useSyncExternalStore(reader.subscribe, () => reader.view()?.entries.length === 0);
@@ -213,6 +218,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
           setLacks(null);
           return send({ kind: "message", text, files: all, ...reader.end() }, mark === undefined ? undefined : requestFor(mark, text, all.map(({ file }) => file)));
         }} />}
+      {keys && front && seen && keysOn && pane.agent && !asks && <keys.TouchKeys key={draftKey} address={address} pane={pane.id} agent={pane.agent.id} connected={connected} run={run} conversation={conversation} />}
     </Reaches>
   );
 }

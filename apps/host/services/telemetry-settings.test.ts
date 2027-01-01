@@ -44,6 +44,24 @@ describe("where a setting stands", () => {
   }
   const stands = (ledger: SettingsLedger, day: number) => settingsMessage(ledger, "id", { day: dayOf(day), version: "0.6.0" });
 
+  test("starts the restored settings at list 2, with earlier choices separate from new ones", () => {
+    const shared = changedShared({ markdownStyle: "colorful", autoTabNames: false, autoSendQueued: false, sidebarRows: "two", agentMarks: "mono", darkTheme: "gruvbox" });
+    expect(shared).toEqual({ markdownStyle: "colorful", autoTabNames: null, autoSendQueued: null, sidebarRows: "two", agentMarks: "mono", darkTheme: "gruvbox" });
+    expect(changedShared({ markdownStyle: "editorial", agentMarks: "color", sidebarRows: "one", autoTabNames: true, autoSendQueued: true })).toEqual({});
+    const device = changedOnDevice(A, { workingStyle: "spark", foldWork: "commands", foldHelpers: null, sidebarBackgroundWorkspaces: null, chatKeyRow: null, webLinks: "tab", markdownStyle: "plain", chatFontFamily: "private" })!;
+    expect(device).toEqual({ workingStyle: "spark", foldWork: "commands", foldHelpers: null, sidebarBackgroundWorkspaces: null, chatKeyRow: null, webLinks: "tab", chatFontFamily: null });
+    const ledger = emptyLedger();
+    live(ledger, {}, 0, 2, { list: 1 });
+    expect(settingsOfList(1)).not.toContain("markdownStyle");
+    live(ledger, { ...device, ...shared }, 3, 9);
+    const computer = stands(ledger, 9).computer!;
+    expect(computer.states["markdownStyle"]).toBe("kept");
+    expect(computer.before).toContain("markdownStyle");
+    expect(computer.values["workingStyle"]).toBe("spark");
+    expect(computer.values["darkTheme"]).toBe("gruvbox");
+    expect(JSON.stringify(computer)).not.toContain("private");
+  });
+
   test("a setting never changed is not in the message, and a kind of device never opened is null", () => {
     const ledger = emptyLedger();
     live(ledger, {}, 0, 9);

@@ -62,6 +62,8 @@ const telling = (rows: readonly Row[], since: number): Row[] => rows.filter((row
 
 /** what a setting is when nobody changes it: a change of one that is on is turning it off */
 const DEFAULTS: Readonly<Record<CountedSetting, string>> = {
+  markdownStyle: "editorial", agentMarks: "color", sidebarRows: "one", autoSendQueued: "on", autoTabNames: "on",
+  workingStyle: "wool", foldHelpers: "off", sidebarBackgroundWorkspaces: "off", foldWork: "updates", webLinks: "panel", chatKeyRow: "off",
   agentGroupNames: "(a list)", agentLocks: "off", agentModels: "(a list)", agentMoves: "full", agentNamedGroups: "off", agentPermissions: "(a list)",
   alertDone: "long", alertError: "on", alertInput: "on", alertPcs: "(a list)", alertPermission: "on", alertSound: "off", alertsOn: "on", alertWorkers: "off",
   autoWorktreeNames: "on", chatFontFamily: "(none)", chatFontSize: "(the app's)", chatWidth: "default", claudeLaunchEffort: "(none)", claudeLaunchMode: "default", claudeLaunchModel: "(none)",
@@ -78,6 +80,11 @@ const DEFAULTS: Readonly<Record<CountedSetting, string>> = {
 
 /** the controls that say a setting is used, where being on is not yet use */
 const USES: Partial<Record<CountedSetting, readonly (Control | typeof PRESSED[number])[]>> = {
+  darkTheme: ["preference_dark_theme"], lightTheme: ["preference_light_theme"],
+  markdownStyle: ["preference_markdown"], sidebarRows: ["preference_sidebar_rows"], agentMarks: ["preference_agent_marks"], autoTabNames: ["preference_tab_names"],
+  workingStyle: ["preference_working_style"], sidebarBackgroundWorkspaces: ["preference_background_workspaces", "list_background"], foldHelpers: ["preference_fold_helpers", "list_helpers"],
+  autoSendQueued: ["preference_queue", "composer_held_followup"], foldWork: ["preference_collapse", "chat_unfold_work"], chatKeyRow: ["preference_chat_keys", "composer_chat_key"],
+  webLinks: ["preference_web_links", "link_local_tab", "link_local_panel"],
   agentGroupNames: ["agent_group"], agentLocks: ["agent_lock"], agentNamedGroups: ["agent_group"], composerArtifacts: ["chat_open_artifact"], composerAttachLongPaste: ["composer_long_paste"], composerBtw: ["chat_side_earlier"], customThemes: ["theme_file"],
   herdrPrefixKeys: ["herdr_prefix"], keyBarOwnKeys: ["key_bar_own_key"], newTabButton: ["tab_new"], quickReplies: ["composer_quick_reply", "bar_reply"], shortcutOverrides: ["own_shortcut"], showDelegatedTasks: ["chat_open_handed"], showPullRequests: ["pull_requests_open"],
   showQuickReplies: ["composer_quick_reply"], showThinking: ["chat_unfold_thought"], showUsage: ["usage_open"], suggestionChip: ["composer_suggestion"], terminalAttachButton: ["terminal_attach"], terminalDoubleTapPaste: ["terminal_double_tap_paste"], terminalFoldKeyBar: ["terminal_fold_bar"],
@@ -143,8 +150,9 @@ export function settingChoices(states: readonly Row[]): Row[] {
 export function settingUses(used: readonly Row[]): Row[] {
   const of = used.filter(isTotal);
   return SETTING_NAMES.flatMap((setting) => {
-    const since = sinceOf(setting);
     return (USES[setting] ?? []).map((counter) => {
+      // Theme state was in the first list. Its separate light/dark controls arrived in list 2.
+      const since = counter.startsWith("preference_") ? Math.max(2, sinceOf(setting)) : sinceOf(setting);
       const line: Row = { setting, counter };
       for (const width of ["narrow", "wide"]) {
         const could = sum(telling(of, since).filter((row) => row["width"] === width));

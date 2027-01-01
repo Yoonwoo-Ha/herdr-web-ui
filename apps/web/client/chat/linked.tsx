@@ -7,6 +7,15 @@ import type { Token } from "./colours.ts";
 import { Drawn, useGaps } from "./drawing.tsx";
 import "./code.css";
 
+/** Count only the target of a local web link. Never send the address or the name of a PC. */
+export function linkUse(href: string, target: string | null) {
+  if (isLocalPage(href)) {
+    if (!target) return use("chat_link", "link_local_tab");
+    if (target.includes("/web/")) return use("chat_link", "link_local_panel");
+  }
+  return use("chat_link");
+}
+
 /** The address of the box that shows a file or a local page of the PC, as the text names it; null where it has none. `whole`: all of it is the name of a file, also `notes:12`. */
 export const BoxAddress = createContext<(named: string, whole?: boolean) => string | null>(() => null);
 
@@ -67,7 +76,7 @@ export function Linked({ text, tokens = [{ text, type: undefined }], cut = false
       rest = rest.slice(part.length);
       if (!link || at < end || end === link.at) continue;
       const href = link.address.replace(/^www\./i, "https://$&"), here = isLocalPage(href) ? box(href) : sessionAt(href);
-      all.push(<a key={`a${link.at}`} {...use("chat_link")} className="linked" href={here ?? href} {...here ? {} : { target: "_blank", rel: "noreferrer" }}>{inside}</a>);
+      all.push(<a key={`a${link.at}`} {...linkUse(href, here)} className="linked" href={here ?? href} {...here ? {} : { target: "_blank", rel: "noreferrer" }}>{inside}</a>);
       inside = [];
       links.shift();
     }

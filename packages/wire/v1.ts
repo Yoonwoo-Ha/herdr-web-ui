@@ -73,6 +73,10 @@ export type Uploaded = z.infer<typeof Uploaded>;
 export const Piece = z.object({ there: z.int(), path: z.optional(z.string()), waits: z.optional(z.int()) });
 export type Piece = z.infer<typeof Piece>;
 
+export const CHAT_KEYS = ["esc", "tab", "up", "down", "left", "right", "enter"] as const;
+/** A single press on Chat's touch row, sent once while this agent is still running. */
+export const ChatKey = z.object({ request, key: z.enum(CHAT_KEYS), agent: id, conversation: z.optional(id), run: z.optional(id) });
+export type ChatKey = z.infer<typeof ChatKey>;
 /** POST /v1/panes/:pane/stop ends what the agent does now. `delivered`: its turn is over; what it started in the background goes on. */
 export const Stop = z.object({ request, conversation: z.optional(id) });
 export type Stop = z.infer<typeof Stop>;
