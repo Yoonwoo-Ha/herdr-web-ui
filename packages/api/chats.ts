@@ -102,7 +102,9 @@ export class Chats {
     // Where the screen says that nobody has spoken yet, the one before is over, also in the moment in which nothing proves the
     // new one, or in which its program still names the one before. That nothing of a record is on it says nothing: a program may draw all of that otherwise
     const isEmpty = agent.unsaid !== undefined && agent.unsaid(terminal) !== null;
-    const isNew = !beside && isEmpty && (told == null || (typeof told === "string" ? !agent.namesAtOnce : "hint" in told)), proof = isNew ? undefined : told;
+    // After repeated /new, Codex can still hold several earlier rollouts, none of them the fresh conversation.
+    const isNew = !beside && isEmpty && (told == null || (typeof told === "string" || "among" in told ? !agent.namesAtOnce : "hint" in told));
+    const proof = isNew ? undefined : told;
     if (isNew && (this.#known.get(pane)?.order ?? 0) < order) { this.#known.delete(pane); this.#pages.delete(pane); this.#still.delete(pane); }
     const last = beside || isNew ? undefined : this.#known.get(pane);
     const same = last?.agent === agent.id && !isOther(last.pid, pid);

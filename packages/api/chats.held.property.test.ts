@@ -9,6 +9,44 @@ import { Chats, nameOf } from "./chats.ts";
 import type { Runtime } from "./runtime.ts";
 
 const HELD = "/shop/held.jsonl", OTHER = "/shop/other.jsonl";
+
+test("each Codex /new leaves the chat empty even when earlier rollouts remain open", async () => {
+  const agent = agentOf("codex");
+  if (!agent?.records) throw new Error("Missing Codex reader");
+  const original = agent.records;
+  const held: string[] = [];
+  let current: string | undefined;
+  const shown = (path: string) => [`Look at ${path}`, `Done with ${path}`];
+  const screen = async () => current ? `› Look at ${current}\n\n• Done with ${current}\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop`
+    : "  >_ OpenAI Codex (v0.180.0)\n     ~/shop\n\n› Ask Codex to do anything\n\n  gpt-5.6 high · ~/shop";
+  const unused = (): never => { throw new Error("Unexpected runtime operation"); };
+  const runtime: Runtime = {
+    kind: "herdr-core", history: screen, screen, state: async () => ({ agent: "codex", status: "idle", mark: "1", since: 1 }),
+    running: async () => ({ folder: "/shop", processes: [{ pid: 2 ** 30, argv: ["codex"] }], session: null,
+      held: () => held.length === 1 ? held[0] : { among: [...held] } }),
+    displayed: async () => current ? { record: current, check: async () => true } : null,
+    read: unused, change: unused, type: unused, open: unused, watched: unused, seen: unused,
+  };
+  Object.assign(agent, { records: {
+    of: async () => [...held], mark: async () => "1",
+    read: async (path: string) => ({ entries: [], shown: shown(path), before: null, after: "1" }),
+  } });
+  try {
+    await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 6 }), async count => {
+      const chats = new Chats(runtime);
+      held.length = 0;
+      for (let i = 0; i < count; i++) {
+        current = `/shop/rollout-${i}.jsonl`;
+        held.push(current);
+        expect((await chats.find("p", "", true)).chat).toMatchObject({ record: current, sure: true });
+        current = undefined;
+        const fresh = await chats.find("p", "", true);
+        expect([fresh.unsaid, fresh.chat]).toEqual([true, null]);
+      }
+    }), { examples: [[2]], numRuns: 12 });
+  } finally { Object.assign(agent, { records: original }); }
+});
+
 /** Looks at a pane whose program holds one of two records of its folder open, over any terminal, that may change. */
 async function looking<Result>(agent: Agent, said: readonly string[], others: readonly string[], terminal: string | (() => string), status: Status, look: (chats: Chats) => Promise<Result>): Promise<Result> {
   const original = agent.records!, shown = (path: string): string[] => [...path === HELD ? said : others], screen = async () => typeof terminal === "string" ? terminal : terminal();
