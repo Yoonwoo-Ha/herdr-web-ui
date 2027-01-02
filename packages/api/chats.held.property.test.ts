@@ -10,7 +10,7 @@ import type { Runtime } from "./runtime.ts";
 
 const HELD = "/shop/held.jsonl", OTHER = "/shop/other.jsonl";
 
-test("each Codex /new leaves the chat empty even when earlier rollouts remain open", async () => {
+test("each Codex /new leaves the chat empty even when earlier rollouts remain open (#9033)", async () => {
   const agent = agentOf("codex");
   if (!agent?.records) throw new Error("Missing Codex reader");
   const original = agent.records;
