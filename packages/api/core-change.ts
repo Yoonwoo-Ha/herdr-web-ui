@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { isBeside, panesIn, putAt, shareAt } from "../wire/shape.ts";
 import type { Change, Shape, Tab, Workspace } from "../wire/v1.ts";
 import { closedFolder, Refusal } from "./ask.ts";
-import { APART, checkoutOf, isOwn, OTHER, ownDocument, ownId, splitAt, swapped, tabId, withPanes } from "./core-layout.ts";
+import { APART, checkoutOf, isOwn, NAMED, OTHER, ownDocument, ownId, splitAt, swapped, tabId, withPanes } from "./core-layout.ts";
 import { GONE, MOVED, PART } from "./herdr-put.ts";
 import { folderName, type Reading } from "./runtime.ts";
 import { add, open, type Opens, remove } from "./worktrees.ts";
@@ -14,6 +14,8 @@ export interface Seen extends Omit<Reading, "version"> {
   terminals: readonly { address: string; state: string; labels: Record<string, string>; parent?: string | null | undefined; die_with_parent?: boolean | undefined }[];
   /** The Herdr app arranges this core: its document says what stands where, and only the app writes that. */
   byApp: boolean;
+  /** The workspaces that are only called as the folder they work in, and go on being so wherever that is. */
+  unnamed: ReadonlySet<string>;
   /** Ovis's own document. */
   document: { value?: unknown; version: number };
 }
@@ -74,10 +76,12 @@ export async function changeCore(
     return homedir();
   };
   /** What a terminal of the same workspace is labeled with too, so that neither its name nor its worktree goes with the first one that is closed. */
-  const shared = ({ name, panes }: Workspace): Record<string, string> => {
+  const shared = ({ id, name, panes }: Workspace): Record<string, string> => {
+    const members = panes.map((pane) => seen.terminals.find(({ address }) => address === pane)!);
     // the same one that says where the workspace works
-    const tree = panes.map((pane) => seen.terminals.find(({ address }) => address === pane)!).find(checkoutOf)?.labels["ovis.worktree"];
-    return { "ovis.workspace": name, ...tree ? { "ovis.worktree": tree } : {} };
+    const tree = members.find(checkoutOf)?.labels["ovis.worktree"], named = members.some(({ labels }) => labels[NAMED] === "1");
+    // the name of a folder would stay on it when the workspace has gone to another one
+    return { "ovis.workspace": seen.unnamed.has(id) ? "" : name, [NAMED]: named ? "1" : "", ...tree ? { "ovis.worktree": tree } : {} };
   };
   const checkSchema = (now: Seen): void => {
     if (!isOwn(now.document.value)) throw new Error("A newer Ovis arranges the tabs on this PC");
@@ -214,7 +218,7 @@ export async function changeCore(
       mayChange(seen);
       const { name, shape } = tabOf(seen, change), home = change.workspace === OTHER ? null : spaceOf(change.workspace);
       // the other terminals are in no list while there are none
-      const place = home === null ? { [APART]: "1", "ovis.workspace": "", "herdr.space": "", "herdr.tab": "" } : { [APART]: "", ...shared(home), "herdr.space": home.id, "herdr.tab": `ovis-${crypto.randomUUID()}` };
+      const place = home === null ? { [APART]: "1", "ovis.workspace": "", [NAMED]: "", "herdr.space": "", "herdr.tab": "" } : { [APART]: "", ...shared(home), "herdr.space": home.id, "herdr.tab": `ovis-${crypto.randomUUID()}` };
       await label([change.pane], { "ovis.worktree": "", ...place, "ovis.tab": "pane" in shape && name || "" });
       break;
     }
@@ -291,7 +295,7 @@ export async function changeCore(
     case "name_workspace":
       mayChange(seen);
       if (change.workspace === OTHER) throw new Error("These terminals belong to no workspace");
-      await label(spaceOf(change.workspace).panes, { "ovis.workspace": change.name });
+      await label(spaceOf(change.workspace).panes, { "ovis.workspace": change.name, [NAMED]: "1" });
       break;
     case "order_workspaces": {
       const place = ({ id }: Placed): number => { const at = change.workspaces.indexOf(id); return at < 0 ? change.workspaces.length : at; };

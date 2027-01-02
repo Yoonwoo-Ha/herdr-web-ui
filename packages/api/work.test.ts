@@ -83,7 +83,7 @@ it("omits cwd on a remote herdr-core machine when creating a workspace in home (
     calls.push({ method, params: params as Record<string, unknown> });
     return { address: "remote/t1" };
   };
-  const seen = { workspaces: [], tabs: [], marks: new Map(), panes: [], terminals: [], byApp: false, document: { version: 1 } };
+  const seen = { workspaces: [], tabs: [], marks: new Map(), panes: [], terminals: [], byApp: false, unnamed: new Set<string>(), document: { version: 1 } };
   await changeCore(ask, async () => seen, async () => ({}), { do: "new_workspace", folder: "~" }, false);
   expect(calls).toHaveLength(1);
   expect(calls[0]!.method).toBe("terminal.run");

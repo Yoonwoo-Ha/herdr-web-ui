@@ -40,7 +40,7 @@ async function repositoryOf(folder: string): Promise<Repository> {
 }
 
 const real = async (path: string): Promise<string> => realpath(path).catch(() => path);
-const isIn = (folder: string, path: string): boolean => { const below = relative(folder, path); return below !== ".." && !below.startsWith(`..${sep}`) && !isAbsolute(below); };
+export const isIn = (folder: string, path: string): boolean => { const below = relative(folder, path); return below !== ".." && !below.startsWith(`..${sep}`) && !isAbsolute(below); };
 
 /** By the path of a checkout, the workspace that is in it, the first of several. A repository of its own that lies inside is none of it. */
 async function shownIn({ id, all }: Repository, workspaces: readonly Workspace[]): Promise<Map<string, Workspace>> {

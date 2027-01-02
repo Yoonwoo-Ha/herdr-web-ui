@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { agentOf } from "../agents/index.ts";
 import { panesIn } from "../wire/shape.ts";
-import type { Change, Edge, Shape } from "../wire/v1.ts";
+import type { Change, Edge, Shape, Workspace } from "../wire/v1.ts";
 import { ask } from "./ask.ts";
 import { LIVE, until } from "./live.fixture.ts";
 import { createNext } from "./index.ts";
@@ -533,4 +533,28 @@ it.skipIf(!LIVE[1].here)("herdr-core: the web adds a labeled tab to the app's wo
     expect(shown.tabs.map(({ name }) => name)).toEqual(["First", "Logs"]);
     expect(await documents()).toEqual(before);
   } finally { await next.stop(); }
+}, 30_000);
+
+it.skipIf(!LIVE[1].here)("herdr-core: a workspace that was opened in one folder goes with its shell to another project, and so does its next tab (#9025)", async () => {
+  await using live = await LIVE[1].start();
+  const { runtime, root } = live, [daily, horcrux] = ["daily", "horcrux"].map((name) => join(root, name)) as [string, string];
+  for (const folder of [daily, join(horcrux, "src")]) mkdirSync(folder, { recursive: true });
+  expect(Bun.spawnSync(["git", "-C", horcrux, "init", "-q", "-b", "trunk"]).exitCode).toBe(0);
+  const shown = async () => { const { workspaces } = await runtime.read(), [{ name, folder, branch }] = await new Repos().place(workspaces) as [Workspace]; return [name, folder, branch]; };
+  const first = (await runtime.change({ do: "new_workspace", folder: daily }))!, [{ id: workspace }] = (await runtime.read()).workspaces as [Workspace];
+  expect(await shown()).toEqual(["daily", daily, undefined]);
+  await runtime.type(first, { command: "cd ../horcrux/src" });
+  await until(shown, ([name]) => name === "horcrux");
+  expect(await shown()).toEqual(["horcrux", horcrux, "trunk"]);
+  const second = (await runtime.change({ do: "new_tab", workspace }))!;
+  expect((await runtime.read()).panes.find(({ id }) => id === second)).toMatchObject({ folder: horcrux, shellIn: horcrux });
+  // it stays so without the one that was there first, and as another Ovis reads it
+  await runtime.change({ do: "close", pane: first });
+  expect(await shown()).toEqual(["horcrux", horcrux, "trunk"]);
+  expect((await live.runtimeOfAnother!().read()).workspaces).toMatchObject([{ name: "horcrux", folder: horcrux }]);
+  // what somebody calls it stays, also where that is the name of the folder
+  await runtime.change({ do: "name_workspace", workspace, name: "horcrux" });
+  await runtime.type(second, { command: "cd ../daily" });
+  await until(shown, ([, folder]) => folder === daily);
+  expect(await shown()).toEqual(["horcrux", daily, undefined]);
 }, 30_000);

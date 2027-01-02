@@ -3,7 +3,7 @@ import { type HcConnection, HcError, type HelloInfo } from "./connection.ts";
 import type { Terminal } from "./hc-api.generated.ts";
 import { AdapterError } from "./errors.ts";
 import { foreignLayout, leaves, neighbour, OVIS_LAYOUT_DOC, type OvisLayout, type PaneDirection, resizeLeaf, setRatio, type SplitDirection, splitLeaf, swapLeaves, type TabLayout } from "./layout-doc.ts";
-import { buildSnapshot, coreHost, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_LABEL, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, paneOf, SEEN_LABEL, type SessionOf, SPACE_LABEL, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
+import { buildSnapshot, coreHost, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_LABEL, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, paneOf, SEEN_LABEL, type SessionOf, SPACE_LABEL, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL, WORKSPACE_RENAMED_LABEL } from "./snapshot.ts";
 import { labeledWorktree, WORKTREE_LABEL } from "./worktrees.ts";
 import { logoutWarning } from "../protocol/logout-warning.ts";
 
@@ -168,7 +168,7 @@ export const workspaceOrderEdit = (workspaceId: string, listed: readonly string[
 };
 
 /** A new tab of a workspace: the workspace's id and name as shown, the tab's new id, and the worktree label its terminals carry. */
-export interface NewTab { space: string; tab: string; workspaceName: string; worktree: Record<string, string> }
+export interface NewTab { space: string; tab: string; workspaceName: string; worktree: Record<string, string>; /** the label of a workspace that somebody renamed, none for another */ renamed: Record<string, string> }
 /** Where a new shell goes: a new workspace with its new ids, a new tab of a workspace, or a tab of its own in Other terminals; `name` as asked. */
 export type ShellPlace = ({ kind: "workspace"; space: string; tab: string } | ({ kind: "tab" } & NewTab) | { kind: "other" }) & { name?: string | undefined };
 
@@ -181,10 +181,14 @@ export type ShellPlace = ({ kind: "workspace"; space: string; tab: string } | ({
 function newShellLabels(place: ShellPlace): Record<string, string> {
   switch (place.kind) {
     case "workspace": return { [SPACE_LABEL]: place.space, [TAB_LABEL]: place.tab, ...(place.name ? { [WORKSPACE_NAME_LABEL]: place.name } : {}) };
-    case "tab": return { [SPACE_LABEL]: place.space, [TAB_LABEL]: place.tab, [WORKSPACE_NAME_LABEL]: place.workspaceName, ...place.worktree, ...(place.name ? { [TAB_NAME_LABEL]: place.name } : {}) };
+    case "tab": return { [SPACE_LABEL]: place.space, [TAB_LABEL]: place.tab, [WORKSPACE_NAME_LABEL]: place.workspaceName, ...place.renamed, ...place.worktree, ...(place.name ? { [TAB_NAME_LABEL]: place.name } : {}) };
     case "other": return place.name ? { [TAB_NAME_LABEL]: place.name } : {};
   }
 }
+
+/** What a terminal that joins a workspace carries, so that a name given to it stays when the terminals that were there are closed. */
+const renamedLabel = (workspaceId: string, terminals: readonly HcTerminal[] = []): Record<string, string> =>
+  terminals.some(({ state, labels }) => state === "live" && labels?.[SPACE_LABEL] === workspaceId && labels[WORKSPACE_RENAMED_LABEL] === "1") ? { [WORKSPACE_RENAMED_LABEL]: "1" } : {};
 
 /** What a close ends: a pane, a tab's panes, or a workspace's (with the rest of its repository's group when `group`). */
 export type CloseTarget = { pane: string } | { tab: string } | { workspace: string; group: boolean };
@@ -226,7 +230,7 @@ export function renamePlan(shown: SessionSnapshot, target: RenameTarget): { addr
   if ("workspace" in target) {
     const panes = shown.panes.filter((pane) => pane.workspace_id === target.workspace);
     if (panes.length === 0) throw new AdapterError("workspace_not_found", `workspace ${target.workspace} not found`);
-    return { addresses: panes.map((pane) => pane.pane_id), labels: { [WORKSPACE_NAME_LABEL]: target.name } };
+    return { addresses: panes.map((pane) => pane.pane_id), labels: { [WORKSPACE_NAME_LABEL]: target.name, [WORKSPACE_RENAMED_LABEL]: "1" } };
   }
   if ("tab" in target) {
     const panes = shown.panes.filter((pane) => pane.tab_id === target.tab);
@@ -247,7 +251,7 @@ export function moveLabels(place: NewTab | null, tabName: string): Record<string
   const at = place === null
     ? { [SPACE_LABEL]: "", [TAB_LABEL]: "", [WORKSPACE_NAME_LABEL]: "", [WORKTREE_LABEL]: "" }
     : { [SPACE_LABEL]: place.space, [TAB_LABEL]: place.tab, [WORKSPACE_NAME_LABEL]: place.workspaceName, [WORKTREE_LABEL]: "", ...place.worktree };
-  return { ...at, [OTHER_LABEL]: place === null ? "1" : "", [TAB_NAME_LABEL]: tabName };
+  return { ...at, [WORKSPACE_RENAMED_LABEL]: "", ...place?.renamed, [OTHER_LABEL]: place === null ? "1" : "", [TAB_NAME_LABEL]: tabName };
 }
 
 /** The core as a caller shows it, and whether Ovis keeps its layout (ownsLayout), from one read of the app's document. */
@@ -505,7 +509,7 @@ export class LayoutStore {
     const folder = cwd ?? (this.options.startFolder ? this.options.startFolder(worked) : worked);
     const place: ShellPlace = workspaceId === OTHER_WORKSPACE_ID
       ? { kind: "other", name }
-      : { kind: "tab", space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(shown, workspaceId, terminals), name };
+      : { kind: "tab", space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(shown, workspaceId, terminals), renamed: renamedLabel(workspaceId, terminals), name };
     return this.startShell({ ...newShellLabels(place), ...labels }, { cwd: folder, env }, { shown, workspaceId });
   }
 
@@ -562,7 +566,7 @@ export class LayoutStore {
     if (foreignLayout(doc.value)) throw new AdapterError("unsupported", "a newer Ovis keeps this core's layout");
     // the workspace's name as shown, and the tab's own where it has one, stay when the split pane closes
     const workspaceName = shown.workspaces.find((candidate) => candidate.workspace_id === pane.workspace_id)?.label;
-    const names = { ...(workspaceName ? { [WORKSPACE_NAME_LABEL]: workspaceName } : {}), ...(held[TAB_NAME_LABEL] ? { [TAB_NAME_LABEL]: held[TAB_NAME_LABEL] } : {}), ...(held[WORKTREE_LABEL] ? { [WORKTREE_LABEL]: held[WORKTREE_LABEL] } : {}) };
+    const names = { ...(workspaceName ? { [WORKSPACE_NAME_LABEL]: workspaceName } : {}), ...renamedLabel(pane.workspace_id, list.terminals), ...(held[TAB_NAME_LABEL] ? { [TAB_NAME_LABEL]: held[TAB_NAME_LABEL] } : {}), ...(held[WORKTREE_LABEL] ? { [WORKTREE_LABEL]: held[WORKTREE_LABEL] } : {}) };
     const own = pane.cwd ?? undefined;
     const folder = cwd ?? (this.options.startFolder ? this.options.startFolder(own) : own);
     const created = await this.runShellRecord({ [SPACE_LABEL]: pane.workspace_id, [TAB_LABEL]: pane.tab_id, ...names, ...labels }, folder ? { cwd: folder } : {});
@@ -616,7 +620,7 @@ export class LayoutStore {
     if (!pane) throw new AdapterError("pane_not_found", `pane ${paneId} not found`);
     const workspace = before.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
     if (!workspace && workspaceId !== OTHER_WORKSPACE_ID) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
-    const place = workspaceId === OTHER_WORKSPACE_ID ? null : { space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(before, workspaceId, terminals) };
+    const place = workspaceId === OTHER_WORKSPACE_ID ? null : { space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(before, workspaceId, terminals), renamed: renamedLabel(workspaceId, terminals) };
     await this.label([paneId], moveLabels(place, tabName));
     return pane;
   }
@@ -639,7 +643,7 @@ export class LayoutStore {
     // only a tab its labels make takes another pane, as for a split
     if (held[SPACE_LABEL] !== target.workspace_id || held[TAB_LABEL] !== target.tab_id) throw new AdapterError("unsupported", `pane ${targetId} is in a tab of its own terminal: it has no splits`);
     const workspaceName = before.workspaces.find((candidate) => candidate.workspace_id === target.workspace_id)?.label ?? "";
-    const place = { space: target.workspace_id, tab: target.tab_id, workspaceName, worktree: await this.worktreeLabelOf(before, target.workspace_id, terminals) };
+    const place = { space: target.workspace_id, tab: target.tab_id, workspaceName, worktree: await this.worktreeLabelOf(before, target.workspace_id, terminals), renamed: renamedLabel(target.workspace_id, terminals) };
     await this.label([paneId], moveLabels(place, held[TAB_NAME_LABEL] ?? ""));
     let placed: { changed: boolean; reason: string | null };
     try {

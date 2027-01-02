@@ -29,6 +29,8 @@ export const SPACE_LABEL = "herdr.space";
 export const TAB_LABEL = "herdr.tab";
 /** The names a person gave a workspace or tab Ovis made: names live in the app's document, which Ovis never writes. */
 export const WORKSPACE_NAME_LABEL = "ovis.workspace";
+/** `1` where somebody renamed the workspace: its name then stays, also one that is only its folder's (packages/api/works-at.ts) */
+export const WORKSPACE_RENAMED_LABEL = "ovis.named";
 export const TAB_NAME_LABEL = "ovis.tab";
 export const PANE_NAME_LABEL = "ovis.pane";
 export { SEEN_LABEL, seenTurnOf } from "../protocol/attention.ts";

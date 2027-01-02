@@ -8,6 +8,8 @@ write can leave the layout one step behind the terminals.
 
 `herdr.space` and `herdr.tab` determine membership. The [snapshot reader](../packages/hc/snapshot.ts)
 interprets names and placement, including a helper deliberately moved to Other terminals.
+`ovis.workspace` holds a workspace's name. One that is only its folder's goes with the work to another
+project ([rule](../packages/api/works-at.ts)), unless `ovis.named` says that somebody renamed it.
 [OpenCode's session labels](../apps/host/herdr-core/core-wire.ts) identify conversations across restarts.
 
 ## The `ovis-layout` document

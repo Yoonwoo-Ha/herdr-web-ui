@@ -3031,6 +3031,22 @@ describe("herdr-core adapter, Ovis's layout document", () => {
     expect(terminals.find((entry) => entry.address === "t4")!.labels).toMatchObject({ "herdr.tab": "U" });
   });
 
+  it("says on every terminal that joins a renamed workspace that somebody named it, and takes that off one that leaves", async () => {
+    const { socket, terminals } = await core([labeled("t1"), labeled("t2", "S", "U"), labeled("t3", "R", "V")], documents());
+    const named = () => Object.fromEntries(terminals.map(({ address, labels }) => [address, labels?.["ovis.named"] || null]));
+    await herdrRpc("workspace.rename", { workspace_id: "S", label: "shop" }, socket);
+    expect(named()).toEqual({ t1: "1", t2: "1", t3: null });
+    const tab = await tabCreate({ workspaceId: "S" }, socket), { pane } = await herdrRpc<{ pane: { pane_id: string } }>("pane.split", { target_pane_id: "t1", direction: "right" }, socket);
+    expect(named()).toMatchObject({ [tab.root_pane.pane_id]: "1", [pane.pane_id]: "1" });
+    // within its workspace, out of it, and another one into it
+    await herdrRpc("pane.move", { pane_id: "t2", destination: { type: "new_tab", workspace_id: "S" } }, socket);
+    expect(named()["t2"]).toBe("1");
+    await herdrRpc("pane.move", { pane_id: "t2", destination: { type: "new_tab", workspace_id: "R" } }, socket);
+    expect(named()["t2"]).toBeNull();
+    await paneMoveBeside("t3", "t1", "right", socket);
+    expect(named()["t3"]).toBe("1");
+  });
+
   it("says a pane another move took elsewhere between its labels and the edit was not moved, never that it is beside the target", async () => {
     const store = documents();
     let held: HcTerminal[] = [];
