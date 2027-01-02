@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Allow creation of this file?",
+  "about": "/tmp/agyrec/shop/notes.txt  +1\n  1  +  milk",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, allow creation",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No, deny creation",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

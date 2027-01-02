@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Do you trust the contents of this project? Antigravity CLI requires permission to read, edit, and execute files here.",
+  "about": "/tmp/agyrec/new",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, I trust this folder",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No, exit",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

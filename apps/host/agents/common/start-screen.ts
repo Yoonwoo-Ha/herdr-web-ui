@@ -166,7 +166,7 @@ const AGY_HEADER = /^(?:\s*[▄▀]+)*\s*Antigravity CLI \d[\d.]*\s*$/u;
 const AGY_RULE = /^\s*─{10,}\s*$/u;
 const AGY_PROMPT = /^\s*>(?:\s|$)/u;
 const AGY_CELL = /^\s*[✦●•■](?:\s|$)/u;
-const AGY_ACTIVE_HINT = /^\s*(?:esc to cancel|Press up to edit queued messages)\b/iu;
+const AGY_ACTIVE_HINT = /^\s*(?:esc to cancel|press (?:up|↑) to edit queued messages)\b/iu;
 
 /** Agy's row for a turn the person stopped, whitespace aside: a narrow pane wraps it over rows, at a space or not. */
 const AGY_STOP_ROW = "⎿Interrupted·WhatshouldAntigravityCLIdoinstead?";

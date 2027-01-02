@@ -182,6 +182,15 @@ describe("Antigravity CLI (agy) approval dialog reader", () => {
     expect(agyApprovalWaits(wrappedHint)).toBe(true);
   });
 
+  test("reads the hint that Antigravity 1.6.7 parts between two keys, and no other row under it", () => {
+    const recorded = Bun.stripANSI(readFileSync(new URL("../../../packages/agents/agy/recordings/1.6.7-command-36.ansi", import.meta.url), "utf8")).trimEnd().split("\n");
+    expect(recorded.slice(-3, -1)).toEqual(["  ↑/↓ navigate · tab amend", "  ctrl+g edit/expand command"]);
+    const over = (...under: string[]): string => [...recorded.slice(0, -1), ...under, ""].join("\n"), status = "Gemini 4 Neon (High) · Auto · ctx 26%";
+    expect(agyApprovalWaits(over(status))).toBe(true);
+    expect(parseInteractivePrompt("agy", over(status))?.options.map(({ label }) => label)).toEqual(["Yes, run command", "No, cancel"]);
+    for (const stale of ["  rm -rf build", "user@host:~$ "]) expect(parseInteractivePrompt("agy", over(stale))).toBeNull();
+  });
+
   test("rejects stale approval text once later output appears below the hint", () => {
     const short = turns.find((turn) => turn.turn === "short-a1")!;
     const stale = `${short.screen.trimEnd()}\nuser@host:~$ echo done\n`;

@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Accept this file edit?",
+  "about": "/tmp/agyrec/shop/list.txt  +1 -1\n  1  -  milk\n  1  +  bread",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, accept this change",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No, reject this change",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

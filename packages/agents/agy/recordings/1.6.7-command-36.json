@@ -1,0 +1,22 @@
+{
+ "question": {
+  "text": "Run this command?",
+  "about": "cp hello.py two.py",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, run command",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "No, cancel",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

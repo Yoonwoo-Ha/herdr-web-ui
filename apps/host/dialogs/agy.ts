@@ -395,10 +395,11 @@ function agyApprovalHintIndex(lines: string[]): number {
   if (hintIndex < 0 || AGY_ASK_HINT_RE.test(wrapped(lines, hintIndex))) return -1;
   // Consume the complete wrapped approval hint (1–3 rows) so a split `tab Amend ·` / `ctrl+g edit/expand command`
   // is never rejected as trailing output, while unrelated lines after the hint still fail closed.
-  const span = [3, 2, 1].find((rows) =>
-    hintIndex + rows <= lines.length
-    && AGY_APPROVAL_HINT_WHOLE_RE.test(lines.slice(hintIndex, hintIndex + rows).map(cleanLine).filter(Boolean).join(" ")),
-  );
+  // 1.6.7 begins a new row between two keys and leaves out the dot that stood there.
+  const span = [3, 2, 1].find((rows) => {
+    const hint = lines.slice(hintIndex, hintIndex + rows).map(cleanLine).filter(Boolean);
+    return hintIndex + rows <= lines.length && [" ", " · "].some((between) => AGY_APPROVAL_HINT_WHOLE_RE.test(hint.join(between)));
+  });
   if (span === undefined) return -1;
   const below = lines.slice(hintIndex + span).filter((line) => cleanLine(line) !== "");
   return agyTailEndsScreen(below) ? hintIndex : -1;

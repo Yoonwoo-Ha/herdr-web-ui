@@ -86,9 +86,10 @@ function pane() {
   return { resolve, delivery, page, typed, now, on, settled, event, queue, rows, results, sendNow, queuesOnEnter, afterEnter, selection, transcriptChanged };
 }
 
-it.each(["", "\nGemini 4 Neon (High) · Auto · ctx 26% · 5h 4%"])("hands a follow-up to Agy's queue with one Enter (custom status %p)", async extra => {
+// 1.6.7 writes `press ↑` where it wrote `Press up`
+it.each(["esc to cancel", "Press up to edit queued messages", "press ↑ to edit queued messages"].flatMap(hint => ["", "\nGemini 4 Neon (High) · Auto · ctx 26% · 5h 4%"].map(extra => [hint, extra] as const)))("hands a follow-up to Agy's queue with one Enter (%p, custom status %p)", async (hint, extra) => {
   const d = pane();
-  d.now.screen = agyScreen([]).replace("Press up to edit queued messages", "esc to cancel     Gemini 4 Neon · high").trimEnd() + extra;
+  d.now.screen = agyScreen([]).replace("Press up to edit queued messages", `${hint}     Gemini 4 Neon · high`).trimEnd() + extra;
   d.queuesOnEnter("X");
   await d.delivery.pendingFrames.submit(d.page as never, { type: "submit", id: 1, pane_id: "p", text: "X", payload: "X",
     delivery: "queue", queue_agent: "agy", agent_only: true });

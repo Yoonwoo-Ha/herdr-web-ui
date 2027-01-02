@@ -1,0 +1,29 @@
+{
+ "question": {
+  "text": "Which sizes do you want?",
+  "about": null,
+  "place": "2/2",
+  "many": true,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Small",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Medium",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Large",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

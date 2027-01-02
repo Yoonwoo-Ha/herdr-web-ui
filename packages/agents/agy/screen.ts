@@ -15,12 +15,24 @@ interface Dialog {
   own: string[] | null;
 }
 
-const HINTS = ["← Back", "→ Next", "space Toggle", "enter Select", "enter Submit", "enter Submit All", "enter Write-in", "enter Confirm", "esc Skip", "esc Back", "tab Amend", "ctrl+g edit/expand", "ctrl+g edit/expand command", "f full diff", "ctrl+r Review"];
-/** Whether these are a dialog's keys, all of them known. The line does not wrap: what a narrow pane has no room for is not there. */
-function areKeys(line: string, pane: number): boolean {
-  const cut = Bun.stringWidth(line) >= pane - 2, [first, ...hints] = line.trim().replace(/ ·$/, "").split(" · ");
-  return (first === "↑/↓ Navigate" || /^enter Submit(?: All)?$/.test(first!)) && hints.length > 0
-    && hints.every((hint, at) => HINTS.some((known) => known === hint || cut && at === hints.length - 1 && known.startsWith(hint)));
+/** As 1.6.7 writes them. Before that what a key does had a capital: `enter Select`. */
+const HINTS = ["← back", "→ next", "space toggle", "enter select", "enter submit", "enter submit all", "enter write-in", "enter confirm", "esc skip", "esc back", "tab amend", "ctrl+g edit/expand", "ctrl+g edit/expand command", "f full diff", "ctrl+r review"];
+/** How the line of a dialog's keys begins. */
+const KEYS_BEGIN = /^ *(?:↑\/↓ navigate|enter submit)\b/i;
+/**
+ * A dialog's keys that begin in the line `at`, all of them known, in small letters, and the lines that they take; null where
+ * these are none. What a narrow pane has no room for is not there, but the keys of an approval go on in the next lines since 1.6.7.
+ */
+function keysOn(lines: readonly string[], at: number, pane: number): { keys: string; rows: number } | null {
+  if (!KEYS_BEGIN.test(lines[at] ?? "")) return null;
+  const partsOf = (line: string): string[] => line.trim().replace(/ ·$/, "").toLowerCase().split(" · ");
+  const areKnown = (hints: readonly string[], line: string): boolean => hints.every((hint, i) =>
+    HINTS.some((known) => known === hint || i === hints.length - 1 && Bun.stringWidth(line) >= pane - 2 && known.startsWith(hint)));
+  const [first, ...hints] = partsOf(lines[at]!);
+  if (first !== "↑/↓ navigate" && !/^enter submit(?: all)?$/.test(first!) || !areKnown(hints, lines[at]!)) return null;
+  let rows = 1;
+  for (let line = lines[at + rows]; line !== undefined && /^ {2}\S/.test(line) && areKnown(partsOf(line), line); line = lines[at + ++rows]) hints.push(...partsOf(line));
+  return hints.length > 0 ? { keys: [first, ...hints].join(" · "), rows } : null;
 }
 /**
  * Under the keys stand `esc to cancel` and the model at the right, a line that somebody has it draw there, or both. That line may
@@ -39,19 +51,20 @@ const HIDDEN = /^\s*⋯ \(\d+ lines? hidden\)$/;
 function dialogOn(screen: Screen): Dialog | null {
   const lines = linesOf(screen), drawn = screen.split(/\r?\n/);
   const pane = Math.max(...lines.map((line) => Bun.stringWidth(line)));
-  const keysAt = lines.findLastIndex((line) => /^ *(?:↑\/↓ Navigate|enter Submit)\b/.test(line));
-  const keys = lines[keysAt] ?? "", under = lines.slice(keysAt + 1).filter(Boolean);
-  if (keysAt < 0 || !areKeys(keys, pane) || under.length > 2 || under.some((line) => PROMPT.test(line) && !/\S · \S/.test(line))) return null;
+  const keysAt = lines.findLastIndex((line) => KEYS_BEGIN.test(line)), found = keysOn(lines, keysAt, pane);
+  if (!found) return null;
+  const { keys, rows: keyRows } = found, under = lines.slice(keysAt + keyRows).filter(Boolean);
+  if (under.length > 2 || under.some((line) => PROMPT.test(line) && !/\S · \S/.test(line))) return null;
 
   // its own words are bold as its keys are. Where a command goes on at the left edge it may have the very same ones, and draw a title over a rule
   const isBold = (at: number): boolean => cells(drawn[at] ?? "").some(({ bold }) => bold), isOwn = (at: number): boolean => isBold(at) || !isBold(keysAt);
   const rule = lines.findLastIndex((line, at) => at > 0 && at < keysAt && /^─{8,}$/.test(line) && /^[A-Z][^.:]{0,62}$/.test(lines[at - 1]!) && isOwn(at - 1));
-  const folder = lines.findLastIndex((line, at) => line === "Accessing workspace:" && /· enter C/.test(keys) && isOwn(at));
+  const folder = lines.findLastIndex((line, at) => line === "Accessing workspace:" && /· enter c/.test(keys) && isOwn(at));
   // of a file higher than the pane the title is gone, and what is left is a part
   const file = /· f/.test(keys), low = rule < 0 && folder < 0 && file;
   if (rule < 0 && folder < 0 && !low) return null;
   const top = Math.max(rule, folder) + 1, body = lines.slice(top, keysAt);
-  const editor = body.findLastIndex((line) => line === "  Your answer:"), open = keys.trimStart().startsWith("enter");
+  const editor = body.findLastIndex((line) => line === "  Your answer:"), open = keys.startsWith("enter");
   if (open !== editor >= 0) return null;
 
   const list = open ? body.slice(0, editor) : body;
@@ -148,7 +161,7 @@ const MODE = /^(?:Auto|Accept-edits|Plan|Best-of-N) mode: /;
 const RULE = /^─{8,}$/;
 const SIGN = /^[>!](?: |$)/;
 /** What takes from the commands that it lists under its line while one is written: no dialog has these keys. */
-const TAKES = /^ *↑\/↓ Navigate · enter Select · tab C/;
+const TAKES = /^ *↑\/↓ navigate · enter select · tab c/i;
 /**
  * Where the line stands, between two rules as wide as the pane: its first row, and the one behind its last. What goes on besides,
  * as commands in the background or a swarm, stands under it in parts of indented rows (`more`), each with a rule of its own,
@@ -157,7 +170,7 @@ const TAKES = /^ *↑\/↓ Navigate · enter Select · tab C/;
  */
 function place(lines: readonly string[]): { from: number; end: number; more: boolean; away: boolean; lists: boolean } | null {
   const last = lines.findLastIndex((line) => RULE.test(line)), below = lines.slice(last + 1).filter(Boolean), takes = below.findIndex((line) => TAKES.test(line)), lists = takes >= 0, under = below.slice(takes + 1);
-  if (last < 0 || under.length === 0 || under.length > 3 || areKeys(under[0]!, Bun.stringWidth(lines[last]!))) return null;
+  if (last < 0 || under.length === 0 || under.length > 3 || keysOn(under, 0, Bun.stringWidth(lines[last]!))) return null;
   // the rule over what somebody said is a little shorter
   const rules = lines.flatMap((line, at) => line === lines[last] ? [at] : []), parts = rules.slice(1).map((end, at) => lines.slice(rules[at]! + 1, end));
   const isMore = (rows: readonly string[]): boolean => rows.every((line) => /^(?: +|> )\S/.test(line));
@@ -172,11 +185,11 @@ function place(lines: readonly string[]): { from: number; end: number; more: boo
   return null;
 }
 
-const KEYS = /^ *(?:Keyboard: |↑\/↓ Navigate\b|enter Submit\b)/;
-/** What its status row says at the left while it keeps messages. */
-const KEEPS = "Press up to edit queued messages";
+const KEYS = /^ *(?:Keyboard: |↑\/↓ navigate\b|enter submit\b)/i;
+/** What its status row says at the left while it keeps messages: since 1.6.7, and before. */
+const KEEPS = ["press ↑ to edit queued messages", "Press up to edit queued messages"];
 /** Whether it says one of these there. A narrow pane cuts that. */
-const isHint = (words = "", hints = ["? for shortcuts", "esc to cancel", KEEPS]): boolean => { const begins = words.replace(/(?:…|\.{3})$/, ""); return begins.length > 6 && hints.some((hint) => hint.startsWith(begins)); };
+const isHint = (words = "", hints = ["? for shortcuts", "esc to cancel", ...KEEPS]): boolean => { const begins = words.replace(/(?:…|\.{3})$/, ""); return begins.length > 6 && hints.some((hint) => hint.startsWith(begins)); };
 /**
  * What its own status row says at the right. That row stands under its line, or under the keys of what lies over that, and nowhere
  * else: the same words in a dialog, in what a command printed or in a status line of the person's own are none of it.
@@ -184,7 +197,8 @@ const isHint = (words = "", hints = ["? for shortcuts", "esc to cancel", KEEPS])
 export function status(screen: Screen): string | null {
   const lines = linesOf(screen), over = lines.findLastIndex((line) => /^─{8,}$/.test(line) || KEYS.test(line));
   if (over < 0 || !KEYS.test(lines[over]!) && !place(lines)) return null;
-  const rows = lines.slice(over + 1).filter(Boolean).map((line) => line.split(/ {2,}/));
+  const keys = keysOn(lines, over, Math.max(...lines.map((line) => Bun.stringWidth(line))));
+  const rows = lines.slice(over + (keys?.rows ?? 1)).filter(Boolean).map((line) => line.split(/ {2,}/));
   // with nothing at the left it is the first one
   return (rows.findLast((parts) => isHint(parts.find(Boolean))) ?? rows.slice(0, 1).find(([left]) => left === ""))?.at(-1) ?? null;
 }
@@ -230,7 +244,7 @@ export function activity(screen: Screen): { working: boolean; count?: number } |
   const lines = linesOf(screen), at = place(lines);
   if (!at) return null;
   const hint = lines.slice(lines.findLastIndex((line) => RULE.test(line)) + 1).find(Boolean)?.trim() ?? "";
-  if (!/^(?:\? for shortcuts|esc to cancel|Press up to edit queued messages)\b/.test(hint)) {
+  if (!["? for shortcuts", "esc to cancel", ...KEEPS].some((words) => hint.startsWith(words))) {
     // behind a draft, or a line of the person's own, there is none. What came after the stop would stand under it
     const over = lines.slice(0, at.from - 1).join("");
     return over.slice(over.lastIndexOf("⎿")).replace(/\s+/g, "") === STOPPED ? { working: false } : null;
@@ -246,7 +260,7 @@ export function queued(screen: Screen): number {
   const lines = linesOf(screen), at = place(lines), over = at ? lines.slice(0, at.from - 1) : [];
   const rows = /^▸ .*\(alt\+m to send immediately\)$/.test(over.at(-1) ?? "") ? over.length - 1 - over.findLastIndex((line) => !line.startsWith("▸ ")) : 0;
   const hint = lines.slice(lines.findLastIndex((line) => RULE.test(line)) + 1).find(Boolean)?.trim() ?? "";
-  return rows || Number(at !== null && (hint.startsWith(KEEPS) || isHint(hint.split(/ {2,}/)[0], [KEEPS])));
+  return rows || Number(at !== null && (KEEPS.some((words) => hint.startsWith(words)) || isHint(hint.split(/ {2,}/)[0], KEEPS)));
 }
 
 /** All that somebody typed into its line; null where that is not on the screen. */

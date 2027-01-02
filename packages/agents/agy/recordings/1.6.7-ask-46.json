@@ -1,0 +1,29 @@
+{
+ "question": {
+  "text": "Which color should the button have?",
+  "about": null,
+  "place": "1/2",
+  "many": false,
+  "write": true,
+  "prose": true,
+  "options": [
+   {
+    "id": "1",
+    "label": "Red",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Green",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Blue",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

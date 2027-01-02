@@ -1,0 +1,32 @@
+{
+ "question": {
+  "text": "Run this command?",
+  "about": "cp hello.py two.py",
+  "many": false,
+  "write": false,
+  "options": [
+   {
+    "id": "1",
+    "label": "Yes, run command",
+    "detail": null
+   },
+   {
+    "id": "2",
+    "label": "Yes, and always allow in this conversation for commands that start with 'cp'",
+    "detail": null
+   },
+   {
+    "id": "3",
+    "label": "Yes, and always allow for commands that start with 'cp' (Persist to settings.json)",
+    "detail": null
+   },
+   {
+    "id": "4",
+    "label": "No, cancel",
+    "detail": null
+   }
+  ]
+ },
+ "input": null,
+ "suggestion": null
+}

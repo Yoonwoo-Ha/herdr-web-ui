@@ -14,7 +14,7 @@ import { grokQueue } from "./grok-queue.ts";
 import type { PendingContextRead } from "./pending-dispatch.ts";
 
 const rule = /^─{10,}$/u;
-const AGY_STATUS = /^(?:esc to cancel|\? for shortcuts|Press up to edit queued messages)\b/iu;
+const AGY_STATUS = /^(?:esc to cancel|\? for shortcuts|press (?:up|↑) to edit queued messages)\b/iu;
 
 function promptBetweenRules(rows: string[]): string | null {
   const bottom = rows.length - 2;
