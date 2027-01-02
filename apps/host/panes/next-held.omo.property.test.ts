@@ -32,7 +32,7 @@ function writes(sessions: string, id: string, said: readonly (readonly [string, 
   writeFileSync(join(sessions, `2026-12-28T00-00-00-000Z_${id}.jsonl`), [{ type: "session", id, cwd, timestamp: "2026-12-28T00:00:00.000Z" }, ...said.map(([role, text], at) => ({ type: "message", id: `m${at}`, parentId: at ? `m${at - 1}` : null, message: { role, content: [{ type: "text", text }] } }))].map((line) => `${JSON.stringify(line)}\n`).join(""));
 }
 
-it.skipIf(process.platform !== "linux")("keeps OmO's own record across clock steps but never one from another boot or a reused pid", inHome(async (home, sessions) => {
+it.skipIf(process.platform !== "linux")("keeps OmO's own record across clock steps but never one from another boot or a reused pid (#9032)", inHome(async (home, sessions) => {
   const pid = process.pid, started = processStart.processStartedAt(pid);
   if (started === null) throw new Error("Missing Linux process start");
   const stat = readFileSync("/proc/self/stat", "utf8");
