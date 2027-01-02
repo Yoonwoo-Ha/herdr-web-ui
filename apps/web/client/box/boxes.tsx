@@ -25,6 +25,7 @@ import { type BoxProps, type Ends, Frame, type Neighbour, Note, OpenFiles, Rail,
 import { Arrives } from "./arrives.ts";
 import { withBack, withNext } from "./back.ts";
 import { change } from "./change.ts";
+import { LEAST_PX, orderOf, partsOf, withHeights } from "./heights.ts";
 import { boxesOf, boxWidth, BROWSER, isPage, type Open, type Place, SHOWN, thingAt } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
 import { found, frontOf, openBy as opens, isFile, tabsIn, toSide, visibleFolder, withFront } from "./with-open.ts";
@@ -85,12 +86,14 @@ export function Shown({ box, beside, stays }: { box: Open; beside: Beside; stays
     <Held of={key} instead={(again, error) => <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{away}</div><Broken again={again} error={error} /></section>}><AgentBox beside={beside} ends={ends} /></Held>
   </div>;
 }
+/** Where it is drawn in the `column` of the boxes. */
+const boxOf = (column: HTMLElement, box: Open | undefined): HTMLElement | null => box ? column.querySelector(`[data-box="${box.id}"]`) : null;
 /** The line between two of those was drawn aside. */
 export const share = (between: readonly [string, string], share: number): void => change(SHOWN, (all) => shared(all, between, share));
 
-/** The boxes beside a pane, one under the other, and the edge between them and it. What nobody `sees` by now, as the page of another tab, goes on out of sight. `size`: how wide that one is to be. */
+/** The boxes beside a pane, one under the other with an edge between each two, and the edge between them and it. What nobody `sees` by now, as the page of another tab, goes on out of sight. `size`: how wide that one is to be. */
 export function Boxes({ pc, pane: beside, workspace, boxes, sees, busy, size, resize }: { pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; sees: (box: Place) => boolean; busy: RefObject<Set<number>>; size: number | null; resize: (size: number | null) => void }) {
-  const tabs = tabsIn(boxes), front = frontOf(boxes);
+  const tabs = tabsIn(boxes), front = frontOf(boxes), parts = partsOf(boxes.filter((box) => tabs.includes(box) || sees(box)));
   const open = useMemo(() => {
     const all = new Map<string, boolean>();
     for (const box of boxes) {
@@ -107,24 +110,33 @@ export function Boxes({ pc, pane: beside, workspace, boxes, sees, busy, size, re
   /** The tabs are on their way to the side, over the place of the one in sight. */
   const [way, setWay] = useState<Pick<CSSProperties, "top" | "height"> | null>(null), row = useRef<ReturnType<typeof slides>>(null);
   useEffect(() => {
-    const on = column.current!, boxOf = (box: Open | undefined): HTMLElement | null => box ? on.querySelector(`[data-box="${box.id}"]`) : null;
+    const on = column.current!;
     row.current = slides(on, {
       uses: "box_swipe", all: () => now.current.tabs.length, at: () => now.current.tabs.indexOf(now.current.front!),
       go: (at) => { const next = now.current.tabs[at]; if (next) change(workspace, (all) => withFront(all, next.id)); },
       may: (at) => at.closest<HTMLElement>("[data-box]")?.dataset["box"] === String(now.current.front?.id),
-      part: (at) => boxOf(now.current.tabs[at])?.querySelector("[data-card]") ?? null,
-      moves: (are) => { const front = boxOf(now.current.front); setWay(are && front ? { top: front.offsetTop, height: front.offsetHeight } : null); },
+      part: (at) => boxOf(on, now.current.tabs[at])?.querySelector("[data-card]") ?? null,
+      moves: (are) => { const front = boxOf(on, now.current.front); setWay(are && front ? { top: front.offsetTop, height: front.offsetHeight } : null); },
     });
     return () => { row.current!.stop(); row.current = null; };
   }, [workspace]);
+  /** The line between these two: the upper one is to be so high, and the lower one has the rest of their `room`. */
+  const draws = (upper: Open, lower: Open, size: number, room: number): void => {
+    const heights = new Map(parts.map(({ box }) => [box.id, box === upper ? size : box === lower ? room - size : boxOf(column.current!, box)!.getBoundingClientRect().height]));
+    change(workspace, (all) => withHeights(all, heights));
+  };
   useLayoutEffect(() => row.current?.follow(), [tabs.map(({ id }) => id).join(), front?.id, way]);
   return <OpenFiles.Provider value={open}>
     <Edge uses="box_resize" way="across" label={t.widthOfBoxes} size={size} least={(room) => room / 4} most={(room) => room * 3 / 4} resize={resize}
       className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
     {/* a page in a box would take the pointer from the edge */}
     <div ref={column} style={{ width: boxWidth(size) }} className="pointer-events-auto relative flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
-      {boxes.map((box, at) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} sees={sees} busy={busy}
-        tabs={tabs.includes(box) ? tabs : null} on={tabs.includes(box) ? box === front : sees(box)} way={box !== front && Math.abs(tabs.indexOf(box) - tabs.indexOf(front!)) === 1 && tabs.includes(box) ? way : null} order={tabs.includes(box) ? boxes.indexOf(tabs[0]!) : /* one that stands on its own is below them */ isFile(box) ? boxes.length + at : at} />)}
+      {/* they stand before all boxes, which an edge in use lets nothing get to; `order` brings each to its place */}
+      {parts.slice(1).map(({ box, part }, at) => { const above = parts[at]!, both = above.part + part; return <Edge key={tabs.includes(box) ? "tabs" : box.id} uses="box_resize_height" way="down" label={t.heightOfBoxes} size={Math.round(above.part / both * 100)} /* in parts of a hundred, unlike the least */ least={() => LEAST_PX} most={(room) => room - LEAST_PX}
+        between={() => [boxOf(column.current!, above.box), boxOf(column.current!, box)]} resize={(size, room) => draws(above.box, box, size ?? room / 2, room)} style={{ order: orderOf(boxes, box) }}
+        className="peer relative z-10 h-0 flex-none cursor-row-resize outline-none before:absolute before:inset-x-0 before:-top-1 before:h-2 after:absolute after:-top-0.5 after:left-1/2 after:h-1 after:w-9 after:-translate-x-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent touch:before:inset-x-[calc(50%-3rem)] touch:before:-top-6 touch:before:h-7 touch:after:bg-line-strong" />; })}
+      {boxes.map((box) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} sees={sees} busy={busy}
+        tabs={tabs.includes(box) ? tabs : null} on={tabs.includes(box) ? box === front : sees(box)} way={box !== front && Math.abs(tabs.indexOf(box) - tabs.indexOf(front!)) === 1 && tabs.includes(box) ? way : null} order={orderOf(boxes, box)} part={parts.find((one) => one.box === box)?.part} />)}
     </div>
   </OpenFiles.Provider>;
 }
@@ -132,15 +144,15 @@ export function Boxes({ pc, pane: beside, workspace, boxes, sees, busy, size, re
 /** What a browser draws as a picture, by its ending: a tab that nobody has looked at yet was not read. */
 const PICTURE = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 
-/** `tabs`: those it shares its place with, null where it has one alone; `on`: it is in sight; `way`: where it comes into sight from the side, beside the one that is. */
-function OneBox({ pc, pane, workspace, box, sees, busy, tabs, on, way, order }: { pc: PcView; pane: Pane; workspace: string; box: Open; sees: (box: Place) => boolean; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; way: CSSProperties | null; order: number }) {
+/** `tabs`: those it shares its place with, null where it has one alone; `on`: it is in sight; `way`: where it comes into sight from the side, beside the one that is; `part`: of the height, where it is in sight. */
+function OneBox({ pc, pane, workspace, box, sees, busy, tabs, on, way, order, part }: { pc: PcView; pane: Pane; workspace: string; box: Open; sees: (box: Place) => boolean; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; way: CSSProperties | null; order: number; part: number | undefined }) {
   // what nobody has looked at since the page came is not read
   const met = useRef(false);
   if (on || way) met.current = true;
   const { id, at, pinned, was } = box;
   const editing = useCallback((on: boolean): void => { if (on) busy.current.add(id); else busy.current.delete(id); }, [id]);
   const pin = pinned ? t.unpin : t.pin, leaves = useRef<(() => void) | null>(null);
-  const file = isFile(box), keep = (): void => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, pinned: !pinned } : box));
+  const file = isFile(box), keep = (): void => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, pinned: !pinned, tall: undefined } : box));
   const pins = <button type="button" {...use("box_pin")} className={`${TOOL} aria-pressed:text-accent`} aria-label={pin} title={pin} aria-pressed={!!pinned} onClick={keep}><Pin size={16} className={pinned ? "fill-current" : ""} /></button>;
   // a file has its cross on its tab, and a pin only where it stands on its own
   const after = file ? pinned && pins : <>{!isPage(box) && pins}
@@ -158,7 +170,7 @@ function OneBox({ pc, pane, workspace, box, sees, busy, tabs, on, way, order }: 
     }) } : undefined,
     after, rail, more, large: at.startsWith("file/") ? () => go(`${HOME}${pc.address}/${fixed(pane, at)}`) : undefined, reopen: canReopen(workspace, sees) ? () => reopen(workspace, (id) => paneOf(pc, id) !== undefined, [...busy.current], sees) : undefined,
   };
-  return <div ref={stands} data-box={id} hidden={!on && !way} inert={way !== null} data-way={way ? "" : undefined} style={{ order, ...way && { ...way, position: "absolute", left: 0, right: 0 } }} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75 [&[hidden]]:hidden data-way:[&>section>header]:invisible">
+  return <div ref={stands} data-box={id} hidden={!on && !way} inert={way !== null} data-way={way ? "" : undefined} style={{ order, /* from nothing: a card on its way has more padding, which would count in any other basis (moving.ts) */ flexGrow: part, ...way && { ...way, position: "absolute", left: 0, right: 0 } }} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75 peer-active:pointer-events-none [&[hidden]]:hidden data-way:[&>section>header]:invisible">
     <Held of={nameOf({ at, pc, pane })} instead={(again, error) => rail ? <section className="box flex h-full min-h-0 flex-1 flex-col"><Rail tabs={rail()} after={after} /><div data-card className={CARD}><Broken again={again} error={error} /></div></section> : <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={ends} /></Held>
   </div>;
 }

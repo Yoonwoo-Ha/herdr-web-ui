@@ -12,7 +12,7 @@ export const NO_PAGE = "-", BROWSER = `web/${NO_PAGE}`;
 /** Where the browser of a PC is to go as its box comes, by `address|pane`: somebody asked for it in the box before that. */
 export const wanted = new Map<string, string>();
 /** A box beside a pane, or one around the tab in front with what is only shown there, on a PC. `was`: what stood in it before, the last one last. `seen`: the higher, the later it was looked at. */
-export interface Open extends Place { id: number; pinned?: boolean; seen?: number; was: readonly Place[]; /** Of what is only shown: how all of that stands around the tab (tiles/record.ts). */ around?: unknown }
+export interface Open extends Place { id: number; pinned?: boolean; seen?: number; /** How high it is, where 1 is an even part of the height (heights.ts); nobody gave it one where there is none. */ tall?: number | undefined; was: readonly Place[]; /** Of what is only shown: how all of that stands around the tab (tiles/record.ts). */ around?: unknown }
 
 const BOX = /^((?:\/pc\/[^/]+)*)\/pane\/([^/]+)\/(file\/[^/]+|changes|web\/[^/]+|helper\/[^/]+)$/;
 /** The box an address leads to, and the address of its PC. */

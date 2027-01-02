@@ -20,7 +20,7 @@ export const zh: Words = {
   lineAt: { added: (n) => `新增行 ${n}`, removed: (n) => `删除行 ${n}`, unchanged: (n) => `未更改行 ${n}` }, pickLine: "选择要添加备注的行。",
   pickByKeys: "用方向键选择，按 Enter 书写。", addNote: "添加备注", note: "备注", aboutThisLine: "关于这一行，Agent 需要知道什么？", addToMessage: "添加到下一条消息",
   noteAdded: (chat) => `备注已添加，会放在发给“${chat}”的下一条消息开头。`, noteNotKept: "无法在此设备上保存此备注。", viewLarger: "放大查看", onItsOwn: "在下方单独显示", closeAll: "全部关闭", pin: "固定在这里", unpin: "取消固定",
-  widthOfBoxes: "区域宽度。拖动可调整，双击恢复", reload: "重新加载", whichPage: "此电脑上的地址", onlyLocalPages: "这里只能打开此电脑提供的页面，例如 localhost:5173。",
+  widthOfBoxes: "区域宽度。拖动可调整，双击恢复", heightOfBoxes: "上下区域的高度。拖动可调整，双击平分", reload: "重新加载", whichPage: "此电脑上的地址", onlyLocalPages: "这里只能打开此电脑提供的页面，例如 localhost:5173。",
   notFramed: "此页面使用 http，而 Ovis 通过 https 打开，浏览器不会在其中显示它。", onOtherPc: (name) => `只有 ${name} 自己能访问此页面。`, inBrowserOf: (name) => `在 ${name} 的浏览器中打开`, showsNoPage: (name) => `${name} 上的 Ovis 版本太旧，无法在这里显示网页。请先更新它。`, save: "保存", saving: "正在保存…",
   notSaved: "未能保存。", dropEdit: "放弃你的更改？", changedMeanwhile: "期间电脑上的此文件已被更改。要保留哪一份？", yours: "你的更改", onThePc: "电脑上的内容",
   fromLine: (n) => `从第 ${n} 行起`, putMine: "用我的版本覆盖", takeTheirs: "使用电脑上的版本，放弃我的修改", goOnEditing: "继续编辑", helper: "助手",

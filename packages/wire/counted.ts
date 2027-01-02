@@ -37,7 +37,7 @@ export const CONTROLS = {
   // the shortcuts, by the name each has in apps/web/client/keys.ts
   key: ["agentAfter", "agentBefore", "begin", "closePane", "closeTab", "down", "face", "find", "list", "mine", "newTab", "paneAfter", "paneBefore", "quote", "renameTab", "reopen", "search", "settings", "splitDown", "splitRight", "tabAfter", "tabBefore", "up", "waiting", "workspaceAfter", "workspaceBefore", "write", "zoom"],
   // what stands beside a pane
-  box: ["agent_face", "away", "back", "pin", "reopen", "resize", "swipe"],
+  box: ["agent_face", "away", "back", "pin", "reopen", "resize", "resize_height", "swipe"],
   // a chat: its words, steps and tasks, its limit, its pictures and what finds words in it
   chat: ["answer_as_message", "between", "comment", "copy_code", "copy_message", "edit_unsent", "link", "more_files", "older", "open_artifact", "open_file", "open_handed", "picture", "quote", "read_now", "remove_comment", "save_comment", "send_again", "show_page", "side_add", "side_ask", "side_copy", "side_earlier", "side_fold", "side_open", "side_unfold", "take_back", "tasks_ended", "to_end", "to_mine", "unfold_code", "unfold_message", "unfold_note", "unfold_step", "unfold_thought", "unfold_work", "wrap_code"],
   limit: ["cancel", "go_on", "go_on_then", "other_model"],

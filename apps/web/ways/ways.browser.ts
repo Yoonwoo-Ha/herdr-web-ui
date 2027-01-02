@@ -150,6 +150,20 @@ function lineOf(did: ScriptedBrowser["did"]): string {
   return line + open;
 }
 
+/** The lines between the boxes beside a pane, and how high those are that are in sight, from the top down. */
+const lines = (page: Page): Locator => page.getByRole("separator", { name: /^Height of these two boxes/ });
+const heights = async (page: Page): Promise<number[]> => (await Promise.all((await page.locator("[data-box]:not([hidden])").all()).map(async (one) => (await one.boundingBox())!))).sort((one, other) => one.y - other.y).map(({ height }) => height);
+/** They come to stand so high. */
+const stand = (page: Page) => (...want: number[]): Promise<void> => until(async () => { const now = await heights(page); return now.length === want.length && now.every((height, i) => Math.abs(height - want[i]!) < 2); });
+/** Draws one of the lines with the mouse, the first being the one on top. */
+async function draws(page: Page, at: number, by: number): Promise<void> {
+  const [x, y] = (await Promise.all((await lines(page).all()).map(middle))).sort((one, other) => one[1] - other[1])[at]!;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + by, { steps: 4 });
+  await page.mouse.up();
+}
+
 export const BROWSER_WAYS: Ways = {
   // the keyboards of computers, as they were recorded: the page gets the line that a terminal gets
   ...Object.fromEntries(["Mac Safari", "Desktop Chrome"].flatMap((name) => {
@@ -1247,6 +1261,115 @@ export const BROWSER_WAYS: Ways = {
     await see(picture(page));
     await see(page.getByText("“And sign here”"));
     await gone(page.getByRole("link", { name: "Show it" }));
+  } },
+
+  "a web page under a file beside a chat: the line between them is drawn up, and the page gets that height, also once it is loaded or opened again; a double click makes both even": { ...PC, async walk({ page, pc, open }) {
+    pc.files.set("/home/me/shop/plan.md", `# A plan\n\n${"One more line.\n\n".repeat(80)}`);
+    await open("/pane/pay/file/plan.md");
+    await see(page.getByRole("heading", { name: "A plan" }));
+    const line = page.getByRole("separator", { name: /^Height of these two boxes/ }), file = page.locator("[data-box]", { has: page.getByRole("heading", { name: "A plan" }) }), web = page.locator("[data-box]", { has: picture(page) });
+    // one alone has all of it, and there is nothing to draw
+    equal(await line.count(), 0);
+    const browser = await atWork(page, pc), heights = async (): Promise<[number, number]> => [(await file.boundingBox())!.height, (await web.boundingBox())!.height];
+    browser.put({ taken: true });
+    const before = await fills(page, browser), even = await heights(), is = (...want: [number, number]): Promise<void> => until(async () => (await heights()).every((height, i) => Math.abs(height - want[i]!) < 2));
+    ok(Math.abs(even[0] - even[1]) < 2, even.join(" and "));
+    const draws = async (by: number): Promise<void> => {
+      const [x, y] = await middle(line);
+      await page.mouse.move(x, y);
+      const pressed = browser.did.length;
+      await page.mouse.down();
+      await page.mouse.move(x, y + by, { steps: 8 });
+      // the mouse is the line's all the way, also over the page
+      equal(browser.did.length, pressed);
+      await page.mouse.up();
+    };
+    await draws(-150);
+    await is(even[0] - 150, even[1] + 150);
+    // the line goes by whole pixels, and a half of one may have been there before
+    const { height } = await fills(page, browser);
+    ok(Math.abs(height - before.height - 150) <= 1, `${before.height} to ${height}`);
+    // neither goes away, however far it is drawn
+    await draws(-2_000);
+    await is(192, even[0] + even[1] - 192);
+    await draws(2_000);
+    await is(even[0] + even[1] - 192, 192);
+    await page.mouse.dblclick(...await middle(line));
+    await is(...even);
+    // the keys move it as well
+    await line.focus();
+    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+    await is(even[0] - 80, even[1] + 80);
+    await page.reload();
+    await see(picture(page));
+    await is(even[0] - 80, even[1] + 80);
+    await web.getByRole("button", { name: "Close", exact: true }).click();
+    await until(async () => await line.count() === 0 && Math.abs((await file.boundingBox())!.height - even[0] - even[1]) < 2);
+    await button(page, "More").first().click();
+    await page.getByRole("menuitem", { name: "Web page" }).click();
+    await until(async () => await line.count() === 1 && Math.abs((await file.boundingBox())!.height - even[0] + 80) < 2);
+  } },
+
+  "a web page under two files beside a chat: a line that is drawn moves the two beside it alone, also where the window leaves one of them no more than the least": { size: { width: 1440, height: 1000 }, device: PC.device, async walk({ page, pc, open }) {
+    const line = lines(page), goes = (to: string): Promise<void> => page.evaluate((to) => { history.pushState(null, "", to); dispatchEvent(new PopStateEvent("popstate")); }, to);
+    for (const name of ["a", "b"]) pc.files.set(`/home/me/shop/${name}.md`, `# Plan ${name}`);
+    browses(pc);
+    await open("/pane/pay/file/a.md");
+    await see(page.getByRole("heading", { name: "Plan a" }));
+    await page.locator("[data-box]").getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Show on its own below" }).click();
+    await goes("/pane/pay/file/b.md");
+    await see(page.getByRole("heading", { name: "Plan b" }));
+    await goes(PLACE);
+    await until(async () => await line.count() === 2);
+    const is = stand(page), even = (await heights(page))[0]!;
+    await is(even, even, even);
+    await draws(page, 0, -100);
+    await is(even - 100, even + 100, even);
+    await draws(page, 1, -30);
+    await is(even - 100, even + 70, even + 30);
+    // a lower window leaves the first one the least there may be, which is more than its part
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await until(async () => Math.abs((await heights(page))[0]! - 192) < 1);
+    const [first, second, third] = await heights(page) as [number, number, number];
+    await draws(page, 0, 30);
+    await is(first + 30, second - 30, third);
+  } },
+
+  "a web page under a file beside a chat: each tab has its heights as they were left, whatever is drawn in another one": { ...PC, async walk({ page, pc, open }) {
+    const goes = async (pane: string): Promise<void> => { await page.locator(`[data-tab="${pane}-tab"] a`).first().click(); await see(page.locator(`[data-pane="${pane}"]`)); };
+    /** The page comes from below, and the file stays where it is meanwhile, in every frame. */
+    const web = async (): Promise<void> => {
+      await page.evaluate(`{ const file = document.querySelector("[data-box]:not([hidden])"), { y } = file.getBoundingClientRect(); globalThis.leaps = []; globalThis.looks = true; const look = () => { const now = file.getBoundingClientRect().y; if (Math.abs(now - y) > 1) leaps.push(now - y); if (looks) requestAnimationFrame(look); }; look(); }`);
+      await page.locator("header").getByRole("button", { name: "More", exact: true }).first().click();
+      await page.getByRole("menuitem", { name: "Web page" }).click();
+      await until(async () => await lines(page).count() === 1);
+      await until(() => page.evaluate("document.getAnimations().every((one) => !one.effect?.target?.matches('[data-box]'))"));
+      deepEqual(await page.evaluate("(looks = false, leaps)"), []);
+    };
+    pc.files.set("/home/me/shop/plan.md", "# A plan");
+    pc.gone("question:q1");
+    browses(pc);
+    await open("/pane/pay/file/plan.md");
+    await see(page.getByRole("heading", { name: "A plan" }));
+    const is = stand(page), [all] = await heights(page) as [number];
+    await web();
+    await is(all / 2, all / 2);
+    await draws(page, 0, -150);
+    await is(all / 2 - 150, all / 2 + 150);
+    // the file stands beside every tab, and has all of the room where there is no page
+    await goes("export");
+    await is(all);
+    equal(await lines(page).count(), 0);
+    // the next page is as high as the one before it
+    await web();
+    await is(all / 2 - 150, all / 2 + 150);
+    await draws(page, 0, 250);
+    await is(all / 2 + 100, all / 2 - 100);
+    await goes("pay");
+    await is(all / 2 - 150, all / 2 + 150);
+    await goes("export");
+    await is(all / 2 + 100, all / 2 - 100);
   } },
 
   "a web page beside a chat: once Ovis was started again it comes back into the box that stayed, whoever had it, and says so until somebody has read that (#9007)": { ...PC, async walk({ page, pc, open }) {
