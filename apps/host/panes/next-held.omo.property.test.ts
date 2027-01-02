@@ -13,7 +13,7 @@ import { Turns } from "../../../packages/api/turns.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { fc } from "../../../packages/protocol/property.test-helpers.ts";
 import { claudeProjectDir } from "../agents/claude/claude-store.ts";
-import { hostBootAt, omoSessionFolder } from "../agents/omo/omo.ts";
+import { hostBootAt, omoHeldRecord, omoSessionFolder } from "../agents/omo/omo.ts";
 import { holdRecord } from "../agents/omo/session.fixture.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
@@ -31,6 +31,22 @@ function writes(sessions: string, id: string, said: readonly (readonly [string, 
   mkdirSync(sessions, { recursive: true });
   writeFileSync(join(sessions, `2026-12-28T00-00-00-000Z_${id}.jsonl`), [{ type: "session", id, cwd, timestamp: "2026-12-28T00:00:00.000Z" }, ...said.map(([role, text], at) => ({ type: "message", id: `m${at}`, parentId: at ? `m${at - 1}` : null, message: { role, content: [{ type: "text", text }] } }))].map((line) => `${JSON.stringify(line)}\n`).join(""));
 }
+
+it.skipIf(process.platform !== "linux")("keeps OmO's own record across clock steps but never one from another boot or a reused pid", inHome(async (home, sessions) => {
+  const pid = process.pid, started = processStart.processStartedAt(pid);
+  if (started === null) throw new Error("Missing Linux process start");
+  const stat = readFileSync("/proc/self/stat", "utf8");
+  const ticks = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
+  const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  writes(sessions, "one", [["user", "First"]]);
+  writes(sessions, "two", [["user", "Second"]]);
+  fc.assert(fc.property(fc.integer({ min: -600_000, max: 600_000 }), fc.constantFrom("same", "reused", "reboot", "malformed"), (step, kind) => {
+    const exactStart = kind === "malformed" ? "" : `linux:${kind === "reboot" ? "another" : boot}:${kind === "reused" ? ticks - 1 : ticks}`;
+    holdRecord(sessions, "one", pid, { pid, cwd, exactStart, processStartedAtMs: started - step, bootAtMs: started - ticks * 10 - step });
+    const held = omoHeldRecord(cwd, [{ pid, argv: ["omo"] }], home);
+    expect(held).toBe(kind === "same" ? join(sessions, "2026-12-28T00-00-00-000Z_one.jsonl") : undefined);
+  }), { examples: [[334_000, "same"], [-334_000, "same"], [0, "reused"], [0, "reboot"], [0, "malformed"]] });
+}));
 
 it.skipIf(process.platform === "win32")("knows an OmO under any name that a launcher gives it by the conversation that it notes for itself, also where it started late, and takes nobody else's note for its own (#923, #2424)", inHome(async (_, sessions) => {
   const began = processStart.processStartedAt(process.pid)!, boot = hostBootAt()!;

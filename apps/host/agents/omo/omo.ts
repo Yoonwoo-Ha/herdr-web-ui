@@ -9,7 +9,7 @@ import { paneProcessInfo, snapshotProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { readConfigText } from "../../skills/walk.ts";
 import { fileAt, whileItStands } from "../../platform/file-stands.ts";
-import { processAlive, processStartedAt, processStartedAtAsync } from "../../platform/process-start.ts";
+import { processAlive, processStartedAt, processStartedAtAsync, processStartIdentity } from "../../platform/process-start.ts";
 import { processParent } from "../../platform/process-parent.ts";
 import { descendantProcesses, freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsProcessStarted, windowsTableWatermark, type ProcessRow } from "../../platform/windows-processes.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
@@ -332,6 +332,13 @@ function holderNames(holders: string, anew = false): { seen: ReadonlyMap<number,
 function holdsStill(file: string, pid: number, startedAt: number | null, cwd?: string, bootAt: number | null = hostBootAt(), now = Date.now()): boolean {
   const record = JSON.parse(readFileSync(file, "utf8"));
   if (record?.pid !== pid || (cwd !== undefined && record.cwd !== cwd)) return false;
+  // Linux btime follows wall-clock corrections. OmO's boot UUID and start ticks do not.
+  if (process.platform === "linux" && record.exactStart !== undefined) {
+    const ticks = processStartIdentity(pid);
+    if (ticks === null) return false;
+    const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+    return boot !== "" && record.exactStart === `linux:${boot}:${ticks}`;
+  }
   if (startedAt === null) return true;
   if (typeof record.processStartedAtMs !== "number") return false;
   const drift = Math.min(HOLDER_BOOT_DRIFT_MAX_MS, HOLDER_START_TOLERANCE_MS + Math.max(0, now - startedAt) * HOLDER_BOOT_DRIFT_PER_DAY_MS / 86_400_000);
