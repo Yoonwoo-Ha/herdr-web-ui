@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
 import { fc } from "../../protocol/property.test-helpers.ts";
+import { wrapped } from "../shown.fixture.ts";
 import { codex } from "./agent.ts";
 import { banner, card, lowest, talk } from "./drawn.fixture.ts";
 import { input, press, question } from "./screen.ts";
@@ -8,22 +9,28 @@ it("offers the worktree choices after /new, with or without a second column (#90
   const title = "Where should the new conversation run?";
   const labels = ["Use current Git worktree", "Create new Git worktree"];
   const details = ["Keep using the current working directory", "Create a separate checkout of this repository in another directory"];
-  fc.assert(fc.property(fc.integer({ min: 47, max: 200 }), fc.boolean(), (width, second) => {
+  fc.assert(fc.property(fc.integer({ min: 20, max: 200 }), fc.boolean(), (width, second) => {
+    const wrap = (text: string, room: number) => `  ${wrapped(text, room).join("\n  ")}`;
     const rows = labels.map((label, i) => {
-      const row = `${i === Number(second) ? "›" : " "} ${i + 1}. ${label}`;
-      if (width < 73) return row;
-      const detail = details[i] ?? "";
-      const split = detail.length + 31 > width ? detail.lastIndexOf(" ", width - 31) : -1;
-      return row.padEnd(31) + (split < 0 ? detail : `${detail.slice(0, split)}\n${" ".repeat(31)}${detail.slice(split + 1)}`);
+      const prefix = `${i === Number(second) ? "›" : " "} ${i + 1}. `;
+      if (width < 73) return prefix + wrapped(label, width - prefix.length).join("\n     ");
+      return (prefix + label).padEnd(31) + wrapped(details[i] ?? "", width - 31).join(`\n${" ".repeat(31)}`);
     });
-    const screen = [`  ${title}`, "", ...rows, "", "  enter select · esc back"].join("\n");
+    const heading = wrap(title, width - 4), keys = wrap("enter select · esc back", width - 2);
+    const screen = [heading, "", ...rows, "", keys].join("\n");
     expect(question(screen)).toMatchObject({ text: title, write: false, options: labels.map((label, i) => ({ label, detail: width < 73 ? null : details[i] })) });
     expect(input(screen)).toBeNull();
     expect(press(screen, { options: [second ? "2" : "1"], text: null })).toMatchObject({ key: "enter", last: true });
     expect(press(screen, { options: [second ? "1" : "2"], text: null })).toMatchObject({ key: second ? "up" : "down" });
-    expect(question(screen.replace(title, "Where should the new file go?"))).toBeNull();
+    expect(press(screen, { options: [], text: "elsewhere" })).toBeNull();
+    expect(question(screen.replace(heading, wrap("Where should the new file go?", width - 4)))).toBeNull();
+    expect(question(`  Where should the files go?\n\n${screen}`)).toEqual(question(screen));
+    expect(question(screen.replace(keys, "  enter select · esc cancel"))).toBeNull();
+    expect(question(screen.replace("Create new", "Remove old"))).toBeNull();
+    expect(question(screen.replace("›", " "))).toBeNull();
+    expect(question(screen.split("\n").map(line => `> ${line}`).join("\n"))).toBeNull();
     expect(question(`${screen}\n› Ask Codex to do anything`)).toBeNull();
-  }), { examples: [[47, false], [73, true], [200, false]] });
+  }), { examples: Array.from({ length: 181 }, (_, i) => i + 20).flatMap(width => [false, true].map((second): [number, boolean] => [width, second])), numRuns: 362 });
 });
 
 const limit = fc.constantFrom("5h", "daily", "weekly", "monthly", "annual", "usage", "secondary usage"), left = fc.oneof(fc.constant("<1"), fc.integer({ min: 1, max: 99 }).map(String));
