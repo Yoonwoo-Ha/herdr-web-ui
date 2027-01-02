@@ -256,18 +256,17 @@ last words folds into one row, **Worked** with the time it took. If you are read
 marked text there, the turn stays open until your next message. So does a turn that you stop. One in which you
 opened a step stays open after that too. A long answer that only one more step and a few closing words follow stays
 in sight beside those.
-Expand the row to read them in order. **Settings → Chat → Show thinking** sets whether the agent's
+Expand the row to read them in order. **Settings → Appearance → Show thinking** sets whether the agent's
 reasoning is hidden, folded or expanded.
 
-**Settings → Chat → Show delegated tasks** lists the tasks an agent hands to other panes, and
+**Settings → Appearance → More settings → Chat → Show delegated tasks** lists the tasks an agent hands to other panes, and
 those it gets from them, in the list at the message box on this device. It is off until you turn it on.
 The list opens the other pane and cancels a task. The tasks run the same
 either way, and a pane that waits for you still alerts you.
 
-Choose a model and reasoning level for each agent in **Settings → Models**. You can override
+Choose a model and reasoning level for each agent in **Settings → Agents**. You can override
 them when creating a workspace, tab or worktree. Pick a model to see its available reasoning
-levels. Choose **Custom** in the settings to enter a model ID, or type it there directly if the agent has no
-list. **Default** leaves the choice to the agent.
+levels. If the agent has no list, type a model ID there. **Default** leaves the choice to the agent.
 
 To change a running session, open the model beside the message box when available. A check
 marks the current choice. Search by name, provider or ID across the agent's list. Use the icons
@@ -306,26 +305,29 @@ once, when that work's turn ends.
 | **See what changed** | **Files → Changes** lists what changed in the pane's git repository (the **Working tree**, what is **Staged**, two **Commits**, or the **Branch** against another one) with each file's diff, **One below the other** or **Side by side**. |
 | **Manage sessions** | Start an agent in a folder you type or pick with **Browse**, add a tab (as herdr's prefix+c), rename and reorder workspaces (drag a row; Alt+Up/Down on a focused one). |
 | **Start agents again after a restart** | A restart of the PC, herdr or herdr-core ends every agent. Ovis then says how many it stopped, with **Restore all**, **Choose…** and **Not now**. A restore starts the same agent new in its own pane and folder. It never reopens a conversation by itself: pick one with **Earlier sessions…**. |
-| **Work in a worktree** | A workspace row's **⋯** menu offers **New worktree**, which checks a branch out as a git worktree and opens it as a workspace, named after its first message until you change the name (one made without a message takes the name of its first agent's conversation, unless you turn off **Settings → Appearance → Name worktrees after their conversation**), and **Open worktree…**. Where the workspace's folder is in no git repository, both offer the repositories up to two folders below it. **Delete worktree checkout…** deletes the folder but keeps the branch; a checkout with unsaved changes asks a second time. |
-| **Go on after a usage limit** | Where a chat ends with a usage limit whose time is known, **Go on when it resets** has the agent told to continue two minutes after that, once. **Settings → Usage → Go on after a usage limit** does so at every limit that lasts up to a day, with no page open and nothing to press; it is off until you turn it on. The chat says when, with **Cancel**. Nothing is said where somebody has written since, the agent asks something, or words stand in its line. Known for Claude Code signed in with a plan, Codex, and Pi with a ChatGPT account. |
+| **Work in a worktree** | A workspace row's **⋯** menu offers **New worktree**, which checks a branch out as a git worktree and opens it as a workspace, named after its first message until you change the name (one made without a message takes the name of its first agent's conversation, unless you turn off **Settings → Appearance → More settings → Sidebar → Name worktrees after their conversation**), and **Open worktree…**. Where the workspace's folder is in no git repository, both offer the repositories up to two folders below it. **Delete worktree checkout…** deletes the folder but keeps the branch; a checkout with unsaved changes asks a second time. |
+| **Go on after a usage limit** | Where a chat ends with a usage limit whose time is known, **Go on when it resets** has the agent told to continue two minutes after that, once. **Settings → Agents → More settings → Usage → Go on after a usage limit** does so at every limit that lasts up to a day, with no page open and nothing to press; it is off until you turn it on. The chat says when, with **Cancel**. Nothing is said where somebody has written since, the agent asks something, or words stand in its line. Known for Claude Code signed in with a plan, Codex, and Pi with a ChatGPT account. |
 | **Watch your plan limits** | Beside the Settings gear, how much of each AI subscription signed in on your connected PCs is left, or used. See [Subscription usage](#subscription-usage). |
 | **Make it yours** | English, Korean, Japanese or Simplified Chinese. Dark, light or system mode, with separate dark and light themes. Choose a built-in theme or import a [theme file](themes.md). You can also set the density, fonts, sizes, Enter behavior and thinking visibility. |
 
 ### Customize the sidebar and chat
 
-- **Settings → Appearance** offers **All themes** for each mode. The active theme stays visible
-  when the list is folded. **Chat Markdown** previews the colors used for headings, emphasis,
-  lists and inline code in agent replies. Files, code blocks and your messages keep their own styles.
+- **Settings → Appearance** shows five themes for day, night or the device's own mode. With the
+  device's own, one press sets a theme for both. Choose day or night first to set one alone.
+  A theme you chose before stays, with a card of its own while you use it.
+- What few people change is under **More settings**, in groups. **Chat → Chat Markdown** previews the
+  colors used for headings, emphasis, lists and inline code in agent replies. Files, code blocks
+  and your messages keep their own styles.
 - In browsers that offer local fonts, choose **Browse** beside a font field and allow access to
   search this device's fonts. For the interface, select **Custom** first. Terminal fonts must be monospaced.
 - Choose **Sidebar rows → Two lines** to see what each workspace is doing and which workspace an
-  agent belongs to. Turn off **Name tabs from the first message** for numbered tabs. Tabs you
-  named yourself keep their names.
-- **More settings** includes agent logo colors, the working indicator, folding helpers under their
+  agent belongs to. Under **More settings → Sidebar**, turn off **Name tabs from the first message**
+  for numbered tabs. Tabs you named yourself keep their names.
+- **More settings** also has agent logo colors, the working indicator, folding helpers under their
   agents and grouping workspaces marked `role=background`. The selected workspace and workspaces
   waiting for your response stay in the main list.
-- In **Settings → Chat**, **Collapse work** can leave steps visible, group commands or include
-  progress messages after a turn ends. **Web links** chooses where local web pages open.
+- Under **More settings**, **Chat → Collapse work** can leave steps visible, group commands or include
+  progress messages after a turn ends. **Files → Web links** chooses where local web pages open.
 
 ### Send a follow-up
 
@@ -334,7 +336,7 @@ follow-ups to the agent's own queue when it can verify the target and the input 
 The agent decides when to read them. Claude Code can read a follow-up between tool calls
 in the same turn. Once the agent takes a message, manage it in **Terminal**.
 
-Turn off **Settings → Chat → Send queued messages automatically** to hold new follow-ups
+Turn off **Settings → Appearance → More settings → Composer → Send queued messages automatically** to hold new follow-ups
 in chat until you press **Send** on each one. This choice applies to all devices on this PC.
 Answers to questions still go straight to the agent.
 
@@ -421,7 +423,7 @@ beside a field makes Chrome let go of the tab, and the page ends in Ovis.
 
 ## Subscription usage
 
-The strip beside the **Settings** gear shows the plan limits of the AI tools signed in on the PC the app's server runs on: for each account its provider's logo and one limit, what is left of its 5-hour session by default, or its week, or the share used, as chosen in Settings (red from 80% used). As many accounts show as the row has room for, the rest as `+N`. Tap it for every limit (5-hour session, week, month, per model where a plan has them) and when each starts over. On a local desktop pane, the composer also shows the agent's provider's limit in short. It is off until you turn it on in **Settings → Usage → Plan limits**: turning it on sends the sign-ins on the server's PC to each provider's usage endpoint (Antigravity's own CLI asks for its limits instead).
+The strip beside the **Settings** gear shows the plan limits of the AI tools signed in on the PC the app's server runs on: for each account its provider's logo and one limit, what is left of its 5-hour session by default, or its week, or the share used, as chosen in Settings (red from 80% used). As many accounts show as the row has room for, the rest as `+N`. Tap it for every limit (5-hour session, week, month, per model where a plan has them) and when each starts over. On a local desktop pane, the composer also shows the agent's provider's limit in short. It is off until you turn it on in **Settings → Agents → Plan limits**: turning it on sends the sign-ins on the server's PC to each provider's usage endpoint (Antigravity's own CLI asks for its limits instead).
 
 | Provider | Sign-in it reads |
 | --- | --- |
@@ -440,12 +442,12 @@ Only providers with a sign-in, or with another tool's record of one (below), are
 - **Read only.** The server never refreshes a token: Claude, Codex, Cursor and Grok rotate refresh tokens, and a refresh the tool did not make would sign it out. An expired or refused sign-in says so; using the tool once may renew it, and otherwise sign in again (**Sign in again** for Claude and Codex).
 - **Accounts used through another tool.** Ovis never reads another tool's sign-in. Where **Oh My Pi** keeps its own record of Claude's limits in its `agent.db`, Ovis shows that record.
 - **Asked only while someone looks.** Nothing runs in the background, and the server asks a provider at most every five minutes.
-- **Yours to arrange.** **Settings → Agents** lists each coding agent on the PC with its version and its sign-in; **Settings → Permissions** and **Settings → Models** set how New workspace starts each agent. An agent that another agent or a script starts through `ovis sdk` uses the saved permission too. Under **Settings → Usage → Accounts** you order the accounts within each provider and hide any, and **Plan limits** picks the limit the strip shows.
-- **Add an account.** **Settings → Usage → Other accounts → Add account** signs in to another Claude Code or Codex account: a dialog shows the sign-in page to open (only on the provider's own address) and takes the code Claude's page shows, which Ovis types into the login and keeps nowhere. **Hub**, under it, connects a CLIProxyAPI hub by its URL and server-saved management key. Other agents sign in from their row in **Settings → Agents** or in their own terminal.
-- **From one PC or all.** **Read usage from**, under **Settings → Usage → Plan limits**, takes all connected PCs together or a single one.
+- **Yours to arrange.** **Settings → Agents** lists each coding agent on the PC with its version and its sign-in, and beside each the model, the effort and the permission that New workspace starts it with. **Skip every permission**, below them, lets all of them run commands without asking. On herdr-core this also holds for an agent you type yourself (`codex`, `agy`) in a bash or zsh terminal you open in Ovis after that; one with an alias, one started with an option that is not about its model, folder or conversation, and terminals outside Ovis are left as they are, and so are the settings files of the agents. A `.bashrc` that replaces `PROMPT_COMMAND` instead of adding to it keeps this from bash. Turn it off and each asks again. An agent that another agent or a script starts through `ovis sdk` uses the saved permission too. **Plan limits**, on the same page, picks the agents and the limit that the strip shows, and **More settings → Accounts** orders the accounts within each provider and hides any.
+- **Add an account.** **Settings → Agents → More settings → Accounts → Add account** signs in to another Claude Code or Codex account: a dialog shows the sign-in page to open (only on the provider's own address) and takes the code Claude's page shows, which Ovis types into the login and keeps nowhere. **Hub**, under it, connects a CLIProxyAPI hub by its URL and server-saved management key. Other agents sign in from their row in **Settings → Agents** or in their own terminal.
+- **From one PC or all.** **Read usage from**, under **Settings → Agents → More settings → Usage**, takes all connected PCs together or a single one.
 - **Claude's limits from its own status line.** Where Anthropic's usage endpoint is refused (it
   answers 403 from some networks), turn on **Read Claude's limits from its status line** in
-  Settings → Usage → Plan limits; nothing turns it on for you, though a Claude that Ovis starts keeps
+  Settings → Agents → More settings → Usage; nothing turns it on for you, though a Claude that Ovis starts keeps
   its limits this way without it. It points `statusLine` in the `settings.json` of Claude's config
   directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`) at a wrapper in `herdr-statusline/` there, which
   runs your own status line command unchanged and keeps the last limits in
@@ -598,7 +600,7 @@ minutes. They go out about ten seconds after the last such window was left, hidd
 finish or an error goes out after five minutes in any case; that a terminal ended does not, as you were there all along.
 A finish is not sent once you opened its pane, or touched a key or the pointer in the window that shows it. An open
 window itself says nothing of a terminal that ends after a short turn, unless **Turn finished** is on
-**Every turn** under **Settings → Alerts**. Each pane
+**Every turn** under **Settings → Alerts → More settings**. Each pane
 keeps one alert: a new one replaces its last.
 
 An agent that another agent gave a task (`ovis sdk`, **tasks**) alerts you of its questions and errors, not of its finish:
@@ -606,7 +608,7 @@ the agent that gave the task has the report, goes on with it, and alerts you whe
 If it rests for five minutes without that, as it did not go on or stopped on an error, the worker's own finish alerts you.
 While it waits for another agent it gave a task, those five minutes begin once that one stops or its task ends. A finish
 of a turn you typed into, one without a report, and one whose agent was closed before you saw it finish alert you as well.
-Turn on **Task for another agent finished** under **Settings → Alerts** to hear of each. The sidebar shows every finish as
+Turn on **Task for another agent finished** under **Settings → Alerts → More settings** to hear of each. The sidebar shows every finish as
 before.
 
 An alert for an approval or a question with two short options (**Allow** / **Deny**, **Yes** /
@@ -647,7 +649,7 @@ On a phone:
   in Settings → Terminal changes the mouse wheel and trackpad only.
 - **Settings → PCs & devices → More → This device → Keep screen on** keeps the screen awake while a terminal or chat
   pane is open. It is off by default and needs HTTPS or localhost.
-- A font named in **Settings → Terminal → Terminal font**, **Chat → Chat font** or the custom
+- A font named in **Settings → Appearance → More settings → Theme and fonts**, as **Terminal font**, **Chat font** or the custom
   interface font only draws where it is installed, and a phone has none of your PC's fonts. To
   use one there, copy its files into `fonts/` under `OVIS_STATE_DIR` (default
   `~/.config/ovis/fonts/`) on the PC, named by family with an optional `-Regular`, `-Bold`,
@@ -1121,7 +1123,7 @@ tab takes no row: More has **New tab** and that tab's menu then. The terminal ke
 box is focused; in the terminal they belong to the running program. For an iPad keyboard without
 PageUp/PageDown, assign letters to **Scroll pane up** and **Scroll pane down**.
 
-On a desktop, Enter sends and Shift+Enter adds a line. On a touch screen, Return adds a line and the Send button sends the message, unless you turn off Settings → Chat → Composer → Return inserts a new line, which makes Return send. On a desktop, turning off Enter sends switches sending to Mod+Enter. On a touch screen with a hardware keyboard, Mod+Enter sends while Return inserts a new line is on. This choice is saved per device.
+On a desktop, Enter sends and Shift+Enter adds a line. On a touch screen, Return adds a line and the Send button sends the message, unless you turn off Settings → Appearance → More settings → Composer → Return inserts a new line, which makes Return send. On a desktop, turning off Enter sends switches sending to Mod+Enter. On a touch screen with a hardware keyboard, Mod+Enter sends while Return inserts a new line is on. This choice is saved per device.
 
 ## How it works
 

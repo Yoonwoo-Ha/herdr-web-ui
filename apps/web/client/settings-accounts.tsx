@@ -1,12 +1,13 @@
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
-import { type ComponentProps, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowDown, ArrowUp, Bot, Eye, EyeOff, Network, Plus, Trash2 } from "lucide-react";
+import { type ComponentProps, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ACCOUNT_NAME, type Hub, isOfHub, SEVERAL, type UsageAccount, type UsageReport } from "../../../packages/wire/usage.ts";
 import { serviceOf } from "./allowance.ts";
 import { within } from "./outbox.ts";
 import { Mark, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { cw } from "./settings-accounts-words.ts";
-import { AlertBox, BTN, BTN_GHOST, BTN_PRIMARY, Card, INPUT, readError, Row, Segmented } from "./settings-parts.tsx";
+import { AlertBox, AT_ROW, BTN, BTN_GHOST, BTN_PRIMARY, Fold, INPUT, Part, readError, Row, Segmented } from "./settings-parts.tsx";
 import { set, settingsVersion, subscribeSettings } from "./settings.ts";
 import { sharedValue } from "./settings-sync.ts";
 import { SignIn, type Whose } from "./signin.tsx";
@@ -57,7 +58,7 @@ function sureOf(address: string, sure: boolean): void {
 
 type Doing = { at: "add"; agent?: Several; through?: boolean } | { at: "through"; agent: Several; tab: Window | null } | { at: "sign"; agent: string; whose: Whose } | { at: "remove"; one: UsageAccount } | { at: "hub"; then?: Several } | { at: "unhub"; url: string };
 /** The subscriptions of this PC: one more, one again, one off the list, and the hub that lends it others. `lists`: the limits of the plans are shown; else nobody asks the vendors for them. */
-export function Accounts({ own: { address, connection }, watchOnly, lists }: { own: PcView; watchOnly: boolean; lists: boolean }) {
+export function Accounts({ own: { address, connection }, watchOnly, lists, more, title, rest, into, children }: { /** Where the agents stand whose limits are shown; null where none are. */ into: HTMLElement | null; /** What the rows beside the accounts are of. */ title: string; children: ReactNode; own: PcView; watchOnly: boolean; lists: boolean; /** What the fold is called, and what stands in it over the hub. */ more: string; rest: ReactNode }) {
   const off = connection !== "live", { told: report, failed: unlisted, read } = useTold<UsageReport>(lists ? `${address}/api/usage` : null, !off), { told: hub, failed: unread, read: readHub, change: changeHub } = useTold<Hub>(`${address}/api/cliproxy`, !off);
   const [doing, setDoing] = useState<Doing | null>(null), [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null);
   const unsure = useSyncExternalStore(watchUnsure, () => unsureOf.has(address));
@@ -85,27 +86,36 @@ export function Accounts({ own: { address, connection }, watchOnly, lists }: { o
   };
   const face = (one: UsageAccount) => ({ mark: <Mark agent={{ id: agentOf(one.id), name: serviceNow(one) }} size={16} />, label: one.account ?? serviceNow(one) });
   return <>
-    <Card group="accounts" title={cw.accounts}>
+    {into && services.length > 0 && createPortal(<Row mark={<Bot size={16} className="text-dim" />} label={cw.which} wide><span data-whole="" role="group" aria-label={cw.which} className="flex flex-wrap justify-end gap-1.5 sheet:justify-start">{services.map((id) => {
+      const its = shown.filter((one) => one.id === id), keys = its.map(({ key }) => key), on = keys.some((key) => !away.includes(key)), name = serviceNow(its[0]!);
+      return <button key={id} type="button" {...use("accounts_hide")} aria-pressed={on} disabled={watchOnly || idle} onClick={() => set("usageHidden", on ? [...new Set([...away, ...keys])] : away.filter((key) => !keys.includes(key)), pc)} className={`inline-flex min-h-8.5 items-center gap-2 rounded-md border px-2.5 text-sm touch:min-h-11 ${on ? "border-line bg-raised font-medium text-strong" : "border-dashed border-line text-dim"}`}><span className={`flex ${on ? "" : "opacity-40 grayscale"}`}><Mark agent={{ id: agentOf(id), name }} size={16} /></span>{name}</button>;
+    })}</span></Row>, into)}
+    <Fold title={more}><div className="flex flex-col gap-2">
+      {(failed || unsure) && <div key={failed} ref={failed ? intoSight : undefined} className="px-4 py-3"><AlertBox message={failed ?? cw.keyUnsure} /></div>}
+    <Part group="accounts" title={cw.accounts}>
       {lists && !report && !unlisted && !off && <p className="px-4 py-3 text-xs text-dim" role="status">{cw.loading}</p>}
       {shown.map((one, i) => <Row key={one.key} {...face(one)} wide={!watchOnly && shown.filter(({ id }) => id === one.id).length > 1} note={[serviceNow(one), one.plan, away.includes(one.key) && cw.hidden, isOfHub(one) && cw.ofHub, one.problem === "expired" ? cw.expired : one.problem ? cw.failed : one.recorded?.signed_in !== false && cw.signedIn].filter(Boolean).join(" · ")}>
         {!watchOnly && <>
-          {([[-1, ArrowUp, cw.upOf], [1, ArrowDown, cw.downOf]] as const).map(([by, Icon, says]) => shown.filter(({ id }) => id === one.id).length > 1 && <button key={by} type="button" {...use("accounts_move")} className={`${TOOL} text-dim disabled:opacity-50`} aria-label={says(nameOf(one))} title={says(nameOf(one))} disabled={idle || shown[i + by]?.id !== one.id} onClick={() => move(one, by)}><Icon size={16} aria-hidden="true" /></button>)}
-          <button type="button" {...use("accounts_hide")} className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.showOf(nameOf(one))} title={cw.showOf(nameOf(one))} aria-pressed={!away.includes(one.key)} disabled={idle} onClick={() => set("usageHidden", away.includes(one.key) ? away.filter((key) => key !== one.key) : [...away, one.key], pc)}>{away.includes(one.key) ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
+          {([[-1, ArrowUp, cw.upOf], [1, ArrowDown, cw.downOf]] as const).map(([by, Icon, says]) => shown.filter(({ id }) => id === one.id).length > 1 && <button key={by} type="button" {...use("accounts_move")} className={`${AT_ROW} ${TOOL} text-dim disabled:opacity-50`} aria-label={says(nameOf(one))} title={says(nameOf(one))} disabled={idle || shown[i + by]?.id !== one.id} onClick={() => move(one, by)}><Icon size={16} aria-hidden="true" /></button>)}
+          <button type="button" {...use("accounts_hide")} className={`order-last ${TOOL} text-dim disabled:opacity-50`} aria-label={cw.showOf(nameOf(one))} title={cw.showOf(nameOf(one))} aria-pressed={!away.includes(one.key)} disabled={idle} onClick={() => set("usageHidden", away.includes(one.key) ? away.filter((key) => key !== one.key) : [...away, one.key], pc)}>{away.includes(one.key) ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
         </>}
         {!watchOnly && !isOfHub(one) && <>
           {one.problem === "expired" && SEVERAL.some((id) => id === one.id) && <button type="button" {...use("accounts_sign_in")} className={BTN} aria-label={t.signInAgainTo(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "sign", agent: one.id, whose: { account: one.key } })}>{t.signInAgain}</button>}
-          <button type="button" {...use("accounts_remove")} className={`${TOOL} text-dim disabled:opacity-50`} aria-label={cw.removeOf(nameOf(one))} title={cw.removeOf(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "remove", one })}><Trash2 size={16} aria-hidden="true" /></button>
+          <button type="button" {...use("accounts_remove")} className={`${AT_ROW} ${TOOL} text-dim disabled:opacity-50`} aria-label={cw.removeOf(nameOf(one))} title={cw.removeOf(nameOf(one))} disabled={idle} onClick={() => setDoing({ at: "remove", one })}><Trash2 size={16} aria-hidden="true" /></button>
         </>}
       </Row>)}
       {!watchOnly && report?.removed?.map((one) => <Row key={one.key} {...face(one)} note={`${serviceNow(one)} · ${cw.removed}`}><button type="button" {...use("accounts_restore")} className={BTN_GHOST} aria-label={cw.restoreOf(nameOf(one))} disabled={idle} onClick={() => void list(one, "POST")}>{cw.restore}</button></Row>)}
-      {(failed || unsure) && <div key={failed} ref={failed ? intoSight : undefined} className="px-4 py-3"><AlertBox message={failed ?? cw.keyUnsure} /></div>}
       {(unlisted || unread) && !off && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{unlisted ? cw.unlisted : cw.hubUnread}</span><button type="button" {...use("trouble_again")} className={`${BTN} aria-disabled:opacity-50`} aria-disabled={busy || undefined} onClick={() => { if (!busy) void run(); }}>{cw.tryAgain}</button></div>}
       {!watchOnly && <Row label={cw.others} help={cw.addHelp} note={!lists && cw.limitsOff}><button type="button" {...use("accounts_add")} className={BTN} disabled={idle} onClick={() => setDoing({ at: "add" })}><Plus size={16} aria-hidden="true" />{cw.add}</button></Row>}
-      {hub && (hub.configured || !watchOnly) && <Row label={cw.hub} help={cw.hubHelp} note={hub.configured && `${hub.url} · ${hub.ok ? cw.connected : hub.problem ?? cw.check}`}>{!watchOnly && <>
+    </Part>
+    <Part group="usage-more" title={title}>
+      {rest}
+      {hub && (hub.configured || !watchOnly) && <Row mark={<Network size={16} className="text-dim" />} label={cw.hub} help={cw.hubHelp} note={hub.configured && `${hub.url} · ${hub.ok ? cw.connected : hub.problem ?? cw.check}`}>{!watchOnly && <>
         {hub.configured && <button type="button" {...use("accounts_hub")} className={BTN_GHOST} aria-label={cw.hubRemove} disabled={idle} onClick={() => setDoing({ at: "unhub", url: hub.url })}>{cw.remove}</button>}
         <button type="button" {...use("accounts_hub")} className={BTN} aria-label={`${cw.hub}: ${hub.configured ? cw.edit : cw.connect}`} disabled={idle} onClick={() => setDoing({ at: "hub" })}>{hub.configured ? cw.edit : cw.connect}</button>
       </>}</Row>}
-    </Card>
+    </Part>
+    {children}</div></Fold>
     {doing?.at === "add" && <Add from={doing} hub={hub?.ok === true} begin={(agent, name) => setDoing({ at: "sign", agent, whose: { name } })} beginThere={(agent, tab) => setDoing({ at: "through", agent, tab })} connect={(agent) => setDoing({ at: "hub", then: agent })} close={close} />}
     {doing?.at === "through" && <ThroughHub address={address} agent={doing.agent} tab={doing.tab} done={() => void run()} close={close} />}
     {doing?.at === "sign" && <SignIn agent={doing.agent} whose={doing.whose} done={() => void read()} close={close} />}

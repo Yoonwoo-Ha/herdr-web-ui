@@ -140,7 +140,7 @@ export const quiet = async (heard?: boolean): Promise<void> => {
   await kept().then((all) => all.delete(where())).catch((error: unknown) => { console.warn(error); });
   await leave(heard);
 };
-export const turnOff = (): Promise<void> => { if (alerts) setAlerts(false); return inTurn(async () => { setAlerts(false); refused = false; await (alerts ? alerts.off() : quiet()); }); };
+export const turnOff = (): Promise<void> => { /* the open page is quiet at once, however long another window has the turn */ setAlerts(false); return inTurn(async () => { setAlerts(false); refused = false; await (alerts ? alerts.off() : quiet()); }); };
 /** For another address, where the push service does not take the one there was. They stay on: with the page closed before it is done, the next start goes on with it. */
 export const turnOnAnew = (): Promise<boolean> => { if (alerts) { /* the button may stand there from before another window turned them off */ setAlerts(true); return byOther(alerts.anew); } remember(FAILED, "failed"); return inTurn(async () => { await leave(); return subscribe(); }); };
 

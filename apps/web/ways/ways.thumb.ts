@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Pc, Shape, Workspace } from "../../../packages/wire/v1.ts";
@@ -134,6 +135,7 @@ const turnedWithKeyboard = (stands: number | null) => async (way: Way): Promise<
 
 export const THUMB_WAYS: Ways = {
   "the settings of a phone are a sheet over the list, whose Back leads to its pages first and then out": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     await open("/pane/pay");
     await tap(page.locator("a.back"));
@@ -144,7 +146,7 @@ export const THUMB_WAYS: Ways = {
     const isUp = (): Promise<void> => until(async () => { const { x, y, width, height } = (await settings.boundingBox())!; return x === 0 && width === 390 && Math.abs(height - 776) <= 1 && Math.abs(y + height - 844) <= 1; });
     await opens();
     await isUp();
-    const into = async (): Promise<void> => { await settings.getByRole("link", { name: "Chat" }).tap(); await see(settings.getByRole("heading", { name: "Chat", level: 1 })); };
+    const into = async (): Promise<void> => { await settings.getByRole("link", { name: "Appearance" }).tap(); await see(settings.getByRole("heading", { name: "Appearance", level: 1 })); };
     await into();
     await page.goBack();
     await see(settings.getByRole("heading", { name: "Settings", level: 1 }));
@@ -874,6 +876,7 @@ export const THUMB_WAYS: Ways = {
   } },
 
   "the keyboard of a phone hides no field of the settings": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await open("/settings/appearance");
@@ -888,6 +891,7 @@ export const THUMB_WAYS: Ways = {
   } },
 
   "no field makes an iPhone zoom, however small somebody wants the letters": { async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ uiFontSize: 10, chatFontSize: 10, showQuickReplies: true })));
     const small = async (): Promise<string[]> => await page.locator("input:not([type=file], [type=checkbox], [type=radio], [aria-hidden=true]), textarea:not(.xterm-helper-textarea), select").evaluateAll((all) => all.filter((one) => {

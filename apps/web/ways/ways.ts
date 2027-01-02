@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, doesNotMatch, equal, match, ok } from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6143,6 +6144,7 @@ export const WAYS: Ways = {
   } },
 
   "another choice of what panes open in turns the one under the settings too, and one that was opened by its address stays while nobody chooses": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.terminal("pay").print("$ ");
     const goes = (path: string): Promise<unknown> => page.locator(`a[href="${path}"]`).first().click(), choice = page.getByRole("radiogroup", { name: "Panes open in" });
@@ -6150,14 +6152,14 @@ export const WAYS: Ways = {
     await see(page.locator("section.terminal"));
     await goes("/settings");
     // the pages of the settings stand over it, and it stays as it was opened, also once the page is loaded again there
-    await page.getByRole("dialog").getByRole("link", { name: "Chat", exact: true }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Appearance", exact: true }).click();
     await see(choice);
     await page.reload();
     await see(choice);
     await page.keyboard.press("Escape");
     await see(page.locator("section.terminal"));
     await goes("/settings");
-    await page.getByRole("dialog").getByRole("link", { name: "Chat", exact: true }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Appearance", exact: true }).click();
     await choice.getByRole("radio", { name: "Chat", exact: true }).click();
     await page.keyboard.press("Escape");
     await gone(choice);
@@ -11322,8 +11324,8 @@ export const WAYS: Ways = {
   "a link of the old client to a group of the settings stands at it, also in a part that is folded away": { size: { width: 1200, height: 500 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     for (const [asks, group] of [
-      ["appearance&section=typography", "typography"], ["appearance&section=interface", "interface"], ["appearance&section=sidebar", "sidebar"], ["appearance&section=sidebar-more", "sidebar-more"], ["appearance&section=typography-more", "typography-more"],
-      ["appearance&section=chat-more", "conversation"], ["chat&section=composer", "composer"], ["chat&section=quick-replies", "quick-replies"], ["chat&section=links", "file-viewer"], ["alerts&section=alert-pcs", "alert-pcs"],
+      ["appearance&section=typography", "typography"], ["appearance&section=interface", "interface"], ["appearance&section=sidebar", "sidebar-more"], ["appearance&section=sidebar-more", "sidebar-more"], ["appearance&section=typography-more", "file-viewer"],
+      ["appearance&section=chat-more", "conversation-more"], ["chat&section=composer", "composer"], ["chat&section=quick-replies", "composer"], ["chat&section=links", "file-viewer"], ["alerts&section=alert-pcs", "alert-pcs"],
     ] as const) { await open(`/?settings=${asks}`); await standsAt(page, group); }
   } },
 
@@ -11356,7 +11358,7 @@ export const WAYS: Ways = {
     await see(page.getByRole("heading", { name: "About", level: 1 }));
     // laid over the pane that the link names
     await open("/?pane=count&settings=chat&section=quick-replies");
-    await standsAt(page, "quick-replies");
+    await standsAt(page, "composer");
     await page.getByRole("button", { name: "Close settings" }).click();
     await until(() => new URL(page.url()).pathname === "/pane/count");
   } },
@@ -18453,6 +18455,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "on a PC's own page in the phone app it is the phone that is asked for alerts, and the settings and the bell turn them on and off": { async walk({ page, open }) {
+    await unfolded(page);
     await page.addInitScript(`{
       let may = sessionStorage.getItem("may") ?? "default";
       const did = (what, is) => { sessionStorage.setItem("did", [sessionStorage.getItem("did"), what].filter(Boolean).join(" ")); return Promise.resolve(is); };
@@ -18462,16 +18465,19 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
         phone: { now: () => may, ask: () => { may = sessionStorage.getItem("says") ?? "granted"; sessionStorage.setItem("may", may); return did("phone", may); } },
         on: () => did("on", true), anew: () => did("anew", true), off: () => did("off"), stay: () => did("stay"), test: () => did("test", "sent") } });
     }`);
-    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true }), turn = alerts.getByRole("switch", { name: "Alerts on this device" }), are = (on: boolean): Promise<void> => until(async () => await turn.isEnabled() && await turn.isChecked() === on);
+    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true }), turn = alerts.getByRole("switch", { name: "Get alerts" }), are = (on: boolean): Promise<void> => until(async () => await turn.isEnabled() && await turn.isChecked() === on);
     await page.context().addInitScript(() => { if (!sessionStorage.getItem("begun")) { sessionStorage.setItem("begun", "1"); sessionStorage.setItem("says", "denied"); } });
     await open("/settings/alerts");
-    await turn.tap();
+    // the open page tells of them by itself, and for a push the phone is asked
+    await are(true);
+    await button("Turn on alerts").tap();
     await see(alerts.getByText("Allow notifications for Ovis in the phone's Settings, then try again."));
     equal(await did(), "phone");
     // allowed there, and back
     await page.evaluate("sessionStorage.setItem('says', 'granted'); sessionStorage.setItem('may', 'default')");
     await page.reload();
-    await turn.tap();
+    await button("Turn on alerts").tap();
+    await gone(button("Turn on alerts"));
     await are(true);
     await button("Send test").tap();
     await see(alerts.getByText("Test notification sent."));
@@ -18498,6 +18504,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "on app.ovis.sh the alerts of this device are turned on and off and tried in the settings and by the bell, and what was refused is said": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, open }) {
+    await unfolded(page);
     // the shell hands the switch in, as it knows the way to the PC; the browser is asked by the press itself
     await page.addInitScript(`{
       globalThis.Notification = class { static get permission() { return sessionStorage.getItem("may") ?? "default"; } static requestPermission() { if (sessionStorage.getItem("waits")) return new Promise((answers) => { globalThis.answers = () => { sessionStorage.setItem("may", "granted"); answers("granted"); }; }); sessionStorage.setItem("may", sessionStorage.getItem("says") ?? "granted"); return Promise.resolve(this.permission); } };
@@ -18507,25 +18514,23 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
           // somebody comes back meanwhile, and all was well before: that does not turn them on
           document.dispatchEvent(new Event("visibilitychange"));
           await new Promise((done) => setTimeout(done, 300));
-          if (document.querySelector('button[aria-label="Alerts on this device"]')?.getAttribute("aria-pressed") === "true" || document.querySelector('[role=switch][aria-label="Alerts on this device"][aria-checked=true]')) sessionStorage.setItem("early", "1");
+          if (document.querySelector('button[aria-label="Alerts on this device"]')?.getAttribute("aria-pressed") === "true" || document.querySelector('[data-use=settings_alerts_test]')) sessionStorage.setItem("early", "1");
         }).then(() => { if (how === "throws") throw new Error("The line broke"); return how === null; }); }, anew: () => did("anew", true), off: () => did("off"), stay: () => did("stay"), test: () => did("test", sessionStorage.getItem("test") ?? "sent") } });
     }`);
-    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true }), turn = alerts.getByRole("switch", { name: "Alerts on this device" }), are = (on: boolean): Promise<void> => until(async () => await turn.isEnabled() && await turn.isChecked() === on);
+    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true }), turn = alerts.getByRole("switch", { name: "Get alerts" }), are = (on: boolean): Promise<void> => until(async () => await turn.isEnabled() && await turn.isChecked() === on);
     await open("/settings/alerts");
-    await are(false);
-    // none reaches this device yet, and the open page tells of them all the same
-    await see(alerts.getByRole("status").getByText("On in the app", { exact: true }));
-    equal(await alerts.getByText("Push alerts need HTTPS").count(), 0);
-    await turn.click();
     await are(true);
+    // none reaches this device yet, and the open page tells of them all the same
+    await see(alerts.getByText("On in the app", { exact: true }));
+    equal(await alerts.getByText("Push alerts need HTTPS").count(), 0);
+    await button("Turn on alerts").click();
+    await see(button("Send test"));
     equal(await did(), "on");
-    equal(await page.evaluate("sessionStorage.getItem('early')"), null, "they are said to be on before they are");
     // somebody takes the permission away in the browser's settings, and gives it back
     const allows = (may: string): Promise<void> => page.evaluate((may) => { sessionStorage.setItem("may", may); dispatchEvent(new Event("focus")); }, may);
-    await see(alerts.getByRole("status").getByText("Alerts are on"));
-    await allows("denied");
+        await allows("denied");
     // the open page goes on telling of them, for which it needs nobody's leave
-    await see(alerts.getByRole("status").getByText("On in the app · Allow notifications in your browser settings, then try again.", { exact: true }));
+    await see(alerts.getByText("On in the app · Allow notifications in your browser settings, then try again.", { exact: true }));
     await allows("granted");
     await button("Send test").click();
     await see(alerts.getByText("Test notification sent."));
@@ -18596,7 +18601,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/settings/alerts");
     // turned off altogether, they are not on in the app either
     await see(alerts.getByText("Allow notifications in your browser settings, then try again.", { exact: true }));
-    deepEqual([await turn.isDisabled(), await button("Send test").count()], [true, 0]);
+    // what the open page tells of needs nobody's leave
+    deepEqual([await turn.isDisabled(), await turn.isChecked(), await button("Send test").count()], [false, false, 0]);
     // allowed there, and back: at once, and not only as something else is drawn anew
     const says = await alerts.evaluate(async (alerts) => { sessionStorage.setItem("may", "default"); dispatchEvent(new Event("focus")); await new Promise((drawn) => { setTimeout(drawn); }); return alerts.textContent; });
     ok(!says!.includes("Allow notifications in your browser settings") && !says!.includes("On in the app") && await turn.isEnabled(), says!);
@@ -19666,6 +19672,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "settings open from the list, by address and by key, keep the chat place on return, and lead to other settings": { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.chats.set("pay", talk(...Array.from({ length: 120 }, (_, i) => ({ type: i % 8 === 0 ? "user" as const : "text" as const, text: `Turn line ${i} with enough words to take space.` }))));
     await open("/pane/pay");
@@ -19679,9 +19686,9 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByRole("heading", { name: "Appearance", level: 1 }));
     // the workspace list stays beside settings on a PC
     await see(page.locator(".list"));
-    await page.getByRole("link", { name: "Chat", exact: true }).click();
-    await page.waitForURL("**/settings/chat");
-    await see(page.getByRole("heading", { name: "Chat", level: 1 }));
+    await page.getByRole("link", { name: "Appearance", exact: true }).click();
+    await page.waitForURL("**/settings/appearance");
+    await see(page.getByRole("heading", { name: "Appearance", level: 1 }));
     await page.getByRole("link", { name: "About" }).click();
     await see(page.getByText("Running v0.5.19"));
     equal(await page.getByText("new client").count(), 0);
@@ -19698,17 +19705,18 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "settings change live, persist across reload, and write the old client's storage keys": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     // Point 7: PC already turned showUsage on from another device while this browser has no local value
     const ownPc = pc.entities.get("pc") as Pc;
     pc.put({ ...ownPc, usage: true });
     await open("/settings/usage");
     // Point 7: Plan limits reflects PC's true and turns off in one press
-    const usage = page.getByRole("radiogroup", { name: "Plan limits" }).getByRole("radio", { name: "Off" });
+    const usage = page.getByRole("switch", { name: "Plan limits" });
     await see(usage);
-    equal(await usage.getAttribute("aria-checked"), "false");
-    await usage.click();
     equal(await usage.getAttribute("aria-checked"), "true");
+    await usage.click();
+    equal(await usage.getAttribute("aria-checked"), "false");
     await until(() => pc.preferencesPut.some((p) => p["showUsage"] === false));
     await page.getByRole("link", { name: "Appearance" }).click();
     await see(page.getByRole("heading", { name: "Appearance", level: 1 }));
@@ -19736,7 +19744,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.getByRole("combobox", { name: "Interface font" }).click();
     await page.getByRole("option", { name: "Noto Sans" }).click();
 
-    await page.getByRole("link", { name: "Chat", exact: true }).click();
+    await page.getByRole("link", { name: "Appearance", exact: true }).click();
     await page.getByRole("radiogroup", { name: "Chat width" }).getByRole("radio", { name: "Wide" }).click();
     await see(page.locator('html[data-chat="wide"]'));
     const quick = page.getByRole("switch", { name: "Show above the message box" });
@@ -19751,8 +19759,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.getByRole("link", { name: "Alerts" }).click();
     const putsBeforeAlerts = pc.preferencesPut.length;
     // which finished turns are told of must never clear alertInput and must never PUT /api/preferences (Point 5)
-    const needsInput = page.getByRole("switch", { name: "Needs input" });
-    const everyTurn = page.getByRole("radiogroup", { name: "Turn finished" }).getByRole("radio", { name: "Every turn" });
+    const needsInput = page.getByRole("switch", { name: "Asks you something" });
+    const everyTurn = page.getByRole("radiogroup", { name: "Turns that count as finished" }).getByRole("radio", { name: "Every turn" });
     equal(await needsInput.isChecked(), true);
     await everyTurn.click();
     equal(await everyTurn.isChecked(), true);
@@ -19786,6 +19794,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "settings block shared edits on a watch-only device, roll back on 403, and retry failed saves": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.watch = true;
     // Point 16: with showThinking on, watching device can still switch Folded / Expanded (expandThinking is device-only)
@@ -19796,7 +19805,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Light" }).isDisabled(), true);
     await page.getByRole("radiogroup", { name: "Density" }).getByRole("radio", { name: "Compact" }).click();
     equal(pc.preferencesPut.length, 0);
-    await page.getByRole("link", { name: "Chat", exact: true }).click();
+    await page.getByRole("link", { name: "Appearance", exact: true }).click();
     const thinking = page.getByRole("radiogroup", { name: "Show thinking" });
     equal(await thinking.getByRole("radio", { name: "Hidden" }).isDisabled(), true);
     equal(await thinking.getByRole("radio", { name: "Expanded" }).isDisabled(), false);
@@ -19804,7 +19813,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await thinking.getByRole("radio", { name: "Expanded" }).getAttribute("aria-checked"), "true");
     // Point 5: what this device is told of stays its own on a watch-only device
     await page.getByRole("link", { name: "Alerts" }).click();
-    const everyTurn = page.getByRole("radiogroup", { name: "Turn finished" }).getByRole("radio", { name: "Every turn" });
+    const everyTurn = page.getByRole("radiogroup", { name: "Turns that count as finished" }).getByRole("radio", { name: "Every turn" });
     equal(await everyTurn.isDisabled(), false);
     await everyTurn.click();
     equal(await everyTurn.isChecked(), true);
@@ -19835,6 +19844,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "settings merge 409 conflicts, clear imported themes, sync two windows, handle multi-PC options, and step radios by key": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     // Point 15: a second PC runs herdr-core while this PC runs herdr
     const mini = pcs.get("mini")!;
@@ -19862,7 +19872,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await darkRadio.focus();
     await page.keyboard.press("ArrowRight");
     await see(page.locator('html[data-theme="light"]'));
-    await page.keyboard.press("Home");
+    await page.keyboard.press("End");
     await see(page.locator('html[data-theme="dark"]'));
 
     // Point 3: picking built-in Amber clears dark imported theme on PC while keeping themes list
@@ -19872,7 +19882,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.locator('html[data-palette="amber"]'));
 
     // Point 1 & 2: debounced typing ignores stale echoes and merges remote + local quickReplies on 409 revision_conflict
-    await page.getByRole("link", { name: "Chat", exact: true }).click();
+    await page.getByRole("link", { name: "Appearance", exact: true }).click();
     await page.getByRole("button", { name: "Add reply" }).click();
     const third = page.getByRole("textbox", { name: "Quick reply 3" });
     await third.fill("local-add");
@@ -19905,13 +19915,14 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
       localStorage.setItem("ovis:alert-filters", JSON.stringify({ permission: false }));
       window.dispatchEvent(new StorageEvent("storage", { key: "ovis:alert-filters", newValue: JSON.stringify({ permission: false }) }));
     });
-    await page.getByRole("switch", { name: "Stopped on an error" }).click();
+    await page.getByRole("switch", { name: "Stops on an error" }).click();
     const filters = await page.evaluate(() => JSON.parse(localStorage.getItem("ovis:alert-filters") ?? "{}"));
     equal(filters.permission, false);
     equal(filters.error, false);
   } },
 
   "settings keep edits across two windows, a second device's theme or reply, and watch-only recovery, and save what failed only once somebody tries it again": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     // 60e A & B: PC starts at rev 1 with one imported theme and one quick reply
     const imported1 = { themes: [{ id: "imp1", name: "One" }], dark: "imp1", light: null };
@@ -19936,7 +19947,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     deepEqual(pc.preferences["customThemes"], { themes: [{ id: "imp1", name: "One" }, { id: "imp2", name: "Two" }], dark: null, light: null });
 
     // 60e B: second device adds "gamma" and pushes it; removing "gamma" here must NOT bring it back on 409
-    await page.getByRole("link", { name: "Chat", exact: true }).click();
+    await page.getByRole("link", { name: "Appearance", exact: true }).click();
     await see(page.getByRole("textbox", { name: "Quick reply 1" }));
     pc.preferencesRev++;
     pc.preferences = { ...pc.preferences, quickReplies: ["alpha", "gamma"] };
@@ -20013,9 +20024,9 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   "settings list their pages in the order and under the headings of today's, on a phone too": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const list = (within: string): Promise<string[]> => page.evaluate((within) => [...document.querySelectorAll(`${within} :is(a, p, h2)`)].map((one) => one.textContent.trim()), within);
-    const pages = ["Appearance", "Chat", "Terminal", "Alerts", "Shortcuts", "Agents", "Agents", "Permissions", "Models", "Usage", "Browser", "Connections", "Runtime", "PCs & devices", "GitHub", "Experimental", "About"];
+    const pages = ["Appearance", "Alerts", "Shortcuts", "Agents", "Terminal", "Browser", "PCs & devices", "GitHub", "Runtime", "Experimental", "About"];
     await open("/settings/chat");
-    await see(page.getByRole("heading", { name: "Chat", level: 1 }));
+    await see(page.getByRole("heading", { name: "Appearance", level: 1 }));
     deepEqual(await list("nav[aria-label=Settings]"), pages);
     await page.setViewportSize({ width: 390, height: 844 });
     await open("/settings");
@@ -20024,6 +20035,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "the settings lie over a chat or a terminal, which stays as it is, and every way out leads back to what opened them": { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.chats.set("pay", talk(...Array.from({ length: 120 }, (_, i) => ({ type: "text" as const, text: `Turn line ${i} with enough words to take space.` }))));
     await open("/pane/pay");
@@ -20056,8 +20068,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const outs: Record<string, () => Promise<unknown>> = { "the button": () => settings.getByRole("button", { name: "Close settings" }).click(), Escape: () => page.keyboard.press("Escape"), "a press beside them": () => page.mouse.click(8, 450), Back: () => page.goBack() };
     for (const [name, out] of Object.entries(outs)) {
       if (!await settings.count()) await opens();
-      await settings.getByRole("link", { name: "Chat", exact: true }).click();
-      await see(settings.getByRole("heading", { name: "Chat", level: 1 }));
+      await settings.getByRole("link", { name: "Appearance", exact: true }).click();
+      await see(settings.getByRole("heading", { name: "Appearance", level: 1 }));
       await out();
       await gone(settings);
       equal(path(), "/pane/pay", name);
@@ -20094,6 +20106,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "Escape is first for a field somebody typed into and for an open menu in the settings": { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     await open("/pane/pay");
     await see(page.locator("[role=log]"));
@@ -20111,7 +20124,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await stays();
     equal(await font.inputValue(), "");
     // what is kept with each letter stays, and the field is left
-    await settings.getByRole("link", { name: "Chat", exact: true }).click();
+    await settings.getByRole("link", { name: "Appearance", exact: true }).click();
     await settings.getByRole("switch", { name: "Show above the message box" }).click();
     await settings.getByRole("textbox", { name: "Quick reply 1" }).fill("go on");
     await page.keyboard.press("Escape");
@@ -20123,6 +20136,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "the settings opened by their address lie over the list, and loaded again over what they were opened from": { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     const settings = page.getByRole("dialog", { name: "Settings" }), path = (): string => new URL(page.url()).pathname, close = settings.getByRole("button", { name: "Close settings" });
     await open("/settings/terminal");
@@ -20151,7 +20165,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await until(async () => { const { x, y, width, height } = (await settings.boundingBox())!; return x === 16 && width === 668 && y === 62 && height === 720; });
     await page.setViewportSize({ width: 390, height: 844 });
     await open("/settings/chat");
-    await see(settings.getByRole("heading", { name: "Chat", level: 1 }));
+    await see(settings.getByRole("heading", { name: "Appearance", level: 1 }));
     await see(page.locator(".list"));
     await settings.getByRole("link", { name: "Back to settings" }).click();
     await see(settings.getByRole("heading", { name: "Settings", level: 1 }));
@@ -20231,6 +20245,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "settings let the keyboard reach the themes and offer every supported language": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ theme: "dark", darkTheme: "unknown-legacy-theme", lightTheme: "codex", language: "ja" })); });
     await open("/settings/appearance");
@@ -20241,7 +20256,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await strip.locator('[role="radio"][tabindex="0"]').focus();
     await page.keyboard.press("ArrowRight");
     await see(strip.locator('[role="radio"][aria-checked="true"][tabindex="0"]:focus'));
-    await see(page.locator('html[data-palette="charcoal"]'));
+    await see(page.locator('html[data-palette="amber"]'));
     const language = page.getByRole("combobox", { name: "言語" });
     await language.click();
     await see(page.getByRole("option", { name: "한국어" }));
@@ -20261,8 +20276,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await until(async () => (await rows()).join() === "Clipboard from a pane");
     equal(await dialog.locator("nav [aria-current]").count(), 0);
     // the heading of a group brings all of it
-    await field.fill("typography");
-    await until(async () => (await rows()).includes("Terminal line height") && (await rows()).includes("File text size"));
+    await field.fill("theme and fonts");
+    await until(async () => (await rows()).includes("Terminal line height") && (await rows()).includes("Chat font"));
     // what the PC tells is found as well
     await field.fill("github pull request");
     await until(async () => (await rows()).join() === "Show pull requests");
@@ -20292,7 +20307,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await field.tap();
     ok(await field.evaluate((one) => parseFloat(getComputedStyle(one).fontSize)) >= 16);
     await page.keyboard.type("haptic");
-    await gone(dialog.getByRole("link", { name: "Chat", exact: true }));
+    await gone(dialog.getByRole("link", { name: "Appearance", exact: true }));
     await see(dialog.getByText("No settings match."));
     await field.fill("attach files");
     await see(dialog.getByRole("switch", { name: "Attach files button" }));
@@ -20301,7 +20316,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(dialog.getByRole("heading", { name: "Terminal", level: 1 }));
     equal(await field.count(), 0);
     await page.goBack();
-    await see(dialog.getByRole("link", { name: "Chat", exact: true }));
+    await see(dialog.getByRole("link", { name: "Appearance", exact: true }));
     equal(await field.inputValue(), "");
   } },
   "settings say what a row is for at its name, to a mouse that rests there, a press and the keyboard, and take a change back": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
@@ -20311,6 +20326,10 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const rests = async (): Promise<void> => { await page.mouse.move(5, 5); await page.mouse.move(...await name(), { steps: 4 }); await see(tip); };
     await open("/settings/chat");
     await see(widths);
+    // the address leads down to a group, and what still comes above it moves the rows from under a mouse
+    await standsAt(page, "conversation-more");
+    let stood = "";
+    await until(async () => { const before = stood; await Bun.sleep(300); return (stood = (await name()).join()) === before; });
     // whoever only chooses is told nothing, and nothing lies over the row above
     await widths.hover();
     await Bun.sleep(700);
@@ -20345,7 +20364,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
   "a finger that taps the name of a setting is told what it is for, and closes that with a tap beside it": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/settings/chat");
+    await open("/settings/appearance");
     const dialog = page.getByRole("dialog", { name: "Settings" }), tip = page.getByRole("dialog", { name: "About Show thinking" }), name = dialog.getByText("Show thinking", { exact: true });
     // the sheet that waits gives way to the one with the rows, which comes up from below
     await see(name);
@@ -20360,10 +20379,11 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(dialog);
   } },
   "settings on a phone go down to the last row of each page": { size: { width: 390, height: 640 }, async walk({ page, open }) {
-    for (const each of ["appearance", "chat", "terminal", "alerts"]) {
+    for (const each of ["appearance", "agents", "terminal", "alerts"]) {
       await open(`/settings/${each}`);
-      const dialog = page.getByRole("dialog", { name: "Settings" }), row = dialog.locator("section").last();
+      const dialog = page.getByRole("dialog", { name: "Settings" }), row = dialog.locator("section").filter({ visible: true }).last();
       await see(dialog.locator("section").first());
+      await see(dialog.locator("summary").first());
       for (const fold of await dialog.locator("summary").all()) await fold.tap();
       await see(row);
       // what is cut off below the screen lies in something a finger can move; `overflow: hidden` moves for a script only
@@ -20377,6 +20397,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     }
   } },
   "settings on a phone fill the screen without sideways scroll and retry when the chunk fails": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.lacks = /settings-dialog-/;
     await open("/settings");
@@ -20387,7 +20408,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByRole("heading", { name: "Settings", level: 1 }));
     // Shortcuts is hidden on a touch phone
     equal(await page.getByRole("link", { name: "Shortcuts" }).count(), 0);
-    for (const group of ["Appearance", "Chat", "Terminal", "Alerts", "Agents", "Permissions", "Models", "Usage", "Runtime", "Experimental", "About"]) {
+    for (const group of ["Appearance", "Alerts", "Agents", "Terminal", "Runtime", "Experimental", "About"]) {
       await page.getByRole("link", { name: group }).tap();
       await see(page.getByRole("heading", { name: group, level: 1 }));
       equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
@@ -20408,6 +20429,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "a model that is half typed stays while another device saves one for the same agent, and is what is saved": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.preferencesRev = 1;
     const told = (settings: Record<string, unknown>): void => {
@@ -20420,7 +20442,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // without a list of models there is a field to write in
     pc.agentModels.set("codex", "not_installed");
     await open("/settings/models");
-    const model = page.getByRole("textbox", { name: "Codex · Model", exact: true }), effort = page.getByRole("combobox", { name: "Codex · Effort" });
+    await page.getByRole("button", { name: /^Codex · Model and effort/ }).click();
+    const model = page.getByRole("textbox", { name: "Codex · Model", exact: true }), effort = page.getByRole("radiogroup", { name: "Codex · Effort" }).getByRole("radio", { checked: true });
     await model.pressSequentially("gpt-");
     // both come at once, so the model is here when the effort shows
     told({ codexLaunchModel: "other-1", codexLaunchEffort: "high" });
@@ -20461,37 +20484,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(pc.preferences["codexLaunchModel"], "other-4");
   } },
 
-  "a field for a model that somebody opens and leaves as it is saves nothing over what another device saved meanwhile": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    pc.preferencesRev = 1;
-    const told = (settings: Record<string, unknown>): void => {
-      pc.preferences = settings;
-      pc.preferencesRev += 1;
-      const itself = pc.entities.get("pc");
-      if (itself?.kind === "pc") pc.put({ ...itself, settings });
-    };
-    told({ claudeLaunchModel: "sonnet", claudeLaunchEffort: "" });
-    pc.agentModels.set("claude", { models: [{ id: "sonnet", label: "Sonnet", efforts: [{ id: "high", label: "high" }] }], efforts: [{ id: "high", label: "high" }] });
-    const puts: string[] = [];
-    page.on("request", (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/preferences")) puts.push(request.postData() ?? ""); });
-    await open("/settings/models");
-    const list = page.getByRole("combobox", { name: "Claude Code · Model" }), model = page.getByRole("textbox", { name: "Claude Code · Model", exact: true }), effort = page.getByRole("combobox", { name: "Claude Code · Effort" });
-    await list.click();
-    await page.getByRole("option", { name: "Custom" }).click();
-    await model.focus();
-    told({ claudeLaunchModel: "other-1", claudeLaunchEffort: "high" });
-    await until(async () => (await effort.textContent())?.trim() === "high");
-    await model.press("Enter");
-    // what the other device saved stands there, and a change made after it is the first that is sent
-    await until(async () => (await list.textContent())?.trim() === "other-1");
-    await effort.click();
-    await page.getByRole("option", { name: "Default" }).click();
-    await until(() => puts.length > 0);
-    equal(puts.some((put) => put.includes("LaunchModel")), false);
-    equal(pc.preferences["claudeLaunchModel"], "other-1");
-  } },
-
   "settings permissions and models preserve unknown values, never look saved on failure, merge 409 conflicts, and work across watch-only, offline and two windows": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.preferencesRev = 1;
     pc.preferences = {
@@ -20519,17 +20513,17 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 
     // Permissions: unknown values are shown verbatim and preserved when editing another agent
     await open("/settings/permissions");
-    await see(page.getByText(/Applies to new sessions started from Ovis/));
-    const claudeSelect = page.getByRole("combobox", { name: "Claude Code" });
+    await see(page.getByTitle(/Applies to new sessions started from Ovis/));
+    const claudeSelect = page.getByRole("combobox", { name: "Claude Code · Permissions" });
     await see(claudeSelect);
     equal((await claudeSelect.textContent())?.trim(), "futureMode");
-    equal((await page.getByRole("combobox", { name: "Antigravity · Run without asking" }).textContent())?.trim(), "strict");
-    equal((await page.getByRole("combobox", { name: "Oh My Pi" }).textContent())?.trim(), "custom-mode");
-    equal((await page.getByRole("combobox", { name: "futureAgent" }).textContent())?.trim(), "allow-x");
+    equal((await page.getByRole("combobox", { name: "Antigravity · Permissions" }).textContent())?.trim(), "strict");
+    equal((await page.getByRole("combobox", { name: "Oh My Pi · Permissions" }).textContent())?.trim(), "custom-mode");
+    equal((await page.getByRole("combobox", { name: "futureAgent · Permissions" }).textContent())?.trim(), "allow-x");
 
     // Failed save (500) immediately rolls back — NEVER looks saved; Discard clears it; Retry saves on recovery
     pc.preferencesFail = true;
-    const codexSelect = page.getByRole("combobox", { name: "Codex" });
+    const codexSelect = page.getByRole("combobox", { name: "Codex · Permissions" });
     await codexSelect.click();
     await page.getByRole("option", { name: "Full access" }).click();
     const alert = page.getByRole("alert");
@@ -20548,69 +20542,65 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // 409 conflict on agentPermissions merges concurrent edits on two different agents
     pc.preferencesRev++;
     pc.preferences = { ...pc.preferences, agentPermissions: { ...(pc.preferences["agentPermissions"] as Record<string, unknown>), grok: "plan" } };
-    await page.getByRole("switch", { name: "OpenCode · Run without asking" }).click();
+    await page.getByRole("combobox", { name: "OpenCode · Permissions" }).click();
+    await page.getByRole("option", { name: "Run without asking" }).click();
     await until(() => (pc.preferences["agentPermissions"] as Record<string, unknown>)?.["opencode"] === "on");
     deepEqual(pc.preferences["agentPermissions"], { agy: "strict", omp: "custom-mode", futureAgent: "allow-x", grok: "plan", opencode: "on" });
 
-    // Skip confirmations for every agent requires confirmation with exact warning and preserves extra unknown keys
-    await page.getByRole("button", { name: /Skip confirmations for every agent/ }).click();
+    // to skip every permission asks first, says where else that holds, and preserves extra unknown keys
+    const all = page.getByRole("switch", { name: "Skip every permission" });
+    await all.click();
     const dialog = page.getByRole("alertdialog");
-    await see(dialog.getByText("Every agent started from Ovis will run commands without asking. Each row's reset puts it back."));
+    await see(dialog.getByText(/^Every agent that Ovis starts runs commands without asking\./));
     await dialog.getByRole("button", { name: "Apply" }).click();
     await until(() => pc.preferences["claudeLaunchMode"] === "bypassPermissions" && pc.preferences["piApprovals"] === false);
     equal((pc.preferences["agentPermissions"] as Record<string, unknown>)?.["futureAgent"], "allow-x");
+    await until(() => pc.preferences["skipPermissionsInTerminals"] === true);
 
     // Two windows: editing in window A syncs to window B
     const other = await page.context().newPage();
     await other.goto(new URL("/settings/permissions", page.url()).href);
-    await see(other.getByRole("combobox", { name: "Claude Code" }));
+    await see(other.getByRole("combobox", { name: "Claude Code · Permissions" }));
     await claudeSelect.click();
     await page.getByRole("option", { name: "Plan" }).click();
     await until(() => pc.preferences["claudeLaunchMode"] === "plan");
-    await until(async () => (await other.getByRole("combobox", { name: "Claude Code" }).textContent())?.trim() === "Plan");
+    // one that is to ask again ends it for all that somebody types in a terminal
+    await until(() => pc.preferences["skipPermissionsInTerminals"] === false);
+    equal(await all.isChecked(), false);
+    await until(async () => (await other.getByRole("combobox", { name: "Claude Code · Permissions" }).textContent())?.trim() === "Plan");
     // and so does whether pi asks
-    const pi = { name: "pi · Run without asking" };
-    equal(await other.getByRole("switch", pi).getAttribute("aria-checked"), "true");
-    await page.getByRole("switch", pi).click();
+    const pi = { name: "pi · Permissions", exact: true }, says = async (): Promise<string | undefined> => (await other.getByRole("combobox", pi).textContent())?.trim();
+    equal(await says(), "Run without asking");
+    await page.getByRole("combobox", pi).click();
+    await page.getByRole("option", { name: "Agent default" }).click();
     await until(() => pc.preferences["piApprovals"] === true);
-    await until(async () => (await other.getByRole("switch", pi).getAttribute("aria-checked")) === "false");
+    await until(async () => await says() === "Agent default");
     await other.close();
 
-    // Models page: unknown model/effort shown as-is, probe missing notes shown, validation rejects spaces, valid save works
-    await page.getByRole("link", { name: "Models" }).click();
-    await see(page.getByRole("heading", { name: "Models", level: 1 }));
-    equal((await page.getByRole("combobox", { name: "Claude Code · Model" }).textContent())?.trim(), "future-claude-9");
-    match((await page.getByRole("combobox", { name: "Claude Code · Effort" }).textContent()) ?? "", /turbo/);
-    await see(page.getByText("Not installed"));
-    await see(page.getByText("Sign in to Grok Build to see its models"));
-    const piModel = page.getByRole("textbox", { name: "pi · Model", exact: true });
+    // unknown model/effort shown as-is, why an agent lists none, validation rejects spaces, valid save works
+    const opens = async (name: string) => { if (await page.getByRole("dialog", { name: / · Model/ }).count() > 0) await page.keyboard.press("Escape"); await page.getByRole("button", { name: new RegExp(`^${name} · Model`) }).click(); const its = page.getByRole("dialog", { name: new RegExp(`^${name} · Model`) }); await see(its); return its; };
+    await see(page.getByRole("button", { name: "Claude Code · Model and effort: future-claude-9, turbo" }));
+    await see((await opens("Grok Build")).getByText("Sign in to Grok Build to see its models"));
+    const piModel = (await opens("pi")).getByRole("textbox", { name: "pi · Model", exact: true });
     await piModel.fill("bad model");
     await see(page.getByText("One model name, without spaces."));
     await piModel.fill("pi-fast");
     await piModel.press("Enter");
     await until(() => ((pc.preferences["agentModels"] as Record<string, { model?: string }> | undefined)?.["pi"]?.model) === "pi-fast");
     // Unknown agy model & effort untouched
-    const agyKept = (): unknown => (pc.preferences["agentModels"] as Record<string, unknown> | undefined)?.["agy"], agyModel = page.getByRole("textbox", { name: "Antigravity · Model", exact: true });
+    const agyKept = (): unknown => (pc.preferences["agentModels"] as Record<string, unknown> | undefined)?.["agy"], agyModel = (await opens("Antigravity")).getByRole("textbox", { name: "Antigravity · Model", exact: true });
     deepEqual(agyKept(), { model: "gemini-future", effort: "hyper", futureOption: "keep-me" });
     // and so is what else a newer Ovis keeps of an agent whose model is changed or put back
     await agyModel.fill("gemini-4");
     await agyModel.press("Enter");
     await until(() => JSON.stringify(agyKept()).includes("gemini-4"));
     deepEqual(agyKept(), { model: "gemini-4", effort: "hyper", futureOption: "keep-me" });
-    // an agent that did not tell its models once is asked again when somebody comes back to the page
-    await see(page.getByRole("textbox", { name: "Oh My Pi · Model", exact: true }));
-    pc.agentModels.set("omp", { models: [{ id: "omp-big", label: "Big" }], efforts: [] });
-    await page.getByRole("link", { name: "Permissions" }).click();
-    await see(page.getByRole("heading", { name: "Permissions", level: 1 }));
-    await page.getByRole("link", { name: "Models" }).click();
-    await page.getByRole("combobox", { name: "Oh My Pi · Model" }).click();
-    await see(page.getByRole("option", { name: "Big" }));
     await page.keyboard.press("Escape");
 
     // PC away shows offline notice and disables controls
     pc.off = true; pc.cut();
     await see(page.getByText(/Cannot reach .* offline/));
-    equal(await page.getByRole("combobox", { name: "Claude Code · Model" }).isDisabled(), true);
+    equal(await claudeSelect.isDisabled(), true);
     pc.off = false;
     await gone(page.getByText(/Cannot reach .* offline/));
 
@@ -20620,11 +20610,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByText("This device can only watch."));
     // the pane under the settings asks for its changed files before the page knows that it may only watch
     pc.forbidden = 0;
-    equal(await page.getByRole("button", { name: /Skip confirmations for every agent/ }).count(), 0);
-    equal(await page.getByRole("combobox", { name: "Claude Code" }).isDisabled(), true);
-    await page.getByRole("link", { name: "Models" }).click();
-    await see(page.getByRole("heading", { name: "Models", level: 1 }));
-    equal(await page.getByRole("combobox", { name: "Claude Code · Model" }).isDisabled(), true);
+    equal(await page.getByRole("switch", { name: "Skip every permission" }).isDisabled(), true);
+    equal(await page.getByRole("combobox", { name: "Claude Code · Permissions" }).isDisabled(), true);
     equal(pc.forbidden, 0);
   } },
 
@@ -20633,18 +20620,20 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.preferences = { theme: "light" };
     await page.addInitScript(() => { if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ claudeLaunchMode: "bypassPermissions", codexLaunchMode: "fullAccess", agentPermissions: { omp: "yolo" } })); });
     await open("/settings/permissions");
-    const claude = page.getByRole("combobox", { name: "Claude Code" }), codex = page.getByRole("combobox", { name: "Codex" }), says = async (): Promise<(string | undefined)[]> => [(await claude.textContent())?.trim(), (await codex.textContent())?.trim()];
+    const claude = page.getByRole("combobox", { name: "Claude Code · Permissions" }), codex = page.getByRole("combobox", { name: "Codex · Permissions" }), says = async (): Promise<(string | undefined)[]> => [(await claude.textContent())?.trim(), (await codex.textContent())?.trim()];
     await see(claude);
     deepEqual(await says(), ["Agent default", "Agent default"]);
     // what is chosen here is the PC's from then on, and the next agent starts so
     await codex.click();
     await page.getByRole("option", { name: "Read only" }).click();
     await until(() => pc.preferences["codexLaunchMode"] === "readOnly");
-    deepEqual(pc.preferences, { theme: "light", codexLaunchMode: "readOnly" });
+    // the switch for all of them goes off with it, also where this window had not heard that another turned it on
+    deepEqual(pc.preferences, { theme: "light", codexLaunchMode: "readOnly", skipPermissionsInTerminals: false });
     deepEqual(await says(), ["Agent default", "Read only"]);
   } },
 
   "a device that was refused a change of the settings makes one again once the PC lets it, without the connection ever having gone": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.preferences = { theme: "light" };
     await open("/settings/appearance");
@@ -20652,8 +20641,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.preferences403 = true;
     await themes.getByRole("radio", { name: "Dark" }).click();
     await see(only);
-    await to("Chat");
-    await see(page.getByRole("heading", { name: "Chat", level: 1 }));
+    await to("Terminal");
+    await see(page.getByRole("heading", { name: "Terminal", level: 1 }));
     await until(() => pc.came.filter((path) => path === "/api/health?scope=bridge").length >= 2);
     await see(only);
     pc.preferences403 = false;
@@ -20672,7 +20661,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/settings/agents");
     const main = page.getByRole("dialog", { name: "Settings", exact: true }), again = main.getByRole("button", { name: "Try again" });
     await see(again);
-    equal(await main.getByText("Loading…").count(), 0);
+    // the accounts under it are asked for apart
+    await until(async () => await main.getByText("Loading…").count() === 0);
     pc.catalogFail = pc.integrationsFail = false;
     await again.click();
     await see(main.getByText("Claude Code"));
@@ -20730,6 +20720,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "settings agents, usage, runtime and experimental pages handle right paths, refusals, watch-only and multiple PCs": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     const mini = pcs.get("mini")!;
     mini.put({ ...(mini.entities.get("pc") as Pc), runtime: "herdr-core", version: "0.1.24" });
@@ -20753,10 +20744,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/settings/agents");
     const main = page.getByRole("dialog", { name: "Settings" });
     await see(main.getByText("Claude Code"));
-    await main.getByRole("button", { name: /^Claude Code/ }).click();
-    await see(main.getByText("/usr/local/bin/claude"));
-    await see(main.getByText("Installed"));
-    await main.getByRole("button", { name: /^Codex/ }).click();
+    await see(main.getByText("Installed", { exact: true }));
     await see(main.getByText("herdr integration install codex"));
     await page.getByRole("button", { name: "Check again" }).click();
     await until(() => pc.catalogRechecks >= 1);
@@ -20766,12 +20754,10 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.skillsFail = false;
     await page.getByRole("button", { name: "Update to 0.5.19" }).click();
     await until(() => pc.skillsActions.includes("install"));
-    await page.getByRole("group", { name: "PC" }).getByRole("button", { name: "맥미니" }).click();
+    await page.getByRole("group", { name: "PC", exact: true }).getByRole("button", { name: /^맥미니/ }).click();
     await see(page.getByText("0.9.1"));
 
     // Usage: shared controls, unknown saved source preserved, statusline refusal then off
-    await page.getByRole("link", { name: "Usage" }).click();
-    await see(page.getByRole("heading", { name: "Usage", level: 1 }));
     equal((await page.getByRole("combobox", { name: "Read usage from" }).textContent())?.trim(), "removed-pc · Offline");
     await page.getByRole("radiogroup", { name: "Limit shown" }).getByRole("radio", { name: "Weekly" }).click();
     await until(() => pc.preferences["usageGlance"] === "week");

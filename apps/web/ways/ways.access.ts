@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Limit, Pane, Pc } from "../../../packages/wire/v1.ts";
@@ -236,6 +237,7 @@ export const ACCESS_WAYS: Ways = {
   } }]))),
 
   "a sign-in that the PC refuses says why, and one that ends without an account says that nobody is signed in": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.preferences = { showUsage: true };
     pc.usage = { providers: [{ id: "claude", key: "claude:work", account: "work@example.com", plan: "max", problem: "expired" }], removed: [] };

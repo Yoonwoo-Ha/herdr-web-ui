@@ -22,14 +22,14 @@ const UNNAMED: Readonly<Record<string, number>> = {
   "door.tsx": 8, "first.tsx": 20, "key-bar-editor.tsx": 1, "key-bar-new.tsx": 4, "keyed.tsx": 1, "left.tsx": 1, "main.tsx": 2, "menu.tsx": 1, "more.tsx": 2, "move.tsx": 5, "new.tsx": 4,
   "note.tsx": 2, "notice.tsx": 1, "own-chrome.tsx": 2, "parts.tsx": 1, "picker.tsx": 1, "pull-card.tsx": 1, "pull-window.tsx": 2, "pull.tsx": 2, "rename.tsx": 2, "screens/box.tsx": 1,
   "screens/collie-window.tsx": 5, "screens/file-page.tsx": 1, "screens/head.tsx": 1, "screens/list.tsx": 1, "screens/over.tsx": 1, "screens/pane.tsx": 1, "screens/split.tsx": 1,
-  "screens/tabs.tsx": 2, "screens/talks.tsx": 1, "settings-account.tsx": 1, "settings-accounts.tsx": 2, "settings-agents.tsx": 4, "settings-connect-dialog.tsx": 4, "settings-connect.tsx": 1,
+  "screens/tabs.tsx": 2, "screens/talks.tsx": 1, "settings-account.tsx": 1, "settings-accounts.tsx": 2, "settings-agents.tsx": 6, "settings-connect-dialog.tsx": 4, "settings-connect.tsx": 1,
   "settings-devices.tsx": 2, "settings-groups.tsx": 5, "settings-parts.tsx": 7, "settings-screen.tsx": 8, "settings-shortcuts.tsx": 3, "settings-ssh.tsx": 1, "settings-theme-files.tsx": 3,
   "sheet.tsx": 1, "signin.tsx": 1, "stopped.tsx": 2, "sure.tsx": 1, "terminal/bar.tsx": 1, "terminal/face.tsx": 6, "terminal/find.tsx": 1, "terminal/lines.tsx": 3, "terminal/marks.tsx": 1,
   "unsent.tsx": 1,
 };
 /** What these draw over the page is the page's own, and never of the pane of another PC. */
 const OWN_PORTALS: Readonly<Record<string, number>> = {
-  "agent-choice.tsx": 1, "limits.tsx": 2, "link-tip.tsx": 1, "load.tsx": 1, "over-dialog.tsx": 1, "settings-parts.tsx": 2, "sheet.tsx": 1, "toast.tsx": 1, "updates.tsx": 1,
+  "agent-choice.tsx": 1, "limits.tsx": 2, "link-tip.tsx": 1, "load.tsx": 1, "over-dialog.tsx": 1, "settings-agents.tsx": 1, "settings-parts.tsx": 2, "sheet.tsx": 1, "toast.tsx": 1, "updates.tsx": 1,
 };
 
 const PRESSABLE = new Set(["a", "button", "input", "select", "summary", "textarea"]);

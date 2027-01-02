@@ -72,12 +72,76 @@ const DEFAULTS: Readonly<Record<CountedSetting, string>> = {
   goOnAfterLimit: "off", herdrPrefixKeys: "off", hiddenPcs: "(a list)", keepAwake: "on", keepAwakeOnBattery: "off", keepScreenOn: "off", keyBarCustomStyle: "full", keyBarHaptics: "off", keyBarItems: "default", keyBarOwnKeys: "(a list)",
   language: "system", lightTheme: "codex", listOrder: "state", listOrderReverse: "off", listOrderWithin: "recent", newTabButton: "terminal", ompHeldFiles: "off", opencodeParentEnds: "off",
   paneClipboard: "on", pcLoad: "on", pcOrder: "(a list)", piApprovals: "on", pressLastMyself: "off", quickReplies: "(a list)", releasePaneAway: "off", restoreLostScreen: "off",
-  shortcutOverrides: "(a list)", showDelegatedTasks: "off", showPullRequests: "on", showQuickReplies: "off", showThinking: "off", showUsage: "off", sidebarAgentTree: "off", sidebarContext: "off", sidebarHideAgentsList: "off", sidebarPeek: "off",
+  shortcutOverrides: "(a list)", skipPermissionsInTerminals: "off", showDelegatedTasks: "off", showPullRequests: "on", showQuickReplies: "off", showThinking: "off", showUsage: "off", sidebarAgentTree: "off", sidebarContext: "off", sidebarHideAgentsList: "off", sidebarPeek: "off",
   statusIndicators: "herdr", suggestionChip: "off", terminalAttachButton: "off", terminalDisplayMode: "(by device)", terminalDoubleTapPaste: "off", terminalFoldKeyBar: "off", terminalFontFamily: "(none)", terminalFontSize: "13",
   terminalImages: "on", terminalInputMode: "direct", terminalKeyboardOnRequest: "off", terminalLineHeight: "(by device)", terminalSecretField: "(by device)", terminalWheelSpeed: "1", theme: "system",
   uiFontFamily: "(none)", uiFontSize: "(by density)", usageCount: "left", usageGlance: "session", usageHidden: "(a list)", usageOrder: "(a list)", usageSort: "manual", usageSource: "*", wrapCode: "off",
 };
 
+/** The rows of the appearance, the terminal, the alerts and the agents that are told as they are seen and changed since list 3: before that only what became of each setting. */
+const ROWS_SINCE_3: Partial<Record<CountedSetting, Control>> = {
+  theme: "preference_theme",
+  language: "preference_language",
+  uiFontSize: "preference_ui_size",
+  terminalFontSize: "preference_terminal_size",
+  showThinking: "preference_thinking",
+  density: "preference_density",
+  uiFontFamily: "preference_ui_font",
+  terminalFontFamily: "preference_terminal_font",
+  chatFontFamily: "preference_chat_font",
+  chatFontSize: "preference_chat_font",
+  terminalLineHeight: "preference_line_height",
+  autoWorktreeNames: "preference_worktree_names",
+  sidebarPeek: "preference_sidebar_peek",
+  sidebarContext: "preference_context_left",
+  sidebarAgentTree: "preference_agent_tree",
+  sidebarHideAgentsList: "preference_agents_hidden",
+  statusIndicators: "preference_status_signs",
+  defaultView: "preference_default_view",
+  chatWidth: "preference_chat_width",
+  showDelegatedTasks: "preference_delegated",
+  newTabButton: "preference_new_tab",
+  enterSends: "preference_enter_sends",
+  composerAttachLongPaste: "preference_long_paste",
+  composerArtifacts: "preference_artifacts",
+  suggestionChip: "preference_suggestions",
+  showQuickReplies: "preference_quick_replies",
+  fileFontSize: "preference_file_size",
+  fileOpen: "preference_file_open",
+  wrapCode: "preference_wrap_lines",
+  terminalInputMode: "preference_input_mode",
+  terminalDisplayMode: "preference_display_mode",
+  releasePaneAway: "preference_herdr_window",
+  terminalWheelSpeed: "preference_wheel_speed",
+  terminalSecretField: "preference_password_field",
+  paneClipboard: "preference_clipboard",
+  terminalImages: "preference_images",
+  keyBarItems: "preference_bar_layout",
+  alertsOn: "preference_alerts",
+  alertSound: "preference_alert_sound",
+  alertInput: "preference_alert_input",
+  alertPermission: "preference_alert_permission",
+  alertError: "preference_alert_error",
+  alertDone: "preference_alert_done",
+  alertWorkers: "preference_alert_workers",
+  alertPcs: "preference_alert_pcs",
+  claudeLaunchMode: "preference_permission",
+  codexLaunchMode: "preference_permission",
+  piApprovals: "preference_permission",
+  agentPermissions: "preference_permission",
+  claudeLaunchModel: "preference_model",
+  claudeLaunchEffort: "preference_model",
+  codexLaunchModel: "preference_model",
+  codexLaunchEffort: "preference_model",
+  agentModels: "preference_model",
+  showUsage: "preference_usage",
+  usageGlance: "preference_usage_limit",
+  usageCount: "preference_usage_count",
+  usageSource: "preference_usage_source",
+  usageSort: "preference_usage_sort",
+  goOnAfterLimit: "preference_go_on",
+  skipPermissionsInTerminals: "preference_skip_all",
+};
 /** the controls that say a setting is used, where being on is not yet use */
 const USES: Partial<Record<CountedSetting, readonly (Control | typeof PRESSED[number])[]>> = {
   darkTheme: ["preference_dark_theme"], lightTheme: ["preference_light_theme"],
@@ -150,9 +214,10 @@ export function settingChoices(states: readonly Row[]): Row[] {
 export function settingUses(used: readonly Row[]): Row[] {
   const of = used.filter(isTotal);
   return SETTING_NAMES.flatMap((setting) => {
-    return (USES[setting] ?? []).map((counter) => {
+    const row = ROWS_SINCE_3[setting];
+    return [...USES[setting] ?? [], ...row ? [row] : []].map((counter) => {
       // Theme state was in the first list. Its separate light/dark controls arrived in list 2.
-      const since = counter.startsWith("preference_") ? Math.max(2, sinceOf(setting)) : sinceOf(setting);
+      const since = counter === row ? 3 : counter.startsWith("preference_") ? Math.max(2, sinceOf(setting)) : sinceOf(setting);
       const line: Row = { setting, counter };
       for (const width of ["narrow", "wide"]) {
         const could = sum(telling(of, since).filter((row) => row["width"] === width));

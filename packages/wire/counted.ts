@@ -77,8 +77,12 @@ export const CONTROLS = {
   collie: ["agent", "change", "face", "gone", "half", "new", "new_talk", "old_talk", "open", "put_away", "save"],
   // the pages of the settings, and what is done there. What is chosen there is told as a setting
   page: ["about", "account", "agents", "alerts", "appearance", "browser", "chat", "devices", "experimental", "github", "key-bar", "models", "permissions", "runtime", "shortcuts", "terminal", "usage"],
-  preference: ["markdown", "sidebar_rows", "tab_names", "working_style", "agent_marks", "background_workspaces", "fold_helpers", "collapse", "queue", "web_links", "chat_keys", "dark_theme", "light_theme"],
-  settings: ["all_themes", "font_browse", "font_pick", "font_search", "agent_open", "agent_sign_in", "agents_check", "agents_pc", "alerts_anew", "alerts_test", "copy_command", "found", "github", "links", "record_key", "reload", "restore", "runtime", "search", "skills_remove", "skip_all", "theme_docs", "unfold", "update", "update_herdr", "what_is_sent"],
+  preference: ["markdown", "sidebar_rows", "tab_names", "working_style", "agent_marks", "background_workspaces", "fold_helpers", "collapse", "queue", "web_links", "chat_keys", "dark_theme", "light_theme",
+    "theme", "language", "ui_size", "terminal_size", "thinking", "density", "ui_font", "terminal_font", "chat_font", "line_height", "worktree_names", "sidebar_peek", "context_left", "agent_tree", "agents_hidden", "status_signs", "default_view", "chat_width", "delegated", "new_tab", "enter_sends", "long_paste", "artifacts", "suggestions", "quick_replies", "file_size", "file_open", "wrap_lines",
+    "input_mode", "display_mode", "herdr_window", "wheel_speed", "password_field", "clipboard", "images", "bar_layout",
+    "alerts", "alert_sound", "alert_input", "alert_permission", "alert_error", "alert_done", "alert_workers", "alert_pcs", "permission", "model",
+    "usage", "usage_limit", "usage_count", "usage_source", "usage_sort", "go_on", "skip_all"],
+  settings: ["font_browse", "font_pick", "font_search", "agent_sign_in", "agents_check", "agents_pc", "alerts_anew", "alerts_on", "alerts_test", "copy_command", "found", "github", "links", "record_key", "reload", "restore", "runtime", "search", "skills_remove", "theme_docs", "unfold", "update", "update_herdr", "what_is_sent"],
   account: ["add_pc", "add_way", "erase", "how", "remove", "sign_in", "sign_out"],
   accounts: ["add", "hide", "hub", "move", "remove", "restore", "sign_in"],
   devices: ["account", "add_pc", "check", "connect", "copy_address", "reconnect", "remove", "rename", "reset_relay", "revoke_all", "show_pc", "sign_out", "tailscale"],
@@ -104,8 +108,9 @@ const SIZE = ["smaller", "larger"] as const, ON_OFF = ["on", "off"] as const;
  * goes, or is another as it comes; that file then says from which list on it is meant so. A PC takes what a page says by its own list only.
  *  1: the settings of 0.6.0, the first that tells of any
  *  2: appearance, sidebar, message queue, link and touch preferences restored from 0.5.19
+ *  3: every row of the appearance, the terminal, the alerts and the agents, told as it is seen and as it is changed
  */
-export const LIST = 2;
+export const LIST = 3;
 /**
  * The settings that a device keeps for itself, each with the words that may be told of it. Of any other value, as of all
  * that somebody typed, only that it is not as it came. Those that all devices share the PC knows itself.

@@ -68,7 +68,8 @@ function look(): void {
   for (const element of document.querySelectorAll<HTMLElement>("[data-shown], [data-use]")) {
     const news = namesOf(element).filter((name) => !known.has(name) && !shown.has(name));
     // where it stands is asked of few: that lays the page out
-    if (news.length === 0 || isAwayIn(element) || element.getClientRects().length === 0) continue;
+    // what waits in a fold has its place in newer browsers, though nobody sees it; older ones cannot be asked, and give it none
+    if (news.length === 0 || isAwayIn(element) || element.getClientRects().length === 0 || ("checkVisibility" in element && !element.checkVisibility())) continue;
     for (const name of news) shown.add(name);
   }
 }

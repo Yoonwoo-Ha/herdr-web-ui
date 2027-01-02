@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { later } from "./later.ts";
 import type { OwnTheme, Refusal } from "./own-themes.ts";
 import type { PcView } from "./pc.ts";
@@ -19,7 +19,7 @@ export function useBrought(): readonly OwnTheme[] {
 }
 
 /** Brings a theme along from a file, and has those that were. */
-export function ThemeFile({ w, own, watchOnly, onBrought }: { w: SettingsWords; own: PcView; watchOnly: boolean; onBrought: (sides: readonly ("dark" | "light")[]) => void }) {
+export function ThemeFile({ w, own, watchOnly, mark, onBrought }: { mark: ReactNode; w: SettingsWords; own: PcView; watchOnly: boolean; onBrought: (sides: readonly ("dark" | "light")[]) => void }) {
   const f = w.themeFile, { label, help } = w.rows.themeFile, brought = useBrought(), picker = useRef<HTMLInputElement>(null), [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
   // the PC may say so only as it is to save the theme: then it was not imported, whatever stands here
   if (watchOnly && said) setSaid(null);
@@ -38,7 +38,7 @@ export function ThemeFile({ w, own, watchOnly, onBrought }: { w: SettingsWords; 
     }
   };
   return <>
-    <Row label={label} help={help} keywords={`${w.old.import} Base16`} state={said && <span role={said.failed ? "alert" : "status"} className={said.failed ? "" : "text-dim"}>{said.text}</span>}>
+    <Row measure="theme_file" mark={mark} label={label} help={help} keywords={`${w.old.import} Base16`} state={said && <span role={said.failed ? "alert" : "status"} className={said.failed ? "" : "text-dim"}>{said.text}</span>}>
       <span className="flex items-center gap-3">
         <a {...use("settings_theme_docs")} className="inline-flex min-h-6 items-center text-xs text-accent underline touch:min-h-11" href="https://github.com/ovis-sh/ovis/blob/main/docs/themes.md" target="_blank" rel="noreferrer">{w.old.fileFormat}</a>
         <button type="button" className={BTN} disabled={watchOnly} aria-label={`${w.old.import}: ${label}`} onClick={() => picker.current?.click()}>{w.old.import}</button>

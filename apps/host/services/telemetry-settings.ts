@@ -32,7 +32,7 @@ const SHARED = {
   autoWorktreeNames: [], agentLocks: [], agentNamedGroups: [], agentGroupNames: [], opencodeParentEnds: [], ompHeldFiles: [],
   showThinking: [], showQuickReplies: [], quickReplies: [],
   showUsage: [], usageCount: [], usageGlance: [], usageSort: ["remaining", "used"], usageSource: ["this_pc", "one_pc"], usageOrder: [], usageHidden: [], goOnAfterLimit: [], showPullRequests: [],
-  claudeLaunchMode: ["acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"], codexLaunchMode: ["readOnly", "auto", "fullAccess"], piApprovals: [], agentPermissions: [],
+  claudeLaunchMode: ["acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"], codexLaunchMode: ["readOnly", "auto", "fullAccess"], piApprovals: [], agentPermissions: [], skipPermissionsInTerminals: [],
   claudeLaunchModel: [], claudeLaunchEffort: EFFORTS, codexLaunchModel: [], codexLaunchEffort: [...EFFORTS, "ultra"], agentModels: [], pressLastMyself: [],
   restoreLostScreen: [], keepAwake: [], keepAwakeOnBattery: [],
 } as const satisfies Record<Exclude<SharedSettingKey, NotCounted>, readonly string[]>;
@@ -53,7 +53,7 @@ const knownWord = (name: CountedSetting, word: unknown): string | null => typeof
  */
 const SINCE: Partial<Record<CountedSetting, number>> = {
   markdownStyle: 2, sidebarRows: 2, agentMarks: 2, autoSendQueued: 2, autoTabNames: 2,
-  workingStyle: 2, foldHelpers: 2, sidebarBackgroundWorkspaces: 2, foldWork: 2, webLinks: 2, chatKeyRow: 2,
+  skipPermissionsInTerminals: 3, workingStyle: 2, foldHelpers: 2, sidebarBackgroundWorkspaces: 2, foldWork: 2, webLinks: 2, chatKeyRow: 2,
 };
 export const sinceOf = (name: CountedSetting): number => SINCE[name] ?? 1;
 /** the names an app with this list counts */

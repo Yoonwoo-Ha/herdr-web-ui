@@ -497,7 +497,7 @@ the directly connected PC. For a worker already open, use [tasks.assign](#reuse-
 
 By default, `tasks.start` accepts `codex`, `claude`, `agy` and `pi`. It opens one ordinary tab in the source
 workspace. It does not copy another tab's launch choices. The agent starts in the mode saved for it in this PC's
-**Settings → Permissions**. The same holds for `sessions.spawn` and for an `agent` in `workspaces.create`,
+**Settings → Agents**. The same holds for `sessions.spawn` and for an `agent` in `workspaces.create`,
 `workspaces.create_tab` and `workspaces.worktrees_create`, with or without `args` for the model, effort, folders,
 conversation or prompt. Any other option in `args`, such as a permission mode or a list of allowed tools, is the
 call's own choice: the agent then starts exactly as `args` say, without the saved mode. The saved mode is the one
@@ -872,7 +872,7 @@ A delegated task restricts no input to either pane: a person, another agent or a
 send there. Only the delegator's pane (`by`) or a person's page may cancel a task (`delegation_not_delegator`); the
 SDK names itself to the host with the `x-ovis-client` header, and `from` and `by` are panes the caller names
 itself, so this check keeps honest agents apart and proves nothing. Both panes' Chat list the task, with
-Cancel until it is over, once the person turned on **Settings → Chat → Show delegated tasks** (off by default). A task is made and cancelled only on the PC both panes run on: a machine-scoped client
+Cancel until it is over, once the person turned on **Settings → Appearance → More settings → Chat → Show delegated tasks** (off by default). A task is made and cancelled only on the PC both panes run on: a machine-scoped client
 (`createNativeClient(..., machineId)`) reads another PC's tasks, and its delegate and cancel are refused
 (`delegation_remote_unsupported`), also when another PC passes them on. Right before a task is recorded or cancelled
 the host checks the caller's access again (a device revoked or made watch only meanwhile changes nothing:

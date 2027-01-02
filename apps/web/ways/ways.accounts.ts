@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { UsageAccount } from "../../../packages/wire/usage.ts";
@@ -7,7 +8,8 @@ import { gone, see, until, type Ways } from "./ways.ts";
 
 const DESKTOP = { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 const account = (id: string, name: string, more: Partial<UsageAccount> = {}): UsageAccount => ({ id, key: `${id}:${name}`, account: `${name}@example.com`, plan: "max", problem: null, ...more });
-const card = (page: Page): Locator => page.getByRole("dialog", { name: "Settings", exact: true }).locator("section").filter({ has: page.getByRole("heading", { name: "Accounts", exact: true }) });
+/** The fold with the accounts and the hub. */
+const card = (page: Page): Locator => page.getByRole("dialog", { name: "Settings", exact: true }).locator("details").filter({ has: page.locator("[data-group=accounts]") }).first();
 /** A PC that shows what is left of these accounts. */
 function has(pc: ScriptedPc, ...providers: UsageAccount[]): void {
   pc.gone("question:q1");
@@ -25,6 +27,7 @@ function told(page: Page, meant: string): () => Promise<string> {
 
 export const ACCOUNT_WAYS: Ways = {
   "an account is taken off the list of the settings only once somebody said so, comes back, and is signed in to again": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     has(pc, account("claude", "work"), account("codex", "home", { problem: "expired" }), account("claude", "cliproxy:7", { account: "lent@example.com" }));
     await open("/settings/usage");
     const list = card(page), sure = page.getByRole("alertdialog", { name: "Remove Claude · work@example.com?" }), button = (name: string): Locator => list.getByRole("button", { name, exact: true });
@@ -55,10 +58,11 @@ export const ACCOUNT_WAYS: Ways = {
     pc.watch = true;
     await open("/settings/usage");
     await see(list.getByText("home@example.com"));
-    equal(await list.getByRole("button").count(), 0);
+    equal(await list.locator("[data-group=accounts]").getByRole("button").count(), 0);
   } },
 
   "another account is added in the settings to its end, one that is left is ended once, and the code stays nowhere": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     has(pc);
     const secret = "never-kept-9f3a#state", all = told(page, "/api/usage/login/code");
     await open("/settings/usage");
@@ -94,6 +98,7 @@ export const ACCOUNT_WAYS: Ways = {
   } },
 
   "neither an account nor a hub is removed that took the place of the one somebody said yes to": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     const more = ["a", "b", "c", "d", "e", "f", "g", "h"].map((name) => account("claude", name));
     has(pc, account("codex", "home", { key: "codex@0123456789ab", whose: "one" }), ...more);
     pc.hub = { configured: true, url: "http://a.local:8317", ok: true, problem: null };
@@ -120,6 +125,7 @@ export const ACCOUNT_WAYS: Ways = {
   } },
 
   "an older Ovis of the PC is asked to take an account off as it knows it, and where it cannot is said to need an update": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.accountsOld = true;
     has(pc, account("claude", "work"), account("codex", "home", { key: "codex@0123456789ab", whose: "one" }));
     await open("/settings/usage");
@@ -136,6 +142,7 @@ export const ACCOUNT_WAYS: Ways = {
   } },
 
   "a new key of the hub whose answer was lost is not taken for saved, on the page and in the search, and is asked for again": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     has(pc);
     pc.hub = { configured: true, url: "http://hub.local:8317", ok: true, problem: null };
     pc.hubKey = "old";
@@ -163,9 +170,9 @@ export const ACCOUNT_WAYS: Ways = {
     await search.fill("");
     await see(card(page).getByRole("alert").getByText(unknown));
     // nor is it forgotten while somebody looks at other settings
-    await page.getByRole("link", { name: "Models", exact: true }).click();
+    await page.getByRole("link", { name: "Terminal", exact: true }).click();
     await gone(card(page));
-    await page.getByRole("link", { name: "Usage", exact: true }).click();
+    await page.getByRole("link", { name: "Agents", exact: true }).click();
     await see(card(page).getByRole("alert").getByText(unknown));
     await card(page).getByRole("button", { name: "Hub: Edit" }).click();
     await key.fill("new");
@@ -176,6 +183,7 @@ export const ACCOUNT_WAYS: Ways = {
   } },
 
   "accounts and a hub that could not be read say so, and are read again for whoever asks": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     has(pc, account("claude", "work"));
     pc.accountsUnread = true;
     await open("/settings/usage");
@@ -190,6 +198,7 @@ export const ACCOUNT_WAYS: Ways = {
   } },
 
   "a hub is connected with its key, changed without it and removed, and the key stays nowhere on the page": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     has(pc);
     const secret = "never-kept-51c7", all = told(page, "/api/cliproxy"), list = card(page), form = page.getByRole("dialog", { name: "Connect a hub" }), url = form.getByRole("textbox", { name: "Hub URL" }), key = form.getByLabel("Management key", { exact: true }), go = form.getByRole("button", { name: "Connect" });
     await open("/settings/usage");
@@ -221,6 +230,7 @@ export const ACCOUNT_WAYS: Ways = {
   } },
 
   "an account is signed in to through the hub in a tab of its own, one that is left is ended there, and the address with its code stays nowhere": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     has(pc, account("claude", "work"));
     const context = page.context(), secret = "never-kept-77d1", all = told(page, "/api/cliproxy/callback"), adds = page.getByRole("dialog", { name: "Add account" }), start = adds.getByRole("button", { name: "Start sign-in" });
     await context.route("https://hub.example/**", (route) => route.fulfill({ contentType: "text/html", body: "Who are you?" }));
@@ -277,6 +287,7 @@ export const ACCOUNT_WAYS: Ways = {
   } },
 
   "the accounts of a service have the order that somebody gives them, and one that is hidden from the usage says so and is shown again": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     has(pc, account("claude", "work"), account("claude", "home"), account("codex", "one"));
     // as the earlier screens left it
     pc.preferences = { showUsage: true, usageOrder: ["claude:home", "claude:work", "claude:gone"], usageHidden: ["claude:home"] };

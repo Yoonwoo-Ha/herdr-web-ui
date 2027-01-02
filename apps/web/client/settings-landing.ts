@@ -10,7 +10,8 @@ export function landAt(box: HTMLElement, at: number | string, over: () => void):
     const isFirst = !section;
     if (!section?.isConnected) section = typeof at === "string" ? box.querySelector<HTMLElement>(`[data-group="${CSS.escape(at)}"]`) : box.querySelectorAll("section")[at];
     if (!section) return;
-    section.closest("details")?.setAttribute("open", ""); section.scrollIntoView({ block: "start" });
+    for (let fold = section.closest("details"); fold; fold = fold.parentElement!.closest("details")) fold.open = true;
+    section.scrollIntoView({ block: "start" });
     if (!isFirst) return;
     over();
     // the link that led here is gone, for which the dialog takes the keyboard itself in the next frame

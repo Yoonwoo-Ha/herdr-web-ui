@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, equal, match, notEqual, ok } from "node:assert/strict";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
@@ -3000,6 +3001,7 @@ export const TERMINAL_WAYS: Ways = {
   } },
 
   "what another window chooses for a terminal counts in one that is open, and what somebody said of this one stays": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     const terminal = pc.terminal("pay"), leaves = (is: boolean): Promise<void> => page.evaluate(`document.hasFocus = () => ${!is}; dispatchEvent(new Event("${is ? "blur" : "focus"}"))`);
     terminal.print("$ here");
     await open(TERMINAL);
@@ -3013,6 +3015,7 @@ export const TERMINAL_WAYS: Ways = {
       // the window with the terminal has heard of it
       await page.evaluate("new Promise((done) => setTimeout(done, 200))");
     };
+    await unfolded(other);
     await other.goto(new URL("/settings/terminal", page.url()).href);
     // a terminal has this window's size for everybody only as long as it is to fit
     await choose("Original width");

@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import { projectNextSettings } from "../../../packages/wire/preferences.ts";
@@ -678,6 +679,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
   } },
 
   "settings devices and github on a phone fit 390px without sideways scrolling": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.dev.accountId = "acc_1234567890abcdef";
     pc.dev.accountProvider = "github";
@@ -686,12 +688,12 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
 
     await open("/settings");
     await see(page.getByRole("heading", { name: "Settings", level: 1 }));
-    await see(page.getByText("Connections"));
+    await see(page.getByRole("link", { name: "GitHub" }));
     for (const label of ["PCs & devices", "GitHub"]) {
       await page.getByRole("link", { name: label }).tap();
       await see(page.getByRole("heading", { name: label, level: 1 }));
       if (label === "PCs & devices") {
-        await page.locator("summary", { hasText: "More" }).tap();
+        await see(page.locator("details[open] > summary", { hasText: "More" }));
         equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
         await page.getByRole("button", { name: "Connect", exact: true }).tap();
         await see(page.getByRole("dialog", { name: "Connect", exact: true }));
@@ -1185,9 +1187,10 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
   } },
 
   "whoever says yes to a question of the settings has the keyboard again where they asked": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     await open("/settings/permissions");
-    const asks = page.getByRole("button", { name: /^Skip confirmations for every agent/ }), question = page.getByRole("alertdialog");
+    const asks = page.getByRole("switch", { name: "Skip every permission" }), question = page.getByRole("alertdialog");
     for (const answer of ["Cancel", "Apply"]) {
       await asks.focus();
       await page.keyboard.press("Enter");
@@ -1209,6 +1212,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
   } },
 
   "the settings name the PCs whose usage could not be read, and count what was changed of the devices": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pcs.get("mini")!.off = true;
     await open("/settings/usage");
@@ -1216,8 +1220,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await see(page.getByText("Offline or unavailable: 맥미니"));
     await page.getByRole("link", { name: "PCs & devices" }).click();
     const fold = page.locator("summary", { hasText: "More" });
-    await see(fold.getByText("Action log"));
-    await fold.click();
+    await see(fold);
     equal(await fold.innerText(), "More");
     await page.getByRole("switch", { name: "Keep screen on" }).click();
     await see(fold.getByText("1 changed"));
@@ -1355,7 +1358,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     deepEqual(pc.alertsTried, []);
     await again.click();
     await see(page.getByText("Alerts are on."));
-    const turn = page.getByRole("switch", { name: "Alerts on this device" });
+    const turn = page.getByRole("switch", { name: "Get alerts" });
     equal(await turn.isChecked(), true);
     await turn.click();
     await until(async () => !await turn.isChecked() && await turn.isEnabled());

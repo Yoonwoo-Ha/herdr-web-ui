@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Change, Pane, Pc, Tab, Workspace } from "../../../packages/wire/v1.ts";
@@ -1315,6 +1316,7 @@ export const MENU_WAYS: Ways = {
   } },
 
   "a list that is folded away comes over the pane as the mouse rests on its button, where somebody chose that, and goes with it": { size: { width: 1280, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     await page.addInitScript(() => { localStorage.setItem("ovis:next-list-folded", "1"); });
     await open("/pane/pay/terminal");
@@ -1325,7 +1327,6 @@ export const MENU_WAYS: Ways = {
     await onButton();
     await stays(0);
     await open("/settings/appearance");
-    await page.getByRole("dialog", { name: "Settings", exact: true }).locator("summary").filter({ hasText: "More" }).first().click();
     await page.getByRole("switch", { name: "Show the sidebar on hover" }).click();
     await until(() => page.evaluate(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").sidebarPeek === true));
     await open("/pane/pay/terminal");

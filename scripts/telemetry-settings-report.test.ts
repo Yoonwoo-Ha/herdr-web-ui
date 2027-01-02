@@ -98,6 +98,8 @@ describe("what became of every setting", () => {
     expect(uses.find((line) => line["setting"] === "composerBtw")).toEqual({ setting: "composerBtw", counter: "chat_side_earlier", narrow_could: 2, narrow_used: 1, wide_could: 0, wide_used: "not known" });
     expect(uses.find((line) => line["setting"] === "showUsage")).toMatchObject({ narrow_could: 2, narrow_used: 1 });
     expect(uses.find((line) => line["setting"] === "showThinking")).toMatchObject({ narrow_could: 2, narrow_used: 0 });
+    // its row in the settings is counted since list 3, which neither of them has
+    expect(uses.find((line) => line["counter"] === "preference_thinking")).toMatchObject({ setting: "showThinking", narrow_could: 0, narrow_used: "not known" });
   });
 
   it("leaves out pre-restoration installs from both the setting and its use", () => {

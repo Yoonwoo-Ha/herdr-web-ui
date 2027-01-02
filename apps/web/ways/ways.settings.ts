@@ -1,3 +1,4 @@
+import { unfolded } from "./unfolded.ts";
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import { LIST } from "../../../packages/wire/counted.ts";
@@ -71,6 +72,7 @@ const NEVER_LATE = `{ const had = setTimeout; globalThis.neverLate = 0; globalTh
 
 export const SETTINGS_WAYS: Ways = {
   "restored settings apply Chat Markdown, remember all the themes and report choices without font names": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     tells(pc, { theme: "dark", darkTheme: "gruvbox", lightTheme: "gruvbox-light", markdownStyle: "colorful" });
     await page.addInitScript(telling);
     await page.addInitScript(() => {
@@ -92,10 +94,10 @@ export const SETTINGS_WAYS: Ways = {
     }
     equal(colors.size, 4);
     await radio(page, "Chat Markdown", "Tinted").click();
-    await sheet(page).getByRole("button", { name: "Dark theme · All themes" }).click();
-    equal(await group.getByRole("radio").count(), 14);
-    await group.getByRole("radio", { name: "Kanagawa", exact: true }).click();
-    await until(() => pc.preferences["markdownStyle"] === "tinted" && pc.preferences["lightTheme"] === "kanagawa-lotus");
+    // one from before has a card of its own while it is used
+    equal(await group.getByRole("radio").count(), 6);
+    await group.getByRole("radio", { name: "Solarized", exact: true }).click();
+    await until(() => pc.preferences["markdownStyle"] === "tinted" && pc.preferences["lightTheme"] === "solarized-light");
     await sheet(page).getByRole("button", { name: "Chat font · Browse" }).click();
     await sheet(page).getByRole("searchbox", { name: "Search fonts" }).fill("Private");
     await sheet(page).getByRole("button", { name: "Private Family" }).click();
@@ -104,18 +106,18 @@ export const SETTINGS_WAYS: Ways = {
     for (const key of ["preference_markdown", "preference_dark_theme", "settings_font_browse", "settings_font_pick"]) ok(usedAt(pc).includes(key), key);
     ok(!JSON.stringify(pc.told).includes("Private"));
     await open("/pane/pay/chat");
-    await see(page.locator('html[data-markdown-style="tinted"][data-palette="kanagawa"]'));
+    await see(page.locator('html[data-markdown-style="tinted"][data-palette="solarized"]'));
     equal(await page.evaluate(() => localStorage.getItem("ovis:markdown-style")), '"tinted"');
   } },
 
   "restored settings keep the sidebar and tabs in sync and let a workspace come out of the background": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     tells(pc, { sidebarRows: "one" });
     pc.put({ ...pc.entities.get("workspace:refund") as Workspace, background: true });
     pc.change("refund", { parent: "retry" });
     await open("/settings/appearance");
     await radio(page, "Sidebar rows", "Two lines").click();
     await sheet(page).getByRole("switch", { name: "Name tabs from the first message" }).click();
-    await sheet(page).locator("summary").filter({ hasText: "More settings" }).click();
     await radio(page, "Agent logos", "Mono").click();
     await radio(page, "Working indicator", "Minimal").click();
     for (const name of ["Background workspaces apart", "Fold helpers under their agent"]) await sheet(page).getByRole("switch", { name }).click();
@@ -138,6 +140,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "restored settings hold a follow-up for an explicit send without losing it after work ends": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     tells(pc, {});
     await page.addInitScript(telling);
     await open("/settings/chat");
@@ -185,6 +188,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "restored settings change the grouping of steps and the destination of links in the chat": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.change("pay", { status: "done" });
     pc.chats.set("pay", talk({ type: "user", text: "Check" }, { type: "text", text: "Looking now." },
@@ -229,7 +233,49 @@ export const SETTINGS_WAYS: Ways = {
     ok(pc.told.some(({ settings }) => settings?.changed["chatKeyRow"] === null));
   } },
 
-  "the settings have their rows in one order, and few of them in a fold": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
+  "the rows of the appearance, the terminal and the alerts are counted as they are seen, also those of the fold, and as they are changed": { ...DESKTOP, async walk({ page, pc, open }) {
+    tells(pc, {});
+    await page.addInitScript(telling);
+    await open("/settings/appearance");
+    const seen = (): Set<string> => new Set(pc.told.flatMap(({ shown }) => shown ?? [])), fold = sheet(page).locator("summary", { hasText: "More settings" });
+    await see(fold);
+    await radio(page, "Show thinking", "Folded").click();
+    await until(() => pc.preferences["showThinking"] === true);
+    await leaves(page, pc);
+    for (const row of ["preference_theme", "preference_language", "preference_terminal_size", "preference_thinking"]) ok(seen().has(row), row);
+    // what nobody unfolded nobody saw
+    for (const row of ["preference_density", "preference_wrap_lines"]) ok(!seen().has(row), row);
+    equal(usedAt(pc).filter((name) => name === "preference_thinking").length, 1);
+    ok(!usedAt(pc).includes("preference_language"));
+    await open("/settings/appearance");
+    await fold.click();
+    await sheet(page).locator("details details > summary").filter({ hasText: "Files" }).click();
+    await sheet(page).getByRole("switch", { name: "Wrap long lines" }).click();
+    await leaves(page, pc);
+    ok(seen().has("preference_wrap_lines") && usedAt(pc).includes("preference_wrap_lines"));
+    await open("/settings/terminal");
+    await see(fold);
+    await leaves(page, pc);
+    ok(seen().has("preference_input_mode") && seen().has("preference_bar_layout") && !seen().has("preference_wheel_speed"));
+    await fold.click();
+    await sheet(page).getByRole("switch", { name: "Clipboard from a pane" }).click();
+    await leaves(page, pc);
+    ok(seen().has("preference_wheel_speed") && usedAt(pc).includes("preference_clipboard"));
+    // no push comes to this browser, and the open page tells of them: what of is asked for as long as it may
+    await open("/settings/alerts");
+    const alerts = sheet(page).getByRole("switch", { name: "Get alerts" }), kind = sheet(page).getByRole("switch", { name: "Stops on an error" });
+    await see(kind);
+    await alerts.click();
+    await gone(kind);
+    await alerts.click();
+    await see(kind);
+    await fold.click();
+    await radio(page, "Turns that count as finished", "Every turn").click();
+    await leaves(page, pc);
+    ok(seen().has("preference_alert_error") && seen().has("preference_alert_sound") && usedAt(pc).includes("preference_alert_done"));
+  } },
+
+  "the settings have their rows in one order, and most of them in a fold": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     // of a PC on herdr-core there is one row more
     pcs.get("mini")!.put({ ...pcs.get("mini")!.entities.get("pc") as Pc, runtime: "herdr" });
@@ -237,7 +283,7 @@ export const SETTINGS_WAYS: Ways = {
     for (const each of PAGES) {
       await open(`/settings/${each}`);
       await see(sheet(page).locator("[data-row]").first());
-      if (each === "alerts") await see(sheet(page).getByRole("switch", { name: "호스트해치" }));
+      if (each === "alerts") await until(async () => await sheet(page).locator("[data-group=alert-pcs] [data-row]").count() === 3);
       if (each === "terminal") await gone(sheet(page).getByRole("switch", { name: "Show pictures in the terminal" }));
       const rows = await sheet(page).locator("[data-row]").evaluateAll((all) => all.map((row) => ({ fold: row.closest("details") !== null, label: row.querySelector(":scope > div:first-child > span > span:not([aria-hidden])")?.firstChild?.textContent?.trim() ?? "" })));
       // a picture under a row, or a line of buttons, is no row of its own
@@ -247,6 +293,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "agents go on by themselves after a usage limit only once somebody turns that on, for all devices": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     await open("/settings/usage");
     const goes = sheet(page).getByRole("switch", { name: "Go on after a usage limit" });
     // what it does stands there before anybody turns it on
@@ -267,6 +314,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "worktrees are named after their conversation until somebody turns that off, for all devices": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     await open("/settings/appearance");
     const named = sheet(page).getByRole("switch", { name: "Name worktrees after their conversation" });
     equal(await named.getAttribute("aria-checked"), "true");
@@ -279,6 +327,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "the settings list the quick replies that the chat sends, also where nobody wrote one": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     // five in English that nobody chose stand in every record of today's client
     await page.addInitScript(`localStorage.setItem("ovis:settings", JSON.stringify({ language: "ko" }))`);
@@ -305,9 +354,10 @@ export const SETTINGS_WAYS: Ways = {
     await see(fold);
     equal(await fold.innerText(), "More settings");
     await fold.click();
+    await sheet(page).locator("details details > summary", { hasText: "Sidebar" }).click();
     await sheet(page).getByRole("combobox", { name: "Status indicators" }).click();
     await page.getByRole("option", { name: "Dots", exact: true }).click();
-    await see(fold.getByText("1 changed"));
+    await see(fold.first().getByText("1 changed"));
     await sheet(page).getByRole("button", { name: "Restore defaults: Status indicators" }).click();
     await gone(fold.getByText("1 changed"));
   } },
@@ -316,16 +366,17 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     await open("/settings/alerts");
     const search = sheet(page).getByRole("searchbox", { name: "Search settings" });
-    await search.fill("tokyo");
-    await see(results(page).getByRole("radio", { name: "Tokyo Night", exact: true }));
+    await search.fill("catppuccin");
+    await see(results(page).getByRole("radio", { name: "Catppuccin", exact: true }));
     await search.fill("one-tap");
     await results(page).getByRole("switch", { name: "Show above the message box" }).click();
     await see(results(page).getByRole("textbox", { name: "Quick reply 1", exact: true }));
-    await results(page).getByRole("link", { name: "Open Chat" }).press("Enter");
-    await see(sheet(page).getByRole("heading", { name: "Chat", level: 1 }));
-    await until(() => page.evaluate(() => document.activeElement!.matches("section") && document.activeElement!.querySelector("h2")!.textContent === "Quick replies"));
+    await results(page).getByRole("link", { name: "Open Appearance" }).press("Enter");
+    await see(sheet(page).getByRole("heading", { name: "Appearance", level: 1 }));
+    // its fold and the one around that are open
+    await until(() => page.evaluate(() => document.activeElement!.getAttribute("data-group") === "composer"));
     await page.keyboard.press("Tab");
-    ok(await page.evaluate(() => document.activeElement!.closest("section")?.querySelector("h2")?.textContent === "Quick replies"));
+    ok(await page.evaluate(() => document.activeElement!.closest("section")?.getAttribute("data-group") === "composer"));
   } },
 
   "nothing that somebody does is told once the counts are off, in the page that is open and after it was loaded again": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -395,7 +446,7 @@ export const SETTINGS_WAYS: Ways = {
     await open("/settings/chat");
     await see(sheet(page));
     await sheet(page).getByRole("searchbox").pressSequentially("a secret wish");
-    deepEqual(await leaves(page, pc), ["page_chat", "settings_search"]);
+    deepEqual(await leaves(page, pc), ["page_appearance", "settings_search"]);
     ok(shown().has("settings_search") && shown().has("tab_new"), "what stood there was not told");
     equal(new Set(settingsTold().map(({ device }) => device)).size, 1);
     ok(!/secret/i.test(JSON.stringify(pc.told)), "what somebody wrote was told");
@@ -466,13 +517,13 @@ export const SETTINGS_WAYS: Ways = {
     await open("/settings/alerts");
     const search = sheet(page).getByRole("searchbox", { name: "Search settings" });
     await search.click();
-    await page.keyboard.type("tkyo");
-    equal(await search.inputValue(), "tkyo");
+    await page.keyboard.type("slarized");
+    equal(await search.inputValue(), "slarized");
     await page.keyboard.press("Home");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.type("o");
-    deepEqual(await search.evaluate((one: HTMLInputElement) => [one.value, one.selectionStart]), ["tokyo", 2]);
-    await see(results(page).getByRole("radio", { name: "Tokyo Night", exact: true }));
+    deepEqual(await search.evaluate((one: HTMLInputElement) => [one.value, one.selectionStart]), ["solarized", 2]);
+    await see(results(page).getByRole("radio", { name: "Solarized", exact: true }));
     await search.fill("");
     await gone(results(page));
     // a syllable that an input method still makes goes on as well; only Chromium lets a test make one
@@ -491,29 +542,27 @@ export const SETTINGS_WAYS: Ways = {
     pc.catalog = { platform: "linux", agents: [agent("claude", "Claude Code"), agent("codex", "Codex")] };
     pc.integrations = { integrations: [{ target: "codex", label: "codex", command: "codex", available: true, state: "outdated" }] };
     await open("/settings/alerts");
-    const search = sheet(page).getByRole("searchbox", { name: "Search settings" }), claude = results(page).getByText("/usr/local/bin/claude"), codex = results(page).getByText("/usr/local/bin/codex");
-    await search.fill("executable");
-    await see(claude);
-    await see(codex);
+    const search = sheet(page).getByRole("searchbox", { name: "Search settings" }), of = (name: string) => results(page).getByRole("combobox", { name: `${name} · Permissions` });
+    await search.fill("permissions");
+    await see(of("Claude Code"));
+    await see(of("Codex"));
     await search.fill("codex session resume");
     await see(results(page).getByText("herdr integration install codex"));
-    await gone(claude);
-    // by its name alone it stands there as in the list, and opens
+    await gone(of("Claude Code"));
+    // by its name alone it stands there as in the list
     await search.fill("codex");
-    const line = results(page).getByRole("button", { name: /^Codex/ });
-    await see(line);
-    await gone(codex);
-    await line.click();
-    await see(codex);
+    await see(of("Codex"));
+    await gone(of("Claude Code"));
   } },
 
   "an agent is installed from the settings, and its terminal can be watched meanwhile": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     const has = (...there: string[]): void => { pc.catalog = catalogOf(there); };
     has("claude");
     await open("/settings/agents");
     const press = (name: string) => sheet(page).getByRole("button", { name, exact: true }), others = (count: number) => sheet(page).getByText(`Install another agent (${count})`, { exact: true });
-    await others(2).click();
+    await see(others(2));
     pc.installRefusal = { code: "platform_unsupported", message: "Ovis has no install commands for this operating system" };
     await press("Install Codex").click();
     await see(sheet(page).getByRole("alert").getByText("Codex did not install. Ovis has no install commands for this operating system"));
@@ -530,7 +579,7 @@ export const SETTINGS_WAYS: Ways = {
     await gone(sheet(page));
     // it runs on while the settings are closed, and they know of it as they come back
     await page.goBack();
-    await others(2).click();
+    await see(others(2));
     await see(press("Installing Codex… Open terminal"));
     await press("Installing Codex… Open terminal").focus();
     has("claude", "codex");
@@ -538,8 +587,7 @@ export const SETTINGS_WAYS: Ways = {
     await see(others(1));
     // the tile is gone, and the keyboard with it unless it is put somewhere
     ok(await press("Check again").evaluate((one) => one === document.activeElement));
-    await sheet(page).getByRole("button", { name: /^Codex/ }).click();
-    await see(sheet(page).getByText("/usr/local/bin/codex"));
+    await see(sheet(page).getByRole("combobox", { name: "Codex · Permissions" }));
     equal(pc.installs.length, 2);
   } },
 
@@ -551,10 +599,10 @@ export const SETTINGS_WAYS: Ways = {
     await see(press("Install Codex"));
     await see(sheet(page).getByText("Install an agent (3)", { exact: true }));
     // above what is no agent
-    ok((await press("Install Codex").boundingBox())!.y < (await sheet(page).getByText("Agent skills", { exact: true }).boundingBox())!.y);
+    ok((await press("Install Codex").boundingBox())!.y < (await sheet(page).locator("summary", { hasText: "More settings" }).boundingBox())!.y);
     pc.catalog = catalogOf(["claude"]);
     await press("Check again").click();
-    await see(sheet(page).getByRole("button", { name: /^Claude/ }));
+    await see(sheet(page).getByRole("combobox", { name: /^Claude.* · Permissions$/ }));
     ok(await press("Install Codex").isVisible());
     // whoever comes back finds it folded, as with any agent there
     await open("/settings/agents");
@@ -565,7 +613,7 @@ export const SETTINGS_WAYS: Ways = {
   "a page of the settings that only waits for its PC does not say that this cannot be reached": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.silent = true;
-    for (const name of ["agents", "permissions", "models", "browser", "runtime", "experimental", "github", "devices"]) {
+    for (const name of ["agents", "browser", "runtime", "experimental", "github", "devices"]) {
       await open(`/settings/${name}`);
       const said = sheet(page).getByRole("status").filter({ hasText: /Connecting|Cannot reach|offline/ }).first();
       await see(said);
@@ -581,13 +629,14 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "an install that may have begun is looked for before it is tried again, on another PC as well": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     const mini = pcs.get("mini")!;
     mini.catalog = catalogOf(["claude"]);
     await open("/settings/agents");
-    await sheet(page).getByRole("group", { name: "PC", exact: true }).getByRole("button", { name: /^맥미니/ }).click();
-    const press = (name: string) => sheet(page).getByRole("button", { name, exact: true }), unsure = (why: string) => sheet(page).getByRole("alert").getByText(`It is not certain whether Codex is installed. ${why}`);
-    await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
+    const there = sheet(page).locator("[data-group=other-pcs]");
+    await there.getByRole("group", { name: "PC", exact: true }).getByRole("button", { name: /^맥미니/ }).click();
+    const press = (name: string) => there.getByRole("button", { name, exact: true }), unsure = (why: string) => there.getByRole("alert").getByText(`It is not certain whether Codex is installed. ${why}`);
     // it was begun there, and only the answer is lost
     mini.installsLost = 1;
     await press("Install Codex").click();
@@ -608,17 +657,15 @@ export const SETTINGS_WAYS: Ways = {
     mini.installRefusal = null;
     mini.catalog = catalogOf(["claude", "codex"], ["pi"]);
     answer();
-    await see(sheet(page).getByRole("button", { name: /^Codex/ }));
-    await gone(sheet(page).getByRole("alert"));
+    await see(there.locator("[data-row]").filter({ hasText: "Codex" }));
+    await gone(there.getByRole("alert"));
     equal(mini.installs.length, 2);
-    // one that is there and does not start is said to be so, and can be installed anew
-    await sheet(page).getByRole("button", { name: /^pi It is on this PC, but it does not start\./ }).click();
-    await press("Try installing pi again").click();
+    // one that is there and does not start can be installed anew
+    await press("Install pi").or(press("Try installing pi again")).click();
     await see(press("Installing pi… Open terminal"));
     equal(mini.installs.at(-1), "pi");
     mini.catalog = catalogOf(["claude", "codex", "pi"]);
     await gone(press("Installing pi… Open terminal"));
-    await gone(sheet(page).getByText("It is on this PC, but it does not start."));
   } },
 
   "an installer that ended without the agent leaves its terminal and a retry button (#8730, #8979)": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -1043,6 +1090,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "a theme file is brought along, drawn at once, chosen among the cards and taken away again, and a wrong one says why": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     pc.preferences = { theme: "dark", darkTheme: "codex" };
     pc.put({ ...(pc.entities.get("pc") as Pc), settings: { theme: "dark", darkTheme: "codex" } });
@@ -1074,12 +1122,12 @@ export const SETTINGS_WAYS: Ways = {
     await drawn("codex");
     await until(() => custom().dark === null);
     equal(custom().light, light);
-    await strip("Dark").getByRole("radio", { name: "Codex" }).press("Home");
+    await strip("Dark").getByRole("radio", { name: "Codex" }).press("End");
     await drawn("own-dark");
     await until(() => custom().dark === dark);
     equal(await strip("Light").count(), 0);
     await radio(page, "Theme", "System").click();
-    equal(await card("Light").getAttribute("aria-checked"), "true");
+    equal(await sheet(page).getByRole("radio", { name: "Night shop" }).getAttribute("aria-checked"), "true");
     await list.getByRole("button", { name: "Remove theme Night shop" }).click();
     await gone(list);
     await drawn("codex");
@@ -1088,6 +1136,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "a theme that another device brought is drawn on one that has only these screens, and says so where the PC did not take one": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     const theirs = { id: "0a1b2c3d", name: "Theirs", dark: Object.fromEntries(Array.from("0123456789ABCDEF", (digit) => [`base0${digit}`, digit === "0" ? "#101418" : "#c0c8d0"])) };
     pc.preferences = { theme: "dark", customThemes: { themes: [theirs], dark: theirs.id, light: null } };
@@ -1205,6 +1254,7 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "a theme comes from the example of its guide and from a scheme in YAML, and one that is mended takes the place it had": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     tells(pc, { theme: "dark", darkTheme: "codex", lightTheme: "codex" });
     await open("/settings/appearance");
     const bring = (name: string, text: string): Promise<void> => sheet(page).locator("input[type=file]").setInputFiles({ name, mimeType: "", buffer: Buffer.from(text) }), list = sheet(page).getByRole("list", { name: "Imported themes" });
@@ -1342,20 +1392,25 @@ export const SETTINGS_WAYS: Ways = {
   } },
 
   "a dark theme brings its light twin along, unless somebody chose the light one": { ...DESKTOP, async walk({ page, pc, open }) {
+    await unfolded(page);
     pc.gone("question:q1");
     tells(pc, { theme: "dark", darkTheme: "codex", lightTheme: "codex" });
     await open("/settings/appearance");
     const choose = (name: string): Promise<void> => sheet(page).getByRole("radio", { name, exact: true }).click(), has = (dark: string, light: string): Promise<void> => until(() => pc.preferences["darkTheme"] === dark && pc.preferences["lightTheme"] === light);
-    await choose("Tokyo Night");
-    await has("tokyo-night", "tokyo-night-day");
+    await choose("Solarized");
+    await has("solarized", "solarized-light");
     await choose("Catppuccin");
     await has("catppuccin", "catppuccin-latte");
     await radio(page, "Theme", "Light").click();
     await choose("Charcoal");
     await has("catppuccin", "charcoal");
     await radio(page, "Theme", "Dark").click();
-    await choose("Tokyo Night");
-    await has("tokyo-night", "charcoal");
+    await choose("Solarized");
+    await has("solarized", "charcoal");
+    // with the device's own mode a press is for both
+    await radio(page, "Theme", "System").click();
+    await choose("Amber");
+    await has("amber", "amber");
   } },
 
   "who opens the settings by their address has them first, and then what lies under them": { ...DESKTOP, async walk({ page, pc, open }) {

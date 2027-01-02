@@ -54,18 +54,32 @@ export function shell(terminal: ScriptedTerminal): ScriptedTerminal {
   return terminal;
 }
 
-const codex = { id: "codex", name: "Codex" }, claude = { id: "claude", name: "Claude Code" }, pi = { id: "pi", name: "Pi" };
+const codex = { id: "codex", name: "Codex" }, claude = { id: "claude", name: "Claude Code" }, pi = { id: "pi", name: "Pi" }, agy = { id: "agy", name: "Antigravity" };
 const now = Date.now();
 function computer(name: string, panes: [string, Pane["agent"], Pane["status"], number, string, string][]): ScriptedPc {
   const pc = new ScriptedPc();
   pc.put(
-    { kind: "pc", name, runtime: "herdr-core", version: "0.9.3", run: "demo", problem: null, workspaces: ["market"], pins: [],
+    { kind: "pc", name, runtime: "herdr-core", version: "0.9.3", run: "demo", usage: true, settings: { showUsage: true }, problem: null, workspaces: ["market"], pins: [],
       ...name === "Studio" && { others: [{ id: "mini", name: "Mini", way: "address" }] } },
     { kind: "workspace", id: "market", name: "market", branch, folder, repo: { id: folder + "/.git", linked: false },
       panes: panes.map(([id]) => id), tabs: panes.map(([id]) => id + "-tab") },
   );
   pc.load = { ...pc.load, cores: 8, memory: { used: 6 * 2 ** 30, size: 16 * 2 ** 30 }, disks: [{ path: "/", used: 84 * 2 ** 30, size: 256 * 2 ** 30 }] };
-  pc.agents = [codex, claude, pi];
+  pc.agents = [codex, claude, agy, pi];
+  // as their programs listed them in January 2027
+  const levels = ["low", "medium", "high", "xhigh", "max"].map((id) => ({ id, label: id })), offers: readonly (readonly [agent: string, ...models: (readonly [id: string, label: string])[]])[] = [
+    ["claude", ["opus", "Opus 5.6"], ["claude-fable-5-2[1m]", "Fable 5.2"], ["sonnet", "Sonnet 5.6"], ["haiku", "Haiku 5.5"]],
+    ["codex", ["gpt-6.3-astra", "GPT-6.3-Astra"], ["gpt-6.2-sol", "GPT-6.2-Sol"], ["gpt-6.1-terra", "GPT-6.1 Terra"], ["gpt-6-luna", "GPT-6-Luna"]],
+    ["agy", ["gemini-4-neon-high", "Gemini Neon (High)"], ["gemini-4-neon-medium", "Gemini Neon (Medium)"], ["gemini-4-carbon-medium", "Gemini Carbon (Medium)"]],
+    ["pi", ["openai/gpt-6.3-astra", "GPT-6.3-Astra"], ["anthropic/claude-opus-5-6", "Opus 5.6"]],
+  ];
+  for (const [agent, ...models] of offers) pc.agentModels.set(agent, { models: models.map(([id, label]) => ({ id, label, ...agent !== "pi" && { efforts: levels } })), efforts: [] });
+  // two plans, so that there is something to look at where the limits are
+  const plans = [["claude", "Max", .38, .71], ["codex", "Pro", .12, .45]] as const;
+  pc.preferences["showUsage"] = true;
+  pc.usage = { providers: plans.map(([id, plan]) => ({ id, key: `${id}:demo`, account: "you@example.com", plan, problem: null })), removed: [] };
+  if (name === "Studio") for (const [place, [agent, plan, session, week]] of plans.entries()) pc.put({ kind: "limit", id: `${agent}|you@example.com|`, agent, account: "you@example.com", plan, place, read: Date.now(), extra: null, problem: null,
+    windows: [{ span: "session", of: null, used: session, resets: Date.now() + 2 * 3_600_000 }, { span: "week", of: null, used: week, resets: Date.now() + 60 * 3_600_000 }] });
   pc.telemetryEnabled = false;
   pc.countsBlocked = true;
   pc.files.set(folder + "/order.ts", code);

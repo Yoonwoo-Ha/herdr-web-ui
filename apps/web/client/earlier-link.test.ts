@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { arrival } from "./earlier-link.ts";
+import { arrival, groupNow } from "./earlier-link.ts";
 
 const shows = (address: string): string => arrival(new URL(address, "https://pc.example").search);
 
@@ -38,9 +38,11 @@ it("leads to the group of the settings that a link names, also where it has anot
   expect([
     "chat&section=quick-replies", "chat&section=composer-more", "environments&section=remote", "about&section=plan-limits", "usage&section=accounts-claude", "agents&section=agent-claude", "about&section=herdr-update", "chat&section=file-viewer-more", "terminal&section=terminal-more",
   ].map((page) => shows(`/?settings=${page}`))).toEqual([
-    "/settings/chat?at=quick-replies", "/settings/chat?at=composer", "/settings/devices?at=devices", "/settings/usage", "/settings/usage?at=accounts", "/settings/models", "/settings/about", "/settings/chat?at=file-viewer", "/settings/terminal",
+    "/settings/chat?at=composer", "/settings/chat?at=composer", "/settings/devices?at=devices", "/settings/usage", "/settings/usage?at=accounts", "/settings/models", "/settings/about", "/settings/chat?at=file-viewer", "/settings/terminal?at=terminal-more",
   ]);
-  expect(shows("/?pane=w1%3Ap2&settings=chat&section=quick-replies")).toBe("/pane/w1%3Ap2?ws=&settings=chat&at=quick-replies");
+  expect(shows("/?pane=w1%3Ap2&settings=chat&section=quick-replies")).toBe("/pane/w1%3Ap2?ws=&settings=chat&at=composer");
+  expect(shows("/?settings=appearance&section=typography-more")).toBe("/settings/chat?at=file-viewer");
+  expect(["quick-replies", "sidebar", "typography-more", "typography", "alert-pcs", "usage", "no-such"].map(groupNow)).toEqual(["composer", "sidebar-more", "file-viewer", "typography", "alert-pcs", "usage", "no-such"]);
   expect(shows("/?settings=appearance&section=alerts")).toBe("/settings/alerts");
 });
 

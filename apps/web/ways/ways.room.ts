@@ -98,19 +98,21 @@ async function lookThrough({ page, open }: Way): Promise<string[]> {
   await open("/settings");
   await see(page.locator(`${DIALOG} nav a[href*='/settings/']`));
   const paths = await page.locator(`${DIALOG} nav a[href*='/settings/']`).evaluateAll((all) => all.map((one) => new URL((one as HTMLAnchorElement).href).pathname));
-  ok(paths.length >= 12, `only ${paths.length} pages`);
+  ok(paths.length >= 10, `only ${paths.length} pages`);
   for (const path of [...paths, "/settings/key-bar"]) {
     await open(path);
     await until(async () => (await page.locator(DIALOG).filter({ visible: true }).last().innerText()).length > 60);
+    // what the PC has comes after the rest of its page
+    if (path.endsWith("/agents")) await until(async () => await page.locator(`${DIALOG} [data-group^=permissions] [data-row]`).count() > 0);
     await page.locator(`${DIALOG} details`).evaluateAll((all) => { for (const one of all) (one as HTMLDetailsElement).open = true; });
     await Bun.sleep(150);
     // a row that goes past the edge moves the page sideways under a finger
     const wide = await page.locator(DIALOG).filter({ visible: true }).last().evaluate((one) => [one.ownerDocument.documentElement, one, ...one.querySelectorAll(".overflow-y-auto")].filter((at) => at.scrollWidth > at.clientWidth + 1).map((at) => `sideways: ${at.tagName} ${at.className.toString().slice(0, 60)}`));
     // the name of a field stands over it: from the top they take turns
-    if (path.endsWith("/models")) wide.push(...await page.locator(DIALOG).filter({ visible: true }).last().evaluate((all) => {
+    if (path.endsWith("/agents")) wide.push(...await page.locator(DIALOG).filter({ visible: true }).last().evaluate((all) => {
       const tops = (row: Element, what: string): number[] => [...row.querySelectorAll<HTMLElement>(what)].filter((one) => one.getClientRects().length > 0).map((one) => one.getBoundingClientRect().top).sort((a, b) => a - b);
-      const rows = [...all.querySelectorAll("[data-row]")].map((row) => [tops(row, ".grid > span[aria-hidden]"), tops(row, ".grid button, .grid input:not([aria-hidden])")] as const).filter(([names]) => names.length > 0);
-      return [...rows.length > 0 ? [] : ["no names of fields"], ...rows.flatMap(([names, fields], n) => names.length === fields.length && names.every((top, i) => top < fields[i]! && (i === 0 || top > fields[i - 1]!)) ? [] : [`a name away from its field in row ${n}`])];
+      const rows = [...all.querySelectorAll("[data-group^=permissions] [data-row]")].map((row) => [tops(row, ".grid > span[aria-hidden]"), tops(row, ".grid > span:not(:first-child) button")] as const).filter(([names]) => names.length > 0);
+      return [...rows.length > 0 ? [] : ["no names of fields"], ...rows.flatMap(([names, fields], n) => names.length === fields.length && names.every((top, i) => top < fields[i]! && (i === 0 || top > fields[i - 1]!)) ? [] : [`a name away from its field in row ${n}: ${names.map(Math.round).join()} over ${fields.map(Math.round).join()}`])];
     }));
     faults.push(...[...wide, ...await wrong(page, DIALOG)].map((one) => `${path}: ${one}`));
   }

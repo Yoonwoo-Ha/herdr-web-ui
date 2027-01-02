@@ -5,6 +5,7 @@ import { loginEnvProbe, loginPathProbe, loginShell } from "../platform/login-she
 import type { HcConnection } from "../../../packages/hc/connection.ts";
 import { SERVER_ENV } from "./hc-connect.ts";
 import { codexShellHook, codexShellHost, codexShellInit } from "./codex-shell-hook.ts";
+import { hasTypedAgents, typedAgentsInit } from "./typed-agents.ts";
 import { writePrivateBytes } from "../platform/private-state.ts";
 import { TERMINAL_COLOUR } from "../../../packages/hc/layout-ops.ts";
 
@@ -207,9 +208,11 @@ export function terminalEnvFor(hc: Pick<HcConnection, "call" | "hello">, termina
     const running = await core(hc) ?? starter;
     // a terminal whose login set no PATH keeps the core's, which hc hands it
     const env = withTerminalCommand(forCore(await terminal, running), { ...starter, PATH: running["PATH"] ?? starter["PATH"] });
-    if (shellHooks === undefined || (!codex && env["OVIS_CLI"] === undefined)) return env;
+    // asked at each: somebody may turn it on while this server runs
+    const agents = shellHooks !== undefined && hasTypedAgents(shellHooks.dir);
+    if (shellHooks === undefined || (!codex && !agents && env["OVIS_CLI"] === undefined)) return env;
     written ??= writeShellHooks(shellHooks.dir, shellHooks.codexHost);
-    return withShellHook(env, { ...starter, ...running }, written, codex);
+    return withShellHook(env, { ...starter, ...running }, written, codex, agents);
   };
 }
 
@@ -221,17 +224,17 @@ export function terminalEnvFor(hc: Pick<HcConnection, "call" | "hello">, termina
  * they had none) and sources their .zshenv; bash runs BASH_HOOK as PROMPT_COMMAND, before one they had. `pane`: the
  * environment hc starts the terminal's shell in, under `terminal`. Neither hook on Windows, nor for another shell.
  */
-export function withShellHook(terminal: Env, pane: SourceEnv, zshDir: string, codex = false): Env {
-  if ((!codex && !terminal["OVIS_CLI"]) || process.platform === "win32") return terminal;
+export function withShellHook(terminal: Env, pane: SourceEnv, zshDir: string, codex = false, agents = false): Env {
+  if ((!codex && !agents && !terminal["OVIS_CLI"]) || process.platform === "win32") return terminal;
   const shell = basename(terminal["SHELL"] ?? pane["SHELL"] ?? loginShell(pane) ?? "");
-  const env = codex ? { ...terminal, OVIS_CODEX_INIT: "1" } : terminal;
+  const env = { ...terminal, ...codex && { OVIS_CODEX_INIT: "1" }, ...agents && { OVIS_AGENTS_INIT: "1" } };
   if (shell === "zsh") {
     const own = terminal["ZDOTDIR"] ?? pane["ZDOTDIR"];
     return { ...env, ZDOTDIR: zshDir, ...(own === undefined ? {} : { OVIS_ZDOTDIR: own }) };
   }
   if (shell === "bash") {
     // The person's own prompt code still sees the last command's status in $?.
-    const hook = ["__ovis_status=$?", terminal["OVIS_CLI"] && BASH_HOOK, codex && codexShellInit(zshDir), "(exit $__ovis_status)", terminal["PROMPT_COMMAND"]].filter(Boolean).join("; ");
+    const hook = ["__ovis_status=$?", terminal["OVIS_CLI"] && BASH_HOOK, codex && codexShellInit(zshDir), agents && typedAgentsInit(zshDir), "(exit $__ovis_status)", terminal["PROMPT_COMMAND"]].filter(Boolean).join("; ");
     return { ...env, PROMPT_COMMAND: hook };
   }
   return terminal;
@@ -249,6 +252,7 @@ const zshHook = (dir: string, codex: boolean) => [
   "    precmd_functions=(${precmd_functions:#_ovis_cli_path})",
   '    [[ -n "${OVIS_CLI-}" && ":$PATH:" != *":${OVIS_CLI:h}:"* ]] && PATH="$PATH:${OVIS_CLI:h}"',
   ...(codex ? [`    ${codexShellInit(dir)}`] : []),
+  `    ${typedAgentsInit(dir)}`,
   "    unfunction _ovis_cli_path",
   "  }",
   "  typeset -ga precmd_functions",
