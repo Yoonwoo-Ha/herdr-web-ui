@@ -2,6 +2,29 @@ import { expect, it } from "bun:test";
 import { fc } from "../../protocol/property.test-helpers.ts";
 import { codex } from "./agent.ts";
 import { banner, card, lowest, talk } from "./drawn.fixture.ts";
+import { input, press, question } from "./screen.ts";
+
+it("offers the worktree choices after /new, with or without a second column", () => {
+  const title = "Where should the new conversation run?";
+  const labels = ["Use current Git worktree", "Create new Git worktree"];
+  const details = ["Keep using the current working directory", "Create a separate checkout of this repository in another directory"];
+  fc.assert(fc.property(fc.integer({ min: 47, max: 200 }), fc.boolean(), (width, second) => {
+    const rows = labels.map((label, i) => {
+      const row = `${i === Number(second) ? "›" : " "} ${i + 1}. ${label}`;
+      if (width < 73) return row;
+      const detail = details[i] ?? "";
+      const split = detail.length + 31 > width ? detail.lastIndexOf(" ", width - 31) : -1;
+      return row.padEnd(31) + (split < 0 ? detail : `${detail.slice(0, split)}\n${" ".repeat(31)}${detail.slice(split + 1)}`);
+    });
+    const screen = [`  ${title}`, "", ...rows, "", "  enter select · esc back"].join("\n");
+    expect(question(screen)).toMatchObject({ text: title, write: false, options: labels.map((label, i) => ({ label, detail: width < 73 ? null : details[i] })) });
+    expect(input(screen)).toBeNull();
+    expect(press(screen, { options: [second ? "2" : "1"], text: null })).toMatchObject({ key: "enter", last: true });
+    expect(press(screen, { options: [second ? "1" : "2"], text: null })).toMatchObject({ key: second ? "up" : "down" });
+    expect(question(screen.replace(title, "Where should the new file go?"))).toBeNull();
+    expect(question(`${screen}\n› Ask Codex to do anything`)).toBeNull();
+  }), { examples: [[47, false], [73, true], [200, false]] });
+});
 
 const limit = fc.constantFrom("5h", "daily", "weekly", "monthly", "annual", "usage", "secondary usage"), left = fc.oneof(fc.constant("<1"), fc.integer({ min: 1, max: 99 }).map(String));
 /** What it says of the allowance as it starts, under its name, and at the end of the row over its line for messages: that one is shorter where there is less room. */

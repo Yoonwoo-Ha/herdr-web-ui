@@ -19,7 +19,7 @@ interface Dialog {
   take: string;
 }
 
-const TITLE = /^ {2}(?:Would you like to |Do you want to approve |Implement this plan\?|Enable full access\?|Folder access$|Hooks need review$|Advanced Reasoning$|Select Reasoning Level for(?: |$)|Question \d+\/\d+|Update available · |Field 1\/1(?: |$))/;
+const TITLE = /^ {2}(?:Would you like to |Do you want to approve |Implement this plan\?|Enable full access\?|Folder access$|Hooks need review$|Advanced Reasoning$|Select Reasoning Level for(?: |$)|Where should the new |Question \d+\/\d+|Update available · |Field 1\/1(?: |$))/;
 const KEYS = /^(?:press enter to confirm or esc to cancel|enter to submit [|]? ?esc to cancel|enter (?:select|continue|default|confirm|session|apply) · .*|tab to add notes [|]? ?enter to submit .*|tab or esc to clear notes [|]? ?enter to submit (?:answer|all)(?: [|]? ?←\/→ to navigate questions)?)$/i;
 /** `[… 76 lines] ^a view all` under the part of a long command that is shown. */
 const CUT = /^\s*\[… \d+ lines\]/;
@@ -50,6 +50,7 @@ function dialogOn(screen: Screen): Dialog | null {
   const on = { rows, cursor, write: null, note: null, beside: true, take: /\bs session\b/.test(keys) ? "s" : "enter" };
 
   const [title, ...about] = paragraphs(lines.slice(titles[0], start)) as [string[], ...string[][]];
+  if (title[0]?.startsWith("  Where should the new ") && (joined(title) !== "Where should the new conversation run?" || keys !== "enter select · esc back")) return null;
   const field = /^ {2}Field/.test(title[0]!), rest = about.flat();
   // of what a tool is given it shows three things, and the beginning of each: fewer stand on fewer rows
   const cut = rest.some((line) => CUT.test(line) || (field && line.endsWith("..."))) || (field && rest.length > 2);
