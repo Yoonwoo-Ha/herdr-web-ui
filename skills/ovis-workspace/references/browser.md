@@ -105,10 +105,22 @@ that page.
    ovis sdk follow PANEL_ID
    ```
 
-   The reason is one line with no address. While the person holds the page, every
-   call can return `browser_control_paused`; wait for the same panel and read again.
-   Do not take control back. End your control with `browser.end` when done. Use
-   `browser.close` only for a page you opened that nobody needs.
+   The reason is one line with no address. `follow` returns once they give the page back,
+   and after a sign-in by itself. They may write to you instead: then call `browser.read`,
+   and the page is yours with that. Never ask them to press a button for it. Do not take
+   control back. End your control with `browser.end` when done. Use `browser.close` only
+   for a page you opened that nobody needs.
+
+The person uses the page too, whenever they like, and nobody asks for a turn. While they
+do, `browser.read`, `browser.screenshot`, `browser.wait` and `browser.collect` wait
+until they have left it alone, for up to 25 seconds: make the same call again to wait
+on. Anything else returns `browser_control_paused` then. After that read the page before
+you do anything else there, and go on from what they have done: an action without that
+returns `browser_page_used`. Keep what they have filled in, and never send what they may
+still be writing: ask.
+
+For a page that they have open beside you and speak of, look in `browser.list` for the panel
+whose `owners` name your pane, and take control of that one: it is there as they left it.
 
 Never take another agent's control. An action may have partially succeeded.
 Read the state before retrying and follow the returned error's recovery advice.

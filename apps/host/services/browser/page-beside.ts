@@ -21,9 +21,13 @@ export interface PageBeside {
   readonly drawnOf?: string | undefined;
   /** the page has gone on since that was drawn */
   readonly past: boolean;
-  /** by a person, until they give it back; `held`: by one at all, today's short hold included */
+  /** by a person, who uses it or has it until they give it back; `held`: by one at all, today's short hold included */
   readonly taken: boolean;
   readonly held: boolean;
+  /** no agent is at work there: a mouse that only goes over it disturbs nobody */
+  readonly free: boolean;
+  /** its agent waits until they have left it alone */
+  readonly waits: boolean;
   /** an agent has its key */
   readonly driven: boolean;
   /** none has, and the one in the pane would not go on in it */

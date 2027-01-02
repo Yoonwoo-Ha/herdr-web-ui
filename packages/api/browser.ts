@@ -290,7 +290,7 @@ export class Browsers {
     const its = (name: number | string | undefined) => name !== undefined && begun.has(name) ? begun.get(name) : null;
     switch (deed.type) {
       // an answer and a choice name what they are for
-      case "answer": case "pick": case "read": case "open": case "back": case "forward": case "reload": case "take": case "give": case "close": case "close_window": case "show": case "close_tab": return undefined;
+      case "answer": case "pick": case "read": case "open": case "back": case "forward": case "reload": case "use": case "take": case "give": case "close": case "close_window": case "show": case "close_tab": return undefined;
       case "copy": return deed.front;
       case "key": if (deed.do === "up" || deed.again) return its(nameOf(deed)); break;
       case "pointer":
@@ -309,7 +309,7 @@ export class Browsers {
     // whoever has it next has no button down, nor has one that somebody turns away from
     if (deed.type === "give" || deed.type === "show" || deed.type === "close_tab" || (deed.type === "open" && deed.tab)) for (const one of this.#viewers.values()) if (this.pages.of(one.pane)?.id === page) this.#letGo(one);
     // these ask nothing of the page's browser, or are what the page waits for
-    if (deed.type === "take" || deed.type === "give" || deed.type === "close" || deed.type === "close_window" || deed.type === "show" || deed.type === "close_tab" || deed.type === "answer" || deed.type === "read") return void this.pages.does(pane, deed, viewer).then(tell);
+    if (deed.type === "use" || deed.type === "take" || deed.type === "give" || deed.type === "close" || deed.type === "close_window" || deed.type === "show" || deed.type === "close_tab" || deed.type === "answer" || deed.type === "read") return void this.pages.does(pane, deed, viewer).then(tell);
     const within = this.#within(viewer, deed, front);
     if (within === null) return;
     const does = () => this.pages.does(pane, deed, viewer, within), way = this.#way(deed.type === "open" || deed.type === "back" || deed.type === "forward" || deed.type === "reload" ? "goes" : "does", page);
@@ -383,7 +383,7 @@ export class Browsers {
     // a word that was not written to its end as they gave it back is over
     if (!beside?.page.taken) viewer.begun.delete(WORD);
     // who only watches is not told either what becomes of it meanwhile, as that a window opened there
-    const page = beside && (uses ? beside.page : { ...beside.page, pictured: undefined, wide: undefined, document: undefined, front: undefined, blank: undefined, dialog: undefined, pick: undefined, file: undefined, note: undefined, ...beside.held && { url: undefined, title: undefined, shape: undefined, window: undefined, loading: false, back: false, forward: false } });
+    const page = beside && (uses ? beside.page : { ...beside.page, pictured: undefined, wide: undefined, document: undefined, front: undefined, blank: undefined, shared: undefined, waits: undefined, dialog: undefined, pick: undefined, file: undefined, note: undefined, ...beside.held && { url: undefined, title: undefined, shape: undefined, window: undefined, loading: false, back: false, forward: false } });
     const told = JSON.stringify({ type: "page", uses, page, tabs: uses ? this.pages.tabs?.(viewer.pane) : undefined, ended: uses && !page ? this.pages.ended?.(viewer.pane) : undefined } satisfies BrowserWord);
     if (again || told !== viewer.told) wire.send(told);
     viewer.told = told;

@@ -15,7 +15,7 @@ export function useManner(): Manner {
 
 const OVER = "pointer-events-none absolute top-0 left-0", SIGN = "drop-shadow-[0_2px_3px_#0007]";
 /** What the agent does, drawn over the picture of its page: its pointer, what it says of that, and the marks of a press. Whoever does not see it hears the row over the page. */
-export function AgentHand({ line, picture, near, agent, has, ends }: { near?: Near | undefined; line: BrowserLine; picture: RefObject<HTMLCanvasElement | null>; agent: { id: string; name: string } | null; /** Who has the page: over one that its agent does not drive nothing is drawn. */ has: "agent" | "person" | null; /** The agent's turn is over. */ ends: boolean }) {
+export function AgentHand({ line, picture, near, agent, has, asks, ends }: { near?: Near | undefined; line: BrowserLine; picture: RefObject<HTMLCanvasElement | null>; agent: { id: string; name: string } | null; /** Who has the page: over one that its agent does not drive nothing is drawn. */ has: "agent" | "person" | null; /** It has handed the page over. */ asks: boolean; /** The agent's turn is over. */ ends: boolean }) {
   const manner = useManner(), now = useRef(manner), hand = useRef<Hand>(null);
   now.current = manner;
   const across = useRef<HTMLDivElement>(null), down = useRef<HTMLDivElement>(null), tip = useRef<HTMLDivElement>(null), says = useRef<HTMLDivElement>(null), words = useRef<HTMLSpanElement>(null), lift = useRef<HTMLCanvasElement>(null), glass = useRef<HTMLCanvasElement>(null), looks = useRef<HTMLDivElement>(null), sweep = useRef<HTMLDivElement>(null), dots = useRef<HTMLDivElement>(null);
@@ -37,7 +37,8 @@ export function AgentHand({ line, picture, near, agent, has, ends }: { near?: Ne
   const had = useRef<typeof has>(null), was = useRef(ends);
   useLayoutEffect(() => {
     if (has !== "agent" || manner === "off") hand.current!.leaves();
-    if (has && has !== had.current) hand.current!.passes(has);
+    // whoever begins to use the page knows that
+    if (has !== had.current && (has === "agent" ? !ends : has && asks)) hand.current!.passes(has!);
     // its turn is over, or it has left the page to nobody
     else if ((has === "agent" && ends && !was.current) || (!has && had.current === "agent" && !was.current)) hand.current!.passes("done");
     had.current = has;

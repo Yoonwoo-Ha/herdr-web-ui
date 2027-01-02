@@ -1,8 +1,8 @@
 /**
  * An agent's control of a browser panel's page (packages/protocol/browser-panel.ts): an agent in a pane of this PC
  * drives the page, by reading it, clicking, typing, scrolling and taking screenshots, through the server
- * (apps/host/services/browser/browser-control.ts). No one is asked first: the person sees what the agent does in the
- * panel and takes the page over by using it.
+ * (apps/host/services/browser/browser-control.ts). No one is asked first, nor says whose turn it is: the person sees what the
+ * agent does in the panel, has the page by using it, and the agent goes on once they have left it alone.
  *
  * What a control is, stated on every record:
  * - `runs_in: "pc"`: the page the agent drives is a headless browser the server runs on this PC, not the window that
@@ -22,11 +22,13 @@
  *   stands still until whoever has it answers: an agent is told so (`browser_dialog_open`) rather than kept waiting.
  * - `file`: a field of the page asks for one. An agent gives none: it hands the page over, or goes on, and the field gets none.
  * - `agent`: the pane that started it. Only the key that start returned drives it (the server keeps its sha256).
- * - `holder`: who has the page now. `person` from the moment the person uses the page in the panel until they hand it
- *   back or leave it alone for `PERSON_HOLD_MS`, or from the moment they take it, or the agent hands it over with a
- *   reason, until they hand it back, however long that is. Meanwhile the agent can neither act on the page nor learn
- *   what is on it: its actions, reads and screenshots are refused (`browser_control_paused`), the ones under way
- *   included, and none is queued for later.
+ * - `holder`: who has the page now. `person` from the moment the person uses the page in the panel until they say something
+ *   to its agent, hand it back or leave it alone for `PERSON_HOLD_MS`; or from the moment the agent hands it over with a
+ *   reason, until they hand it back, or the agent comes for it after they have said something to it, however long that is.
+ *   Meanwhile the agent can neither act on the page nor learn what is on it: its actions are refused
+ *   (`browser_control_paused`), the ones under way included, and none is queued for later. What only looks there, as a read,
+ *   waits for a person who uses the page, for up to CONTROL_WAIT_MS. Once they have, the first action that is no look is
+ *   refused too (`browser_page_used`): the agent is to see what they have done before it goes on.
  * The control ends with that pane, with the panel, or when the agent ends it. One agent drives a page at a time. A page whose
  * agent has ended its control stays open for the person, and the record of it, with nobody who drives it: the same conversation
  * goes on there with its next start, any other agent gets a new page at the panel's address.
@@ -78,8 +80,11 @@ export const TABS_SEGMENT = "tabs";
 export const HAND_BACK_SEGMENT = "hand-back";
 export const KEY_HEADER = "x-ovis-browser-key";
 
-/** How long a page the person only used stays theirs after their last input, unless they hand it back sooner. */
-export const PERSON_HOLD_MS = 10_000;
+/**
+ * How long a page the person only used stays theirs after their last input, unless they hand it back sooner: after they wrote something there, as they may
+ * only think of how it goes on, and after they only looked around in it, with its wheel.
+ */
+export const PERSON_HOLD_MS = 10_000, PERSON_WRITE_MS = 20_000, PERSON_LOOK_MS = 3_000;
 /** How long a read with `after` waits for a change before it answers with what is there. */
 export const CONTROL_WAIT_MS = 25_000;
 /**

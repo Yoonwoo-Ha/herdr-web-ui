@@ -50,8 +50,8 @@ type Asks = <T>(ask: (page: PageWindow) => Promise<T>) => Promise<T>;
 /** The window that stands in front of the page, if one does. */
 export const windowOf = (page: ControlledPage | null): PageWindow | undefined => page?.front() === page ? undefined : page?.front();
 
-/** How large the page was as its agent looked at it last, and which window stood in front. */
-export interface Saw { readonly width: number; readonly height: number; readonly window?: PageWindow | undefined }
+/** How large the page was as its agent looked at it last, and which window stood in front. `moved`: a person has scrolled it since. */
+export interface Saw { readonly width: number; readonly height: number; readonly window?: PageWindow | undefined; readonly moved?: true }
 export interface Doing {
   /** the page, for as long as this agent may go on with it: it throws after that */
   readonly turn: () => ControlledPage;
@@ -276,6 +276,7 @@ async function doesIt(action: AgentAction, its: Doing): Promise<ActionResult> {
         const { width, height } = page.size();
         const saw = its.saw();
         if (window !== saw.window) throw new ActionFailed(PAGE_REFUSALS.windows);
+        if (saw.moved) throw new ActionFailed(PAGE_REFUSALS.moved);
         if (width !== saw.width || height !== saw.height || action.x >= width || action.y >= height) throw new ActionFailed(PAGE_REFUSALS.resized);
         knows({ box: { x: action.x / width, y: action.y / height, width: 0, height: 0 } });
         await send(...clicked(action.x, action.y));

@@ -809,7 +809,7 @@ const SURFACE_SPECS = [
     name: "browser.close",
     category: "browser",
     access: "write",
-    description: "Close a browser panel and its page (or let go of it for one tab). Refused while the person holds its page (browser_control_paused).",
+    description: "Close a browser panel and its page (or let go of it for one tab). Refused while the person has its page (browser_control_paused).",
     schema: z.strictObject({
       panelId: PANEL_ID,
       tabId: NON_EMPTY.optional(),
@@ -843,7 +843,7 @@ const SURFACE_SPECS = [
     category: "browser",
     access: "read",
     readOnly: true,
-    description: "Read a browser panel's control: who holds the page (agent or person), its address and title (empty while the person holds it), and the last action. Of a page in the person's own Chrome it says who holds it, and the rest only with the controlKey while their yes holds. No image: use browser.screenshot. With after, it answers once that has changed, or within half a minute. In a shell, `ovis sdk follow PANEL_ID` waits for the page without a limit.",
+    description: "Read a browser panel's control: who holds the page (agent or person, who has it by using it), its address and title (empty while the person holds it), and the last action. Of a page in the person's own Chrome it says who holds it, and the rest only with the controlKey while their yes holds. No image: use browser.screenshot. With after, it answers once that has changed, or within half a minute. In a shell, `ovis sdk follow PANEL_ID` waits for the page without a limit.",
     schema: z.strictObject({
       panelId: PANEL_ID,
       controlKey: CONTROL_KEY.optional(),
@@ -864,7 +864,7 @@ const SURFACE_SPECS = [
     name: "browser.read",
     category: "browser",
     access: "write",
-    description: "Read the controlled page and the frames in it: its text, and in snapshot one line for each control with its @eN ref, name, value, state, options and address. captcha says who asks there whether somebody is a person.",
+    description: "Read the controlled page and the frames in it: its text, and in snapshot one line for each control with its @eN ref, name, value, state, options and address. captcha says who asks there whether somebody is a person. While the person uses the page it waits until they have left it alone, for up to 25 seconds: call it again to wait on, and do not ask them for the page.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional().meta({ description: "Read only this part of the page." }),
@@ -1016,7 +1016,7 @@ const SURFACE_SPECS = [
     name: "browser.hand_over",
     category: "browser",
     access: "write",
-    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, a file that you do not have, or the last press that pays, sends an application, posts or deletes where handOver says that it is theirs. They are told on their devices. You can neither act on the page nor read it until they give it back: then wait with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after.",
+    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, a file that you do not have, or the last press that pays, sends an application, posts or deletes where handOver says that it is theirs. They are told on their devices. You can neither act on the page nor read it until they are done: wait for that with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after. A sign-in comes back by itself once they are signed in. If they write to you instead, call browser.read: the page is yours with that. Do not tell them to press a button for it.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       reason: NON_EMPTY.max(MAX_REASON).meta({ description: "What the person is to do, in their language: one line of plain text, without an address. Their alerts show it." }),

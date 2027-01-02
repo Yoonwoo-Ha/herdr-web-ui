@@ -1,7 +1,7 @@
 /**
  * The pages of the agent's browser as the new Ovis shows them beside its panes (packages/api/browser.ts), and what a person
  * does there, in the words of packages/wire/v1.ts, as input of the DevTools Protocol. Who has a page is
- * browser-control.ts's to say: what a person does reaches one they took and no other.
+ * browser-control.ts's to say: what a person does makes it theirs, for as long as `keepsFor` says (page-turns.ts).
  */
 import type { Answer, Deed, Pages } from "../../../../packages/api/browser.ts";
 import { markedScript, shapeScript } from "../../../../packages/browser/page-scripts.ts";
@@ -14,6 +14,7 @@ import { type ControlledPage, NotStarted, type PageWindow } from "./controlled-p
 import type { OpenField } from "./page-fields.ts";
 import type { InputCall } from "./page-input.ts";
 import { bytesOf } from "./page-pictures.ts";
+import { KEEPS, type Keeps } from "./page-turns.ts";
 
 const WHY: Partial<Record<PanelRefusal, Extract<Answer, { type: "failed" }>["why"]>> = {
   browser_control_unavailable: "browser", browser_panels_full: "full", browser_not_web: "address", browser_control_ended: "gone", pane_not_found: "gone",
@@ -84,7 +85,26 @@ const LOOKS_MS = 50, SAYS_MS = 1_000;
 /** What opens the list of a field, or its picker, by the time the page has it: a press, and these keys, one as it goes down and another as it comes up. */
 const opens = (deed: Deed): boolean => deed.type === "pointer" ? deed.do === "up" : deed.type === "key" && !deed.again && /^(?:Enter|F4|Arrow(?:Up|Down)| )$/.test(deed.key);
 /** What closes it: whatever else somebody does in the page. */
-const passes = (deed: Deed): boolean => deed.type === "pointer" || deed.type === "key" ? deed.do === "down" : !/^(?:copy|pick|read)$/.test(deed.type);
+const closesOne = (deed: Deed): boolean => deed.type === "pointer" || deed.type === "key" ? deed.do === "down" : !/^(?:copy|pick|read)$/.test(deed.type);
+/** A mouse that only goes over the page, with no button down. */
+const isOnItsWay = (deed: Deed): boolean => deed.type === "pointer" && deed.do === "move" && !deed.buttons;
+/** A key that does nothing by itself: with one of these somebody may be about to leave this window, and the page is not theirs for that. */
+const isHeld = ({ key }: Extract<Deed, { type: "key" }>): boolean => /^(?:Shift|Control|Alt|Meta)$/.test(key);
+/** For how long what somebody does there keeps the page theirs, and whether it is with that; undefined for what says itself whose it is, or nothing of that. */
+function keepsFor(deed: Deed): Keeps | undefined {
+  switch (deed.type) {
+    // the page has a button until that comes up
+    case "pointer": return KEEPS[deed.do === "down" ? "middle" : deed.buttons ? "on" : deed.do === "up" ? "end" : "way"];
+    // with ⌘ or Ctrl a letter is none that they write
+    case "key": return KEEPS[deed.do === "up" || isHeld(deed) ? "way" : /^(?:Enter|Escape)$/.test(deed.key) || deed.held?.includes("command") ? "deed" : "write"];
+    case "composing": return KEEPS[deed.text ? "write" : "way"];
+    case "text": return KEEPS.write;
+    case "wheel": case "copy": return KEEPS[deed.type];
+    case "use": case "back": case "forward": case "reload": case "answer": case "pick": case "close_window": return KEEPS.deed;
+    case "open": case "take": case "give": case "close": case "show": case "close_tab": case "read": return undefined;
+  }
+}
+
 /** What the last press or key may have opened, in that document of the page: with another one it is gone. */
 interface Field { readonly id: string; readonly document: string; open?: OpenField }
 
@@ -102,7 +122,7 @@ const nameOf = (page: ControlledPage | null): { url: string; title: string } => 
 export function nextPages(controls: BrowserControls): Pages {
   /** Told of what the controls do not know: the shape of a mouse, and what a field has open. */
   let changed = (): void => {};
-  /** By page, as by each window of one: what was sent to it last, and what is read there now, for which the next waits. */
+  /** By page, as by each window of one: what was sent to it last, and what is read there now or was sent by its agent, for which the next waits. */
   const sent = new WeakMap<PageWindow, Promise<unknown>>(), read = new WeakMap<PageWindow, Promise<unknown>>();
   const mice = new WeakMap<PageWindow, Mouse>(), fields = new WeakMap<PageWindow, Field>();
   /** By whose mouse it is, the buttons of it that are down since a press on the picture of a page that was gone by then, as the bits of `buttons`. */
@@ -162,11 +182,13 @@ export function nextPages(controls: BrowserControls): Pages {
     return field;
   }
   /** Looks whether what was just done there has opened a field: it is told of unless something else is done there before it is found. Where that may open one itself, it is left to that one's look. */
-  async function finds(page: PageWindow): Promise<void> {
+  async function finds(id: string, page: PageWindow): Promise<void> {
     const last = fields.get(page), field = last?.document === page.document() ? last : begins(page);
     const open = await page.opened(() => (fields.get(page) ?? field) !== field).catch(() => null);
     if (!open || fields.get(page) !== field) return;
     field.open = open;
+    // they have yet to choose
+    controls.uses(id, KEEPS.open);
     changed();
   }
   function closes(page: PageWindow): void {
@@ -205,10 +227,14 @@ export function nextPages(controls: BrowserControls): Pages {
   }
   async function done(pane: string, deed: Deed, by: object, within?: string): Promise<Answer | undefined> {
     if (deed.type === "show" || deed.type === "close_tab") { turnsTo(pane, deed); return; }
-    const id = controls.beside(pane)?.id ?? "", whole = controls.takenBy(id);
+    const { id = "", page: there = null } = controls.beside(pane) ?? {}, keeps = keepsFor(deed), /** A mouse goes over one that nobody is at work in as well. */ passes = (): boolean => isOnItsWay(deed) && controls.beside(pane)?.free === true;
+    const has = (): ControlledPage | null => controls.takenBy(id) ?? (passes() ? there : null), had = controls.takenBy(id), whole = (keeps && controls.uses(id, keeps)) ?? has();
     const page = within === undefined || !whole ? whole?.front() : [whole, ...whole.windows()].find(({ targetId }) => targetId === within);
+    // the page is theirs with this, and has still to get what its agent sent there last
+    if (page && !had && controls.takenBy(id)) read.set(page, controls.sentTo(id));
+    const times = controls.times(id);
     const acts = (): void => {
-      if (!page || !passes(deed)) return;
+      if (!page || !closesOne(deed)) return;
       closes(page);
       if (deed.type === "pointer" || opens(deed)) begins(page);
       whole!.reads();
@@ -217,6 +243,7 @@ export function nextPages(controls: BrowserControls): Pages {
     if (deed.type !== "pointer") acts();
     if (deed.type === "open") { await controls.openBeside(pane, deed.url, deed.chrome, deed.tab === "new"); return; }
     switch (deed.type) {
+      case "use": return;
       case "take": controls.take(id); return;
       case "give": leaves(id); controls.handBack(id); return;
       case "close": leaves(id); controls.close(id); return;
@@ -237,8 +264,8 @@ export function nextPages(controls: BrowserControls): Pages {
       case "pointer": case "wheel": case "key": case "text": case "composing":
     }
     if (page && read.has(page)) await read.get(page);
-    // they may have given it back meanwhile
-    if (!page || controls.takenBy(id) !== whole) return;
+    // it may have gone back meanwhile, and be theirs again: the caret is where its agent left it then
+    if (!page || has() !== whole || controls.times(id) !== times) return;
     const its = deed.type === "pointer" ? meant(page, deed, by) : deed;
     if (!its) return;
     if (deed.type === "pointer") acts();
@@ -246,19 +273,19 @@ export function nextPages(controls: BrowserControls): Pages {
     sent.set(page, given);
     // whoever presses or writes hears no answer: what came of it is what the page shows
     await given;
-    if (controls.takenBy(id) === whole && opens(deed)) void finds(page);
+    if (controls.takenBy(id) === whole && opens(deed)) void finds(id, page);
     if (deed.type === "pointer" || deed.type === "wheel") void look(page, [deed.x * width, deed.y * height]);
   }
   return {
     of(pane) {
       const beside = controls.beside(pane);
       if (!beside) return null;
-      const { id, page, frame, drawnAt, drawnIn, drawnOf, past, taken, held, driven, other, reason, acts, own } = beside, { url, title } = nameOf(page), front = page?.front();
-      const pictured = drawnAt === undefined || named(drawnAt) === named(url) ? undefined : named(drawnAt), shape = taken && front ? mice.get(front)?.shape : undefined;
-      const field = taken ? openIn(front) : undefined, pick = field && { id: field.id, ...field.open.pick }, file = taken ? page?.file() : undefined;
+      const { id, page, frame, drawnAt, drawnIn, drawnOf, past, taken, held, free, waits, driven, other, reason, acts, own } = beside, { url, title } = nameOf(page), front = page?.front();
+      const pictured = drawnAt === undefined || named(drawnAt) === named(url) ? undefined : named(drawnAt), shape = free && front ? mice.get(front)?.shape : undefined;
+      const field = taken ? openIn(front) : undefined, pick = field && { id: field.id, ...field.open.pick }, file = free ? page?.file() : undefined;
       // one that is being opened is on its way
       const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
-      return { id, held, page: { url, title, pictured, wide: front?.size().width, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true, chrome: own && { name: own.name, browser: own.browser, away: own.away || undefined } }, acts, picture: frame && bytes(frame), drawnIn, past: past || undefined };
+      return { id, held, page: { url, title, pictured, wide: front?.size().width, document: drawnOf, ...way, shared: true, taken, waits: waits || undefined, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true, chrome: own && { name: own.name, browser: own.browser, away: own.away || undefined } }, acts, picture: frame && bytes(frame), drawnIn, past: past || undefined };
     },
     tabs: (pane) => tabsOf(pane).map(({ id, url, title, on, free, asks }) => ({ id, url, title, on: on || undefined, agent: free ? undefined : true, asks: asks || undefined })),
     ended: (pane) => controls.endedBeside(pane),
@@ -279,7 +306,7 @@ export function nextPages(controls: BrowserControls): Pages {
       else if (front) closes(front);
       return controls.resize(page, room);
     },
-    gives: async (pane, ...what) => await controls.takenBy(controls.beside(pane)?.id ?? "")?.gives(...what) ?? false,
+    gives: async (pane, ...what) => await controls.uses(controls.beside(pane)?.id ?? "", KEEPS.deed)?.gives(...what) ?? false,
     does: (...what) => done(...what).catch((error: unknown) => ({ ...failedBy(error), ...controls.beside(what[0])?.own?.away && { why: "chrome" } })),
   };
 }

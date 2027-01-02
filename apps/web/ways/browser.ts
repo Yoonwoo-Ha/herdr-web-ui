@@ -8,7 +8,10 @@ type Deed = Exclude<BrowserInput, { type: "size" | "seen" | "there" }>;
 export interface Browsing { browser: ScriptedBrowser; query: URLSearchParams }
 interface Wire { data: Browsing; send(message: string | Uint8Array<ArrayBuffer>): unknown; terminate(): void }
 
-const NEW: Page = { url: "", title: "", loading: false, back: false, forward: false, taken: false, driven: false, front: "page" };
+const NEW: Page = { url: "", title: "", loading: false, back: false, forward: false, shared: true, taken: false, driven: false, front: "page" };
+/** What makes a page theirs who do it (apps/host/services/browser/next-pages.ts). */
+const begins = (word: Deed): boolean => word.type === "pointer" ? word.do === "down" : word.type === "key" ? word.do === "down" && !/^(?:Shift|Control|Alt|Meta)$/.test(word.key)
+  : /^(?:use|wheel|text|composing|copy|back|forward|reload|answer|pick|files|close_window)$/.test(word.type);
 
 /** The web page that stands beside one pane in the browser of a scripted PC: a test says which one is open and what it looks like, and reads what was done there. */
 export class ScriptedBrowser {
@@ -97,7 +100,9 @@ export class ScriptedBrowser {
     this.did.push(word);
     if (word.type === "copy") wire.send(JSON.stringify({ type: "copied", n: word.n, text: this.marked } satisfies BrowserWord));
     if (this.stands) return;
-    if (word.type === "take" || word.type === "give") this.put({ taken: word.type === "take", reason: word.type === "take" ? this.page?.reason : undefined });
+    // not on a PC with an older Ovis
+    if (this.page?.shared && !this.page.taken && begins(word)) this.put({ taken: true });
+    if (word.type === "take" || word.type === "give") this.put({ taken: word.type === "take", waits: undefined, reason: word.type === "take" ? this.page?.reason : undefined });
     if (word.type === "show" || word.type === "close_tab") {
       const left = word.type === "show" ? this.tabs ?? [] : (this.tabs ?? []).filter(({ id }) => id !== word.tab), on = word.type === "show" ? left.find(({ id }) => id === word.tab) : left.find((tab) => tab.on) ?? left.at(-1);
       this.tabs = left.map((tab) => ({ ...tab, on: tab === on || undefined }));

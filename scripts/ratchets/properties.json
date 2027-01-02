@@ -3,7 +3,8 @@
     "apps/web/client/index.html",
     "apps/web/client/first.html",
     "apps/web/bridge/served.ts",
-    "apps/host/herdr-core/next.ts"
+    "apps/host/herdr-core/next.ts",
+    "apps/host/services/browser/next-pages.ts"
   ],
   "others": {
     "apps/host/panes/agent-name.property.test.ts": null,

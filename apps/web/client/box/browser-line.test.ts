@@ -71,6 +71,48 @@ it("sends an address that was asked for before the PC was there once it is, and 
   expect(last().heard.length).toBe(2);
 });
 
+it("does what they do in the page whoever has it, says so before only where the PC cannot see that, and has an older one take the page for them first", () => {
+  const mouse = { type: "pointer", x: 0, y: 0, button: 0, clicks: 1 } as const, key = { type: "key", code: "KeyA", number: 65 } as const;
+  const down = { ...mouse, do: "down", buttons: 1 } as const, up = { ...mouse, do: "up", buttons: 0 } as const, goes = { ...mouse, do: "move", buttons: 0 } as const, letter = { ...key, do: "down", key: "a" } as const, held = { ...key, do: "down", key: "Meta" } as const, lifted = { ...letter, do: "up" } as const;
+  const wheel = { type: "wheel", x: 0, y: 0, across: 0, down: 1 } as const, opens = { type: "open", url: "https://example.com/next" } as const, beside = { ...opens, tab: "new" } as const;
+  let joined = 0;
+  stop!();
+  line = new BrowserLine("/v1/panes/p/browser", () => { joined += 1; });
+  stop = line.start({ width: 600, height: 700, sharpness: 2 }, () => {});
+  /** What the PC hears of that, in a page that somebody else has. */
+  const heard = (page: Partial<Page>, ...words: BrowserInput[]): string[] => {
+    last().says({ type: "page", uses: true, page: { ...PAGE, taken: false, ...page } });
+    last().heard.length = 0;
+    for (const word of words) line.does(word);
+    return last().heard.map((word) => "do" in word ? `${word.type} ${word.do}` : word.type);
+  };
+  const shared = { shared: true } as const;
+  for (const [page, before] of [[shared, []], [{}, ["take"]]] as const) {
+    for (const word of [down, letter, wheel, { type: "text", text: "a" }, { type: "copy", n: 1 }, { type: "reload" }, { type: "answer", dialog: "1", accept: true }] as const) expect([page, heard(page, word)]).toEqual([page, [...before, "do" in word ? `${word.type} ${word.do}` : word.type]]);
+    // what begins nothing there, or goes beside it, takes it from nobody
+    for (const word of [up, goes, held, lifted, beside, { type: "close_tab", tab: "1" }, { type: "read", note: "1" }, { type: "give" }] as const) expect([page, word, heard(page, word)]).toEqual([page, word, ["do" in word ? `${word.type} ${word.do}` : word.type]]);
+    // it is theirs already
+    expect(heard({ ...page, taken: true }, down, opens)).toEqual(["pointer down", "open"]);
+  }
+  expect([heard(shared, opens), heard({}, opens)]).toEqual([["use", "open"], ["take", "open"]]);
+
+  // an address goes out once there is a connection, and so does that
+  last().says({ type: "page", uses: true, page: { ...PAGE, ...shared, taken: false } });
+  last().heard.length = 0;
+  expect([line.ask(opens), last().heard.map(({ type }) => type)]).toEqual([true, ["use", "open"]]);
+
+  // that they join an agent there is told once, until they do so again
+  joined = 0;
+  const driven = { ...shared, driven: true } as const;
+  heard({ ...driven, taken: true }, down, up);
+  heard(driven, goes, held, down, up, letter, lifted);
+  expect(joined).toBe(1);
+  heard({ ...driven, taken: true }, letter);
+  heard(driven, wheel, wheel);
+  heard(shared, down);
+  expect(joined).toBe(2);
+});
+
 it("knows what the agent has done there: each act as it is by now, and on the next connection only what is told on that", async () => {
   const click = { n: 7, at: 1, kind: "click", name: "Go" } as const, over = { ...click, ends: "done" } as const, read = { n: 8, at: 2, kind: "read" } as const, acts = () => line.now().acts;
   last().says({ type: "acts", acts: [click] });
@@ -355,6 +397,11 @@ it("says whose picture is drawn, and not of what the last one is that came, nor 
   await shows({ ...PAGE, front: undefined }, "older");
   await draws();
   expect(line.seen()).toEqual({ front: undefined });
+  // and it tells what is marked there only to who has the page
+  last().says({ type: "page", uses: true, page: { ...PAGE, front: undefined, taken: false } });
+  last().heard.length = 0;
+  void line.copied();
+  expect(last().heard.map(({ type }) => type)).toEqual(["take", "copy"]);
 });
 
 it("has the PC send on where a window came in front of pictures that nobody had seen", async () => {

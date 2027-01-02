@@ -1,7 +1,7 @@
 /**
  * `ovis sdk follow TASK_ID...`: the one way an agent waits for the tasks it handed out. It returns when a task reports,
  * ends, or shows a prompt it has not named yet, and says in one short text per task what happened and what to do next.
- * It waits for a page that the person has too, by its panel's ID: until they give it back, or it is closed.
+ * It waits for a page that the person has too, by its panel's ID: until it is the agent's again, or it is closed.
  *
  * It keeps nothing. Every round reads the tasks as they are now, so a run that was cut off is only run again: what
  * happened between is still there to be told. What a run told is a mark on that ID in the command it prints for the next

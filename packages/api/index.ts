@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../wire/context.ts";
 import { PAGE_HOST, pageHeaders } from "../wire/page.ts";
 import { Find, type Found, type Lined, Lines } from "../wire/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Awake, type Begun, type Branches, Change, type Changed, type Changes, ChatKey, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Awake, type Begun, type Branches, Change, type Changed, type Changes, ChatKey, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Question, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
 import { carried } from "./carried.ts";
 import { branches, changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd, refusesEnd, UNREAD } from "./closing.ts";
@@ -58,7 +58,7 @@ export interface Next {
   /** Answers a request that was already let in, or null when its path is none of these. `owner`: who asks, as the host knows them; null for the person at this PC. `types`: it may type, not only look, which it is told; what it asks for is let in or refused before. `person`: a person asks for sure, and no agent. */
   fetch(request: Request, until?: Until, owner?: string | null, types?: boolean, person?: boolean, way?: Way): Promise<Response | null>;
   /** Who is to be handed the WebSocket that asks for `url`, or null when there is none there. `owner`: as for `fetch`. */
-  socket(url: URL, types: boolean, until?: Until, owner?: string | null): Wired | null;
+  socket(url: URL, types: boolean, until?: Until, owner?: string | null, person?: boolean): Wired | null;
   /** Has who looks at the terminal of a pane here let go of it, for another program that wants it: `Terminals.giveWay`. */
   giveWay(own: string): Promise<boolean>;
   /** Why the earlier screens and the SDK are not to end what `look` finds, by the runtime's own ids, as one of it is locked; null where they may. */
@@ -130,6 +130,8 @@ export interface Host {
   /** The Chromes of the person's own, where one can be connected. */
   chromes?: Chromes | undefined;
   typed(pane: string): void;
+  /** A person has said something to the agent in that pane: a message, or an answer to what it asked in words of its own. To let it do something says nothing, nor does it to stop it, or to write what is not sent. */
+  said?(pane: string): void;
   seen(pane: string): void;
   /** What tells one run of the runtime from the next, where it is known now. */
   run(): string | undefined;
@@ -230,7 +232,13 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     const file = await allOf(body, access);
     return file && await runtime.put(pane, cleaned(name), file, access);
   };
-  const turns = new Turns(), terminals = new Terminals(runtime, turns, (pane) => host?.typed(pane), folder && join(folder, "next-sizes.json"));
+  /** What agents ask now, as the list has it. An answer to what one asks in words of its own allows it nothing, and says something to it. */
+  const asksNow = (is: (one: Question) => boolean): Question | undefined => list.all().entities.find((one): one is Question => one.kind === "question" && is(one));
+  const turns = new Turns(), terminals = new Terminals(runtime, turns, (pane, enter) => {
+    host?.typed(pane);
+    const asks = enter && asksNow((one) => one.pane === pane);
+    if (enter && (!asks || asks.prose)) host?.said?.(pane);
+  }, folder && join(folder, "next-sizes.json"));
   const firstsIn = folder && join(folder, "next-first");
   if (firstsIn) sweepFirsts(firstsIn);
   const receipts = new Receipts(folder && join(folder, "next-requests.jsonl")), typed = [runtime, questions, chats, receipts, turns, (pane: string) => host?.typed(pane), () => host?.run()] as const, talk = collie ? collie.talk(...typed) : new Talk(...typed);
@@ -242,14 +250,14 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   const acts: Record<string, (pane: string, body: unknown, access: AbortSignal, request: Request, owner: string | null, person: boolean) => Promise<Receipt> | null> = {
     answer(pane, body, access, _request, _owner, person) {
       const given = Answer.safeParse(body).data;
-      if (!given?.question.startsWith(OWN_CHROME)) return given ? talk.answer(pane, given, access, given.back ? undefined : answered(pane)) : null;
+      if (!given?.question.startsWith(OWN_CHROME)) return given ? talk.answer(pane, given, access, given.back ? undefined : says(pane, person && asksNow(({ id }) => id === given.question)?.prose === true, answered(pane))) : null;
       const { request, question, options: [option, ...more], text, back } = given, said = OWN_ANSWERS.find((one) => one === option);
       if (!said || more.length > 0 || text || back) return null;
       // an agent would let itself in
       if (!person) return Promise.resolve({ request, result: "refused", why: "failed" });
       return receipts.once(request, async () => access.aborted ? { result: "refused", why: "failed" } : host?.chromes?.answers(question, said) ? { result: "delivered" } : { result: "gone", now: null });
     },
-    message: (pane, body, access, request) => { const given = Message.safeParse(body); return given.success ? talk.message(pane, given.data, access, spoken(pane, delivered(counts, request, ["chat_send"]))) : null; },
+    message: (pane, body, access, request, _owner, person) => { const given = Message.safeParse(body); return given.success ? talk.message(pane, given.data, access, says(pane, person, spoken(pane, delivered(counts, request, ["chat_send"])))) : null; },
     model: (pane, body, access, request) => { const given = ModelChange.safeParse(body); return given.success ? talk.model(pane, given.data, access, delivered(counts, request, ["model_change"])) : null; },
     allows: (pane, body, access) => { const given = AllowsChange.safeParse(body); return given.success ? talk.allow(pane, given.data, access) : null; },
     conversation: (pane, body, access) => { const given = ConversationChange.safeParse(body); return given.success ? talk.converse(pane, given.data, access) : null; },
@@ -260,6 +268,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   };
   /** Somebody says something there, or stops it: nothing is to be said there later. */
   const spoken = (pane: string, counted: Begins): Begins => () => { const ends = counted(); return (result) => { ends(result); if (result.result !== "refused") later.drop(pane); }; };
+  /** With that a person `has` said something to the agent, as far as it was not refused. */
+  const says = (pane: string, has: boolean, begins: Begins): Begins => () => { const ends = begins(); return (result) => { ends(result); if (has && (result.result === "delivered" || result.result === "unclear")) host?.said?.(pane); }; };
   const answered = (pane: string): Begins => () => { const ends = counts?.answering(pane); return ({ result }) => ends?.(result === "delivered"); };
 
   /** A picture out of a record, which stays what it is: the browser asks for it once. */
@@ -702,10 +712,10 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     async stop() { isOver = true; goesOn.stop(); talk.end(); const left = collie?.stop(); alerts?.end(); terminals.stop(); later.stop(); agentUpdates.stop(); await Promise.all([left, asides.stop()]); },
     giveWay: (own) => terminals.giveWay(own),
     refusesEnd: (look) => refusesEnd(look, list),
-    socket({ pathname, searchParams }, types, until, owner = null) {
+    socket({ pathname, searchParams }, types, until, owner = null, person = false) {
       if (pathname === "/v1/events") return carried(() => news(searchParams, until, owner, types));
       const [, pane, what] = PANE.exec(pathname) ?? [];
-      return what === "terminal" ? terminals.connect(decodeURIComponent(pane!), searchParams, types, until)
+      return what === "terminal" ? terminals.connect(decodeURIComponent(pane!), searchParams, types, until, person)
         : what === "browser" ? browsers?.connect(decodeURIComponent(pane!), searchParams, types, until) ?? null : null;
     },
     async fetch(request, ends, owner = null, types = true, person = false, way = {}) {

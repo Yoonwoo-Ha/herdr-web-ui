@@ -10,8 +10,12 @@ export type Seen = Pick<Page, "front" | "document"> | null;
 /** The room there is for a page: its sides as the page counts them, and how many dots of the screen go into one. */
 export type Room = Omit<Extract<BrowserInput, { type: "size" }>, "type">;
 /** What a person does with the page as a whole. */
-export type Act = "take" | "give" | "close" | "back" | "forward" | "reload";
+export type Act = "give" | "close" | "back" | "forward" | "reload";
 export type Ask = { type: Act } | Extract<BrowserInput, { type: "open" | "show" | "close_tab" | "close_window" | "answer" | "pick" | "files" | "read" }>;
+
+/** What makes the page theirs who do it: not a key that only holds another one, with which somebody may be about to leave this window, nor what goes elsewhere. */
+const begins = (word: BrowserInput): boolean => word.type === "pointer" ? word.do === "down" : word.type === "key" ? word.do === "down" && !/^(?:Shift|Control|Alt|Meta)$/.test(word.key)
+  : word.type === "open" ? !word.tab : /^(?:wheel|text|composing|copy|back|forward|reload|answer|pick|files|close_window)$/.test(word.type);
 
 /** What a person is shown of the page beside a pane, and of the connection. */
 export interface Shown {
@@ -89,8 +93,10 @@ export class BrowserLine {
   #held: Promise<unknown> | null = null;
   /** Another one once the page is: a picture that was still being read is of the one before. */
   #round = 0;
+  /** They have begun to do something in a page that its agent had, and the PC has not said yet that it is theirs. */
+  #joins = false;
 
-  constructor(private readonly url: string) {}
+  constructor(private readonly url: string, /** Told as they begin to do something in a page that its agent has. */ private readonly joins?: () => void) {}
 
   readonly now = (): Shown => this.#shown;
   readonly subscribe = (changed: () => void): (() => void) => {
@@ -143,6 +149,16 @@ export class BrowserLine {
     this.#socket.send(JSON.stringify(word));
     return true;
   };
+  /** What they do in the page, whoever has it: it is theirs with that. As `say`. */
+  readonly does = (word: BrowserInput): boolean => { this.#begins(word); return this.say(word); };
+  /** The PC sees that by itself, but for an address, which may be for a page of its own; an older one has the page taken first, and given back after. */
+  #begins(word: BrowserInput): void {
+    const { page } = this.#shown;
+    if (!page || page.taken || !begins(word)) return;
+    if (page.driven && !this.#joins) this.joins?.();
+    this.#joins = true;
+    if (!page.shared) this.say({ type: "take" }); else if (word.type === "open") this.say({ type: "use" });
+  }
   /** Told of each picture once it is drawn, also of one that shows the same page as the last. */
   readonly watch = (drawn: () => void): (() => void) => { this.#watching.add(drawn); return () => { this.#watching.delete(drawn); }; };
   /** What comes from now on is drawn once `until` is over, or some time after: the hand of an agent is there first. */
@@ -156,7 +172,7 @@ export class BrowserLine {
   readonly ask = (what: Ask): boolean => {
     this.fails(null);
     if (what.type === "files") this.#gave = (this.#given = what).file;
-    const said = this.say(what), { page } = this.#shown;
+    const said = this.does(what), { page } = this.#shown;
     if (what.type !== "open") return said;
     this.#wants = said ? null : what;
     // the page that is there goes nowhere
@@ -168,7 +184,7 @@ export class BrowserLine {
   /** The text that is marked in the page: "" where none is, null where it could not be read. */
   readonly copied = (): Promise<string | null> => new Promise((give) => {
     const n = this.#asked += 1, seen = this.seen();
-    if (!seen || !this.say({ type: "copy", n, front: seen.front })) return give(null);
+    if (!seen || !this.does({ type: "copy", n, front: seen.front })) return give(null);
     const late = setTimeout(() => this.#copies.get(n)?.(null), COPIED_MS);
     this.#copies.set(n, (text) => { clearTimeout(late); this.#copies.delete(n); give(text); });
   });
@@ -247,6 +263,7 @@ export class BrowserLine {
     }
     if (word?.type !== "page") return;
     if (word.page?.file?.id !== this.#given?.file) this.#given = null;
+    if (word.page?.taken !== false) this.#joins = false;
     clearTimeout(this.#losing);
     this.#losing = undefined;
     const blank = !word.page || word.page.blank;

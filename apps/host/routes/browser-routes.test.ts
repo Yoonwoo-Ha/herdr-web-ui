@@ -611,7 +611,7 @@ it("shows the page beside a pane on a line of its own to a person's window alone
     mine.says({ type: "open", url: PAGE });
     const page = { loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
     await mine.heard(() => frame !== null && mine.words.length > 2);
-    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", wide: 700, front, blank: true }, tabs: [{ id: expect.any(String), url: PAGE, title: "App", on: true }] });
+    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, shared: true, url: PAGE, title: "App", wide: 700, front, blank: true }, tabs: [{ id: expect.any(String), url: PAGE, title: "App", on: true }] });
     frame!({ data: `data:image/jpeg;base64,${Buffer.from("a picture").toString("base64")}`, width: 700, height: 500 });
     await mine.heard(() => mine.pictures.length === 1);
     expect(mine.pictures).toEqual([9]);

@@ -175,7 +175,7 @@ export const BROWSER_WAYS: Ways = {
     } satisfies Ways[string]]);
   })),
 
-  "a web page beside a chat: a person takes it over from the agent, what they press and type goes there, and they give it back": { ...PC, async walk({ page, pc, open }) {
+  "a web page beside a chat: a person joins its agent there with a press, what they press and type goes there, and it goes on as they leave it alone": { ...PC, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc), did = news(browser);
     await open();
     await see(page.getByText("Using a browser"));
@@ -189,19 +189,18 @@ export const BROWSER_WAYS: Ways = {
     await button(page, "Close").last().click();
     await page.getByRole("link", { name: "Show it" }).click();
     await see(picture(page));
-    // the agent has it: a press there takes nothing, and leads to what does
+    // a mouse that only goes over it is nothing to an agent at work there
     await fills(page, browser);
-    await page.mouse.click(...(await within(page))(0.5, 0.5));
-    await until(() => button(page, "Take over").evaluate((button) => button === button.ownerDocument.activeElement));
-    await page.keyboard.type("x");
-    await page.mouse.wheel(0, 100);
+    await page.mouse.move(...(await within(page))(0.75, 0.5));
     await did();
-    equal(await address(page).getAttribute("readonly"), "");
-    await button(page, "Take over").click();
-    await see(page.getByText("You have this page"));
-    await see(page.getByText("Claude Code cannot see it meanwhile"));
+    // the first press is the page's, and nobody has to ask for it before
+    browser.act({ n: 1, at: Date.now(), kind: "click", front: "page", ends: "done" });
+    await page.mouse.click(...(await within(page))(0.25, 0.5));
+    await did("down 0.25,0.50 0 of 1 x1", "up 0.25,0.50 0 of 0 x1");
+    await see(page.getByText("You are using it"));
+    await see(page.getByText(/^Claude Code cannot see it meanwhile, and goes on once you leave/));
+    await gone(page.getByText("Claude Code is using it"));
     await typesThere(page);
-    await did("take");
     const room = await fills(page, browser), at = await within(page);
     // it has had this size from the beginning: for another one a page may close what is open there
     equal(new Set(browser.rooms).size, 1);
@@ -220,11 +219,84 @@ export const BROWSER_WAYS: Ways = {
     await did("wheel 0,240");
     browser.put({ shape: "pointer" });
     await until(async () => await picture(page).evaluate((canvas) => getComputedStyle(canvas).cursor) === "pointer");
-    await button(page, "Give back").click();
+    // they have left it alone, and its agent goes on. The keyboard is where they left it: the next key joins that again
+    const goesOn = button(page, "Hand it to Claude Code");
+    equal(await goesOn.count(), 0);
+    browser.put({ taken: false });
     await see(page.getByText("Claude Code is using it"));
+    // what it did before they joined, and what it only looks at, leaves it there
+    const step = (n: number, kind: "click" | "read"): void => browser.act({ n, at: Date.now(), kind, front: "page", ends: "done" });
+    step(2, "read");
+    await see(page.getByText("Read the page"));
+    await typesThere(page);
     await page.keyboard.type("y");
-    await page.mouse.click(...at(0.5, 0.5));
+    await did("down y", "up y");
+    await see(page.getByText("You are using it"));
+    // but once it has pressed something there, what they type on would go wherever that has put the caret
+    browser.put({ taken: false });
+    step(3, "click");
+    await until(async () => !await field(page).evaluate((field) => field === field.ownerDocument.activeElement));
+    await page.keyboard.type("z");
+    await did();
+    await page.mouse.click(...at(0.25, 0.5));
+    await did("down 0.25,0.50 0 of 1 x1", "up 0.25,0.50 0 of 0 x1");
+    await typesThere(page);
+    // nor do they have to wait where it waits for them
+    browser.put({ waits: true });
+    await goesOn.click();
     await did("give");
+    await see(page.getByText("Claude Code is using it"));
+    await gone(goesOn);
+    // what stands over the page is the page's too
+    await button(page, "Previous page").click();
+    await did("back");
+    await see(page.getByText("You are using it"));
+    browser.put({ taken: false });
+    await address(page).fill("example.com/other");
+    await did();
+    await page.keyboard.press("Enter");
+    await did("use", "open");
+    await until(async () => await address(page).inputValue() === "example.com/other");
+  } },
+
+  "a web page beside a chat: on a tablet the shortcut for the address has its field come, also where that says what an agent does there": { size: { width: 1000, height: 1300 }, device: { platform: "iPhone", touch: 5 }, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser);
+    pc.put({ ...pc.entities.get("pc") as Pc, browses: true, glances: true });
+    browser.put({ taken: true });
+    await open(PLACE);
+    await see(picture(page));
+    await button(page, "Keyboard").click();
+    await typesThere(page);
+    // its agent goes on, and has done nothing yet: the keyboard is where it was
+    browser.put({ taken: false });
+    await see(page.getByText("Claude Code is using it"));
+    await gone(address(page));
+    await typesThere(page);
+    await page.keyboard.press("Meta+l");
+    await until(async () => await address(page).evaluate((field) => field === field.ownerDocument.activeElement));
+    await page.keyboard.press("Escape");
+    await see(page.getByText("Claude Code is using it"));
+    await gone(address(page));
+    await did();
+  } },
+
+  "a web page beside a chat: on a PC with an older Ovis the first press takes the page over, which is theirs until they give it back": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser);
+    browser.put({ shared: undefined });
+    await open(PLACE);
+    await fills(page, browser);
+    await see(page.getByText("Claude Code is using it"));
+    await page.mouse.click(...(await within(page))(0.5, 0.5));
+    await did("take", "down 0.50,0.50 0 of 1 x1", "up 0.50,0.50 0 of 0 x1");
+    await see(page.getByText("You are using it"));
+    await see(page.getByText("Claude Code cannot see it meanwhile", { exact: true }));
+    await typesThere(page);
+    await page.keyboard.type("a");
+    await did("down a", "up a");
+    await button(page, "Give back").click();
+    await did("give");
+    await see(page.getByText("Claude Code is using it"));
+    equal(await button(page, "Give back").count(), 0);
   } },
 
   "a web page beside a chat: what is marked there comes into the clipboard, and a text goes there only as a key pastes it": { ...PC, async walk({ page, pc, open }) {
@@ -309,7 +381,7 @@ export const BROWSER_WAYS: Ways = {
     equal(await page.locator("[data-box]").getByRole("button", { name: "Keep it here" }).count(), 0);
     handsOver(pc, browser, reason);
     await see(asks);
-    await see(page.getByText("Claude Code cannot see it meanwhile"));
+    await see(page.getByText("When you are done, press this or just tell Claude Code. It cannot see the page until then"));
     await until(async () => await sign.getAttribute("aria-expanded") === "true");
     // a long name of a site loses its beginning: its end says whose it is, and nothing hangs over that
     browser.put({ url: "https://accounts.google.com.sign-in.example/login" });
@@ -355,7 +427,7 @@ export const BROWSER_WAYS: Ways = {
     // what an agent works in is not closed from here
     equal(await button(page, "Close aside at DuckDuckGo").count(), 1);
     equal(await button(page, "Close Apply for the job").count(), 0);
-    await see(page.getByText("You have this page"));
+    await see(page.getByText("You are using it"));
     await until(async () => browser.rooms.at(-1) === await field.evaluate((field) => { const { clientWidth, clientHeight } = field.closest("section")!.querySelector("canvas")!.parentElement!.parentElement!; return `${clientWidth}x${clientHeight}@1`; }));
     const rooms = [...browser.rooms];
     // one more: nothing goes anywhere before it has an address, and Escape leads back
@@ -384,12 +456,13 @@ export const BROWSER_WAYS: Ways = {
     deepEqual(browser.did.at(-1), { type: "open", url: "https://example.com/second", chrome: null, tab: "new" });
     await until(async () => await tab("example.com").getAttribute("aria-current") === "true");
     await typesThere(page);
+    pc.change("pay", { status: "working", since: Date.now() });
     await tab(agents).click();
     await did("show");
-    await see(button(page, "Take over"));
+    await see(page.getByText("Claude Code is using it"));
     await tab("aside at DuckDuckGo").click();
     await did("show");
-    await see(page.getByText("You have this page"));
+    await see(page.getByText("You are using it"));
     await button(page, "Close example.com").click();
     await did("close_tab");
     await gone(tab("example.com"));
@@ -406,7 +479,7 @@ export const BROWSER_WAYS: Ways = {
     await opensEmpty({ page, pc, open });
     await see(page.getByText("A page that Claude Code opens shows here, too."));
     // nothing to press but where to write
-    equal(await button(page, "Previous page").count() + await button(page, "Load again").count() + await button(page, "Take over").count(), 0);
+    equal(await button(page, "Previous page").count() + await button(page, "Load again").count(), 0);
     await field.fill("file:///etc/passwd");
     await page.keyboard.press("Enter");
     await see(page.getByText("This address does not open here. One that does is example.com."));
@@ -416,7 +489,7 @@ export const BROWSER_WAYS: Ways = {
     await did("open");
     deepEqual(browser.did[0], { type: "open", url: "https://example.com/apply" });
     // it is theirs from its beginning, and what they type goes there
-    await see(page.getByText("You have this page"));
+    await see(page.getByText("You are using it"));
     await typesThere(page);
     equal(await field.inputValue(), "example.com/apply");
     browser.put({ title: "Apply", back: true });
@@ -452,15 +525,14 @@ export const BROWSER_WAYS: Ways = {
       for (const loading of [true, false]) browser.put({ loading });
       await until(async () => await field.inputValue() === "example.com/apply");
     }
-    // nobody else would have it back: it ends with its box
+    // nothing has to be pressed for its agent to have it: it is there for that once they have said something to it
     browser.stands = false;
-    await button(page, "Hand it to Claude Code").click();
-    await see(page.getByText("Nobody uses it now"));
+    equal(await button(page, "Hand it to Claude Code").count(), 0);
+    browser.put({ taken: false });
     await see(page.getByText("Ask in the chat, and Claude Code goes on with it"));
     // another agent left it there: the one in the pane would begin in a page of its own
     browser.put({ other: true });
     await gone(page.getByText("Ask in the chat"));
-    await see(page.getByText("Nobody uses it now"));
     await button(page, "Close page").click();
     await see(page.getByText("No page is open here yet"));
     await field.fill(`localhost:${served.port}`);
@@ -533,12 +605,12 @@ export const BROWSER_WAYS: Ways = {
     await until(async () => await opacity(says) === 0 && await opacity(hand) === 0);
     step(6, { name: "Late", document: "d2", box: { x: .1, y: .5, width: .2, height: .05 } });
     await hears("Left");
-    await see(page.getByText("Nobody uses it now"));
+    await see(page.getByText("Ask in the chat, and Claude Code goes on with it"));
     deepEqual([await opacity(says), await opacity(hand)], [0, 0]);
     browser.put({ driven: true });
     step(7, { name: "Again", document: "d2", box: { x: .1, y: .3, width: .2, height: .05 } });
     await until(async () => await opacity(says) === 1 && await says.innerText() === "Press “Again”");
-    await button(page, "Take over").click();
+    await page.mouse.click(...(await within(page))(0.9, 0.9));
     await until(async () => await opacity(says) === 0);
     step(8, { name: "Never", document: "d2", box: { x: .1, y: .3, width: .2, height: .05 } });
     await hears("Taken");
@@ -566,8 +638,7 @@ export const BROWSER_WAYS: Ways = {
     await see(picture(page));
     const box = page.getByRole("region", { name: "Apply for the job" });
     await see(box.getByRole("status").getByText(quoted));
-    await see(box.getByText("Claude Code cannot see it meanwhile"));
-    equal(await button(page, "Give back").count(), 0);
+    await see(box.getByText(/^When you are done, press this or just tell Claude Code/));
     equal(await line(page).count(), 0);
     await gone(note(page));
     // without the box the terminal says so, and the chat, as long as it waits
@@ -596,10 +667,10 @@ export const BROWSER_WAYS: Ways = {
     hasBack(pc, browser);
     await see(box.getByText("Claude Code is using it"));
     await gone(waits(page));
-    // one that somebody takes by themselves has nobody's reason
-    await button(page, "Take over").click();
-    await see(box.getByText("You have this page"));
-    await see(button(page, "Give back"));
+    // one that somebody uses by themselves has nobody's reason
+    await page.mouse.click(...(await within(page))(0.5, 0.5));
+    await see(box.getByText("You are using it"));
+    equal(await button(page, "Hand it to Claude Code").count(), 0);
     equal(await waits(page).count(), 0);
   } },
 
@@ -655,15 +726,12 @@ export const BROWSER_WAYS: Ways = {
     await open();
     await page.getByRole("link", { name: "Show it" }).click();
     await fills(page, browser);
-    // the agent has the page, and answers: a person reads it, and may take the page over for that
+    // its agent is at work there, and may answer: so may they, but it takes the keyboard from nobody who has not been in the page
     browser.put({ dialog: { id: "1", kind: "confirm", from: "jobs.example.com", says: "Send it now?\nNobody can take it back." } });
-    await says("jobs.example.com says", "Send it now?\nNobody can take it back.");
-    await page.mouse.click(...(await within(page))(0.5, 0.05));
-    await button(page, "Take over").click();
     await says("jobs.example.com says", "Send it now?\nNobody can take it back.", "Cancel", "OK");
-    await has("OK");
-    await page.keyboard.press("Enter");
-    await did("take", "answer 1 true");
+    equal(await button(page, "OK").evaluate((button) => button === button.ownerDocument.activeElement), false);
+    await button(page, "OK").click();
+    await did("answer 1 true");
     await gone(asked);
     await typesThere(page);
 
@@ -699,7 +767,7 @@ export const BROWSER_WAYS: Ways = {
     await gone(asked);
     await box(page).click();
     browser.put({ taken: true });
-    await see(button(page, "Give back"));
+    await see(page.getByText("You are using it"));
     await page.keyboard.type("wait");
     equal(await box(page).inputValue(), "wait");
     await box(page).fill("");
@@ -1059,7 +1127,7 @@ export const BROWSER_WAYS: Ways = {
     await read.click();
     await gone(read);
     await did("read 2");
-    await see(button(page, "Take over"));
+    await see(page.getByText("Claude Code is using it"));
 
     // whoever writes there goes on writing, and the last row of the page is under it only until then
     browser.put({ taken: true });
@@ -1203,7 +1271,7 @@ export const BROWSER_WAYS: Ways = {
       equal(await page.getByText("No page is open here yet").count(), 0);
       browser.draw(await shot(page, { width: 600, height: 800 }));
       await see(picture(page));
-      await see(button(page, taken ? "Hand it to Claude Code" : "Use it"));
+      await see(page.getByText(taken ? "You are using it" : "Ask in the chat, and Claude Code goes on with it"));
       await said.locator("..").getByRole("button", { name: "Dismiss", exact: true }).click();
       await gone(said);
       deepEqual(browser.did.at(-1), { type: "read", note: "1" });
@@ -1234,7 +1302,7 @@ export const BROWSER_WAYS: Ways = {
     await did("files 1 /lent/cv.pdf");
     equal(browser.viewers.length, 1);
     await page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }).click();
-    await see(page.getByText("You have this page"));
+    await see(page.getByText("You are using it"));
     await gone(docs);
     equal(await boxes(page).count(), 1);
     await until(() => !browser.hidden && other.hidden);
@@ -1350,7 +1418,7 @@ export const BROWSER_WAYS: Ways = {
     await see(line(page));
     // the PC shows the one that they had first, and tells of the other
     pc.change("pay", { status: "blocked", handed: { at: Date.now(), reason: REASON } });
-    await see(page.getByText("You have this page"));
+    await see(page.getByText("You are using it"));
     await see(line(page).getByText(quoted));
     await see(line(page).getByText(await first.innerText()));
     equal(await shows.count(), 0);
@@ -1359,7 +1427,8 @@ export const BROWSER_WAYS: Ways = {
     await see(page.getByText(quoted).filter({ visible: true }));
     await see(first.filter({ visible: true }));
     equal(await shows.count(), 0);
-    await button(page, "Give back").click();
+    browser.put({ waits: true });
+    await button(page, "Hand it to Claude Code").click();
     await until(() => browser.did.at(-1)?.type === "give");
     browser.put({ url: "https://sign.example.com/", title: "Sign here", driven: true, taken: true, reason: REASON });
     await see(page.getByRole("region", { name: "Sign here" }).getByText(quoted));
@@ -1441,30 +1510,32 @@ export const BROWSER_WAYS: Ways = {
     await finger("pointerdown", 100);
     await finger("pointermove", 220);
     browser.put({ taken: true });
-    await see(page.getByText("You have this page"));
+    await see(page.getByText("You are using it"));
     await finger("pointerup", 220);
     ok(Math.abs((await at(0, 0)).x - whole.x) < 2);
     equal(new URL(page.url()).pathname, "/pane/pay/web/-");
     browser.put({ taken: false });
-    await gone(page.getByText("You have this page"));
+    await gone(page.getByText("You are using it"));
     // where all of it is seen one finger leads back to the chat
     await drags([[100, 300], [160, 300], [220, 300]]);
     await until(() => new URL(page.url()).pathname === "/pane/pay");
     deepEqual([browser.did, browser.rooms], [[], []]);
   } },
 
-  "a web page beside a chat: on a phone somebody takes it over, presses, scrolls and writes with their fingers, and gives it back": { size: { width: 390, height: 760 }, device: { platform: "iPhone", touch: 5 }, async walk({ page, pc, open }) {
+  "a web page beside a chat: on a phone somebody joins its agent with a tap, presses, scrolls and writes with their fingers, and has it go on": { size: { width: 390, height: 760 }, device: { platform: "iPhone", touch: 5 }, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc);
     pc.put({ ...pc.entities.get("pc") as Pc, browses: true, glances: true });
     browser.put({ front: "page", document: "d1", wide: 1280 });
     browser.draw(await shot(page, { width: 1280, height: 800 }));
     await open("/pane/pay/web/-");
     await see(picture(page));
-    await button(page, "Take over").tap();
-    await see(page.getByText("You have this page"));
+    await see(page.getByText("Press or type in the page to use it yourself"));
     const did = (type: string): object[] => browser.did.filter((one) => one.type === type), { x, y, width, height } = (await picture(page).boundingBox())!, keys = button(page, "Keyboard");
-    // a tap presses what is there, and brings no keyboard
+    // a tap presses what is there, and has it be theirs; it brings no keyboard
     await page.touchscreen.tap(x + width / 4, y + height / 2);
+    await see(page.getByText("You are using it"));
+    // nothing moves under the finger as the address comes in place of what the agent does
+    equal((await picture(page).boundingBox())!.y, y);
     await until(() => did("pointer").some((one) => "do" in one && one.do === "up"));
     const [press] = browser.did.filter((one) => one.type === "pointer" && one.do === "down");
     ok(press?.type === "pointer" && Math.abs(press.x - .25) < .01 && Math.abs(press.y - .5) < .02 && press.document === "d1");
@@ -1575,7 +1646,8 @@ export const BROWSER_WAYS: Ways = {
     await two.tap();
     await until(() => browser.did.some((one) => one.type === "pick" && one.value === "1"));
     equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-    await button(page, "Give back").tap();
+    browser.put({ waits: true });
+    await button(page, "Hand it to Claude Code").tap();
     await see(page.getByText("Claude Code is using it"));
     // where the agent asks for something there, all of the button that hands it back is on the screen
     handsOver(pc, browser, REASON);
@@ -1640,15 +1712,17 @@ export const BROWSER_WAYS: Ways = {
     await open(at);
     await opens.click();
     await until(() => browser.did.length > 1);
-    deepEqual(browser.did.slice(1), [{ type: "open", url }]);
+    // it stays as it was left, beside this one
+    deepEqual(browser.did.slice(1), [{ type: "open", url, tab: "new" }]);
     await until(async () => await address(page).inputValue() === "localhost:5173");
     // but where it is that very page it is shown as it was left
     browser.put({ taken: false });
     await open(at);
     await opens.click();
-    await button(page, "Use it").click();
+    await until(async () => await address(page).inputValue() === "localhost:5173");
+    await button(page, "Load again").click();
     await until(() => browser.did.length > 2);
-    deepEqual(browser.did.slice(2), [{ type: "take" }]);
+    deepEqual(browser.did.slice(2), [{ type: "reload" }]);
     // nor does it say so where the agent has a page
     mini.change("flag", { page: { url: SITE, at: 1, driven: "flag" } });
     await open(at);
@@ -1684,21 +1758,29 @@ export const BROWSER_WAYS: Ways = {
     const browser = await atWork(page, pc), did = news(browser), status = page.getByRole("region", { name: "Apply for the job" }).getByRole("status");
     await open(PLACE);
     await see(status.getByText("Claude Code is using it"));
-    // its turn is over: the page is still its own, and nothing happens there
+    // its turn is over: nothing happens there, and the page is as any, whose mouse is nothing to anybody
     pc.change("pay", { status: "idle" });
-    await see(page.getByText("Claude Code was using it"));
-    await button(page, "Take over").click();
-    await see(page.getByText("You have this page"));
+    await gone(status.getByText("Claude Code is using it"));
+    await see(status.getByText("Ask in the chat, and Claude Code goes on with it"));
+    equal(await page.locator(".agent-edge").count(), 0);
+    await fills(page, browser);
+    browser.put({ shape: "pointer" });
+    const at = await within(page);
+    await page.mouse.move(...at(0.5, 0.25));
+    await did("move 0.50,0.25 0 of 0 x0");
+    equal(await picture(page).evaluate((canvas) => getComputedStyle(canvas).cursor), "pointer");
+    await page.mouse.click(...at(0.5, 0.25));
+    await did("move 0.50,0.25 0 of 0 x0", "down 0.50,0.25 0 of 1 x1", "up 0.50,0.25 0 of 0 x1");
+    await see(status.getByText("You are using it"));
     await button(page, "Close").last().click();
     await gone(picture(page));
-    await did("take");
+    await did();
     // of a terminal without an agent nobody would have it back
     const own = pc.browser("log"), done = news(own);
     own.put({ url: SITE, title: "Mine", taken: true });
     own.draw(await shot(page, { width: 600, height: 800 }));
     await open("/pane/log/web/-");
     await see(picture(page));
-    equal(await page.getByText("You have this page").count(), 0);
     await button(page, "Close").last().click();
     await done("close");
   } },
@@ -1719,7 +1801,7 @@ export const BROWSER_WAYS: Ways = {
     // what it looked like last stays, and what is done now would come late
     await see(picture(page));
     await page.keyboard.type("late");
-    equal(await button(page, "Give back").isDisabled(), true);
+    equal(await button(page, "Load again").isDisabled(), true);
     pc.off = false;
     await gone(lost);
     await page.keyboard.type("x");

@@ -2,10 +2,11 @@ import type { Words } from "./browser-words.ts";
 
 export const ja: Words = {
   address: "アドレス", addressSuch: "検索またはアドレスを入力", pageBack: "前のページ", pageForward: "次のページ", anAgent: "エージェント",
-  uses: (agent) => `${agent} が使用中`, used: (agent) => `${agent} が使っていたページ`, takeOver: "引き継ぐ",
-  youHave: "自分が使用中", cannotSee: (agent) => `その間 ${agent} はこの画面を見られません`, giveBack: "返す",
-  handTo: (agent) => `${agent} に任せる`,
-  nobodyUses: "今は誰も使っていません", goesOn: (agent) => `チャットで頼むと、${agent} が続けて使います`, useIt: "自分で使う", closePage: "ページを閉じる",
+  uses: (agent) => `${agent} が使用中`, joins: "画面を押すか入力すると、そのまま自分で使えます",
+  youUse: "自分が使用中", goesOnThen: (agent) => `その間 ${agent} はこの画面を見られません。手を離すか、チャットで伝えると続けます`,
+  waits: (agent) => `${agent} が続きを待っています。画面から手を離すと、まもなく続けます`, handTo: (agent) => `${agent} に任せる`,
+  sayDone: (agent) => `終わったら、このボタンを押すか、チャットで伝えてください。それまで ${agent} はこの画面を見られません`, goesOn: (agent) => `チャットで頼むと、${agent} が続けて使います`, closePage: "ページを閉じる",
+  cannotSee: (agent) => `その間 ${agent} はこの画面を見られません`, giveBack: "返す",
   closeWindow: "ウィンドウを閉じる", backToPage: "ページが開いたウィンドウです。閉じると元のページに戻ります",
   says: (site) => `${site} からのメッセージ`, thisPage: "このページ", yourAnswer: "回答", ok: "OK",
   leavesPage: "このページを離れますか？", mayBeLost: "入力した内容が失われる可能性があります。", stay: "とどまる", leave: "離れる",

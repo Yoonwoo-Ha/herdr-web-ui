@@ -2,10 +2,11 @@ import type { Words } from "./browser-words.ts";
 
 export const zh: Words = {
   address: "地址", addressSuch: "搜索或输入地址", pageBack: "上一页", pageForward: "下一页", anAgent: "Agent",
-  uses: (agent) => `${agent} 正在使用`, used: (agent) => `${agent} 之前在使用`, takeOver: "接管",
-  youHave: "你正在使用此页面", cannotSee: (agent) => `期间 ${agent} 看不到此画面`, giveBack: "交还",
-  handTo: (agent) => `交给 ${agent}`,
-  nobodyUses: "现在没有人在使用", goesOn: (agent) => `在聊天中提出要求，${agent} 就会继续使用它`, useIt: "自己使用", closePage: "关闭页面",
+  uses: (agent) => `${agent} 正在使用`, joins: "点按页面或直接输入，即可自己使用",
+  youUse: "你正在使用", goesOnThen: (agent) => `期间 ${agent} 看不到此画面。你停手或在聊天中说一声，它就会继续`,
+  waits: (agent) => `${agent} 正等着继续。你停手后，它很快就会继续`, handTo: (agent) => `交给 ${agent}`,
+  sayDone: (agent) => `完成后，按此按钮或在聊天中说一声即可。在那之前 ${agent} 看不到此画面`, goesOn: (agent) => `在聊天中提出要求，${agent} 就会继续使用它`, closePage: "关闭页面",
+  cannotSee: (agent) => `期间 ${agent} 看不到此画面`, giveBack: "交还",
   closeWindow: "关闭窗口", backToPage: "这是页面打开的窗口。关闭后会回到原页面",
   says: (site) => `来自 ${site} 的消息`, thisPage: "此页面", yourAnswer: "回答", ok: "确定",
   leavesPage: "要离开此页面吗？", mayBeLost: "你填写的内容可能会丢失。", stay: "留下", leave: "离开",

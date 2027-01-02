@@ -208,7 +208,7 @@ it("keeps the place of a window whose connection was lost, and tells it all anew
 
 it("does what a person says there, and tells the one who asked why it could not", async () => {
   const { browsers, deeds } = host(), one = open(browsers, "a"), other = open(browsers, "b");
-  one.says({ type: "take" });
+  one.says({ type: "use" });
   one.says({ type: "open", url: "nowhere" });
   one.says({ type: "key", do: "down", key: "a", code: "KeyA", number: 65 });
   other.says({ type: "copy", n: 7 });
@@ -216,7 +216,7 @@ it("does what a person says there, and tells the one who asked why it could not"
   one.wired.message(JSON.stringify({ type: "another word" }));
   one.wired.message(new Uint8Array([1]));
   await answered();
-  expect(deeds).toEqual([["p", { type: "take" }], ["p", { type: "open", url: "nowhere" }], ["p", { type: "key", do: "down", key: "a", code: "KeyA", number: 65 }], ["p", { type: "copy", n: 7 }]]);
+  expect(deeds).toEqual([["p", { type: "use" }], ["p", { type: "open", url: "nowhere" }], ["p", { type: "key", do: "down", key: "a", code: "KeyA", number: 65 }], ["p", { type: "copy", n: 7 }]]);
   expect([one.words.slice(1), other.words.slice(1)]).toEqual([[{ type: "failed", why: "address" }], [{ type: "copied", n: 7, text: "marked" }]]);
 });
 
@@ -457,15 +457,15 @@ it("says that what is in front has drawn nothing yet, and sends the picture of b
 });
 
 it("lets a device that only watches hear of the page, with no picture of it, and not where it is while a person has it", async () => {
-  const { browsers, sizes, deeds, files, is } = host({ picture: picture(), page: { ...PAGE, wide: 700 } });
+  const { browsers, sizes, deeds, files, is } = host({ picture: picture(), page: { ...PAGE, shared: true, wide: 700 } });
   for (const [viewer, watching] of [["a", { may: false }], ["b", { watches: "1" }]] as const) {
     const { words, pictures, says } = open(browsers, viewer, watching);
-    says({ type: "take" });
+    for (const type of ["take", "use"] as const) says({ type });
     says({ type: "size", ...room(100) });
     says({ type: "open", url: "https://example.com/" });
     says({ type: "files", file: "9", files: ["a.pdf"] });
     says({ type: "read", note: "4" });
-    await is({ held: true, page: { ...PAGE, taken: true, shape: "pointer", dialog: { id: "7", kind: "alert", from: "example.com", says: "Your balance is 30" }, pick: { id: "8", kind: "list", x: 0, y: 0, width: 0.1, height: 0.1, value: "0", options: [{ label: "Main account" }] }, file: { id: "9", from: "example.com", takes: ".pdf" }, note: { id: "4", kind: "saved", name: "statement.pdf", folder: "~/Downloads" } }, picture: picture() });
+    await is({ held: true, page: { ...PAGE, shared: true, taken: true, waits: true, shape: "pointer", dialog: { id: "7", kind: "alert", from: "example.com", says: "Your balance is 30" }, pick: { id: "8", kind: "list", x: 0, y: 0, width: 0.1, height: 0.1, value: "0", options: [{ label: "Main account" }] }, file: { id: "9", from: "example.com", takes: ".pdf" }, note: { id: "4", kind: "saved", name: "statement.pdf", folder: "~/Downloads" } }, picture: picture() });
     // the last picture is still of where the person was
     await is({ held: false, page: { ...PAGE, pictured: "https://example.com/of-the-person", document: "of-the-person" } });
     const { url: _, title: __, ...rest } = PAGE;

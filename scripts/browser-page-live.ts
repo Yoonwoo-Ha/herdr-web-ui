@@ -172,7 +172,7 @@ async function uses(way: string, origin: string, path: string): Promise<Window> 
     await window.is("what the picture is of", ({ document }) => Boolean(document));
     const { front, document: _, ...page } = window.page()!;
     assert.ok(front, "what stands in front has a name");
-    assert.deepEqual(page, { url: at("/"), title: "Sign in", wide: 700, loading: false, back: false, forward: false, taken: true, driven: false });
+    assert.deepEqual(page, { url: at("/"), title: "Sign in", wide: 700, loading: false, back: false, forward: false, shared: true, taken: true, driven: false });
     assert.deepEqual(told("here")[0]!.room, [700, 500, 2]);
     keep(`${way.replace(/\W+/g, "-")}.jpg`, window);
     return `${sizeOf(window.got.at(-1)!.bytes).join("x")} dots, ${window.got.at(-1)!.bytes.length} bytes`;
@@ -433,9 +433,9 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("page-far
     await until("the page hears the change", () => told("choice").at(-1)?.text === "b");
     await driver.read();
     assert.equal(await code(driver.select({ ref: city, snapshotId: tree.snapshot_id }, "a")), "browser_action_failed");
-    // it counts by the page of the window, and what a person does there now does nothing
+    // it counts by the page of the window, and a mouse that only goes over that is nothing to it
     const before = told("click").length;
-    mine.press(50, 395);
+    mine.says({ type: "pointer", do: "move", x: 0.1, y: 0.1, buttons: 0 });
     await driver.click("#go");
     await until("the agent's press", () => told("click").length > before);
     assert.deepEqual(told("click").slice(before).map(({ id }) => id), ["go"]);
@@ -445,17 +445,39 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("page-far
     await until("a press by its picture", () => told("click").length === before + 2);
     assert.deepEqual(told("click").at(-1)!.at, [50, 395]);
   });
+  await check("a person who does something there has the page with that, and the agent, which waits, once they have left it alone", async () => {
+    const driver = driven!, from = performance.now();
+    mine.says({ type: "wheel", x: 0.5, y: 0.5, across: 0, down: 40 });
+    await mine.is("it is theirs", ({ taken, driven }) => taken && driven);
+    assert.equal(await code(driver.click("#go")), "browser_control_paused");
+    const reads = driver.read();
+    await mine.is("it waits for that", ({ waits }) => waits === true);
+    await reads;
+    const took = Math.round(performance.now() - from);
+    await mine.is("it is the agent's again", ({ taken, waits }) => !taken && !waits);
+    assert.ok(took > 2_500 && took < 4_000, `after ${took} ms`);
+    // a press that lands in the middle of what the agent does comes there, and after it
+    const before = told("click").length, scrolls = told("scroll").length, scrolling = code(driver.scroll(12_000));
+    await until("the agent scrolls", () => told("scroll").length > scrolls);
+    mine.press(50, 395);
+    assert.equal(await scrolling, "browser_control_paused");
+    await until("their press", () => told("click").length > before);
+    mine.says({ type: "give" });
+    await mine.is("the agent has it again", ({ taken }) => !taken);
+    assert.deepEqual([await code(driver.scroll(-12_000)), await code(driver.scroll(-12_000))], ["browser_page_used", "ok"]);
+    return `${took} ms after a turn of the wheel`;
+  });
   await check("a person takes it in the middle of what the agent does, and it does nothing more until they give it back", async () => {
     const driver = driven!, watching = await look(hub.origin, path, ROOM, { watches: true });
-    const scrolling = code(driver.scroll(12_000));
-    await until("the agent scrolls", () => told("scroll").length > 0 && told("scroll").at(-1)!.text !== "0");
+    const scrolls = told("scroll").length, scrolling = code(driver.scroll(12_000));
+    await until("the agent scrolls", () => told("scroll").length > scrolls);
     mine.says({ type: "take" });
     assert.equal(await scrolling, "browser_control_paused");
     await mine.is("it is theirs", ({ taken, driven }) => taken && driven);
     assert.deepEqual([await code(driver.read()), await code(driver.screenshot()), await code(driver.click("#go"))], Array(3).fill("browser_control_paused"));
     // one that only watches is told that somebody has it, and neither what it shows nor where it is
     await watching.is("somebody has it", ({ taken }) => taken);
-    const { front: _, document: __, wide: ___, ...was } = mine.page()!;
+    const { front: _, document: __, wide: ___, shared: ____, ...was } = mine.page()!;
     assert.deepEqual([watching.page(), watching.got.length, watching.words[0]], [{ loading: false, back: false, forward: false, taken: true, driven: true }, 0, { type: "page", uses: false, page: { ...was, taken: false } }]);
     watching.close();
     mine.says({ type: "give" });

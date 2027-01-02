@@ -152,7 +152,7 @@ it("lets a window of Ovis alone hand over a file for a web page, and no program"
 }));
 
 it("knows a person by their window, here or at another Ovis that says so, and no program that signs in as they do", () => withTestServer({ token: "secret", machines: false }, async ({ port, context: { services: { devices, next } } }) => {
-  const fetched = spyOn(next, "fetch"), window = { origin: `http://127.0.0.1:${port}` }, owner = { authorization: "Bearer secret" }, says = { [PERSON_HEADER]: "1" };
+  const fetched = spyOn(next, "fetch"), connected = spyOn(next, "socket"), window = { origin: `http://127.0.0.1:${port}` }, owner = { authorization: "Bearer secret" }, says = { [PERSON_HEADER]: "1" };
   const device = (role: "drive" | "watch"): Record<string, string> => ({ authorization: `Device ${devices.pair(devices.startPairing().code, role, role)!.token}` }), other = device("drive");
   const person = async (headers: Record<string, string>, method = "POST"): Promise<unknown> => {
     fetched.mockClear();
@@ -165,7 +165,15 @@ it("knows a person by their window, here or at another Ovis that says so, and no
     expect([await person(owner), await person({ ...owner, ...says }), await person({ ...owner, ...window, "x-ovis-client": "sdk" }), await person(other)]).toEqual(["false", "false", "false", "false"]);
     // whoever may only watch does not come so far
     for (const method of ["POST", "GET"]) expect(await person({ ...device("watch"), ...window }, method)).toBe("");
-  } finally { fetched.mockRestore(); }
+    // at a terminal too: what they say to its agent there is theirs, and an agent of this PC says nothing in their place
+    const types = async (headers: Record<string, string>): Promise<unknown> => {
+      connected.mockClear();
+      await (await fetch(`http://127.0.0.1:${port}/v1/panes/p/terminal`, { headers })).text();
+      return connected.mock.calls[0]?.[4];
+    };
+    expect([await types({ ...owner, ...window }), await types({ ...other, ...window }), await types(other)]).toEqual([true, true, true]);
+    expect([await types(owner), await types({ ...owner, ...window, "x-ovis-client": "sdk" }), await types({ ...device("watch"), ...window })]).toEqual([false, false, false]);
+  } finally { fetched.mockRestore(); connected.mockRestore(); }
 }));
 
 it("says in words that a line is one, and that a PC without a browser of its own shows no page", () => withTestServer({ token: "secret", machines: false }, async ({ port }) => {

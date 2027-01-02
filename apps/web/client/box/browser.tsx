@@ -11,7 +11,7 @@ import { Mark, SMALL, StatusSign } from "../parts.tsx";
 import { paneOf, pcOf } from "../pcs.ts";
 import { write } from "../terminal/place.ts";
 import { touch } from "../settings.ts";
-import { use } from "../used.ts";
+import { use, usedAt } from "../used.ts";
 import { HOME, isRelayed, SERVED } from "../way.ts";
 import { PageDialog } from "./browser-asks.tsx";
 import { PageFile } from "./browser-file.tsx";
@@ -45,14 +45,14 @@ function fit(picture: HTMLCanvasElement, box: HTMLElement): void {
 const say = (what: Parameters<typeof tell>[0]): void => { void import("../copied.ts").then(({ tell }) => tell(what), () => {}); };
 
 /** What stands over a page is as high whoever has it, and whatever there is to tell of it: for another size of its own a page may close what somebody has open there. */
-const BAR = "flex h-10 flex-none items-center gap-0.5 border-b border-hair px-1.5", ROW = "flex h-10.25 flex-none items-center gap-2 border-b border-hair px-3 text-xs/tight touch:h-13";
+const BAR = "flex h-10 flex-none items-center gap-0.5 border-b border-hair px-1.5 touch:h-13", ROW = "flex h-10.25 flex-none items-center gap-2 border-b border-hair px-3 text-xs/tight touch:h-13";
 const STRIP = "flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] wide:-ml-1.5";
 const BUTTON = "flex h-7 flex-none items-center rounded-md px-2.5 text-xs font-semibold disabled:opacity-50 touch:h-11 touch:px-3.5 touch:text-sm", PLAIN = "border border-hair-strong bg-key text-text hover:text-strong", FIRST = "bg-primary text-on-primary hover:opacity-90";
 
-/** Who has the page, and what the person can do about that. */
-function Whose({ sign, says, more, isBad, children }: { sign?: ReactNode; says: string; more?: string | undefined; /** `more` tells of something that came to nothing. */ isBad?: boolean; children: ReactNode }) {
+/** Who is at work in the page, and what that one does there. */
+function Whose({ sign, says, more, isBad }: { sign: ReactNode; says: string; more: string; /** `more` tells of something that came to nothing. */ isBad: boolean }) {
   return <div className={ROW}>
-    {sign}<p role="status" className="min-w-0 flex-1" title={[says, more].filter(Boolean).join("\n")}><span className="block truncate font-medium text-strong">{says}</span>{more && <span className={`block truncate ${isBad ? "text-blocked" : "text-dim"}`}>{more}</span>}</p>{children}
+    {sign}<p role="status" className="min-w-0 flex-1" title={`${says}\n${more}`}><span className="block truncate font-medium text-strong">{says}</span><span className={`block truncate ${isBad ? "text-blocked" : "text-dim"}`}>{more}</span></p>
   </div>;
 }
 
@@ -76,18 +76,18 @@ const Told = ({ says, more, asks, folds, does }: { says: string; more?: string |
   </div>
 );
 
-/** The address of the page, or where somebody writes another one. `goes` is null while they may not, and says whether it is one. */
-function Address({ url, short, goes, wrong, changes, starts, input, back }: { url: string; /** Only its site stands there, beside what hangs over the rest of the row, until they write. */ short: boolean; goes: ((typed: string) => boolean) | null; wrong: boolean; /** Told that they write another one. */ changes: () => void; /** They are about to. */ starts: () => void; input: RefObject<HTMLInputElement | null>; /** Escape leads there. */ back: () => void }) {
+/** The address of the page, or where somebody writes another one. `goes` says whether it is one. */
+function Address({ url, short, goes, wrong, changes, starts, input, back }: { url: string; /** Only its site stands there, beside what hangs over the rest of the row, until they write. */ short: boolean; goes: (typed: string) => boolean; wrong: boolean; /** Told that they write another one. */ changes: () => void; /** They are about to. */ starts: () => void; input: RefObject<HTMLInputElement | null>; /** Escape leads there. */ back: () => void }) {
   const [typed, setTyped] = useState<string | null>(null), writes = typed !== null;
   // all of it is marked: whoever comes here mostly writes another one
   useLayoutEffect(() => { if (writes) input.current!.select(); }, [writes]);
-  return <form className={`mx-1 min-w-0 ${short ? "flex-1 @min-[460px]:w-28 @min-[460px]:flex-none" : "flex-1"}`} onSubmit={(event) => { event.preventDefault(); if (goes?.(typed ?? url)) setTyped(null); }}>
+  return <form className={`mx-1 min-w-0 ${short ? "flex-1 @min-[460px]:w-28 @min-[460px]:flex-none" : "flex-1"}`} onSubmit={(event) => { event.preventDefault(); if (goes(typed ?? url)) setTyped(null); }}>
     <label className="flex h-7 touch:h-9 items-center gap-1.5 rounded-md border border-hair-strong bg-panel px-2 font-mono text-xs text-text focus-within:border-accent">
       {!writes && url.startsWith("https:") && <Lock size={11} className="flex-none text-dim" aria-hidden />}
       <input ref={input} {...use("browser_address")} className={`h-full min-w-0 flex-1 truncate bg-transparent outline-none placeholder:text-faint touch:text-field ${/* whose site it is its end says: "accounts.google.com.example" is not Google's */ short && !writes ? "text-left [direction:rtl]" : ""}`} aria-label={t.address} placeholder={t.addressSuch} inputMode="url" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false}
-        value={typed ?? (short ? bare(url) : url.replace(/^https?:\/\//i, "").replace(/\/$/, ""))} readOnly={!goes} aria-invalid={wrong || undefined}
+        value={typed ?? (short ? bare(url) : url.replace(/^https?:\/\//i, "").replace(/\/$/, ""))} aria-invalid={wrong || undefined}
         // where it was pressed would take the mark off again
-        onMouseDown={(event) => { if (goes && !writes) { event.preventDefault(); event.currentTarget.focus(); } }} onFocus={() => { if (goes) { setTyped(url); starts(); } }} onBlur={() => { setTyped(null); if (wrong) changes(); }}
+        onMouseDown={(event) => { if (!writes) { event.preventDefault(); event.currentTarget.focus(); } }} onFocus={() => { setTyped(url); starts(); }} onBlur={() => { setTyped(null); if (wrong) changes(); }}
         onChange={({ target }) => { setTyped(target.value); changes(); }} onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); event.currentTarget.blur(); back(); } }} />
     </label>
   </form>;
@@ -122,27 +122,28 @@ function onceClosed(act: () => void): (() => void) | undefined {
   return () => watch.disconnect();
 }
 
-/** The web page beside a pane, in the browser of its PC: its agent uses it, or a person, who can take it over, use it with their mouse and keys as in any browser, and give it back. With a finger they move it and make it larger as well: the page keeps its size. `empty`: what stands there then while there is no page. */
+/** The web page beside a pane, in the browser of its PC: its agent uses it, and so does a person, with their mouse and keys as in any browser. Nobody presses anything for their turn: the page is theirs as they do something there, and its agent goes on once they have left it alone. With a finger they move it and make it larger as well: the page keeps its size. `empty`: what stands there then while there is no page. */
 export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNode }) {
-  const [line] = useState(() => new BrowserLine(`${pc.address}/v1/panes/${encodeURIComponent(pane.id)}/browser`)), { page, tabs, ended, sent, uses, drawn, lost, failed, browser, acts } = useSyncExternalStore(line.subscribe, line.now);
-  const box = useRef<HTMLDivElement>(null), picture = useRef<HTMLCanvasElement>(null), field = useRef<HTMLTextAreaElement>(null), other = useRef<HTMLTextAreaElement>(null), address = useRef<HTMLInputElement>(null), take = useRef<HTMLButtonElement>(null);
-  const sharpest = isRelayed(pc.address) ? SHARPEST_RELAYED : SHARPEST, /** They are about to open one more page beside those that are there. */ [isFresh, setFresh] = useState(false), /** Where that one is to go, and which stood in front as they said so: it is there once another one does. */ [going, setGoing] = useState<{ url: string; on: string | undefined } | null>(null), [folded, setFolded] = useState(false), fresh = isFresh && !!page && tabs !== undefined, mine = uses && !fresh && page?.taken === true, { dialog, pick, file, note } = page ?? {}, /** What they press and write goes to the page. */ hears = mine && !dialog && !file;
+  const [line] = useState(() => new BrowserLine(`${pc.address}/v1/panes/${encodeURIComponent(pane.id)}/browser`, () => usedAt(pc.address, "browser_takeover"))), { page, tabs, ended, sent, uses, drawn, lost, failed, browser, acts } = useSyncExternalStore(line.subscribe, line.now);
+  const box = useRef<HTMLDivElement>(null), picture = useRef<HTMLCanvasElement>(null), field = useRef<HTMLTextAreaElement>(null), other = useRef<HTMLTextAreaElement>(null), address = useRef<HTMLInputElement>(null);
   const agent = pane.agent?.name, /** Its turn is over: it has the page still, and does nothing there. */ rests = pane.status === "idle" || pane.status === "done", /** Its pane is gone, and a person has it still. */ isLeft = !paneOf(pc, pane.id);
+  const sharpest = isRelayed(pc.address) ? SHARPEST_RELAYED : SHARPEST, /** They are about to open one more page beside those that are there. */ [isFresh, setFresh] = useState(false), /** Where that one is to go, and which stood in front as they said so: it is there once another one does. */ [going, setGoing] = useState<{ url: string; on: string | undefined } | null>(null), [folded, setFolded] = useState(false), /** They are about to write another address, though its agent is at work there. */ [seeks, setSeeks] = useState(false), fresh = isFresh && !!page && tabs !== undefined;
+  const /** They do there what they like, whoever has it: it is theirs with that. */ may = uses && !fresh && !!page, mine = may && page.taken, /** Its agent is at work there. */ works = page?.driven === true && !page.taken && !rests, { dialog, pick, file, note } = page ?? {}, /** What they press and write goes to the page. */ hears = may && !dialog && !file;
   /** What the page is; or what it was as it was drawn last, while that is all there is to see of it: another window has come in front since, or there is no connection, and it may have gone on. */
   const is = drawn && (drawn.front !== page?.front || lost && drawn.url !== page?.url) ? drawn : page, url = fresh ? going?.url ?? "" : sent ?? is?.url ?? "";
 
-  const sheet = useRef<HTMLDivElement>(null), back = useRef(ends.back), mines = useRef(mine), [near] = useState(() => touch ? new Near({
-    back: () => back.current?.(), uses: () => mines.current,
+  const sheet = useRef<HTMLDivElement>(null), back = useRef(ends.back), /** Nobody else is at work there. Of a PC with an older Ovis the page is not theirs before they have pressed something in it. */ alone = may && !works && (page.taken || page.shared === true), alones = useRef(alone), [near] = useState(() => touch ? new Near({
+    back: () => back.current?.(), uses: () => alones.current,
     turns: ({ x, y }, across, down) => {
       const { left, top, width, height } = picture.current!.getBoundingClientRect(), by = inPicture(), part = (far: number, of: number): number => Math.max(0, Math.min(1, far / of));
-      line.say({ type: "wheel", x: part(x - left, width), y: part(y - top, height), across: -across * by, down: -down * by, front: line.seen()?.front });
+      line.does({ type: "wheel", x: part(x - left, width), y: part(y - top, height), across: -across * by, down: -down * by, front: line.seen()?.front });
     },
   }) : undefined);
   /** So many pixels of the page go into one of its picture, as that is shown here. */
   const inPicture = (): number => (line.now().drawn?.wide ?? picture.current!.width) / (picture.current!.getBoundingClientRect().width || 1);
-  const manner = useManner(), last = acts.at(-1), works = page?.driven === true && !page.taken;
+  const manner = useManner(), last = acts.at(-1);
   back.current = ends.back;
-  mines.current = mine;
+  alones.current = alone;
 
   /** Puts what is marked there into the clipboard, whose place the browser holds until it has come; with nothing marked it keeps what it has. */
   async function copies(): Promise<void> {
@@ -171,8 +172,9 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
     return () => over.abort();
   }, [near]);
   useLayoutEffect(() => drives(picture.current!, [field, other].flatMap(({ current }) => current ?? []), {
-    say: (word) => { const { page, uses } = line.now(); return uses && page?.taken === true && line.say(word); }, seen: line.seen,
-    ask: line.ask, leave: () => address.current!.focus(), copy: () => void copies(), tooLong: () => say("long"), scale: () => touch ? inPicture() : into(box.current!), finger: touch,
+    // a mouse that only goes over the page is nothing to an agent at work there
+    say: (word) => line.now().uses && (alones.current || word.type !== "pointer" || word.do !== "move" || word.buttons > 0) && line.does(word), seen: line.seen,
+    ask: line.ask, leave: () => { if (address.current) address.current.focus(); else setSeeks(true); }, copy: () => void copies(), tooLong: () => say("long"), scale: () => touch ? inPicture() : into(box.current!), finger: touch,
   }), [line]);
   useLayoutEffect(() => line.start(touch ? null : roomIn(box.current!, sharpest), (image) => {
     const { width, height } = image, canvas = picture.current!;
@@ -199,6 +201,10 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
     return () => { over.abort(); sizes.disconnect(); };
   }, [line, sharpest]);
 
+  // their keyboard stays in the page as its agent goes on there, and they write on. But once that has done something, it is anywhere: what they type next would be too
+  const known = useRef<number | undefined>(undefined), acted = works && last && last.n !== known.current && !/^(?:read|screenshot)$/.test(last.kind ?? "") ? last.n : undefined;
+  if (mine) known.current = last?.n;
+  useLayoutEffect(() => { if (acted !== undefined && writes()) (document.activeElement as HTMLElement).blur(); }, [acted]);
   /** What had the keyboard as the person asked here to have it go to the page: it does once that hears it, unless they have gone elsewhere by then. */
   const wants = useRef<Element | null>(null), toPage = (): void => { if (touch) return; if (hears) field.current!.focus({ preventScroll: true }); else wants.current = document.activeElement; };
   const takes = (one: HTMLElement, from?: Element): boolean => {
@@ -208,20 +214,21 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   };
   useLayoutEffect(() => {
     if (hears && wants.current) takes(field.current!, wants.current);
-    // whoever has the page again later may be writing somewhere else by then
-    if (hears || !mine) wants.current = null;
-  }, [hears, mine]);
+    // whoever is there again later may be writing somewhere else by then
+    if (hears || !may) wants.current = null;
+  }, [hears, may]);
   // whoever opens an empty one is about to write where to go, or has said so in the box before. A page that somebody has stays, and one that nobody has where it is that very one
   const [chosen, setChosen] = useState<string | null>(null), chromes = chromesIn(pcOf(pc)), /** The one of their own that an address opens in while there is no page. */ next = page === null || fresh ? chromes?.find(({ id }) => id === chosen) : undefined;
   const place = `${pc.address}|${pane.id}`, [goes] = useState(() => wanted.get(place)), first = useRef(true);
   useEffect(() => { wanted.delete(place); }, []);
-  const known = page !== undefined, taken = page?.taken === true, says = mine && page.driven && !isLeft ? page.reason : undefined;
-  useLayoutEffect(() => known ? stands(place, { taken, says }) : undefined, [place, known, taken, says]);
+  const isKnown = page !== undefined, taken = page?.taken === true, says = mine && page.driven && !isLeft ? page.reason : undefined;
+  useLayoutEffect(() => isKnown ? stands(place, { taken, says }) : undefined, [place, isKnown, taken, says]);
   useEffect(() => {
     if (page === undefined || !first.current) return;
     first.current = false;
     // its pane may be gone by the time a menu is closed, and the address with it
-    if (goes && !(page?.taken || page?.driven || page?.url === goes)) open(goes);
+    // one that somebody has left there stays as it was, beside it
+    if (goes && !(page?.taken || page?.driven || page?.url === goes)) open(goes, page !== null);
     else if (page === null && !touch && !isLeft) return onceClosed(() => { if (!document.activeElement?.matches("input, textarea, [contenteditable]")) address.current?.focus(); });
   }, [page]);
 
@@ -229,30 +236,31 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   // where it could not be opened, as the PC has too many, the next try is for one more as well
   useEffect(() => { if (going && front !== going.on) setFresh(false); }, [going, front]);
   useEffect(() => { if (fresh) address.current?.focus(); else setGoing(null); }, [fresh]);
+  useLayoutEffect(() => { if (seeks) address.current?.focus(); }, [seeks]);
 
-  function open(typed: string): boolean {
+  function open(typed: string, beside = false): boolean {
     const url = siteTyped(typed) ?? searchTyped(typed, inOwn !== undefined);
     if (!url) line.fails("address");
     // one that this PC serves is shown in these screens as it is, where the browser allows that
     else if (page === null && !next && SERVED && pc.address === "" && reached(url, location)?.framed) ends.show(`web/${encodeURIComponent(url)}`);
     else {
       toPage();
-      line.ask({ type: "open", url, ...next && { chrome: next.id }, ...fresh && { chrome: next?.id ?? null, tab: "new" } });
+      line.ask({ type: "open", url, ...next && { chrome: next.id }, ...fresh && { chrome: next?.id ?? null }, ...(fresh || beside) && { tab: "new" } });
       if (fresh) setGoing({ url, on: front });
     }
     return url !== null;
   }
   const press = (what: Act | Ask, focus = false) => (): void => { if (focus) toPage(); line.ask(typeof what === "string" ? { type: what } : what); };
-  const act = (label: string, type: Act, look = PLAIN) => <button key={type} ref={type === "take" ? take : undefined} type="button" {...use(type === "take" ? "browser_takeover" : type === "give" ? "browser_give" : "browser_close_page")} disabled={lost} className={`${BUTTON} ${look}`} onClick={press(type, type === "take")}>{label}</button>;
+  const act = (label: string, type: "give" | "close", look = PLAIN, /** In place of the words, where a narrow box has no room for them. */ sign?: ReactNode) => <button key={type} type="button" {...use(type === "give" ? "browser_give" : "browser_close_page")} disabled={lost} aria-label={label} title={sign ? label : undefined} className={`${BUTTON} ${look}`} onClick={press(type)}>{sign ? <><span className="@min-[460px]:hidden">{sign}</span><span className="@max-[459px]:hidden">{label}</span></> : label}</button>;
 
   const name = fresh ? t.newTab : is?.title || bare(url) || t.webPage;
   // nobody else would have it back
   const own = uses && page?.taken === true && !page.driven && !agent;
   useEffect(() => { ends.leaves?.(own ? () => { const { tabs } = line.now(); if (tabs) for (const { id, agent } of tabs) { if (!agent) line.ask({ type: "close_tab", tab: id }); } else line.ask({ type: "close" }); } : null); return () => ends.leaves?.(null); }, [own]);
   /** Brings the phone's keyboard for what has the cursor in the page, or puts it away. */
-  const keys = touch && hears && <button type="button" {...use("browser_keyboard")} className={`${TOOL} flex-none max-wide:size-11`} aria-label={t.keyboard} title={t.keyboard} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (writes()) (document.activeElement as HTMLElement).blur(); else [field, other].find(({ current }) => current?.ariaHidden !== "true")!.current!.focus({ preventScroll: true }); }}><Keyboard size={18} /></button>;
+  const keys = touch && hears && !works && <button type="button" {...use("browser_keyboard")} className={`${TOOL} flex-none max-wide:size-11`} aria-label={t.keyboard} title={t.keyboard} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (writes()) (document.activeElement as HTMLElement).blur(); else [field, other].find(({ current }) => current?.ariaHidden !== "true")!.current!.focus({ preventScroll: true }); }}><Keyboard size={18} /></button>;
   const chooses = hears && pick && <PagePick key={pick.id} pick={pick} picks={(value) => line.ask({ type: "pick", pick: pick.id, value })} back={toPage} takes={takes} />;
-  const inOwn = fresh ? next : page?.chrome ?? next, /* an agent has it, or waits for it, or there is no pane any more that another one could stand beside */ stays = isLeft || (page !== null && !fresh && (!mine || page?.driven === true)), sign = "flex h-7 flex-none items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold";
+  const inOwn = fresh ? next : page?.chrome ?? next, /* an agent has it, or waits for it, or there is no pane any more that another one could stand beside */ stays = isLeft || (!fresh && page?.driven === true), sign = "flex h-7 flex-none items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold";
   /** One computer may have several of theirs. */
   const isIt = (one: { name: string; browser?: string | undefined }): boolean => inOwn?.name === one.name && inOwn.browser === one.browser;
   /** why the last page is over */
@@ -266,54 +274,57 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   ]} />;
   /** One more opens in the browser that this one is in, unless they choose another. */
   const opensNew = (): void => { setChosen(chromes?.find((one) => one.name === page?.chrome?.name && one.browser === page.chrome.browser)?.id ?? null); line.fails(null); setFresh(true); };
-  const strip = uses && page !== undefined && (!touch || fresh || (tabs && (mine || tabs.length > 1))) && <PageTabs place={inOwn && named(inOwn.browser, (keep) => t.inOwnChrome(keep(inOwn.name)))} agent={pane.agent} tabs={page ? tabs ?? [{ id: "", url: page.url ?? "", title: page.title ?? "", on: true }] : []} fresh={fresh || !page} lost={lost} opens={page && tabs && !isLeft ? opensNew : undefined} shows={(tab) => { setFresh(false); toPage(); if (tabs) line.ask({ type: "show", tab }); }} closes={page && tabs ? (tab) => { if (tab === null) setFresh(false); else line.ask({ type: "close_tab", tab }); } : undefined} />;
+  const strip = uses && page !== undefined && (!touch || fresh || (tabs && ((page && !works) || tabs.length > 1))) && <PageTabs place={inOwn && named(inOwn.browser, (keep) => t.inOwnChrome(keep(inOwn.name)))} agent={pane.agent} tabs={page ? tabs ?? [{ id: "", url: page.url ?? "", title: page.title ?? "", on: true }] : []} fresh={fresh || !page} lost={lost} opens={page && tabs && !isLeft ? opensNew : undefined} shows={(tab) => { setFresh(false); toPage(); if (tabs) line.ask({ type: "show", tab }); }} closes={page && tabs ? (tab) => { if (tab === null) setFresh(false); else line.ask({ type: "close_tab", tab }); } : undefined} />;
   /** What they are to read there: that the page waits for them, or for nobody any more. It hangs from the sign of the agent until they go on in the page: that says then that it is there still. */
-  const asks = mine && page.driven && page.reason !== undefined, told = !page || fresh || !(isLeft || asks) ? null : isLeft ? { says: t.terminalClosed, does: act(t.closePage, "close", `${PLAIN} touch:h-9!`) } : { says: `“${page.reason}”`, more: t.cannotSee(agent ?? t.anAgent), does: act(t.handTo(agent ?? t.anAgent), "give", `${FIRST} touch:h-9!`) };
+  const its = agent ?? t.anAgent, asks = mine && page.driven && page.reason !== undefined, told = !page || fresh || !(isLeft || asks) ? null : isLeft ? { says: t.terminalClosed, does: act(t.closePage, "close", `${PLAIN} touch:h-9!`) } : { says: `“${page.reason}”`, more: t[page.shared ? "sayDone" : "cannotSee"](its), does: act(t.handTo(its), "give", `${FIRST} touch:h-9!`) };
   const tells = told && !folded, about = told ? `${asks ? "asks" : "left"} ${page?.front} ${told.says}` : null;
   useEffect(() => setFolded(false), [about]);
-  const gives = !told && (page?.driven ? t.giveBack : agent && t.handTo(agent));
-  /** Who has it is told to whoever does not see that; the others see it by what there is to press. */
-  const theirs = (mine || told) && <>
-    {gives && <span role="status" className="sr-only"><span>{t.youHave}</span>{page?.driven && <span>{t.cannotSee(agent ?? t.anAgent)}</span>}</span>}{keys}
-    {gives && <button type="button" {...use("browser_give")} disabled={lost} className={`${TOOL} flex-none disabled:opacity-40 ${page?.driven ? "bg-accent-soft" : ""}`} aria-label={gives} title={page?.driven ? `${gives}\n${t.cannotSee(agent ?? t.anAgent)}` : gives} onClick={press("give")}><Mark agent={pane.agent} size={16} /></button>}
+  /** Who is in the page now, and what that is to the other one. Nothing has to be pressed for anybody's turn. */
+  const whose = mine ? t.youUse : works ? t.uses(its) : agent && page && !page.other ? t.goesOn(agent) : "";
+  const then = mine && page.driven ? page.shared ? t[page.waits ? "waits" : "goesOnThen"](its) : t.cannotSee(its) : works ? last ? t.act(last) : t.joins : "";
+  /** What has its agent go on at once: one that waits for its turn, or any of a PC with an older Ovis, where the page is theirs until they press that. */
+  const gives = !mine || told ? "" : page.shared ? page.waits ? t.handTo(its) : "" : page.driven ? t.giveBack : agent ? t.handTo(agent) : "";
+  const theirs = <>
+    {keys}
+    {gives && (touch || !page?.shared) && <button type="button" {...use("browser_give")} disabled={lost} className={`${TOOL} flex-none disabled:opacity-40 ${page?.driven ? "bg-accent-soft" : ""}`} aria-label={gives} title={[gives, then].filter(Boolean).join("\n")} onClick={press("give")}><Mark agent={pane.agent} size={16} /></button>}
     {told && <button type="button" {...use("browser_asks")} className={`${TOOL} relative flex-none ${asks ? "bg-blocked-soft shadow-[inset_0_0_0_1px_var(--blocked)]" : "bg-key"}`} aria-expanded={!folded} aria-label={asks ? t.asksYou : t.terminalClosed} title={told.says} onClick={() => setFolded(!folded)}><Mark agent={pane.agent} size={16} />{asks && <i aria-hidden className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-blocked" />}</button>}
   </>;
-  /** Of a page that they do not have: who does, and what that one does there. */
-  const whose = page?.driven ? t[rests ? "used" : "uses"](agent ?? t.anAgent) : t.nobodyUses, more = page?.driven ? !rests && last ? t.act(last) : undefined : agent && !page?.other ? t.goesOn(agent) : undefined;
-  const others = !touch && page && !mine && !fresh && !told && <>
-    <span role="status" className="sr-only"><span>{whose}</span>{more && <span>{more}</span>}</span>
-    <span className="flex flex-none items-center gap-1.5" title={[whose, more].filter(Boolean).join("\n")}>{page.driven && !rests && <StatusSign status={pane.status} background={pane.background} />}{!page.driven && !tabs && act(t.closePage, "close")}{act(page.driven ? t.takeOver : t.useIt, "take")}</span>
+  /** Seen only while an agent is at work as well; whoever does not see that is told at all times. */
+  const shares = page && !fresh && !told && <>
+    <span role="status" className={!touch && page.driven && !rests ? "flex min-w-0 flex-none items-center gap-1.5 pr-1 text-xs text-dim" : "sr-only"} title={[whose, then, works && last && t.joins].filter(Boolean).join("\n")}>
+      {works && <StatusSign status={pane.status} background={pane.background} />}<span className={gives && !touch && page.shared ? "sr-only" : "@max-[459px]:sr-only"}>{whose}</span><span className="sr-only">{then}</span></span>
+    {gives && !touch && page.shared && act(gives, "give", PLAIN, <Mark agent={pane.agent} size={14} />)}
+    {!page.driven && !tabs && act(t.closePage, "close")}
   </>;
   return <Frame icon={inOwn ? AppWindow : Globe} name={name} is="browser_panel" place={inOwn?.name} tabs={strip} {...ends} tools={<>{touch && inOwn && <span className={`${sign} mr-1 bg-accent-soft text-accent`} title={named(inOwn.browser, (keep) => t.inOwnChrome(keep(inOwn.name)))}><AppWindow size={14} aria-hidden /><span className={strip ? "sr-only" : ""}>{named(inOwn.browser, () => t.ownChrome)}</span></span>}{theirs}</>}>
     {page === undefined && !touch && <div className={BAR} />}
-    {uses && (!touch || mine || fresh || told) && page !== undefined && !(isLeft && !page) && <div className={`${BAR} @container relative z-10`}>
-      {page && !fresh && ([[ArrowLeft, t.pageBack, "back", page.back], [ArrowRight, t.pageForward, "forward", page.forward], [RotateCw, t.reload, "reload", true]] as const).map(([Icon, label, type, can]) => <button key={type} type="button" {...use(`browser_${type}`)} className={`${TOOL} disabled:pointer-events-none disabled:opacity-40`} aria-label={label} title={label} disabled={!mine || lost || !can} onClick={press(type, true)}>
+    {uses && !(touch && works && !fresh && !seeks) && page !== undefined && !(isLeft && !page) && <div className={`${BAR} @container relative z-10`} onBlur={() => setSeeks(false)}>
+      {page && !fresh && ([[ArrowLeft, t.pageBack, "back", page.back], [ArrowRight, t.pageForward, "forward", page.forward], [RotateCw, t.reload, "reload", true]] as const).map(([Icon, label, type, can]) => <button key={type} type="button" {...use(`browser_${type}`)} className={`${TOOL} disabled:pointer-events-none disabled:opacity-40`} aria-label={label} title={label} disabled={lost || !can} onClick={press(type, true)}>
         <Icon size={15} className={type === "reload" && page.loading ? "animate-spin" : ""} /></button>)}
-      <Address key={fresh ? "new" : "page"} url={url} short={!!tells} goes={mine || page === null || fresh ? open : null} wrong={failed === "address"} changes={() => line.fails(null)} starts={() => setFolded(true)} input={address} back={() => { setFresh(false); toPage(); }} />
+      <Address key={fresh ? "new" : "page"} url={url} short={!!tells} goes={open} wrong={failed === "address"} changes={() => line.fails(null)} starts={() => setFolded(true)} input={address} back={() => { setFresh(false); toPage(); }} />
       {mine && !tabs && page.window && <button type="button" {...use("browser_close_window")} title={t.backToPage} disabled={lost} className={`${BUTTON} ${PLAIN}`} onClick={press({ type: "close_window", window: page.front! }, true)}>{t.closeWindow}</button>}
-      {others}{which && <span className={`flex flex-none ${tells ? "@min-[460px]:invisible" : ""}`}>{which}</span>}
+      {shares}{which && <span className={`flex flex-none ${tells ? "@min-[460px]:invisible" : ""}`}>{which}</span>}
       {tells && <Told {...told} asks={asks} folds={() => setFolded(true)} />}
     </div>}
     {/* on a phone it stands in place of the address */}
-    {touch && uses && page && !mine && !fresh && !told && <Whose sign={page.driven && !rests && <StatusSign status={pane.status} background={pane.background} />} says={whose} more={more} isBad={page.driven && last?.ends === "failed"}>{!page.driven && act(t.closePage, "close")}{act(page.driven ? t.takeOver : t.useIt, "take")}</Whose>}
-    {/* where it was pressed, nothing happens before they have it: the button that gives it to them says so */}
-    <div ref={box} className={`relative flex min-h-0 flex-1 flex-col overflow-hidden ${touch ? "touch-none" : ""}`} onMouseDown={() => { if (!mine) take.current?.focus(); }}
+    {touch && uses && works && !fresh && !seeks && <Whose sign={<StatusSign status={pane.status} background={pane.background} />} says={whose} more={then} isBad={last?.ends === "failed"} />}
+    <div ref={box} className={`relative flex min-h-0 flex-1 flex-col overflow-hidden ${touch ? "touch-none" : ""}`}
       // whoever goes on in the page has read what hangs over it. The press is the page's all the same
       onPointerDownCapture={() => setFolded(true)} onKeyDownCapture={() => setFolded(true)}>
       <div ref={sheet} className={`relative mx-auto flex-none origin-top-left ${drawn && page && !fresh ? "" : "hidden"}`}>
-        <canvas ref={picture} role="img" aria-label={name} className="block" style={{ cursor: mine && page.shape || "default" }} />
-        {uses && <AgentHand near={near} line={line} picture={picture} agent={pane.agent} has={!page || (!page.taken && !page.driven) ? null : page.taken ? "person" : "agent"} ends={rests} />}
+        <canvas ref={picture} role="img" aria-label={name} className="block" style={{ cursor: alone && page.shape || "default" }} />
+        {uses && <AgentHand near={near} line={line} picture={picture} agent={pane.agent} has={!page || (!page.taken && !page.driven) ? null : page.taken ? "person" : "agent"} asks={asks} ends={rests} />}
         {!touch && chooses}
       </div>
       {/* it stands where the mouse is, which is not its own */}
       {[field, ...touch ? [other] : []].map((one, i) => <textarea key={i} ref={one} disabled={!hears} aria-label={t.keysGoThere(MAC ? "⌘L" : "Ctrl+L")} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} className="peer pointer-events-none absolute top-0 left-0 size-px resize-none overflow-hidden opacity-0 touch:text-field" />)}
       {touch && chooses}
       <i aria-hidden className="pointer-events-none absolute inset-0 border border-accent opacity-0 peer-focus:opacity-60" />
-      {drawn && manner !== "off" && (works && !rests || mine && page.driven) && <i aria-hidden data-to={mine ? "person" : "agent"} className="agent-edge pointer-events-none absolute inset-0" />}
-      {mine && file && <PageFile key={`file ${file.id}`} file={file} pc={pc} pane={pane} isLeft={isLeft} lost={lost} hidden={dialog !== undefined} failed={failed === "file"} takes={takes} back={toPage} gives={(files) => { toPage(); line.ask({ type: "files", file: file.id, files }); }} />}
-      {uses && !fresh && dialog && <PageDialog key={`dialog ${dialog.id}`} dialog={dialog} lost={lost} takes={takes} back={toPage} answers={mine ? (accept, text) => press({ type: "answer", dialog: dialog.id, accept, text }, true)() : null} />}
+      {drawn && manner !== "off" && (works || asks) && <i aria-hidden data-to={asks ? "person" : "agent"} className="agent-edge pointer-events-none absolute inset-0" />}
+      {may && file && <PageFile key={`file ${file.id}`} file={file} pc={pc} pane={pane} isLeft={isLeft} lost={lost} hidden={dialog !== undefined} failed={failed === "file"} takes={takes} back={toPage} gives={(files) => { toPage(); line.ask({ type: "files", file: file.id, files }); }} />}
+      {uses && !fresh && dialog && <PageDialog key={`dialog ${dialog.id}`} dialog={dialog} lost={lost} takes={mine ? takes : () => false} back={toPage} answers={(accept, text) => press({ type: "answer", dialog: dialog.id, accept, text }, true)()} />}
       {/* over the page: with a room of its own it would give that another size each time. What became of a file stands in the card, whose head tells who asks for one, unless a dialog hides that */}
-      <p role="status" className="pointer-events-none absolute inset-x-0 top-0 border-b border-hair bg-chrome px-3 py-2 text-xs text-dim empty:hidden">{lost ? t.lost : page?.chrome?.away ? t.chromeAway(page.chrome.name) : failed && !(failed === "file" && mine && file && !dialog) ? failed === "browser" && browser ? t.notStarted(browser) : named(failed === "chrome" || failed === "near" ? inOwn?.browser : undefined, () => t.failed[failed]) : page === null && empty && over}</p>
+      <p role="status" className="pointer-events-none absolute inset-x-0 top-0 border-b border-hair bg-chrome px-3 py-2 text-xs text-dim empty:hidden">{lost ? t.lost : page?.chrome?.away ? t.chromeAway(page.chrome.name) : failed && !(failed === "file" && may && file && !dialog) ? failed === "browser" && browser ? t.notStarted(browser) : named(failed === "chrome" || failed === "near" ? inOwn?.browser : undefined, () => t.failed[failed]) : page === null && empty && over}</p>
       <div role="status" className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-t border-hair bg-chrome py-1 pr-1 pl-3 text-xs text-text empty:hidden">{uses && !fresh && note && <Did note={note} pc={inOwn?.name ?? pc.name} browser={inOwn?.browser} lost={lost} reads={press({ type: "read", note: note.id }, hears)} />}</div>
       {!uses ? <Note>{t.onlyWatches}</Note> : page === null && empty && !isLeft ? empty : page === null || fresh ? <Note>{isLeft ? t.pageClosed : <><b className="font-semibold text-strong">{fresh ? t.newTab : over || t.noPage}</b><br />{t.opensOn(inOwn?.name ?? pc.name)}{agent && !fresh && <><br />{t.showsToo(agent)}</>}</>}</Note> : !drawn && <Note>{t.opening}</Note>}
     </div>

@@ -90,8 +90,8 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
       if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || typeof fresh !== "boolean" || (typeof own !== "boolean" && !isOwnBrowser(own)) || (fresh && own !== false) || (tab !== undefined && (typeof tab !== "string" || tab === "" || own === false))) {
         return fail("invalid_body", "Expected { pane_id } and, optionally, fresh or own, and with own a tab", 400);
       }
-      // the person is asked, and their Chrome may have to be opened
-      if (own) ctx.timeout(request, OWN_SECONDS);
+      // the person is asked, and their Chrome may have to be opened; or they use the page just now
+      ctx.timeout(request, OWN_SECONDS);
       return jsonResponse(await controls.start(id, pane, { fresh, own, tab }, request.signal) satisfies ControlStarted, 200, NO_STORE);
     }
     if (method !== "DELETE") return fail("method_not_allowed", "Use GET, POST or DELETE", 405);
@@ -122,7 +122,7 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
   }
   const action = agentAction(given?.["action"]);
   if (action === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", "Expected { action }", 400);
-  // they may be asked anew before that
+  // they may be asked anew before that, or use the page just now
   ctx.timeout(request, OWN_SECONDS);
   return jsonResponse({ result: await controls.act(id, key, action, request.signal) } satisfies { result: ActionResult }, 200, NO_STORE);
 }
@@ -174,7 +174,7 @@ async function answer(route: RouteRequest, panels: BrowserPanels, controls: Brow
   setRequestRoute(`${BROWSER_PANELS_PATH}/:id`);
   if (method === "GET") return jsonResponse({ panel: panels.get(id) } satisfies BrowserPanelOpened, 200, NO_STORE);
   if (method !== "DELETE") return fail("method_not_allowed", "Use GET or DELETE", 405);
-  if (controls?.heldByPerson(id) === true && agentCaller(route)) throw new BrowserPanelRefused("browser_control_paused");
+  if (agentCaller(route) && controls?.refuses(id) === true) throw new BrowserPanelRefused("browser_control_paused");
   const closed = panels.close(id, url.searchParams.get("tab_id") ?? undefined);
   // a panel no tab holds has no page to drive, one a person took included; the tab that let go may be the one its agent drives from
   if (closed === null) controls?.close(id);

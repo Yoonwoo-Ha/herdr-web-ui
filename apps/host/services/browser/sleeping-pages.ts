@@ -9,7 +9,7 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import { BrowserPanelRefused, type BrowserPanels } from "./browser-panels.ts";
 import { agentIn, type InPane, sameAgent } from "./in-pane.ts";
 import { type KeptPage, KeptPages } from "./kept-pages.ts";
-import { type Control, sameHerdr } from "./page-control.ts";
+import { type Control, sameHerdr, taken } from "./page-control.ts";
 import type { PageNote } from "./page-notes.ts";
 
 /** As a PC stops Ovis it may stop the browser first: a page whose browser has ended stays written down for so long. */
@@ -197,7 +197,7 @@ export class SleepingPages {
   forgets(): void {
     const local = this.local(), known = local?.state === "connected" && local.snapshot !== null, gone: string[] = [];
     // one that a person has stays as its panel goes, also where it is open or on its way, and with it its place
-    for (const { panelId: id, listed, personUntil } of this.open.values()) if (personUntil === Infinity && this.panelLeft({ id, listed })) this.panels.keeps(id);
+    for (const control of this.open.values()) if (taken(control) && this.panelLeft({ id: control.panelId, listed: control.listed })) this.panels.keeps(control.panelId);
     for (const page of [...this.all.values()]) {
       if ((!known || this.paneWas(page)) && (page.taken || !this.panelLeft(page))) {
         this.hasPlace(page);

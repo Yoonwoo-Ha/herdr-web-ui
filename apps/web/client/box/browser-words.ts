@@ -10,10 +10,12 @@ interface Did { name: string; folder: string; most: number; pc: string }
 /** The words of a web page in the browser of a PC, fetched with it. */
 const en = {
   address: "Address", addressSuch: "Search or type an address", pageBack: "Previous page", pageForward: "Next page", anAgent: "An agent",
-  uses: (agent: string) => `${agent} is using it`, used: (agent: string) => `${agent} was using it`, takeOver: "Take over",
-  youHave: "You have this page", cannotSee: (agent: string) => `${agent} cannot see it meanwhile`, giveBack: "Give back",
-  handTo: (agent: string) => `Hand it to ${agent}`,
-  nobodyUses: "Nobody uses it now", goesOn: (agent: string) => `Ask in the chat, and ${agent} goes on with it`, useIt: "Use it", closePage: "Close page",
+  uses: (agent: string) => `${agent} is using it`, joins: "Press or type in the page to use it yourself",
+  youUse: "You are using it", goesOnThen: (agent: string) => `${agent} cannot see it meanwhile, and goes on once you leave the page alone or send it a message`,
+  waits: (agent: string) => `${agent} waits to go on here, and does so once you leave the page alone`, handTo: (agent: string) => `Hand it to ${agent}`,
+  sayDone: (agent: string) => `When you are done, press this or just tell ${agent}. It cannot see the page until then`, goesOn: (agent: string) => `Ask in the chat, and ${agent} goes on with it`, closePage: "Close page",
+  /** Of a PC with an older Ovis. */
+  cannotSee: (agent: string) => `${agent} cannot see it meanwhile`, giveBack: "Give back",
   closeWindow: "Close window", backToPage: "The page opened this window. Closing it leads back there",
   says: (site: string) => `${site} says`, thisPage: "This page", yourAnswer: "Your answer", ok: "OK",
   leavesPage: "Leave this page?", mayBeLost: "What you wrote there may be lost.", stay: "Stay", leave: "Leave",
@@ -63,10 +65,11 @@ const does = (name: string): string => name + (closes(name) ? "이" : "가"), is
 
 const ko: Words = {
   address: "주소", addressSuch: "검색어나 주소", pageBack: "이전 페이지", pageForward: "다음 페이지", anAgent: "에이전트",
-  uses: (agent) => `${does(agent)} 쓰는 중`, used: (agent) => `${does(agent)} 쓰던 페이지예요`, takeOver: "넘겨받기",
-  youHave: "내가 쓰고 있어요", cannotSee: (agent) => `그동안 ${is(agent)} 이 화면을 보지 못해요`, giveBack: "돌려주기",
-  handTo: (agent) => `${agent}에게 넘기기`,
-  nobodyUses: "지금은 아무도 안 써요", goesOn: (agent) => `대화에서 시키면 ${does(agent)} 이어서 써요`, useIt: "직접 쓰기", closePage: "페이지 닫기",
+  uses: (agent) => `${does(agent)} 쓰는 중`, joins: "화면을 누르거나 글자를 치면 바로 직접 쓸 수 있어요",
+  youUse: "내가 쓰는 중", goesOnThen: (agent) => `그동안 ${is(agent)} 이 화면을 보지 못해요. 손을 떼거나 대화로 말하면 이어서 해요`,
+  waits: (agent) => `${does(agent)} 이어서 하려고 기다려요. 화면에서 손을 떼면 곧 이어서 해요`, handTo: (agent) => `${agent}에게 넘기기`,
+  sayDone: (agent) => `다 하면 이 버튼을 누르거나 대화로 말해 주세요. 그때까지 ${is(agent)} 이 화면을 보지 못해요`, goesOn: (agent) => `대화에서 시키면 ${does(agent)} 이어서 써요`, closePage: "페이지 닫기",
+  cannotSee: (agent) => `그동안 ${is(agent)} 이 화면을 보지 못해요`, giveBack: "돌려주기",
   closeWindow: "창 닫기", backToPage: "페이지가 연 창이에요. 닫으면 원래 페이지로 돌아가요",
   says: (site) => `${site}의 메시지`, thisPage: "이 페이지", yourAnswer: "답", ok: "확인",
   leavesPage: "이 페이지에서 나갈까요?", mayBeLost: "적어 둔 내용이 사라질 수 있어요.", stay: "머무르기", leave: "나가기",

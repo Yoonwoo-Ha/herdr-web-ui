@@ -368,6 +368,24 @@ With an empty input box, press **Stop** to stop the agent. With a draft, press *
 
 See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP commands.
 
+### A web page that you and an agent use
+
+A page that an agent opens stands beside its chat, and you see what it does there. Use the page whenever you like, as in any
+browser: press, type, scroll, or write another address. There is nothing to take over first and nothing to give back.
+
+- **You come first.** With your press the page is yours, and the agent stops there. It sees nothing of the page while you use it.
+- **The agent goes on by itself** once you leave the page alone: about 10 seconds after your last press, 20 after
+  the last letter you typed, and 3 after a scroll. It looks at what you have done before it does anything. A question
+  that the page asks you, such as "Delete it?", is yours to answer first.
+- **Or say so in the chat.** Send the agent a message, or press Enter in its terminal, and it may go on at once. If a
+  page that you opened yourself stands in front, it can see that too from then on. Before that no agent knows of your
+  page. To let the agent run something, or to stop it, shows it nothing.
+- **Where the agent asks you for something,** as for a sign-in, the page waits for you, however long that takes. Once
+  you are signed in, it goes on by itself. For anything else, such as an order to look at, tell it in the chat that
+  you are done, or press **Hand it to** with its name.
+
+With a PC that runs an older Ovis, a press still takes the page over, and **Give back** hands it to the agent.
+
 ### An agent in your own Chrome or Aside
 
 In the new screens an agent can work in your own Chrome, or on a Mac in [Aside](https://aside.com), with the sites
@@ -389,8 +407,8 @@ The agent gets only the tabs that Ovis opened for it, in a window of their own: 
 Chrome is connected by Ovis's own extension, it also hears the titles and addresses of your open tabs, and can work
 in a copy of one, as for "fill in the form that I have open". Your own tab stays as it is. It gets to every site
 that your Chrome does, also in your company's or your home's network, but not to Ovis itself. What it does there is
-done as you: what a site lets you do without asking again, it lets the agent do. **Take over** gives you the page,
-and the agent sees nothing of it until you press **Give back**. In the settings, **Take back** ends it for one
+done as you: what a site lets you do without asking again, it lets the agent do. You use the page with it
+[as any other](#a-web-page-that-you-and-an-agent-use). In the settings, **Take back** ends it for one
 conversation while you are asked for each, and the switch beside that browser keeps all agents out of it for as
 long as it is off: the browser stays connected, their pages stay open, and you can still use it. **Disconnect**
 ends it for good.

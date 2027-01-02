@@ -56,7 +56,7 @@ export interface ControlStateOptions extends BrowserPanelOptions {
  * this one page and the windows that it opens; its cookie reads are refused (a script it runs in the page sees what
  * `document.cookie` shows), it sends no file, opens no page of its own and does not size this one: it is 1280x800, or as
  * large as the window that shows it to the person. A page that a window stands in front of gets no input. While the person
- * holds the page every command fails with `browser_control_paused`, a read too, and no event comes. It closes once the page
+ * has the page, as they press or type there, every command fails with `browser_control_paused`, a read too, and no event comes. It closes once the page
  * is the agent's again, to be connected anew, and when the control ends.
  */
 export interface BrowserCdp {
@@ -72,8 +72,11 @@ export interface BrowserCdp {
  * is open it stands still: the call that it opened on answers with it, and any other than `answerDialog`, `closeWindow`,
  * `handOver`, `state` and `end` is refused with `browser_dialog_open`. Where a field of the page asks for a file, the call that
  * it asked on answers with `file`: `giveFiles` gives it one, or the person does once they have the page.
- * While the person holds the page every call but `state` is refused with `browser_control_paused`, `read`, `screenshot`
- * and one that was under way included. Once the control has ended (by `end`, with its pane or the panel, or as nobody used the
+ * The person has the page by using it, at any time, and nobody is asked. `read`, `screenshot`, `wait` and `collect` then wait
+ * until they have left it alone, for up to 25 seconds. Any other call but `state` is refused with `browser_control_paused`, one that
+ * was under way too. Once they have done more there than to scroll, such a call is refused one time with `browser_page_used`, unless you
+ * have looked at the page since: read what they have done before you go on. A page that
+ * was handed over (`handOver`) refuses all of them until the person is done. Once the control has ended (by `end`, with its pane or the panel, or as nobody used the
  * page for three hours) every call is refused with `browser_control_ended`, one that was under way too.
  */
 type ElementTarget = string | { readonly ref: string; readonly snapshotId?: string | undefined };
@@ -121,8 +124,9 @@ export interface BrowserDriver {
   state(options?: ControlStateOptions): Promise<ControlState>;
   /**
    * Gives the page to the person, for what is theirs to do there: a sign-in, a code, a file, the last press where they keep that. `reason` tells them
-   * what, on their devices' alerts too: a line of plain text, without an address. The page is theirs until they give it back or
-   * close it, which `state` with `after` waits for.
+   * what, on their devices' alerts too: a line of plain text, without an address. The page is theirs until they give it back, have
+   * signed in where it asked for a password, or close it, which `state` with `after` waits for; or until the next call here but `state` after they
+   * have said something to the agent in its pane.
    */
   handOver(reason: string, options?: BrowserPanelOptions): Promise<BrowserControl>;
   /** Gives the control up. The page stays open for the person, and this agent goes on in it with its next `control` in the same conversation, where Ovis can tell that; `close` closes it. */

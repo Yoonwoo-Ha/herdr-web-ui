@@ -270,13 +270,23 @@ stands beside, in that pane's own panel. A page on a PC's `localhost` is framed 
 other site opens on this PC and is drawn by the agent browser while an agent drives it. Where another agent drives the page at
 that address, whoever asks gets a page of its own.
 
-`browser.control` starts driving the page for an agent in a pane of this PC, from this PC itself; the panel shows
-what the agent does, and the person's input there makes the page theirs. While they hold it the agent can neither act on
-the page nor read it: every call fails with `browser_control_paused`, one that was under way too, and `browser.state`
-says who holds the page and nothing of what is on it. That keeps out whoever asks as an agent does: a program on this PC
-that forges a window's request, on the new screens' connection to the page too, is not told apart from a window. The agent
-browser keeps one profile in Ovis's state folder, so sign-ins last from one control to the next; `fresh` gives a control
-an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
+`browser.control` starts driving the page for an agent in a pane of this PC, from this PC itself; the panel shows what the
+agent does. Nobody asks for a turn there. The person has the page as soon as they press, type or scroll in it. The agent has
+it again once they leave it alone, 10 seconds after a press, 20 after a letter and 3 after a scroll, or as soon as they say
+something to it in its pane: a message, an answer to what it asks in its own words, or Enter in its terminal. To allow it
+something says nothing. A question that the page asks them, as a dialog, is theirs to answer before that.
+
+While the person has the page the agent can neither act on it nor learn what is on it, and `browser.state` says who holds it
+and nothing else. `browser.read`, `browser.screenshot`, `browser.wait` and `browser.collect` wait until they have left it
+alone, for up to 25 seconds; the same call waits on. Every other call fails with `browser_control_paused`, one that was
+under way too. Once they have done something there, such a call fails with `browser_page_used`, one time, unless the agent
+has looked at the page since: it is to read what they have done before it goes on. A call that was done just before they
+began answers `done`, with `url` and `title` empty. After a scroll alone, only a press by the coordinates of an earlier
+screenshot fails. That keeps out whoever asks as an agent does: a program on this PC that forges a window's request, on the
+new screens' connection to the page too, is not told apart from a window.
+
+The agent browser keeps one profile in Ovis's state folder, so sign-ins last from one control to the next; `fresh` gives a
+control an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
 profile. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
 
 With `own` (`true`, or the one they named: `"chrome"`, `"aside"`), `browser.control` drives the page in the person's own
@@ -318,17 +328,19 @@ it stays theirs. **Disconnect** ends it for every conversation and closes all th
 computer did not answer, are the person's to close. What the agent does there is done as the person: whatever a site lets them do
 without asking again, it lets the agent do.
 
-`browser.end` gives up the control and closes nothing: the page stays open in its panel for the person. The agent that had it
-goes on there as it left it, with a `browser.control` in the same conversation. Where Ovis cannot tell that it is the same
-one, for any other agent, and with `fresh` then or now, that opens a new page at the panel's address, with nothing of what was
-written in the one before. A page that a person opened, or took while no agent had it, is theirs to leave to the agents:
-whichever starts a control of it goes on there. `browser.close` closes a page and its panel.
+`browser.end` gives up the control and closes nothing: the page stays open in its panel for the person. The agent that had
+it goes on there as it left it, with a `browser.control` in the same conversation. Where Ovis cannot tell that it is the
+same one, for any other agent, and with `fresh` then or now, that opens a new page at the panel's address, with nothing of
+what was written in the one before. A page that a person opened, or used while no agent had it, is theirs to leave to the
+agents: whichever starts a control of it goes on there. `browser.list` names one that they opened beside an agent's pane as
+soon as they say something to that agent while the page stands in front, and never before. `browser.close` closes a page and
+its panel.
 
 A page that nobody uses for three hours is closed, so that it takes no more memory and processor: its control ends, the
 panel stays, and `browser.control` opens it again at the panel's address. Sign-ins stay, except with `fresh`. What stood in a
 form is gone. A page stays open for as long as a person has it or is to have it, a window of Ovis shows it, its agent works,
 asks something or waits for work of its own, or it saves a file, and hours in which the PC sleeps do not count. Each call
-begins the three hours anew.
+begins the three hours anew. A page that a person opened stays until they close it, unless an agent has done something there.
 
 A PC keeps eight panels. One more takes the place of the one that nobody has used for the longest time, ten minutes at least: a
 panel with no page open, or a page that its agent has given up with `browser.end`. Where there is none, `browser.open` fails with
@@ -391,7 +403,16 @@ computer. An address that leads to a file fails with `browser_leads_to_file` in 
 page stays where it was.
 
 `browser.hand_over` gives the page to the person for what is theirs to do there, with a `reason`: one line of plain text of
-up to 160 characters, without an address. The page is theirs as if they had taken it, until they give it back or close it.
+up to 160 characters, without an address. The page waits for the person then, however long they leave it alone. The agent has it
+again when one of these happens:
+
+- They give it back with the button in the panel. Closing the page ends the control.
+- They say something to the agent in its pane. The page is the agent's with its next call there, as `browser.read`, and not
+  before: only the agent can tell whether they said that they are done, or asked something. `browser.state` only tells who
+  has the page, and does not count as such a call.
+- They sign in. Where the page asked for a password or a code and does so no more, it goes back by itself once they leave it
+  alone. No page shows whether somebody has looked at an order or approves of it, so nothing else goes back by itself.
+
 Meanwhile the agent's pane waits for them as with a question: in the list, in its count and in their devices' alerts, which
 show the reason and never the page's address or title. While it works on what they said to it since, it shows as working,
 and it waits for them again once that turn is over. Where Ovis knows no agent in that pane, as beside a script, only the
@@ -424,8 +445,9 @@ or closes it first. It answers a dialog as in any Chrome, unless somebody has do
 waits for the tool as it does there, and for each of several, so that they hear also what the window asks at once, but for
 five seconds at most. Chrome does not hold a window that a press with Ctrl or the middle button opens: what the first script
 of its page asks may come before the tool is ready there, which then waits for good. `browser.state` says what is asked.
-While the person holds the page every command fails with `browser_control_paused`, reads too, and no event comes. The
-connection closes once the page is the agent's again, and the tool connects anew; it also closes when the control ends.
+While the person has the page, as they press or type there, every command fails with `browser_control_paused`, reads too, and no
+event comes. The connection closes once the page is the agent's again, and the tool connects anew; it also closes when the control
+ends. A scroll of theirs does nothing in a page that a tool is connected to while its agent is at work.
 
 The ovis-workspace skill's [browser guide](../skills/ovis-workspace/references/browser.md) walks an agent through it, refusals included.
 Ovis installs that skill for the agents on its PC and keeps it current with the running version

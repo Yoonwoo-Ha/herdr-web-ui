@@ -11,6 +11,7 @@ import { BrowserPanels } from "./browser-panels.ts";
 import { type ControlledPage, IsFile, NotStarted, type OpenPage, type PageEvents } from "./controlled-page.ts";
 import { BROWSER_PAGES_FILE, type KeptPage, KeptPages } from "./kept-pages.ts";
 import { nextPages } from "./next-pages.ts";
+import { KEEPS } from "./page-turns.ts";
 import type { PageNote } from "./page-notes.ts";
 import { fakePage } from "./page-wire.test-helpers.ts";
 import { conversation, pane, pc, roster, talks } from "./roster.test-helpers.ts";
@@ -194,20 +195,23 @@ describe("a page that a person had", () => {
     after.stop();
   }));
 
-  it("is theirs for as long as they only used it, across a restart too", () => withTempDir("ovis-kept-", async (dir) => {
-    const before = server(dir), id = await before.opens();
+  for (const looks of [false, true]) it(`is theirs for as long as they only used it, across a restart too, and its agent waits for that (${looks ? "somebody looks" : "nobody looks"})`, () => withTempDir("ovis-kept-", async (dir) => {
+    let clock = 1_000_000;
+    const now = (): number => clock, before = server(dir, { now }), id = await before.opens();
     await before.controls.start(id, PANE);
-    await before.controls.input(id, { kind: "text", text: "a" });
+    before.controls.uses(id, KEEPS.deed);
     before.stop();
-    const after = server(dir);
-    expect(await code(after.controls.start(id, PANE))).toBe("browser_control_paused");
-    await after.looks(PANE);
-    expect(await code(after.controls.start(id, PANE))).toBe("browser_control_paused");
+    clock += PERSON_HOLD_MS - 50;
+    const after = server(dir, { now });
+    if (looks) await after.looks(PANE);
+    const said: unknown[] = [], starts = code(after.controls.start(id, PANE)).then((code) => { said.push(code); });
+    await turns();
+    expect([after.controls.heldByPerson(id), said, after.opened.length]).toEqual([true, [], looks ? 1 : 0]);
+    clock += 50;
+    await starts;
+    // it is the page that they used, and no other
+    expect([said, after.opened.map(({ url, closed }) => [url, closed]), after.controls.heldByPerson(id)]).toEqual([["done"], [[SITE, false]], false]);
     after.stop();
-    const later = server(dir, { now: () => Date.now() + 2 * PERSON_HOLD_MS });
-    await later.controls.start(id, PANE);
-    expect(later.opened).toHaveLength(1);
-    later.stop();
   }));
 
   it("is told to an agent as theirs, and not as nobody's, before it is there and where it does not come", () => withTempDir("ovis-kept-", async (dir) => {
@@ -244,12 +248,16 @@ describe("a page that a person had", () => {
     let now = 1_000_000;
     const one = server(dir, { now: () => now }), id = await one.opens();
     await one.controls.start(id, PANE);
-    for (const later of [0, 9_000, 9_000]) {
+    for (const uses of [() => one.controls.input(id, { kind: "text", text: "a" }), () => one.controls.uses(id, KEEPS.deed)]) for (const later of [0, 9_000, 9_000]) {
       now += later;
-      await one.controls.input(id, { kind: "text", text: "a" });
+      await uses();
       // also where this server ends without a word
       expect(kept(dir)[0]!.until).toBeGreaterThanOrEqual(now + PERSON_HOLD_MS);
     }
+    // it is theirs for good once its pane is gone as they use it: nobody is there to go on
+    await one.roster([PANES[1]!]);
+    now += PERSON_HOLD_MS;
+    expect([one.controls.heldByPerson(id), kept(dir)]).toMatchObject([true, [{ id, taken: true }]]);
     one.stop();
   }));
 
@@ -264,6 +272,33 @@ describe("a page that a person had", () => {
     expect(after.panels.list()).toHaveLength(MAX_PANELS_PER_PC - 1);
     expect(await code(after.opens("https://example.com/more"))).toBe("browser_panels_full");
     after.stop();
+  }));
+
+  it("is theirs to leave to any agent for the next server too, once they did something there while none had it", () => withTempDir("ovis-kept-", async (dir) => {
+    const before = server(dir), id = await before.opens(), { key } = await before.controls.start(id, PANE);
+    before.controls.endByAgent(id, key);
+    before.controls.uses(id, KEEPS.wheel);
+    expect(kept(dir)).toMatchObject([{ id, opened: false }]);
+    before.controls.uses(id, KEEPS.deed);
+    expect(kept(dir)).toMatchObject([{ id, opened: true }]);
+    before.stop();
+    const after = server(dir, { now: () => Date.now() + 2 * PERSON_HOLD_MS });
+    await after.looks(PANE);
+    await after.controls.start(id, OTHER);
+    // that of another conversation goes on in the page as they left it
+    expect(after.opened.map(({ url, closed }) => [url, closed])).toEqual([[SITE, false]]);
+    after.stop();
+  }));
+
+  it("keeps its place though its panel goes as they only use it", () => withTempDir("ovis-kept-", async (dir) => {
+    const one = server(dir), { id } = await one.panels.open({ machineId: "local", paneId: OTHER, url: SITE });
+    await one.controls.start(id, PANE);
+    one.controls.uses(id, KEEPS.deed);
+    for (let at = 1; at < MAX_PANELS_PER_PC; at++) await one.opens(`https://example.com/${at}`);
+    await one.roster(PANES.slice(0, 1));
+    expect([one.controls.heldByPerson(id), one.panels.list().length]).toEqual([true, MAX_PANELS_PER_PC - 1]);
+    expect(await code(one.opens("https://example.com/more"))).toBe("browser_panels_full");
+    one.stop();
   }));
 
   it("keeps its place, and is there after the next restart too, though its panel goes while it is open or on its way", () => withTempDir("ovis-kept-", async (dir) => {

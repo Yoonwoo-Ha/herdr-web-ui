@@ -73,6 +73,9 @@ interface Viewer {
   last: Promise<unknown>;
   /** How many of its words on the size were heard. */
   wish: number;
+  /** It is a person for sure, and what it typed last is the beginning of a paste. */
+  person: boolean;
+  pastes: boolean;
   /** It asked to hear whether somebody else is there. */
   company?: boolean;
 }
@@ -89,6 +92,14 @@ const passes = (bytes: Uint8Array): boolean => (Number(/^\p{Cc}\[<(\d+);/u.exec(
 const BY_ITSELF = new RegExp(`${"\x1b"}\\[(?:[IO]|<(\\d+);\\d+;\\d+[Mm])`, "g");
 /** Whether somebody did something with that: typed, or pressed the mouse. All of it counts, not how it begins. */
 export const isDone = (bytes: Uint8Array): boolean => Buffer.from(bytes).toString("latin1").replace(BY_ITSELF, (report, button?: string) => button === undefined || (Number(button) & 96) > 0 ? "" : report) !== "";
+
+/** An Enter, which hands in what was written, and no line break: none with Shift or Alt, nor one within a paste. */
+const ENTER = new RegExp(`${"\x1b"}\\[200~[^]*?(?:${"\x1b"}\\[201~|$)|${"\x1b"}[\r\n]|(\r|${"\x1b"}(?:OM|\\[13u))`, "g");
+/** Whether one is among these keys. `pastes`: a paste has begun before them, as a long one comes in parts, and has not ended; that is told of what follows too. */
+export function enters(bytes: Uint8Array, pastes: boolean): { enter: boolean; pastes: boolean } {
+  const keys = `${pastes ? "\x1b[200~" : ""}${Buffer.from(bytes).toString("latin1")}`;
+  return { enter: [...keys.matchAll(ENTER)].some(([, enter]) => enter !== undefined), pastes: keys.lastIndexOf("\x1b[200~") > keys.lastIndexOf("\x1b[201~") };
+}
 
 /** The terminals people look at and type into, each open once for all of them. */
 export class Terminals {
@@ -107,8 +118,8 @@ export class Terminals {
   readonly #waiting: ReturnType<typeof setTimeout>;
   #written = "";
 
-  /** `typed`: a person typed into this pane. `file` keeps who has the size of which one: null only while this runs. */
-  constructor(private readonly runtime: Runtime, private readonly turns: Turns, private readonly typed: (pane: string) => void = () => {}, file: string | null = null) {
+  /** `typed`: somebody typed into this pane. `enter`: it was a person, and an Enter, with which they have said something there. `file` keeps who has the size of which one: null only while this runs. */
+  constructor(private readonly runtime: Runtime, private readonly turns: Turns, private readonly typed: (pane: string, enter: boolean) => void = () => {}, file: string | null = null) {
     this.#file = new Document(file, Kept, "Whoever comes first gives a terminal its size.");
     this.#before = new Map(Object.entries(this.#file.read() ?? {}));
     this.#waiting = setTimeout(() => {
@@ -125,8 +136,8 @@ export class Terminals {
     this.#file = null;
   }
 
-  /** `may`: whether it may type, and size the terminal, or only look, and `until` when it may do neither any more. null: the address is not as it has to be. */
-  connect(pane: string, query: URLSearchParams, may: boolean, until?: Until): Wired | null {
+  /** `may`: whether it may type, and size the terminal, or only look, and `until` when it may do neither any more. `person`: it is one for sure, and no agent. null: the address is not as it has to be. */
+  connect(pane: string, query: URLSearchParams, may: boolean, until?: Until, person = false): Wired | null {
     const asked = TerminalQuery.safeParse(Object.fromEntries(query));
     if (!asked.success) return null;
     const types = may && !asked.data.watches;
@@ -135,7 +146,7 @@ export class Terminals {
       bind: (wire) => {
         const packs = packer = asked.data.packed ? new Packer() : undefined;
         const own: Line = mine = { send: (message) => wire.send(message), close: (code, why) => wire.close(code, why), pack: (frame) => packs && typeof frame !== "string" ? packs.pack(frame) : frame };
-        const one = viewer = this.#enter(own, pane, asked.data, types);
+        const one = viewer = this.#enter(own, pane, asked.data, types, person);
         // nor is what it sent before typed then
         over = until?.(() => {
           this.#viewers.delete(one.key);
@@ -164,13 +175,13 @@ export class Terminals {
     return await room.terminal.then((terminal) => terminal.giveWay?.() ?? false, () => false);
   }
 
-  #enter(wire: Line, pane: string, query: z.output<typeof TerminalQuery>, types: boolean): Viewer {
+  #enter(wire: Line, pane: string, query: z.output<typeof TerminalQuery>, types: boolean, person: boolean): Viewer {
     if (!this.#rooms.has(pane)) this.#goOn(pane, types && query.take !== undefined);
     const key = `${types} ${pane} ${query.viewer}`, known = this.#viewers.get(key), before = known?.wire;
-    const viewer = known ?? { key, id: crypto.randomUUID(), wire, greeted: false, place: null, typed: 0, last: Promise.resolve(), wish: query.wish };
+    const viewer = known ?? { key, id: crypto.randomUUID(), wire, greeted: false, place: null, typed: 0, last: Promise.resolve(), wish: query.wish, person, pastes: false };
     this.#viewers.set(key, viewer);
     clearTimeout(viewer.leaving);
-    Object.assign(viewer, { wire, greeted: false, company: query.company !== undefined });
+    Object.assign(viewer, { wire, greeted: false, company: query.company !== undefined, person });
     before?.close(DONE);
 
     const grid = { columns: query.columns, rows: query.rows }, { place } = viewer, [who, what] = query.mark?.split("/") ?? [];
@@ -226,7 +237,7 @@ export class Terminals {
       return terminal;
     }) };
     for (const { key, wish, sizing, ...kept } of before) {
-      const viewer: Viewer = this.#viewers.get(key) ?? { key, id: crypto.randomUUID(), wire: null, greeted: false, place: null, typed: 0, last: Promise.resolve(), wish };
+      const viewer: Viewer = this.#viewers.get(key) ?? { key, id: crypto.randomUUID(), wire: null, greeted: false, place: null, typed: 0, last: Promise.resolve(), wish, person: false, pastes: false };
       const place: Place = { ...kept, viewer, room, sizes: true, showing: newShowing() };
       // it was here while the runtime was not
       viewer.wire?.close(AGAIN);
@@ -384,9 +395,10 @@ export class Terminals {
         room.typist = place;
         paint(room, terminal);
       }
-      const begins = new TextDecoder().decode(own.subarray(0, 3));
+      const begins = new TextDecoder().decode(own.subarray(0, 3)), { enter, pastes } = enters(own, viewer.pastes);
+      viewer.pastes = pastes;
       // before it is known whether it arrived, as nobody may ever know that
-      if (!REPORTS.includes(begins)) this.typed(room.pane);
+      if (!REPORTS.includes(begins)) this.typed(room.pane, enter && viewer.person);
       try { await terminal.type(own); } catch {
         this.#viewers.delete(viewer.key);
         // it is about to hear why
