@@ -4,7 +4,7 @@ import { codex } from "./agent.ts";
 import { banner, card, lowest, talk } from "./drawn.fixture.ts";
 import { input, press, question } from "./screen.ts";
 
-it("offers the worktree choices after /new, with or without a second column", () => {
+it("offers the worktree choices after /new, with or without a second column (#9031)", () => {
   const title = "Where should the new conversation run?";
   const labels = ["Use current Git worktree", "Create new Git worktree"];
   const details = ["Keep using the current working directory", "Create a separate checkout of this repository in another directory"];
